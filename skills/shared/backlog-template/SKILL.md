@@ -171,6 +171,8 @@ A wave starts only after every task in the previous wave is done.
 | Estimated total | Nh / N pts |
 ```
 
+**One field per line**: `devteam backlog` reads a task field only as `**Field**: value` at the start of its own line. Never join fields on one line (`**Type**: Spike · **Agent**: …`) — everything after the first is lost, and `devteam backlog lint` reports it as an ERROR.
+
 **Covers rule**: every scenario of a linked spec is cited by at least one task's `Covers` — a scenario no task covers is a planning gap, not an implicit extra. Status flips are owned by the executing command (`skills/shared/spec-gate/SKILL.md` § Task Resolution).
 
 ### `sprints/sprints.md` — status index
