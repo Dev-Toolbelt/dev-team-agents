@@ -231,6 +231,26 @@ class LintTest(PlainProjectCase):
         self.assertEqual({level for level, _, _ in found}, {"WARN"})
         self.assertEqual(len(found), 2)
 
+    def test_fields_packed_on_one_line_are_an_error_naming_them(self):
+        text = (
+            "## Parallel Execution Plan\n\n| Wave | Tasks |\n|---|---|\n| A | TASK-001 |\n\n"
+            "### TASK-001 — a\n**Type**: Spike · **Agent**: `software-architect`\n"
+            "**Estimate**: 6h · **Wave**: A\n**Plan**: §4 · **Depends on**: none · **Status**: [ ] Pending\n"
+        )
+        found = self.messages(text)
+        self.assertEqual(found, [(
+            "ERROR", "TASK-001",
+            "not read, joined on another field's line: Agent, Wave, Depends on, Status; put each **Field**: on its own line",
+        )])
+
+    def test_a_joined_field_also_on_its_own_line_is_read_and_not_reported(self):
+        found = self.messages("### TASK-001 — a\n**Type**: Spike · **Status**: [x] Done\n**Depends on**: none\n**Status**: [ ] Pending\n")
+        self.assertEqual(found, [("WARN", "TASK-001", "no Wave field")])
+
+    def test_bold_text_inside_a_field_value_is_not_a_packed_field(self):
+        found = self.messages("### TASK-001 — a\n**Depends on**: none\n**Status**: [ ] Pending — see **Notes** below\n")
+        self.assertEqual(found, [("WARN", "TASK-001", "no Wave field")])
+
     def test_a_sprint_outside_the_sprints_directory_or_the_index_is_refused(self):
         write_sprint(self.root, index=INDEX)
         (self.root / "outside.md").write_text(SPRINT, encoding="utf-8")

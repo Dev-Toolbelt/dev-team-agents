@@ -50,6 +50,8 @@ STATUSES = ("pending", "in_progress", "done", "unknown")
 _TASK_ID = re.compile(r"\bTASK-\d+\b")
 _TASK_HEAD = re.compile(r"^### (?=TASK-\d+)", re.M)
 _FIELD = re.compile(r"^\*\*(?P<key>[A-Za-z ]+)\*\*:[ \t]*(?P<value>.*)$", re.M)
+# A second `**Field**:` on a field's line: `_FIELD` reads only the first, so the rest are lost.
+_PACKED_FIELD = re.compile(r"\*\*(?P<key>[A-Za-z ]+)\*\*:")
 # One character class and a literal, so a row is matched in linear time; whether its cells name a
 # task is checked afterwards. `[^|]*TASK-\d+[^|]*` backtracked quadratically on a crafted line.
 _PLAN_ROW = re.compile(r"^\|[ \t]*(?P<wave>[A-Za-z0-9]{1,16})[ \t]*\|(?P<tasks>[^|\n]*)\|", re.M)
@@ -167,8 +169,13 @@ def parse(text):
             continue
         name = re.sub(r"^\s*[—–-]\s*", "", head[ident.end():]).strip()
         fields = {}
+        packed = []
         for field in _FIELD.finditer(body):
             fields.setdefault(field.group("key").strip().lower(), field.group("value").strip())
+            for extra in _PACKED_FIELD.finditer(field.group("value")):
+                key = extra.group("key").strip()
+                if key not in packed:
+                    packed.append(key)
         depends_raw = fields.get("depends on", "")
         depends = []
         for dep in _TASK_ID.findall(depends_raw):
@@ -190,6 +197,8 @@ def parse(text):
                 "depends_on": depends,
                 "external_note": note,
                 "status": _status(fields.get("status")),
+                # A joined field also written on its own line is still read; only the lost ones count.
+                "packed_fields": [_safe(k, 32) for k in packed if k.lower() not in fields],
             }
         )
     return {"waves": waves, "tasks": tasks}
@@ -396,10 +405,16 @@ def lint_file(root, path, everything=None):
     order = {w: n for n, w in enumerate(parsed["waves"])}
     branches = {}
     for task in parsed["tasks"]:
-        if task["status"] == "unknown":
+        packed = {k.lower() for k in task["packed_fields"]}
+        if packed:
+            # An ERROR, not a WARN: a lost Depends on would make a blocked task look ready.
+            add("ERROR", task["id"], "not read, joined on another field's line: {}; put each **Field**: on its own line".format(
+                ", ".join(task["packed_fields"])))
+        if task["status"] == "unknown" and "status" not in packed:
             add("WARN", task["id"], "Status is not one of [ ], [~], [x]")
         if not task["wave"]:
-            add("WARN", task["id"], "no Wave field")
+            if "wave" not in packed:
+                add("WARN", task["id"], "no Wave field")
         elif not order:
             add("ERROR", task["id"], "Wave {} but the file has no Parallel Execution Plan rows".format(task["wave"]))
         elif task["wave"] not in order:
