@@ -36,6 +36,8 @@ Read each selected sprint file. For every task not yet `[x] Done`, check:
 - `bash .dev-team-agents/scripts/spec-lint.sh` reports no ERROR naming this sprint file or one of its specs (a `Covers` ID the spec does not define, a broken `depends_on`); errors in unrelated specs are reported, not blocking.
 - `Worktree branch` passes `git check-ref-format --branch`, matches `^[a-z0-9][a-z0-9._/-]*$`, and contains no `..`.
 
+Report each lint finding as the tool words it — it names the task and the fix. Only `docs/backlog/sprints/` holds sprint files: a backlog kept elsewhere (an older `docs/backlog/sprint-NN.md` series) is history, never a cause of a failure here, and is never proposed for migration.
+
 Collect every failure into one list and stop on it, asking **Fix the sprint file with `product-analyst`** / **Stop** — plus **Drop the dependent sprint from this run** when the failure is a dependency between two selected sprints — and, when a spec is `draft`, **Approve the spec** / **Review it with `/devteam:plan`** instead. Never guess a missing agent, spec, or branch.
 
 Worktrees start from committed history, so the sprint file, its specs and contracts must be committed on the base branch, and so must the documents the tasks decide from: `docs/project.md`, the architecture docs, the ADRs, the wiki, the reuse guidelines, the design system, the scope overview and, in the `gated` layout, the PRD, glossary, NFR and `docs/source/`. If any is uncommitted, ask **Commit the planning docs first (Recommended)** — runs the `/devteam:commit` flow on those paths only — / **Stop**.
