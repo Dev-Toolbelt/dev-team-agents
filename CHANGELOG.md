@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`devteam backlog lint` names task fields joined on one line instead of reporting them missing.** A sprint task written as `**Type**: Spike · **Agent**: … · **Wave**: A` had every field after the first silently dropped, so lint warned "no Wave field" and an unreadable `Status`, and a dropped `Depends on` made a blocked task look ready. Lint now reports one ERROR per task naming the lost fields and telling the author to put each `**Field**:` on its own line; the `backlog-template` skill states that rule. The `/devteam:sprint` pre-flight reports lint findings as worded and no longer blames, or proposes migrating, a legacy backlog outside `docs/backlog/sprints/`. Every provider.
+
 ---
 
 ## [2.49.1] - 2026-10-30
