@@ -113,6 +113,8 @@ Você também pode definir a preferência `auto_update` (veja [Onde ficam as pre
 { "auto_update": true }
 ```
 
+A atualização automática vale apenas para esta instalação vendorizada (v2). Um projeto vinculado pela CLI `devteam`, aquele que tem `.dev-team-agents/project.json`, nunca é atualizado por um hook: a verificação diária notifica, e você executa `devteam update`. `install.sh` e `update.sh` se recusam a rodar em um projeto vinculado.
+
 A verificação de atualização executa uma vez por dia. O intervalo é configurável:
 
 ```json

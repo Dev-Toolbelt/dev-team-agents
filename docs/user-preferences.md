@@ -93,7 +93,7 @@ scripts/lib/preferences-defaults.json
 | `session_summary_max_days` | `30` | number | Retention window for session-summary entries |
 | `session_summary_max_entries` | `30` | number | Maximum number of retained summary entries |
 | `docs_stale_after_days` | `30` | number | Staleness threshold for maintained project docs |
-| `auto_update` | `true` | bool | Whether update checks may auto-apply updates |
+| `auto_update` | `true` | bool | Whether update checks may auto-apply updates. No effect in a bound project (one with `.dev-team-agents/project.json`): the check notifies either way; run `devteam update` |
 | `update_check_interval_hours` | `24` | number | Delay between update checks |
 | `model_max_tokens` | `200000` | number | Assumed context window size for warning calculations |
 | `session_no_commit_turns` | `8` | number | Turns before warning about long dirty sessions with no commit |
@@ -186,7 +186,7 @@ Three keys are treated as explicit consent settings:
 | Key | Meaning |
 |-----|---------|
 | `telemetry` | Anonymous usage reporting |
-| `auto_update` | Automatic update application |
+| `auto_update` | Automatic update application (v2 installs); no effect in a bound project, where the update notice names `devteam update` |
 | `branch_overlap_active` | Periodic fetch to warn about overlapping edits on teammates' branches |
 
 They are special because missing values are treated conservatively on existing installs. In practice, absent consent is read as disabled until the user explicitly records a choice. Exception: in a v3 project (global store), `branch_overlap_active` resolves to `true` unless you set it — turn it off with `devteam prefs set branch_overlap_active false --scope project`.

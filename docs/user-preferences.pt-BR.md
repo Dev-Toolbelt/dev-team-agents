@@ -93,7 +93,7 @@ scripts/lib/preferences-defaults.json
 | `session_summary_max_days` | `30` | number | Janela de retenção do resumo de sessão |
 | `session_summary_max_entries` | `30` | number | Número máximo de entradas retidas no resumo |
 | `docs_stale_after_days` | `30` | number | Limiar de desatualização para docs mantidos |
-| `auto_update` | `true` | bool | Se a checagem de atualização pode aplicar updates automaticamente |
+| `auto_update` | `true` | bool | Se a checagem de atualização pode aplicar updates automaticamente. Sem efeito em um projeto vinculado (com `.dev-team-agents/project.json`): a checagem notifica de qualquer forma; execute `devteam update` |
 | `update_check_interval_hours` | `24` | number | Intervalo entre checagens de atualização |
 | `model_max_tokens` | `200000` | number | Tamanho assumido da janela de contexto para warnings |
 | `session_no_commit_turns` | `8` | number | Número de turns antes de avisar sobre sessão suja sem commit |
@@ -186,7 +186,7 @@ Três chaves são tratadas como configurações explícitas de consentimento:
 | Chave | Significado |
 |-------|-------------|
 | `telemetry` | Relato anônimo de uso |
-| `auto_update` | Aplicação automática de updates |
+| `auto_update` | Aplicação automática de updates (instalações v2); sem efeito em um projeto vinculado, onde o aviso de atualização indica `devteam update` |
 | `branch_overlap_active` | Fetch periódico para avisar sobre edições sobrepostas em branches de colegas |
 
 Elas são especiais porque valores ausentes são tratados de forma conservadora em instalações já existentes. Na prática, ausência de consentimento é lida como desativado até o usuário registrar a escolha explicitamente. Exceção: num projeto v3 (store global), `branch_overlap_active` resolve para `true` a menos que você o defina — desligue com `devteam prefs set branch_overlap_active false --scope project`.

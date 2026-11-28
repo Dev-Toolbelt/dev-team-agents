@@ -113,6 +113,8 @@ You can also set the `auto_update` preference (see [Where preferences live](#whe
 { "auto_update": true }
 ```
 
+Auto-update applies to this vendored (v2) install only. A project bound with the `devteam` CLI, one that has `.dev-team-agents/project.json`, is never updated from a hook: the daily check notifies, and you run `devteam update`. `install.sh` and `update.sh` refuse to run in a bound project.
+
 The update check runs once per day. The interval is configurable:
 
 ```json
