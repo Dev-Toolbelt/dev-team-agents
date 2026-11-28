@@ -215,14 +215,52 @@ def _with_write_root(paths, write_root):
     return [write_root] + [item for item in paths if item != write_root]
 
 
+#: Said by `migrate` (plan and apply) and `bind` when a registered project's
+#: ``project.json`` is rebuilt from the id alone. The registry records nothing else about
+#: that file, so the keys it carried are the user's to put back.
+NO_COMMITTED_IDENTITY = (
+    "git has no committed copy with that id, so `docs_layout` and any extra "
+    "`context_paths` it carried are not recovered; set them again if the project had them"
+)
+
+
+def committed_identity(root, project_id):
+    """The ``project.json`` of the last commit, when it is this project's; else ``None``.
+
+    The registry knows a project's id and nothing else about its committed file. When
+    that file is deleted from the working tree, rebuilding it from the id alone drops
+    ``docs_layout`` and every ``context_paths`` entry past the default, and a ``gated``
+    project then resolves its documents through the wrong layout. The commit still has
+    the file, so that copy is the one to put back.
+
+    Used only when its ``project_id`` equals the registered one: a fork or a copied
+    tree carries someone else's committed identity, and adopting it would point this
+    path at another project's memory. Validated like any other read of the file.
+    """
+    if not project_id:
+        return None
+    lines = git_lines(root, "show", "HEAD:./{}/{}".format(PROJECT_DIR, PROJECT_FILE))
+    if not lines:
+        return None
+    try:
+        data = validate(json.loads("\n".join(lines)), source="HEAD:" + PROJECT_FILE)
+    except (ValueError, EnvError):
+        return None
+    if data.get("project_id") != project_id:
+        return None
+    return data
+
+
 def ensure(root, context_paths=None, project_id=None, write_root=None):
     """Create ``project.json`` when absent; never regenerate an existing one.
 
     Returns ``(data, created)``. An existing identity is preserved, which is
     what makes ``devteam bind`` idempotent. ``project_id`` is the id to restore
     when the file is absent but the registry already knows this path; it is
-    ignored when the file exists. ``write_root``, when given, becomes the first
-    ``context_paths`` entry — the folder agents write to.
+    ignored when the file exists. A restore starts from the committed copy of the
+    file when there is one (:func:`committed_identity`), so the keys the registry
+    does not record come back with the id. ``write_root``, when given, becomes the
+    first ``context_paths`` entry — the folder agents write to.
     """
     existing = load(root)
     if existing is not None:
@@ -246,12 +284,28 @@ def ensure(root, context_paths=None, project_id=None, write_root=None):
     born_layout = (
         LAYOUT_MEMORY_IN_PROJECT if legacy_memory_dir(root).is_dir() else CURRENT_LAYOUT
     )
-    data = {
-        "schema": SCHEMA,
-        "project_id": project_id or str(uuid.uuid4()),
-        "layout": born_layout,
-        "context_paths": _with_write_root(list(context_paths or DEFAULT_CONTEXT_PATHS), write_root),
-    }
+    committed = committed_identity(root, project_id)
+    if committed is not None:
+        # The layout is never taken from the commit: it records where the memory was
+        # when the file was written, and what matters now is where it is. In-project
+        # memory found beside a file that said layout 2 would be invisible to every
+        # reader, and `devteam upgrade` would never offer to take it into the store.
+        restored_paths = list(committed.get("context_paths", DEFAULT_CONTEXT_PATHS))
+        for item in context_paths or []:
+            if item not in restored_paths:
+                restored_paths.append(item)
+        data = dict(committed)
+        data["layout"] = born_layout
+        data["context_paths"] = _with_write_root(restored_paths, write_root)
+    else:
+        data = {
+            "schema": SCHEMA,
+            "project_id": project_id or str(uuid.uuid4()),
+            "layout": born_layout,
+            "context_paths": _with_write_root(
+                list(context_paths or DEFAULT_CONTEXT_PATHS), write_root
+            ),
+        }
     validate(data, source=str(project_file(root)))
     jsonio.write_json_atomic(
         project_file(root), data, mode=jsonio.PROJECT_FILE_MODE, dir_mode=None
@@ -373,6 +427,43 @@ def main_checkout(root):
     except ValueError:
         return root
     return common.parent / offset
+
+
+def is_worktree_of(bound, candidate):
+    """Whether ``candidate`` is a linked worktree of the repository ``bound`` is in.
+
+    Both sides have to agree. The repository of ``bound`` must list the path: a `.git`
+    gitfile planted in a directory makes git inside it answer for whatever repository
+    the file names, so a checkout cannot vouch for itself. And ``candidate`` must
+    resolve to that same git directory: a listed path outlives its worktree until
+    someone prunes it, and another clone can land there. A project bound in a
+    subdirectory keeps its offset, as in :func:`main_checkout`. False outside git
+    and on any failure.
+    """
+    common = git_common_dir(bound)
+    if common is None or common != git_common_dir(candidate):
+        return False
+    top = git_lines(bound, "rev-parse", "--show-toplevel")
+    listed = git_lines(bound, "-c", "core.fsmonitor=false", "worktree", "list", "--porcelain")
+    if not top or not top[0].strip() or not listed:
+        return False
+    top = os.path.realpath(top[0].strip())
+    try:
+        offset = Path(os.path.realpath(str(bound))).relative_to(top)
+    except ValueError:
+        return False
+    for line in listed:
+        if not line.startswith("worktree "):
+            continue
+        base = os.path.realpath(line[len("worktree "):].strip())
+        if base == top:
+            continue
+        try:
+            if os.path.samefile(os.path.join(base, str(offset)), str(candidate)):
+                return True
+        except OSError:
+            continue
+    return False
 
 
 def _require_id(root, project_id):

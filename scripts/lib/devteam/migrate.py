@@ -61,6 +61,15 @@ from .errors import ConflictError, UsageError
 VENDORED_TREES = versions.CORE_TREES + ("CLAUDE-md", "plugins")
 VENDORED_FILES = ("VERSION", "CHANGELOG.md", "CLAUDE.md", "README.md")
 
+#: What the release archives carried by mistake until ADR-0071 (decision 5): this
+#: repository's own `.dev-team-agents/` and three root dot files, so a v2 install left a
+#: nested `.dev-team-agents/.dev-team-agents/` holding another project's `project.json`
+#: and a `core-dir` from the machine that committed it. Nothing in a bind writes these
+#: names there. They leave with the tree they arrived with, and only with it: found
+#: without a vendored tree beside them they stay `unrecognised`, because a name alone
+#: does not make a project a v2 install.
+PACKAGING_LEFTOVERS = (project.PROJECT_DIR, ".gitattributes", ".gitleaks.toml", ".gitleaksignore")
+
 #: Never quarantined, never rewritten.
 PRESERVED = ("user-data", "project.json", ".worktree-session", ".learn-last-run")
 
@@ -163,9 +172,21 @@ def _root_install(root):
         if (install_dir / name).is_dir() and not paths.is_link(install_dir / name)
     ]
     files = [name for name in VENDORED_FILES if (install_dir / name).is_file()]
+    leftovers = []
+    if trees:
+        # Real entries only, like the trees above: a link is somebody's decision, and
+        # the move would carry what it points at.
+        leftovers = [
+            name
+            for name in PACKAGING_LEFTOVERS
+            if (install_dir / name).exists() and not paths.is_link(install_dir / name)
+        ]
+        files += leftovers
     unknown = []
     if install_dir.is_dir():
-        known = set(VENDORED_TREES) | set(VENDORED_FILES) | set(PRESERVED) | {"resolved"}
+        known = (
+            set(VENDORED_TREES) | set(VENDORED_FILES) | set(PRESERVED) | {"resolved"} | set(leftovers)
+        )
         for child in sorted(install_dir.iterdir()):
             if child.name not in known:
                 unknown.append(child.name)
@@ -553,10 +574,15 @@ def plan(root=None, provider_names=None, mode="auto", pin=None):
     restores = identity is None and known_id is not None
 
     actions = []
-    if restores:
+    if restores and project.committed_identity(project_root, known_id) is not None:
         actions.append(
-            "restore {}/project.json with the registered project_id {}".format(
-                project.PROJECT_DIR, known_id
+            "restore {}/project.json from the last commit (registered project_id {}); "
+            "the layout follows where the memory is now".format(project.PROJECT_DIR, known_id)
+        )
+    elif restores:
+        actions.append(
+            "restore {}/project.json with the registered project_id {} — {}".format(
+                project.PROJECT_DIR, known_id, project.NO_COMMITTED_IDENTITY
             )
         )
     elif identity is None:
@@ -749,6 +775,12 @@ def apply(root=None, provider_names=None, mode="auto", pin=None, emitter=None, u
         if preview["context_paths_added"]
         else None
     )
+    if (
+        emitter is not None
+        and preview["restores_identity"]
+        and project.committed_identity(project_root, preview["restores_identity"]) is None
+    ):
+        emitter.warn("project.json is rebuilt from the registry: " + project.NO_COMMITTED_IDENTITY)
     identity, _created = project.ensure(
         project_root,
         context_paths=context_paths,

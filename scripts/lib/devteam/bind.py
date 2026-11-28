@@ -410,7 +410,8 @@ def _foreign_path_error(dest):
 #: so a client offers the migration instead of parsing the hint.
 V2_INSTALL_REASON = "v2-install"
 
-#: ``details.reason`` on a command that needs a bound project and found no ``project.json``.
+#: ``details.reason`` on a command that needs a bound project and found no ``project.json``,
+#: or found one the registry binds to no live directory while the store holds its id (`upgrade`).
 NOT_BOUND_REASON = "not-bound"
 
 
@@ -1000,14 +1001,7 @@ def _prepare(root, provider_names, mode, pin, emitter, vacated=frozenset()):
                 # main checkout's identity on merge.
                 is_worktree_of_bound = True
             else:
-                raise ConflictError(
-                    "project_id {} is already bound to {}".format(known_id, other),
-                    hint=(
-                        "Two checkouts share one identity. Run `devteam doctor "
-                        "--reassign-identity` in the copy that should get a new one."
-                    ),
-                    details={"project_id": known_id, "bound_path": str(other)},
-                )
+                raise registry.bound_elsewhere_error(known_id, other, project_root.resolve())
 
     version = versions.resolve(effective_pin)
     version_dir = versions.require(version)
@@ -1072,6 +1066,13 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
     # The first write.
     data, created_identity = project.ensure(project_root, project_id=known_id)
     project_id = data["project_id"]
+    if (
+        emitter
+        and created_identity
+        and known_id is not None
+        and project.committed_identity(project_root, known_id) is None
+    ):
+        emitter.warn("project.json is rebuilt from the registry: " + project.NO_COMMITTED_IDENTITY)
 
     artifacts = []
     retired = []

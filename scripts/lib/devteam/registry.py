@@ -89,6 +89,27 @@ def registered_id(path, identity):
     return project_id
 
 
+def bound_elsewhere_error(project_id, bound_path, new_path):
+    """The refusal for a second live checkout that carries ``project_id``.
+
+    Two checkouts of the same repository carry the same committed id. `bind` raises
+    this before it would re-point the entry, and `upgrade` before it would write the
+    second checkout's memory into the first one's store.
+    """
+    return ConflictError(
+        "project_id {} is already bound to {}".format(project_id, bound_path),
+        hint=(
+            "Two checkouts share one identity. Run `devteam doctor "
+            "--reassign-identity` in the copy that should get a new one."
+        ),
+        details={
+            "project_id": project_id,
+            "bound_path": str(bound_path),
+            "new_path": str(new_path),
+        },
+    )
+
+
 def upsert(project_id, path, providers, mode, pin=None, extra=None):
     """Create or update an entry, refusing a second path for the same identity.
 
@@ -106,14 +127,7 @@ def upsert(project_id, path, providers, mode, pin=None, extra=None):
         if existing and existing.get("path") != resolved:
             other = Path(existing["path"])
             if other.exists():
-                raise ConflictError(
-                    "project_id {} is already bound to {}".format(project_id, other),
-                    hint=(
-                        "Two checkouts share one identity. Run `devteam doctor "
-                        "--reassign-identity` in the copy that should get a new one."
-                    ),
-                    details={"project_id": project_id, "bound_path": str(other), "new_path": resolved},
-                )
+                raise bound_elsewhere_error(project_id, other, resolved)
         now = time.strftime("%Y-%m-%dT%H:%M:%S")
         entry = dict(existing or {})
         entry.update(
