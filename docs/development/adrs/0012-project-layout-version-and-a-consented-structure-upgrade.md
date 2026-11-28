@@ -44,7 +44,9 @@ stop there. `devteam upgrade` performs it, previewing by default and acting only
 
 The upgrade is **copy → verify → retire**: every file is copied, every copy is confirmed by sha256,
 and only then does the original directory go to `data/quarantine/<date>/<project_id>/`. A populated
-destination aborts before anything is copied. A mismatch aborts before anything is removed. There
+destination aborts before anything is copied. (Amended 2026-11-27 by
+[ADR-0072](0072-upgrade-merges-a-project-s-memory-into-a-store-that-already-holds-some.md): a file both sides
+hold is merged when it has a rule; any other still aborts.) A mismatch aborts before anything is removed. There
 is no step at which the only copy of a file is in flight.
 
 **Readers resolve through a recorded version, not a fallback chain.** `project.layout()` decides
