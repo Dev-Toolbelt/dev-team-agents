@@ -113,3 +113,32 @@ def write_json_atomic(path, data, mode=STORE_FILE_MODE, dir_mode=STORE_DIR_MODE)
             pass
         raise EnvError("cannot write {}: {}".format(p, exc)) from exc
     return p
+
+
+def write_bytes_atomic(path, payload, mode=STORE_FILE_MODE, dir_mode=STORE_DIR_MODE):
+    """Write ``payload`` (bytes) atomically, creating parent directories.
+
+    For a store record that is not JSON, or whose exact bytes matter to the caller
+    (a merged file verified by digest afterwards).
+    """
+    p = Path(path)
+    ensure_dir(p.parent, mode=dir_mode)
+    handle = tempfile.NamedTemporaryFile(
+        "wb", dir=str(p.parent), prefix=p.name + ".", suffix=".tmp", delete=False
+    )
+    tmp_name = handle.name
+    try:
+        with handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if mode is not None:
+            os.chmod(tmp_name, mode)
+        _replace_with_retry(tmp_name, str(p))
+    except OSError as exc:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise EnvError("cannot write {}: {}".format(p, exc)) from exc
+    return p

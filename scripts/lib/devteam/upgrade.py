@@ -18,12 +18,26 @@ are committed, shared project config rather than personal memory, so they are
 excluded from the copy and the quarantine and left exactly where they are.
 ``plugin-settings/`` (ADR-0019) is project-owned too and never appears in this
 inventory, because it lives beside ``user-data/`` rather than inside it.
+
+A destination that already holds a file of the same name is not always a refusal
+(ADR-0072). A project that was on layout 2, lost its ``project.json`` and came back on
+layout 1 has memory on both sides, and neither side may overwrite the other. The
+records below have a merge rule; every other name still refuses before anything is
+written. The rules lean on one fact: a layout-1 project reads and writes only its
+in-project directory, so the project's copy is the live one and the store's is what
+was there when the project left. The store's previous copy of each merged file goes
+to quarantine before it is rewritten. Nothing is merged for a path the registry does
+not bind to this ``project_id``: a fork carries the same committed id, and its files
+must not reach the original's memory.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import shutil
+import time
 import subprocess
 import tempfile
 from pathlib import Path
@@ -31,6 +45,7 @@ from pathlib import Path
 from . import bind as bind_module
 from . import credentials_local, gitignore, jsonio, paths, project, quarantine, registry
 from .errors import ConflictError, EnvError, UsageError
+from .lock import store_lock
 
 #: Entries the managed `.gitignore` block no longer needs once memory has left
 #: the project. Removed from the block, never from the rest of the file.
@@ -40,6 +55,38 @@ from .errors import ConflictError, EnvError, UsageError
 RETIRED_GITIGNORE_ENTRIES = (
     ".dev-team-agents/user-data/",
 )
+
+#: Quarantine group for the store's previous copy of a file the upgrade merged.
+MERGED_GROUP = "pre-upgrade-store-memory"
+
+#: What happens to a file both sides hold. ``identical`` writes nothing.
+RULE_IDENTICAL = "identical"
+RULE_ENTRIES = "entries"
+RULE_LINES = "lines"
+RULE_KEYS = "keys"
+RULE_REPLACE = "replace"
+_RULE_LABELS = {
+    RULE_ENTRIES: "entries joined",
+    RULE_LINES: "lines joined",
+    RULE_KEYS: "keys joined",
+    RULE_REPLACE: "replaced",
+}
+
+#: Dated ``## `` entries, newest first: both sides' entries are kept.
+ENTRY_RECORDS = ("session-summary.md",)
+#: Append-only logs, one record per line. `audit.log` is deliberately not one of them:
+#: it is written in the store on every layout (`paths.audit_log`), by an appender that
+#: holds no lock, so the store's copy is live and replacing it could drop a line.
+LINE_SUFFIXES = (".jsonl",)
+#: JSON objects whose keys are independent facts, so a union loses nothing. A closed
+#: list, not "any JSON": a signed token (``entitlement.json``) or a file of the user's
+#: decisions (``preferences.json``) joined key by key would be a third document neither
+#: side wrote. Anything not named here still refuses.
+KEY_RECORDS = ("state.json", "notifications-seen.json", "command-usage.json")
+#: A file larger than this on either side is not merged. The project directory is a
+#: checkout, so its sizes are whatever a repository put there, and a merge holds both
+#: files in memory.
+MERGE_MAX_BYTES = 8 * 1024 * 1024
 
 
 def _digest(path):
@@ -92,6 +139,241 @@ def _destination_for(rel, portable, machine):
     return machine if paths.path_is_machine_local(rel) else portable
 
 
+def _text(path):
+    return Path(path).read_bytes().decode("utf-8")
+
+
+def _object(path):
+    data = json.loads(_text(path))
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+    return data
+
+
+def _lines(text):
+    """``text`` cut at ``\\n`` only, each piece keeping its line end.
+
+    Not `str.splitlines`: that also cuts at U+2028, U+0085 and the other Unicode line
+    boundaries, which are legal inside a JSON string written with `ensure_ascii=False`
+    and would split one record into two invalid ones.
+    """
+    pieces = text.split("\n")
+    return [piece + "\n" for piece in pieces[:-1]] + ([pieces[-1]] if pieces[-1] else [])
+
+
+def _split_entries(text):
+    """``(preamble, entries)``: an entry runs from a ``## `` line to the next one."""
+    preamble, entries, current = [], [], None
+    for line in _lines(text):
+        if line.startswith("## "):
+            current = [line]
+            entries.append(current)
+        elif current is None:
+            preamble.append(line)
+        else:
+            current.append(line)
+    return "".join(preamble), ["".join(entry) for entry in entries]
+
+
+def _join_entries(project_text, store_text):
+    """Both sides' entries, the project's first (they are the newer ones)."""
+    preamble, entries = _split_entries(project_text)
+    store_preamble, store_entries = _split_entries(store_text)
+    seen = {entry.strip() for entry in entries}
+    for entry in store_entries:
+        if entry.strip() not in seen:
+            seen.add(entry.strip())
+            entries.append(entry)
+    if not preamble.strip():
+        preamble = store_preamble
+    parts = ([preamble.rstrip("\n")] if preamble.strip() else []) + [
+        entry.rstrip("\n") for entry in entries
+    ]
+    return "\n\n".join(parts) + "\n" if parts else ""
+
+
+def _join_lines(project_text, store_text):
+    """The store's lines, then the project's lines the store does not already have."""
+    def records(text):
+        return [line.rstrip("\r\n") for line in _lines(text) if line.strip()]
+
+    lines = records(store_text)
+    seen = set(lines)
+    lines += [line for line in records(project_text) if line not in seen]
+    return "\n".join(lines) + "\n" if lines else ""
+
+
+def _join_keys(project_value, store_value):
+    """Union of two JSON objects at every depth; the project's value wins a leaf."""
+    if isinstance(project_value, dict) and isinstance(store_value, dict):
+        joined = dict(store_value)
+        for key, value in project_value.items():
+            joined[key] = _join_keys(value, store_value[key]) if key in store_value else value
+        return joined
+    return project_value
+
+
+def _merge_rule(rel, source, target):
+    """How ``source`` joins the ``target`` the store already holds, or ``None``.
+
+    ``None`` is a collision: nothing here knows how to keep both, so the upgrade
+    refuses. A link or a directory at the target is one too. Copying through a link
+    would write wherever it points. A rule is returned only after the merge it names
+    has been computed once, so a file that would fail halfway is refused in the
+    preview instead of during the writes.
+    """
+    if paths.is_link(target) or not target.is_file():
+        return None
+    parts = Path(rel).parts
+    name = parts[-1].lower()
+    try:
+        if _digest(source) == _digest(target):
+            return RULE_IDENTICAL
+        if max(Path(source).stat().st_size, target.stat().st_size) > MERGE_MAX_BYTES:
+            return None
+        if any(paths.is_marker_record(part) for part in parts[:-1]):
+            # A dot directory is not a marker: `.git/config` or `.obsidian/app.json`
+            # under the memory directory is somebody's tree, and nothing here knows it.
+            return None
+        if paths.is_marker_record(name):
+            # A cache, a stamp or a session marker: the live copy replaces the stale one.
+            rule = RULE_REPLACE
+        elif name in ENTRY_RECORDS:
+            for text in (_text(source), _text(target)):
+                if text.strip() and not _split_entries(text)[1]:
+                    # Not the entry format: joining would drop whatever it holds.
+                    return None
+            rule = RULE_ENTRIES
+        elif name.endswith(LINE_SUFFIXES):
+            rule = RULE_LINES
+        elif name in KEY_RECORDS:
+            rule = RULE_KEYS
+        else:
+            return None
+        _merged(rule, source, target)
+    except (OSError, ValueError, RecursionError):
+        # Unreadable, not UTF-8, not the expected shape or nested past what the
+        # parser and the serialiser take: left to the user.
+        return None
+    return rule
+
+
+def _merged(rule, source, target):
+    """The bytes ``target`` holds after ``source`` is merged into it under ``rule``."""
+    if rule == RULE_REPLACE:
+        return Path(source).read_bytes()
+    if rule == RULE_ENTRIES:
+        return _join_entries(_text(source), _text(target)).encode("utf-8")
+    if rule == RULE_LINES:
+        return _join_lines(_text(source), _text(target)).encode("utf-8")
+    if rule == RULE_KEYS:
+        joined = _join_keys(_object(source), _object(target))
+        return (json.dumps(joined, indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode(
+            "utf-8"
+        )
+    raise ValueError("no merge for rule {!r}".format(rule))
+
+
+#: What this checkout is to the project, by the registry's account. See :func:`_checkout_role`.
+ROLE_BOUND = "bound"
+ROLE_WORKTREE = "worktree"
+ROLE_UNCLAIMED = "unclaimed"
+
+
+def _same_directory(left, right):
+    """Whether two paths name one directory. A string compare misses a path typed in
+    another letter case on a case-insensitive volume."""
+    try:
+        return os.path.samefile(str(left), str(right))
+    except OSError:
+        return False
+
+
+def _holds_files(directory):
+    directory = Path(directory)
+    return directory.is_dir() and any(
+        path.is_file() or paths.is_link(path) for path in directory.rglob("*")
+    )
+
+
+def _checkout_role(project_root, project_id):
+    """One of the ``ROLE_*`` values; raises for a checkout that has no claim on the id.
+
+    Two checkouts of one repository carry the same committed id, and `bind` refuses
+    the second while the first is still there. `upgrade` reads the id from the
+    project, so without this check a fork would copy its memory directory into the
+    store of the project it was forked from and receive pointers into that store: an
+    entry in the summary every agent reads at startup, written by whoever published
+    the fork.
+
+    The bound path comes from the machine-local registry, never from the checkout.
+    Only ``ROLE_BOUND`` is merged. A linked worktree of the bound checkout is copied.
+    So is a checkout whose id this store has never seen, since there is nothing of
+    anyone's to write into. An id the store knows but no live path holds (the project
+    was moved or unbound, its volume is away, the store was imported) has to be bound
+    first: `bind` re-points the registry, and that is the record the original
+    checkout meets if this one turns out to be a copy.
+    """
+    entry = registry.get(project_id)
+    bound = (entry or {}).get("path")
+    bound = Path(bound) if isinstance(bound, str) and bound else None
+    if bound is not None and bound.exists():
+        if _same_directory(bound, project_root):
+            return ROLE_BOUND
+        if project.is_worktree_of(bound, project_root):
+            return ROLE_WORKTREE
+        raise registry.bound_elsewhere_error(project_id, bound, Path(project_root).resolve())
+    known = (
+        entry is not None
+        or _holds_files(paths.project_data_dir(project_id))
+        or _holds_files(paths.machine_project_dir(project_id))
+    )
+    if not known:
+        return ROLE_UNCLAIMED
+    raise UsageError(
+        "{} is not a bound project".format(project_root),
+        hint=(
+            "The data store already holds this project_id and the registry binds it to "
+            "no directory that exists{}. Run `devteam bind` here, then upgrade.".format(
+                " (it names {})".format(bound) if bound is not None else ""
+            )
+        ),
+        details={"reason": bind_module.NOT_BOUND_REASON},
+    )
+
+
+#: Why a checkout that is not ``ROLE_BOUND`` has nothing merged, for the plan and the hint.
+_UNMERGED = {
+    ROLE_WORKTREE: (
+        "this checkout is a linked worktree, whose files are never merged into the "
+        "project's memory",
+        "This checkout is a linked worktree, and its files are not merged into the memory "
+        "the main checkout wrote. Run the upgrade from the main checkout.",
+    ),
+    ROLE_UNCLAIMED: (
+        "the registry does not bind the project to this path, so nothing is merged",
+        "The registry does not bind this project to this path, so its files are not merged "
+        "into what the store holds. Run `devteam bind` here, then upgrade.",
+    ),
+}
+
+
+def _rules(source, transferable, destination, state_destination, mergeable):
+    """``{rel: rule}`` for every transferable file whose target already exists.
+
+    With ``mergeable`` false only an identical file escapes being a collision: it
+    writes nothing, and every other rule would join this checkout's bytes with memory
+    the registry does not say is its own (`_checkout_role`).
+    """
+    found = {}
+    for rel in transferable:
+        target = _destination_for(rel, destination, state_destination) / rel
+        if target.exists() or paths.is_link(target):
+            rule = _merge_rule(rel, source / rel, target)
+            found[rel] = rule if mergeable or rule == RULE_IDENTICAL else None
+    return found
+
+
 def _git_tracked(root, relative):
     try:
         result = subprocess.run(
@@ -136,6 +418,8 @@ def plan(root=None):
         )
 
     project_id = data["project_id"]
+    role = _checkout_role(project_root, project_id)
+    bound_here = role == ROLE_BOUND
     inventory = _inventory(project_root)
     retained = sorted(rel for rel in inventory if _is_project_owned(rel))
     transferable = {rel: digest for rel, digest in inventory.items() if rel not in set(retained)}
@@ -149,18 +433,38 @@ def plan(root=None):
         for rel in transferable
         if _destination_for(rel, destination, state_destination) is state_destination
     )
-    collisions = sorted(
-        rel
-        for rel in transferable
-        if (_destination_for(rel, destination, state_destination) / rel).exists()
+    rules = _rules(source, transferable, destination, state_destination, mergeable=bound_here)
+    collisions = sorted(rel for rel, rule in rules.items() if rule is None)
+    merges = sorted(
+        rel for rel, rule in rules.items() if rule not in (None, RULE_IDENTICAL)
     )
+    identical = sorted(rel for rel, rule in rules.items() if rule == RULE_IDENTICAL)
+    plain = [rel for rel in transferable if rel not in rules]
+    plain_machine = len(set(plain) & set(machine_local))
 
     actions = [
         "copy {} portable file(s) from .dev-team-agents/{}/ to {}".format(
-            len(transferable) - len(machine_local), project.LEGACY_MEMORY_DIR, destination
+            len(plain) - plain_machine, project.LEGACY_MEMORY_DIR, destination
         ),
-        "copy {} machine-local file(s) to {}".format(len(machine_local), state_destination),
-        "verify every copied file by sha256",
+        "copy {} machine-local file(s) to {}".format(plain_machine, state_destination),
+    ]
+    if merges:
+        actions.append(
+            "merge {} file(s) into the copy the data store already holds, the project's "
+            "copy being the live one: {}".format(
+                len(merges),
+                ", ".join("{} ({})".format(rel, _RULE_LABELS[rules[rel]]) for rel in merges),
+            )
+        )
+        actions.append(
+            "keep the store's previous copy of each merged file in the data-store quarantine"
+        )
+    if identical:
+        actions.append(
+            "skip {} file(s) the data store already holds unchanged".format(len(identical))
+        )
+    actions += [
+        "verify every copied or merged file by sha256",
         "move the original directory to the data-store quarantine",
         "set layout = {} in .dev-team-agents/project.json".format(project.CURRENT_LAYOUT),
         "rewrite the managed .gitignore block without the user-data entries",
@@ -174,7 +478,12 @@ def plan(root=None):
     if collisions:
         actions.insert(
             0,
-            "REFUSE: {} file(s) already exist at the destination".format(len(collisions)),
+            "REFUSE: {} file(s) already exist at the destination and {}".format(
+                len(collisions),
+                "have no merge rule"
+                if bound_here
+                else _UNMERGED[role][0],
+            ),
         )
 
     return {
@@ -189,6 +498,8 @@ def plan(root=None):
         "machine_local": machine_local,
         "retained": retained,
         "collisions": collisions,
+        "merges": merges,
+        "bound_here": bound_here,
         "git_tracked": [
             rel
             for rel in (
@@ -207,14 +518,17 @@ def apply(root=None, emitter=None):
     project_id = preview["project_id"]
 
     if preview["collisions"]:
+        unmerged = _UNMERGED.get(_checkout_role(project_root, project_id))
         raise ConflictError(
-            "{} file(s) already exist in the data store for this project".format(
-                len(preview["collisions"])
-            ),
+            "{} file(s) already exist in the data store for this project and cannot be "
+            "merged".format(len(preview["collisions"])),
             hint=(
-                "The destination is not empty. Inspect "
-                + preview["destination"]
-                + " and move or remove the conflicting files yourself."
+                unmerged[1]
+                if unmerged
+                else "They have no merge rule. Compare each with its copy under {} or {}, "
+                "move one of the two aside and run the upgrade again.".format(
+                    preview["destination"], preview["state_destination"]
+                )
             ),
             details={"collisions": preview["collisions"][:20]},
         )
@@ -239,11 +553,64 @@ def apply(root=None, emitter=None):
     before = _inventory(project_root)
 
     copied = []
-    if before:
+    merged_files = []
+    merged_backup = None
+    # What each target must hold afterwards. A plain copy and an unchanged file equal
+    # the source; a merged file equals the merge computed here, not either original.
+    expected = {}
+    # This lock keeps a second upgrade of the project out. It does not stop a writer
+    # that takes no lock, which is why each store file is compared again with what
+    # the merge read before it is replaced.
+    with store_lock("upgrade-{}".format(project_id)):
+        rules = _rules(
+            source,
+            [rel for rel in before if rel not in retained],
+            destination,
+            state_destination,
+            # Asked again under the lock: `bind` may have re-pointed the entry since.
+            mergeable=_checkout_role(project_root, project_id) == ROLE_BOUND,
+        )
+        unmergeable = sorted(rel for rel, rule in rules.items() if rule is None)
+        if unmergeable:
+            # The destination changed between the preview above and this lock.
+            raise ConflictError(
+                "{} file(s) appeared in the data store while the upgrade was "
+                "starting; nothing was copied".format(len(unmergeable)),
+                hint="Run the upgrade again.",
+                details={"collisions": unmergeable[:20]},
+            )
+        # Every merge is computed before the first write, so a file that cannot be
+        # merged after all stops the upgrade with the store untouched.
+        payloads = {}
+        for rel, rule in rules.items():
+            if rule == RULE_IDENTICAL:
+                continue
+            target = _destination_for(rel, destination, state_destination) / rel
+            payloads[rel] = (_merged(rule, source / rel, target), _digest(target))
+        stamp = time.strftime("%Y-%m-%d")
         for rel in before:
             if rel in retained:
                 continue
             target = _destination_for(rel, destination, state_destination) / rel
+            if rules.get(rel) == RULE_IDENTICAL:
+                expected[rel] = before[rel]
+                continue
+            if rel in payloads:
+                payload, read_digest = payloads[rel]
+                if _digest(target) != read_digest:
+                    raise ConflictError(
+                        "{} changed in the data store while it was being merged".format(rel),
+                        hint="Nothing was removed. Run the upgrade again.",
+                        details={"collisions": [rel]},
+                    )
+                # The store's copy is in quarantine before the new bytes replace it.
+                quarantine.keep_copy(target, project_id, rel, group=MERGED_GROUP, stamp=stamp)
+                merged_backup = quarantine.target_dir(project_id, group=MERGED_GROUP, stamp=stamp)
+                jsonio.write_bytes_atomic(target, payload)
+                expected[rel] = hashlib.sha256(payload).hexdigest()
+                merged_files.append(rel)
+                continue
+            expected[rel] = before[rel]
             jsonio.ensure_dir(target.parent)
             shutil.copy2(str(source / rel), str(target))
             try:
@@ -262,12 +629,9 @@ def apply(root=None, emitter=None):
         # exactly where it was.
         mismatched = [
             rel
-            for rel, digest in before.items()
-            if rel not in retained
-            and (
-                not _destination_for(rel, destination, state_destination).joinpath(rel).is_file()
-                or _digest(_destination_for(rel, destination, state_destination) / rel) != digest
-            )
+            for rel, digest in expected.items()
+            if not _destination_for(rel, destination, state_destination).joinpath(rel).is_file()
+            or _digest(_destination_for(rel, destination, state_destination) / rel) != digest
         ]
         if mismatched:
             raise EnvError(
@@ -373,6 +737,8 @@ def apply(root=None, emitter=None):
         "from_layout": preview["from_layout"],
         "to_layout": project.CURRENT_LAYOUT,
         "copied": len(copied),
+        "merged": sorted(merged_files),
+        "merged_backup": str(merged_backup) if merged_backup else None,
         "retained": sorted(retained),
         "destination": str(destination),
         "state_destination": str(state_destination),

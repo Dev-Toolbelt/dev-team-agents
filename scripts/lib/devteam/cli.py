@@ -1947,6 +1947,14 @@ def cmd_upgrade(args, emitter):
             "upgraded {}".format(result["path"]),
             "  layout      {} -> {}".format(result["from_layout"], result["to_layout"]),
             "  copied      {} file(s) to {}".format(result["copied"], result["destination"]),
+        ]
+        if result["merged"]:
+            lines.append(
+                "  merged      {} — the store's previous copies are in {}".format(
+                    ", ".join(result["merged"]), result["merged_backup"]
+                )
+            )
+        lines += [
             "  quarantine  {}".format(result["quarantined"] or "(nothing to move)"),
             "  pointers    {}, {}".format(result["state_pointer"], result["memory_pointer"]),
             "  exclude     {}".format(result["git_exclude"]),

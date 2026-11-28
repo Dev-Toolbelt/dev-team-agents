@@ -683,7 +683,17 @@ def is_machine_local_record(name):
     record nested one directory deeper escaped the check entirely.
     """
     base = os.path.basename(str(name)).lower()
-    return base.startswith(".") or base in MACHINE_LOCAL_RECORDS
+    return is_marker_record(base) or base in MACHINE_LOCAL_RECORDS
+
+
+def is_marker_record(name):
+    """True for a dot-prefixed basename: a cache, an ETag, a stamp or a session marker.
+
+    The class `is_machine_local_record` calls machine-local as a whole, named on its
+    own for the caller that needs to know a record is regenerable and not merely which
+    subtree it lands in (`upgrade` replaces a stale marker and merges nothing into it).
+    """
+    return os.path.basename(str(name)).startswith(".")
 
 
 def path_is_machine_local(relative):

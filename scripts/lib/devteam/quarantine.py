@@ -64,3 +64,26 @@ def move(source, project_id, group="pruned", stamp=None):
         destination = destination_dir / "{}.{}".format(src.name, int(time.time() * 1000))
     shutil.move(str(src), str(destination))
     return destination
+
+
+def keep_copy(source, project_id, relative, group="pruned", stamp=None):
+    """Copy the file ``source`` into quarantine as ``relative``; return the destination.
+
+    For a file that is about to be rewritten in place rather than retired: the original
+    stays where it is until the new content replaces it atomically, and the bytes it had
+    are already here if the rewrite turns out to be wrong. Owner-only like every store
+    file, whatever mode the source carried.
+    """
+    destination = target_dir(project_id, group=group, stamp=stamp) / relative
+    jsonio.ensure_dir(destination.parent)
+    if destination.exists() or paths.is_link(destination):
+        # Two rewrites of the same file on the same day: keep both.
+        destination = destination.with_name(
+            "{}.{}".format(destination.name, int(time.time() * 1000))
+        )
+    shutil.copy2(str(source), str(destination))
+    try:
+        destination.chmod(jsonio.STORE_FILE_MODE)
+    except OSError:
+        pass
+    return destination
