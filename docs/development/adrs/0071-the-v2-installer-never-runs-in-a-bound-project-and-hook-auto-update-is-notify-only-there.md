@@ -95,11 +95,12 @@ avoids the download and covers both callers.
 
 ### Negative
 - `auto_update: true` no longer applies an update in a bound project; the user runs `devteam update`.
-- The desktop app manages bound projects only and still presents the key there as "Update
-  automatically", behind a consent dialog and in an `Auto-update` column
-  (`app/src/renderer/preferences/schema.ts`, `app/src/main/ipc.ts`,
-  `app/src/renderer/screens/ProjectList.tsx`). Those now describe a switch that does nothing. Changing
-  them is a follow-up to this ADR, not part of it.
+- The desktop app manages bound projects only, and it presented the key there as "Update
+  automatically", behind a consent dialog and in an `Auto-update` column: a switch that does nothing.
+  The follow-up removed all three. From app 0.1.7 the app does not show `auto_update` and its main
+  process refuses every write to it (`INERT_KEYS` in `app/src/renderer/preferences/schema.ts`,
+  `readonly` in `app/src/shared/preferenceRules.ts`); ADR-0015 carries the amendment to its
+  consent-key rule. A stored `true` stays inert until `devteam prefs unset auto_update` removes it.
 - A checkout made under a group-writable umask no longer sources `lib/state.sh` and `lib/python.sh`
   beside `install.sh`; it takes the inline fallbacks.
 - Until a release with the guard is published, a machine with `auto_update` on and a core behind the
