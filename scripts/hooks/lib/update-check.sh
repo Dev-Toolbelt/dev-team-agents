@@ -231,6 +231,14 @@ uc_notify() {
     DEVTEAM_NOTIFY_SUPPRESS=false devteam_notify "info" "$code" "$msg" 0 "${code}:${msg}"
 }
 
+# uc_is_bound <path-to-.dev-team-agents>
+# True for a v3-bound project. Anything at project.json counts — a file, a link
+# (dangling included), a directory — the same test as scripts/install.sh and
+# scripts/lib/bound-project-guard.sh (ADR-0071).
+uc_is_bound() {
+    [ -e "$1/project.json" ] || [ -L "$1/project.json" ]
+}
+
 # uc_message <updated|available> <lang> <current> <latest>
 uc_message() {
     local kind="$1" lang="$2" current="${3#v}" latest="${4#v}"
@@ -244,25 +252,26 @@ uc_message() {
     fi
     # A v3-bound project is updated by the CLI; `update.sh` refuses to run there
     # (scripts/lib/bound-project-guard.sh), so naming it would send the user to a
-    # command that only prints this same advice back.
+    # command that only prints this same advice back. Auto-update does not apply
+    # there either (uc_perform_auto_update refuses, ADR-0071), so the line that
+    # advertises it is left out rather than naming a switch that changes nothing.
     local run="bash .dev-team-agents/scripts/update.sh" auto="update.sh --enable-auto"
     local root
     root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-    if [ -f "$root/.dev-team-agents/project.json" ]; then
+    if uc_is_bound "$root/.dev-team-agents"; then
         run="devteam update"
-        auto="devteam prefs set auto_update true"
+        auto=""
     fi
+    local head_line run_label
     case "$lang" in
-        pt-BR|pt*) printf '%s' "Atualização disponível: $current → $latest
- Execute: $run
- Auto-update: $auto" ;;
-        es*)       printf '%s' "Actualización disponible: $current → $latest
- Ejecuta: $run
- Auto-update: $auto" ;;
-        *)         printf '%s' "Update available: $current → $latest
- Run: $run
- Auto-update: $auto" ;;
+        pt-BR|pt*) head_line="Atualização disponível: $current → $latest"; run_label="Execute" ;;
+        es*)       head_line="Actualización disponible: $current → $latest"; run_label="Ejecuta" ;;
+        *)         head_line="Update available: $current → $latest"; run_label="Run" ;;
     esac
+    printf '%s\n %s: %s' "$head_line" "$run_label" "$run"
+    if [ -n "$auto" ]; then
+        printf '\n Auto-update: %s' "$auto"
+    fi
 }
 
 # ── Auto-update ───────────────────────────────────────────────────────────────
@@ -297,6 +306,19 @@ uc_perform_auto_update() {
     if [ -z "$install_dir" ]; then
         install_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." 2>/dev/null && pwd)" || return 1
     fi
+
+    # A v3-bound project is never auto-updated from a hook (ADR-0071). The
+    # installer fetched below is the v2 one: it replaces `.dev-team-agents/`
+    # wholesale, bind pointers and `project.json` included. Returning 1 sends
+    # the caller down its "update available" branch, which names `devteam update`.
+    # Checked before the fetch library is sourced, so nothing is downloaded. The
+    # current directory is checked too: it is where the installer would write,
+    # and with no <install_dir> argument the fallback above resolves to wherever
+    # this library lives, which in a link-mode bind is the core store.
+    if uc_is_bound "$install_dir" || uc_is_bound "$(pwd)/.dev-team-agents"; then
+        return 1
+    fi
+
     fetch_lib="$install_dir/scripts/lib/installer-fetch.sh"
 
     if [ ! -f "$fetch_lib" ]; then
