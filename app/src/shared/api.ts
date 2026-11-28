@@ -175,10 +175,13 @@ export interface ProjectRecord {
   readonly layout: number | null;
   readonly upgrade_available: boolean | null;
   /**
-   * The resolved values the Projects table shows as badges, from `list --json`. Absent
-   * entirely on a CLI that predates the field, and each key is `null` when the CLI could
-   * not resolve it — either way the UI renders a neutral dash, never "Off". Silence is
+   * Resolved values from `list --json`, most of which the Projects table shows as badges.
+   * Absent entirely on a CLI that predates the field, and each key is `null` when the CLI
+   * could not resolve it — either way the UI renders a neutral dash, never "Off". Silence is
    * silence, as with `path_exists`.
+   *
+   * `auto_update` is kept so the row mirrors the CLI's shape, and is read, but the table has
+   * no column for it: the key does nothing in a bound project (ADR-0071).
    *
    * `suppress_notifications` is `true`/`false` or the list of muted notification types;
    * suppressing is the *negative* reading, so `true` is "Off" and `false` or `[]` is "On".

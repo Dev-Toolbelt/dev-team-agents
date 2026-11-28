@@ -281,9 +281,6 @@ export function ProjectRow({
         )}
       </TableCell>
       <TableCell>
-        <PreferenceBadge on={project.preferences?.auto_update ?? null} />
-      </TableCell>
-      <TableCell>
         <PreferenceBadge on={project.preferences?.worktree_active ?? null} />
       </TableCell>
       <TableCell>{notificationsBadge(project.preferences?.suppress_notifications)}</TableCell>

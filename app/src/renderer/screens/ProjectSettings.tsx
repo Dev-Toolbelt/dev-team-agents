@@ -37,6 +37,7 @@ import {
   BOOLEAN_SELECT_KEYS,
   FIELD_BY_KEY,
   FIELDS,
+  INERT_KEYS,
   RETIRED_KEYS,
   GROUPS,
   crossFieldErrors,
@@ -417,7 +418,7 @@ export function ProjectSettings({
 
   const problem = state.phase === 'done' && !state.result.ok ? state.result : null;
   const others = (loaded === null ? [] : Object.keys(loaded.values))
-    .filter((key) => !FIELD_BY_KEY.has(key) && !RETIRED_KEYS.has(key) && !key.startsWith('_'))
+    .filter((key) => !FIELD_BY_KEY.has(key) && !RETIRED_KEYS.has(key) && !INERT_KEYS.has(key) && !key.startsWith('_'))
     .sort();
   const groups = GROUPS.map((group) => ({
     group,

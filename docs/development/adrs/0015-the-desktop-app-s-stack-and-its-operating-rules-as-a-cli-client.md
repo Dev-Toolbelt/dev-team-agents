@@ -3,7 +3,7 @@
 **Date:** 2026-09-28
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
-**Amended by:** ADR-0024 (app runs `devteam cred local` commands for credentials editing); ADR-0046 (§ 7: a hidden value of the local credentials file enters the main process, never the renderer, to be copied)
+**Amended by:** ADR-0024 (app runs `devteam cred local` commands for credentials editing); ADR-0046 (§ 7: a hidden value of the local credentials file enters the main process, never the renderer, to be copied); the app's follow-up to ADR-0071 (`auto_update` does nothing in a bound project, so the app neither shows nor writes it)
 
 ## Context
 
@@ -515,6 +515,12 @@ Every row is a condition in the shipped code or in the shipped absence of code.
 >   a boolean in an integer key.
 > - **Turning a consent key on (`telemetry`, `auto_update`) asks in a native dialog** the renderer
 >   can neither draw nor answer; declining writes nothing from the batch.
+>   *Amendment, the follow-up ADR-0071 names:* `auto_update` left this rule. The key does nothing
+>   in a bound project, the only kind the app manages, so the app does not show it (`INERT_KEYS` in
+>   `preferences/schema.ts`, no `Auto-update` column) and the main process refuses every write to it
+>   (`readonly` in `preferenceRules.ts`). `telemetry` is the one consent key the dialog covers. A
+>   stored `true` is inert too and can stay; `devteam prefs unset auto_update --scope project` (or
+>   `--scope global`) removes it.
 > - **"Reset to inherited" shows what it resets to.** The main process reads `prefs list` in the
 >   app's own `userData` — never a project — and trusts it only when the CLI answers
 >   `project_id: null`; that cascade is the value a project key falls back to.
