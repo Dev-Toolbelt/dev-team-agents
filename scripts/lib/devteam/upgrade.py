@@ -105,7 +105,8 @@ def _inventory(root):
     found = {}
     for path in sorted(source.rglob("*")):
         if path.is_file() and not path.is_symlink():
-            rel = str(path.relative_to(source))
+            # "/" on every platform: these names go out in `--json` and the app reads them.
+            rel = path.relative_to(source).as_posix()
             if rel == credentials_local.FILE_NAME:
                 # ADR-0024: never copied into the store; `apply` relocates it to the root.
                 continue

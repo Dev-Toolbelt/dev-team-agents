@@ -1022,7 +1022,7 @@ class UpgradeMergeTest(StoreTestCase):
             (side / ".tree").mkdir()
             (side / ".tree" / "config").write_text(side.name + "\n", encoding="utf-8")
         # The plan names a file by its path under the memory directory, in the platform's form.
-        self._assert_refused(root, [str(Path(".tree") / "config")], portable, machine)
+        self._assert_refused(root, [".tree/config"], portable, machine)
 
     def test_a_record_that_cannot_be_read_as_text_or_parsed_refuses(self):
         cases = {
