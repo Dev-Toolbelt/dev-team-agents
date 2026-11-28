@@ -7,6 +7,10 @@ Skills written and maintained outside this repository, vendored unchanged so the
 | `ui-ux-pro-max` | [nextlevelbuilder/ui-ux-pro-max-skill](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | MIT | `ui-ux-pro-max/LICENSE` |
 | `impeccable` | [pbakaus/impeccable](https://github.com/pbakaus/impeccable) | Apache-2.0 | `impeccable/LICENSE`, `impeccable/NOTICE.md` |
 | `emil-design-eng` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | `emil-design-eng/LICENSE` |
+| `review-animations` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | `review-animations/LICENSE` |
+| `break-ui` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | `break-ui/LICENSE` |
+| `mobile-native` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | `mobile-native/LICENSE` |
+| `animation-performance` | [emilkowalski/skills](https://github.com/emilkowalski/skills) | MIT | `animation-performance/LICENSE` |
 | `stop-slop` | [hardikpandya/stop-slop](https://github.com/hardikpandya/stop-slop) | MIT | `stop-slop/LICENSE` |
 | `security-audit` | [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) | MIT | `security-audit/LICENSE` |
 | `modern-web-guidance` | [GoogleChrome/modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) | Apache-2.0 | `modern-web-guidance/LICENSE` |
@@ -20,3 +24,5 @@ The pinned commit, upstream path and content hash of each one are in `sources.js
 - `impeccable` ships as instructions only: its launcher and the engine binary it downloads are deliberately left out.
 - `modern-web-guidance` ships as Markdown only. Its command-line tool is an unpinned npm package that is never run: agents read `guides/` directly, and `scripts/hooks/pre-tool-use/03c-modern-web-guidance-guard.sh` refuses the attempt. Its Baseline statuses are those of the pinned commit, so bump the pin when they matter.
 - Agents load these skills through the routing skill of their category: `skills/design/third-party-design-skills/SKILL.md` for design, `skills/shared/third-party-writing-skills/SKILL.md` for writing, `skills/security/third-party-security-skills/SKILL.md` for security, `skills/architecture/third-party-web-skills/SKILL.md` for the web platform. The routing skill also limits what their scripts may run and which upstream rules apply.
+
+The Emil Kowalski skills reference siblings that are not vendored (`animate`, `animate-expo`, `choreograph`, `prototype`). Vendoring one of them is a decision of its own, reviewed like any other.
