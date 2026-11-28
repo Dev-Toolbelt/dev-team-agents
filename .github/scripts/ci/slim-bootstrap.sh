@@ -26,8 +26,17 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 # Note: Cross-CLI plumbing (opencode/Codex render engine and installer scripts)
 # is now INCLUDED in the slim Claude install so users can add Codex or opencode
 # support without network access. These are no longer stripped.
-SLIM_STRIP_LIST=()
-SLIM_STRIP_DIRS=()
+#
+# The entries below are repo-level dotfiles and this repository's own bind. They
+# are asserted, not just documented: v2.50.3 shipped all four into user projects.
+SLIM_STRIP_LIST=(
+  ".gitattributes"
+  ".gitleaks.toml"
+  ".gitleaksignore"
+)
+SLIM_STRIP_DIRS=(
+  ".dev-team-agents"
+)
 
 # Files that MUST still appear in slim scripts/ (Claude runtime essentials).
 # install.sh itself is intentionally NOT in this list — it's stripped by
@@ -129,8 +138,9 @@ KEEP_ROOT_PARSED=()
 read -r -a KEEP_ROOT_PARSED <<<"$KEEP_ROOT_DECL"
 echo "allowlist parsed from install.sh: ${KEEP_ROOT_PARSED[*]}"
 
-# The loop from scripts/install.sh, iterating `/*` so dotfiles are untouched
-# exactly as they are there, and removing every root entry not in the allowlist.
+# The loop from scripts/install.sh, with the same three globs — `/*` alone skips
+# dot entries, which is how v2.50.3 shipped four of them — removing every root
+# entry not in the allowlist.
 #
 # One deliberate difference: the removal is an `if`, not install.sh's
 # `[ "$keep" = false ] && rm -rf "$item"`. That form makes a kept entry the last
@@ -139,8 +149,8 @@ echo "allowlist parsed from install.sh: ${KEEP_ROOT_PARSED[*]}"
 # alphabetically last root entry happens to be one it removes.
 apply_root_allowlist() {
   local root="$1" item name k keep
-  for item in "$root"/*; do
-    [ -e "$item" ] || continue
+  for item in "$root"/* "$root"/.[!.]* "$root"/..?*; do
+    if [ ! -e "$item" ] && [ ! -L "$item" ]; then continue; fi
     name="$(basename "$item")"
     keep=false
     for k in "${KEEP_ROOT_PARSED[@]}"; do
@@ -148,6 +158,27 @@ apply_root_allowlist() {
     done
     if [ "$keep" = false ]; then rm -rf "$item"; fi
   done
+}
+
+# The glob in apply_root_allowlist is a copy, so pin it to the original: if
+# install.sh stops iterating dot entries this section would go on passing against
+# its own loop while the real one shipped them.
+if ! grep -qF 'for item in "$EXTRACTED_ROOT"/* "$EXTRACTED_ROOT"/.[!.]* "$EXTRACTED_ROOT"/..?*; do' "$SOURCE/scripts/install.sh"; then
+  echo "allowlist: CANNOT RUN — the KEEP_ROOT loop in scripts/install.sh no longer iterates" >&2
+  echo "  \"\$EXTRACTED_ROOT\"/* .[!.]* ..?* — re-point this check at the loop it has now." >&2
+  exit 2
+fi
+
+# No root entry whose name starts with a dot may survive strip + allowlist: the
+# repository's own bind, its git/CI/secret-scan config, and whatever dotfile it
+# gains next.
+assert_no_root_dot_entries() {
+  local root="$1" label="$2" hits
+  hits="$(cd "$root" && find . -mindepth 1 -maxdepth 1 -name '.*' -print 2>/dev/null || true)"
+  [ -n "$hits" ] || return 0
+  echo "allowlist: FAIL — ${label} still carries root dot entries after strip + allowlist:" >&2
+  printf '%s\n' "$hits" | sed 's/^/    /' >&2
+  return 1
 }
 
 # Names and extensions that must not survive anywhere in an installed project.
@@ -206,8 +237,12 @@ touch "$ALLOW_STAGING/app/package.json" \
       "$ALLOW_STAGING/app/node_modules/electron/package.json" \
       "$ALLOW_STAGING/app/release/dev-team-agents.dmg" \
       "$ALLOW_STAGING/app/release/app.asar"
+# Dot entries no strip rule names, so only the allowlist can remove them.
+mkdir -p "$ALLOW_STAGING/.dev-team-agents" "$ALLOW_STAGING/.future-tool"
+touch "$ALLOW_STAGING/.env.example" "$ALLOW_STAGING/..odd" "$ALLOW_STAGING/.dev-team-agents/project.json"
 apply_root_allowlist "$ALLOW_STAGING"
 apply_strip "$ALLOW_STAGING"
+assert_no_root_dot_entries "$ALLOW_STAGING" "the synthetic root" || fail=1
 
 if [ -e "$ALLOW_STAGING/app" ]; then
   echo "allowlist: FAIL — app/ survived the KEEP_ROOT allowlist in scripts/install.sh." >&2
@@ -240,6 +275,7 @@ done
 #     complete and nothing below reads it again.
 apply_root_allowlist "$STAGING"
 assert_no_js_payload "$STAGING" "the stripped working tree" || fail=1
+assert_no_root_dot_entries "$STAGING" "the stripped working tree" || fail=1
 
 [ "$fail" -eq 0 ] || exit 1
 echo "root allowlist OK ✓  (app/, node_modules, lockfiles and packaged builds cannot reach a user project)"

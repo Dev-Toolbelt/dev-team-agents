@@ -35,3 +35,12 @@
 # Verified after adding this line: scripts/cli/devteam and scripts/lib/devteam/*.py
 # (the Homebrew formula's whole payload) and all five KEEP_ROOT trees still ship.
 app/ export-ignore
+
+# Keep this repository's own bind out of the release archive. The repository is a bound
+# project, so `.dev-team-agents/` is tracked here; in the archive it reached every v2
+# install as a nested `.dev-team-agents/.dev-team-agents/` holding this repository's
+# `project.json` and a `core-dir` with a path from the committing machine. Nothing reads
+# it from the archive: scripts/install.sh keeps only the root entries its KEEP_ROOT names,
+# and `devteam update` copies its own allowlist. scripts/lib/strip-tarball.sh removes it as
+# well, for an archive that was not built by `git archive`.
+.dev-team-agents/ export-ignore
