@@ -99,7 +99,7 @@ Use **Smoke only** for quick post-deploy health checks. Use all three tiers for 
 - Use isolated, reproducible data sets — never share mutable state between test runs
 - Seed the minimum data needed to exercise the scenario; avoid reusing production snapshots
 - Clean up after each run to prevent cross-test pollution
-- For edge cases, prepare explicit fixtures: empty table, maximum records, special characters, boundary values
+- For edge cases, prepare explicit fixtures: empty table, maximum records, special characters, boundary values; for UI worst-case data, see the `break-ui` row of `skills/design/third-party-design-skills/SKILL.md`
 - Document the required seed state in the QA Report **Scope** section so results are reproducible
 
 ## Exploratory Testing
