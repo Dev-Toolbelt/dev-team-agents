@@ -20,10 +20,82 @@
 
 set -euo pipefail
 
+# ── A v3-bound project is never installed over (ADR-0071) ─────────────────────
+# `project.json` is what makes a project v3; a v2 install never has one. This
+# installer replaces `.dev-team-agents/` wholesale, which would take the bind's
+# pointers and that file with it. The first call below is the first thing the
+# script does: no download, no write and no sourced file comes before it. It is
+# inline rather than scripts/lib/bound-project-guard.sh because this script
+# usually runs from a temp file or a pipe, with no lib/ beside it. Session-start
+# hooks from releases that predate the guard in update-check.sh fetch THIS file,
+# so this check is the one that protects them. No environment override.
+#
+# Anything at that path counts — a regular file, a link (dangling included), a
+# directory: a damaged bind is still a bind. The git top-level is checked as
+# well as the current directory, so a run from a subfolder of a bound project
+# does not plant a v2 tree inside it.
+_dta_bound_at() {
+    [ -e "$1/.dev-team-agents/project.json" ] || [ -L "$1/.dev-team-agents/project.json" ]
+}
+_dta_refuse_if_bound() {
+    local _top
+    _top="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+    if _dta_bound_at "$(pwd)" || { [ -n "$_top" ] && _dta_bound_at "$_top"; }; then
+        echo "✗ This project is bound by the devteam CLI (v3); install.sh is the v2 installer." >&2
+        echo "  Nothing was changed. Run instead: devteam update" >&2
+        exit 2
+    fi
+}
+_dta_refuse_if_bound
+
+# ── Sibling libraries are sourced only from a directory nobody else can write ──
+# Only a BASH_SOURCE that names a real file counts as "this installer's
+# location". Piped into bash (`curl … | bash`) BASH_SOURCE is empty: a bare
+# `${BASH_SOURCE[0]}` is an unbound-variable error under `set -u`, which aborted
+# every piped install, and falling back to `.` would source ./lib/*.sh from the
+# user's project.
+#
+# A real file is not enough either. update.sh, rollback.sh and the auto-update
+# hook run a downloaded copy as `bash "$(mktemp)"`, so on Linux this script sits
+# in /tmp and "the lib/ beside it" is /tmp/lib — a path any local user can
+# create. A sibling is therefore sourced only when the script's directory, its
+# lib/ and the file itself are owned by the current user and writable by nobody
+# else. /tmp fails the ownership test, so a downloaded copy never sources
+# anything; a checkout or an installed tree passes it. A checkout made under a
+# group-writable umask fails it too and takes the inline fallbacks below, which
+# is the intended direction to be wrong in.
+_INSTALL_SH_DIR=""
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+    _INSTALL_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+_dta_private() {
+    local _mode
+    [ -O "$1" ] || return 1
+    _mode="$(ls -ldL "$1" 2>/dev/null)" || return 1
+    [ -n "$_mode" ] || return 1
+    # Mode string: character 6 is group-write, character 9 is other-write.
+    case "$_mode" in
+        ?????w*|????????w*) return 1 ;;
+    esac
+    return 0
+}
+# _dta_find_lib <name> — sets _DTA_LIB to the sibling's path when it may be sourced.
+_DTA_LIB=""
+_dta_find_lib() {
+    _DTA_LIB=""
+    [ -n "$_INSTALL_SH_DIR" ] || return 1
+    [ -f "$_INSTALL_SH_DIR/lib/$1" ] || return 1
+    _dta_private "$_INSTALL_SH_DIR" || return 1
+    _dta_private "$_INSTALL_SH_DIR/lib" || return 1
+    _dta_private "$_INSTALL_SH_DIR/lib/$1" || return 1
+    _DTA_LIB="$_INSTALL_SH_DIR/lib/$1"
+}
+
 # `python3` resolves to a working Python 3.9+ on Windows Git Bash too (see the file).
-_dta_py="$(dirname "${BASH_SOURCE[0]}")/lib/python.sh"
-# shellcheck source=lib/python.sh
-[ -f "$_dta_py" ] && . "$_dta_py"
+if _dta_find_lib python.sh; then
+    # shellcheck source=lib/python.sh
+    . "$_DTA_LIB"
+fi
 
 GITHUB_OWNER="Dev-Toolbelt"
 GITHUB_REPO="dev-team-agents"
@@ -52,20 +124,11 @@ case "$(uname -s 2>/dev/null)" in MINGW*|MSYS*) export MSYS=winsymlinks:nativest
 # through it on every run), so the fallback must not be a no-op stub —
 # it previously was, and installed_version silently never got written on
 # any real install or update.
-# ${BASH_SOURCE[0]:-$0} — when the script is piped straight into bash
-# (`curl ... | bash`), there is no source file and BASH_SOURCE is empty;
-# under `set -u` that made `${BASH_SOURCE[0]}` an unbound-variable error
-# before this fell back to $0.
-# Only a BASH_SOURCE that names a real file counts as "this installer's
-# location". Piped into bash, $0 is `bash`, whose dirname is `.` — falling back
-# to it would source ./lib/state.sh from the user's CWD, i.e. run project code.
-_INSTALL_SH_DIR=""
-if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
-    _INSTALL_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-fi
-if [ -n "$_INSTALL_SH_DIR" ] && [ -f "$_INSTALL_SH_DIR/lib/state.sh" ]; then
+# Which sibling may be sourced, and why a piped or downloaded copy never
+# sources one, is decided by _dta_find_lib above.
+if _dta_find_lib state.sh; then
     # shellcheck source=scripts/lib/state.sh
-    source "$_INSTALL_SH_DIR/lib/state.sh"
+    source "$_DTA_LIB"
 else
     state_get() {
         local key="$1"
@@ -399,7 +462,13 @@ mkdir -p "$(dirname "$INSTALL_DIR")"
 # Allowlist: only these top-level entries are distributed to users
 KEEP_ROOT=(agents scripts skills templates commands plugins)
 
-for item in "$EXTRACTED_ROOT"/*; do
+# The three globs together are every root entry, dot-prefixed ones included.
+# `/*` alone skips those, so the allowlist never applied to them and whatever
+# dotfile the repository gained next shipped unless strip-tarball.sh happened
+# to name it. Nothing dot-prefixed at the archive root belongs in a project.
+for item in "$EXTRACTED_ROOT"/* "$EXTRACTED_ROOT"/.[!.]* "$EXTRACTED_ROOT"/..?*; do
+    # An unmatched glob stays as its own literal text.
+    if [ ! -e "$item" ] && [ ! -L "$item" ]; then continue; fi
     name=$(basename "$item")
     keep=false
     for k in "${KEEP_ROOT[@]}"; do
@@ -415,8 +484,9 @@ for item in "$EXTRACTED_ROOT"/*; do
     fi
 done
 
-# Strip dotfiles/dotdirs (not matched by KEEP_ROOT glob above), repo-only
-# scripts, and cross-CLI plumbing. The exact list lives in
+# Strip repo-only scripts and cross-CLI plumbing inside the kept trees. Root
+# dotfiles are already gone (the loop above); apply_strip still names them, as
+# the backstop for a caller that strips without the allowlist. The exact list lives in
 # scripts/lib/strip-tarball.sh so the slim-shape CI contract test
 # (.github/scripts/ci/slim-bootstrap.sh) sources the SAME rules without duplication.
 #
@@ -458,6 +528,10 @@ if [ -f "$INSTALL_DIR/credentials.local.json" ] && [ ! -L "$INSTALL_DIR/credenti
     cp -p "$INSTALL_DIR/credentials.local.json" "$NEW_DIR/credentials.local.json"
     chmod 600 "$NEW_DIR/credentials.local.json"
 fi
+
+# A bind that appeared while this script was downloading (a `devteam bind` in
+# another terminal) is still a bind: check again before the first rename.
+_dta_refuse_if_bound
 
 if [ -d "$INSTALL_DIR" ]; then
     [ -d "$INSTALL_DIR/.git" ] && echo "→ Legacy git-based installation detected. Converting to tarball install..."

@@ -32,7 +32,7 @@ fi
 # ── A v3-bound project is updated by the CLI, never by this script ────────────
 # shellcheck source=scripts/lib/bound-project-guard.sh
 source "$SCRIPTS_DIR/lib/bound-project-guard.sh"
-refuse_if_bound "$INSTALL_DIR" "devteam update   (auto-update: devteam prefs set auto_update true|false)"
+refuse_if_bound "$INSTALL_DIR" "devteam update"
 
 # ── Enable / Disable auto-update ──────────────────────────────────────────────
 
