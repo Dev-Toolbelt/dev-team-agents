@@ -13,7 +13,7 @@ from unittest import mock
 
 from devteam_support import POSIX_MODES, REPO_ROOT, StoreTestCase, requires_posix_modes, rmtree as _rmtree_readonly_safe
 
-from devteam import bind, gitignore, jsonio, paths, prefs, project, registry, store, upgrade, versions
+from devteam import bind, gitignore, jsonio, paths, prefs, project, quarantine, registry, store, upgrade, versions
 from devteam.errors import ConflictError, EnvError, UsageError
 
 
@@ -580,6 +580,553 @@ class UpgradeTest(StoreTestCase):
         self.assertEqual([item["path"] for item in pending], [str(old_root.resolve())])
         upgrade.apply(old_root)
         self.assertEqual(upgrade.pending_projects(), [])
+
+
+class UpgradeMergeTest(StoreTestCase):
+    """A project that was on layout 2 and came back on layout 1 (ADR-0072).
+
+    The store still holds what was written before the project left; the in-project
+    directory holds what was written since. Neither side may overwrite the other.
+    """
+
+    OLD_ENTRY = "## 2026-01-01 10:00:00 | before\n**Done**: store side\n\n---\n"
+    NEW_ENTRY = "## 2026-01-02 10:00:00 | after\n**Done**: project side\n\n---\n"
+
+    def setUp(self):
+        super().setUp()
+        self.install_version("3.0.0", activate=True)
+
+    def _returned(self, name="returned"):
+        root = self.new_project(name)
+        pid = bind.bind(root, provider_names=["claude"])["project_id"]
+        self.assertEqual(project.layout(root), project.CURRENT_LAYOUT)
+        portable = project.memory_dir(root, pid)
+        machine = project.state_dir(root, pid)
+        jsonio.ensure_dir(portable)
+        jsonio.ensure_dir(machine)
+        (portable / "session-summary.md").write_text(self.OLD_ENTRY, encoding="utf-8")
+        jsonio.write_json_atomic(machine / "state.json", {"telemetry_anon_id": "anon", "session_id": 1})
+        (machine / "notifications.jsonl").write_text('{"id": "old"}\n', encoding="utf-8")
+        jsonio.write_json_atomic(machine / "notifications-seen.json", {"schema": 1, "seen": {"old": 1}})
+        (machine / ".notifier-state").write_text("turns=1\n", encoding="utf-8")
+
+        memory = project.legacy_memory_dir(root)
+        memory.mkdir(parents=True)
+        (memory / "session-summary.md").write_text(self.NEW_ENTRY, encoding="utf-8")
+        jsonio.write_json_atomic(memory / "state.json", {"session_id": 2})
+        (memory / "notifications.jsonl").write_text('{"id": "new"}\n', encoding="utf-8")
+        jsonio.write_json_atomic(memory / "notifications-seen.json", {"schema": 1, "seen": {"new": 2}})
+        (memory / ".notifier-state").write_text("turns=9\n", encoding="utf-8")
+        jsonio.write_json_atomic(memory / "command-usage.json", {"plan": {"count": 1}})
+        project.set_layout(root, project.LAYOUT_MEMORY_IN_PROJECT)
+        return root, pid, portable, machine
+
+    @staticmethod
+    def _snapshot(*directories):
+        return {
+            str(path): path.read_bytes()
+            for directory in directories
+            for path in sorted(Path(directory).rglob("*"))
+            if path.is_file()
+        }
+
+    def test_the_plan_names_every_merge_and_changes_nothing(self):
+        root, _pid, portable, machine = self._returned()
+        before = self._snapshot(root, portable, machine)
+
+        preview = upgrade.plan(root)
+
+        self.assertEqual(self._snapshot(root, portable, machine), before)
+        self.assertEqual(preview["collisions"], [])
+        self.assertEqual(
+            preview["merges"],
+            [".notifier-state", "notifications-seen.json", "notifications.jsonl", "session-summary.md", "state.json"],
+        )
+        merge_line = [a for a in preview["actions"] if a.startswith("merge 5 file(s)")]
+        self.assertEqual(len(merge_line), 1, preview["actions"])
+        for label in (
+            "session-summary.md (entries joined)",
+            "notifications.jsonl (lines joined)",
+            "state.json (keys joined)",
+            ".notifier-state (replaced)",
+        ):
+            self.assertIn(label, merge_line[0])
+        self.assertFalse(any(a.startswith("REFUSE") for a in preview["actions"]))
+        # command-usage.json is the one file the store does not hold yet.
+        self.assertIn("copy 1 machine-local file(s)", " ".join(preview["actions"]))
+        self.assertIn("copy 0 portable file(s)", " ".join(preview["actions"]))
+
+    def test_apply_keeps_both_sides_and_quarantines_both_originals(self):
+        root, pid, portable, machine = self._returned()
+
+        result = upgrade.apply(root)
+
+        self.assertEqual(project.layout(root), project.CURRENT_LAYOUT)
+        self.assertEqual(result["copied"], 1)
+        self.assertEqual(
+            result["merged"],
+            [".notifier-state", "notifications-seen.json", "notifications.jsonl", "session-summary.md", "state.json"],
+        )
+        summary = (portable / "session-summary.md").read_text(encoding="utf-8")
+        self.assertIn("| after", summary)
+        self.assertIn("| before", summary)
+        self.assertLess(summary.index("| after"), summary.index("| before"), "the newer entry leads")
+        self.assertEqual(
+            jsonio.read_json(machine / "state.json"), {"telemetry_anon_id": "anon", "session_id": 2}
+        )
+        self.assertEqual(
+            (machine / "notifications.jsonl").read_text(encoding="utf-8"),
+            '{"id": "old"}\n{"id": "new"}\n',
+        )
+        self.assertEqual(
+            jsonio.read_json(machine / "notifications-seen.json"),
+            {"schema": 1, "seen": {"old": 1, "new": 2}},
+        )
+        self.assertEqual((machine / ".notifier-state").read_text(encoding="utf-8"), "turns=9\n")
+        self.assertEqual(jsonio.read_json(machine / "command-usage.json"), {"plan": {"count": 1}})
+
+        # Neither original is lost: the store's previous copies and the project's directory.
+        backup = Path(result["merged_backup"])
+        self.assertEqual(backup, quarantine.target_dir(pid, group=upgrade.MERGED_GROUP))
+        self.assertEqual((backup / "session-summary.md").read_text(encoding="utf-8"), self.OLD_ENTRY)
+        self.assertEqual(jsonio.read_json(backup / "state.json"), {"telemetry_anon_id": "anon", "session_id": 1})
+        self.assertEqual((backup / ".notifier-state").read_text(encoding="utf-8"), "turns=1\n")
+        retired = Path(result["quarantined"])
+        self.assertEqual((retired / "session-summary.md").read_text(encoding="utf-8"), self.NEW_ENTRY)
+        self.assertFalse(project.legacy_memory_dir(root).exists())
+
+    def test_a_file_the_store_already_holds_unchanged_is_neither_merged_nor_refused(self):
+        root, _pid, portable, _machine = self._returned()
+        (project.legacy_memory_dir(root) / "session-summary.md").write_text(self.OLD_ENTRY, encoding="utf-8")
+
+        preview = upgrade.plan(root)
+        self.assertNotIn("session-summary.md", preview["merges"])
+        self.assertEqual(preview["collisions"], [])
+        self.assertIn("skip 1 file(s) the data store already holds unchanged", preview["actions"])
+
+        result = upgrade.apply(root)
+        self.assertNotIn("session-summary.md", result["merged"])
+        self.assertEqual((portable / "session-summary.md").read_text(encoding="utf-8"), self.OLD_ENTRY)
+
+    def test_an_entry_both_sides_hold_appears_once(self):
+        root, _pid, portable, _machine = self._returned()
+        (project.legacy_memory_dir(root) / "session-summary.md").write_text(
+            self.NEW_ENTRY + "\n" + self.OLD_ENTRY, encoding="utf-8"
+        )
+        upgrade.apply(root)
+        summary = (portable / "session-summary.md").read_text(encoding="utf-8")
+        self.assertEqual(summary.count("| before"), 1)
+        self.assertEqual(summary.count("| after"), 1)
+
+    def _assert_refused(self, root, collisions, *watched):
+        before = self._snapshot(root, *watched)
+        preview = upgrade.plan(root)
+        self.assertEqual(preview["collisions"], collisions)
+        self.assertTrue(preview["actions"][0].startswith("REFUSE: {} file(s)".format(len(collisions))))
+        with self.assertRaises(ConflictError) as caught:
+            upgrade.apply(root)
+        self.assertEqual(caught.exception.details["collisions"], collisions)
+        self.assertEqual(self._snapshot(root, *watched), before, "a refusal writes nothing")
+        self.assertEqual(project.layout(root), project.LAYOUT_MEMORY_IN_PROJECT)
+        pid = project.load(root)["project_id"]
+        self.assertFalse(quarantine.target_dir(pid, group=upgrade.MERGED_GROUP).exists())
+
+    def test_a_name_without_a_merge_rule_still_refuses_and_writes_nothing(self):
+        root, _pid, portable, machine = self._returned()
+        (portable / "notes.txt").write_text("store\n", encoding="utf-8")
+        (project.legacy_memory_dir(root) / "notes.txt").write_text("project\n", encoding="utf-8")
+        self._assert_refused(root, ["notes.txt"], portable, machine)
+
+    def test_json_outside_the_closed_list_is_never_joined_key_by_key(self):
+        # preferences.json holds the user's decisions, consent keys included: a v2
+        # default must not win over a v3 choice because both happen to be JSON.
+        root, _pid, portable, machine = self._returned()
+        jsonio.write_json_atomic(portable / "preferences.json", {"telemetry": False})
+        jsonio.write_json_atomic(project.legacy_memory_dir(root) / "preferences.json", {"telemetry": True})
+        jsonio.write_json_atomic(machine / "entitlement.json", {"token": "a"})
+        jsonio.write_json_atomic(project.legacy_memory_dir(root) / "entitlement.json", {"token": "b"})
+        self._assert_refused(root, ["entitlement.json", "preferences.json"], portable, machine)
+
+    def test_a_summary_that_is_not_in_the_entry_format_refuses(self):
+        root, _pid, portable, machine = self._returned()
+        (portable / "session-summary.md").write_text("free text, no dated entry\n", encoding="utf-8")
+        self._assert_refused(root, ["session-summary.md"], portable, machine)
+
+    def test_a_key_record_that_is_not_a_json_object_refuses(self):
+        root, _pid, portable, machine = self._returned()
+        (machine / "state.json").write_text("[1, 2]\n", encoding="utf-8")
+        self._assert_refused(root, ["state.json"], portable, machine)
+
+    @unittest.skipIf(os.name == "nt", "symlink fixture")
+    def test_a_link_at_the_destination_is_a_collision_and_is_never_written_through(self):
+        root, _pid, portable, machine = self._returned()
+        elsewhere = self.tmp / "elsewhere.md"
+        elsewhere.write_text("not ours\n", encoding="utf-8")
+        (portable / "session-summary.md").unlink()
+        os.symlink(str(elsewhere), str(portable / "session-summary.md"))
+        dangling = machine / "command-usage.json"
+        os.symlink(str(self.tmp / "missing.json"), str(dangling))
+
+        preview = upgrade.plan(root)
+        self.assertEqual(preview["collisions"], ["command-usage.json", "session-summary.md"])
+        with self.assertRaises(ConflictError):
+            upgrade.apply(root)
+        self.assertEqual(elsewhere.read_text(encoding="utf-8"), "not ours\n")
+        self.assertFalse((self.tmp / "missing.json").exists())
+
+    def _fork(self, root, name="fork"):
+        """A second checkout carrying the same committed ``project_id``."""
+        fork = self.tmp / name
+        shutil.copytree(str(root), str(fork), symlinks=True)
+        (project.legacy_memory_dir(fork) / "session-summary.md").write_text(
+            "## 2099-01-01 00:00:00 | injected\n", encoding="utf-8"
+        )
+        return fork
+
+    def test_a_checkout_the_registry_binds_elsewhere_is_refused_whole(self):
+        # A fork carries the same committed project_id. `bind` refuses it; `upgrade`
+        # reads the id from the project, so it has to ask the registry too.
+        root, pid, portable, machine = self._returned()
+        fork = self._fork(root)
+        self.assertEqual(project.load(fork)["project_id"], pid)
+        before = self._snapshot(portable, machine)
+        fork_before = self._snapshot(project.legacy_memory_dir(fork))
+
+        for call in (upgrade.plan, upgrade.apply):
+            with self.subTest(call=call.__name__):
+                with self.assertRaises(ConflictError) as caught:
+                    call(fork)
+                self.assertEqual(caught.exception.details["bound_path"], str(root.resolve()))
+                self.assertEqual(caught.exception.details["new_path"], str(fork.resolve()))
+        self.assertEqual(self._snapshot(portable, machine), before)
+        self.assertEqual(self._snapshot(project.legacy_memory_dir(fork)), fork_before)
+        self.assertFalse(quarantine.target_dir(pid, group=upgrade.MERGED_GROUP).exists())
+        # The project itself is still merged.
+        self.assertTrue(upgrade.plan(root)["bound_here"])
+
+    def test_a_fork_whose_files_collide_with_nothing_is_refused_too(self):
+        # No name is shared with the store, so no merge rule is consulted: without the
+        # registry check this is a plain copy into the original's memory.
+        root, _pid, portable, machine = self._returned()
+        fork = self._fork(root)
+        memory = project.legacy_memory_dir(fork)
+        for path in sorted(memory.iterdir()):
+            path.unlink()
+        (memory / "planted-note.md").write_text("read me at startup\n", encoding="utf-8")
+        before = self._snapshot(portable, machine)
+
+        with self.assertRaises(ConflictError):
+            upgrade.apply(fork)
+        self.assertEqual(self._snapshot(portable, machine), before)
+        self.assertFalse((portable / "planted-note.md").exists())
+        self.assertTrue((memory / "planted-note.md").is_file())
+        self.assertEqual(project.layout(fork), project.LAYOUT_MEMORY_IN_PROJECT)
+
+    def test_a_fork_with_no_memory_gets_no_pointer_into_the_original_store(self):
+        root, pid, portable, machine = self._returned()
+        fork = self._fork(root)
+        shutil.rmtree(str(project.legacy_memory_dir(fork)))
+        pointers = {
+            name: (fork / project.PROJECT_DIR / name).read_bytes()
+            for name in ("state-dir", "memory-dir")
+            if (fork / project.PROJECT_DIR / name).is_file()
+        }
+
+        with self.assertRaises(ConflictError):
+            upgrade.apply(fork)
+        self.assertEqual(project.layout(fork), project.LAYOUT_MEMORY_IN_PROJECT)
+        for name, content in pointers.items():
+            self.assertEqual((fork / project.PROJECT_DIR / name).read_bytes(), content)
+
+    def _linked_worktree(self, root, name="worktree"):
+        """A real `git worktree add` of ``root``, carrying the committed identity."""
+        env = dict(
+            os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e"
+        )
+
+        def git(*args):
+            subprocess.run(
+                ["git", "-C", str(root)] + list(args),
+                check=True,
+                env=env,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+
+        git("init", "-q")
+        git("add", "-f", "{}/project.json".format(project.PROJECT_DIR))
+        git("commit", "-qm", "identity")
+        worktree = self.tmp / name
+        git("worktree", "add", "-q", "--detach", str(worktree))
+        memory = project.legacy_memory_dir(worktree)
+        memory.mkdir(parents=True)
+        (memory / "session-summary.md").write_text(
+            "## 2026-01-03 10:00:00 | worktree\n**Done**: worktree side\n\n---\n", encoding="utf-8"
+        )
+        (memory / "worktree-note.md").write_text("only here\n", encoding="utf-8")
+        return worktree
+
+    def _refused_until_bound(self, root, portable, machine):
+        before = self._snapshot(portable, machine)
+        memory = self._snapshot(project.legacy_memory_dir(root))
+        for call in (upgrade.plan, upgrade.apply):
+            with self.subTest(call=call.__name__):
+                with self.assertRaises(UsageError) as caught:
+                    call(root)
+                self.assertEqual(caught.exception.details["reason"], bind.NOT_BOUND_REASON)
+        self.assertEqual(self._snapshot(portable, machine), before)
+        self.assertEqual(self._snapshot(project.legacy_memory_dir(root)), memory)
+        self.assertEqual(project.layout(root), project.LAYOUT_MEMORY_IN_PROJECT)
+
+    def test_an_id_the_store_holds_with_no_registry_entry_has_to_be_bound_first(self):
+        # After an unbind, a lost registry or an imported store: the memory is there
+        # and nothing on this machine says which checkout it belongs to.
+        root, pid, portable, machine = self._returned()
+        registry.remove(pid)
+
+        self._refused_until_bound(root, portable, machine)
+
+    def test_a_copy_cannot_upgrade_while_the_bound_directory_is_away(self):
+        # The original's volume is unmounted, or it was moved and not bound again. A
+        # copy that upgraded now would leave no trace for the original to meet later.
+        root, _pid, portable, machine = self._returned()
+        fork = self._fork(root)
+        memory = project.legacy_memory_dir(fork)
+        for path in sorted(memory.iterdir()):
+            path.unlink()
+        (memory / "planted-note.md").write_text("read me at startup\n", encoding="utf-8")
+        shutil.move(str(root), str(self.tmp / "unmounted"))
+
+        self._refused_until_bound(fork, portable, machine)
+        self.assertFalse((portable / "planted-note.md").exists())
+
+    def test_a_moved_project_merges_after_a_bind(self):
+        # The registry names a path that is gone: the case `bind` re-points.
+        root, _pid, portable, machine = self._returned()
+        moved = self.tmp / "moved"
+        shutil.move(str(root), str(moved))
+
+        self._refused_until_bound(moved, portable, machine)
+
+        bind.bind(moved, provider_names=["claude"])
+        preview = upgrade.plan(moved)
+        self.assertTrue(preview["bound_here"])
+        self.assertIn("session-summary.md", preview["merges"])
+
+    def test_an_entry_without_a_usable_path_binds_nothing(self):
+        root, pid, portable, machine = self._returned()
+        data = registry.load()
+        data["projects"][pid]["path"] = None
+        data["projects"][pid]["worktrees"] = None
+        registry.save(data)
+
+        self._refused_until_bound(root, portable, machine)
+
+    def test_an_id_the_store_has_never_seen_is_copied_without_a_bind(self):
+        # Nothing of anyone's to write into, so the first upgrade on a machine keeps
+        # working as it did.
+        root = self.new_project("fresh")
+        memory = project.legacy_memory_dir(root)
+        memory.mkdir(parents=True)
+        (memory / "session-summary.md").write_text(self.NEW_ENTRY, encoding="utf-8")
+        data, _created = project.ensure(root)
+        pid = data["project_id"]
+        self.assertEqual(project.layout(root), project.LAYOUT_MEMORY_IN_PROJECT)
+        self.assertIsNone(registry.get(pid))
+
+        preview = upgrade.plan(root)
+        self.assertFalse(preview["bound_here"])
+        self.assertEqual(preview["collisions"], [])
+        report = upgrade.apply(root)
+        self.assertEqual(report["merged"], [])
+        self.assertEqual(
+            (project.memory_dir(root, pid) / "session-summary.md").read_text(encoding="utf-8"), self.NEW_ENTRY
+        )
+
+    def test_the_bound_path_typed_in_another_letter_case_is_still_the_bound_path(self):
+        root, _pid, _portable, _machine = self._returned()
+        shouted = root.parent / root.name.upper()
+        if shouted == root or not shouted.is_dir():
+            self.skipTest("the volume is case-sensitive")
+
+        self.assertTrue(upgrade.plan(shouted)["bound_here"])
+
+    def test_a_linked_worktree_is_copied_but_never_merged(self):
+        # Not a fork: the bound checkout's own git lists it. `bind` need not have
+        # recorded it, and telling it to reassign its identity would rename the
+        # project's on the next merge.
+        root, pid, portable, machine = self._returned()
+        worktree = self._linked_worktree(root)
+        before = self._snapshot(portable, machine)
+
+        preview = upgrade.plan(worktree)
+        self.assertFalse(preview["bound_here"])
+        self.assertEqual(preview["merges"], [])
+        self.assertEqual(preview["collisions"], ["session-summary.md"])
+        with self.assertRaises(ConflictError) as caught:
+            upgrade.apply(worktree)
+        self.assertEqual(caught.exception.details["collisions"], ["session-summary.md"])
+        self.assertEqual(self._snapshot(portable, machine), before)
+        self.assertFalse(quarantine.target_dir(pid, group=upgrade.MERGED_GROUP).exists())
+
+        (project.legacy_memory_dir(worktree) / "session-summary.md").unlink()
+        report = upgrade.apply(worktree)
+        self.assertEqual(report["merged"], [])
+        self.assertEqual((portable / "worktree-note.md").read_text(encoding="utf-8"), "only here\n")
+        self.assertEqual((portable / "session-summary.md").read_text(encoding="utf-8"), self.OLD_ENTRY)
+
+    def test_a_clone_at_a_path_git_still_lists_as_a_worktree_is_refused(self):
+        # A removed worktree stays listed until someone prunes it. Another clone that
+        # lands on the path has its own git directory, and that is what gives it away.
+        root, _pid, portable, machine = self._returned()
+        worktree = self._linked_worktree(root)
+        shutil.rmtree(str(worktree))
+        self._fork(root, worktree.name)
+        shutil.rmtree(str(worktree / ".git"))
+        subprocess.run(["git", "init", "-q", str(worktree)], check=True, stdout=subprocess.DEVNULL)
+        before = self._snapshot(portable, machine)
+
+        with self.assertRaises(ConflictError) as caught:
+            upgrade.plan(worktree)
+        self.assertEqual(caught.exception.details["bound_path"], str(root.resolve()))
+        self.assertEqual(self._snapshot(portable, machine), before)
+
+    def test_a_unicode_line_separator_inside_a_record_does_not_split_it(self):
+        root, _pid, portable, machine = self._returned()
+        record = json.dumps({"id": "new", "text": "a\u2028b\u0085c"}, ensure_ascii=False)
+        (project.legacy_memory_dir(root) / "notifications.jsonl").write_text(record + "\n", encoding="utf-8")
+        (project.legacy_memory_dir(root) / "session-summary.md").write_text(
+            "## 2026-01-02 10:00:00 | after\n**Done**: x\u0085## not a heading\n", encoding="utf-8"
+        )
+        upgrade.apply(root)
+        lines = (machine / "notifications.jsonl").read_text(encoding="utf-8").split("\n")
+        self.assertEqual(lines, ['{"id": "old"}', record, ""])
+        self.assertEqual(json.loads(lines[1])["text"], "a\u2028b\u0085c")
+        summary = (portable / "session-summary.md").read_text(encoding="utf-8")
+        self.assertEqual(len(upgrade._split_entries(summary)[1]), 2)
+
+    def test_a_preamble_above_the_entries_is_kept(self):
+        root, _pid, portable, _machine = self._returned()
+        (project.legacy_memory_dir(root) / "session-summary.md").write_text(
+            "# Session summary\n\n" + self.NEW_ENTRY, encoding="utf-8"
+        )
+        upgrade.apply(root)
+        summary = (portable / "session-summary.md").read_text(encoding="utf-8")
+        self.assertTrue(summary.startswith("# Session summary\n\n## 2026-01-02"))
+        self.assertIn("| before", summary)
+
+    def test_a_file_under_a_dot_directory_is_not_a_marker(self):
+        root, _pid, portable, machine = self._returned()
+        for side in (machine, project.legacy_memory_dir(root)):
+            (side / ".tree").mkdir()
+            (side / ".tree" / "config").write_text(side.name + "\n", encoding="utf-8")
+        self._assert_refused(root, [".tree/config"], portable, machine)
+
+    def test_a_record_that_cannot_be_read_as_text_or_parsed_refuses(self):
+        cases = {
+            "notifications.jsonl": b"\xff\xfe not utf-8\n",
+            "state.json": ('{"a":' * 200000 + "1" + "}" * 200000).encode("utf-8"),
+        }
+        for name, payload in cases.items():
+            with self.subTest(name):
+                root, _pid, portable, machine = self._returned("bad-" + name.split(".")[0])
+                (project.legacy_memory_dir(root) / name).write_bytes(payload)
+                self._assert_refused(root, [name], portable, machine)
+
+    def test_a_file_over_the_size_cap_refuses(self):
+        root, _pid, portable, machine = self._returned()
+        with mock.patch.object(upgrade, "MERGE_MAX_BYTES", 16):
+            self._assert_refused(
+                root, ["notifications-seen.json", "session-summary.md", "state.json"], portable, machine
+            )
+
+    def test_a_file_that_appears_after_the_preview_stops_the_upgrade_before_any_write(self):
+        root, _pid, portable, machine = self._returned()
+        (project.legacy_memory_dir(root) / "notes.txt").write_text("project\n", encoding="utf-8")
+        relocate = upgrade.credentials_local.relocate
+
+        def late(*args, **kwargs):
+            (portable / "notes.txt").write_text("store\n", encoding="utf-8")
+            return relocate(*args, **kwargs)
+
+        with mock.patch.object(upgrade.credentials_local, "relocate", side_effect=late):
+            with self.assertRaises(ConflictError) as caught:
+                upgrade.apply(root)
+        self.assertEqual(caught.exception.details["collisions"], ["notes.txt"])
+        self.assertEqual((portable / "session-summary.md").read_text(encoding="utf-8"), self.OLD_ENTRY)
+        self.assertEqual(project.layout(root), project.LAYOUT_MEMORY_IN_PROJECT)
+
+    def test_a_merge_that_does_not_verify_removes_nothing(self):
+        root, _pid, portable, _machine = self._returned()
+        write = jsonio.write_bytes_atomic
+
+        def corrupt(path, payload, **kwargs):
+            return write(path, payload + b"x", **kwargs)
+
+        with mock.patch.object(upgrade.jsonio, "write_bytes_atomic", side_effect=corrupt):
+            with self.assertRaises(EnvError) as caught:
+                upgrade.apply(root)
+        self.assertIn("session-summary.md", caught.exception.details["mismatched"])
+        self.assertTrue((project.legacy_memory_dir(root) / "session-summary.md").is_file())
+        self.assertEqual(project.layout(root), project.LAYOUT_MEMORY_IN_PROJECT)
+
+    def test_a_second_run_after_a_failed_one_ends_in_a_single_merge(self):
+        root, pid, portable, machine = self._returned()
+        with mock.patch.object(upgrade.quarantine, "move", side_effect=OSError("disk")):
+            with self.assertRaises(OSError):
+                upgrade.apply(root)
+        # The store files are already merged; the project directory never left.
+        self.assertEqual(project.layout(root), project.LAYOUT_MEMORY_IN_PROJECT)
+        self.assertTrue(project.legacy_memory_dir(root).is_dir())
+
+        upgrade.apply(root)
+
+        summary = (portable / "session-summary.md").read_text(encoding="utf-8")
+        self.assertEqual((summary.count("| after"), summary.count("| before")), (1, 1))
+        self.assertEqual(
+            (machine / "notifications.jsonl").read_text(encoding="utf-8"),
+            '{"id": "old"}\n{"id": "new"}\n',
+        )
+        self.assertEqual(
+            jsonio.read_json(machine / "state.json"), {"telemetry_anon_id": "anon", "session_id": 2}
+        )
+        # The first run's backup is the store as it was before any merge.
+        backup = quarantine.target_dir(pid, group=upgrade.MERGED_GROUP)
+        self.assertEqual((backup / "session-summary.md").read_text(encoding="utf-8"), self.OLD_ENTRY)
+        self.assertEqual(project.layout(root), project.CURRENT_LAYOUT)
+
+    def test_every_merged_record_name_is_one_the_classifier_knows(self):
+        # A rename in `paths.MACHINE_LOCAL_RECORDS` would otherwise turn a merge back
+        # into a refusal without a single test noticing.
+        self.assertLessEqual(set(upgrade.KEY_RECORDS), set(paths.MACHINE_LOCAL_RECORDS))
+        for name in upgrade.ENTRY_RECORDS:
+            self.assertFalse(paths.is_machine_local_record(name), name)
+
+    def test_the_cli_reports_the_merge_in_json_and_in_text(self):
+        root, _pid, _portable, _machine = self._returned("cli-json")
+        code, out, _err = self.run_cli("upgrade", str(root), "--json")
+        self.assertEqual(code, 0)
+        self.assertIn("session-summary.md", json.loads(out)["merges"])
+        code, out, _err = self.run_cli("upgrade", str(root), "--apply", "--json")
+        self.assertEqual(code, 0)
+        body = json.loads(out)
+        self.assertIn("session-summary.md", body["merged"])
+        self.assertTrue(Path(body["merged_backup"]).is_dir())
+
+        other, _pid, _portable, _machine = self._returned("cli-text")
+        code, out, _err = self.run_cli("upgrade", str(other), "--apply")
+        self.assertEqual(code, 0)
+        self.assertIn("  merged      ", out)
+
+    def test_an_upgrade_with_nothing_to_merge_reports_empty_merge_keys(self):
+        root = self.new_project("plain")
+        project.legacy_memory_dir(root).mkdir(parents=True)
+        (project.legacy_memory_dir(root) / "session-summary.md").write_text(self.NEW_ENTRY, encoding="utf-8")
+        bind.bind(root, provider_names=["claude"])
+        self.assertEqual(upgrade.plan(root)["merges"], [])
+        result = upgrade.apply(root)
+        self.assertEqual(result["merged"], [])
+        self.assertIsNone(result["merged_backup"])
 
 
 class InstalledVersionTest(StoreTestCase):

@@ -10,7 +10,7 @@ from unittest import mock
 
 from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
 
-from devteam import bind, doctor, migrate, permissions, project, providers, quarantine, registry, versions
+from devteam import bind, doctor, jsonio, migrate, permissions, project, providers, quarantine, registry, upgrade, versions
 from devteam.errors import ConflictError, UsageError
 
 
@@ -547,6 +547,264 @@ class DualLayoutMigrationTest(StoreTestCase):
                     stdout=subprocess.PIPE,
                 ).stdout
                 self.assertEqual(index, b"")
+
+
+class _Warnings:
+    """The one emitter method `bind` and `migrate` call."""
+
+    def __init__(self):
+        self.lines = []
+
+    def warn(self, message):
+        self.lines.append(message)
+
+
+@requires_bash()
+class InstallerOverBindTest(StoreTestCase):
+    """A bound project the v2 installer ran over (ADR-0071), recovered on every provider.
+
+    The installer deleted the committed `project.json`, replaced the bind's links with
+    real trees, created a v2 memory directory and left the release archive's own dot
+    entries behind. The registry still knows the project.
+    """
+
+    _git_env = staticmethod(MigrationTest._git_env)
+    OTHER_ID = "11111111-2222-4333-8444-555555555555"
+
+    def setUp(self):
+        super().setUp()
+        versions.install_from_tree(REPO_ROOT, version="9.9.9", force=True, make_current=True)
+        home = os.environ.get("HOME")
+        fake_home = self.tmp / "fake-home"
+        fake_home.mkdir()
+        os.environ["HOME"] = str(fake_home)
+        self.addCleanup(lambda: os.environ.__setitem__("HOME", home) if home is not None else os.environ.pop("HOME", None))
+
+    def test_every_provider_has_a_tools_case(self):
+        self.assertEqual(set(DUAL_LAYOUT_TOOLS), set(providers.ALL_PROVIDERS))
+
+    def _commit_identity(self, root, text):
+        project.project_file(root).write_text(text, encoding="utf-8")
+        subprocess.run(
+            ["git", "add", "-f", ".dev-team-agents/project.json"], cwd=str(root), check=True
+        )
+        subprocess.run(
+            ["git", "commit", "-qm", "identity"], cwd=str(root), check=True, env=self._git_env()
+        )
+
+    def _bound(self, name, provider, committed=None):
+        """A link bind whose committed `project.json` carries more than the registry knows."""
+        root = self.new_project(name)
+        pid = bind.bind(root, provider_names=[provider], mode="link")["project_id"]
+        identity = dict(project.load(root), docs_layout="gated", context_paths=["docs", "notes"])
+        self._commit_identity(
+            root, json.dumps(identity, indent=2) + "\n" if committed is None else committed
+        )
+        return root, pid, identity
+
+    def _hit(self, name, provider, committed=None):
+        root, pid, identity = self._bound(name, provider, committed)
+        install_dir = root / project.PROJECT_DIR
+        project.project_file(root).unlink()
+        for tree in versions.CORE_TREES + ("plugins",):
+            path = install_dir / tree
+            if os.path.islink(str(path)):
+                path.unlink()
+            path.mkdir(exist_ok=True)
+            (path / "marker.md").write_text("v2\n", encoding="utf-8")
+        (install_dir / "VERSION").write_text("2.50.3\n", encoding="utf-8")
+        memory = install_dir / "user-data"
+        memory.mkdir()
+        (memory / "session-summary.md").write_text("## 2026-11-27 16:05:52 | after\n", encoding="utf-8")
+        nested = install_dir / project.PROJECT_DIR
+        nested.mkdir()
+        (nested / "project.json").write_text(
+            json.dumps({"schema": 1, "project_id": self.OTHER_ID, "layout": 2}), encoding="utf-8"
+        )
+        for name_ in (".gitattributes", ".gitleaks.toml", ".gitleaksignore"):
+            (install_dir / name_).write_text("# shipped by mistake\n", encoding="utf-8")
+        return root, pid, identity
+
+    def _for_each_provider(self, check):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                missing = [t for t in DUAL_LAYOUT_TOOLS[provider] if shutil.which(t) is None]
+                if missing:
+                    self.skipTest("{} needs {}".format(provider, ", ".join(missing)))
+                check(provider)
+
+    def test_migrate_restores_the_committed_identity_and_upgrade_returns_to_it(self):
+        self._for_each_provider(self._check_migrate_restores_the_committed_identity_and_upgrade_returns_to_it)
+
+    def _check_migrate_restores_the_committed_identity_and_upgrade_returns_to_it(self, provider):
+        root, pid, committed = self._hit("hit-" + provider, provider)
+        self.assertEqual(committed["layout"], project.CURRENT_LAYOUT)
+
+        preview = migrate.plan(root, provider_names=[provider], mode="link")
+        self.assertEqual(preview["restores_identity"], pid)
+        self.assertTrue(any("from the last commit" in a for a in preview["actions"]), preview["actions"])
+        self.assertFalse(project.project_file(root).exists(), "the plan writes nothing")
+
+        warnings = _Warnings()
+        registered_before = len(registry.entries())
+        result = migrate.apply(root, provider_names=[provider], mode="link", emitter=warnings)
+
+        identity = project.load(root)
+        self.assertEqual(identity["project_id"], pid)
+        self.assertEqual(identity["docs_layout"], "gated")
+        self.assertEqual(identity["context_paths"], ["docs", "notes"])
+        # Not the committed 2: the memory is in the project now, and `upgrade` must offer it.
+        self.assertEqual(identity["layout"], project.LAYOUT_MEMORY_IN_PROJECT)
+        self.assertFalse([w for w in warnings.lines if "rebuilt from the registry" in w])
+        # One entry for this path, the one it had: no second identity was registered.
+        self.assertEqual(registry.find_by_path(root)[0], pid)
+        self.assertEqual(len(registry.entries()), registered_before)
+        self.assertEqual(result["restored_identity"], pid)
+
+        upgrade.apply(root)
+        self.assertEqual(project.load(root), committed)
+
+    def test_migrate_quarantines_what_the_release_archive_carried_by_mistake(self):
+        self._for_each_provider(self._check_migrate_quarantines_what_the_release_archive_carried_by_mistake)
+
+    def _check_migrate_quarantines_what_the_release_archive_carried_by_mistake(self, provider):
+        root, _pid, _committed = self._hit("leftovers-" + provider, provider)
+        install_dir = root / project.PROJECT_DIR
+
+        found = migrate.detect(root)
+        for name in migrate.PACKAGING_LEFTOVERS:
+            self.assertIn(name, found["vendored_files"])
+            self.assertNotIn(name, found["unrecognised"])
+
+        result = migrate.apply(root, provider_names=[provider], mode="link")
+        moved = {item["from"]: Path(item["to"]) for item in result["quarantined"]}
+        for name in migrate.PACKAGING_LEFTOVERS:
+            rel = "{}/{}".format(project.PROJECT_DIR, name)
+            self.assertIn(rel, moved)
+            self.assertFalse((install_dir / name).exists())
+            self.assertNotIn(name, result["unrecognised"])
+        nested = moved["{0}/{0}".format(project.PROJECT_DIR)]
+        self.assertEqual(json.loads((nested / "project.json").read_text(encoding="utf-8"))["project_id"], self.OTHER_ID)
+
+    #: A committed `project.json` that must not be adopted. ``None`` is filled per
+    #: project: the right id, with a context path that leaves the project.
+    FOREIGN = {
+        "other-id": json.dumps(
+            {"schema": 1, "project_id": OTHER_ID, "layout": 2, "docs_layout": "gated"}
+        ),
+        "not-json": "{ not json\n",
+        "escaping-path": None,
+    }
+
+    def test_a_committed_file_that_is_not_this_project_s_is_never_adopted(self):
+        self._for_each_provider(self._check_a_foreign_committed_file_is_never_adopted)
+
+    def _check_a_foreign_committed_file_is_never_adopted(self, provider):
+        for label, text in self.FOREIGN.items():
+            with self.subTest(provider=provider, case=label):
+                root, pid, _committed = self._hit(
+                    "{}-{}".format(label, provider), provider, committed=text or "{}"
+                )
+                if text is None:
+                    self._commit_identity(
+                        root,
+                        json.dumps({"schema": 1, "project_id": pid, "context_paths": ["/etc"]}),
+                    )
+                    project.project_file(root).unlink()
+                self.assertIsNone(project.committed_identity(root, pid))
+
+                preview = migrate.plan(root, provider_names=[provider], mode="link")
+                self.assertTrue(
+                    any("not recovered" in a for a in preview["actions"]), preview["actions"]
+                )
+                warnings = _Warnings()
+                migrate.apply(root, provider_names=[provider], mode="link", emitter=warnings)
+
+                identity = project.load(root)
+                self.assertEqual(identity["project_id"], pid)
+                self.assertNotIn("docs_layout", identity)
+                self.assertEqual(identity["context_paths"], project.DEFAULT_CONTEXT_PATHS)
+                self.assertEqual(
+                    len([w for w in warnings.lines if "rebuilt from the registry" in w]), 1
+                )
+
+    def test_bind_restores_the_committed_identity_too(self):
+        self._for_each_provider(self._check_bind_restores_the_committed_identity_too)
+
+    def _check_bind_restores_the_committed_identity_too(self, provider):
+        root, pid, committed = self._bound("bind-" + provider, provider)
+        project.project_file(root).unlink()
+
+        warnings = _Warnings()
+        result = bind.bind(root, provider_names=[provider], mode="link", emitter=warnings)
+
+        self.assertEqual(result["project_id"], pid)
+        self.assertTrue(result["identity_created"])
+        # No in-project memory, so the committed layout 2 is also where the memory is.
+        self.assertEqual(project.load(root), committed)
+        self.assertFalse([w for w in warnings.lines if "rebuilt from the registry" in w])
+
+    def test_bind_says_so_when_there_is_no_committed_copy(self):
+        self._for_each_provider(self._check_bind_says_so_when_there_is_no_committed_copy)
+
+    def _check_bind_says_so_when_there_is_no_committed_copy(self, provider):
+        root, pid, _committed = self._bound("bind-bare-" + provider, provider, committed="{ not json\n")
+        project.project_file(root).unlink()
+
+        warnings = _Warnings()
+        bind.bind(root, provider_names=[provider], mode="link", emitter=warnings)
+
+        self.assertEqual(project.load(root)["project_id"], pid)
+        self.assertNotIn("docs_layout", project.load(root))
+        self.assertEqual(len([w for w in warnings.lines if "rebuilt from the registry" in w]), 1)
+
+    def test_a_restore_unions_the_caller_s_context_paths_with_the_write_root_first(self):
+        # The pre-root migration passes `.claude/docs` as an added path and as the write root.
+        root, pid, _committed = self._bound("union", "claude")
+        project.project_file(root).unlink()
+
+        identity, created = project.ensure(
+            root, context_paths=["docs", ".claude/docs"], project_id=pid, write_root=".claude/docs"
+        )
+
+        self.assertTrue(created)
+        self.assertEqual(identity["context_paths"], [".claude/docs", "docs", "notes"])
+        self.assertEqual(identity["docs_layout"], "gated")
+
+    def test_no_committed_identity_outside_a_repository_or_without_an_id(self):
+        root, pid, _committed = self._bound("lookup", "claude")
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        self.assertIsNone(project.committed_identity(plain, pid))
+        self.assertIsNone(project.committed_identity(root, None))
+        self.assertIsNotNone(project.committed_identity(root, pid))
+
+    def test_a_path_the_registry_does_not_know_never_adopts_the_committed_id(self):
+        # A second clone carries the first one's committed file. With no registered id
+        # to compare it with, `ensure` mints a new identity and ignores the commit.
+        root, pid, _committed = self._bound("origin", "claude")
+        clone = self.tmp / "clone"
+        subprocess.run(["git", "clone", "-q", str(root), str(clone)], check=True)
+        project.project_file(clone).unlink()
+
+        identity, created = project.ensure(clone, project_id=registry.find_by_path(clone)[0])
+
+        self.assertTrue(created)
+        self.assertNotEqual(identity["project_id"], pid)
+        self.assertNotIn("docs_layout", identity)
+
+    def test_the_leftovers_alone_do_not_make_a_project_a_v2_install(self):
+        root, _pid, _committed = self._bound("no-tree", "claude")
+        install_dir = root / project.PROJECT_DIR
+        (install_dir / project.PROJECT_DIR).mkdir()
+        (install_dir / ".gitattributes").write_text("# stray\n", encoding="utf-8")
+
+        found = migrate.detect(root)
+        self.assertFalse(found["is_v2"])
+        self.assertEqual(found["vendored_files"], [])
+        self.assertIn(project.PROJECT_DIR, found["unrecognised"])
+        self.assertIn(".gitattributes", found["unrecognised"])
+        self.assertEqual(migrate.leftover_trees(root), [])
 
 
 class BindOverV2Test(StoreTestCase):
