@@ -201,6 +201,16 @@
       ],
       "why": "sprint and backlog files carry real Started/Finished/Time spent, never hour estimates, buffers or delivery forecasts; an estimate is given in chat only when the user asks",
       "source": "skills/shared/backlog-template/SKILL.md \u00a7 Estimates"
+    },
+    {
+      "id": "lgpd-breach-72h",
+      "pattern": "(?i)LGPD[^\\n]{0,120}\\b72\\s?(h|hours?|horas)\\b|\\b72\\s?(h|hours?|horas)\\b[^\\n]{0,120}(LGPD|ANPD)",
+      "allow": [
+        "(?i)LGPD[^\\n]{0,80}(3 business days|3 dias)",
+        "(?i)never the GDPR 72\\s?h"
+      ],
+      "why": "the LGPD incident deadline is 3 business days (Resolu\u00e7\u00e3o CD/ANPD n\u00ba 15/2024), not the GDPR 72 hours",
+      "source": "https://www.gov.br/anpd/pt-br/assuntos/comunicacao-de-incidentes-de-seguranca-cis"
     }
   ]
 }

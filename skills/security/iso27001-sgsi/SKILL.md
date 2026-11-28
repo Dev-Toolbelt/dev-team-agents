@@ -84,7 +84,7 @@ Focus on the controls most directly actionable by a development team:
 ### A.16 — Incident Management
 - Incident response plan: defined roles, communication channels, escalation path
 - Security incidents logged and post-mortemed
-- Breach notification: know your legal obligation (LGPD: 72h to ANPD; GDPR: 72h to DPA)
+- Breach notification: know your legal obligation (LGPD: 3 business days to the ANPD and affected subjects, Resolução CD/ANPD nº 15/2024; GDPR: 72h of awareness to the supervisory authority, where required)
 
 ### A.18 — Compliance
 - Legal requirements identified: LGPD, GDPR, PCI-DSS, HIPAA — whichever apply to the project

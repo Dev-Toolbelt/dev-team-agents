@@ -53,6 +53,7 @@ class CanonicalFactsTest(unittest.TestCase):
             "url-parameters-tool": "Configure the URL Parameters tool in Search Console.",
             "410-faster-than-404": "Return 410 so Google drops the page faster.",
             "backlog-time-estimates": "**Estimate**: 4h",
+            "lgpd-breach-72h": "Breach notification: LGPD requires 72h to the ANPD",
             "gitleaks-pre-8-19-subcommands": "Run gitleaks detect --source . before pushing.",
             "semgrep-returntocorp-action-or-image": "uses: returntocorp/semgrep-action@v1",
             "graphify-wrong-package-name": "Install it with npm install -g graphify.",
@@ -79,6 +80,8 @@ class CanonicalFactsTest(unittest.TestCase):
 
     def test_allowed_wording_passes(self):
         allowed = [
+            "Breach notification: LGPD: 3 business days to the ANPD; GDPR: 72h of awareness",
+            "within 3 business days of awareness (Resolução CD/ANPD nº 15/2024) — never the GDPR 72h",
             "FID was replaced by INP in March 2024.",
             "FAQPage: no rich result for any site since 2026-05-07.",
             "FAQ rich results were limited to government and health sites until Google retired them.",
