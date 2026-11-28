@@ -163,6 +163,7 @@ apply_root_allowlist() {
 # The glob in apply_root_allowlist is a copy, so pin it to the original: if
 # install.sh stops iterating dot entries this section would go on passing against
 # its own loop while the real one shipped them.
+# shellcheck disable=SC2016 # the pattern is install.sh's source text, matched literally
 if ! grep -qF 'for item in "$EXTRACTED_ROOT"/* "$EXTRACTED_ROOT"/.[!.]* "$EXTRACTED_ROOT"/..?*; do' "$SOURCE/scripts/install.sh"; then
   echo "allowlist: CANNOT RUN — the KEEP_ROOT loop in scripts/install.sh no longer iterates" >&2
   echo "  \"\$EXTRACTED_ROOT\"/* .[!.]* ..?* — re-point this check at the loop it has now." >&2
