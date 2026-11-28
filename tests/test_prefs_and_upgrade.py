@@ -982,7 +982,8 @@ class UpgradeMergeTest(StoreTestCase):
         worktree = self._linked_worktree(root)
         shutil.rmtree(str(worktree))
         self._fork(root, worktree.name)
-        shutil.rmtree(str(worktree / ".git"))
+        # Git writes its objects read-only, and Windows refuses to unlink those.
+        _rmtree_readonly_safe(worktree / ".git")
         subprocess.run(["git", "init", "-q", str(worktree)], check=True, stdout=subprocess.DEVNULL)
         before = self._snapshot(portable, machine)
 
@@ -1020,7 +1021,8 @@ class UpgradeMergeTest(StoreTestCase):
         for side in (machine, project.legacy_memory_dir(root)):
             (side / ".tree").mkdir()
             (side / ".tree" / "config").write_text(side.name + "\n", encoding="utf-8")
-        self._assert_refused(root, [".tree/config"], portable, machine)
+        # The plan names a file by its path under the memory directory, in the platform's form.
+        self._assert_refused(root, [str(Path(".tree") / "config")], portable, machine)
 
     def test_a_record_that_cannot_be_read_as_text_or_parsed_refuses(self):
         cases = {
