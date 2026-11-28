@@ -186,8 +186,10 @@ def _join_entries(project_text, store_text):
             entries.append(entry)
     if not preamble.strip():
         preamble = store_preamble
-    parts = ([preamble.rstrip("\n")] if preamble.strip() else []) + [
-        entry.rstrip("\n") for entry in entries
+    # "\r\n", not "\n": a file saved with CRLF line ends kept its "\r" here, and the
+    # "\n\n" joined after it read as one blank line too many.
+    parts = ([preamble.rstrip("\r\n")] if preamble.strip() else []) + [
+        entry.rstrip("\r\n") for entry in entries
     ]
     return "\n\n".join(parts) + "\n" if parts else ""
 
