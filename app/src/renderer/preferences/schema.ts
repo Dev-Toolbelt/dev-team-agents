@@ -87,7 +87,10 @@ export interface Field {
   readonly label: string;
   readonly help: string;
   readonly control: Control;
-  /** A consent key (`CONSENT_KEYS` in `prefs.py`): off until someone explicitly opts in. */
+  /**
+   * A consent key the app can turn on (`CONSENT_KEYS` in `shared/preferenceRules.ts`): off
+   * until someone explicitly opts in. `prefs.py` also lists `auto_update`; see `INERT_KEYS`.
+   */
   readonly consent?: boolean;
   /** Dimmed with this note while the named switch is off. Still editable. */
   readonly dependsOn?: { readonly key: string; readonly note: string };
@@ -113,18 +116,10 @@ export const FIELDS: readonly Field[] = [
     },
   },
   {
-    key: 'auto_update',
-    group: 'general',
-    label: 'Update automatically',
-    help: 'Apply a new dev-team-agents version as soon as one is detected.',
-    consent: true,
-    control: { type: 'switch' },
-  },
-  {
     key: 'update_check_interval_hours',
     group: 'general',
     label: 'Check for updates every',
-    help: 'How often the session start looks for a new version.',
+    help: 'How often the session start looks for a new version. It only notifies; run devteam update to apply one.',
     control: { type: 'integer', ...integerRange('update_check_interval_hours'), unit: 'hours', presets: [{ label: 'Daily', value: 24 }, { label: 'Weekly', value: 168 }] },
   },
   {
@@ -353,6 +348,14 @@ export const FIELDS: readonly Field[] = [
  * process keeps refusing writes to them (`PREFERENCE_RULES` marks them `readonly`).
  */
 export const RETIRED_KEYS: ReadonlySet<string> = new Set(['transcript_multiplier']);
+
+/**
+ * Keys the framework still ships and a v2 install still reads, but that do nothing in a
+ * bound project — the only kind this app manages. `auto_update`: the session-start hook
+ * only notifies there, whatever the key says (ADR-0071). Not shown, for the same reason as
+ * a retired key, and `PREFERENCE_RULES` marks them `readonly` so nothing writes them either.
+ */
+export const INERT_KEYS: ReadonlySet<string> = new Set(['auto_update']);
 
 export const BOOLEAN_SELECT_KEYS: ReadonlySet<string> = new Set(['ci_cd_detected']);
 

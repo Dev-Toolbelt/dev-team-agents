@@ -259,10 +259,14 @@ describe('ProjectSettings — grouping and origin', () => {
     for (const title of ['General', 'Context & session', 'Memory & docs', 'Worktrees', 'Notifications', 'Review, QA & CI']) {
       expect(await screen.findByRole('heading', { name: title, level: 3 })).toBeInTheDocument();
     }
-    expect(screen.getAllByText('Not opted in').length).toBe(2);
+    expect(screen.getAllByText('Not opted in').length).toBe(1);
     expect(screen.getAllByLabelText(/^This project:/)).toHaveLength(2);
     // The retired key is not offered at all — not as a field, not under "other keys".
     expect(screen.queryByText(/transcript/i)).not.toBeInTheDocument();
+    // Neither is `auto_update`, which the CLI lists but which does nothing in a bound project.
+    expect(screen.queryByText(/auto_update/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/update automatically/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Other' })).not.toBeInTheDocument();
   });
 
   it('masks the context window with digit grouping and draws both thresholds in tokens', async () => {

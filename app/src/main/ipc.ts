@@ -1635,13 +1635,14 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
 
 const CONSENT_LABELS: Readonly<Record<string, string>> = {
   telemetry: 'anonymous usage telemetry',
-  auto_update: 'automatic updates',
 };
 
 /**
  * The user's own yes, asked in a native dialog the renderer cannot draw or answer. Consent
  * keys default to off until someone opts in; without this, anything able to call the bridge
- * could opt in silently — `auto_update` decides whether new framework code is applied.
+ * could opt in silently — `telemetry` decides whether usage events leave the machine.
+ * `auto_update`, the CLI's other consent key, is never written from here at all: it does
+ * nothing in a bound project (ADR-0071) and `PREFERENCE_RULES` marks it `readonly`.
  */
 async function confirmConsent(keys: readonly string[], icon: NativeImage | null): Promise<boolean> {
   const names = keys.map((key) => CONSENT_LABELS[key] ?? key).join(' and ');

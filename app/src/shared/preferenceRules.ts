@@ -25,11 +25,15 @@ export type PreferenceRule =
       readonly nullable: boolean;
       readonly validate: (text: string) => string | null;
     }
-  /** Shown, never written — a deprecated key. */
+  /** Never written from here — a deprecated key, or one with no effect in a bound project. */
   | { readonly kind: 'readonly' };
 
-/** Opt-in keys (`CONSENT_KEYS` in `prefs.py`): turning one on needs the user's own confirmation. */
-export const CONSENT_KEYS: ReadonlySet<string> = new Set(['telemetry', 'auto_update']);
+/**
+ * Opt-in keys the app can turn on: doing so needs the user's own confirmation. `prefs.py`'s
+ * `CONSENT_KEYS` also lists `auto_update`, which is `readonly` below and so never reaches
+ * the confirmation.
+ */
+export const CONSENT_KEYS: ReadonlySet<string> = new Set(['telemetry']);
 
 // ── text validators ─────────────────────────────────────────────────────────────
 
@@ -84,7 +88,8 @@ export function validateBrowserName(text: string): string | null {
 
 export const PREFERENCE_RULES: Readonly<Record<string, PreferenceRule>> = Object.freeze({
   language: { kind: 'text', nullable: false, validate: validateLanguageTag },
-  auto_update: { kind: 'boolean' },
+  /** No effect in a bound project (ADR-0071): the hook only notifies and names `devteam update`. */
+  auto_update: { kind: 'readonly' },
   update_check_interval_hours: { kind: 'integer', min: 1, max: 720 },
   telemetry: { kind: 'boolean' },
   model_max_tokens: { kind: 'integer', min: 1000, max: 10_000_000 },

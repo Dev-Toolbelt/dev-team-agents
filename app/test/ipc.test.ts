@@ -598,7 +598,7 @@ describe('project preferences are written to the project layer only, for keys th
   });
 
   it('refuses a value of the wrong type or out of range, and read-only keys, before spawning anything', async () => {
-    const { handlers, registerIpc, CHANNELS } = await loadIpc();
+    const { handlers, registerIpc, showMessageBox, CHANNELS } = await loadIpc();
     await registerAgainstFake(registerIpc);
 
     for (const change of [
@@ -614,16 +614,37 @@ describe('project preferences are written to the project layer only, for keys th
       // Retired from the schema: not a preference the app edits, either way.
       { key: 'transcript_multiplier', action: 'set', value: 2 },
       { key: 'transcript_multiplier', action: 'unset' },
+      // No effect in a bound project (ADR-0071): not written from the app, in any direction.
+      { key: 'auto_update', action: 'set', value: true },
+      { key: 'auto_update', action: 'set', value: false },
+      { key: 'auto_update', action: 'unset' },
     ]) {
       const result = (await handlers.get(CHANNELS.updateProjectPreferences)?.(TRUSTED, 'proj-1', [change])) as {
         readonly ok: boolean;
         readonly kind: string;
+        readonly message: string;
         readonly durationMs: number;
       };
       expect(result.ok, JSON.stringify(change)).toBe(false);
       expect(result.kind, JSON.stringify(change)).toBe('refused');
       expect(result.durationMs, JSON.stringify(change)).toBe(0);
+      // The batch parser's own refusal: it runs before the project is resolved, so before any spawn.
+      expect(result.message, JSON.stringify(change)).toContain('`devteam prefs set` was refused');
     }
+
+    // One refused key refuses the whole batch: the valid writes around it are not made either.
+    const mixed = (await handlers.get(CHANNELS.updateProjectPreferences)?.(TRUSTED, 'proj-1', [
+      { key: 'worktree_active', action: 'set', value: true },
+      { key: 'auto_update', action: 'set', value: false },
+      { key: 'telemetry', action: 'set', value: true },
+    ])) as { readonly ok: boolean; readonly kind: string; readonly message: string };
+    expect(mixed.ok).toBe(false);
+    expect(mixed.kind).toBe('refused');
+    expect(mixed.message).toContain('`devteam prefs set` was refused');
+    expect(mixed.message).toContain('auto_update');
+
+    // A refused key never reaches the consent dialog, `auto_update` included.
+    expect(showMessageBox).not.toHaveBeenCalled();
   });
 
   it.skipIf(skipOnWindowsWithoutLauncher)('shows the app icon on the consent dialog when one is given, and the default otherwise', async () => {

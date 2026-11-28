@@ -4,7 +4,8 @@
  * The table must describe exactly the keys the framework ships: a key the defaults gain
  * would otherwise land in "Other" as read-only without anyone noticing, and a key described
  * here that the defaults dropped would be dead code. Both directions are checked against
- * `scripts/lib/preferences-defaults.json`, the canonical schema, read from the repo.
+ * `scripts/lib/preferences-defaults.json`, the canonical schema, read from the repo. The
+ * one exception is `INERT_KEYS`: shipped keys the app hides on purpose, by name.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FIELDS,
   GROUPS,
+  INERT_KEYS,
   crossFieldErrors,
   parseDraft,
   validateBranchName,
@@ -21,11 +23,19 @@ import {
   validateRelativePath,
   type Field,
 } from '../src/renderer/preferences/schema.js';
-import { PREFERENCE_RULES, textProblem, valueProblem } from '../src/shared/preferenceRules.js';
+import { CONSENT_KEYS, PREFERENCE_RULES, textProblem, valueProblem } from '../src/shared/preferenceRules.js';
 
 const DEFAULTS = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../scripts/lib/preferences-defaults.json', import.meta.url)), 'utf8'),
 ) as Record<string, unknown>;
+
+/** `CONSENT_KEYS` as the CLI declares it, read from `prefs.py` so the two lists cannot drift unseen. */
+const CLI_CONSENT_KEYS: readonly string[] = (() => {
+  const source = readFileSync(fileURLToPath(new URL('../../scripts/lib/devteam/prefs.py', import.meta.url)), 'utf8');
+  const tuple = /^CONSENT_KEYS = \(([^)]*)\)/m.exec(source)?.[1];
+  if (tuple === undefined) throw new Error('CONSENT_KEYS not found in prefs.py');
+  return [...tuple.matchAll(/"([a-z0-9_]+)"/g)].map((match) => match[1]!);
+})();
 
 function field(key: string): Field {
   const found = FIELDS.find((candidate) => candidate.key === key);
@@ -34,10 +44,20 @@ function field(key: string): Field {
 }
 
 describe('the presentation table matches the shipped defaults', () => {
-  it('describes every default key exactly once, and nothing else', () => {
+  it('describes every default key exactly once except the inert ones, and nothing else', () => {
     const described = FIELDS.map((candidate) => candidate.key);
     expect(new Set(described).size).toBe(described.length);
-    expect([...described].sort()).toEqual(Object.keys(DEFAULTS).sort());
+    expect([...described].sort()).toEqual(Object.keys(DEFAULTS).filter((key) => !INERT_KEYS.has(key)).sort());
+  });
+
+  it('hides `auto_update`, which does nothing in a bound project, and refuses to write it', () => {
+    expect([...INERT_KEYS]).toEqual(['auto_update']);
+    for (const key of INERT_KEYS) {
+      expect(key in DEFAULTS, key).toBe(true);
+      expect(PREFERENCE_RULES[key]?.kind, key).toBe('readonly');
+      expect(valueProblem(key, true), key).toContain('read-only');
+      expect(CONSENT_KEYS.has(key), key).toBe(false);
+    }
   });
 
   it('has a main-process rule for every default key, and nothing else', () => {
@@ -57,11 +77,20 @@ describe('the presentation table matches the shipped defaults', () => {
     for (const group of GROUPS) expect(FIELDS.some((candidate) => candidate.group === group.id), group.id).toBe(true);
   });
 
-  it('marks exactly the CLI consent keys as consent', () => {
-    expect(FIELDS.filter((candidate) => candidate.consent === true).map((candidate) => candidate.key).sort()).toEqual([
-      'auto_update',
-      'telemetry',
-    ]);
+  it('marks exactly the consent keys the app can turn on as consent', () => {
+    expect(FIELDS.filter((candidate) => candidate.consent === true).map((candidate) => candidate.key).sort()).toEqual(
+      [...CONSENT_KEYS].sort(),
+    );
+    expect([...CONSENT_KEYS]).toEqual(['telemetry']);
+  });
+
+  it('either asks before turning a CLI consent key on or never writes it', () => {
+    expect(CLI_CONSENT_KEYS.length).toBeGreaterThan(0);
+    for (const key of CLI_CONSENT_KEYS) {
+      expect(CONSENT_KEYS.has(key) || PREFERENCE_RULES[key]?.kind === 'readonly', key).toBe(true);
+    }
+    // And the app asks about nothing the CLI does not treat as consent.
+    for (const key of CONSENT_KEYS) expect(CLI_CONSENT_KEYS, key).toContain(key);
   });
 
   it('has every integer default inside its own range, so the default is never shown as invalid', () => {

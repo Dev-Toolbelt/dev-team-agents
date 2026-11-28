@@ -104,9 +104,11 @@ describe('Projects — preference badges and the path', () => {
     await screen.findByText('project-1');
 
     expect(screen.queryByRole('columnheader', { name: 'Path' })).not.toBeInTheDocument();
-    for (const header of ['Auto-update', 'Worktree', 'Notifications']) {
+    for (const header of ['Worktree', 'Notifications']) {
       expect(screen.getByRole('columnheader', { name: header })).toBeInTheDocument();
     }
+    // `auto_update` does nothing in a bound project (ADR-0071), so the table has no column for it.
+    expect(screen.queryByRole('columnheader', { name: 'Auto-update' })).not.toBeInTheDocument();
     await user.hover(screen.getByRole('button', { name: /project-1 — open settings/i }));
     expect(await screen.findByRole('tooltip')).toHaveTextContent('/repo/project-1');
   });
@@ -139,12 +141,12 @@ describe('Projects — preference badges and the path', () => {
     render(<Projects environment={environment()} />);
     await screen.findByText('on');
 
-    const cells = (name: string) => within(rowFor(name)).getAllByRole('cell').slice(5, 8).map((cell) => cell.textContent);
-    expect(cells('on')).toEqual(['On', 'On', 'On']);
-    expect(cells('off')).toEqual(['Off', 'Off', 'Off']);
-    expect(cells('listed')).toEqual(['On', 'On', 'On']);
-    expect(cells('none')).toEqual(['—', '—', '—']);
-    expect(cells('null')).toEqual(['—', '—', '—']);
+    const cells = (name: string) => within(rowFor(name)).getAllByRole('cell').slice(5, 7).map((cell) => cell.textContent);
+    expect(cells('on')).toEqual(['On', 'On']);
+    expect(cells('off')).toEqual(['Off', 'Off']);
+    expect(cells('listed')).toEqual(['On', 'On']);
+    expect(cells('none')).toEqual(['—', '—']);
+    expect(cells('null')).toEqual(['—', '—']);
   });
 
   it('names the muted notification types in a tooltip', async () => {
@@ -156,7 +158,7 @@ describe('Projects — preference badges and the path', () => {
     render(<Projects environment={environment()} />);
     await screen.findByText('project-1');
 
-    const notifications = within(rowFor('project-1')).getAllByRole('cell')[7]!;
+    const notifications = within(rowFor('project-1')).getAllByRole('cell')[6]!;
     await user.hover(within(notifications).getByText('On'));
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Muted: session-end, stale-docs');
   });
