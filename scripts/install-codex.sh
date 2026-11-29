@@ -154,6 +154,12 @@ if [[ $LIST_TARGETS -eq 1 ]]; then
   cat "$TARGETS" >&3
   exit 0
 fi
+# Run by hand: never under a workflow run (ADR-0073 section 3). `devteam bind` passes
+# --owned and has asked already. A --dry-run is refused too: it creates the provider's
+# directories, and a directory that appears is a change the run sees.
+if [[ -z "$OWNED_FILE" ]]; then
+  po_refuse_while_workflow_runs install-codex "$SCRIPT_DIR" "$PROJECT_ROOT"
+fi
 po_require_inside codex "$PROJECT_ROOT" .codex .codex/agents .codex/skills .codex/hooks.json .codex/rules
 po_guard "$PROJECT_ROOT" "$SOURCE_DIR" codex "$OWNED_FILE" "$TARGETS" "$ADOPT" "$DRY_RUN"
 # A hooks.json this installer cannot merge into is refused before anything is written.

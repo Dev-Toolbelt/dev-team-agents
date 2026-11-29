@@ -11,6 +11,9 @@
 # Anything else belongs to the project. The installer refuses (exit 4) and names
 # it, unless --adopt was passed — then the path is MOVED to a dated quarantine
 # under .dev-team-agents/quarantine/ before being replaced. Nothing is deleted.
+#
+# It also holds when an installer run by hand may write at all: never in a project a
+# workflow is running in (po_refuse_while_workflow_runs, ADR-0073 section 3).
 
 # `python3` resolves to a working Python 3.9+ on Windows Git Bash too (see the file).
 _dta_py="$(dirname "${BASH_SOURCE[0]}")/python.sh"
@@ -123,6 +126,54 @@ po_guard() {
     mv "$root/$rel" "$qdir/$rel"
     echo "  ~ quarantined $rel -> ${qdir#"$root"/}/$rel"
   done <<< "$conflicts"
+}
+
+# po_refuse_while_workflow_runs <label> <scripts_dir> <project_root>
+# Refuses (exit 4) when another process is running a workflow in <project_root>. A run
+# compares the project's protected files with the state it started from, and every file a
+# provider installer renders is one of them, so an install under a run fails the step in
+# progress (ADR-0073 section 3). For an installer run by hand only: `devteam bind` asks the
+# same question before it calls one, and the run's own bind has to pass, so a caller that
+# got --owned skips this. The answer is `bind.refuse_while_workflow_runs` of the tree in
+# <scripts_dir>, the one rule the CLI uses. With no python3 or no CLI package there the
+# question cannot be asked and the install goes on; so does any failure of the question
+# itself, which must never be the reason an install stops. On a machine the CLI has never run
+# on it creates nothing, because there no run can be live.
+po_refuse_while_workflow_runs() {
+  local label="$1" scripts="$2" root="$3" rc=0
+  [[ -f "$scripts/lib/devteam/bind.py" ]] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  # -I: the current directory is the project, and neither it nor PYTHONPATH nor the user site
+  # may put a file of the project's in place of the CLI or the standard library.
+  python3 -I - "$(po_native_path "$scripts/lib")" "$(po_native_path "$root")" "$label" "$PO_CONFLICT_EXIT" <<'PY' || rc=$?
+import sys
+
+sys.path.insert(0, sys.argv[1])
+try:
+    from devteam import bind, paths
+    from devteam.errors import ConflictError
+    # Asking for a lock names this machine, and naming it creates its id. A machine with no id
+    # has never run the CLI, so no run is live there and nothing is created to find that out.
+    known = paths.machine_id(create=False)
+except Exception:
+    sys.exit(0)
+if not known:
+    sys.exit(0)
+try:
+    bind.refuse_while_workflow_runs(sys.argv[2], "changed by an installer")
+except ConflictError as exc:
+    if exc.details.get("reason") != "workflow_running":
+        sys.exit(0)
+    sys.stderr.write("{}: ERROR: {}.\n".format(sys.argv[3], exc.message))
+    if exc.hint:
+        sys.stderr.write("  {}\n".format(exc.hint))
+    sys.stderr.write("  Nothing was changed.\n")
+    sys.exit(int(sys.argv[4]))
+except Exception:
+    sys.exit(0)
+PY
+  if [[ "$rc" -eq "$PO_CONFLICT_EXIT" ]]; then exit "$PO_CONFLICT_EXIT"; fi
+  return 0
 }
 
 # po_record_ledger <project_root> <provider> <targets_file>
