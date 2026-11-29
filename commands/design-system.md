@@ -40,6 +40,17 @@ Report the generated path and the approximations (what to confirm with the clien
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): a `### ui-ux-designer` sub-heading with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
 2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` to commit the generated doc — never the image, which stays ignored and unstaged.
 
+## Unattended run
+
+When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unattended Run, that section governs the run and replaces the wait in the Plan Gate below. The marker is never a path.
+
+| Question | Unattended default |
+|---|---|
+| An input file is not git-ignored | No default — stop with an Open Decision |
+| No brand image found | No default — stop and name what is missing |
+| The `design-system-full` doc already exists | **cancel** — the existing doc is never overwritten |
+| `brand-guide` or `design-system` already exists | **derived snapshot** — the owners stay untouched |
+
 ---
 
 **PLAN GATE — mandatory for every spawned agent:**

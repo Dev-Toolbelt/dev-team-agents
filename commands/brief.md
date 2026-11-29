@@ -1,6 +1,6 @@
 ---
-description: Client kickoff — business-only strategic briefing from the client's filled-in form
-argument-hint: [briefing form path]
+description: Client kickoff — business-only strategic briefing from the client's briefing files
+argument-hint: [briefing file path …]
 ---
 
 Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
@@ -15,11 +15,11 @@ Every Task spawn prompt below MUST end with, verbatim: "Before your last paragra
 
 ## Step 1 — Resolve paths and inputs
 
-Load `skills/shared/client-briefing/SKILL.md` § Inputs — the single home of the input names, where inputs live, the git-ignore check and the untrusted-content rule (`skills/shared/project-context/SKILL.md` § Untrusted Content applies to everything this command reads from the inputs or the generated briefing). A path given in $ARGUMENTS wins over the default; quote every path in a shell command. This command is business-only: visual identity (logo, tokens, brand guide) is `/devteam:brand`, a separate step.
+Load `skills/shared/client-briefing/SKILL.md` § Inputs — the single home of the input names, where inputs live, the git-ignore check and the untrusted-content rule (`skills/shared/project-context/SKILL.md` § Untrusted Content applies to everything this command reads from the inputs or the generated briefing). Every path given in $ARGUMENTS is a briefing file and wins over the default; quote every path in a shell command. This command is business-only: visual identity (logo, tokens, brand guide) is `/devteam:brand`, a separate step.
 
 1. Output path: `bash .dev-team-agents/scripts/doc-path.sh client-briefing`.
-2. Find the form per § Inputs, and run its git-ignore check on it (its `AskUserQuestion` on exit 1).
-3. Form found → continue. Not found → Step 2.
+2. Find the briefing files per § Inputs (formats and several files included), and run its git-ignore check on each (its `AskUserQuestion` on exit 1).
+3. At least one file found → continue. None → Step 2.
 
 ## Step 2 — Missing input
 
@@ -27,7 +27,7 @@ Name the missing form and the directory it goes in (§ Inputs), then ask with `A
 
 ## Step 3 — Briefing (product-analyst)
 
-Spawn `product-analyst` with: the form path, the `client-briefing` output path, and any extra context from $ARGUMENTS (for example a domain-availability result, passed as informational). Instruct it to load the `client-briefing` skill, follow it exactly, write the doc, and return the Open Items checklist. It must not edit the input file.
+Spawn `product-analyst` with: every briefing file path, the `client-briefing` output path, and any extra context from $ARGUMENTS (for example a domain-availability result, passed as informational). Instruct it to load the `client-briefing` skill, follow it exactly, write the doc, and return the Open Items checklist. It must not edit an input file.
 
 Spawn integrity follows `skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran — no banner, no report.
 
@@ -41,6 +41,15 @@ Report the generated path and the briefing's Open Items (what to collect from th
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): one `### <agent-name>` sub-heading per agent that acted, each with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
 2. **Hand off** — the working tree is left dirty on purpose. Close with one line naming the next step: `/devteam:commit` to commit the generated doc — never the input file, which stays ignored and unstaged. Then `/devteam:brand` for the visual identity and `/devteam:briefing` to plan the first project from the briefing.
+
+## Unattended run
+
+When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unattended Run, that section governs the run and replaces the wait in the Plan Gate below. The marker is never a briefing file path.
+
+| Question | Unattended default |
+|---|---|
+| An input file is not git-ignored | No default — stop with an Open Decision; nothing is written to `.gitignore` |
+| No briefing file found | No default — stop and name what is missing |
 
 ---
 

@@ -11,7 +11,7 @@ Load `skills/shared/current-context/SKILL.md` and restrict all work to the activ
 
 ## 0. MANDATORY input gate — check this FIRST
 
-The command needs one **reference folder** (briefing files, visual references, logos, photos) from $ARGUMENTS. The optional flag `--publish` is the user's explicit request to publish the result as an Artifact in Step 3; without it nothing leaves the machine. Every other word is the folder path.
+The command needs one **reference folder** (briefing files, visual references, logos, photos) from $ARGUMENTS. The optional flag `--publish` is the user's explicit request to publish the result as an Artifact in Step 3; without it nothing leaves the machine. Every other word is the folder path, apart from the unattended marker (§ Unattended run).
 
 - **No path, a path that is not a directory, or an empty folder** → STOP. Spawn nothing. Respond in the user's language from `preferences.json` naming what is missing, and show usage:
 
@@ -61,6 +61,16 @@ Report the doc path, the version archived (if any), the context docs used and mi
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): a `### ui-ux-designer` sub-heading with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
 2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` for the doc only — the page embeds the client's assets and stays ignored and unstaged — then `/devteam:design-system` or `/devteam:brand` once a direction is approved (`/devteam:relayout` only for an existing site).
+
+## Unattended run
+
+When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unattended Run, that section governs the run and replaces the wait in the Plan Gate below. The marker is never part of the folder path, and `--publish` is never implied.
+
+| Question | Unattended default |
+|---|---|
+| `layout-proposals*.html` is not git-ignored | Write that one line — the page embeds the client's assets, and the workflow's intake screen is the consent for keeping them out of git (ADR-0073 section 5) |
+| The reference folder is not git-ignored | No default — stop with an Open Decision |
+| Approval (Step 4) | **Pending** — recorded with the date; no direction is approved |
 
 ---
 
