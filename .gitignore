@@ -31,3 +31,12 @@ devteam-data-*.tar.gz
 infra/supabase/.local/
 infra/supabase/.temp/
 infra/.temp/
+
+# The links `devteam sync` makes under .claude/skills/ in this repository's vendored bind.
+# Vendored mode expects them committed, but this repository does not track them (the Windows
+# installer build refuses a tree with symlinks), so they are ignored here by one rule instead
+# of a hand-kept list. The two contributor skills below are real directories and stay tracked.
+# Outside the managed block, which sync rewrites.
+/.claude/skills/*
+!/.claude/skills/agent-creator
+!/.claude/skills/repo-release-prep
