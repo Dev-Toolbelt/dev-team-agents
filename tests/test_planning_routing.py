@@ -109,7 +109,7 @@ class CompactRoutingTest(unittest.TestCase):
         "mobile-developer", "seo-specialist",
     }
     KEYS = (
-        "PROJECT_TYPE", "TESTS_REQUIRED", "CICD_PLATFORM", "GRAPHIFY", "BACKLOG_LOCATION",
+        "PROJECT_TYPE", "TESTS_REQUIRED", "CICD_PLATFORM", "BACKLOG_LOCATION",
         "CLOUD_PROVIDER", "ISSUE_TRACKER", "ISSUE_TRACKER_ACCESS", "INACTIVE_AGENTS",
     )
 

@@ -140,24 +140,24 @@ class ToolsInstallTest(StoreTestCase):
         self.assertEqual(self.downloads, [])
 
     def test_an_unmet_requirement_and_an_unsupported_platform_are_skipped(self):
-        needs = {"name": "graphify", "binary": "graphify", "version": "1", "purpose": "p", "kind": "python",
-                 "package": "graphifyy", "python_min": [3, 10], "requires": ["jq"]}
+        needs = {"name": "pytool", "binary": "pytool", "version": "1", "purpose": "p", "kind": "python",
+                 "package": "pytool-pkg", "python_min": [3, 10], "requires": ["jq"]}
         nowin = {"name": "semgrep", "binary": "semgrep", "version": "1", "purpose": "p", "kind": "python",
                  "package": "semgrep", "python_min": [3, 10], "platforms": ["darwin"]}
         self._pins(_binary_tool("jq", b"", "raw"), needs, nowin)
         entries = {e["name"]: e for e in tools.install()["tools"]}
         self.assertEqual(entries["jq"]["status"], "failed")
-        self.assertEqual((entries["graphify"]["status"], entries["graphify"]["reason"]), ("skipped", "needs jq"))
+        self.assertEqual((entries["pytool"]["status"], entries["pytool"]["reason"]), ("skipped", "needs jq"))
         self.assertEqual(entries["semgrep"]["status"], "skipped")
         self.assertIn("WSL or Docker", entries["semgrep"]["reason"])
 
     def test_a_requirement_already_on_the_machine_counts_when_not_selected(self):
         jq = _binary_tool("jq", b"", "raw")
-        graphify = {"name": "graphify", "binary": "graphify", "version": "1", "purpose": "p", "kind": "python",
-                    "package": "graphifyy", "python_min": [3, 99], "requires": ["jq"]}
-        self._pins(jq, graphify)
+        pytool = {"name": "pytool", "binary": "pytool", "version": "1", "purpose": "p", "kind": "python",
+                    "package": "pytool-pkg", "python_min": [3, 99], "requires": ["jq"]}
+        self._pins(jq, pytool)
         with mock.patch.object(tools.shutil, "which", side_effect=lambda name: "/usr/bin/jq" if name == "jq" else None):
-            entry = tools.install(["graphify"])["tools"][0]
+            entry = tools.install(["pytool"])["tools"][0]
         # Past the requirement, it stops at the interpreter floor instead.
         self.assertEqual(entry["reason"], "needs Python 3.99+")
 
@@ -201,7 +201,7 @@ class PinsFileTest(StoreTestCase):
     def test_every_asset_is_https_digest_pinned_and_on_a_known_platform(self):
         for tool in tools.load_pins():
             with self.subTest(tool=tool["name"]):
-                self.assertIn(tool["kind"], ("binary", "python"))
+                self.assertIn(tool["kind"], ("binary", "python", "bundle"))
                 if tool["kind"] == "python":
                     self.assertTrue(tool["package"] and tool["python_min"])
                     continue
@@ -220,10 +220,13 @@ class PinsFileTest(StoreTestCase):
                     self.assertIn("linux-x64", tool["assets"])
                     self.assertIn("windows-x64", tool["assets"])
 
-    def test_the_graphify_package_is_the_double_y_distribution(self):
-        graphify = next(t for t in tools.load_pins() if t["name"] == "graphify")
-        self.assertEqual(graphify["package"], "graphifyy")
-        self.assertIsNotNone(re.match(r"^\d+\.\d+\.\d+$", graphify["version"]))
+    def test_codegraph_is_pinned_as_a_bundle_and_graphify_is_gone(self):
+        pins = {t["name"]: t for t in tools.load_pins()}
+        self.assertNotIn("graphify", pins)
+        codegraph = pins["codegraph"]
+        self.assertEqual(codegraph["kind"], "bundle")
+        self.assertEqual(codegraph["binary"], "codegraph")
+        self.assertIsNotNone(re.match(r"^\d+\.\d+\.\d+$", codegraph["version"]))
 
 
 class BindProvisionsToolsTest(StoreTestCase):

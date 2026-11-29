@@ -1,6 +1,6 @@
 """ADR-0019: manifest-declared plugins, their settings file and the `devteam plugin` CLI.
 
-The fixture core carries tiny fake plugins, never the real graphify scripts: what is
+The fixture core carries tiny fake plugins, never the real plugin scripts: what is
 under test is the machinery (discovery, validation, settings, coercion, the script
 runner and its environment), and a fake plugin lets each test state exactly what the
 script prints and how it exits.
@@ -83,11 +83,11 @@ NEEDY = {
     ],
 }
 
-# Named like the plugin that replaced `graphify.json`, so the legacy mapping applies.
-GRAPHIFY = {
+# A plugin with stored settings and declared config.
+ALPHA = {
     "schema": 1,
-    "name": "graphify",
-    "title": "Graphify (fake)",
+    "name": "alpha",
+    "title": "Alpha (fake)",
     "description": "Stands in for the real plugin.",
     "config": [
         {"key": "targetPaths", "type": "string_list", "label": "Paths", "help": "h", "required": True, "default": []},
@@ -124,7 +124,7 @@ SCRIPTS = {
 
 def write_plugin_tree(core_source, extra=None):
     root = Path(core_source) / "plugins"
-    for manifest in (DEMO, NEEDY, GRAPHIFY):
+    for manifest in (DEMO, NEEDY, ALPHA):
         directory = root / manifest["name"]
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "plugin.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
@@ -171,12 +171,12 @@ class ManifestValidationTest(unittest.TestCase):
     def test_a_correct_manifest_has_no_problems(self):
         self.assertEqual(plugins.validate_manifest(DEMO, dirname="demo"), [])
 
-    def test_the_shipped_graphify_manifest_is_valid(self):
-        path = REPO_ROOT / "plugins" / "graphify" / "plugin.json"
+    def test_the_shipped_codegraph_manifest_is_valid(self):
+        path = REPO_ROOT / "plugins" / "codegraph" / "plugin.json"
         if not path.is_file():
-            self.skipTest("plugins/graphify is not present in this tree")
+            self.skipTest("plugins/codegraph is not present in this tree")
         data = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual(plugins.validate_manifest(data, dirname="graphify"), [])
+        self.assertEqual(plugins.validate_manifest(data, dirname="codegraph"), [])
 
     def test_required_keys_types_and_unknown_keys(self):
         self.assertTrue(self.problems(lambda m: m.pop("title")))
@@ -232,7 +232,7 @@ class ManifestValidationTest(unittest.TestCase):
 
 class DiscoveryTest(PluginTestCase):
     def test_valid_plugins_are_found_and_the_schema_directory_is_not_one(self):
-        self.assertEqual(sorted(self.ctx.plugins), ["demo", "graphify", "needy"])
+        self.assertEqual(sorted(self.ctx.plugins), ["alpha", "demo", "needy"])
         self.assertEqual(self.ctx.invalid, [])
 
     def test_invalid_manifests_are_reported_and_skipped(self):
@@ -245,7 +245,7 @@ class DiscoveryTest(PluginTestCase):
         (mismatch / "plugin.json").write_text(json.dumps(dict(DEMO, name="other")), encoding="utf-8")
         (version_dir / "plugins" / "nomanifest").mkdir()
         found, invalid = plugins.discover(version_dir)
-        self.assertEqual(sorted(found), ["demo", "graphify", "needy"])
+        self.assertEqual(sorted(found), ["alpha", "demo", "needy"])
         self.assertEqual(sorted(item["name"] for item in invalid), ["broken", "mismatch", "nomanifest"])
 
     def test_a_core_version_without_a_plugins_tree_has_no_plugins(self):
@@ -262,7 +262,7 @@ class ViewShapeTest(PluginTestCase):
     VIEW_KEYS = {
         "name", "title", "description", "homepage", "enabled", "source", "settings_file",
         "requirements", "ready", "configured", "config_fields", "config", "unknown_config",
-        "actions", "hooks", "status",
+        "actions", "hooks", "status", "mcp_server",
     }
 
     def test_list_payload_shape(self):
@@ -270,7 +270,7 @@ class ViewShapeTest(PluginTestCase):
         self.assertEqual(code, 0)
         self.assertTrue(body["ok"])
         self.assertEqual(body["project_id"], self.pid)
-        self.assertEqual([p["name"] for p in body["plugins"]], ["demo", "graphify", "needy"])
+        self.assertEqual([p["name"] for p in body["plugins"]], ["alpha", "demo", "needy"])
         for view in body["plugins"]:
             self.assertEqual(set(view), self.VIEW_KEYS)
 
@@ -362,7 +362,7 @@ class EnableDisableTest(PluginTestCase):
     def test_enable_seeds_config_from_a_config_output_action(self):
         code, body, _ = self.cli("enable", "demo")
         self.assertEqual(code, 0)
-        self.assertEqual(set(body), {"ok", "plugin", "changed", "seeded"})
+        self.assertEqual(set(body), {"ok", "plugin", "changed", "seeded", "mcp"})
         self.assertTrue(body["seeded"])
         self.assertTrue(body["changed"])
         self.assertEqual(body["plugin"]["config"]["names"], ["src"])
@@ -380,11 +380,11 @@ class EnableDisableTest(PluginTestCase):
         self.assertEqual(self.settings_file().read_text(encoding="utf-8"), before)
 
     def test_a_plugin_without_a_seed_action_enables_with_empty_config(self):
-        result = plugins.enable(self.ctx, "graphify")
+        result = plugins.enable(self.ctx, "alpha")
         self.assertTrue(result["changed"])
         self.assertFalse(result["seeded"])
         self.assertEqual(
-            json.loads(self.settings_file("graphify").read_text(encoding="utf-8")),
+            json.loads(self.settings_file("alpha").read_text(encoding="utf-8")),
             {"schema": 1, "enabled": True, "config": {}},
         )
 
@@ -392,7 +392,7 @@ class EnableDisableTest(PluginTestCase):
         plugins.enable(self.ctx, "demo")
         code, body, _ = self.cli("disable", "demo")
         self.assertEqual(code, 0)
-        self.assertEqual(set(body), {"ok", "plugin", "changed"})
+        self.assertEqual(set(body), {"ok", "plugin", "changed", "mcp"})
         self.assertTrue(body["changed"])
         self.assertFalse(body["plugin"]["enabled"])
         self.assertEqual(body["plugin"]["config"]["names"], ["src"])
@@ -427,23 +427,23 @@ class SerializationTest(PluginTestCase):
         self.assertEqual(text, expected)
 
     def test_the_bash_dispatcher_substring_is_present(self):
-        plugins.enable(self.ctx, "graphify")
-        self.assertIn('  "enabled": true', self.settings_file("graphify").read_text(encoding="utf-8"))
-        plugins.disable(self.ctx, "graphify")
-        text = self.settings_file("graphify").read_text(encoding="utf-8")
+        plugins.enable(self.ctx, "alpha")
+        self.assertIn('  "enabled": true', self.settings_file("alpha").read_text(encoding="utf-8"))
+        plugins.disable(self.ctx, "alpha")
+        text = self.settings_file("alpha").read_text(encoding="utf-8")
         self.assertIn('  "enabled": false', text)
         self.assertNotIn('"enabled": true', text)
 
     @requires_posix_modes
     def test_the_file_is_world_readable_because_it_is_committed(self):
-        plugins.enable(self.ctx, "graphify")
-        mode = stat.S_IMODE(self.settings_file("graphify").stat().st_mode)
+        plugins.enable(self.ctx, "alpha")
+        mode = stat.S_IMODE(self.settings_file("alpha").stat().st_mode)
         self.assertEqual(mode, 0o644)
 
     def test_no_temporary_file_is_left_beside_it(self):
-        plugins.enable(self.ctx, "graphify")
-        names = sorted(p.name for p in self.settings_file("graphify").parent.iterdir())
-        self.assertEqual(names, ["graphify.json"])
+        plugins.enable(self.ctx, "alpha")
+        names = sorted(p.name for p in self.settings_file("alpha").parent.iterdir())
+        self.assertEqual(names, ["alpha.json"])
 
 
 class ConfigTest(PluginTestCase):
@@ -549,100 +549,55 @@ class ConfigTest(PluginTestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "{oops")
 
 
-class LegacyTest(PluginTestCase):
-    def write_legacy(self, content=None):
-        legacy = project.legacy_memory_dir(self.root) / "graphify.json"
-        legacy.parent.mkdir(parents=True, exist_ok=True)
-        legacy.write_text(
-            json.dumps(content if content is not None else {"targetPaths": ["src"], "auto_refresh": True}),
+class RetiredPluginTest(PluginTestCase):
+    """A settings file whose plugin the core no longer ships is reported, never touched (ADR-0075 § 4)."""
+
+    def write_retired(self, content=None):
+        target = self.settings_file("graphify")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(content if content is not None else {"schema": 1, "enabled": True, "config": {"targetPaths": ["src"]}}),
             encoding="utf-8",
         )
-        return legacy
+        return target
 
-    def test_the_legacy_file_reads_as_enabled_with_source_legacy(self):
-        self.write_legacy()
-        _, body, _ = self.cli("show", "graphify")
-        self.assertTrue(body["enabled"])
-        self.assertEqual(body["source"], "legacy")
-        self.assertEqual(body["config"], {"targetPaths": ["src"], "auto_refresh": True})
-        self.assertTrue(body["configured"])
-
-    def test_only_the_mapped_plugin_reads_a_legacy_file(self):
-        self.write_legacy()
-        _, body, _ = self.cli("show", "demo")
-        self.assertEqual(body["source"], "none")
-
-    def test_the_settings_file_wins_over_the_legacy_one(self):
-        self.write_legacy()
-        plugins.disable(self.ctx, "graphify")
-        _, body, _ = self.cli("show", "graphify")
-        self.assertEqual(body["source"], "settings")
-        self.assertFalse(body["enabled"])
-
-    def test_disable_of_a_legacy_plugin_keeps_its_config(self):
-        self.write_legacy()
-        result = plugins.disable(self.ctx, "graphify")
-        self.assertTrue(result["changed"])
-        stored = json.loads(self.settings_file("graphify").read_text(encoding="utf-8"))
-        self.assertEqual(stored, {"schema": 1, "enabled": False, "config": {"targetPaths": ["src"], "auto_refresh": True}})
-
-    def test_migrate_moves_the_file_and_keeps_every_byte_of_content(self):
-        legacy = self.write_legacy({"targetPaths": ["src", "lib"], "extra": {"k": 1}})
-        report = plugins.migrate_legacy(self.root)
-        self.assertEqual(report["moved"], ["graphify"])
-        self.assertFalse(legacy.exists())
-        stored = json.loads(self.settings_file("graphify").read_text(encoding="utf-8"))
-        self.assertEqual(
-            stored, {"schema": 1, "enabled": True, "config": {"targetPaths": ["src", "lib"], "extra": {"k": 1}}}
-        )
-        _, body, _ = self.cli("show", "graphify")
-        self.assertEqual(body["source"], "settings")
-        self.assertEqual(body["unknown_config"], ["extra"])
-
-    def test_migrate_is_idempotent(self):
-        self.write_legacy()
-        plugins.migrate_legacy(self.root)
-        before = self.settings_file("graphify").read_text(encoding="utf-8")
-        report = plugins.migrate_legacy(self.root)
-        self.assertEqual(report, {"moved": [], "skipped": []})
-        self.assertEqual(self.settings_file("graphify").read_text(encoding="utf-8"), before)
-
-    def test_migrate_never_touches_either_file_when_the_target_exists(self):
-        plugins.disable(self.ctx, "graphify")  # no-op: nothing there yet
-        plugins.config_set(self.ctx, "graphify", "auto_refresh", "true")
-        legacy = self.write_legacy({"targetPaths": ["old"]})
-        before_new = self.settings_file("graphify").read_text(encoding="utf-8")
-        before_old = legacy.read_text(encoding="utf-8")
-        report = plugins.migrate_legacy(self.root)
-        self.assertEqual(report["moved"], [])
-        self.assertEqual([item["plugin"] for item in report["skipped"]], ["graphify"])
-        self.assertEqual(self.settings_file("graphify").read_text(encoding="utf-8"), before_new)
-        self.assertEqual(legacy.read_text(encoding="utf-8"), before_old)
-
-    def test_an_unreadable_legacy_file_is_left_alone(self):
+    def test_no_plugin_reads_a_pre_plugin_file_any_more(self):
+        self.assertEqual(plugins.LEGACY_FILES, {})
         legacy = project.legacy_memory_dir(self.root) / "graphify.json"
         legacy.parent.mkdir(parents=True, exist_ok=True)
-        legacy.write_text("{broken", encoding="utf-8")
-        report = plugins.migrate_legacy(self.root)
-        self.assertEqual(report["moved"], [])
-        self.assertEqual(len(report["skipped"]), 1)
-        self.assertEqual(legacy.read_text(encoding="utf-8"), "{broken")
+        legacy.write_text('{"targetPaths": ["src"]}', encoding="utf-8")
+        self.assertEqual(plugins.migrate_legacy(self.root), {"moved": [], "skipped": []})
+        self.assertTrue(legacy.is_file())
         self.assertFalse(self.settings_file("graphify").exists())
 
-    def test_bind_migrates_the_legacy_file(self):
-        self.write_legacy()
-        bind.bind(self.root, provider_names=["claude"])
-        self.assertTrue(self.settings_file("graphify").is_file())
-        self.assertFalse((project.legacy_memory_dir(self.root) / "graphify.json").exists())
-        # A second bind is a no-op.
-        before = self.settings_file("graphify").read_text(encoding="utf-8")
-        bind.bind(self.root, provider_names=["claude"])
-        self.assertEqual(self.settings_file("graphify").read_text(encoding="utf-8"), before)
+    def test_a_retired_settings_file_is_reported_with_its_replacement(self):
+        self.write_retired()
+        found = plugins.retired_settings(self.root, {"demo", "needy", "alpha"})
+        self.assertEqual([item["plugin"] for item in found], ["graphify"])
+        self.assertEqual(found[0]["replacement"], "codegraph")
+        message = plugins.retired_message(found[0])
+        self.assertIn("graphify", message)
+        self.assertIn("devteam plugin enable codegraph", message)
 
-    def test_sync_migrates_too(self):
-        self.write_legacy()
+    def test_a_shipped_plugin_settings_file_is_not_retired(self):
+        plugins.enable(self.ctx, "alpha")
+        self.assertEqual(plugins.retired_settings(self.root, {"demo", "needy", "alpha"}), [])
+
+    def test_the_retired_file_is_left_untouched(self):
+        target = self.write_retired()
+        before = target.read_text(encoding="utf-8")
+        plugins.retired_settings(self.root, {"demo", "needy", "alpha"})
+        bind.bind(self.root, provider_names=["claude"])
         bind.sync_project(self.pid)
-        self.assertTrue(self.settings_file("graphify").is_file())
+        self.assertEqual(target.read_text(encoding="utf-8"), before)
+
+    def test_an_unknown_plugin_without_a_replacement_is_reported_plainly(self):
+        target = self.settings_file("ghost")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text('{"schema": 1, "enabled": true}', encoding="utf-8")
+        found = plugins.retired_settings(self.root, {"demo", "needy", "alpha"})
+        self.assertEqual([(i["plugin"], i["replacement"]) for i in found], [("ghost", None)])
+        self.assertNotIn("replacement", plugins.retired_message(found[0]))
 
 
 class RunTest(PluginTestCase):
@@ -754,8 +709,8 @@ class UpgradeAndPathsTest(PluginTestCase):
         result = bind.bind(root, provider_names=["claude"])
         self.assertEqual(project.layout(root), 1)
         ctx = plugins.Context(root, result["project_id"])
-        plugins.enable(ctx, "graphify")
-        target = root / project.PROJECT_DIR / plugins.SETTINGS_DIR / "graphify.json"
+        plugins.enable(ctx, "alpha")
+        target = root / project.PROJECT_DIR / plugins.SETTINGS_DIR / "alpha.json"
         before = target.read_text(encoding="utf-8")
         upgrade.apply(root)
         self.assertEqual(project.layout(root), project.CURRENT_LAYOUT)
@@ -793,12 +748,6 @@ class UpgradeAndPathsTest(PluginTestCase):
 
 
 class HardeningTest(PluginTestCase):
-    def write_legacy(self, content):
-        legacy = project.legacy_memory_dir(self.root) / "graphify.json"
-        legacy.parent.mkdir(parents=True, exist_ok=True)
-        legacy.write_text(json.dumps(content), encoding="utf-8")
-        return legacy
-
     # -- validation ---------------------------------------------------------------
 
     def test_a_trailing_newline_does_not_pass_a_pattern_check(self):
@@ -848,7 +797,7 @@ class HardeningTest(PluginTestCase):
         (broken / "plugin.json").write_text("{not json", encoding="utf-8")
         code, body, _ = self.cli("list")
         self.assertEqual(code, 0)
-        self.assertEqual([p["name"] for p in body["plugins"]], ["demo", "graphify", "needy"])
+        self.assertEqual([p["name"] for p in body["plugins"]], ["alpha", "demo", "needy"])
         self.assertEqual([i["name_or_dir"] for i in body["invalid"]], ["broken"])
         self.assertIn("cannot read manifest", body["invalid"][0]["problem"])
         code, out, _ = self.run_cli("plugin", "list", "--path", str(self.root))
@@ -923,58 +872,6 @@ class HardeningTest(PluginTestCase):
         config = json.loads(self.settings_file().read_text(encoding="utf-8"))["config"]
         self.assertEqual(config["label"], "a14")
         self.assertEqual(config["count"], 6)
-
-    # -- legacy move on write --------------------------------------------------------
-
-    def test_config_set_on_a_legacy_plugin_completes_the_move(self):
-        legacy = self.write_legacy({"targetPaths": ["src"], "extra": 1})
-        plugins.config_set(self.ctx, "graphify", "auto_refresh", "true")
-        self.assertFalse(legacy.exists())
-        stored = json.loads(self.settings_file("graphify").read_text(encoding="utf-8"))
-        self.assertEqual(
-            stored,
-            {"schema": 1, "enabled": True,
-             "config": {"targetPaths": ["src"], "extra": 1, "auto_refresh": True}},
-        )
-
-    def test_config_unset_and_disable_on_a_legacy_plugin_complete_the_move(self):
-        legacy = self.write_legacy({"targetPaths": ["src"], "auto_refresh": True})
-        plugins.config_unset(self.ctx, "graphify", "auto_refresh")
-        self.assertFalse(legacy.exists())
-        self.assertEqual(
-            json.loads(self.settings_file("graphify").read_text(encoding="utf-8"))["config"],
-            {"targetPaths": ["src"]},
-        )
-        legacy = self.write_legacy({"targetPaths": ["lib"]})
-        self.settings_file("graphify").unlink()
-        plugins.disable(self.ctx, "graphify")
-        self.assertFalse(legacy.exists())
-        self.assertFalse(json.loads(self.settings_file("graphify").read_text(encoding="utf-8"))["enabled"])
-
-    def test_a_no_op_write_leaves_the_legacy_file_alone(self):
-        legacy = self.write_legacy({"targetPaths": ["src"]})
-        plugins.config_unset(self.ctx, "graphify", "auto_refresh")  # declared, not stored
-        self.assertTrue(legacy.exists())
-        self.assertFalse(self.settings_file("graphify").exists())
-
-    def test_identical_legacy_content_is_unlinked_silently(self):
-        content = {"targetPaths": ["src"], "auto_refresh": True}
-        legacy = self.write_legacy(content)
-        settings = self.settings_file("graphify")
-        settings.parent.mkdir(parents=True, exist_ok=True)
-        settings.write_text(json.dumps({"schema": 1, "enabled": True, "config": content}), encoding="utf-8")
-        report = plugins.migrate_legacy(self.root)
-        self.assertEqual(report, {"moved": [], "skipped": []})
-        self.assertFalse(legacy.exists())
-
-    def test_different_legacy_content_is_still_a_conflict(self):
-        legacy = self.write_legacy({"targetPaths": ["old"]})
-        settings = self.settings_file("graphify")
-        settings.parent.mkdir(parents=True, exist_ok=True)
-        settings.write_text(json.dumps({"schema": 1, "enabled": True, "config": {"targetPaths": ["new"]}}))
-        report = plugins.migrate_legacy(self.root)
-        self.assertEqual(len(report["skipped"]), 1)
-        self.assertTrue(legacy.exists())
 
     # -- process group ---------------------------------------------------------------
 

@@ -45,7 +45,7 @@ describe('parsing a PluginView', () => {
       }),
     );
     if (typeof view === 'string') throw new Error(view);
-    expect(view.name).toBe('graphify');
+    expect(view.name).toBe('indexer');
     expect(view.config_fields.map((field) => field.key)).toEqual(['targetPaths', 'auto_refresh']);
     expect(view.actions.map((action) => action.output)).toEqual(['config', 'log']);
     expect(view.actions[1]?.timeout_seconds).toBe(1800);
@@ -131,7 +131,7 @@ describe('parsing a PluginView', () => {
     if (typeof withInvalid === 'string') throw new Error(withInvalid);
     expect(withInvalid.invalid).toEqual([{ name_or_dir: 'bad', problem: 'no name' }]);
     expect(asPluginList({ plugins: 'x' })).toContain('no `plugins` array');
-    expect(asPluginList({ plugins: [{ name: 'graphify' }] })).toContain('boolean');
+    expect(asPluginList({ plugins: [{ name: 'indexer' }] })).toContain('boolean');
 
     const toggle = asPluginToggle({ plugin: raw(), changed: true, seeded: true });
     expect(toggle).toMatchObject({ changed: true, seeded: true });
@@ -140,7 +140,7 @@ describe('parsing a PluginView', () => {
     expect(asPluginConfigWrite({ plugin: raw(), key: 'auto_refresh', removed: true })).toMatchObject({ key: 'auto_refresh', removed: true });
     expect(asPluginConfigWrite({ plugin: raw() })).toContain('string `key`');
 
-    const ran = asPluginRunResult({ plugin: 'graphify', action: 'detect', ok: true, exit_code: 0, duration_ms: 5, output: { a: 1 }, log_tail: 'x' });
+    const ran = asPluginRunResult({ plugin: 'indexer', action: 'detect', ok: true, exit_code: 0, duration_ms: 5, output: { a: 1 }, log_tail: 'x' });
     expect(ran).toMatchObject({ ok: true, output: { a: 1 }, log_tail: 'x' });
   });
 
@@ -166,20 +166,20 @@ describe('parsing a PluginView', () => {
 describe('the argv the plugin commands may have', () => {
   it.each([
     [['plugin', 'list', '--path', '/p']],
-    [['plugin', 'enable', 'graphify', '--path', '/p']],
-    [['plugin', 'disable', 'graphify', '--path', '/p']],
-    [['plugin', 'config', 'set', 'graphify', 'targetPaths', '["src"]', '--path', '/p']],
-    [['plugin', 'config', 'unset', 'graphify', 'targetPaths', '--path', '/p']],
-    [['plugin', 'run', 'graphify', 'detect', '--path', '/p']],
+    [['plugin', 'enable', 'indexer', '--path', '/p']],
+    [['plugin', 'disable', 'indexer', '--path', '/p']],
+    [['plugin', 'config', 'set', 'indexer', 'targetPaths', '["src"]', '--path', '/p']],
+    [['plugin', 'config', 'unset', 'indexer', 'targetPaths', '--path', '/p']],
+    [['plugin', 'run', 'indexer', 'detect', '--path', '/p']],
   ])('allows %j', (args) => {
     expect(argvProblem(args)).toBeNull();
   });
 
   it.each([
-    [['plugin', 'enable', 'graphify', '--force'], '--force'],
-    [['plugin', 'show', 'graphify'], 'not a command'],
-    [['plugin', 'config', 'get', 'graphify'], 'not a command'],
-    [['plugin', 'run', 'graphify', 'detect', 'extra'], 'takes 2 operands'],
+    [['plugin', 'enable', 'indexer', '--force'], '--force'],
+    [['plugin', 'show', 'indexer'], 'not a command'],
+    [['plugin', 'config', 'get', 'indexer'], 'not a command'],
+    [['plugin', 'run', 'indexer', 'detect', 'extra'], 'takes 2 operands'],
     [['plugin', 'config', 'set', 'a', 'b', 'c', 'd'], 'takes 3 operands'],
     [['plugin', 'list', '--json'], '--json'],
   ])('refuses %j', (args, message) => {
@@ -192,11 +192,11 @@ describe('the plugin operations refuse before spawning', () => {
     const results = await Promise.all([
       pluginEnable(NO_SPAWN, '/p', '--force'),
       pluginDisable(NO_SPAWN, '/p', 'Has Spaces'),
-      pluginConfigSet(NO_SPAWN, '/p', 'graphify', 'bad-key', 'x'),
-      pluginConfigSet(NO_SPAWN, '/p', 'graphify', 'key', '--flag'),
-      pluginConfigSet(NO_SPAWN, '/p', 'graphify', 'key', ''),
-      pluginConfigUnset(NO_SPAWN, '/p', 'graphify', '--all'),
-      pluginRun(NO_SPAWN, '/p', 'graphify', '--x', 60),
+      pluginConfigSet(NO_SPAWN, '/p', 'indexer', 'bad-key', 'x'),
+      pluginConfigSet(NO_SPAWN, '/p', 'indexer', 'key', '--flag'),
+      pluginConfigSet(NO_SPAWN, '/p', 'indexer', 'key', ''),
+      pluginConfigUnset(NO_SPAWN, '/p', 'indexer', '--all'),
+      pluginRun(NO_SPAWN, '/p', 'indexer', '--x', 60),
       pluginRun(NO_SPAWN, '/p', '../etc', 'detect', 60),
     ]);
     for (const result of results) {

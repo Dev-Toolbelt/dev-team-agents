@@ -480,7 +480,7 @@ class DualLayoutMigrationTest(StoreTestCase):
                     plugins.unlink()
                 plugins.mkdir(exist_ok=True)
                 (plugins / "README.md").write_text("v2 plugins\n", encoding="utf-8")
-                settings = root / project.PROJECT_DIR / "plugin-settings" / "graphify.json"
+                settings = root / project.PROJECT_DIR / "plugin-settings" / "codegraph.json"
                 settings.parent.mkdir()
                 settings.write_text('{"enabled": true}\n', encoding="utf-8")
                 # A v2 install committed its vendored tree.

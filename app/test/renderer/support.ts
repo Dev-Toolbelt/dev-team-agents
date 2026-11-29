@@ -399,17 +399,17 @@ export function pluginField(overrides: Partial<PluginConfigField> = {}): PluginC
   };
 }
 
-/** A `PluginView` shaped like ADR-0019 § 3, with the manifest of `plugins/graphify` as the default. */
+/** A `PluginView` shaped like ADR-0019 § 3, with a sample indexing plugin as the default. */
 export function pluginView(overrides: Partial<PluginView> = {}): PluginView {
   return {
-    name: 'graphify',
-    title: 'Graphify',
-    description: 'Builds a knowledge graph of the codebase.',
+    name: 'indexer',
+    title: 'Indexer',
+    description: 'Builds an index of the codebase.',
     homepage: null,
     enabled: false,
     source: 'none',
-    settings_file: '.dev-team-agents/plugin-settings/graphify.json',
-    requirements: [{ binary: 'graphify', found: true, install_hint: '/devteam:install graphify' }],
+    settings_file: '.dev-team-agents/plugin-settings/indexer.json',
+    requirements: [{ binary: 'indexer', found: true, install_hint: '/devteam:install indexer' }],
     ready: true,
     configured: false,
     config_fields: [
@@ -436,7 +436,7 @@ export function pluginList(
 }
 
 export function runResult(overrides: Partial<PluginRunResult> = {}): PluginRunResult {
-  return { plugin: 'graphify', action: 'detect', ok: true, exit_code: 0, duration_ms: 420, output: null, log_tail: '', ...overrides };
+  return { plugin: 'indexer', action: 'detect', ok: true, exit_code: 0, duration_ms: 420, output: null, log_tail: '', ...overrides };
 }
 
 /** `auth check` for an entitled, signed-in account — what most screens' tests want underneath them. */

@@ -33,14 +33,14 @@ async function openPlugins(overrides: Parameters<typeof fakeBridge>[0] = {}, env
   return { bridge, user, onBack };
 }
 
-const card = (title = 'Graphify') => screen.getByRole('region', { name: title });
+const card = (title = 'Indexer') => screen.getByRole('region', { name: title });
 
 /** Cards start collapsed; open one the way a person does, through its trigger. */
-async function expand(title = 'Graphify') {
+async function expand(title = 'Indexer') {
   await userEvent.setup().click(screen.getByRole('button', { name: `Show ${title} details` }));
 }
-const trigger = (title = 'Graphify') => within(card(title)).getByRole('button', { name: new RegExp(`^(Show|Hide) ${title} details$`) });
-const body = (title = 'Graphify') => card(title).querySelector<HTMLElement>('[data-slot="collapsible-content"]') as HTMLElement;
+const trigger = (title = 'Indexer') => within(card(title)).getByRole('button', { name: new RegExp(`^(Show|Hide) ${title} details$`) });
+const body = (title = 'Indexer') => card(title).querySelector<HTMLElement>('[data-slot="collapsible-content"]') as HTMLElement;
 
 describe('the project screen’s tabs', () => {
   it('shows Preferences first and loads plugins only when the tab is opened', async () => {
@@ -53,26 +53,26 @@ describe('the project screen’s tabs', () => {
     expect(bridge.projectPlugins).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('tab', { name: /Plugins/ }));
-    expect(await screen.findByRole('heading', { name: 'Graphify' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Indexer' })).toBeInTheDocument();
     expect(bridge.projectPlugins).toHaveBeenCalledWith('proj-1');
   });
 
   it('shows only the active panel: the other is hidden by its inactive state', async () => {
     const { user } = await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     const panels = () => Array.from(document.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
     const inactive = () => panels().filter((panel) => panel.getAttribute('data-state') === 'inactive');
     expect(panels()).toHaveLength(2);
     expect(inactive()).toHaveLength(1);
     expect(inactive()[0]).toHaveClass('data-[state=inactive]:hidden');
-    expect(panels().find((panel) => panel.getAttribute('data-state') === 'active')).toContainElement(screen.getByRole('heading', { name: 'Graphify' }));
+    expect(panels().find((panel) => panel.getAttribute('data-state') === 'active')).toContainElement(screen.getByRole('heading', { name: 'Indexer' }));
     await user.click(screen.getByRole('tab', { name: /Preferences/ }));
-    expect(inactive()[0]).toContainElement(screen.getByRole('heading', { name: 'Graphify', hidden: true }));
+    expect(inactive()[0]).toContainElement(screen.getByRole('heading', { name: 'Indexer', hidden: true }));
   });
 
   it('keeps a preferences problem inside its tab, so plugins stay reachable', async () => {
     const { bridge } = await openPlugins({ projectPreferences: vi.fn(() => Promise.resolve(fail('prefs unavailable'))) });
-    expect(await screen.findByRole('heading', { name: 'Graphify' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Indexer' })).toBeInTheDocument();
     expect(bridge.projectPreferences).toHaveBeenCalled();
   });
 
@@ -85,12 +85,12 @@ describe('the project screen’s tabs', () => {
     expect(await screen.findByText(/manifest is invalid and it was skipped/)).toBeInTheDocument();
     expect(screen.getByText('broken-plugin')).toBeInTheDocument();
     expect(screen.getByText(/missing name/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Graphify' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Indexer' })).toBeInTheDocument();
   });
 
   it('shows no skipped-plugin notice when nothing was skipped', async () => {
     await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     expect(screen.queryByText(/was skipped/)).not.toBeInTheDocument();
   });
 
@@ -126,13 +126,13 @@ describe('the project screen’s tabs', () => {
 
 describe('a plugin card', () => {
   it.each([
-    ['Missing requirements', { ready: false, requirements: [{ binary: 'graphify', found: false, install_hint: '/devteam:install graphify' }] }],
+    ['Missing requirements', { ready: false, requirements: [{ binary: 'indexer', found: false, install_hint: '/devteam:install indexer' }] }],
     ['Disabled', { enabled: false }],
     ['Needs setup', { enabled: true, configured: false }],
     ['Enabled', { enabled: true, configured: true }],
   ])('leads with the %s standing', async (label, overrides) => {
     await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([pluginView(overrides)])))) });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     expect(within(card()).getByText(label, { selector: '[data-slot="badge"]' })).toBeInTheDocument();
   });
 
@@ -142,7 +142,7 @@ describe('a plugin card', () => {
         Promise.resolve(ok(pluginList([pluginView({ ready: false, requirements: [{ binary: 'jq', found: false, install_hint: '/devteam:install jq' }] })]))),
       ),
     });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const alert = within(card()).getByRole('alert');
     expect(within(alert).getByText('jq')).toBeInTheDocument();
@@ -152,15 +152,15 @@ describe('a plugin card', () => {
 
   it('says the switch is committed to the repository and names the settings file', async () => {
     await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     expect(within(card()).getByText(/committed to the repository and applies to everyone on the project/)).toBeInTheDocument();
-    expect(within(card()).getByText('.dev-team-agents/plugin-settings/graphify.json')).toBeInTheDocument();
+    expect(within(card()).getByText('.dev-team-agents/plugin-settings/indexer.json')).toBeInTheDocument();
   });
 
   it('notes a legacy config', async () => {
     await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([pluginView({ source: 'legacy', enabled: true })])))) });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     expect(within(card()).getByText('legacy config')).toBeInTheDocument();
     expect(within(card()).getByText(/still reads a legacy config file/)).toBeInTheDocument();
@@ -172,7 +172,7 @@ describe('a plugin card', () => {
         Promise.resolve(ok(pluginList([pluginView({ enabled: true, status: { summary: 'Graph is current', facts: [{ label: 'Nodes', value: '128', tone: null }] } })]))),
       ),
     });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     expect(within(card()).getByText('Graph is current')).toBeInTheDocument();
     expect(within(card()).getByText('Nodes').tagName).toBe('DT');
@@ -202,7 +202,7 @@ describe('a plugin card', () => {
         ),
       ),
     });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     expect(scope.getByText('present')).toHaveAttribute('data-slot', 'badge');
@@ -218,9 +218,9 @@ describe('a plugin card', () => {
 
   it('enables through the bridge and says what happened', async () => {
     const { bridge, user } = await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await user.click(within(card()).getByRole('switch', { name: /Enable/ }));
-    expect(bridge.setPluginEnabled).toHaveBeenCalledWith('proj-1', 'graphify', true);
+    expect(bridge.setPluginEnabled).toHaveBeenCalledWith('proj-1', 'indexer', true);
     expect(await within(card()).findByRole('status')).toHaveTextContent(/is on for this project/);
     expect(trigger()).toHaveAttribute('aria-expanded', 'false');
     await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
@@ -234,7 +234,7 @@ describe('a plugin card', () => {
       })),
     });
     await openPlugins({}, withheld);
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     expect(within(card()).getByRole('switch', { name: /Enable/ })).toBeDisabled();
     expect(within(card()).getByRole('button', { name: 'Detect paths' })).toBeDisabled();
@@ -259,7 +259,7 @@ describe('the config form', () => {
 
   it('renders a control per type from the field alone', async () => {
     await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([rich])))) });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     expect(scope.getByRole('list', { name: 'Source paths' })).toBeInTheDocument();
@@ -271,7 +271,7 @@ describe('the config form', () => {
 
   it('stages edits, saves them in one batch, and does nothing until then', async () => {
     const { bridge, user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([rich])))) });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
 
@@ -286,7 +286,7 @@ describe('the config form', () => {
     await user.click(scope.getByRole('button', { name: /Save changes/ }));
     const sent = (bridge.updatePluginConfig as ReturnType<typeof vi.fn>).mock.calls[0] as [string, string, PluginConfigChange[]];
     expect(sent[0]).toBe('proj-1');
-    expect(sent[1]).toBe('graphify');
+    expect(sent[1]).toBe('indexer');
     expect(sent[2]).toEqual([
       { key: 'targetPaths', action: 'set', value: ['src', 'lib'] },
       { key: 'depth', action: 'set', value: 7 },
@@ -302,7 +302,7 @@ describe('the config form', () => {
       .mockResolvedValueOnce(ok(pluginList([rich])))
       .mockResolvedValueOnce(fail('reload exploded'));
     const { user } = await openPlugins({ projectPlugins: list });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     await user.click(scope.getByRole('switch', { name: /Refresh at session end/ }));
@@ -315,7 +315,7 @@ describe('the config form', () => {
 
   it('blocks Save while a value is invalid, and says which', async () => {
     const { bridge, user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([rich])))) });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     const depth = scope.getByRole('textbox', { name: /Depth/ });
@@ -329,7 +329,7 @@ describe('the config form', () => {
 
   it('discards staged edits', async () => {
     const { user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([rich])))) });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     await user.click(scope.getByRole('switch', { name: /Refresh at session end/ }));
@@ -343,7 +343,7 @@ describe('the config form', () => {
       Promise.resolve(ok({ applied: changes.slice(0, 1), failed: { change: changes[1] as PluginConfigChange, problem: fail('depth is reserved') } })),
     );
     const { user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([rich])))), updatePluginConfig });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     await user.click(scope.getByRole('switch', { name: /Refresh at session end/ }));
@@ -366,7 +366,7 @@ describe('a field with a native picker', () => {
   it('fills the pending value from Choose…, adds only on Add, and never offers a text input', async () => {
     const pick = vi.fn(() => Promise.resolve({ picked: true as const, path: 'src/app' }));
     const { user, bridge } = await open(pick);
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     const pending = scope.getByRole('textbox', { name: 'Source paths' });
@@ -388,7 +388,7 @@ describe('a field with a native picker', () => {
 
   it('rejects adding with nothing chosen', async () => {
     const { user } = await open(vi.fn());
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     await user.click(scope.getByRole('button', { name: /^Add/ }));
@@ -399,7 +399,7 @@ describe('a field with a native picker', () => {
   it('shows the refusal from main inline and leaves the pending value alone', async () => {
     const pick = vi.fn(() => Promise.resolve({ picked: false as const, refused: 'That location is outside the project. Choose something inside it.' }));
     const { user } = await open(pick);
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     await user.click(scope.getByRole('button', { name: /^Choose/ }));
@@ -417,7 +417,7 @@ describe('a field with a native picker', () => {
       ),
       pickProjectPath: pick,
     });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     await user.click(scope.getByRole('button', { name: /^Choose/ }));
@@ -427,7 +427,7 @@ describe('a field with a native picker', () => {
 
   it('keeps a text input for a field without a picker', async () => {
     const { bridge } = await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const input = within(card()).getByRole('textbox', { name: 'Source paths' });
     expect(input).not.toHaveAttribute('readonly');
@@ -439,7 +439,7 @@ describe('a field with a native picker', () => {
 describe('the string list editor', () => {
   it('adds on Enter and on the button, trims, and removes by name', async () => {
     const { user } = await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     const input = scope.getByRole('textbox', { name: 'Source paths' });
@@ -456,7 +456,7 @@ describe('the string list editor', () => {
 
   it('rejects a duplicate and an empty entry with a message', async () => {
     const { user } = await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     const input = scope.getByRole('textbox', { name: 'Source paths' });
@@ -482,7 +482,7 @@ describe('the string list editor', () => {
 describe('actions', () => {
   it('disables an enabled-only action while the plugin is off, and says why', async () => {
     await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     expect(within(card()).getByRole('button', { name: 'Rebuild graph' })).toBeDisabled();
     expect(within(card()).getByText('Enable this plugin to run this action.')).toBeInTheDocument();
@@ -495,7 +495,7 @@ describe('actions', () => {
         Promise.resolve(ok(pluginList([pluginView({ ready: false, enabled: true, requirements: [{ binary: 'x', found: false, install_hint: null }] })]))),
       ),
     });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     expect(within(card()).getByRole('button', { name: 'Detect paths' })).toBeDisabled();
     expect(within(card()).getByRole('button', { name: 'Rebuild graph' })).toBeDisabled();
@@ -504,12 +504,12 @@ describe('actions', () => {
   it('fills the draft from a config action without saving, then saves on request', async () => {
     const runPluginAction = vi.fn(() => Promise.resolve(ok(runResult({ output: { targetPaths: ['src', 'app'], auto_refresh: true, rogue: 1 } }))));
     const { bridge, user } = await openPlugins({ runPluginAction });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
 
     await user.click(scope.getByRole('button', { name: 'Detect paths' }));
-    expect(runPluginAction).toHaveBeenCalledWith('proj-1', 'graphify', 'detect');
+    expect(runPluginAction).toHaveBeenCalledWith('proj-1', 'indexer', 'detect');
     expect(await scope.findByText(/Proposed values filled in — review and save/)).toBeInTheDocument();
     expect(scope.getByText(/Ignored 1 value/)).toBeInTheDocument();
     expect(within(scope.getByRole('list', { name: 'Source paths' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['src', 'app']);
@@ -530,7 +530,7 @@ describe('actions', () => {
       .mockResolvedValueOnce(ok(runResult({ output: { auto_refresh: false } })))
       .mockResolvedValueOnce(ok(runResult({ ok: false, exit_code: 3, log_tail: 'no manifest found' })));
     const { user } = await openPlugins({ runPluginAction });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     await user.click(scope.getByRole('button', { name: 'Detect paths' }));
@@ -543,7 +543,7 @@ describe('actions', () => {
   it('says a detect that found nothing found nothing, not that it matches', async () => {
     const runPluginAction = vi.fn(() => Promise.resolve(ok(runResult({ output: { targetPaths: [] } }))));
     const { user } = await openPlugins({ runPluginAction });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
     expect(await within(card()).findByText(/found nothing to propose/)).toBeInTheDocument();
@@ -554,7 +554,7 @@ describe('actions', () => {
     let finish: (value: unknown) => void = () => {};
     const runPluginAction = vi.fn(() => new Promise((resolve) => (finish = resolve)));
     const { user, onBack } = await openPlugins({ runPluginAction: runPluginAction as never });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
     await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
@@ -580,7 +580,7 @@ describe('actions', () => {
     const view = render(<Projects environment={env} active />);
     await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
     await user.click(await screen.findByRole('tab', { name: /Plugins/ }));
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
 
@@ -610,7 +610,7 @@ describe('actions', () => {
     const view = render(<Projects environment={env} openRequest={null} />);
     await user.click(await screen.findByRole('button', { name: 'project-1 — open settings' }));
     await user.click(await screen.findByRole('tab', { name: /Plugins/ }));
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
 
@@ -630,7 +630,7 @@ describe('actions', () => {
       runPluginAction,
       projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([pluginView({ enabled: true, configured: true })])))),
     });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const scope = within(card());
     await user.click(scope.getByRole('button', { name: 'Rebuild graph' }));
@@ -648,19 +648,19 @@ describe('actions', () => {
     });
     const runPluginAction = vi.fn(() => Promise.resolve(ok(runResult({ action: 'probe', output: { nodes: 3 } }))));
     const { user } = await openPlugins({ runPluginAction, projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([view])))) });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Probe' }));
     expect(await within(card()).findByText(/"nodes": 3/)).toBeInTheDocument();
   });
 
   it('reports a refusal from the main process as a problem', async () => {
-    const runPluginAction = vi.fn(() => Promise.resolve(fail('graphify declares no action detect', { kind: 'refused' })));
+    const runPluginAction = vi.fn(() => Promise.resolve(fail('indexer declares no action detect', { kind: 'refused' })));
     const { user } = await openPlugins({ runPluginAction });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
-    expect(await within(card()).findByText('graphify declares no action detect')).toBeInTheDocument();
+    expect(await within(card()).findByText('indexer declares no action detect')).toBeInTheDocument();
   });
 });
 
@@ -670,9 +670,9 @@ describe('collapsing a card', () => {
 
   it('starts collapsed, expands on click and collapses again, keeping the content mounted', async () => {
     const { user } = await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     expect(trigger()).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger()).toHaveAccessibleName('Show Graphify details');
+    expect(trigger()).toHaveAccessibleName('Show Indexer details');
     expect(body()).toHaveAttribute('data-state', 'closed');
     expect(body()).toHaveAttribute('hidden');
     expect(body()).toHaveClass('data-[state=closed]:hidden');
@@ -680,7 +680,7 @@ describe('collapsing a card', () => {
 
     await user.click(trigger());
     expect(trigger()).toHaveAttribute('aria-expanded', 'true');
-    expect(trigger()).toHaveAccessibleName('Hide Graphify details');
+    expect(trigger()).toHaveAccessibleName('Hide Indexer details');
     expect(trigger()).toHaveAttribute('aria-controls', body().id);
     expect(body()).toHaveAttribute('data-state', 'open');
     expect(body()).not.toHaveAttribute('hidden');
@@ -693,18 +693,18 @@ describe('collapsing a card', () => {
 
   it('keeps the header, standing and switch visible while collapsed, and the switch does not expand the card', async () => {
     const { bridge, user } = await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
-    expect(body()).not.toContainElement(screen.getByRole('heading', { name: 'Graphify' }));
+    await screen.findByRole('heading', { name: 'Indexer' });
+    expect(body()).not.toContainElement(screen.getByRole('heading', { name: 'Indexer' }));
     expect(body()).not.toContainElement(within(card()).getByRole('switch', { name: /Enable/ }));
     await user.click(within(card()).getByRole('switch', { name: /Enable/ }));
-    expect(bridge.setPluginEnabled).toHaveBeenCalledWith('proj-1', 'graphify', true);
+    expect(bridge.setPluginEnabled).toHaveBeenCalledWith('proj-1', 'indexer', true);
     expect(trigger()).toHaveAttribute('aria-expanded', 'false');
     expect(body()).toHaveAttribute('data-state', 'closed');
   });
 
   it('is forced open by a draft, cannot collapse until it is discarded, and keeps the draft', async () => {
     const { user } = await openPlugins(withRich());
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.type(within(card()).getByRole('textbox', { name: 'Source paths' }), 'lib');
     await user.click(within(card()).getByRole('switch', { name: /Refresh at session end/ }));
@@ -722,7 +722,7 @@ describe('collapsing a card', () => {
 
   it('keeps the form mounted, and its typed text, across collapsing and expanding', async () => {
     const { user } = await openPlugins(withRich());
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     const input = within(card()).getByRole('textbox', { name: 'Source paths' });
     await user.type(input, 'draft-in-input');
@@ -739,7 +739,7 @@ describe('collapsing a card', () => {
     let finish: (value: unknown) => void = () => {};
     const runPluginAction = vi.fn(() => new Promise((resolve) => (finish = resolve)));
     const { user } = await openPlugins({ runPluginAction: runPluginAction as never });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
     await waitFor(() => expect(trigger()).toBeDisabled());
@@ -751,7 +751,7 @@ describe('collapsing a card', () => {
 
   it('remembers which cards are open across a reload of the list after a save', async () => {
     const { bridge, user } = await openPlugins(withRich());
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('switch', { name: /Refresh at session end/ }));
     await user.click(within(card()).getByRole('button', { name: /Save changes/ }));
@@ -765,10 +765,10 @@ describe('collapsing a card', () => {
   it('signals a plugin that needs attention in the header while collapsed', async () => {
     await openPlugins({
       projectPlugins: vi.fn(() =>
-        Promise.resolve(ok(pluginList([pluginView({ ready: false, requirements: [{ binary: 'graphify', found: false, install_hint: null }] })]))),
+        Promise.resolve(ok(pluginList([pluginView({ ready: false, requirements: [{ binary: 'indexer', found: false, install_hint: null }] })]))),
       ),
     });
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     const badge = within(card()).getByText('Missing requirements', { selector: '[data-slot="badge"]' });
     expect(body()).not.toContainElement(badge);
   });
@@ -777,7 +777,7 @@ describe('collapsing a card', () => {
 describe('leaving with unsaved plugin edits', () => {
   it('asks first, counts the plugin edits, and keeps them across a tab switch', async () => {
     const { user, onBack } = await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('switch', { name: /Refresh at session end/ }));
 
@@ -795,7 +795,7 @@ describe('leaving with unsaved plugin edits', () => {
 
   it('leaves at once when nothing is staged', async () => {
     const { user, onBack } = await openPlugins();
-    await screen.findByRole('heading', { name: 'Graphify' });
+    await screen.findByRole('heading', { name: 'Indexer' });
     await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
     expect(onBack).toHaveBeenCalled();
   });

@@ -671,6 +671,8 @@ class AppFacingKeySetContractTest(StoreTestCase):
             "preferences_import",
             # ADR-0060: the tools report of the `tools.install` every bind runs. Additive.
             "tools",
+            # ADR-0075: the plugin MCP servers reconciled in every bound provider. Additive.
+            "plugin_mcp",
         },
         "store list": {"installed", "current", "pinned"},
         "catalog": {"version", "project_id", "counts", "malformed"},

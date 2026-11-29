@@ -56,7 +56,7 @@ class CanonicalFactsTest(unittest.TestCase):
             "lgpd-breach-72h": "Breach notification: LGPD requires 72h to the ANPD",
             "gitleaks-pre-8-19-subcommands": "Run gitleaks detect --source . before pushing.",
             "semgrep-returntocorp-action-or-image": "uses: returntocorp/semgrep-action@v1",
-            "graphify-wrong-package-name": "Install it with npm install -g graphify.",
+            "graphify-plugin-removed": "Run devteam plugin enable graphify to turn it on.",
             "google-ai-uses-llms-txt": "AI Overviews read llms.txt to pick sources.",
             "google-extended-ai-overviews-opt-out": "To opt out of AI Overviews, disallow Google-Extended.",
             "gptbot-controls-chatgpt-search": "Blocking GPTBot removes the site from ChatGPT search results.",

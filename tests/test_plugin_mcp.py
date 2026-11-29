@@ -1,0 +1,358 @@
+"""Plugin MCP servers in every bound provider's config (ADR-0075).
+
+One writer covers all providers, so every case runs once per provider in
+`providers.ALL_PROVIDERS`; the parity guard fails when a provider is added
+without its own reader, foreign entry and unreadable-file fixture.
+"""
+
+import json
+import os
+import re
+import shutil
+import unittest
+from pathlib import Path
+
+from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
+
+from devteam import bind, plugin_mcp, plugins, providers, versions
+
+MCP = {
+    "server": "sample-graph",
+    "command": "sample-graph",
+    "args": ["serve", "--mcp"],
+    "env": {"SAMPLE_TELEMETRY": "0"},
+}
+
+
+def _read_claude(root):
+    data = json.loads((root / plugin_mcp.CLAUDE_FILE).read_text())
+    return data.get("mcpServers", {}).get(MCP["server"])
+
+
+def _read_opencode(root):
+    data = json.loads((root / plugin_mcp.OPENCODE_FILE).read_text())
+    return data.get("mcp", {}).get("servers", {}).get(MCP["server"])
+
+
+def _read_codex(root):
+    path = root / plugin_mcp.CODEX_FILE
+    if not path.exists():
+        return None
+    _, inside = plugin_mcp.split_codex(path.read_text())
+    match = re.search(r"^\[mcp_servers\.{}\]\n((?:(?!\[).*\n?)*)".format(re.escape(MCP["server"])), inside, re.M)
+    return match.group(1) if match else None
+
+
+#: Reads the server entry back, or None when it is absent.
+READERS = {"claude": _read_claude, "opencode": _read_opencode, "codex": _read_codex}
+
+#: A file the user already has, holding their own settings and an unrelated server.
+EXISTING = {
+    "claude": (plugin_mcp.CLAUDE_FILE, json.dumps({"mcpServers": {"theirs": {"command": "x"}}, "zeta": 1}, indent=2)),
+    "opencode": (plugin_mcp.OPENCODE_FILE, json.dumps(
+        {"$schema": "https://opencode.ai/config.json", "command": {"mine": {}}, "mcp": {"servers": {"theirs": {
+            "type": "local", "command": ["x"]}}}}, indent=2)),
+    "codex": (plugin_mcp.CODEX_FILE, 'model = "gpt"\n\n[mcp_servers.theirs]\ncommand = "x"\n'),
+}
+
+#: A same-named server the user defined with another command: never ours.
+FOREIGN = {
+    "claude": (plugin_mcp.CLAUDE_FILE, json.dumps({"mcpServers": {MCP["server"]: {"command": "other"}}})),
+    "opencode": (plugin_mcp.OPENCODE_FILE, json.dumps(
+        {"mcp": {"servers": {MCP["server"]: {"type": "local", "command": ["other"]}}}})),
+    "codex": (plugin_mcp.CODEX_FILE, '[mcp_servers.{}]\ncommand = "other"\n'.format(MCP["server"])),
+}
+
+#: A file plugin_mcp must refuse to rewrite. Codex has no such case: TOML is edited as text,
+#: and the fenced block is the only part ever touched.
+UNREADABLE = {
+    "claude": (plugin_mcp.CLAUDE_FILE, '{\n  // comment\n  "mcpServers": {}\n}\n'),
+    "opencode": (plugin_mcp.OPENCODE_FILE, '{\n  // comment\n  "mcp": {}\n}\n'),
+    "codex": None,
+}
+
+
+class PluginMcpTestCase(StoreTestCase):
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "project"
+        (self.root / ".dev-team-agents").mkdir(parents=True)
+        directory = self.tmp / "plugins" / "sample"
+        directory.mkdir(parents=True)
+        self.plugin = plugins.Plugin(directory, {
+            "schema": 1, "name": "sample", "title": "Sample", "description": "d", "mcp": MCP,
+        })
+        self.plugins = {"sample": self.plugin}
+
+    def enable(self, on=True):
+        plugins.write_settings(self.root, self.plugin, on, {})
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
+
+class ParityTest(unittest.TestCase):
+    def test_every_provider_has_a_writer_and_fixtures(self):
+        for table in (plugin_mcp.RECONCILERS, plugin_mcp.FILES, READERS, EXISTING, FOREIGN, UNREADABLE):
+            self.assertEqual(set(table), set(providers.ALL_PROVIDERS))
+
+
+class ReconcileTest(PluginMcpTestCase):
+    def test_enabled_plugin_is_written_for_each_bound_provider(self):
+        self.enable()
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                result = plugin_mcp.reconcile(self.root, [provider], self.plugins)
+                self.assertEqual(result["problems"], [])
+                self.assertEqual([c["action"] for c in result["changes"]], ["added"])
+                self.assertIsNotNone(READERS[provider](self.root))
+
+    def test_entry_shapes(self):
+        self.enable()
+        plugin_mcp.reconcile(self.root, providers.ALL_PROVIDERS, self.plugins)
+        self.assertEqual(_read_claude(self.root), {
+            "type": "stdio", "command": "sample-graph", "args": ["serve", "--mcp"],
+            "env": {"SAMPLE_TELEMETRY": "0", plugin_mcp.MARKER_ENV: "sample-graph"}})
+        self.assertEqual(_read_opencode(self.root), {
+            "type": "local", "command": ["sample-graph", "serve", "--mcp"],
+            "environment": {"SAMPLE_TELEMETRY": "0", plugin_mcp.MARKER_ENV: "sample-graph"}, "codemode": False})
+        self.assertIn('command = "sample-graph"', _read_codex(self.root))
+        self.assertIn('args = ["serve", "--mcp"]', _read_codex(self.root))
+        self.assertIn('SAMPLE_TELEMETRY = "0"', (self.root / plugin_mcp.CODEX_FILE).read_text())
+
+    def test_second_run_changes_nothing(self):
+        self.enable()
+        plugin_mcp.reconcile(self.root, providers.ALL_PROVIDERS, self.plugins)
+        snapshot = {p: (self.root / f).read_text() for p, f in plugin_mcp.FILES.items()}
+        again = plugin_mcp.reconcile(self.root, providers.ALL_PROVIDERS, self.plugins)
+        self.assertEqual(again["changes"], [])
+        for provider, rel in plugin_mcp.FILES.items():
+            self.assertEqual((self.root / rel).read_text(), snapshot[provider])
+
+    def test_existing_content_is_kept_and_entry_removed_on_disable(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                rel, text = EXISTING[provider]
+                self.write(rel, text)
+                self.enable()
+                plugin_mcp.reconcile(self.root, [provider], self.plugins)
+                self.assertIsNotNone(READERS[provider](self.root))
+                self.assertIn("theirs", (self.root / rel).read_text())
+                self.enable(False)
+                result = plugin_mcp.reconcile(self.root, [provider], self.plugins)
+                self.assertEqual([c["action"] for c in result["changes"]], ["removed"])
+                self.assertIsNone(READERS[provider](self.root))
+                after = (self.root / rel).read_text()
+                self.assertIn("theirs", after)
+                if provider == "codex":
+                    self.assertEqual(after, text)
+                else:
+                    self.assertEqual(
+                        {k: v for k, v in json.loads(after).items() if k not in ("mcp", "mcpServers")},
+                        {k: v for k, v in json.loads(text).items() if k not in ("mcp", "mcpServers")})
+
+    def test_foreign_same_named_server_is_left_alone(self):
+        self.enable()
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                rel, text = FOREIGN[provider]
+                self.write(rel, text)
+                result = plugin_mcp.reconcile(self.root, [provider], self.plugins)
+                self.assertEqual(result["changes"], [])
+                self.assertEqual(len(result["problems"]), 1)
+                self.assertEqual((self.root / rel).read_text(), text)
+                removed = plugin_mcp.remove_all(self.root, [provider], self.plugins)
+                self.assertEqual(removed["changes"], [])
+                self.assertEqual((self.root / rel).read_text(), text)
+
+    def test_unreadable_file_is_reported_never_rewritten(self):
+        self.enable()
+        for provider, case in UNREADABLE.items():
+            if case is None:
+                continue
+            with self.subTest(provider=provider):
+                rel, text = case
+                self.write(rel, text)
+                result = plugin_mcp.reconcile(self.root, [provider], self.plugins)
+                self.assertEqual(result["changes"], [])
+                self.assertEqual(len(result["problems"]), 1)
+                self.assertEqual((self.root / rel).read_text(), text)
+
+    def test_unselected_provider_is_not_touched(self):
+        self.enable()
+        plugin_mcp.reconcile(self.root, [], self.plugins)
+        for rel in plugin_mcp.FILES.values():
+            self.assertFalse((self.root / rel).exists())
+
+    def test_disabled_plugin_creates_no_file(self):
+        result = plugin_mcp.reconcile(self.root, providers.ALL_PROVIDERS, self.plugins)
+        self.assertEqual(result, {"changes": [], "problems": []})
+        for rel in plugin_mcp.FILES.values():
+            self.assertFalse((self.root / rel).exists())
+
+    def test_missing_reports_absent_entries_per_provider(self):
+        self.enable()
+        self.assertEqual(
+            sorted(item["provider"] for item in plugin_mcp.missing(self.root, providers.ALL_PROVIDERS, self.plugins)),
+            sorted(providers.ALL_PROVIDERS))
+        plugin_mcp.reconcile(self.root, providers.ALL_PROVIDERS, self.plugins)
+        self.assertEqual(plugin_mcp.missing(self.root, providers.ALL_PROVIDERS, self.plugins), [])
+
+    def test_codex_block_is_replaced_not_duplicated(self):
+        self.write(plugin_mcp.CODEX_FILE, 'model = "gpt"\n')
+        self.enable()
+        plugin_mcp.reconcile(self.root, ["codex"], self.plugins)
+        plugin_mcp.reconcile(self.root, ["codex"], self.plugins, want={"sample-graph": dict(MCP, args=["x"])})
+        text = (self.root / plugin_mcp.CODEX_FILE).read_text()
+        self.assertEqual(text.count(plugin_mcp.BLOCK_START), 1)
+        self.assertEqual(text.count("[mcp_servers.sample-graph]"), 1)
+        self.assertTrue(text.startswith('model = "gpt"\n'))
+
+    def test_codex_unterminated_block_is_reported_and_left_alone(self):
+        text = 'a = 1\n{}\n[mcp_servers.sample-graph]\ncommand = "old"\n\n[mine]\nb = 2\n'.format(
+            plugin_mcp.BLOCK_START)
+        self.write(plugin_mcp.CODEX_FILE, text)
+        result = plugin_mcp.remove_all(self.root, ["codex"], self.plugins)
+        self.assertEqual(result["changes"], [])
+        self.assertEqual(len(result["problems"]), 1)
+        self.assertEqual((self.root / plugin_mcp.CODEX_FILE).read_text(), text)
+
+    def test_same_command_without_the_marker_is_the_users(self):
+        """A server the user (or CodeGraph's own installer) wrote is never rewritten or removed."""
+        self.enable()
+        for provider, entry in (
+            ("claude", {"mcpServers": {"sample-graph": {"type": "stdio", "command": "sample-graph",
+                                                         "args": ["serve", "--mcp"]}}}),
+            ("opencode", {"mcp": {"servers": {"sample-graph": {"type": "local",
+                                                              "command": ["sample-graph", "serve"]}}}}),
+        ):
+            with self.subTest(provider=provider):
+                path = self.write(plugin_mcp.FILES[provider], json.dumps(entry))
+                result = plugin_mcp.reconcile(self.root, [provider], self.plugins)
+                self.assertEqual(result["changes"], [])
+                self.assertEqual(len(result["problems"]), 1)
+                self.assertEqual(json.loads(path.read_text()), entry)
+                self.assertEqual(plugin_mcp.remove_all(self.root, [provider], self.plugins)["changes"], [])
+                self.assertEqual([m["blocked"] for m in plugin_mcp.missing(self.root, [provider], self.plugins)],
+                                 [True])
+
+    def test_codex_detects_every_way_of_defining_the_server(self):
+        self.enable()
+        for text in (
+            "[mcp_servers]\nsample-graph = { command = \"x\" }\n",
+            "[mcp_servers.'sample-graph']\ncommand = \"x\"\n",
+            "[mcp_servers.\"sample-graph\".env]\nA = \"1\"\n",
+            "mcp_servers.sample-graph.command = \"x\"\n",
+        ):
+            with self.subTest(text=text):
+                self.write(plugin_mcp.CODEX_FILE, text)
+                result = plugin_mcp.reconcile(self.root, ["codex"], self.plugins)
+                self.assertEqual(result["changes"], [])
+                self.assertEqual((self.root / plugin_mcp.CODEX_FILE).read_text(), text)
+
+    def test_codex_file_without_block_is_never_rewritten_when_nothing_is_wanted(self):
+        text = 'model = "gpt"\n\n\n'
+        self.write(plugin_mcp.CODEX_FILE, text)
+        self.assertEqual(plugin_mcp.reconcile(self.root, ["codex"], self.plugins)["changes"], [])
+        self.assertEqual((self.root / plugin_mcp.CODEX_FILE).read_text(), text)
+
+    def test_empty_json_file_reads_as_absent(self):
+        self.enable()
+        self.write(plugin_mcp.CLAUDE_FILE, "")
+        result = plugin_mcp.reconcile(self.root, ["claude"], self.plugins)
+        self.assertEqual(result["problems"], [])
+        self.assertIsNotNone(_read_claude(self.root))
+
+
+class ManifestValidationTest(unittest.TestCase):
+    BASE = {"schema": 1, "name": "sample", "title": "Sample", "description": "d"}
+
+    def test_valid_mcp_passes(self):
+        self.assertEqual(plugins.validate_manifest(dict(self.BASE, mcp=MCP)), [])
+
+    def test_invalid_mcp_is_reported(self):
+        bad = [
+            {"command": "x"},
+            {"server": "Bad Name", "command": "x"},
+            {"server": "ok-name", "command": "x; rm -rf /"},
+            {"server": "ok-name", "command": "x", "args": "serve"},
+            {"server": "ok-name", "command": "x", "env": {"lower": "1"}},
+            {"server": "ok-name", "command": "x", "extra": 1},
+        ]
+        for mcp in bad:
+            with self.subTest(mcp=mcp):
+                self.assertNotEqual(plugins.validate_manifest(dict(self.BASE, mcp=mcp)), [])
+
+
+class RetiredSettingsTest(PluginMcpTestCase):
+    def test_retired_plugin_settings_are_reported_and_kept(self):
+        settings = self.root / ".dev-team-agents" / "plugin-settings" / "graphify.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text('{"schema": 1, "enabled": true, "config": {}}\n')
+        found = plugins.retired_settings(self.root, {"codegraph"})
+        self.assertEqual([item["plugin"] for item in found], ["graphify"])
+        self.assertEqual(found[0]["replacement"], "codegraph")
+        self.assertIn("devteam plugin enable codegraph", plugins.retired_message(found[0]))
+        self.assertTrue(settings.exists())
+
+    def test_shipped_plugin_is_not_retired(self):
+        settings = self.root / ".dev-team-agents" / "plugin-settings" / "codegraph.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text("{}\n")
+        self.assertEqual(plugins.retired_settings(self.root, {"codegraph"}), [])
+
+
+class ShippedCodegraphTest(unittest.TestCase):
+    def test_codegraph_manifest_keeps_telemetry_off(self):
+        manifest = json.loads((Path(__file__).resolve().parent.parent / "plugins" / "codegraph" / "plugin.json")
+                              .read_text())
+        self.assertEqual(plugins.validate_manifest(manifest, dirname="codegraph"), [])
+        self.assertIn("--no-telemetry", manifest["mcp"]["args"])
+        self.assertEqual(manifest["mcp"]["env"].get("CODEGRAPH_TELEMETRY"), "0")
+
+
+#: What each provider's installer needs, as in tests/test_provider_ownership.py.
+TOOLS = {"claude": (), "opencode": ("bash", "python3", "jq"), "codex": ("bash", "python3")}
+
+
+@requires_bash()
+class BindLifecycleTest(StoreTestCase):
+    """A real bind and unbind, with the shipped codegraph plugin enabled before the bind."""
+
+    def setUp(self):
+        super().setUp()
+        versions.install_from_tree(REPO_ROOT, version="9.9.9", force=True, make_current=True)
+        saved = os.environ.get("HOME")
+        fake_home = self.tmp / "fake-home"
+        fake_home.mkdir()
+        os.environ["HOME"] = str(fake_home)
+        self.addCleanup(lambda: os.environ.__setitem__("HOME", saved) if saved else os.environ.pop("HOME", None))
+
+    def test_bind_writes_and_unbind_removes_the_server_on_every_provider(self):
+        self.assertEqual(set(TOOLS), set(providers.ALL_PROVIDERS))
+        for provider in providers.ALL_PROVIDERS:
+            missing = [tool for tool in TOOLS[provider] if shutil.which(tool) is None]
+            if missing:
+                self.skipTest("{} needs {}".format(provider, ", ".join(missing)))
+            with self.subTest(provider=provider):
+                root = self.new_project("mcp-{}".format(provider))
+                settings = root / ".dev-team-agents" / "plugin-settings" / "codegraph.json"
+                settings.parent.mkdir(parents=True, exist_ok=True)
+                settings.write_text('{"schema": 1, "enabled": true, "config": {}}\n')
+                result = bind.bind(root, provider_names=[provider], mode="link")
+                self.assertEqual(result["plugin_mcp"]["problems"], [])
+                rel = plugin_mcp.FILES[provider]
+                text = (root / rel).read_text()
+                self.assertIn("codegraph", text)
+                self.assertIn("--no-telemetry", text)
+                self.assertIn(".codegraph/", (root / ".gitignore").read_text())
+                bind.unbind(root)
+                if (root / rel).exists():
+                    self.assertNotIn("--no-telemetry", (root / rel).read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
