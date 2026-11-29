@@ -21,7 +21,7 @@ from pathlib import Path
 
 from . import bind as bind_module
 from . import paths, versions
-from .errors import EnvError, UsageError
+from .errors import DevteamError, EnvError, UsageError
 from .redirects import RestrictedRedirects
 
 GITHUB_OWNER = "Dev-Toolbelt"
@@ -229,7 +229,7 @@ def _download_tree(ref, workdir, expected_sha256=None, emitter=None):
     return roots[0], digest
 
 
-def run(ref=None, activate=True, sync=True, force=False, sha256=None, emitter=None):
+def run(ref=None, activate=True, sync=True, force=False, sha256=None, emitter=None, collect=True):
     resolved_ref = validate_ref(ref) if ref else latest_ref()
     version = ref_to_version(resolved_ref)
     if versions.parse_semver(version) is None:
@@ -258,6 +258,8 @@ def run(ref=None, activate=True, sync=True, force=False, sha256=None, emitter=No
     if sync:
         synced = bind_module.sync_all(emitter=emitter)
 
+    collected = collect_old_versions(emitter=emitter) if collect else None
+
     return {
         "ref": resolved_ref,
         "version": version,
@@ -266,4 +268,21 @@ def run(ref=None, activate=True, sync=True, force=False, sha256=None, emitter=No
         "integrity": digest,
         "synced": len(synced["synced"]) if synced else 0,
         "problems": synced["problems"] if synced else [],
+        "gc": collected,
     }
+
+
+def collect_old_versions(emitter=None):
+    """Remove the core versions nothing uses any more (ADR-0075).
+
+    The update has already installed and synced by now, so a failure here is reported
+    in the result and never fails the update.
+    """
+    try:
+        result = versions.gc(dry_run=False)
+    except (DevteamError, OSError) as exc:
+        message = getattr(exc, "message", None) or "{}: {}".format(type(exc).__name__, exc)
+        if emitter:
+            emitter.warn("old versions were not removed: {}".format(message))
+        return {"removed": [], "kept": [], "error": message}
+    return {"removed": result["removed"], "kept": result["kept"], "error": None}
