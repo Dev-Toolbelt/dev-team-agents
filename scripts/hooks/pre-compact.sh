@@ -14,6 +14,10 @@ _dta_py="$(dirname "${BASH_SOURCE[0]}")/../lib/python.sh"
 # shellcheck source=../lib/python.sh
 [ -f "$_dta_py" ] && . "$_dta_py"
 
+# An unattended workflow session (ADR-0073) writes no session summary, so a compaction in the
+# middle of a long step must not wait for one. Same variable and reasoning as in `stop.sh`.
+[ "${DEVTEAM_UNATTENDED_RUN:-}" = "1" ] && exit 0
+
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 
 # Skip if this project's memory directory is not set up yet.
