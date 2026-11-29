@@ -41,3 +41,6 @@ e987c056b748a03a707c3b83c489060b6c53b104:.dev-team-agents/scripts/lib/auth-confi
 # modern-web-guidance (vendored, cannot carry an inline comment): the WebCrypto algorithm name 'MLKEM768-X25519', reviewed 2026-11-15
 skills/third-party/modern-web-guidance/guides/security/client-side-encryption.md:generic-api-key:187
 skills/third-party/modern-web-guidance/guides/security/client-side-encryption.md:generic-api-key:201
+# the same two lines in the installed framework copy (byte-identical file), 2026-11-29
+.dev-team-agents/skills/third-party/modern-web-guidance/guides/security/client-side-encryption.md:generic-api-key:187
+.dev-team-agents/skills/third-party/modern-web-guidance/guides/security/client-side-encryption.md:generic-api-key:201
