@@ -41,6 +41,13 @@
       "gated": "briefing.md",
       "readonly": false
     },
+    "seo-guide": {
+      "owns": "Search guidance for the client's site, written from the client briefing before the site exists — intents and keyword hypotheses, site architecture, per-page guidance, structured data, AI answers, measurement, open items; the rules stay in the seo-optimization skill",
+      "owner": "seo-specialist",
+      "development": "product/seo-guide.md",
+      "gated": "seo-guide.md",
+      "readonly": false
+    },
     "trd": {
       "owns": "Index of the technical documents — links only, no rule-level detail",
       "owner": "software-architect",
