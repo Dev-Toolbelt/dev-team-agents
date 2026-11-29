@@ -150,7 +150,11 @@ describe("the run screen", () => {
     expect(
       screen.queryByRole("button", { name: "Copy" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("The workflow is complete")).toBeInTheDocument();
+    // The notice says the run is over and where to look; it does not list the steps a second time.
+    const notice = screen.getByText("The workflow is complete").closest('[role="status"]') as HTMLElement;
+    expect(notice).toHaveTextContent("Every step finished. Open a step to see what it produced.");
+    expect(within(notice).queryByRole("list")).not.toBeInTheDocument();
+    expect(within(notice).queryByText(/Design system/)).not.toBeInTheDocument();
   });
 
   it("resumes a failed run from its Resume button", async () => {
