@@ -22,6 +22,7 @@ credentials.local.json
 .dev-team-agents/credentials.local.json
 .dev-team-agents/credentials.local.json.*
 .worktrees/
+.claude/settings.local.json
 devteam-data-*.tar.gz
 # <<< dev-team-agents (managed)
 
