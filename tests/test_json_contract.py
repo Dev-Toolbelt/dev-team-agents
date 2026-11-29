@@ -653,6 +653,7 @@ class AppFacingKeySetContractTest(StoreTestCase):
         },
         "doctor": {"status", "findings", "actions", "credentials_local"},
         "bind": {
+            "credentials_local",
             "project_id",
             "path",
             "version",
@@ -1279,7 +1280,9 @@ class AppFacingKeySetContractTest(StoreTestCase):
         # these payloads carry the secret *names* only inside `data`, as redaction markers.
         shown = self._run_ok("cred", "local", "show", "--path", str(self.project_root), "--json")
         self._assert_exact_keys("cred local show", shown, self.EXPECTED["cred local show"])
-        self.assertFalse(shown["exists"])
+        # bind created the starter file (ADR-0077); remove it so `init` starts from absent.
+        self.assertTrue(shown["exists"])
+        (self.project_root / ".dev-team-agents" / "credentials.local.json").unlink()
 
         created = self._run_ok("cred", "local", "init", "--path", str(self.project_root), "--json")
         self._assert_exact_keys("cred local init", created, self.EXPECTED["cred local init"])

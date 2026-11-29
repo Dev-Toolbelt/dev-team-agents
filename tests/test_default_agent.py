@@ -71,13 +71,18 @@ class DefaultAgentTest(StoreTestCase):
         self.assertEqual(set(default_agent.KEYS), {p for p, t in TARGETS.items() if t})
         self.assertEqual(set(FORBIDDEN), {p for p, t in TARGETS.items() if t is None})
 
-    def test_default_is_off_and_not_written(self):
+    def test_default_is_on_and_written_only_where_a_provider_has_the_key(self):
         for provider in self._providers():
             with self.subTest(provider=provider):
-                root = self.new_project("off-" + provider)
+                root = self.new_project("default-" + provider)
                 bind.bind(root, provider_names=[provider])
                 if TARGETS[provider]:
-                    self.assertNotIn(TARGETS[provider][1], self._read(root, provider))
+                    self.assertEqual(self._read(root, provider).get(TARGETS[provider][1]), "orchestrator")
+                else:
+                    for rel, key in FORBIDDEN[provider]:
+                        path = root / rel
+                        if path.is_file():
+                            self.assertNotIn(key, json.loads(path.read_text(encoding="utf-8")))
 
     def test_absent_key_is_written_user_value_is_kept_off_removes_ours(self):
         for provider in self._providers():

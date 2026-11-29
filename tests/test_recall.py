@@ -232,13 +232,20 @@ class RecallHookTest(_Recall):
         self.hook(PROMPT, stub_python=stub)
         self.assertTrue(marker.exists(), "the stub must be what a long prompt reaches, or this test proves nothing")
 
-    def test_recall_active_false_silences_recall_but_hints_still_drain(self):  # [spec:prompt-recall#S8] [spec:prompt-recall#S14]
+    def test_recall_active_false_no_longer_disables_recall(self):  # [spec:prompt-recall#S8] [spec:prompt-recall#S14]
         self.indexed()
         self.prefs(recall_active=False)
         self.enqueue("sess-1", "queued by another hook")
         code, out, _ = self.hook(PROMPT)
         self.assertEqual(code, 0)
-        self.assertEqual(out, "[DEVTEAM:HINT] queued by another hook\n")
+        self.assertIn("[DEVTEAM:RECALL] docs/development/adrs/0007-queue-policy.md", out)
+        self.assertIn("[DEVTEAM:HINT] queued by another hook", out)
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                if DELIVERY[provider] == "hook-stdout":
+                    self.assertIn("[DEVTEAM:RECALL]", self.hook(PROMPT, session="s-" + provider)[1])
+                else:
+                    self.assertEqual(DELIVERY[provider], "plugin-system-transform")
 
     def test_recall_active_true_or_absent_delivers(self):  # [spec:prompt-recall#S8]
         self.indexed()

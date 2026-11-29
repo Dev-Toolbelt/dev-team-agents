@@ -55,6 +55,33 @@ describe('ProjectSettings — header', () => {
     await screen.findByRole('heading', { name: /project-1 · Settings/ });
     expect(screen.queryByText(/Changes are saved to this project only/)).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['link', 'Bind: Link'],
+    ['auto', 'Bind: Auto'],
+    ['copy', 'Bind: Copy'],
+    ['vendored', 'Bind: Vendored'],
+    ['future', 'Bind: future'],
+  ])('shows the %s bind mode next to the title', async (mode, text) => {
+    installBridge(fakeBridge());
+    render(<ProjectSettings project={project({ mode })} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
+    await screen.findByRole('heading', { name: /project-1 · Settings/ });
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+
+  it('describes the bind mode to assistive tech', async () => {
+    installBridge(fakeBridge());
+    render(<ProjectSettings project={project({ mode: 'link' })} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
+    await screen.findByRole('heading', { name: /project-1 · Settings/ });
+    expect(screen.getByLabelText('Bind mode Link: Updates reach the project automatically.')).toBeInTheDocument();
+  });
+
+  it('shows no bind badge when the project has no mode recorded', async () => {
+    installBridge(fakeBridge());
+    render(<ProjectSettings project={project({ mode: null })} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
+    await screen.findByRole('heading', { name: /project-1 · Settings/ });
+    expect(screen.queryByText(/^Bind:/)).not.toBeInTheDocument();
+  });
 });
 
 describe('ProjectSettings — a notification asking for another project', () => {
@@ -269,11 +296,19 @@ describe('ProjectSettings — grouping and origin', () => {
     expect(screen.queryByRole('heading', { name: 'Other' })).not.toBeInTheDocument();
   });
 
+  it('never renders a hidden key, in its group or under Other', async () => {
+    renderSettings();
+    await screen.findByRole('heading', { name: 'General', level: 3 });
+    expect(screen.queryByText('Prompt recall pointers')).not.toBeInTheDocument();
+    expect(screen.queryByText('recall_active')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Other' })).not.toBeInTheDocument();
+  });
+
   it('masks the context window with digit grouping and draws both thresholds in tokens', async () => {
     renderSettings();
     expect(await screen.findByLabelText('Model context window')).toHaveValue('200,000');
     expect(screen.getByText(/110,000 tokens/)).toBeInTheDocument();
-    expect(screen.getByText(/120,000 tokens/)).toBeInTheDocument();
+    expect(screen.getByText(/130,000 tokens/)).toBeInTheDocument();
   });
 
   it('shows a stored 0 or null context window as Auto, with no token counts on the meter', async () => {
@@ -425,7 +460,7 @@ describe('ProjectSettings — saving', () => {
     await user.selectOptions(screen.getByLabelText('Conversation language'), 'pt-BR');
     await user.click(screen.getByRole('button', { name: '1M' }));
     await user.click(screen.getByRole('radio', { name: /Finalize/ }));
-    await user.click(screen.getByRole('radio', { name: /Review automatically/ }));
+    await user.click(screen.getByRole('radio', { name: /Ask each time.*Offer the review/ }));
     await user.selectOptions(screen.getByLabelText('GitHub Actions'), 'false');
 
     expect(within(screen.getByRole('region', { name: 'Unsaved changes' })).getByText('6 unsaved changes')).toBeInTheDocument();
@@ -434,9 +469,9 @@ describe('ProjectSettings — saving', () => {
     const expected: PreferenceChange[] = [
       { key: 'language', action: 'set', value: 'pt-BR' },
       { key: 'model_max_tokens', action: 'set', value: 1000000 },
-      { key: 'worktree_active', action: 'set', value: false },
+      { key: 'worktree_active', action: 'set', value: true },
       { key: 'worktree_commit_action', action: 'set', value: 'finalize' },
-      { key: 'review_gate_mode', action: 'set', value: 'auto' },
+      { key: 'review_gate_mode', action: 'set', value: 'ask' },
       { key: 'ci_cd_detected', action: 'set', value: false },
     ];
     expect(bridge.updateProjectPreferences).toHaveBeenCalledWith('proj-1', expected);

@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   FIELDS,
+  FIELD_BY_KEY,
   GROUPS,
   INERT_KEYS,
   crossFieldErrors,
@@ -192,5 +193,12 @@ describe('the rules the main process enforces', () => {
   it('refuses text the CLI would read as a literal or as a flag', () => {
     for (const text of ['null', 'None', 'TRUE', '-x', ' padded', 'a'.repeat(201)]) expect(textProblem(text), text).not.toBeNull();
     expect(textProblem('chrome')).toBeNull();
+  });
+});
+
+describe('hidden preferences', () => {
+  it('marks recall_active hidden and no other described key', () => {
+    expect(FIELD_BY_KEY.get('recall_active')?.hidden).toBe(true);
+    expect(FIELDS.filter((field) => field.hidden === true).map((field) => field.key)).toEqual(['recall_active']);
   });
 });

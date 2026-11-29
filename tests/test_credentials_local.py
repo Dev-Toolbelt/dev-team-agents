@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from devteam_support import POSIX_MODES, REPO_ROOT, StoreTestCase, requires_posix_modes
+from devteam_support import POSIX_MODES, REPO_ROOT, StoreTestCase, requires_bash, requires_posix_modes
 from test_provider_ownership import _missing_tools
 
 from devteam import credentials_local as cl
@@ -53,6 +53,8 @@ class LocalCredsCase(StoreTestCase):
         self.assertEqual(code, 0, err)
         self.pid = json.loads(out)["project_id"]
         self.target = cl.file_path(self.root)
+        # bind writes the starter (ADR-0077); these tests start from an absent file.
+        self.target.unlink(missing_ok=True)
 
     def set_layout(self, value):
         project.set_layout(self.root, value)
@@ -81,15 +83,29 @@ class LocalCredsCase(StoreTestCase):
 
 
 class TemplateTest(LocalCredsCase):
-    def test_template_is_lean_and_free_form(self):
+    def test_template_is_the_starter_shape(self):
         template = cl.load_template()
-        # The work-feedback settings default when absent, so the template leaves them out.
-        self.assertEqual(set(template), {"example"})
-        self.assertNotIn('"agents"', cl.TEMPLATE_FILE.read_text())
-        production = template["example"]["production"]
-        self.assertIs(production[cl.PRODUCTION_KEY], True)
-        self.assertEqual(production[cl.SECRETS_KEY], ["password"])
-        self.assertNotIn(cl.PRODUCTION_KEY, template["example"]["staging"])
+        self.assertEqual(set(template), {"app", "devops", "integrations"})
+        self.assertEqual(template["integrations"], {})
+        self.assertEqual(template["app"], {"production": {"appUrl": "", cl.PRODUCTION_KEY: True}})
+        vps = template["devops"]["vps"]["production"]
+        self.assertEqual(
+            set(vps), {"host", "sshPrivateKeyPath", "sshUser", "sshPort", "projectDir", cl.PRODUCTION_KEY}
+        )
+        self.assertIs(vps[cl.PRODUCTION_KEY], True)
+        self.assertTrue(cl.TEMPLATE_FILE.read_text().endswith("}\n"))
+
+    def test_empty_strings_under_production_are_not_plaintext_secrets(self):
+        self.assertEqual(cl.plaintext_secrets(cl.load_template()), [])
+
+    def test_the_previous_template_still_counts_as_blank(self):
+        old = {
+            "example": {
+                "staging": {"url": "", "username": "", "password": "", "$secrets": ["password"]},
+                "production": {"$production": True, "url": "", "username": "", "password": "", "$secrets": ["password"]},
+            }
+        }
+        self.assertTrue(cl.is_blank_template(json.dumps(old).encode()))
 
     def test_blank_copies_an_earlier_release_wrote_still_count_as_blank(self):
         for blank in json.loads(cl.LEGACY_BLANKS_FILE.read_text())["templates"]:
@@ -98,7 +114,8 @@ class TemplateTest(LocalCredsCase):
         self.assertFalse(cl.is_blank_template(json.dumps(SAMPLE | {"x": 1}).encode()))
 
     def test_the_template_with_work_feedback_settings_still_counts_as_blank(self):
-        earlier = {"work_feedback_active": True, "work_feedback_interval_minutes": 5} | cl.load_template()
+        earlier = {"work_feedback_active": True, "work_feedback_interval_minutes": 5} | json.loads(
+            cl.LEGACY_BLANKS_FILE.read_text())["templates"][-1]
         self.assertTrue(cl.is_blank_template(json.dumps(earlier).encode()))
 
     def test_blank_template_detection_ignores_formatting(self):
@@ -278,12 +295,13 @@ class ShowTest(LocalCredsCase):
 
 class InitTest(LocalCredsCase):
     def test_creates_the_template_owner_only(self):
+        self.target.unlink(missing_ok=True)
         state = cl.init(self.root)
         self.assertTrue(state["valid"])
         self.assertMode(self.target, 0o600)
         self.assertEqual(json.loads(self.target.read_text()), cl.load_template())
         self.assertEqual(self.target.read_bytes(), cl.TEMPLATE_FILE.read_bytes())
-        self.assertEqual(state["data"]["example"]["production"]["password"], {"secret": True, "set": False, "marked": True, "stored": None})
+        self.assertEqual(state["data"]["app"]["production"]["appUrl"], "")
 
     def test_refuses_when_the_file_exists_and_leaves_it_alone(self):
         self.put(self.target, CONTENT)
@@ -292,6 +310,7 @@ class InitTest(LocalCredsCase):
         self.assertEqual(self.target.read_text(), CONTENT)
 
     def test_show_alone_never_creates_the_file(self):
+        self.target.unlink(missing_ok=True)
         cl.show(self.root)
         cl.relocate(self.root)
         self.assertFalse(self.target.exists())
@@ -398,7 +417,7 @@ class PatchTest(LocalCredsCase):
         self.assertEqual(self.target.read_text(), "{ broken")
 
     def test_missing_file_is_refused(self):
-        self.target.unlink()
+        self.target.unlink(missing_ok=True)
         with self.assertRaises(EnvError):
             self.patch([{"op": "set", "pointer": "/a", "value": 1}])
         self.assertFalse(self.target.exists())
@@ -1041,6 +1060,10 @@ class ReviewHardeningTest(LocalCredsCase):
         self.git_repo()
         gi = self.root / ".gitignore"
         gi.write_bytes((gi.read_text().replace(".dev-team-agents/credentials.local.json", "#gone")).encode("utf-8"))
+        # bind already wrote the machine-local exclude block when it created the starter file.
+        exclude = self.root / ".git" / "info" / "exclude"
+        if exclude.exists():
+            exclude.write_text("")
         self.assertFalse(self.ignored(self.target))
         self.put(self.user_data, CONTENT)
         cl.relocate(self.root)
@@ -1171,3 +1194,173 @@ class InstallScriptTest(unittest.TestCase):
         self.assertNotIn("work_feedback_interval_minutes", self.text)
         self.assertIn('[ ! -L "$_CRED_OLD" ]', self.text)
         self.assertIn('[ ! -L "$_CRED_NEW" ]', self.text)
+
+
+class EnsureTest(LocalCredsCase):
+    """ADR-0077: the starter file is created when absent, after relocation, never over anything."""
+
+    def test_creates_when_absent_owner_only(self):
+        self.target.unlink(missing_ok=True)
+        report = cl.ensure(self.root)
+        self.assertTrue(report["created"])
+        self.assertIsNone(report["skipped"])
+        self.assertIsNone(report["error"])
+        self.assertEqual(self.target.read_bytes(), cl.TEMPLATE_FILE.read_bytes())
+        self.assertMode(self.target, 0o600)
+
+    def test_leaves_an_existing_file_byte_identical(self):
+        self.put(self.target, CONTENT)
+        report = cl.ensure(self.root)
+        self.assertFalse(report["created"])
+        self.assertEqual(report["skipped"], "exists")
+        self.assertEqual(self.target.read_text(), CONTENT)
+
+    def test_leaves_a_symlink_alone(self):
+        self.target.unlink(missing_ok=True)
+        elsewhere = self.root / "elsewhere.json"
+        elsewhere.write_text(CONTENT)
+        try:
+            os.symlink(str(elsewhere), str(self.target))
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+        report = cl.ensure(self.root)
+        self.assertFalse(report["created"])
+        self.assertTrue(os.path.islink(str(self.target)))
+        self.assertEqual(elsewhere.read_text(), CONTENT)
+
+    def test_refuses_when_the_path_cannot_be_ignored(self):
+        self.target.unlink(missing_ok=True)
+        with mock.patch.object(cl, "ensure_ignored", return_value=False):
+            report = cl.ensure(self.root)
+        self.assertFalse(report["created"])
+        self.assertEqual(report["skipped"], "not-ignored")
+        self.assertFalse(self.target.exists())
+
+    def test_never_raises(self):
+        self.target.unlink(missing_ok=True)
+        with mock.patch.object(cl, "_write_bytes", side_effect=EnvError("disk full")):
+            report = cl.ensure(self.root)
+        self.assertFalse(report["created"])
+        self.assertIn("disk full", report["error"])
+
+    def test_a_legacy_copy_is_relocated_and_no_blank_is_written_over_it(self):
+        self.target.unlink(missing_ok=True)
+        self.put(self.user_data, CONTENT)
+        report = bind._relocate_and_ensure(self.root, self.pid)
+        self.assertEqual(self.target.read_text(), CONTENT)
+        self.assertFalse(report["created"])
+        self.assertEqual(report["skipped"], "exists")
+
+    def test_a_never_filled_old_template_is_quarantined_not_reported_as_a_conflict(self):
+        self.assertTrue(cl.ensure(self.root)["created"])
+        old = json.loads(cl.LEGACY_BLANKS_FILE.read_text())["templates"][-1]
+        self.put(self.user_data, json.dumps(old, indent=2))
+        report = bind._relocate_and_ensure(self.root, self.pid)
+        self.assertEqual([q["reason"] for q in report["quarantined"]], ["blank-legacy"])
+        self.assertEqual(report["conflicts"], [])
+        self.assertEqual(self.target.read_bytes(), cl.TEMPLATE_FILE.read_bytes())
+
+    def test_a_never_filled_old_template_with_no_root_file_gets_the_current_starter(self):
+        self.target.unlink(missing_ok=True)
+        old = json.loads(cl.LEGACY_BLANKS_FILE.read_text())["templates"][-1]
+        self.put(self.user_data, json.dumps(old, indent=2))
+        report = bind._relocate_and_ensure(self.root, self.pid)
+        self.assertEqual([q["reason"] for q in report["quarantined"]], ["blank-legacy"])
+        self.assertEqual(report["moved"], [])
+        self.assertTrue(report["created"])
+        self.assertEqual(self.target.read_bytes(), cl.TEMPLATE_FILE.read_bytes())
+
+    def test_skips_a_path_git_still_tracks(self):
+        self.target.unlink(missing_ok=True)
+        with mock.patch.object(cl, "tracked_state", return_value="tracked"):
+            report = cl.ensure(self.root)
+        self.assertEqual(report["skipped"], "tracked")
+        self.assertFalse(self.target.exists())
+
+    def test_fails_closed_when_git_cannot_answer(self):
+        self.target.unlink(missing_ok=True)
+        with mock.patch.object(cl, "tracked_state", return_value="unknown"):
+            report = cl.ensure(self.root)
+        self.assertEqual(report["skipped"], "ignore-unknown")
+        self.assertFalse(self.target.exists())
+
+    def test_fails_closed_when_git_is_missing_inside_a_repository(self):
+        self.target.unlink(missing_ok=True)
+        (self.root / ".git").mkdir(exist_ok=True)
+        with mock.patch.object(cl, "tracked_state", return_value="not-a-repo"), \
+                mock.patch.object(cl.shutil, "which", return_value=None):
+            report = cl.ensure(self.root)
+        self.assertEqual(report["skipped"], "ignore-unknown")
+        self.assertFalse(self.target.exists())
+
+    def test_fails_closed_when_git_refuses_the_repository(self):
+        self.target.unlink(missing_ok=True)
+        (self.root / ".git").mkdir(exist_ok=True)
+        with mock.patch.object(cl, "tracked_state", return_value="not-a-repo"), \
+                mock.patch.object(cl.shutil, "which", return_value="/usr/bin/git"):
+            report = cl.ensure(self.root)
+        self.assertEqual(report["skipped"], "ignore-unknown")
+        self.assertFalse(self.target.exists())
+
+    def test_sync_writes_no_starter_while_a_failed_relocation_left_a_legacy_copy(self):
+        self.target.unlink(missing_ok=True)
+        self.put(self.user_data, CONTENT)
+        with mock.patch.object(cl, "relocate_safely", return_value={
+                "path": str(self.target), "changed": False, "moved": [], "quarantined": [],
+                "conflicts": [], "error": "keeps changing"}):
+            report = bind._relocate_and_ensure(self.root, self.pid)
+        self.assertEqual(report["skipped"], "legacy-present")
+        self.assertFalse(self.target.exists())
+
+    def test_sync_writes_no_starter_beside_a_relocation_conflict(self):
+        self.target.unlink(missing_ok=True)
+        conflict = {"legacy": "x", "root": str(self.target), "reason": "symlink"}
+        with mock.patch.object(cl, "relocate_safely", return_value={
+                "path": str(self.target), "changed": False, "moved": [], "quarantined": [],
+                "conflicts": [conflict]}):
+            report = bind._relocate_and_ensure(self.root, self.pid)
+        self.assertEqual(report["skipped"], "legacy-present")
+        self.assertFalse(self.target.exists())
+
+
+@requires_bash()
+class EnsureWiredEveryProviderTest(StoreTestCase):
+    def _each(self):
+        for provider in providers.ALL_PROVIDERS:
+            missing = _missing_tools(provider)
+            if missing:
+                self.skipTest("{} needs {}".format(provider, ", ".join(missing)))
+            yield provider
+
+    def setUp(self):
+        super().setUp()
+        versions.install_from_tree(REPO_ROOT, version="9.9.9", force=True, make_current=True)
+        self._home = os.environ.get("HOME")
+        fake_home = self.tmp / "fake-home"
+        fake_home.mkdir()
+        os.environ["HOME"] = str(fake_home)
+        self.addCleanup(lambda: os.environ.__setitem__("HOME", self._home) if self._home else os.environ.pop("HOME", None))
+
+    def test_bind_sync_and_doctor_create_the_file_for_every_provider(self):
+        for provider in self._each():
+            with self.subTest(provider=provider):
+                root = self.new_project("cred-" + provider)
+                target = cl.file_path(root)
+                result = bind.bind(root, provider_names=[provider])
+                self.assertTrue(result["credentials_local"]["created"])
+                self.assertEqual(target.read_bytes(), cl.TEMPLATE_FILE.read_bytes())
+
+                target.unlink()
+                synced = bind.sync_project(result["project_id"])
+                self.assertTrue(synced["credentials_local"]["created"])
+
+                target.unlink()
+                findings, actions, _ = doctor.check_credentials_local(root)
+                self.assertTrue(target.is_file())
+                self.assertIn({"action": "credentials_created", "path": str(target)}, actions)
+                self.assertTrue(any("created from the template" in f["message"] for f in findings))
+
+                target.write_text(CONTENT)
+                again = bind.sync_project(result["project_id"])
+                self.assertFalse(again["credentials_local"]["created"])
+                self.assertEqual(target.read_text(), CONTENT)
