@@ -7,9 +7,12 @@
   the Unattended Run rules, and returns ``{"status": "done" | "needs-input" | "failed",
   "message": str}``; a ``needs-input`` result may also carry ``decisions``, the Open Decisions
   block the session ended with (capped). ``emit`` receives ``activity`` events
-  (``{"event": "activity", "message", "level"}``) that never carry provider output or file content
-  verbatim: every message is composed here from the kind of tool call and, at most, a
-  project-relative path. It polls ``should_stop()`` and terminates its child process when that
+  (``{"event": "activity", "message", "level"}``, plus ``detail`` when there is more to show than
+  the line). A line never carries a file's content, a prompt or what a tool printed: it is
+  composed here from the kind of tool call, a path, and the short text the agent gave the call
+  (a command's description, a search pattern). ``detail`` is the command behind a shell line, or
+  the full path of a file outside the project. Both pass through the excerpt rule in ``tasks``
+  (invisible characters deleted, secrets redacted, capped). It polls ``should_stop()`` and terminates its child process when that
   turns true, returning ``{"status": "failed", "message": "stopped"}``; the caller decides what
   the stop means.
 
@@ -30,7 +33,8 @@ import threading
 import time
 from pathlib import Path
 
-from . import detect, paths
+from . import detect, paths, project, registry, tasks, versions
+from .errors import DevteamError
 
 LIB_DIR = Path(__file__).resolve().parent.parent
 HEADLESS_RUN_FILE = Path(__file__).resolve().parent / "headless-run.json"
@@ -49,6 +53,9 @@ POLL_SECONDS = 0.2
 EXIT_GRACE_SECONDS = 3
 
 MESSAGE_MAX = 160
+#: How much agent-written text one activity line carries, and how much its detail may hold.
+EXCERPT_MAX = 100
+DETAIL_MAX = 2000
 DECISIONS_MAX = 4000
 STDERR_TAIL_MAX = 4000
 
@@ -211,41 +218,116 @@ def _name(value):
     return value if isinstance(value, str) and _NAME_RE.match(value) else None
 
 
-def _path_phrase(verb, raw, cwd):
-    rel = _relative(raw, cwd)
+def _in_secret_store(raw):
+    try:
+        store = (paths.data_dir() / paths.MACHINES_DIR).resolve()
+        parts = Path(raw).resolve().relative_to(store).parts
+    except (OSError, ValueError, RuntimeError):
+        return False
+    return len(parts) >= 2 and parts[1] == "secrets"
+
+
+def _path_line(verb, raw, cwd):
+    """``(line, detail)`` for a tool call on one file. A file inside the project is named by its
+    project-relative path. One outside is named by its last two parts, with its whole path
+    (the home directory as ``~``) as the detail: skills and commands are read from the store."""
+    if isinstance(raw, str) and raw and _in_secret_store(raw):
+        # The launch settings deny the session this directory, but the call is reported before it
+        # is refused: say that it was tried, and name nothing in it.
+        return "Tried to reach devteam's secret store (the session is denied it)", None
+    rel = tasks.clean_line(_relative(raw, cwd), 400)
     if rel:
-        return "%s %s" % (verb, rel)
-    return "%s a file outside the project" % verb if raw else "%s a file" % verb
+        return "%s %s" % (verb, rel), None
+    if not isinstance(raw, str) or not raw:
+        return "%s a file" % verb, None
+    if _CONTROL_RE.search(raw) or len(raw) > 400:
+        return "%s a file outside the project" % verb, None
+    parts = [part for part in Path(raw).parts if part not in (os.sep, "")]
+    try:
+        home = str(Path.home())
+    except (RuntimeError, OSError):
+        home = None
+    whole = "~" + raw[len(home):] if home and (raw == home or raw.startswith(home + os.sep)) else raw
+    tail = tasks.clean_line("/".join(parts[-2:]), EXCERPT_MAX)
+    if not tail:
+        return "%s a file outside the project" % verb, None
+    return "%s %s (outside the project)" % (verb, tail), tasks.clean_line(whole, 400)
 
 
-def summarise_tool(tool, tool_input, cwd):
-    """One composed line for a tool call, or None when it is not worth one."""
+#: A provider that wraps every command in a login shell (Codex: ``/bin/zsh -lc '…'``).
+_SHELL_WRAPPER = re.compile(r"""^(?:\S*/)?(?:ba|z|da)?sh\s+-l?c\s+(['"])(.*)\1\s*$""", re.DOTALL)
+#: ``<<`` that is not part of ``<<<``. Anything that looks like the start of a here-document
+#: counts, a shift operator included: the cost of a false match is a shorter detail.
+_HEREDOC = re.compile(r"(?<!<)<<(?!<)")
+_HEREDOC_NOTE = "[the rest of this command is not shown: it passes text through a here-document]"
+#: More than any command worth showing; cleaning scans its whole input, so the input is bounded first.
+_COMMAND_INPUT_MAX = 16000
+
+
+def _without_heredoc_bodies(command):
+    """``command`` up to the line that opens a here-document, with a note in place of the rest.
+
+    A here-document is how a session writes a file through the shell, and a file's content never
+    reaches a line or its detail. Where a body ends depends on quoting rules a pattern gets wrong,
+    so nothing after the opening line is shown at all.
+    """
+    lines = command.splitlines()
+    for index, line in enumerate(lines):
+        if _HEREDOC.search(line):
+            return "\n".join(lines[: index + 1] + ([_HEREDOC_NOTE] if index + 1 < len(lines) else []))
+    return command
+
+
+def describe_tool(tool, tool_input, cwd):
+    """``(line, detail)`` for a tool call, or None when it is not worth a line. ``detail`` is None
+    when the line already says everything."""
     if not isinstance(tool, str) or not tool:
         return None
     name = tool.lower()
     data = tool_input if isinstance(tool_input, dict) else {}
     path = data.get("file_path") or data.get("filePath") or data.get("path") or data.get("notebook_path")
     if name in ("read", "view"):
-        return _path_phrase("Read", path, cwd)
+        return _path_line("Read", path, cwd)
     if name == "write":
-        return _path_phrase("Wrote", path, cwd)
+        return _path_line("Wrote", path, cwd)
     if name in ("edit", "multiedit", "notebookedit", "apply_patch"):
-        return _path_phrase("Edited", path, cwd)
+        return _path_line("Edited", path, cwd)
     if name in ("bash", "shell", "command_execution"):
-        return "Ran a shell command"
+        command = data.get("command")
+        if isinstance(command, list):
+            command = " ".join(part for part in command if isinstance(part, str))
+        if isinstance(command, str):
+            command = command[:_COMMAND_INPUT_MAX]
+            # The wrapper first: inside it a here-document's quotes arrive escaped, and its closing
+            # quote sits after the body.
+            wrapped = _SHELL_WRAPPER.match(command.strip())
+            if wrapped:
+                command = wrapped.group(2)
+            command = _without_heredoc_bodies(command)
+        said = tasks.clean_line(data.get("description"), EXCERPT_MAX)
+        short = tasks.clean_line(command, EXCERPT_MAX)
+        whole = tasks.clean_block(command, DETAIL_MAX)
+        if said:
+            return "Shell: %s" % said, whole
+        if short:
+            return "Shell: %s" % short, whole if whole != short else None
+        return "Ran a shell command", None
     if name in ("task", "agent"):
         agent = _name(data.get("subagent_type") or data.get("agent"))
-        return "Started agent %s" % agent if agent else "Started an agent"
+        what = tasks.clean_line(data.get("description"), EXCERPT_MAX)
+        line = "Started agent %s" % agent if agent else "Started an agent"
+        return (line + ": " + what if what else line), None
     if name == "skill":
         skill = _name(data.get("skill") or data.get("name"))
-        return "Loaded skill %s" % skill if skill else "Loaded a skill"
+        return ("Loaded skill %s" % skill if skill else "Loaded a skill"), None
     if name in ("glob", "grep", "list", "ls", "search"):
-        return "Searched the project"
+        wanted = tasks.clean_line(data.get("pattern") or data.get("query"), EXCERPT_MAX)
+        return ("Searched for %s" % wanted if wanted else "Searched the project"), None
     if name in ("webfetch", "websearch", "web_search"):
-        return "A web tool was requested and is not available"
+        return "A web tool was requested and is not available", None
     if name in ("todowrite", "toolsearch", "taskcreate", "taskupdate", "todoread"):
         return None
-    return "Used a tool" if not _name(tool) else "Used tool %s" % tool
+    return ("Used a tool" if not _name(tool) else "Used tool %s" % tool), None
 
 
 class _Run:
@@ -257,12 +339,18 @@ class _Run:
         self.final = None
         self.error = None
 
-    def activity(self, message, level="info"):
-        if message:
-            self._emit({"event": "activity", "message": _clean(message), "level": level})
+    def activity(self, message, level="info", detail=None):
+        if not message:
+            return
+        event = {"event": "activity", "message": _clean(message), "level": level}
+        if detail:
+            event["detail"] = detail
+        self._emit(event)
 
     def tool(self, tool, tool_input):
-        self.activity(summarise_tool(tool, tool_input, self.cwd))
+        described = describe_tool(tool, tool_input, self.cwd)
+        if described:
+            self.activity(described[0], detail=described[1])
 
 
 def _json_line(line):
@@ -307,9 +395,10 @@ def parse_codex(line, run):
     item_type = item.get("type")
     if kind == "item.started":
         if item_type == "command_execution":
-            run.tool("bash", {})
+            run.tool("bash", {"command": item.get("command")})
         elif item_type == "mcp_tool_call":
-            run.activity("Called an external tool")
+            called = ".".join(part for part in (_name(item.get("server")), _name(item.get("tool"))) if part)
+            run.activity("Called external tool %s" % called if called else "Called an external tool")
         elif item_type == "web_search":
             run.activity("A web tool was requested and is not available", "warn")
         elif item_type in ("collab_tool_call", "agent_spawn"):
@@ -323,7 +412,8 @@ def parse_codex(line, run):
                 if not isinstance(change, dict):
                     continue
                 verb = {"add": "Wrote", "update": "Edited", "delete": "Deleted"}.get(change.get("kind"), "Changed")
-                run.activity(_path_phrase(verb, change.get("path"), run.cwd))
+                text, detail = _path_line(verb, change.get("path"), run.cwd)
+                run.activity(text, detail=detail)
     elif kind in ("turn.failed", "error"):
         error = data.get("error")
         text = error.get("message") if isinstance(error, dict) else data.get("message")
@@ -410,7 +500,7 @@ def outcome(final, error, returncode, stderr_tail=""):
             last = line.strip()
     found = _RESULT_RE.match(last)
     if not found:
-        return {"status": "failed", "message": "The step failed: the session ended without a result marker."}
+        return {"status": "failed", "message": "The step failed: the session ended without saying whether it finished."}
     if found.group(1) == "done":
         return {"status": "done", "message": "The step finished."}
     result = {"status": "needs-input", "message": "The step stopped on a decision only you can make."}
@@ -418,6 +508,70 @@ def outcome(final, error, returncode, stderr_tail=""):
     if decisions:
         result["decisions"] = decisions
     return result
+
+
+# ── the commands a workflow runs ──────────────────────────────────────────────
+
+#: The section every command that can run in a workflow carries (interaction-patterns § Unattended Run).
+_UNATTENDED_HEADING = re.compile(r"^## Unattended run\s*$", re.MULTILINE)
+
+
+#: A command is named like its file: nothing that could leave ``commands/``.
+_COMMAND_NAME = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
+
+
+def _bound_core(root):
+    """``(directory, version)`` of the core ``root`` loads its commands from: its pinned version
+    when it is already bound and pinned, otherwise the active one, as ``bind`` resolves it."""
+    pin = None
+    if root is not None:
+        known = registry.registered_id(root, project.load(root))
+        pin = (registry.get(known) or {}).get("pin") if known is not None else None
+    version = versions.resolve(pin)
+    return versions.version_dir(version), version
+
+
+def unattended_support(commands, core=None, root=None):
+    """Whether the installed devteam can run each of ``commands`` unattended.
+
+    A session loads its commands from the core the project is bound to, not from the code that
+    runs the workflow. When that core is older, a command is missing or still asks its questions,
+    and the session ends without a result. Returns ``{"ok", "message", "fix", "command"}``;
+    ``core`` is the version directory to read (default: the one ``root`` is or will be bound to).
+    Reads only.
+    """
+    update = {"fix": "Update devteam (`devteam update`), then run the checks again.", "command": "devteam update"}
+    version = None
+    if core is None:
+        try:
+            core, version = _bound_core(root)
+        except (DevteamError, OSError, ValueError) as error:
+            reason = getattr(error, "message", None) or str(error)
+            return dict(update, ok=False, message="No devteam version could be read for this project: %s" % reason)
+    if not Path(core).is_dir():
+        return dict(update, ok=False, message="No devteam version is installed for projects to use.")
+    missing, attended = [], []
+    for command in sorted({name for name in commands if isinstance(name, str)}):
+        text = None
+        if _COMMAND_NAME.match(command):
+            try:
+                text = (Path(core) / "commands" / (command + ".md")).read_text(encoding="utf-8")
+            except (OSError, ValueError):
+                text = None
+        if text is None:
+            missing.append(command)
+        elif not _UNATTENDED_HEADING.search(text):
+            attended.append(command)
+    if not missing and not attended:
+        return {"ok": True, "message": "The installed devteam can run this workflow.", "fix": None, "command": None}
+    named = " %s" % version if version else ""
+    parts = []
+    if missing:
+        parts.append("it has no %s" % ", ".join("`%s`" % tasks.clean_line(name, 64) for name in missing))
+    if attended:
+        parts.append("its %s cannot run without someone answering" % ", ".join("`%s`" % name for name in attended))
+    return dict(update, ok=False, message="The installed devteam%s is older than this workflow needs: %s."
+                % (named, " and ".join(parts)))
 
 
 # ── sign-in ───────────────────────────────────────────────────────────────────

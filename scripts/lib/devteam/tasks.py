@@ -834,6 +834,13 @@ _SECRET_PATTERNS = (
     (re.compile(r"(?i)\b(pass|pwd)(\s+(?:is|é|eh)\s+)(\S+)"), _bare_pass),
     (re.compile(r"\b([A-Z][A-Z0-9_]*?(?:_(?:PASS|PASSWORD|SECRET|TOKEN|PWD)|(?<![A-Z0-9])PASS|PASSWORD|SECRET|TOKEN|PWD))(=[\"']?)[^\s\"',;]+"), r"\1\2[redacted]"),
     (re.compile(r"(?i)\b(curl\b[^\n]{0,200}?\s(?:-u\s*|--user[\s=]+)[\"']?[^\s:\"']*:)[^\s\"']+"), r"\1[redacted]"),
+    # A secret given to a command as a flag's value, a `gh secret set` body, a password piped to
+    # `sudo -S`, and an env-style `…_KEY=value`: shapes that matter once a command line is shown.
+    # A flag's value needs six characters, so "pass --token to the tool" stays a sentence.
+    (re.compile(r"(?i)((?:^|\s)--?(?:password|passwd|pass|pwd|token|secret|api[-_]?key|access[-_]?key|auth[-_]?token)\s+)(?!-)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"',;]{6,})"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(gh\s+secret\s+set\b[^\n]{0,200}?\s(?:--body|-b)[\s=]+)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b((?:echo|printf)\s+(?:-[neE]+\s+)?(?:[\"']%s[\"']\s+)?)(?:\"[^\"\n|]*\"|'[^'\n|]*'|[^\s\"'|]+)(\s*\|\s*(?:sudo\s+-S\b|gh\s+secret\s+set\b))"), r"\1[redacted]\2"),
+    (re.compile(r"\b([A-Z][A-Z0-9_]*_KEY=)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"',;]+)"), r"\1[redacted]"),
     (re.compile(r"(?i)\b(sshpass\b[^\n]{0,200}?\s-p\s*)\S+"), r"\1[redacted]"),
     (re.compile(r"(?i)\b(redis-cli\b[^\n]{0,200}?\s(?:-a|--pass)\s+)\S+"), r"\1[redacted]"),
     (re.compile(r"(?i)\b(docker\s+login\b[^\n]{0,200}?\s(?:-p\s*|--password[\s=]+))\S+"), r"\1[redacted]"),
@@ -871,6 +878,24 @@ def clean_line(value, limit):
     if not flat:
         return None
     return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "\u2026"
+
+
+def clean_block(value, limit):
+    """``value`` as redacted text of at most ``limit`` characters that keeps its line breaks, else ``None``.
+
+    The multi-line sibling of ``clean_line``, for agent-written text shown whole when a person asks
+    for it (the command behind a workflow's activity line). The same steps in the same order:
+    invisible characters deleted, then secrets redacted, then cut with an ellipsis. Blank lines and
+    the spaces around a line go; a tab becomes a space.
+    """
+    if not isinstance(value, str):
+        return None
+    lines = [_INVISIBLE.sub("", " ".join(line.split())) for line in value.splitlines()]
+    text = "\n".join(" ".join(line.split()) for line in redact("\n".join(lines)).split("\n"))
+    text = "\n".join(line for line in text.split("\n") if line)
+    if not text:
+        return None
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "\u2026"
 
 
 #: A turn's marker files are removed by the hooks that end the turn; one a crashed or killed
