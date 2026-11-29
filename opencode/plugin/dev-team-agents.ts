@@ -250,7 +250,14 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         const t = info.tokens
         const dir = await mkdtemp(join(tmpdir(), "devteam-transcript-"))
         const file = join(dir, "transcript.jsonl")
+        // `<provider>/<model>`: the key stop/04-notifier.sh looks the context window up by,
+        // in opencode's models.dev cache (scripts/lib/devteam/model_context.py).
+        const model =
+          typeof info.providerID === "string" && typeof info.modelID === "string"
+            ? `${info.providerID}/${info.modelID}`
+            : undefined
         const line = JSON.stringify({
+          ...(model ? { model } : {}),
           usage: {
             input_tokens: t.input ?? 0,
             output_tokens: t.output ?? 0,

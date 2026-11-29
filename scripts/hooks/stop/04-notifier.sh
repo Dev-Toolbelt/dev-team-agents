@@ -21,8 +21,12 @@
 # Context estimate, in order of preference:
 #   1. Transcript: the LAST assistant usage entry's input + cache_read +
 #      cache_creation tokens — with prompt caching that sum IS the context sent on
-#      the most recent call. Scanned incrementally from a cached byte offset.
+#      the most recent call (a Codex rollout: `last_token_usage.input_tokens`).
+#      Scanned incrementally from a cached byte offset.
 #   2. Turn count: fallback without a transcript; 100% ≈ 45 turns.
+#
+# The divisor is the running model's context window, resolved by
+# scripts/lib/devteam/model_context.py (ADR-0074).
 set -uo pipefail
 
 # One git fork for both roots (this runs on every Stop). Outside a work tree it
@@ -63,17 +67,23 @@ TRANSCRIPT_TOKENS=0
 SESSION_ID=""
 SESSION_HEAD=""
 
-CACHED_PATH="" CACHED_OFFSET=0 CACHED_CONTEXT=0
+CACHED_PATH="" CACHED_OFFSET=0 CACHED_CONTEXT=0 CACHED_MODEL="" CACHED_REPORTED=0
+CACHED_WINDOW_MODEL="" CACHED_WINDOW=0
 if [ -f "$TRANSCRIPT_CACHE_FILE" ]; then
-    IFS=$'\x1f' read -r CACHED_PATH CACHED_OFFSET CACHED_CONTEXT < "$TRANSCRIPT_CACHE_FILE" 2>/dev/null || true
+    IFS=$'\x1f' read -r CACHED_PATH CACHED_OFFSET CACHED_CONTEXT CACHED_MODEL CACHED_REPORTED \
+        CACHED_WINDOW_MODEL CACHED_WINDOW < "$TRANSCRIPT_CACHE_FILE" 2>/dev/null || true
 fi
 
 # ── The one python fork: preferences, session state and the transcript scan ───
 PAYLOAD="${DEVTEAM_HOOK_PAYLOAD:-}"
+SHARED_LIB_DIR="${SCRIPT_DIR}/../../lib"
 if command -v python3 >/dev/null 2>&1; then
-    RESULT=$(python3 - "$PREFS_FILE" "$PAYLOAD" "$CACHED_PATH" "${CACHED_OFFSET:-0}" "${CACHED_CONTEXT:-0}" "$STATE_FILE" <<'PY' 2>/dev/null || true
+    RESULT=$(python3 -I - "$PREFS_FILE" "$PAYLOAD" "$CACHED_PATH" "${CACHED_OFFSET:-0}" "${CACHED_CONTEXT:-0}" \
+        "$STATE_FILE" "$SHARED_LIB_DIR" "$CACHED_MODEL" "${CACHED_REPORTED:-0}" \
+        "$CACHED_WINDOW_MODEL" "${CACHED_WINDOW:-0}" <<'PY' 2>/dev/null || true
 import json, sys
-prefs_file, payload_file, cached_path, cached_offset, cached_context, state_file = sys.argv[1:7]
+(prefs_file, payload_file, cached_path, cached_offset, cached_context, state_file, lib_dir,
+ cached_model, cached_reported, cached_window_model, cached_window) = sys.argv[1:12]
 try:
     prefs = json.load(open(prefs_file))
 except Exception:
@@ -86,22 +96,29 @@ def s(v):
     return str(v).lower() if isinstance(v, bool) else str(v)
 values = [s(prefs.get(k, d)) for k, d in (
     ("suppress_notifications", False), ("language", "en"),
-    ("context_window_percent_warning", 55), ("context_window_percent_limit", 60),
-    ("model_max_tokens", 200000), ("session_no_commit_turns", 8))]
-path, offset, context = "", 0, 0
+    ("context_window_percent_warning", 55), ("context_window_percent_limit", 60))]
+def num(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
+path, offset, context, model, reported = "", 0, 0, "", 0
 try:
     path = json.load(open(payload_file)).get("transcript_path", "") or ""
 except Exception:
     path = ""
 if path:
-    start = int(cached_offset) if path == cached_path else 0
-    context = int(cached_context) if path == cached_path else 0
+    same = path == cached_path
+    start = num(cached_offset) if same else 0
+    context = num(cached_context) if same else 0
+    model = cached_model if same else ""
+    reported = num(cached_reported) if same else 0
     offset = start
     try:
         with open(path, "rb") as f:
             f.seek(0, 2)
             if start > f.tell():
-                start, context = 0, 0
+                start, context, model, reported = 0, 0, "", 0
             f.seek(start)
             data = f.read()
         # Only past complete lines: a partial trailing line is still being written.
@@ -113,24 +130,70 @@ if path:
                 entry = json.loads(line)
             except Exception:
                 continue
-            usage = (entry.get("usage") or (entry.get("message") or {}).get("usage")
+            if not isinstance(entry, dict):
+                continue
+            message = entry.get("message") if isinstance(entry.get("message"), dict) else {}
+            payload = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
+            # Codex rollout: the model rides on `turn_context`, the size of the last request
+            # and the model's own window on `token_count` (its input_tokens include the cached).
+            if entry.get("type") == "turn_context" and isinstance(payload.get("model"), str):
+                model = payload["model"]
+            info = payload.get("info") if payload.get("type") == "token_count" else None
+            if isinstance(info, dict):
+                last = info.get("last_token_usage")
+                if isinstance(last, dict) and num(last.get("input_tokens")) > 0:
+                    context = num(last.get("input_tokens"))
+                if num(info.get("model_context_window")) > 0:
+                    reported = num(info.get("model_context_window"))
+                continue
+            # Claude Code transcript (`message.usage`, `message.model`) and the opencode
+            # plugin's synthetic line (top-level `usage`, `model` as `<provider>/<model>`).
+            usage = (entry.get("usage") or message.get("usage")
                      or (entry.get("response") or {}).get("usage") or {})
-            total = (usage.get("input_tokens", 0) + usage.get("cache_read_input_tokens", 0)
-                     + usage.get("cache_creation_input_tokens", 0)) if isinstance(usage, dict) else 0
+            total = (num(usage.get("input_tokens")) + num(usage.get("cache_read_input_tokens"))
+                     + num(usage.get("cache_creation_input_tokens"))) if isinstance(usage, dict) else 0
             if total > 0:
                 context = total
+                found = message.get("model") or entry.get("model")
+                if isinstance(found, str) and found and not found.startswith("<"):
+                    model = found
     except Exception:
         pass
-print("\x1f".join(values + [path, str(offset), str(context),
+# The divisor: preference, then what the provider reported, then the catalog
+# (scripts/lib/devteam/model_context.py). The opencode cache is several MB, so a window
+# resolved by model id is reused while the model stays the same — a miss included.
+window, source = 0, "fallback"
+pref = prefs.get("model_max_tokens", 0)
+try:
+    sys.path.insert(0, lib_dir)
+    from devteam import model_context
+    # The id is transcript content printed into this \x1f-separated line: only an id-shaped
+    # value is kept, so no separator or newline can shift the fields bash reads.
+    model = model_context.clean_model_id(model)
+    cached_window_model = model_context.clean_model_id(cached_window_model)
+    if (not model_context.explicit_preference(pref) and not reported and model
+            and model == cached_window_model and num(cached_window) > 0):
+        window, source = num(cached_window), "cached"
+    else:
+        window, source = model_context.resolve(pref, model, reported)
+except Exception:
+    model = ""
+    window = num(pref) if num(pref) > 0 else 200000
+print("\x1f".join(values + [str(window), s(prefs.get("session_no_commit_turns", 8)), path, str(offset),
+                            str(context), model, str(reported), source,
                             str(state.get("session_id", "")), str(state.get("session_head", ""))]))
 PY
 )
     if [ -n "$RESULT" ]; then
         IFS=$'\x1f' read -r SUPPRESS USER_LANG WARN_PCT CRIT_PCT MODEL_MAX_TOKENS NO_COMMIT_TURNS \
-            TRANSCRIPT_PATH NEW_OFFSET TRANSCRIPT_TOKENS SESSION_ID SESSION_HEAD <<< "$RESULT"
+            TRANSCRIPT_PATH NEW_OFFSET TRANSCRIPT_TOKENS TRANSCRIPT_MODEL REPORTED_WINDOW WINDOW_SOURCE \
+            SESSION_ID SESSION_HEAD <<< "$RESULT"
         if [ -n "$TRANSCRIPT_PATH" ]; then
-            printf '%s\x1f%s\x1f%s\n' "$TRANSCRIPT_PATH" "${NEW_OFFSET:-0}" "${TRANSCRIPT_TOKENS:-0}" \
-                > "$TRANSCRIPT_CACHE_FILE" 2>/dev/null || true
+            WINDOW_MODEL=""
+            case "$WINDOW_SOURCE" in opencode|catalog|fallback|cached) WINDOW_MODEL="$TRANSCRIPT_MODEL" ;; esac
+            printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$TRANSCRIPT_PATH" "${NEW_OFFSET:-0}" \
+                "${TRANSCRIPT_TOKENS:-0}" "$TRANSCRIPT_MODEL" "${REPORTED_WINDOW:-0}" \
+                "$WINDOW_MODEL" "${MODEL_MAX_TOKENS:-0}" > "$TRANSCRIPT_CACHE_FILE" 2>/dev/null || true
         fi
     fi
 fi

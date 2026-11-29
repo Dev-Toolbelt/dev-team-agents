@@ -1,0 +1,23 @@
+{
+  "$schema": "internal://model-context.json",
+  "_comment": "Context window (max input tokens) per model, the LAST resort before `fallback` when stop/04-notifier.sh turns a token count into a percentage. A provider that reports its own window wins over this file: Codex writes `model_context_window` into its rollout, and opencode's models.dev cache carries `limit.input` / `limit.context`. Claude Code reports only the model id, so its models are the ones listed here. Read by scripts/lib/devteam/model_context.py; the longest matching prefix wins.",
+  "_source": "Anthropic Models API `max_input_tokens` (GET /v1/models/{id}) and the Claude model table, as of the date below. Re-check on a model launch; a family prefix keeps a new point release covered until then.",
+  "_as_of": "2026-11-03",
+  "_fallback_note": "An unknown model resolves to `fallback`, the pre-catalog default. Too small a window warns early; too large a one would warn late or never.",
+  "fallback": 200000,
+  "models": [
+    { "prefix": "claude-fable-", "tokens": 1000000 },
+    { "prefix": "claude-mythos-", "tokens": 1000000 },
+    { "prefix": "claude-opus-5", "tokens": 1000000 },
+    { "prefix": "claude-opus-4-8", "tokens": 1000000 },
+    { "prefix": "claude-opus-4-7", "tokens": 1000000 },
+    { "prefix": "claude-opus-4-6", "tokens": 1000000 },
+    { "prefix": "claude-opus-4", "tokens": 200000 },
+    { "prefix": "claude-sonnet-5", "tokens": 1000000 },
+    { "prefix": "claude-sonnet-4-6", "tokens": 1000000 },
+    { "prefix": "claude-sonnet-4", "tokens": 200000 },
+    { "prefix": "claude-haiku-5", "tokens": 1000000 },
+    { "prefix": "claude-haiku-4", "tokens": 200000 },
+    { "prefix": "claude-3", "tokens": 200000 }
+  ]
+}

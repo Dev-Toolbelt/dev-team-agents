@@ -1393,7 +1393,7 @@ else
   "docs_stale_after_days": 30,
   "auto_update": $AUTO_UPDATE_VALUE,
   "update_check_interval_hours": 24,
-  "model_max_tokens": 200000,
+  "model_max_tokens": 0,
   "session_no_commit_turns": 8,
   "telemetry": $TELEMETRY_VALUE,
   "worktree_active": true,
