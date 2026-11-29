@@ -63,6 +63,8 @@ export type Control =
       /** Group digits as you type (`200,000`). Only for values large enough to misread. */
       readonly grouped?: boolean;
       readonly presets?: readonly { readonly label: string; readonly value: number }[];
+      /** The stored value meaning "automatic"; an empty input writes it. */
+      readonly auto?: number;
     }
   /** A fixed list rendered as a `<select>`, optionally with a free-text "Other…". */
   | {
@@ -143,13 +145,14 @@ export const FIELDS: readonly Field[] = [
     key: 'model_max_tokens',
     group: 'context',
     label: 'Model context window',
-    help: 'The context size of the model you run, used to turn token counts into a percentage.',
+    help: 'The context size used to turn token counts into a percentage. Auto (empty or 0) uses the window of the model that runs; a number pins it.',
     control: {
       type: 'integer',
       ...integerRange('model_max_tokens'),
       unit: 'tokens',
       grouped: true,
       presets: [
+        { label: 'Auto', value: 0 },
         { label: '200K', value: 200_000 },
         { label: '1M', value: 1_000_000 },
       ],
@@ -385,9 +388,11 @@ export function parseDraft(field: Field, input: DraftInput): Parsed {
 
   if (control.type === 'integer') {
     const digits = text.replace(/[,\s_]/g, '');
+    if (digits === '' && control.auto !== undefined) return { ok: true, value: control.auto };
     if (digits === '') return { ok: false, error: 'Enter a number.' };
     if (!/^\d+$/.test(digits)) return { ok: false, error: 'Whole numbers only.' };
     const value = Number(digits);
+    if (control.auto !== undefined && value === control.auto) return { ok: true, value };
     if (value < control.min || value > control.max) {
       return {
         ok: false,

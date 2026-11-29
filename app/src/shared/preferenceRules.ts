@@ -17,7 +17,13 @@ export type PreferenceRule =
   | { readonly kind: 'boolean' }
   /** `true`, `false`, or `null` for "not detected yet". */
   | { readonly kind: 'nullable-boolean' }
-  | { readonly kind: 'integer'; readonly min: number; readonly max: number }
+  | {
+      readonly kind: 'integer';
+      readonly min: number;
+      readonly max: number;
+      /** A value outside the range that still means something: "resolve it automatically". */
+      readonly auto?: number;
+    }
   | { readonly kind: 'choice'; readonly values: readonly string[] }
   | {
       readonly kind: 'text';
@@ -92,7 +98,8 @@ export const PREFERENCE_RULES: Readonly<Record<string, PreferenceRule>> = Object
   auto_update: { kind: 'readonly' },
   update_check_interval_hours: { kind: 'integer', min: 1, max: 720 },
   telemetry: { kind: 'boolean' },
-  model_max_tokens: { kind: 'integer', min: 1000, max: 10_000_000 },
+  /** `0` is auto: the window of the model that runs (scripts/lib/devteam/model_context.py). */
+  model_max_tokens: { kind: 'integer', min: 1000, max: 10_000_000, auto: 0 },
   context_window_percent_warning: { kind: 'integer', min: 1, max: 100 },
   context_window_percent_limit: { kind: 'integer', min: 1, max: 100 },
   session_no_commit_turns: { kind: 'integer', min: 1, max: 200 },
@@ -117,10 +124,10 @@ export const PREFERENCE_RULES: Readonly<Record<string, PreferenceRule>> = Object
 });
 
 /** The range of an integer key, for the renderer's controls. Throws on a non-integer key: a table error. */
-export function integerRange(key: string): { readonly min: number; readonly max: number } {
+export function integerRange(key: string): { readonly min: number; readonly max: number; readonly auto?: number } {
   const rule = PREFERENCE_RULES[key];
   if (rule === undefined || rule.kind !== 'integer') throw new Error(`${key} is not an integer preference`);
-  return { min: rule.min, max: rule.max };
+  return rule.auto === undefined ? { min: rule.min, max: rule.max } : { min: rule.min, max: rule.max, auto: rule.auto };
 }
 
 /** Why `value` may not be written to `key`, or `null`. The message is shown to the user as-is. */
@@ -136,6 +143,7 @@ export function valueProblem(key: string, value: PreferenceValue): string | null
       return value === null || typeof value === 'boolean' ? null : `\`${key}\` must be yes, no or auto-detect.`;
     case 'integer':
       if (typeof value !== 'number' || !Number.isInteger(value)) return `\`${key}\` must be a whole number.`;
+      if (rule.auto !== undefined && value === rule.auto) return null;
       return value >= rule.min && value <= rule.max ? null : `\`${key}\` must be between ${rule.min} and ${rule.max}.`;
     case 'choice':
       return typeof value === 'string' && rule.values.includes(value)

@@ -947,18 +947,26 @@ function Control({
 
   if (control.type === 'integer') {
     const grouped = control.grouped === true;
+    // The auto value is shown as an empty field with an "Auto" placeholder, not as a number.
+    const isAuto = (value: unknown) => control.auto !== undefined && value === control.auto;
     const text =
       state.draft?.kind === 'text'
         ? state.draft.text
-        : typeof shown === 'number'
+        : typeof shown === 'number' && !isAuto(shown)
           ? formatInteger(shown, grouped)
           : '';
     const current = typeof state.effective === 'number' ? state.effective : null;
+    // A `null` the CLI stored for an empty value is auto too, as long as nothing is being typed.
+    const autoNow =
+      control.auto !== undefined && (isAuto(current) || (current === null && shown === null && state.draft === undefined));
     const step = (delta: number) => {
-      const base = current ?? (typeof state.original === 'number' ? state.original : control.min);
+      // From auto there is no number to step from: start at the first real preset (200K), not at `min`.
+      const seed = control.presets?.find((preset) => !isAuto(preset.value))?.value ?? control.min;
+      const base = current !== null && !isAuto(current) ? current : autoNow ? seed : control.min;
       const next = Math.min(control.max, Math.max(control.min, base + delta));
       onDraft({ kind: 'text', text: formatInteger(next, grouped) });
     };
+    const autoId = `${id}-auto`;
     return (
       <div className="space-y-2">
         <div className="relative">
@@ -969,12 +977,15 @@ function Control({
             value={text}
             disabled={disabled}
             aria-invalid={invalid || undefined}
-            aria-describedby={describedBy}
+            aria-describedby={autoNow ? `${describedBy} ${autoId}` : describedBy}
             className="pr-20 tabular-nums"
+            placeholder={control.auto !== undefined ? 'Auto' : undefined}
             onChange={(event) => onDraft({ kind: 'text', text: event.target.value })}
             onBlur={() => {
               // Masking on blur, not per keystroke, so the caret never jumps mid-edit.
-              if (current !== null && state.draft?.kind === 'text') onDraft({ kind: 'text', text: formatInteger(current, grouped) });
+              if (current !== null && state.draft?.kind === 'text') {
+                onDraft({ kind: 'text', text: isAuto(current) ? '' : formatInteger(current, grouped) });
+              }
             }}
             onKeyDown={(event) => {
               if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
@@ -990,6 +1001,11 @@ function Control({
           >
             {control.unit}
           </span>
+          {autoNow ? (
+            <span id={autoId} className="sr-only">
+              Auto: set automatically.
+            </span>
+          ) : null}
         </div>
         {control.presets !== undefined ? (
           <div className="flex flex-wrap gap-1.5" role="group" aria-label={`${field.label} presets`}>
@@ -997,11 +1013,11 @@ function Control({
               <Button
                 key={preset.label}
                 type="button"
-                variant={current === preset.value ? 'secondary' : 'outline'}
+                variant={(isAuto(preset.value) ? autoNow : current === preset.value) ? 'secondary' : 'outline'}
                 size="xs"
                 disabled={disabled}
-                aria-pressed={current === preset.value}
-                onClick={() => onDraft({ kind: 'text', text: formatInteger(preset.value, grouped) })}
+                aria-pressed={isAuto(preset.value) ? autoNow : current === preset.value}
+                onClick={() => onDraft({ kind: 'text', text: isAuto(preset.value) ? '' : formatInteger(preset.value, grouped) })}
               >
                 {preset.label}
               </Button>
@@ -1145,8 +1161,11 @@ function ContextMeter({ states }: { states: ReadonlyMap<string, FieldState> }) {
   const limit = states.get('context_window_percent_limit')?.effective;
   const contextWindow = states.get('model_max_tokens')?.effective;
   if (typeof warning !== 'number' || typeof limit !== 'number' || warning >= limit) return null;
+  // `0` is auto: the window depends on the model that runs, so there is no token count to show.
   const tokens = (percent: number) =>
-    typeof contextWindow === 'number' ? ` (${Math.round((contextWindow * percent) / 100).toLocaleString('en-US')} tokens)` : '';
+    typeof contextWindow === 'number' && contextWindow > 0
+      ? ` (${Math.round((contextWindow * percent) / 100).toLocaleString('en-US')} tokens)`
+      : '';
   return (
     <div className="space-y-2 pb-4">
       <div
