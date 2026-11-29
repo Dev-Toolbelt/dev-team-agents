@@ -1,7 +1,7 @@
 # Checking that a path stays inside a directory
 
 **Origin:** three data-loss defects in the v3 bind, all one missing call | 2026-09-27
-**Tags:** realpath, symlink, containment, relative_to, startswith, /private/var, path traversal
+**Tags:** realpath, symlink, symlink chain, containment, relative_to, startswith, /private/var, path traversal
 
 > Resolving the path you are checking follows it. For an artifact that is *supposed* to be a symlink out of the tree, resolve the **parent** and re-attach the leaf — and compare with `relative_to`, never `startswith`.
 
@@ -42,7 +42,12 @@ whole purpose is to point at the store, alone.
   beats a correct helper nobody invokes.
 - A containment check must run before `mkdir(parents=True)` too — that call traverses symlinks
   happily, so an ancestor is enough to relocate everything below it.
+- **A textual `..` check does not bound a symlink chain.** Each link can pass the check on its own
+  text while the second link resolves through the first and climbs out of the tree. Resolve the
+  parent of every link with `realpath` before comparing, and test a two-link chain, not one link.
+  Bundle extraction in `tools.py` is the case that was caught this way.
 
 ## References
 
 - `scripts/lib/devteam/bind.py` — `require_inside`, `_resolved_location`, `_is_inside`, `_mkdir_within`
+- `scripts/lib/devteam/tools.py` — bundle extraction, chained-link containment
