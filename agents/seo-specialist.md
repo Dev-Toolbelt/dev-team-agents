@@ -46,6 +46,8 @@ Use the **Detection Signals** table in `skills/design/seo-optimization/SKILL.md`
 
 When invoked directly (`/devteam:seo` or an explicit SEO request), always run the full gate regardless of posture.
 
+**The SEO guide is not a gate.** When asked for the guide of a site that does not exist yet (`/devteam:seo-guide`), write the `seo-guide` doc by the skill's `references/seo-guide-structure.md` and stop there: no Quality Gate block, no verdict, no review-result marker.
+
 ---
 
 ## Core Responsibilities
