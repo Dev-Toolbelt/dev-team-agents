@@ -43,7 +43,7 @@ A reply that reports the outcome of a delivery the user asked for (a deploy, rel
 - **Pure markdown only** — no HTML, no raw ANSI, no escape sequences
 - **No box-drawing Unicode** — never use `┌ ─ ┐ │ └ ┘ ┃ ━ ┏ ┓ ┗ ┛ ┣ ┫ ┳ ┻ ╋ ═ ║ ╔ ╗ ╚ ╝ ╠ ╣ ╦ ╩ ╬`
 - **No decorative Unicode symbols** — never use `☐ ☑ ☒ ✓ ✗ ★ ☆ ✦ ✧ ❗ ❓ ➜ → ⇒ ⇨ · • ◦ ‣`
-- **No emojis for decoration** — use `✅` `❌` `⚠️` `📌` `🔄` only when they carry real semantic meaning (completion, error, warning, action item, pending). Never use emojis purely decoratively.
+- **No emojis for decoration** — use `✅` `❌` `⚠️` `📌` `🔄` only when they carry real semantic meaning (completion, error, warning, action item, pending). Never use emojis purely decoratively. The icons `🔴` `🟠` `🟡` `🔵` carry severity meaning only in the level headings and overview table of `skills/shared/review-result/SKILL.md` § Findings Presentation, whose title also opens with `🔍`; elsewhere they appear only where a fixed status key defines them (`/devteam:status`).
 - **Markdown tables** — use `|---|---|` syntax, never ASCII box-drawing tables
 
 ## Section Structure
@@ -67,7 +67,7 @@ code or structured data
 
 ## Report Template
 
-Use this structure for reports, reviews, and diagnostics:
+Use this structure for reports and diagnostics. Review and QA findings shown to the user use `skills/shared/review-result/SKILL.md` § Findings Presentation instead; the labels below stay for report bodies.
 
 ```
 ## [Report Type] — [Brief Title]
@@ -123,18 +123,7 @@ Use these consistently:
 
 ## Post-Implementation Review
 
-```
-## Post-implementation review
-
-### Code review (critical only)
-- [bullets]
-
-### QA (gaps / risks)
-- [bullets]
-
-### Summary
-[1-2 sentences: verdict and recommended next step]
-```
+The review and QA that close an implementation command are presented in `skills/shared/review-result/SKILL.md` § Findings Presentation.
 
 ## Security Review
 

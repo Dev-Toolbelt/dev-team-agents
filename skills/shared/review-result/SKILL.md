@@ -49,6 +49,87 @@ is the number of rows.
 The detail of each finding stays in the agent's own report sections; the table repeats only what
 tells findings apart.
 
+## Findings Presentation
+
+How findings reach the user: the reply in the main conversation that presents the result of any
+review or QA pass (`/devteam:review`, a review asked in plain language, a synthesis of several
+reviewers). A spawned reviewer still returns its Findings Table; whoever talks to the user turns
+those rows into this layout, merging duplicates across reviewers. Audit and conformance reports keep
+their own formats, and a PR comment keeps the format of `skills/shared/pr-review/SKILL.md` § PR Comment Gate.
+
+```markdown
+# 🔍 Review result
+
+**1 blocking, 1 suggestion, 1 nitpick**
+
+| # | | Finding | Where |
+|---|---|---|---|
+| 1 | 🔴 | Request has no timeout | `src/cart/refresh.ts:21` |
+| 2 | 🟠 | Button stuck after an error | `src/cart/panel.ts:1026` |
+| 3 | 🟡 | Request runs with an empty cart | `src/cart/panel.ts:980` |
+
+---
+
+# 🔴 Blocking
+
+### 1. Request has no timeout
+`src/cart/refresh.ts:21-30`, `src/cart/panel.ts:1022-1035`
+
+> On a stalled connection the customer cannot finish the purchase.
+
+- **Details:** the `fetch` can hang without resolving or rejecting, so the button stays disabled.
+- **Fix:** abort after ~3 s and release checkout on timeout, with a test.
+
+---
+
+# 🟠 Suggestion
+
+### 2. Button stuck after an error
+`src/cart/panel.ts:1026-1036`
+
+> If the refresh fails, the customer is left with a disabled button.
+
+- **Details:** the check never settles when the refresh promise rejects.
+- **Fix:** release the button in every case, with `.finally`.
+
+---
+
+# 🟡 Nitpick
+
+- **3. Request runs with an empty cart** (`src/cart/panel.ts:980`): return early when the cart is empty.
+```
+
+| Element | Rule |
+|---------|------|
+| Title | `# 🔍` + the fixed title text, first line of the reply (see Delivery for the one exception) |
+| Count line | Bold, under the title: the count per level, comma-separated, only the levels present |
+| Overview table | One row per finding, in number order: `#`, the level icon, a short title, the first `path:line` (`—` when none). Omitted when there is only one finding |
+| Separators | A `---` line before each level section: after the overview table, or after the count line when the table is omitted |
+| Level section | `#` + icon + label, most severe first; a level with no findings is omitted |
+| Blocking and Suggestion | One block per finding: `###` + number + title; the `path:line` locations on their own line, comma-separated (omitted for a general finding); the impact on the user or the business as a `>` quote (omitted when there is none: never invent one); then the `Details`, `Fix` and `Evidence` bullets. `Evidence` is omitted only when `Details` already states what makes the finding real |
+| Nitpick | A bullet list, one line per finding: bold number and title, the first `path:line` in brackets when there is one, then the fix |
+| Question | A bullet list, one line per finding: bold number and question, the first `path:line` in brackets when there is one, then the context the user needs to answer |
+| Numbering | Assigned in severity order (all blocking first, then suggestions, nitpicks, questions), continuous across levels, identical in the table and the sections; renumbered after merging reviewers |
+| Zero findings | No title, table or sections: the **Verified:** line of § Clean Verdict Evidence |
+| Delivery | A reply that is also a delivery opens with the `## ✅` heading of `skills/shared/output-format/SKILL.md` § Delivery Confirmation Heading, then a `---` line, then this layout unchanged (or only the **Verified:** line when there are zero findings) |
+
+The `#` headings override the Readability Rule's "headers only when the content needs navigation" of
+`skills/shared/output-format/SKILL.md`; everything else in that skill still applies.
+
+### Level Labels
+
+| Severity | Icon | `en` singular, plural | `pt-BR` singular, plural |
+|----------|------|-----------------------|--------------------------|
+| `BLOCKING` | 🔴 | blocking, blocking | bloqueante, bloqueantes |
+| `SUGGESTION` | 🟠 | suggestion, suggestions | sugestão, sugestões |
+| `NITPICK` | 🟡 | nitpick, nitpicks | leve, leves |
+| `QUESTION` | 🔵 | question, questions | pergunta, perguntas |
+
+- Use the form matching the count: lowercase in the count line, first letter capitalized in the level heading.
+- Another language translates the `en` column.
+- Fixed texts in `en`: title "Review result", table headers "Finding" and "Where", bullets `Details`, `Fix`, `Evidence`.
+- Fixed texts in `pt-BR`: title "Resultado do review", table headers "Finding" and "Onde", bullets `Detalhes`, `Ajuste`, `Evidência`.
+
 ## Clean Verdict Evidence
 
 `findings=0` claims the work passed, so it must rest on something executed in this pass, not on

@@ -56,7 +56,7 @@ INACTIVE_AGENTS: [none|comma-separated agent names]
 | `seo-specialist` | a public, indexable page (site, landing, blog, store) was built or changed |
 
 All generated documents are in English unless a document says otherwise.
-The final reply reporting a deploy, release, publish, push, merge or environment update opens with `## ✅ <what was delivered>` (`## ⚠️` delivered with something pending, `## ❌` not done), in the user's language — `output-format` skill § Delivery Confirmation Heading.
+The final reply reporting a deploy, release, publish, push, merge or environment update opens with `## ✅ <what was delivered>` (`## ⚠️` delivered with something pending, `## ❌` not done), in the user's language — `output-format` skill § Delivery Confirmation Heading. A reply presenting review or QA findings opens with an overview table and groups them under severity headings (🔴 🟠 🟡 🔵) — `review-result` skill § Findings Presentation.
 ```
 
 ## Gated Layout
