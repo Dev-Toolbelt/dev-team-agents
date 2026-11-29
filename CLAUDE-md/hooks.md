@@ -55,12 +55,12 @@ Sub-scripts in `scripts/hooks/pre-tool-use/` are run by `scripts/hooks/pre-tool-
 | Prefix | Reserved for | Current scripts |
 |--------|-------------|-----------------|
 | `01-` | Installation freshness | _(free — the update check moved to `SessionStart`, see below and § Disabled Hooks)_ |
-| `02-` | Context injection and reporting | `02d-plugins.sh` — runs enabled plugins' PreToolUse hooks; `02-graphify-hint.sh` — deprecated wrapper kept one minor version: no-op once `plugin-settings/graphify.json` exists, the old hint for a project still on the legacy config (the two share one once-per-session marker); `02b-telemetry.sh` — queues telemetry events; `02c-full-suite-guard.sh` — nudges on unscoped full-suite test commands (Bash), see below |
+| `02-` | Context injection and reporting | `02d-plugins.sh` — runs enabled plugins' PreToolUse hooks; `02b-telemetry.sh` — queues telemetry events; `02c-full-suite-guard.sh` — nudges on unscoped full-suite test commands (Bash), see below |
 | `03-` | Safety and policy guards | `03-credential-guard.sh` — hygiene guard on credential store access, refuses obvious commands that dump credentials (ADR-0010) and `devteam cred get integration.*`, an integration token only the CLI uses (ADR-0031), see below; `03b-staged-secret-guard.sh` — runs `gitleaks git --pre-commit --staged` on a `git commit` and refuses one that carries a secret (ADR-0059), see below; `03c-modern-web-guidance-guard.sh` — refuses a shell command that runs or installs the `modern-web-guidance` command-line tool (ADR-0047), see below |
 | `04-` | Task board capture | `04-task-board.sh` — records Codex `update_plan` and opencode `todowrite` calls (Claude's tools are captured after the call by the `PostToolUse` hook) and, for every agent spawn (`Agent`/`Task`, Codex `spawn_agent`, opencode `task`), opens an In Review window when it is a review/QA agent and otherwise records the agent as a task; and, for any other tool call of the main session, feeds the session's one "Direct work" card (To Do for a read, In progress for a write), see below |
 | `05-` | Docs-layout guards | `05-readonly-docs-guard.sh` — refuses an edit, overwrite or delete of an existing file in the gated layout's read-only folders (`readonly: true` in `scripts/lib/doc-layouts.json`), see below |
 
-> One script per bare number. `02-graphify-hint.sh` keeps `02-` because it is referenced externally; the telemetry script is `02b-telemetry.sh`. Two files sharing a bare prefix leaves execution order to an alphabetical tiebreak on the rest of the filename — never rely on that. Add a **lowercase letter suffix** (`02b-`, `02c-`, …) instead.
+> One script per bare number; the telemetry script is `02b-telemetry.sh`. Two files sharing a bare prefix leaves execution order to an alphabetical tiebreak on the rest of the filename — never rely on that. Add a **lowercase letter suffix** (`02b-`, `02c-`, …) instead.
 
 Each sub-script must:
 - **Match the filename pattern `NN-name.sh` or `NNx-name.sh`** — the same regex the Stop dispatcher uses. Non-matching files are skipped, not run; `DEVTEAM_HOOK_DEBUG=1` traces both
@@ -170,7 +170,7 @@ DEVTEAM_STATE_DIR          # Machine-local state directory for per-plugin observ
 
 **PreToolUse hooks** must exit 0 by default and never block tool calls. `02d-plugins.sh` resolves which enabled plugins declare a `pre_tool_use` hook before any git or state work, and **emits only the first non-empty hook output** — a provider honours one `hookSpecificOutput` per call, and stopping there keeps a later hook's once-per-session marker from being spent on output that would be dropped (`DEVTEAM_HOOK_DEBUG=1` names the skipped hooks). `DEVTEAM_PLUGIN_CONFIG` is **not set** on this path — read `DEVTEAM_PLUGIN_SETTINGS` yourself to check config.
 
-**Stop hooks** receive `--quiet` from `99a-plugins.sh` (unless `DEVTEAM_HOOK_DEBUG` is set — `stop.sh` itself passes no arguments to sub-scripts) and must honour `DEVTEAM_NO_CHANGES=1`. They may do expensive work (Graphify's rebuilds only when its `auto_refresh` setting is on). A non-zero exit is reported as `[devteam:plugin:<name>] stop hook exited N`; `99a-plugins.sh` itself always exits 0, so one plugin never fails the Stop.
+**Stop hooks** receive `--quiet` from `99a-plugins.sh` (unless `DEVTEAM_HOOK_DEBUG` is set — `stop.sh` itself passes no arguments to sub-scripts) and must honour `DEVTEAM_NO_CHANGES=1`. They may do expensive work, so a plugin that does should make it opt-in. A non-zero exit is reported as `[devteam:plugin:<name>] stop hook exited N`; `99a-plugins.sh` itself always exits 0, so one plugin never fails the Stop.
 
 ### PreCompact Block — Ask, Don't Just Comply
 

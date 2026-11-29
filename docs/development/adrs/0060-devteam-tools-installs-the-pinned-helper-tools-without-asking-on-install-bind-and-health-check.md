@@ -1,7 +1,7 @@
 # ADR-0060: devteam tools installs the pinned helper tools without asking, on install, bind and health check
 
 **Date:** 2026-10-31  
-**Status:** Accepted  
+**Status:** Accepted (amended by ADR-0075: the `bundle` kind)  
 **Deciders:** dev-team-agents maintainers  
 **Applies to:** `scripts/lib/devteam/tools.py`, `scripts/lib/devteam/tool-pins.json`, `scripts/lib/provision-tools.sh`
 
@@ -35,7 +35,10 @@ missing one without asking:
   license value, and the CLI installers run the command before anyone has signed in.
 - **What it installs:** exactly the tools in `tool-pins.json`. A binary tool is a pinned release
   asset, checked against its sha256 before anything is written, with only the named executable
-  read out of the archive. A Python tool gets its own virtualenv, created with a settled
+  read out of the archive. A bundle tool (ADR-0075), a release archive that carries its own
+  runtime, is checked against its sha256 the same way, then extracted whole under the tools home,
+  one directory per version, with every member refused that would land outside it, and its entry
+  point linked into the bin directory. A Python tool gets its own virtualenv, created with a settled
   interpreter (3.13 down to the tool's floor, before any newer one) and
   `pip install --only-binary=:all: <package>==<version>`, run isolated (`-I`) from the tools home
   so a project's files can never shadow `venv` or `pip`. No source build ever runs. Homebrew is a fallback for a platform with no pinned

@@ -26,7 +26,7 @@ dev-team-agents/
 │                      versioning, hooks, commands, cli, file-structure)
 ├── plugins/         ← optional per-project integrations; see plugins/README.md and ADR-0019
 │   ├── _schema/plugin.schema.json  ← manifest schema
-│   └── graphify/    ← reference plugin: code graph builder
+│   └── codegraph/   ← code graph index served over MCP (ADR-0075)
 ├── docs/            ← repository-level reports and internal docs (NOT installed to user projects)
 │   ├── agents.md · agents.pt-BR.md            ← canonical agent reference
 │   ├── installation.md · installation.pt-BR.md ← installation and advanced options guide
@@ -59,7 +59,7 @@ dev-team-agents/
 │   ├── check-codex-compat.sh      ← lints rendered Codex output for forbidden terms
 │   ├── migrate-to-root.sh         ← migrates .claude/dev-team-agents/ → .dev-team-agents/
 │   ├── fix-symlinks.sh · check-updates.sh (on-demand v2 update check) · new-adr.sh · doc-path.sh (docs layout map lookup) · docs-migrate.py (opt-in docs layout migration)
-│   ├── graphify-refresh.sh (deprecated wrapper) · validate-commit-msg.sh · reuse-lint.sh · spec-lint.sh · index-lint.sh · design-token-lint.sh
+│   ├── validate-commit-msg.sh · reuse-lint.sh · spec-lint.sh · index-lint.sh · design-token-lint.sh
 │   ├── lib/         ← render-engine data, shared install logic, and the v3 CLI package
 │   │   ├── devteam/ ← v3 CLI implementation: paths · lock · jsonio · project · registry ·
 │   │   │              versions · providers · gitignore · bind · migrate · doctor ·

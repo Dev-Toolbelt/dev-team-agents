@@ -251,7 +251,7 @@ Veja [`PRIVACY.md`](../PRIVACY.md) para saber que dados coletamos e [`TERMS.md`]
 ├── dev-team-agents/        ← extraído do tarball (sem .git — seguro para commit)
 ├── user-data/              ← estado e configuração do usuário (preservado nas atualizações)
 │   ├── preferences.json        ← idioma, thresholds, configurações de notificação (gitignored; importado para o store pelo `devteam bind`)
-│   ├── graphify.json           ← config legada do Graphify — o `devteam sync` move para `.dev-team-agents/plugin-settings/graphify.json` (versionado)
+│   ├── graphify.json           ← deixado pelo plugin Graphify, que foi removido — mantido, nada o lê (ADR-0075)
 │   ├── session-summary.md      ← gitignored
 │   └── state.json              ← markers de estado consolidados (installed_version, last_update_check, etc.) — gitignored
 ├── agents/

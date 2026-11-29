@@ -1,7 +1,7 @@
 # Plugin settings: where they live and why their format is load-bearing
 
 **Origin:** plugin system and Graphify as the first plugin (ADR-0019) | 2026-09-30
-**Tags:** plugins, plugin-settings, plugin.json, runtime link, .dev-team-agents/plugins, "enabled": true, 02d-plugins.sh, OPTIONAL_TREES, graphify.json, legacy migration, sort_keys, ADR-0019
+**Tags:** plugins, plugin-settings, plugin.json, runtime link, .dev-team-agents/plugins, "enabled": true, 02d-plugins.sh, OPTIONAL_TREES, graphify.json, retired plugin, sort_keys, ADR-0019
 
 > Never write plugin settings under `.dev-team-agents/plugins/` — in a bound project that path is a symlink into the installed core version, so a write there modifies the framework for every project on the machine.
 
@@ -35,14 +35,15 @@ The CLI writes every settings file as `json.dumps(obj, indent=2, sort_keys=True)
 - **`plugins` is an optional core tree** (`versions.OPTIONAL_TREES`). Required would have marked every
   already-installed version incomplete and broken pinned projects; `bind` skips the link when the
   resolved version has none, so hooks in a project pinned to an older core simply find no plugins.
-- **The legacy Graphify file moves, it is never re-created.** `bind`/`sync` write
-  `plugin-settings/graphify.json` first and then unlink `user-data/graphify.json`. When both exist,
-  neither is touched and a warning is emitted — resolve it by hand, keeping the newer one. A legacy file
-  whose content equals the settings file is a finished move and is unlinked silently. `config set/unset`,
-  `enable` and `disable` on a still-legacy plugin complete the move in the same locked write.
+- **A retired plugin's settings file is reported, never moved or removed.** Graphify, the first plugin,
+  was removed in ADR-0075. A project's `plugin-settings/graphify.json` (and any `user-data/graphify.json`
+  left from before plugins) stays where it is; `bind`, `sync` and `doctor` warn that nothing reads it and
+  name the replacement from `plugins.RETIRED`. The hook dispatchers already skip a settings file whose
+  plugin directory is gone, so it is inert. The legacy-file move (`LEGACY_FILES`) is kept as code for a
+  future plugin that replaces a hand-wired integration, and maps nothing today.
 - **`DEVTEAM_PLUGIN_CONFIG` is absent in PreToolUse hooks** (computing it needs python3); those hooks
   read `DEVTEAM_PLUGIN_SETTINGS` themselves.
 
 ## References
 
-ADR-0019 · `scripts/lib/devteam/plugins.py` · `scripts/hooks/lib/plugins.sh` · `plugins/README.md`
+ADR-0019 · ADR-0075 · `scripts/lib/devteam/plugins.py` · `scripts/hooks/lib/plugins.sh` · `plugins/README.md`

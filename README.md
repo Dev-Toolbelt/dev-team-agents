@@ -40,7 +40,7 @@ Start with five commands — `plan`, `fix`, `review`, `commit`, `pr`. The rest a
 
 ## Prerequisites
 
-**Python 3** must be installed on your system — it powers the render engine, graphify, and safe JSON merges into `settings.json`. Nothing else is required beyond your CLI of choice.
+**Python 3** must be installed on your system — it powers the render engine and safe JSON merges into `settings.json`. Nothing else is required beyond your CLI of choice.
 
 If it's missing, the installer, updater, and `/devteam:health-check` will warn you and continue in degraded mode. Install it with:
 
@@ -53,7 +53,7 @@ If it's missing, the installer, updater, and `/devteam:health-check` will warn y
 
 ### Helper tools, installed for you
 
-The CLI installer and every `devteam bind` install the tools the agents rely on, without asking, and list each one as it goes: `rg`, `fd`, `jq`, `ast-grep`, `tokei`, `delta` (search and diff review with fewer tokens), `graphify` (code navigation), `gitleaks` (secret scanning) and `semgrep` (static security analysis). Each download is pinned and checked against its sha256, nothing needs `sudo`, and a tool that cannot be installed is reported and skipped without stopping the install. `devteam tools list` shows what you have, `devteam tools install` retries, and `DEVTEAM_SKIP_TOOLS=1` turns it off (CI images, managed machines). graphify and semgrep need Python 3.10+; semgrep has no native Windows build.
+The CLI installer and every `devteam bind` install the tools the agents rely on, without asking, and list each one as it goes: `rg`, `fd`, `jq`, `ast-grep`, `tokei`, `delta` (search and diff review with fewer tokens), `codegraph` (code graph served to agents over MCP), `gitleaks` (secret scanning) and `semgrep` (static security analysis). Each download is pinned and checked against its sha256, nothing needs `sudo`, and a tool that cannot be installed is reported and skipped without stopping the install. `devteam tools list` shows what you have, `devteam tools install` retries, and `DEVTEAM_SKIP_TOOLS=1` turns it off (CI images, managed machines). semgrep needs Python 3.10+ and has no native Windows build.
 
 With `gitleaks` installed, a `git commit` an agent runs is scanned first and refused when it carries something that looks like a secret. A false positive is marked with a `gitleaks:allow` comment on the line or its fingerprint in `.gitleaksignore`.
 
@@ -262,7 +262,7 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:rule` | Standardization — catalogs a mandatory reuse rule (e.g. `/devteam:rule use o componente XPTO em todo o projeto`) into `docs/development/reuse-guidelines.md`, so future work never overlooks it. Classified as `code-pattern`, `path-convention`, `design-rule`, or `review-rule`, optionally limited to a path (`scope`) and graded `blocking` or `advisory`; enforced by the review gate and, for the mechanizable types, by a Stop-hook lint that covers uncommitted changes |
 | `/devteam:sync-rules` | Backfill — scans `docs/` for conventions already documented in prose but never cataloged in `reuse-guidelines.md`, then runs `/devteam:rule`'s classify → propose → confirm → append routine per candidate, one confirmation at a time. Suggested after install/update and flagged by `/devteam:health-check` |
 | `/devteam:explain` | Glossary on demand — explains a term, acronym, or piece of jargon you saw in the session. Teaches the concept, not just your project: expands every acronym with its translation, then covers origin, what it is, the problem it solves, how it works, an example in your project's language, what it is often confused with and when to use it; draws a mermaid diagram when the term is a shape (a flow, an exchange between parties, a hierarchy, a lifecycle) rather than just a definition. Closes by offering an interactive quiz |
-| `/devteam:health-check` | Installation diagnostics — detects every installed provider (Claude / opencode / Codex) and checks each, runs 14 checks (symlinks, scripts, user data, provider config, graphify, CLAUDE.md, .gitignore, preferences, notifier, credentials, memory artifacts, python prerequisite, helper tools — installs any that are missing, docs layout) and closes every finding: it fixes it, asks with a quiz when the fix needs consent (e.g. moving docs out of `.claude/docs/`), or hands over the exact step only you can take — a missing or stale graphify build is rebuilt in the background, never skipped. Almost never deletes: anything it can't place is moved to `.dev-team-agents/user-data/legacy/<date>/`, files that hold accumulated knowledge are adapted in place never regenerated, and the sole exception is a confirmed `.pre-migration.bak` whose value already lives in `state.json` |
+| `/devteam:health-check` | Installation diagnostics — detects every installed provider (Claude / opencode / Codex) and checks each, runs 14 checks (symlinks, scripts, user data, provider config, CodeGraph, CLAUDE.md, .gitignore, preferences, notifier, credentials, memory artifacts, python prerequisite, helper tools — installs any that are missing, docs layout) and closes every finding: it fixes it, asks with a quiz when the fix needs consent (e.g. moving docs out of `.claude/docs/`), or hands over the exact step only you can take — a missing CodeGraph index is built, never skipped. Almost never deletes: anything it can't place is moved to `.dev-team-agents/user-data/legacy/<date>/`, files that hold accumulated knowledge are adapted in place never regenerated, and the sole exception is a confirmed `.pre-migration.bak` whose value already lives in `state.json` |
 | `/devteam:adr` | Architecture Decision Record — runs `scripts/new-adr.sh` to scaffold a numbered ADR, then software-architect fills the template |
 | `/devteam:update` | Update — checks for a new dev-team-agents release and applies it |
 | `/devteam:symlinks` | Symlink repair — detects the OS, repairs links materialized as plain files, and guides the fix when the OS blocks native symlinks |
@@ -385,7 +385,7 @@ Agents start each session with no memory of previous ones. Five layers minimize 
 | Episodic | `<memory-dir>/session-summary.md` (pointer in `.dev-team-agents/memory-dir`) | What happened, in order | Decays after ~30 days |
 | Semantic | `docs/wiki/` | What isn't derivable from the code | Permanent; superseded, never deleted |
 | Decisional | `docs/development/adrs/` | Why a hard-to-reverse choice was made | Permanent and immutable |
-| Mechanical | `graphify-out/graph.json` | Where things are in the code | Regenerated |
+| Mechanical | `.codegraph/` (CodeGraph plugin) | Where things are in the code | Regenerated |
 
 **One question decides where something goes: is it derivable by reading the code?** If yes, it isn't written down at all — that rule is what keeps the memory from becoming a second, aging source of truth that contradicts the repository.
 
@@ -417,14 +417,17 @@ Claude Code and Codex show a repair or overlap hint right after the tool call. o
 
 Optional, per-project integrations built on a manifest system. Enable them with `devteam plugin` commands — the desktop app also has a **Plugins** tab on each project screen.
 
-**Graphify** (reference plugin) — builds a code knowledge graph so agents read structure before searching raw files:
+**CodeGraph** — indexes the code into a local graph (`.codegraph/`, ignored by git) and serves it to agents through an MCP server that keeps the index current while a session runs. Enabling it adds the `codegraph` server to every provider the project is bound to (`.mcp.json`, `.opencode/opencode.json`, `.codex/config.toml`), with its telemetry off:
 
 ```bash
-devteam plugin enable graphify          # enable and seed config from auto-detect
-devteam plugin config get graphify      # see what was detected
-devteam plugin run graphify rebuild     # build the graph now
-devteam plugin config set graphify auto_refresh true   # (optional) rebuild at session end when sources changed
+devteam tools install codegraph         # the pinned, sha256-checked release bundle
+devteam plugin enable codegraph         # writes the MCP server into each bound provider
+devteam plugin run codegraph index      # build the index now
 ```
+
+Restart the agent session afterwards so it loads the server. A plugin can declare one MCP server in its manifest, and `bind`, `sync` and `unbind` keep it in step on every provider ([ADR-0075](docs/development/adrs/0075-plugins-declare-mcp-servers-and-codegraph-replaces-graphify.md)).
+
+The Graphify plugin was removed. A project that had it enabled keeps its `plugin-settings/graphify.json` and `graphify-out/`, untouched; `bind`, `sync` and `doctor` say so and point at CodeGraph.
 
 All plugins ship in the core — no remote install, no third-party integrations. For details on plugin system design, authoring, and commands: [plugins/README.md](plugins/README.md) and [ADR-0019](docs/development/adrs/0019-plugins-as-manifest-declared-per-project-integrations.md).
 
@@ -465,7 +468,7 @@ Project-level overrides, precedence rules, and customization guidance now live i
 
 **Windows: the whole dev-team is missing (no `/devteam:*`, no agents, no skills)** — on Windows without Developer Mode, git/MSYS writes symlinks as plain ~62-byte text files: the `.claude/` links for the Claude Code install, and the `skills/` link under `.opencode/` or `.codex/` for the other providers. `git-bash`'s `ls -la` still shows them as `lrwxrwxrwx`, but the CLI sees plain files, so nothing loads. Confirm with `test -L .claude/commands/devteam && echo link || echo broken`. Repair the Claude tree by running `bash .dev-team-agents/scripts/fix-symlinks.sh` — it repairs automatically when it can, and otherwise prints three options: (1) enable **Developer Mode** (Settings → System → For developers — recommended, no admin), (2) run `git config core.symlinks true && git checkout -- .claude` once in an **elevated PowerShell**, or (3) run **your CLI as administrator** (fully close it first, including the tray icon). For opencode and Codex, re-run that provider's installer once native symlinks are enabled. Restart your CLI after repairing so it re-indexes the dev-team. If `fix-symlinks.sh` prints `[DEVTEAM:SYMLINK_COMMIT_NEEDED]`, the fix worked locally but the committed blob is still a plain file — `git add`/`git commit` the paths it lists, or the same links break again on your next checkout, pull, or a teammate's fresh clone.
 
-**Update check seems stuck / not firing** — the check runs once per session from `SessionStart` (`scripts/hooks/session-start.sh`), not on every tool call. Verify `.dev-team-agents/user-data/state.json` is a writable file (not a directory) and that `session-start.sh` is executable — the `last_update_check` key lives there now. Graphify's refresh at session end is the plugin's opt-in `auto_refresh` setting (`devteam plugin config set graphify auto_refresh true`).
+**Update check seems stuck / not firing** — the check runs once per session from `SessionStart` (`scripts/hooks/session-start.sh`), not on every tool call. Verify `.dev-team-agents/user-data/state.json` is a writable file (not a directory) and that `session-start.sh` is executable — the `last_update_check` key lives there now.
 
 **Notifications and the task board reach the desktop app.** A provider shows none of a hook's stdout to the user (`SessionStart` output is model context, `Stop` output is not displayed), so hooks capture task updates and queue notifications instead — context window, uncommitted work, stale docs, updates, the tip of the day. The desktop app shows:
 - **Notifications** as system alerts, even with its window closed
