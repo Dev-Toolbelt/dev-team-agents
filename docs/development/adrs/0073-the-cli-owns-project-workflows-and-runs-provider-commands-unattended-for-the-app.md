@@ -37,8 +37,8 @@ A new command group, additive to the `--json` contract:
 
 | Command | Class | What it does |
 |---|---|---|
-| `devteam workflow list` | read-only | Every workflow, its steps (`id`, `title`, `approx_minutes`, `kind`) and its inputs (`key`, `label`, `min`, `extensions`) |
-| `devteam workflow preflight <name> --path <dir> [--provider p] [--repo owner/name] [--visibility private\|public] [--mode m] [--input key=path …]` | read-only | `{"ready", "checks": [{"id", "ok", "message", "fix"}]}`, plus `"command"` on the `provider-auth` check (the sign-in command, or `null`); writes nothing |
+| `devteam workflow list` | read-only | Every workflow, its steps (`id`, `title`, `approx_minutes` as minutes or `null`, `kind`) and its inputs (`key`, `label`, `min`, `extensions`) |
+| `devteam workflow preflight <name> --path <dir> [--provider p] [--repo owner/name] [--visibility private\|public] [--mode m] [--input key=path …]` | read-only | `{"ready", "checks": [{"id", "ok", "message", "fix"}]}`, plus `"command"` on `provider-auth` (the sign-in command) and `core` (`devteam update`), `null` when no single command fixes it; writes nothing |
 | `devteam workflow run <name> --path <dir> --provider p --repo owner/name [--visibility private\|public] [--mode m] --input key=path … [--resume]` | mutating | Runs the steps and streams one JSON object per line |
 | `devteam workflow status [--path <dir>]` | read-only | The stored run record, or `{"run": null}` |
 | `devteam workflow artifact <step> [--path <dir>]` | read-only | The documents a finished step produced: path, kind and, for text under the size cap, content. A directory lists its files (`name`, `path`, `kind`, `size`); an artifact declared `show: false` is checked but not returned |
@@ -63,13 +63,29 @@ additive. Timestamps are epoch seconds, as in the task-board records.
 | `step` | `step`, `status` (`running`, `done`, `failed`, `needs-input`, `interrupted`), `started_at`, `finished_at`, `message` | A step changes state |
 | `substep` | `step`, `id`, `title`, `status` (`running`, `done`, `failed`, `skipped`), `message` | A named part of a built-in step changes state |
 | `finding` | `step`, `finding` (the doctor finding as `doctor --json` prints it), `fixed` | The health check reports or repairs something |
-| `activity` | `step`, `message`, `level` (`info`, `warn`, `error`) | Anything else worth one line: a provider tool call, an agent spawn, a file written |
+| `activity` | `step`, `message`, `level` (`info`, `warn`, `error`), optional `detail` | Anything else worth one line: a provider tool call, an agent spawn, a file written |
 | `end` | `reason` (`completed`, `failed`, `needs-input`, `stdin-closed`), `failed_step` | Last line |
 
-`activity.message` is a short summary the CLI composes. It never carries a file's content, a prompt, or
-provider output verbatim: client documents pass through these sessions. The one exception is a `step`
+`activity.message` is a short line the CLI composes. It never carries a file's content, a prompt, or
+what a tool printed: client documents pass through these sessions. The one exception is a `step`
 that ends `needs-input`: its `message` carries the agent's Open Decisions block, capped in length,
 because the user has to read the question to answer it.
+
+**Amended 2026-11-29.** The first version composed every line from the kind of tool call alone, so a
+run read as a column of "Ran a shell command" and nobody could tell what a step was doing. A line
+may now carry the short text the agent gave the call: a shell command's description (or the start of
+the command where the provider has none), a search pattern, the task an agent was started for, and
+the last two parts of a path outside the project. `detail` holds what the line opens when clicked:
+the command itself, or that file's whole path with the home directory as `~`. The rule above still
+holds for content, prompts and tool output: a here-document is how a session writes a file through
+the shell, so a command is shown up to the line that opens one and a note replaces the rest.
+Accepted cost: a
+command can still quote a piece of a client document in its arguments, and it is then on the
+user's own screen. Bounds: line and detail pass through the excerpt rule in `tasks` (`clean_line`,
+`clean_block`: invisible characters deleted, secrets redacted, including one passed as a flag's
+value): 100 characters of agent text in a line (the line itself at most 160), 2000 for a command's
+detail, 400 for a path's. A call into devteam's secret store names no path. Activity is streamed
+and kept in the app's memory only, never written to the run record.
 
 ### 3. The run record is machine-local and resumable
 
@@ -297,7 +313,7 @@ on purpose: the approval was given, in the app, for a fixed list of steps, befor
   and draws each check inside the card it belongs to. The app holds no rule about what makes a
   project ready: it only decides where a check is shown. The ids it places are the ones the CLI
   emits today (`folder`, `git`, `git-identity`, `github`, `repository`, `visibility`, `provider`,
-  `provider-auth`, `input:<key>`); a failed check with any other id, from a step added later, is listed once above
+  `provider-auth`, `core`, `input:<key>`); a failed check with any other id, from a step added later, is listed once above
   Start, so a new workflow still needs no change in the app. The accounts a repository can go under
   come from `integration resources github owners`.
 - A file the user chose for an input opens from its card: an image, an audio file or a PDF in a
@@ -311,6 +327,15 @@ on purpose: the approval was given, in the app, for a fixed list of steps, befor
 - A logo kit run from the app shows no Artifact: nobody is at that session, and the app's gallery
   is where the user sees the kit. The private Artifact of ADR-0067 decision 10 opens only when
   `/devteam:logo-kit` runs in an attended Claude session.
+- A session loads its commands from the core the project is bound to, not from the code that runs
+  the workflow. Preflight therefore reads the active core (`core` check): every command the
+  workflow runs must be there and carry its `## Unattended run` section, or nothing starts. Found
+  by a run whose core was one release behind: `brief` was the older two-part command, asked its
+  question to nobody and ended without a result. A project that is already bound and pinned is
+  judged by its pinned version, as `bind` resolves it. A project bound with `copy` or `vendored`
+  holds its own copy of the commands, which the check does not read. The run's own project step
+  made that copy, so it is older than the core only when devteam was updated between a run and
+  its resume; such a run still ends with a step that says the session did not report a result.
 - A step the CLI runs by itself (`kind: "builtin"`, the project setup) shows its parts only, as a
   list of state, name and what happened. The activity log and the documents belong to the steps an
   AI tool runs.
