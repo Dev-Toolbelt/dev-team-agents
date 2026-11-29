@@ -1,4 +1,4 @@
-# ADR-0075: Old core versions are collected after update and by the desktop app
+# ADR-0076: Old core versions are collected after update and by the desktop app
 
 **Date:** 2026-11-29  
 **Status:** Accepted  

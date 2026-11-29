@@ -183,7 +183,7 @@ class GarbageCollectionTest(StoreTestCase):
 
 @requires_bash()
 class FailedSyncGarbageCollectionTest(StoreTestCase):
-    """A project whose sync failed still links into its old version (ADR-0075)."""
+    """A project whose sync failed still links into its old version (ADR-0076)."""
 
     def setUp(self):
         super().setUp()

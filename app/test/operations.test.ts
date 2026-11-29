@@ -217,7 +217,7 @@ describe('what this slice is allowed to run', () => {
       'skills remove',
       // ADR-0060: downloads helper tools onto the machine; the only gated command with its own deadline.
       'tools install',
-      // ADR-0075: removes the core versions no project uses, in the background. The keep-set is the CLI's.
+      // ADR-0076: removes the core versions no project uses, in the background. The keep-set is the CLI's.
       'store gc',
       // ADR-0030: `start` sets the chosen folder up for the framework. `detect` only reads and
       // is in READ_ONLY_COMMANDS.
@@ -455,7 +455,7 @@ describe('the write actions build the argv the CLI documents', () => {
     expect(result.command).toContain('bind /tmp/project --no-tools --provider claude --json');
   });
 
-  it('collectOldVersions runs `store gc --apply` and nothing wider (ADR-0075)', async () => {
+  it('collectOldVersions runs `store gc --apply` and nothing wider (ADR-0076)', async () => {
     expect((await collectOldVersions(unspawnable())).command).toContain('store gc --apply --json');
     expect(argvProblem(['store', 'gc', '--apply'])).toBeNull();
     expect(argvProblem(['store', 'gc', '3.0.0'])).not.toBeNull();

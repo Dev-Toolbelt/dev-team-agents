@@ -101,7 +101,7 @@ class ArchiveSafetyTest(StoreTestCase):
 
 
 class UpdateCollectsOldVersionsTest(StoreTestCase):
-    """`update` removes the versions nothing uses after it syncs (ADR-0075).
+    """`update` removes the versions nothing uses after it syncs (ADR-0076).
 
     The ref is already installed, so no archive is fetched.
     """

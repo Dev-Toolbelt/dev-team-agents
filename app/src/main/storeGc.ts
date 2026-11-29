@@ -1,5 +1,5 @@
 /**
- * Background removal of the core versions no project uses (ADR-0075).
+ * Background removal of the core versions no project uses (ADR-0076).
  *
  * The app runs `devteam store gc --apply` a few minutes after it starts, then at most once
  * a day while it stays open in the tray. It decides nothing about which versions go: that

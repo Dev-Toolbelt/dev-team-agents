@@ -155,7 +155,7 @@ let center: NotificationCenter | null = null;
 let board: TaskBoard | null = null;
 let graphs: TaskGraphRunner | null = null;
 let workflows: WorkflowSupervisor | null = null;
-/** Removes unused core versions in the background (ADR-0075). */
+/** Removes unused core versions in the background (ADR-0076). */
 let storeGc: StoreGcScheduler | null = null;
 /** The window is created hidden on a login launch: the user did not open the app. */
 let startHidden = false;

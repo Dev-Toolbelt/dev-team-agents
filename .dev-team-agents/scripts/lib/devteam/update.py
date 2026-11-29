@@ -273,7 +273,7 @@ def run(ref=None, activate=True, sync=True, force=False, sha256=None, emitter=No
 
 
 def collect_old_versions(emitter=None):
-    """Remove the core versions nothing uses any more (ADR-0075).
+    """Remove the core versions nothing uses any more (ADR-0076).
 
     The update has already installed and synced by now, so a failure here is reported
     in the result and never fails the update.

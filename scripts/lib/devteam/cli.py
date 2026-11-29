@@ -2267,7 +2267,7 @@ def build_parser():
     update_parser.add_argument("--no-sync", action="store_true")
     update_parser.add_argument("--force", action="store_true")
     update_parser.add_argument(
-        "--no-gc", action="store_true", help="keep the versions nothing uses any more (ADR-0075)"
+        "--no-gc", action="store_true", help="keep the versions nothing uses any more (ADR-0076)"
     )
     update_parser.add_argument(
         "--sha256", help="expected sha256 of the release archive (out-of-band pinning)"

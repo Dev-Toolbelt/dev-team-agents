@@ -270,7 +270,7 @@ export const GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([
   // ADR-0060. Downloads helper tools into the user's machine-local bin directory, which is a
   // write outside the store. `tools` is exempt from the CLI's account gate, but not from this one.
   ['tools', 'install'],
-  // ADR-0075: removes the core versions no project uses. Run by `main/storeGc.ts` in the
+  // ADR-0076: removes the core versions no project uses. Run by `main/storeGc.ts` in the
   // background with `--apply`; which versions stay is decided by the CLI's keep-set alone.
   ['store', 'gc'],
   // ADR-0030: the first-run action. It sets the chosen folder up, which is a write.
@@ -923,7 +923,7 @@ export function installTools(context: CliContext): Promise<OperationResult<Tools
   return run(context, ['tools', 'install'], asToolsReport);
 }
 
-/** What `store gc --apply --json` removed and kept (ADR-0075). */
+/** What `store gc --apply --json` removed and kept (ADR-0076). */
 export interface StoreGcReport {
   readonly removed: readonly string[];
   readonly kept: readonly string[];
@@ -935,7 +935,7 @@ export function asStoreGcReport(body: Record<string, unknown>): StoreGcReport | 
   return { removed: asStringArray(body['removed']), kept: asStringArray(body['kept']) };
 }
 
-/** Removes the core versions no project uses (ADR-0075). The CLI decides which ones. */
+/** Removes the core versions no project uses (ADR-0076). The CLI decides which ones. */
 export function collectOldVersions(context: CliContext): Promise<OperationResult<StoreGcReport>> {
   return run(context, ['store', 'gc', '--apply'], asStoreGcReport);
 }

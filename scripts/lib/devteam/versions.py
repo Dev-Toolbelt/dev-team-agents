@@ -290,7 +290,7 @@ def _finish_interrupted_removals():
 
 
 def gc(dry_run=True):
-    """Remove the versions no checkout uses and that are not kept on purpose (ADR-0075).
+    """Remove the versions no checkout uses and that are not kept on purpose (ADR-0076).
 
     Kept: ``current``, every version newer than ``current`` (installed but not activated
     yet), every pin, every checkout's last-synced version, and the newest version older
