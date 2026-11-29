@@ -174,7 +174,33 @@ class EstimatesTest(unittest.TestCase):
     def test_each_step_shows_the_time_the_request_gave_it(self):
         steps = workflow.load_definition("static-site")["steps"]
         self.assertEqual([(s["id"], s.get("approx_minutes")) for s in steps],
-                         [("project", None), ("briefing", 5), ("logo-kit", 15), ("design-system", 3), ("layouts", 7)])
+                         [("project", None), ("briefing", 5), ("seo-guide", 5), ("logo-kit", 15), ("design-system", 3), ("layouts", 7)])
+
+
+class SeoGuideStepTest(unittest.TestCase):
+    """The guide is written from the briefing and read by the layouts, so it sits between them."""
+
+    def test_the_step_reads_the_briefing_document_and_must_leave_the_guide(self):
+        steps = workflow.load_definition("static-site")["steps"]
+        ids = [s["id"] for s in steps]
+        self.assertLess(ids.index("briefing"), ids.index("seo-guide"))
+        self.assertLess(ids.index("seo-guide"), ids.index("layouts"))
+        step = steps[ids.index("seo-guide")]
+        self.assertEqual((step["kind"], step["command"]), ("command", "seo-guide"))
+        self.assertEqual(step["args"], ["{doc:client-briefing}"])
+        self.assertEqual(step["artifacts"], [{"doc": "seo-guide"}])
+        self.assertNotIn("commit", step, "the guide is left for the user to commit, like the briefing")
+        args = workflow.expand_args(step["args"], {}, "in", {"client-briefing": "docs/product/briefing.md"}.get)
+        self.assertEqual(args, ["docs/product/briefing.md"])
+
+    def test_both_documents_have_a_path_under_every_docs_layout(self):
+        from devteam_support import REPO_ROOT
+
+        layouts = json.loads((Path(REPO_ROOT) / "scripts" / "lib" / "doc-layouts.json").read_text(encoding="utf-8"))
+        for key in ("client-briefing", "seo-guide"):
+            for layout in layouts["layouts"]:
+                with self.subTest(key=key, layout=layout):
+                    self.assertTrue(layouts["docs"][key][layout], "a step that names this document needs a path for it")
 
 
 class ListedExtensionsTest(unittest.TestCase):
@@ -192,10 +218,10 @@ class ListedExtensionsTest(unittest.TestCase):
 
 
 class DefinitionTest(unittest.TestCase):
-    def test_static_site_loads_with_the_five_steps(self):
+    def test_static_site_loads_with_its_steps(self):
         definition = workflow.load_definition("static-site")
         self.assertEqual([s["id"] for s in definition["steps"]],
-                         ["project", "briefing", "logo-kit", "design-system", "layouts"])
+                         ["project", "briefing", "seo-guide", "logo-kit", "design-system", "layouts"])
         self.assertEqual([i["key"] for i in definition["inputs"]], ["briefing", "logo-reference"])
 
     def test_list_workflows_exposes_the_app_menu_shape(self):
@@ -252,10 +278,10 @@ class RunTest(StoreTestCase):
         self.assertEqual(result["reason"], "completed")
         self.assertEqual(self.events[0]["event"], "run")
         self.assertEqual([s["id"] for s in self.events[0]["steps"]],
-                         ["project", "briefing", "logo-kit", "design-system", "layouts"])
+                         ["project", "briefing", "seo-guide", "logo-kit", "design-system", "layouts"])
         self.assertEqual(self.events[-1], {"event": "end", "reason": "completed", "failed_step": None})
         done = [e["step"] for e in self.events if e["event"] == "step" and e["status"] == "done"]
-        self.assertEqual(done, ["project", "briefing", "logo-kit", "design-system", "layouts"])
+        self.assertEqual(done, ["project", "briefing", "seo-guide", "logo-kit", "design-system", "layouts"])
         self.assertEqual([c for c in seams.calls if isinstance(c, tuple)][0], ("brief", INPUTS["briefing"]))
         self.assertEqual(seams.calls.count("intake"), 1)
         activity = [e for e in self.events if e["event"] == "activity"]
@@ -271,7 +297,7 @@ class RunTest(StoreTestCase):
     def test_only_the_logo_kit_asks_for_the_max_profile_and_is_committed(self):
         seams = FakeSeams(self.root)
         self.run_workflow(seams)
-        self.assertEqual(seams.profiles, {"brief": None, "logo-kit": "max", "design-system": None, "layout": None})
+        self.assertEqual(seams.profiles, {"brief": None, "seo-guide": None, "logo-kit": "max", "design-system": None, "layout": None})
         kit = (Path(workflow.doc_relative_path(self.root, "brand-guide")).parent / "kit-logomarca").as_posix()
         self.assertEqual(len(seams.commits), 1)
         commit = seams.commits[0]
@@ -296,7 +322,7 @@ class RunTest(StoreTestCase):
 
     def test_a_beside_path_that_climbs_out_is_refused(self):
         definition = json.loads(json.dumps(workflow.load_definition("static-site")))
-        definition["steps"][2]["args"] = ["{beside:brand-guide:../../etc}"]
+        definition["steps"][3]["args"] = ["{beside:brand-guide:../../etc}"]
         with self.assertRaises(workflow.UsageError):
             workflow._validate_definition(definition, "static-site")
 
@@ -396,7 +422,7 @@ class RunTest(StoreTestCase):
                                     inputs=INPUTS, seams=seams.namespace)
         check = next(c for c in report["checks"] if c["id"] == "core")
         self.assertEqual((check["ok"], check["command"]), (False, "devteam update"))
-        self.assertEqual(seams.asked_commands, ["brief", "logo-kit", "design-system", "layout"])
+        self.assertEqual(seams.asked_commands, ["brief", "seo-guide", "logo-kit", "design-system", "layout"])
         self.assertEqual(Path(seams.asked_root), Path(self.root), "the project's own pin decides which core is read")
         self.assertFalse(report["ready"])
         with self.assertRaises(UsageError) as caught:
@@ -700,25 +726,25 @@ class DefinitionValidationTest(unittest.TestCase):
     def test_inputs_dir_takes_no_key_or_mode(self):
         for token in ("{inputs_dir:briefing}", "{inputs_dir:briefing:first-image}"):
             definition = self.definition()
-            definition["steps"][4]["args"] = [token]
+            definition["steps"][5]["args"] = [token]
             self.assertRefused(definition)
 
     def test_an_artifact_extension_is_plain(self):
         for ext in ("../x", "H TML", ""):
             definition = self.definition()
-            definition["steps"][4]["artifacts"][1]["ext"] = ext
+            definition["steps"][5]["artifacts"][1]["ext"] = ext
             self.assertRefused(definition)
 
     def test_commit_options_are_validated(self):
         for key, value in (("extensions", ["svg", ".png"]), ("extensions", []), ("extensions", "svg"),
                            ("max_file_bytes", 0), ("max_file_bytes", "5"), ("max_file_bytes", True)):
             definition = self.definition()
-            definition["steps"][2]["commit"][key] = value
+            definition["steps"][3]["commit"][key] = value
             with self.subTest(key=key, value=value):
                 self.assertRefused(definition)
 
     def test_the_shipped_logo_kit_commit_is_limited(self):
-        commit = workflow.load_definition("static-site")["steps"][2]["commit"]
+        commit = workflow.load_definition("static-site")["steps"][3]["commit"]
         self.assertEqual(commit["extensions"], ["svg", "png"])
         self.assertGreater(commit["max_file_bytes"], 0)
 
@@ -771,7 +797,7 @@ class ResumeAndRecordTest(StoreTestCase):
         self.assertTrue(record_path.is_file())
         self.assertTrue(paths.is_machine_local_record("workflow-run.json"))
         data = json.loads(record_path.read_text())
-        self.assertEqual([s["status"] for s in data["steps"]], ["done", "done", "failed", "pending", "pending"])
+        self.assertEqual([s["status"] for s in data["steps"]], ["done", "done", "done", "failed", "pending", "pending"])
         self.assertEqual(data["inputs"], INPUTS)
         self.assertNotIn("token", json.dumps(data))
         self.assertIsInstance(data["started_at"], int)
@@ -1139,7 +1165,7 @@ class DirectoryFilesTest(KitFixture):
 
     def test_show_must_be_a_boolean(self):
         definition = workflow.load_definition("static-site")
-        definition["steps"][2]["artifacts"][1]["show"] = "no"
+        definition["steps"][3]["artifacts"][1]["show"] = "no"
         with self.assertRaises(UsageError):
             workflow._validate_definition(definition, "static-site")
 
