@@ -270,6 +270,9 @@ export const GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([
   // ADR-0060. Downloads helper tools into the user's machine-local bin directory, which is a
   // write outside the store. `tools` is exempt from the CLI's account gate, but not from this one.
   ['tools', 'install'],
+  // ADR-0075: removes the core versions no project uses. Run by `main/storeGc.ts` in the
+  // background with `--apply`; which versions stay is decided by the CLI's keep-set alone.
+  ['store', 'gc'],
   // ADR-0030: the first-run action. It sets the chosen folder up, which is a write.
   ...ONBOARDING_GATED_COMMANDS,
   // ADR-0073: runs a workflow, which creates the repository, binds the folder and runs provider commands.
@@ -441,6 +444,7 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   // ADR-0060. `tools install` and `tools list` take no operand: every missing tool, never a named one.
   'tools list': { operands: 0, flags: {} },
   'tools install': { operands: 0, flags: {} },
+  'store gc': { operands: 0, flags: { '--apply': 'bare' } },
   ...ACCOUNT_SHAPES,
   ...ONBOARDING_SHAPES,
   ...WORKFLOW_SHAPES,
@@ -917,6 +921,23 @@ export function asToolsReport(body: Record<string, unknown>): ToolsReport | stri
  */
 export function installTools(context: CliContext): Promise<OperationResult<ToolsReport>> {
   return run(context, ['tools', 'install'], asToolsReport);
+}
+
+/** What `store gc --apply --json` removed and kept (ADR-0075). */
+export interface StoreGcReport {
+  readonly removed: readonly string[];
+  readonly kept: readonly string[];
+}
+
+export function asStoreGcReport(body: Record<string, unknown>): StoreGcReport | string {
+  if (!Array.isArray(body['removed'])) return 'no `removed` array';
+  if (!Array.isArray(body['kept'])) return 'no `kept` array';
+  return { removed: asStringArray(body['removed']), kept: asStringArray(body['kept']) };
+}
+
+/** Removes the core versions no project uses (ADR-0075). The CLI decides which ones. */
+export function collectOldVersions(context: CliContext): Promise<OperationResult<StoreGcReport>> {
+  return run(context, ['store', 'gc', '--apply'], asStoreGcReport);
 }
 
 /** Which helper tools are present on this machine. Read-only. */

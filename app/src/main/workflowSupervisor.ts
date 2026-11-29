@@ -116,6 +116,12 @@ export class WorkflowSupervisor {
     return run !== undefined && !run.ended;
   }
 
+  /** Whether any folder has a child running right now. */
+  anyRunning(): boolean {
+    for (const run of this.runs.values()) if (!run.ended) return true;
+    return false;
+  }
+
   snapshot(projectPath: string): WorkflowSnapshot | null {
     const run = this.runs.get(workflowRunKey(projectPath));
     return run === undefined ? null : copySnapshot(run.snapshot);

@@ -15,7 +15,7 @@ import { BrowserWindow, Menu, Notification, Tray, app, clipboard, dialog, native
 
 import { APP_ID, DISPLAY_NAME, aboutCredits, type AboutFacts } from './about.js';
 import { hasPendingWrites, settleInFlight, terminateInFlight } from '../cli/invoke.js';
-import { GATED_COMMANDS, ackNotification, listTasks, taskGraph, watchNotifications, watchTasks } from '../cli/operations.js';
+import { GATED_COMMANDS, ackNotification, collectOldVersions, listTasks, taskGraph, watchNotifications, watchTasks } from '../cli/operations.js';
 import { registerIpc } from './ipc.js';
 import { createSecretClipboard, settleSecretClipboard } from './secretClipboard.js';
 import { installCli, runBrewProcess, runInstallerProcess } from './cliInstaller.js';
@@ -36,6 +36,7 @@ import { openFilePreview } from './filePreview.js';
 import { openWorkflowPreview } from './workflowPreview.js';
 import { createWorkflowThumbnail } from './workflowThumbnail.js';
 import { WorkflowSupervisor } from './workflowSupervisor.js';
+import { StoreGcScheduler, readStoreGcLastRun, writeStoreGcLastRun } from './storeGc.js';
 import { loginItemOptions, loginItemState, shouldHideOnClose, trayTitle, trayTooltip } from './background.js';
 import { readSettings, writeBoardSettings, writeOpenAtLogin } from './settings.js';
 import { CHANNELS, CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, type BackgroundSettings, type NotificationFeed, type ProjectId } from '../shared/api.js';
@@ -154,6 +155,8 @@ let center: NotificationCenter | null = null;
 let board: TaskBoard | null = null;
 let graphs: TaskGraphRunner | null = null;
 let workflows: WorkflowSupervisor | null = null;
+/** Removes unused core versions in the background (ADR-0075). */
+let storeGc: StoreGcScheduler | null = null;
 /** The window is created hidden on a login launch: the user did not open the app. */
 let startHidden = false;
 /** A project a notification asked to show, delivered once the renderer can hear it. */
@@ -413,6 +416,7 @@ if (!primaryInstance) {
     graphs?.dispose();
     // Closes each run's stdin; the CLI ends the provider child and the run as `stdin-closed`.
     workflows?.stopAll();
+    storeGc?.stop();
     // Only cancellable plugin runs are ended; a write (bind, upgrade, prefs, skills...) is
     // never killed mid-write. Quit is held for up to WRITE_SETTLE_MS while writes finish,
     // then resumed. `writesSettled` makes the second `before-quit` pass straight through.
@@ -614,6 +618,15 @@ function onReady(): void {
     log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
   });
   workflows = supervisor;
+  storeGc = new StoreGcScheduler({
+    gatedContext: () => ipc.gatedContext('store gc'),
+    collect: (context) => collectOldVersions(context),
+    workflowRunning: () => supervisor.anyRunning(),
+    readLastRun: () => readStoreGcLastRun(userDataDir),
+    writeLastRun: (at) => writeStoreGcLastRun(userDataDir, at),
+    log,
+  });
+  storeGc.start();
   registerWorkflowIpc({
     trustedRenderer: RENDERER_TARGET,
     context: () => ipc.context(),
