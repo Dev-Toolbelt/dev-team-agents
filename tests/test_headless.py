@@ -105,6 +105,22 @@ SAMPLES = {
     ],
 }
 
+#: How a session of each provider gets to read devteam's core store, where a linked project's
+#: skills and commands live. A provider added to ALL_PROVIDERS needs a case.
+CORE_READS = {
+    "claude": "allow-rule",   # its Read tool asks for an approval outside the project
+    "codex": "sandbox",       # workspace-write confines writes, not reads (its documented behaviour, not probed here)
+    "opencode": None,         # runs no session
+}
+
+#: How the closing contract (`headless.contract()`) reaches a session of each provider: the two
+#: consecutive argv parts of its launch line. A provider added to ALL_PROVIDERS needs a case.
+CONTRACT_CHANNEL = {
+    "claude": ["--append-system-prompt", "{contract}"],
+    "codex": ["-c", "developer_instructions={contract_toml}"],
+    "opencode": None,
+}
+
 #: Final-message lines per provider, for the outcome tests: line -> the text it carries.
 FINAL_LINES = {
     "claude": lambda text: json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": text}),
@@ -177,6 +193,111 @@ class LaunchMapTests(unittest.TestCase):
         self.assertEqual(argv[argv.index("--permission-prompts") + 1], "none")
         self.assertIn("WebFetch", argv)
         self.assertIn("WebSearch", argv)
+
+    def test_every_provider_that_runs_sessions_is_told_how_to_end(self):
+        self.assertEqual(set(CONTRACT_CHANNEL), set(providers.ALL_PROVIDERS), "a provider was added without a contract case")
+        told = headless.contract()
+        for line in (headless.RESULT_DONE, headless.RESULT_NEEDS_INPUT):
+            self.assertIn("`%s`" % line, told)
+            self.assertTrue(headless._RESULT_RE.match(line), "the line the session is told is the line the engine reads")
+        self.assertIn("Unattended Run", told)
+        for name, channel in CONTRACT_CHANNEL.items():
+            entry = self.table["providers"][name]
+            with self.subTest(provider=name):
+                if entry is None or entry.get("shell") is False:
+                    self.assertIsNone(channel)
+                    continue
+                start = entry["argv"].index(channel[0], entry["argv"].index(channel[1]) - 1)
+                self.assertEqual(entry["argv"][start:start + 2], channel)
+                # A file name that looks like the placeholder stays a file name.
+                odd = "a {contract} {contract_toml} {cwd} {store_secrets} {core} {command} {prompt}.pdf"
+                argv, _ = headless.build_argv(name, "brief", [odd], cwd="/work/site")
+                self.assertFalse([part for part in argv if "{contract" in part and "a {contract}" not in part])
+                self.assertEqual(len([part for part in argv if odd in part]), 1, "the name reaches the prompt untouched")
+                carried = [part for part in argv if headless.RESULT_DONE in part]
+                self.assertEqual(len(carried), 1)
+                if name == "codex":
+                    key, _, value = carried[0].partition("=")
+                    self.assertEqual((key, json.loads(value)), ("developer_instructions", told), "a TOML basic string")
+                else:
+                    self.assertEqual(carried[0], told)
+
+    def test_the_closing_lines_are_read_back_as_the_outcome(self):
+        self.assertEqual(headless.outcome("report\n\n" + headless.RESULT_DONE, None, 0)["status"], "done")
+        self.assertEqual(headless.outcome("## Open Decisions\n- x\n" + headless.RESULT_NEEDS_INPUT, None, 0)["status"], "needs-input")
+
+    def test_every_provider_that_runs_sessions_can_read_the_core_store(self):
+        self.assertEqual(set(CORE_READS), set(providers.ALL_PROVIDERS), "a provider was added without a core-read case")
+        for name, how in CORE_READS.items():
+            entry = self.table["providers"][name]
+            with self.subTest(provider=name):
+                if entry is None or entry.get("shell") is False:
+                    self.assertIsNone(how)
+                elif how == "sandbox":
+                    start = entry["argv"].index("--sandbox")
+                    self.assertEqual(entry["argv"][start + 1], "workspace-write")
+                    # Nothing on the launch line narrows what that sandbox may read.
+                    self.assertNotIn("read-only", " ".join(entry["argv"]))
+                    self.assertNotRegex(" ".join(entry["argv"]), r"(?i)deny.?read|readable_roots")
+                else:
+                    self.assertEqual(how, "allow-rule")
+                    self.assertIn("{core}", entry["argv"][entry["argv"].index("--settings") + 1])
+
+    def _claude_permissions(self, home):
+        with mock.patch.dict(os.environ, {"DEVTEAM_HOME": str(home)}):
+            argv, _ = headless.build_argv("claude", "brief", ["a.pdf"], cwd="/work/site")
+            core = headless.paths.core_dir()
+            machines = headless.paths.data_dir() / headless.paths.MACHINES_DIR
+        text = argv[argv.index("--settings") + 1]
+        self.assertNotIn("{core}", text)
+        settings = json.loads(text)
+        self.write_denials = settings["sandbox"]["filesystem"]["denyWrite"]
+        return settings["permissions"], core, machines
+
+    def test_claude_may_read_the_core_store_and_nothing_else_outside_the_project(self):
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, ignore_errors=True)
+        permissions, core, machines = self._claude_permissions(home)
+        # The Read tool only, on the core store only: once per spelling of its path (the resolved
+        # one, and the one given when a link on the way makes them differ, as a temp folder does on macOS).
+        spellings = list(dict.fromkeys([core.resolve().as_posix(), core.as_posix()]))
+        self.assertEqual(permissions["allow"], ["Read(/%s/**)" % spelling for spelling in spellings])
+        # The Read tool follows a project's skill link and judges the target by the working
+        # directories, so the store is one of them; every way to write there is denied by name.
+        self.assertEqual(permissions["additionalDirectories"], spellings)
+        for spelling in spellings:
+            self.assertIn("Edit(/%s/**)" % spelling, permissions["deny"])
+            self.assertIn(spelling, self.write_denials)
+        # The store's secrets are not under the core, and their deny rule is still there.
+        self.assertFalse(machines.resolve().as_posix().startswith(core.resolve().as_posix() + "/"))
+        self.assertTrue(any(rule.startswith("Read(/%s/" % machines) and rule.endswith("/secrets/**)") for rule in permissions["deny"]))
+        for rule in permissions["allow"]:
+            self.assertTrue(rule.startswith("Read("), "nothing but reading is ever allowed ahead of an approval")
+
+    def test_a_store_path_the_rule_syntax_could_misread_gets_no_rule_at_all(self):
+        for name in ("a*b", "a)b", "a[b]", "a?b", "a{b}"):
+            home = Path(tempfile.mkdtemp()) / name
+            self.addCleanup(shutil.rmtree, home.parent, ignore_errors=True)
+            with self.subTest(home=name):
+                permissions, _, _ = self._claude_permissions(home)
+                self.assertNotIn("allow", permissions, "narrower, never broader: the read stays refused")
+                self.assertNotIn("additionalDirectories", permissions)
+                self.assertFalse([path for path in self.write_denials if name in path])
+                self.assertIn("/work/site/.git", self.write_denials)
+                self.assertFalse([rule for rule in permissions["deny"] if rule.startswith("Edit(//")])
+                self.assertIn("Edit(.git/**)", permissions["deny"])
+
+    def test_a_rule_path_is_absolute_plain_and_posix(self):
+        cases = {
+            "/Users/a b/core": "/Users/a b/core",
+            "/tmp/ok/core/": "/tmp/ok/core",
+            "C:/Users/X/AppData/Local/dev-team-agents/core": "/c/Users/X/AppData/Local/dev-team-agents/core",
+            "/tmp/a*b/core": None, "/tmp/a)b/core": None, "/tmp/a(b/core": None, "/tmp/a\\b/core": None,
+            "//server/share/core": None, "/tmp/x/../core": None, "relative/core": None, "/tmp/a\nb": None,
+        }
+        for given, expected in cases.items():
+            with self.subTest(path=given):
+                self.assertEqual(headless._rule_path(given), expected)
 
     def test_claude_settings_bound_reads_and_writes(self):
         argv, _ = headless.build_argv("claude", "layout", ["a.png"], cwd="/work/site")
@@ -451,6 +572,33 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(detail, "~/Library/store/skills/brief/SKILL.md".replace("/", os.sep))
         self.assertEqual(headless.describe_tool("Read", {"file_path": "/opt/x/" + "y" * 500}, self.cwd),
                          ("Read a file outside the project", None))
+
+    def test_a_refused_call_is_said_as_a_warning_without_the_tool_s_own_words(self):
+        outside = "/opt/store/data/session-summary.md"
+        lines = [
+            json.dumps({"type": "assistant", "message": {"content": [
+                {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"file_path": outside}},
+                {"type": "tool_use", "id": "toolu_2", "name": "Bash", "input": {"command": "printenv HOME", "description": "Check the environment"}}]}}),
+            # The shape a live session sent (Claude Code 2.1, 2026-11-29), with planted text in its own words.
+            json.dumps({"type": "system", "subtype": "permission_denied", "tool_name": "Read", "tool_use_id": "toolu_1",
+                        "decision_reason_type": "asyncAgent", "decision_reason": SENTINEL,
+                        "message": "Permission for this tool use was denied. " + SENTINEL}),
+            json.dumps({"type": "system", "subtype": "permission_denied", "tool_name": "Bash", "tool_use_id": "toolu_2"}),
+            # A refusal of a call that was never reported names the tool; a tool name that is not one names nothing.
+            json.dumps({"type": "system", "subtype": "permission_denied", "tool_name": "Read", "tool_use_id": "toolu_9"}),
+            json.dumps({"type": "system", "subtype": "permission_denied", "tool_name": "x y; " + SENTINEL}),
+            json.dumps({"type": "system", "subtype": "init", "tool_name": "Read"}),
+        ]
+        _, events = _parse("claude", lines, self.cwd)
+        refused = [(event["level"], event["message"], event.get("detail")) for event in events if event["level"] == "warn"]
+        self.assertEqual(refused, [
+            ("warn", "Refused: Read data/session-summary.md (outside the project)", outside),
+            ("warn", "Refused: Shell: Check the environment", "printenv HOME"),
+            ("warn", "Refused: Read was not allowed in this unattended session", None),
+            ("warn", "Refused: a call was not allowed in this unattended session", None),
+        ])
+        self.assertEqual(len(events), 6)
+        self.assertNotIn(SENTINEL, json.dumps(events))
 
     def test_unknown_shapes_and_garbage_are_ignored(self):
         junk = ["", "not json", "[1, 2]", "42", json.dumps({"type": "nothing-we-know"}),
