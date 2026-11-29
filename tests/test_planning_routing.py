@@ -162,6 +162,30 @@ class CompactRoutingTest(unittest.TestCase):
         devops = (REPO_ROOT / "agents/devops-specialist.md").read_text(encoding="utf-8")
         self.assertIn("§ Delivery Confirmation Heading", devops)
 
+    def test_block_points_at_the_findings_presentation(self):
+        block = _template_block()
+        skill = (REPO_ROOT / "skills/shared/review-result/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("§ Findings Presentation", block)
+        self.assertIn("## Findings Presentation", skill)
+        for fixed in ("# 🔍 Review result", "| # | | Finding | Where |", "### Level Labels",
+                      "bloqueante, bloqueantes", "sugestão, sugestões", "leve, leves", "pergunta, perguntas",
+                      "blocking, blocking", "suggestion, suggestions", "nitpick, nitpicks", "question, questions",
+                      '"Resultado do review"', '"Onde"', "`Detalhes`, `Ajuste`, `Evidência`"):
+            with self.subTest(fixed=fixed):
+                self.assertIn(fixed, skill)
+        for icon in ("🔴", "🟠", "🟡", "🔵"):
+            with self.subTest(icon=icon):
+                self.assertIn(icon, block)
+                self.assertIn(icon, skill)
+        for command in ("review", "backend", "frontend", "fullstack", "mobile", "relayout"):
+            with self.subTest(command=command):
+                text = (REPO_ROOT / f"commands/{command}.md").read_text(encoding="utf-8")
+                self.assertIn("§ Findings Presentation", text)
+                self.assertNotIn("### Code review (critical only)", text)
+                self.assertNotIn("### Frontend review findings", text)
+        output_format = (REPO_ROOT / "skills/shared/output-format/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("§ Findings Presentation", output_format)
+
     def test_health_check_upgrades_a_v3_section(self):
         self.assertNotIn(self.V3_MARKER, _template_block())
         self.assertIn("STALE: routing v3 in", CHECKS.read_text(encoding="utf-8"))
