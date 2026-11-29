@@ -29,6 +29,8 @@ import {
   INTEGRATION_NAME,
   COMMAND_SHAPES,
   GATED_COMMANDS,
+  asStoreGcReport,
+  collectOldVersions,
   READ_ONLY_COMMANDS,
   argvProblem,
   validateEntryName,
@@ -215,6 +217,8 @@ describe('what this slice is allowed to run', () => {
       'skills remove',
       // ADR-0060: downloads helper tools onto the machine; the only gated command with its own deadline.
       'tools install',
+      // ADR-0075: removes the core versions no project uses, in the background. The keep-set is the CLI's.
+      'store gc',
       // ADR-0030: `start` sets the chosen folder up for the framework. `detect` only reads and
       // is in READ_ONLY_COMMANDS.
       'start',
@@ -449,6 +453,17 @@ describe('the write actions build the argv the CLI documents', () => {
   it('bindProject always passes --no-tools, after the path and before any other flag', async () => {
     const result = await bindProject(unspawnable(), '/tmp/project', { providers: ['claude'] });
     expect(result.command).toContain('bind /tmp/project --no-tools --provider claude --json');
+  });
+
+  it('collectOldVersions runs `store gc --apply` and nothing wider (ADR-0075)', async () => {
+    expect((await collectOldVersions(unspawnable())).command).toContain('store gc --apply --json');
+    expect(argvProblem(['store', 'gc', '--apply'])).toBeNull();
+    expect(argvProblem(['store', 'gc', '3.0.0'])).not.toBeNull();
+    expect(argvProblem(['store', 'gc', '--force'])).not.toBeNull();
+    expect(argvProblem(['store', 'use', '3.0.0'])).not.toBeNull();
+    expect(argvProblem(['store', 'install'])).not.toBeNull();
+    expect(asStoreGcReport({ removed: ['3.0.0', 7], kept: ['3.2.0'] })).toEqual({ removed: ['3.0.0'], kept: ['3.2.0'] });
+    expect(asStoreGcReport({ removed: [] })).toBe('no `kept` array');
   });
 
   it('installTools and listTools take no operand and no flag', async () => {

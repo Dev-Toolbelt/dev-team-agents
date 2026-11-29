@@ -143,11 +143,14 @@ describe.skipIf(skip)('stopping', () => {
 
   it('stops every run when the app quits', async () => {
     const { supervisor, start } = harness('wait');
+    expect(supervisor.anyRunning()).toBe(false);
     await start('/work/one');
     await start('/work/two');
+    expect(supervisor.anyRunning()).toBe(true);
     supervisor.stopAll();
     await until(() => supervisor.snapshot('/work/one')?.state === 'ended' && supervisor.snapshot('/work/two')?.state === 'ended');
     expect(supervisor.snapshot('/work/one')?.end?.reason).toBe('stdin-closed');
+    expect(supervisor.anyRunning()).toBe(false);
   });
 });
 
