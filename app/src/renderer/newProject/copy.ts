@@ -159,7 +159,7 @@ export const COPY = {
     },
     end: {
       completedTitle: 'The workflow is complete',
-      completedBody: 'Every step finished. The documents each one produced are listed here.',
+      completedBody: 'Every step finished. Open a step to see what it produced.',
       failedTitle: 'A step failed',
       failedAt: (title: string) => `It stopped at: ${title}.`,
       needsInputTitle: 'A step needs your input',

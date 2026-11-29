@@ -132,7 +132,7 @@ export function RunScreen({
         {current === null ? '' : COPY.run.currentStatus(current.step.title, COPY.run.status[current.step.status])}
       </p>
 
-      <EndNotice kind={kind} failedStep={failedStep} snapshot={snapshot} artifacts={artifacts} resumeButton={resumeButton} />
+      <EndNotice kind={kind} failedStep={failedStep} resumeButton={resumeButton} />
 
       {snapshot.problem !== null ? (
         <Alert variant="destructive" role="alert">
@@ -184,14 +184,10 @@ export function RunScreen({
 function EndNotice({
   kind,
   failedStep,
-  snapshot,
-  artifacts,
   resumeButton,
 }: {
   kind: EndKind | null;
   failedStep: WorkflowStepState | undefined;
-  snapshot: WorkflowSnapshot;
-  artifacts: Readonly<Record<string, ArtifactsState>>;
   resumeButton: React.ReactNode;
 }) {
   if (kind === null) return null;
@@ -203,18 +199,6 @@ function EndNotice({
         <AlertTitle>{end.completedTitle}</AlertTitle>
         <AlertDescription>
           <p>{end.completedBody}</p>
-          <ul className="mt-1 list-disc pl-4">
-            {snapshot.steps.map((step) => {
-              const state = artifacts[step.id];
-              const keys = state?.phase === 'done' ? state.artifacts.map((artifact) => artifact.key) : [];
-              return (
-                <li key={step.id}>
-                  <span className="font-medium">{step.title}</span>
-                  {keys.length > 0 ? `: ${keys.join(', ')}` : ''}
-                </li>
-              );
-            })}
-          </ul>
         </AlertDescription>
       </Alert>
     );
