@@ -101,6 +101,87 @@ class DispatcherTest(unittest.TestCase):
         self.assertIn('"${TMPDIR:-/tmp}/devteam-stop-payload', (HOOKS / "stop.sh").read_text())
 
 
+#: Where each provider's Stop and PreCompact events land, or None for a provider that cannot run
+#: a workflow session at all. A provider added to ALL_PROVIDERS with no entry fails below.
+def _session_close_wiring():
+    import codex_hooks_merge
+    from devteam import hooks
+
+    return {"claude": dict(hooks.EVENTS), "codex": dict(codex_hooks_merge.SCRIPTS), "opencode": None}
+
+
+@requires_bash()
+class UnattendedRunTest(unittest.TestCase):
+    """ADR-0073: a workflow session must end on its result marker, so no hook may hold it open."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.hooks = self.tmp / "hooks"
+        self.hooks.mkdir()
+        shutil.copy(HOOKS / "stop.sh", self.hooks / "stop.sh")
+        _stub(self.hooks / "stop" / "00b-bookkeeping.sh", 2, "msg-bookkeeping")
+        _stub(self.hooks / "stop" / "01-session-summary.sh", 2, "msg-summary")
+        _stub(self.hooks / "stop" / "03-lint.sh", 1, "msg-lint")
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+
+    def stop(self, unattended):
+        env = {k: v for k, v in os.environ.items() if k != "DEVTEAM_UNATTENDED_RUN"}
+        if unattended is not None:
+            env["DEVTEAM_UNATTENDED_RUN"] = unattended
+        return subprocess.run(
+            ["bash", str(self.hooks / "stop.sh")], input="{}", capture_output=True, text=True, cwd=self.work, env=env
+        )
+
+    def test_an_unattended_stop_runs_only_the_bookkeeping_tier_and_never_blocks(self):
+        result = self.stop("1")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("msg-bookkeeping", result.stderr)
+        self.assertNotIn("msg-summary", result.stderr)
+        self.assertNotIn("msg-lint", result.stderr)
+
+    def test_an_attended_stop_still_blocks(self):
+        for value in (None, "", "0", "true"):
+            with self.subTest(value=value):
+                result = self.stop(value)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("msg-summary", result.stderr)
+
+    def test_pre_compact_waits_for_a_summary_only_in_an_attended_session(self):
+        git = shutil.which("git")
+        if not git:
+            self.skipTest("git is not installed")
+        subprocess.run([git, "init", "-q", str(self.work)], check=True)
+        (self.work / ".dev-team-agents" / "user-data").mkdir(parents=True)
+        (self.work / "changed.txt").write_text("x")
+        env = {k: v for k, v in os.environ.items() if k != "DEVTEAM_UNATTENDED_RUN"}
+        script = ["bash", str(HOOKS / "pre-compact.sh")]
+        attended = subprocess.run(script, input="{}", capture_output=True, text=True, cwd=self.work, env=env)
+        self.assertEqual(attended.returncode, 2, attended.stderr)
+        env["DEVTEAM_UNATTENDED_RUN"] = "1"
+        unattended = subprocess.run(script, input="{}", capture_output=True, text=True, cwd=self.work, env=env)
+        self.assertEqual(unattended.returncode, 0, unattended.stderr)
+
+    def test_every_provider_has_a_wiring_case(self):
+        self.assertEqual(set(_session_close_wiring()), set(ALL_PROVIDERS))
+
+    def test_every_provider_that_runs_workflows_reaches_the_guarded_dispatchers(self):
+        from devteam import headless
+
+        launch = headless._load()["providers"]
+        wiring = _session_close_wiring()
+        for provider in ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                entry = launch.get(provider)
+                runs_workflows = entry is not None and entry.get("shell") is not False
+                if not runs_workflows:
+                    self.assertIsNone(wiring[provider])
+                    continue
+                self.assertEqual(wiring[provider]["Stop"], "stop.sh")
+                self.assertEqual(wiring[provider]["PreCompact"], "pre-compact.sh")
+
+
 def _payload(provider, command):
     """The Bash call as each provider's hook (or, for opencode, its plugin) spells it."""
     return {
