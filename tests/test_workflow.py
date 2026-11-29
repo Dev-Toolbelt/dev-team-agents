@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from devteam_support import StoreTestCase, make_git_project, rmtree  # noqa: E402
 
-from devteam import bind, paths, project, workflow  # noqa: E402
+from devteam import bind, lock, paths, project, workflow  # noqa: E402
 from devteam.errors import ConflictError, EnvError, UsageError  # noqa: E402
 
 INPUTS = {"briefing": ["client-inputs/briefing/brief.pdf"], "logo-reference": ["client-inputs/logo-reference/a.pdf", "client-inputs/logo-reference/b.PNG"]}
@@ -747,6 +747,279 @@ class DefinitionValidationTest(unittest.TestCase):
         commit = workflow.load_definition("static-site")["steps"][3]["commit"]
         self.assertEqual(commit["extensions"], ["svg", "png"])
         self.assertGreater(commit["max_file_bytes"], 0)
+
+
+class LiveRunGuardTest(StoreTestCase):
+    """A bind is not moved or removed under a workflow that is running on it.
+
+    The run compares the project's protected files with the baseline of its start, and a linked
+    artifact is compared by its target: a sync to another core version reads as all of them
+    changed and fails the step that is running.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.install_version("3.0.0", activate=True)
+
+    def hold_run_lock(self, root):
+        """Another process holding the run lock of ``root``, as a run does; returns its release."""
+        code = (
+            "import sys; sys.path.insert(0, %r); from devteam import lock, workflow; "
+            "held = lock.store_lock(workflow.run_lock_name(sys.argv[1]), timeout=0); held.acquire(); "
+            "print('held', flush=True); sys.stdin.read(); held.release()" % str(Path(devteam_lib()))
+        )
+        proc = subprocess.Popen([sys.executable, "-c", code, str(root)], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, text=True)
+        self.assertEqual(proc.stdout.readline().strip(), "held")
+        state = {"open": True}
+
+        def release():
+            if state["open"]:
+                state["open"] = False
+                proc.stdin.close()
+                proc.wait(timeout=20)
+                proc.stdout.close()
+
+        self.addCleanup(release)
+        return release
+
+    def assert_refused(self, action, *args, **kwargs):
+        with self.assertRaises(ConflictError) as caught:
+            action(*args, **kwargs)
+        self.assertEqual(caught.exception.details["reason"], workflow.WORKFLOW_RUNNING_REASON)
+        self.assertIn("a workflow is running", caught.exception.message)
+        self.assertIn("Wait for the run to finish", caught.exception.hint)
+        return caught.exception
+
+    def test_no_provider_s_bind_starts_while_a_run_is_live(self):
+        from devteam import providers
+
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                root = self.new_project("live-" + provider)
+                release = self.hold_run_lock(root)
+                self.assert_refused(bind.bind, root, provider_names=[provider], mode="link")
+                # Refused before the first write: nothing of a bind is in the project.
+                self.assertFalse((root / ".dev-team-agents").exists())
+                release()
+
+    def test_sync_is_refused_while_the_run_is_live_and_works_once_it_ended(self):
+        root = self.new_project("site-live")
+        bound = bind.bind(root, provider_names=["claude"], mode="link")
+        before = workflow.snapshot_protected(root)
+        release = self.hold_run_lock(root)
+        self.assertEqual(workflow.live_run(root)["host"], __import__("socket").gethostname())
+        self.assert_refused(bind.sync_project, bound["project_id"])
+        self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)), [],
+                         "a refused sync leaves every protected file as the run saw it")
+        release()
+        self.assertIsNone(workflow.live_run(root))
+        self.assertEqual(bind.sync_project(bound["project_id"])["version"], "3.0.0")
+
+    def test_sync_all_skips_only_the_project_with_a_live_run_and_says_why(self):
+        busy = self.new_project("busy")
+        idle = self.new_project("idle")
+        busy_id = bind.bind(busy, provider_names=["claude"], mode="link")["project_id"]
+        idle_id = bind.bind(idle, provider_names=["claude"], mode="link")["project_id"]
+        gone = self.new_project("gone")
+        gone_id = bind.bind(gone, provider_names=["claude"], mode="link")["project_id"]
+        rmtree(str(gone))
+        self.hold_run_lock(busy)
+        result = bind.sync_all()
+        self.assertEqual([entry["project_id"] for entry in result["synced"]], [idle_id])
+        problems = {entry["project_id"]: entry for entry in result["problems"]}
+        self.assertEqual(set(problems), {busy_id, gone_id})
+        self.assertEqual(problems[busy_id]["reason"], workflow.WORKFLOW_RUNNING_REASON)
+        self.assertIn("a workflow is running", problems[busy_id]["error"])
+        # Every entry has the same keys, whatever it was skipped for: `reason` is null, not absent.
+        for entry in result["problems"]:
+            self.assertEqual(set(entry), {"project_id", "error", "reason"})
+        self.assertIsNone(problems[gone_id]["reason"])
+
+    def test_a_run_in_a_linked_worktree_refuses_the_whole_sync_not_half_of_it(self):
+        def git(*args):
+            subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t.test", *args],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        root = self.new_project("site-tree")
+        bound = bind.bind(root, provider_names=["claude"], mode="link")
+        # The identity is committed, so a linked worktree checks it out and is bound as one.
+        git("add", "-f", ".dev-team-agents/project.json")
+        git("commit", "-q", "-m", "bind")
+        tree = self.tmp / "site-tree-wt"
+        git("worktree", "add", "-q", str(tree), "-b", "side")
+        bind.bind(tree, provider_names=["claude"], mode="link")
+        registered = bind.registry.get(bound["project_id"]).get("worktrees", [])
+        self.assertEqual([str(Path(p).resolve()) for p in registered], [str(tree.resolve())])
+        before = workflow.snapshot_protected(root)
+        stamp = bind.registry.get(bound["project_id"]).get("last_sync")
+        release = self.hold_run_lock(tree)
+        self.assert_refused(bind.sync_project, bound["project_id"])
+        self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)), [],
+                         "the main checkout was not moved before the worktree refused")
+        self.assertEqual(bind.registry.get(bound["project_id"]).get("last_sync"), stamp)
+        release()
+        self.assertEqual(bind.sync_project(bound["project_id"])["version"], "3.0.0")
+
+    def test_the_project_is_found_whatever_way_its_path_is_spelled(self):
+        root = self.new_project("Site-Spelled")
+        bind.bind(root, provider_names=["claude"], mode="link")
+        (root / "docs").mkdir(exist_ok=True)
+        link = self.tmp / "alias"
+        os.symlink(str(root), str(link))
+        self.hold_run_lock(root)
+        for spelled in (root / "docs", link, link / "docs"):
+            with self.subTest(path=spelled.name):
+                self.assert_refused(bind.unbind, spelled)
+                self.assert_refused(bind.bind, spelled, provider_names=["claude"], mode="link")
+        # A path typed in another letter case resolves to the same folder only where the file
+        # system ignores case; there the registry's spelling is what finds the run.
+        other_case = self.tmp / "site-spelled"
+        if other_case.exists():
+            self.assert_refused(bind.unbind, other_case)
+
+    def test_a_lock_older_than_any_run_or_with_an_impossible_pid_blocks_nothing(self):
+        import socket
+
+        root = self.new_project("site-old")
+        bound = bind.bind(root, provider_names=["claude"], mode="link")
+        path = lock.store_lock(workflow.run_lock_name(root)).path
+        old = time.time() - workflow.LIVE_RUN_MAX_AGE_SECONDS - 60
+        owners = [
+            # A live process (this test's parent) recorded long ago: its number was reused.
+            {"pid": os.getppid(), "host": socket.gethostname(), "acquired_at": old, "token": "t"},
+            {"pid": 0, "host": socket.gethostname(), "acquired_at": time.time(), "token": "t"},
+            {"pid": -1, "host": socket.gethostname(), "acquired_at": time.time(), "token": "t"},
+            {"pid": True, "host": socket.gethostname(), "acquired_at": time.time(), "token": "t"},
+            {"pid": 2 ** 40, "host": socket.gethostname(), "acquired_at": time.time(), "token": "t"},
+            {"pid": "12", "host": socket.gethostname(), "acquired_at": time.time(), "token": "t"},
+        ]
+        for owner in owners:
+            with self.subTest(pid=owner["pid"]):
+                path.mkdir(parents=True, exist_ok=True)
+                (path / "owner.json").write_text(json.dumps(owner), encoding="utf-8")
+                self.assertIsNone(workflow.live_run(root))
+                self.assertEqual(bind.sync_all()["problems"], [])
+                rmtree(str(path), True)
+        # The same live process, recorded just now, is a run.
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "owner.json").write_text(json.dumps(dict(owners[0], acquired_at=time.time())), encoding="utf-8")
+        self.addCleanup(rmtree, str(path), True)
+        refused = self.assert_refused(bind.sync_project, bound["project_id"])
+        self.assertEqual(refused.details["lock"], str(path))
+        self.assertIn(str(path), refused.hint, "the message names the lock to remove when no run is going")
+
+    @staticmethod
+    def tree_state(root):
+        """Every path under ``root`` outside ``.git``, with a link's target or a file's bytes."""
+        state = {}
+        for current, dirs, files in os.walk(str(root)):
+            dirs[:] = [name for name in dirs if name != ".git"]
+            for name in dirs + files:
+                path = os.path.join(current, name)
+                if os.path.islink(path):
+                    state[path] = ("link", os.readlink(path))
+                elif os.path.isfile(path):
+                    state[path] = ("file", Path(path).read_bytes())
+                else:
+                    state[path] = ("dir", None)
+        return state
+
+    def test_migrate_refuses_a_project_with_a_live_run_and_moves_nothing(self):
+        from devteam import migrate
+
+        # A v2 vendored install: the tree a vendored bind writes, left behind without its bind.
+        root = self.new_project("legacy")
+        bind.bind(root, provider_names=["claude"], mode="vendored")
+        memory = root / project.PROJECT_DIR / "user-data"
+        memory.mkdir(parents=True, exist_ok=True)
+        (memory / "session-summary.md").write_text("## old entry\n", encoding="utf-8")
+        bind.unbind(root, keep_artifacts=True)
+        self.assertTrue(migrate.detect(root)["is_v2"])
+        release = self.hold_run_lock(root)
+        before = self.tree_state(root)
+        self.assert_refused(migrate.apply, root)
+        self.assertEqual(self.tree_state(root), before, "a refused migration moved nothing")
+        release()
+        self.assertEqual(migrate.apply(root)["path"], str(root.resolve()))
+
+    def test_upgrade_refuses_a_project_with_a_live_run_and_writes_nothing(self):
+        from devteam import upgrade
+
+        root = self.new_project("layout-one")
+        memory = project.legacy_memory_dir(root)
+        memory.mkdir(parents=True)
+        (memory / "session-summary.md").write_text("## v2\n", encoding="utf-8")
+        bind.bind(root, provider_names=["claude"], mode="link")
+        release = self.hold_run_lock(root)
+        before = self.tree_state(root)
+        self.assert_refused(upgrade.apply, root)
+        self.assertEqual(self.tree_state(root), before, "a refused upgrade wrote nothing")
+        release()
+        upgrade.apply(root)
+        self.assertNotEqual(self.tree_state(root), before)
+
+    def test_unbind_is_refused_while_the_run_is_live(self):
+        root = self.new_project("site-unbind")
+        bind.bind(root, provider_names=["claude"], mode="link")
+        self.hold_run_lock(root)
+        self.assert_refused(bind.unbind, root)
+        self.assertTrue((root / ".claude" / "commands" / "devteam").exists(), "the bind is still there")
+
+    def test_the_run_s_own_process_may_bind_the_project_it_runs_in(self):
+        root = self.new_project("site-own")
+        held = lock.store_lock(workflow.run_lock_name(root), timeout=0)
+        held.acquire()
+        self.addCleanup(held.release)
+        self.assertIsNone(workflow.live_run(root), "the calling process never counts")
+        self.assertEqual(bind.bind(root, provider_names=["claude"], mode="link")["version"], "3.0.0")
+
+    def test_a_lock_left_by_a_dead_process_or_another_host_blocks_nothing(self):
+        root = self.new_project("site-dead")
+        bound = bind.bind(root, provider_names=["claude"], mode="link")
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        ended.wait()
+        import socket
+
+        owners = [
+            {"pid": ended.pid, "host": socket.gethostname(), "acquired_at": time.time(), "token": "t"},
+            {"pid": os.getppid(), "host": "another-host", "acquired_at": time.time(), "token": "t"},
+            None,
+        ]
+        path = lock.store_lock(workflow.run_lock_name(root)).path
+        for owner in owners:
+            with self.subTest(owner=owner):
+                path.mkdir(parents=True, exist_ok=True)
+                if owner is not None:
+                    (path / "owner.json").write_text(json.dumps(owner), encoding="utf-8")
+                self.assertIsNone(workflow.live_run(root))
+                self.assertEqual(bind.sync_project(bound["project_id"])["version"], "3.0.0")
+                self.assertTrue(path.is_dir(), "the probe reads the lock and never breaks it")
+                rmtree(str(path), True)
+
+    def test_a_killed_run_s_record_still_saying_running_blocks_nothing(self):
+        root = self.new_project("site-stale")
+        bound = bind.bind(root, provider_names=["claude"], mode="link")
+        record = workflow.RunRecord(root, workflow._new_record(workflow.load_definition("static-site"), "claude", "a/b", "private"))
+        record.save()
+        self.assertEqual(workflow.status(root)["run"]["status"], "running")
+        self.assertIsNone(workflow.live_run(root))
+        self.assertEqual(bind.sync_project(bound["project_id"])["version"], "3.0.0")
+
+    def test_the_cli_refuses_with_the_conflict_code_and_a_reason_a_client_can_read(self):
+        root = self.new_project("site-cli")
+        bind.bind(root, provider_names=["claude"], mode="link")
+        self.hold_run_lock(root)
+        for command in (("sync", str(root)), ("unbind", str(root)), ("bind", str(root), "--provider", "claude")):
+            with self.subTest(command=command[0]):
+                code, out, _ = self.run_cli("--json", *command)
+                body = json.loads(out)
+                self.assertEqual(code, 4)
+                self.assertFalse(body["ok"])
+                self.assertEqual(body["details"]["reason"], workflow.WORKFLOW_RUNNING_REASON)
+        code, out, _ = self.run_cli("--json", "sync", "--all")
+        body = json.loads(out)
+        self.assertEqual([problem.get("reason") for problem in body["problems"]], [workflow.WORKFLOW_RUNNING_REASON])
 
 
 class ArtifactSymlinkTest(StoreTestCase):
