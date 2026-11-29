@@ -408,6 +408,44 @@ class CleanLineTest(unittest.TestCase):
         hidden = "ghp_" + "\u200b".join(["abcdefghijklmnopqrst", "uvwxyz0123456789ABCD"])  # gitleaks:allow
         self.assertNotIn("abcdefghijklmnopqrst", tasks.clean_line(hidden, 140))
 
+    def test_the_block_form_keeps_line_breaks_and_applies_the_same_steps(self):
+        self.assertIsNone(tasks.clean_block(None, 10))
+        self.assertIsNone(tasks.clean_block(" \n\u200b \n", 10))
+        self.assertEqual(tasks.clean_block("git add .\n\n  git   status\t-s \r\n", 80), "git add .\ngit status -s")
+        self.assertEqual(tasks.clean_block("ok\u200b\u202edone\nnext", 50), "okdone\nnext")
+        self.assertEqual(tasks.clean_block("abcdefghij", 5), "abcd\u2026")
+        hidden = "export T=ghp_" + "\u200b".join(["abcdefghijklmnopqrst", "uvwxyz0123456789ABCD"])  # gitleaks:allow
+        self.assertNotIn("abcdefghijklmnopqrst", tasks.clean_block("echo hi\n" + hidden, 400))
+        # A secret that spans lines is redacted as one, as in the one-line form.
+        key = "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkq\nhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----"  # gitleaks:allow
+        cleaned = tasks.clean_block("cat <<EOF\n" + key + "\nEOF", 400)
+        self.assertNotIn("MIIEvQIBADANBgkq", cleaned)
+        self.assertEqual(cleaned.splitlines()[0], "cat <<EOF")
+
+    def test_a_secret_on_a_command_line_is_redacted(self):
+        cases = {
+            "mongosh --password hunter2xyz": "mongosh --password [redacted]",  # gitleaks:allow
+            "app --token abc123short --verbose": "app --token [redacted] --verbose",
+            "app --api-key 'abc123short'": "app --api-key [redacted]",
+            "db --password 'my secret phrase' --host x": "db --password [redacted] --host x",
+            'gh secret set X --body "two words here"': "gh secret set X --body [redacted]",
+            "STRIPE_KEY='abc def' node app.js": "STRIPE_KEY=[redacted] node app.js",
+            "echo -n hunter2 | sudo -S ls": "echo -n [redacted] | sudo -S ls",
+            "printf '%s' hunter2 | sudo -S ls": "printf '%s' [redacted] | sudo -S ls",
+            "echo 'hunter 2' | gh secret set X": "echo [redacted] | gh secret set X",
+            "gh secret set X --body s3cr3tvalue": "gh secret set X --body [redacted]",
+            "echo hunter2 | sudo -S ls": "echo [redacted] | sudo -S ls",
+            "export ANTHROPIC_KEY=shortval1": "export ANTHROPIC_KEY=[redacted]",  # gitleaks:allow
+        }
+        for command, expected in cases.items():
+            with self.subTest(command=command):
+                self.assertEqual(tasks.clean_block(command, 200), expected)
+                self.assertEqual(tasks.clean_line(command, 200), expected)
+        # A flag named like a secret with no value after it, and a sentence about one, are left alone.
+        for plain in ("pass --token to the tool", "git commit --pass -m x", "npm run build --token", "ls -la docs"):
+            with self.subTest(plain=plain):
+                self.assertEqual(tasks.clean_line(plain, 200), plain)
+
     def test_the_trace_excerpt_and_the_graph_share_it(self):
         self.assertEqual(graph._clean("x\u200by  z", 10), tasks.clean_line("x\u200by  z", 10))
 

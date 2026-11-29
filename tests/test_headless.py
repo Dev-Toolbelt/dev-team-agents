@@ -15,7 +15,7 @@ from unittest import mock
 
 from devteam_support import REPO_ROOT  # noqa: F401  (puts scripts/lib on sys.path)
 
-from devteam import headless, providers
+from devteam import headless, paths, providers
 
 SENTINEL = "SENTINEL-CLIENT-SECRET-4711"
 
@@ -39,7 +39,9 @@ FORBIDDEN_FLAGS = {
     "opencode": ("--auto",),
 }
 
-#: Recorded-shape lines per provider: (line, expected activity messages).
+#: Recorded-shape lines per provider: (line, expected activity messages). ``SENTINEL`` stands for
+#: what a line or its detail must never carry: a file's content, a prompt, what a tool printed.
+#: The command an agent runs, its own description of it and a path are shown, so they use plain words.
 SAMPLES = {
     "claude": [
         (json.dumps({"type": "system", "subtype": "init", "cwd": "/x"}), []),
@@ -50,23 +52,40 @@ SAMPLES = {
             {"type": "tool_use", "name": "Write", "input": {"file_path": "design/ds.md", "content": SENTINEL}}]}}),
          ["Wrote design/ds.md"]),
         (json.dumps({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "name": "Bash", "input": {"command": "echo " + SENTINEL}}]}}),
+            {"type": "tool_use", "name": "Bash", "input": {"command": "bash scripts/doc-path.sh client-briefing",
+                                                            "description": "Resolve the briefing path"}}]}}),
+         ["Shell: Resolve the briefing path"]),
+        (json.dumps({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "input": {"command": "git status"}}]}}),
+         ["Shell: git status"]),
+        (json.dumps({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Bash", "input": {}}]}}),
          ["Ran a shell command"]),
         (json.dumps({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "name": "Task", "input": {"subagent_type": "product-analyst",
+                                                            "description": "Write the client briefing",
                                                             "prompt": SENTINEL}}]}}),
-         ["Started agent product-analyst"]),
+         ["Started agent product-analyst: Write the client briefing"]),
         (json.dumps({"type": "assistant", "message": {"content": [
-            {"type": "tool_use", "name": "Read", "input": {"file_path": "/etc/" + SENTINEL}}]}}),
+            {"type": "tool_use", "name": "Grep", "input": {"pattern": "TODO|FIXME"}}]}}),
+         ["Searched for TODO|FIXME"]),
+        (json.dumps({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Read", "input": {"file_path": "/opt/core/skills/client-briefing/SKILL.md"}}]}}),
+         ["Read client-briefing/SKILL.md (outside the project)"]),
+        (json.dumps({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Read", "input": {"file_path": "/etc/\u0007" + SENTINEL}}]}}),
          ["Read a file outside the project"]),
     ],
     "codex": [
         (json.dumps({"type": "thread.started", "thread_id": "t"}), []),
         (json.dumps({"type": "item.started", "item": {"type": "command_execution",
-                                                      "command": "cat " + SENTINEL}}),
-         ["Ran a shell command"]),
-        (json.dumps({"type": "item.completed", "item": {"type": "command_execution",
-                                                        "command": "cat " + SENTINEL}}), []),
+                                                      "command": "cat docs/notes.txt"}}),
+         ["Shell: cat docs/notes.txt"]),
+        (json.dumps({"type": "item.completed", "item": {"type": "command_execution", "command": "cat docs/notes.txt",
+                                                        "aggregated_output": SENTINEL}}), []),
+        (json.dumps({"type": "item.started", "item": {"type": "mcp_tool_call", "server": "github", "tool": "get_issue",
+                                                      "arguments": {"body": SENTINEL}}}),
+         ["Called external tool github.get_issue"]),
         (json.dumps({"type": "item.completed", "item": {"type": "file_change", "changes": [
             {"path": "{cwd}/design/ds.md", "kind": "add"}, {"path": "a.md", "kind": "update"}]}}),
          ["Wrote design/ds.md", "Edited a.md"]),
@@ -77,8 +96,9 @@ SAMPLES = {
             "status": "completed", "input": {"filePath": "{cwd}/docs/briefing.md"}, "output": SENTINEL}}}),
          ["Read docs/briefing.md"]),
         (json.dumps({"type": "tool_use", "part": {"type": "tool", "tool": "bash", "state": {
-            "status": "completed", "input": {"command": SENTINEL}}}}),
-         ["Ran a shell command"]),
+            "status": "completed", "input": {"command": "ls docs", "description": "List the documents"},
+            "output": SENTINEL}}}),
+         ["Shell: List the documents"]),
         (json.dumps({"type": "tool_use", "part": {"type": "tool", "tool": "task", "state": {
             "status": "completed", "input": {"subagent_type": "qa-specialist", "prompt": SENTINEL}}}}),
          ["Started agent qa-specialist"]),
@@ -308,6 +328,130 @@ class ParserTests(unittest.TestCase):
                 self.assertTrue(events)
                 self.assertNotIn(SENTINEL, json.dumps(events))
 
+    def test_a_shell_line_carries_the_command_as_its_detail_on_every_provider(self):
+        lines = {
+            "claude": json.dumps({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Bash", "input": {
+                "command": "git add docs\ngit status", "description": "Stage the documents"}}]}}),
+            "codex": json.dumps({"type": "item.started", "item": {"type": "command_execution",
+                                                                  "command": "git add docs\ngit status"}}),
+            "opencode": json.dumps({"type": "tool_use", "part": {"type": "tool", "tool": "bash", "state": {
+                "status": "completed", "input": {"command": "git add docs\ngit status", "description": "Stage the documents"}}}}),
+        }
+        self.assertEqual(set(lines), set(providers.ALL_PROVIDERS), "a provider was added without a shell-line case")
+        for provider, line in lines.items():
+            with self.subTest(provider=provider):
+                _, events = _parse(provider, [line], self.cwd)
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0]["detail"], "git add docs\ngit status", "the detail keeps the command's lines")
+                self.assertNotIn("\n", events[0]["message"])
+
+    def test_a_line_that_says_everything_has_no_detail(self):
+        for tool, tool_input in (("Bash", {"command": "git status"}), ("Read", {"file_path": "docs/a.md"}),
+                                 ("Task", {"subagent_type": "qa-specialist", "prompt": "x"}), ("Bash", {})):
+            with self.subTest(tool=tool, tool_input=tool_input):
+                self.assertIsNone(headless.describe_tool(tool, tool_input, self.cwd)[1])
+
+    def test_secrets_and_hidden_characters_never_reach_a_line_or_its_detail(self):
+        token = "ghp_" + "a1B2c3D4e5F6g7H8"
+        command = "curl -H 'Authorization: Bearer %s' https://x.test \u202e&& export API_TOKEN=%s" % (token, token)
+        for tool_input in ({"command": command}, {"command": command, "description": "Call it with " + token}):
+            with self.subTest(tool_input=tool_input):
+                line, detail = headless.describe_tool("Bash", tool_input, self.cwd)
+                shown = [text for text in (line, detail) if text is not None]
+                for text in shown:
+                    self.assertNotIn(token, text)
+                    self.assertNotIn("\u202e", text)
+                self.assertIn("[redacted]", shown[-1])
+
+    def test_what_a_command_writes_through_a_here_document_is_left_out(self):
+        note = headless._HEREDOC_NOTE
+        bodies = [
+            "cat > docs/briefing.md <<'EOF'\n# Briefing\n%s\nEOF\ngit add docs",
+            "cat <<-END\n\t%s\n\tEND\necho done",
+            "cat <<\\EOF\n%s\nEOF",
+            "cat <<'END-OF'\n%s\nEND-OF",
+            "cat <<A >a <<B >b\nfirst\nA\n%s\nB",
+            "cat <<EOF\nintro\n  EOF\n%s\nEOF",
+            "tee x <<EOF\n%s",
+            # As Codex sends it: wrapped in a login shell, the delimiter's quotes escaped both ways.
+            "/bin/zsh -lc 'cat > f <<'\"'\"'EOF'\"'\"'\n%s\nEOF'",
+            "/bin/zsh -lc 'cat > f <<'\\''EOF'\\''\n%s\nEOF'",
+        ]
+        for body in bodies:
+            command = body % SENTINEL
+            for tool_input in ({"command": command}, {"command": command, "description": "Write the briefing"}):
+                with self.subTest(command=body, described="description" in tool_input):
+                    line, detail = headless.describe_tool("Bash", tool_input, self.cwd)
+                    self.assertNotIn(SENTINEL, line + detail)
+                    self.assertEqual(detail.splitlines()[-1], note)
+                    self.assertEqual(len(detail.splitlines()), 2, "only the opening line and the note are shown")
+        # A here-string and a command that only mentions `<<` on its last line keep everything.
+        self.assertEqual(headless.describe_tool("Bash", {"command": "grep x <<<\"$TEXT\"\nls", "description": "d"}, self.cwd)[1],
+                         'grep x <<<"$TEXT"\nls')
+        self.assertIsNone(headless.describe_tool("Bash", {"command": "echo $((1<<4))"}, self.cwd)[1])
+
+    def test_a_login_shell_wrapper_is_taken_off_the_command(self):
+        for wrapped in ("/bin/zsh -lc 'git status --short'", 'bash -lc "git status --short"', "sh -c 'git status --short'"):
+            with self.subTest(command=wrapped):
+                self.assertEqual(headless.describe_tool("bash", {"command": wrapped}, self.cwd), ("Shell: git status --short", None))
+        self.assertEqual(headless.describe_tool("bash", {"command": "zsh script.sh"}, self.cwd)[0], "Shell: zsh script.sh")
+
+    def test_fields_of_another_type_fall_back_to_the_plain_line(self):
+        cases = [
+            ("Bash", {"command": {"a": SENTINEL}, "description": [SENTINEL]}, "Ran a shell command"),
+            ("Bash", {"command": 7}, "Ran a shell command"),
+            ("Bash", {"command": ["git", 3, "status"]}, "Shell: git status"),
+            ("Grep", {"pattern": {"x": SENTINEL}}, "Searched the project"),
+            ("Task", {"subagent_type": "qa-specialist", "description": {"x": SENTINEL}}, "Started agent qa-specialist"),
+            ("Read", {"file_path": ["/etc/" + SENTINEL]}, "Read a file"),
+        ]
+        for tool, tool_input, expected in cases:
+            with self.subTest(tool=tool, tool_input=tool_input):
+                line, detail = headless.describe_tool(tool, tool_input, self.cwd)
+                self.assertEqual(line, expected)
+                self.assertNotIn(SENTINEL, line + (detail or ""))
+
+    def test_a_file_name_cannot_carry_hidden_characters_into_a_line(self):
+        line, detail = headless.describe_tool("Read", {"file_path": "docs/brief\u202efdp.md"}, self.cwd)
+        self.assertEqual((line, detail), ("Read docs/brieffdp.md", None))
+        self.assertEqual(headless.describe_tool("Write", {"file_path": "docs/a\u200bb.md"}, self.cwd)[0], "Wrote docs/ab.md")
+
+    def test_a_call_into_the_secret_store_names_nothing(self):
+        store = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, store, ignore_errors=True)
+        secret = store / paths.MACHINES_DIR / "m1" / "secrets" / "github-token"
+        with mock.patch.object(headless.paths, "data_dir", return_value=store):
+            for tool in ("Read", "Write", "Edit"):
+                with self.subTest(tool=tool):
+                    line, detail = headless.describe_tool(tool, {"file_path": str(secret)}, self.cwd)
+                    self.assertIsNone(detail)
+                    self.assertNotIn("github-token", line)
+                    self.assertIn("secret store", line)
+            # Another machine-local record is an ordinary file outside the project.
+            other = store / paths.MACHINES_DIR / "m1" / "projects" / "p1" / "state.json"
+            self.assertEqual(headless.describe_tool("Read", {"file_path": str(other)}, self.cwd)[0],
+                             "Read p1/state.json (outside the project)")
+
+    def test_a_path_is_still_shown_when_there_is_no_home_directory(self):
+        with mock.patch.object(headless.Path, "home", side_effect=RuntimeError("no home")):
+            self.assertEqual(headless.describe_tool("Read", {"file_path": "/opt/core/brief/SKILL.md"}, self.cwd),
+                             ("Read brief/SKILL.md (outside the project)", "/opt/core/brief/SKILL.md"))
+
+    def test_a_long_command_is_cut_in_the_line_and_capped_in_the_detail(self):
+        line, detail = headless.describe_tool("Bash", {"command": "echo " + "x" * 5000}, self.cwd)
+        self.assertLessEqual(len(line), headless.MESSAGE_MAX)
+        self.assertTrue(line.endswith("\u2026"))
+        self.assertLessEqual(len(detail), headless.DETAIL_MAX)
+        self.assertTrue(detail.endswith("\u2026"))
+
+    def test_a_file_outside_the_project_is_named_by_its_last_parts_with_its_path_as_detail(self):
+        inside = Path.home() / "Library" / "store" / "skills" / "brief" / "SKILL.md"
+        line, detail = headless.describe_tool("Read", {"file_path": str(inside)}, self.cwd)
+        self.assertEqual(line, "Read brief/SKILL.md (outside the project)")
+        self.assertEqual(detail, "~/Library/store/skills/brief/SKILL.md".replace("/", os.sep))
+        self.assertEqual(headless.describe_tool("Read", {"file_path": "/opt/x/" + "y" * 500}, self.cwd),
+                         ("Read a file outside the project", None))
+
     def test_unknown_shapes_and_garbage_are_ignored(self):
         junk = ["", "not json", "[1, 2]", "42", json.dumps({"type": "nothing-we-know"}),
                 json.dumps({"type": "assistant", "message": "text"}),
@@ -362,7 +506,7 @@ class OutcomeTests(unittest.TestCase):
         for final in ("done, honestly", "", None, "<!-- unattended-result: done -->\ntrailing words"):
             result = headless.outcome(final, None, 0)
             self.assertEqual(result["status"], "failed")
-            self.assertIn("without a result marker", result["message"])
+            self.assertIn("without saying whether it finished", result["message"])
 
     def test_marker_counts_only_as_the_last_line(self):
         self.assertEqual(headless.outcome("<!-- unattended-result: done -->\nbut then", None, 0)["status"], "failed")
@@ -392,6 +536,86 @@ class OutcomeTests(unittest.TestCase):
         reported = headless.outcome("x", "boom " + SENTINEL, 0)
         self.assertEqual(reported["status"], "failed")
         self.assertNotIn(SENTINEL, reported["message"])
+
+
+class UnattendedSupportTests(unittest.TestCase):
+    """Whether the installed core can run a workflow's commands without anyone answering."""
+
+    def setUp(self):
+        self.core = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.core, ignore_errors=True)
+        (self.core / "commands").mkdir()
+
+    def command(self, name, text):
+        (self.core / "commands" / (name + ".md")).write_text(text, encoding="utf-8")
+
+    def test_every_command_present_with_its_unattended_section_passes(self):
+        self.command("brief", "# Brief\n\n## Unattended run\n\n| Question | Default |\n")
+        self.command("layout", "intro\n## Unattended run   \nrest")
+        result = headless.unattended_support(["brief", "layout", "brief"], core=self.core)
+        self.assertEqual((result["ok"], result["fix"], result["command"]), (True, None, None))
+
+    def test_a_missing_command_and_one_that_still_asks_are_both_named(self):
+        self.command("brief", "# Brief\n\nSee the Unattended run rules somewhere else.\n### Unattended run\n")
+        result = headless.unattended_support(["brief", "logo-kit", "layout"], core=self.core)
+        self.assertIs(result["ok"], False)
+        self.assertIn("it has no `layout`, `logo-kit`", result["message"])
+        self.assertIn("its `brief` cannot run without someone answering", result["message"])
+        self.assertEqual(result["command"], "devteam update")
+        self.assertIn("devteam update", result["fix"])
+
+    def test_no_installed_version_is_a_failed_check_that_says_why(self):
+        result = headless.unattended_support(["brief"], core=self.core / "nowhere")
+        self.assertIs(result["ok"], False)
+        from devteam.errors import EnvError
+
+        with mock.patch.object(headless.versions, "resolve", side_effect=EnvError("no active version: current is missing")):
+            unreadable = headless.unattended_support(["brief"])
+        self.assertIs(unreadable["ok"], False)
+        self.assertIn("no active version", unreadable["message"])
+
+    def test_the_active_version_is_read_and_named_when_no_core_is_given(self):
+        self.command("brief", "nothing here")
+        with mock.patch.object(headless.versions, "resolve", return_value="9.9.9") as resolve, \
+                mock.patch.object(headless.versions, "version_dir", return_value=self.core):
+            result = headless.unattended_support(["brief"])
+        resolve.assert_called_once_with(None)
+        self.assertIn("devteam 9.9.9 is older", result["message"])
+
+    def test_a_project_that_is_already_bound_and_pinned_is_judged_by_its_pin(self):
+        project_root = self.core / "site"
+        project_root.mkdir()
+        self.command("brief", "## Unattended run\n")
+        with mock.patch.object(headless.project, "load", return_value={"project_id": "p1"}), \
+                mock.patch.object(headless.registry, "registered_id", return_value="p1"), \
+                mock.patch.object(headless.registry, "get", return_value={"pin": "2.48.0"}), \
+                mock.patch.object(headless.versions, "resolve", return_value="2.48.0") as resolve, \
+                mock.patch.object(headless.versions, "version_dir", return_value=self.core):
+            self.assertTrue(headless.unattended_support(["brief"], root=project_root)["ok"])
+        resolve.assert_called_once_with("2.48.0")
+        # A folder that is not bound yet has no pin: the active version is the one bind will use.
+        with mock.patch.object(headless.project, "load", return_value=None), \
+                mock.patch.object(headless.registry, "registered_id", return_value=None), \
+                mock.patch.object(headless.versions, "resolve", return_value="9.9.9") as resolve, \
+                mock.patch.object(headless.versions, "version_dir", return_value=self.core):
+            headless.unattended_support(["brief"], root=project_root)
+        resolve.assert_called_once_with(None)
+
+    def test_a_name_that_is_not_a_command_name_is_missing_and_never_read(self):
+        (self.core / "secret.md").write_text("## Unattended run\n", encoding="utf-8")
+        self.command("brief", "## Unattended run\n")
+        result = headless.unattended_support(["brief", "../secret", "a/b", "", 7, None, "UPPER"], core=self.core)
+        self.assertIs(result["ok"], False)
+        self.assertIn("`../secret`", result["message"])
+        self.assertNotIn("`brief`", result["message"])
+
+    def test_the_repository_s_own_commands_support_the_shipped_workflows(self):
+        from devteam import workflow
+
+        for name in sorted(path.stem for path in (Path(workflow.__file__).parent / "workflows").glob("*.json")):
+            commands = [step["command"] for step in workflow.load_definition(name)["steps"] if step["kind"] == "command"]
+            with self.subTest(workflow=name):
+                self.assertTrue(headless.unattended_support(commands, core=REPO_ROOT)["ok"])
 
 
 class SignInTests(unittest.TestCase):

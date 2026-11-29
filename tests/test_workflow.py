@@ -57,6 +57,9 @@ class FakeSeams:
         self.commit_limits = []
         #: What the tool answers about its own sign-in.
         self.signin = {"ok": True, "message": "signed in", "fix": None, "command": None}
+        #: What the installed core answers about the workflow's commands.
+        self.core = {"ok": True, "message": "can run", "fix": None, "command": None}
+        self.asked_commands = None
         #: The branch tip the fake repository reports; a `mutate` may move it.
         self.head = "c0ffee"
         #: What `still_ignored` answers, call by call; the last answer repeats.
@@ -112,6 +115,12 @@ class FakeSeams:
                 return dict(outer.signin)
 
             @staticmethod
+            def unattended_support(commands, root=None):
+                outer.asked_commands = list(commands)
+                outer.asked_root = root
+                return dict(outer.core)
+
+            @staticmethod
             def run_command(provider, command, args, cwd, emit, should_stop, profile=None):
                 outer.calls.append((command, args))
                 outer.profiles[command] = profile
@@ -164,8 +173,8 @@ def _bind(root):
 class EstimatesTest(unittest.TestCase):
     def test_each_step_shows_the_time_the_request_gave_it(self):
         steps = workflow.load_definition("static-site")["steps"]
-        self.assertEqual([(s["id"], s["approx_minutes"]) for s in steps],
-                         [("project", 3), ("briefing", 5), ("logo-kit", 15), ("design-system", 3), ("layouts", 7)])
+        self.assertEqual([(s["id"], s.get("approx_minutes")) for s in steps],
+                         [("project", None), ("briefing", 5), ("logo-kit", 15), ("design-system", 3), ("layouts", 7)])
 
 
 class ListedExtensionsTest(unittest.TestCase):
@@ -376,6 +385,24 @@ class RunTest(StoreTestCase):
             workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
                          emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
         self.assertIn("not signed in", caught.exception.message)
+        self.assertEqual(seams.calls, [])
+        self.assertEqual(self.events, [])
+
+    def test_an_installed_core_without_the_workflow_s_commands_stops_the_run_before_anything_is_created(self):
+        seams = FakeSeams(self.root)
+        seams.core = {"ok": False, "message": "The installed devteam 2.50.3 is older than this workflow needs: it has no `layout`.",
+                      "fix": "Update devteam (`devteam update`), then run the checks again.", "command": "devteam update"}
+        report = workflow.preflight(self.root, "static-site", provider="claude", repository="acme/site",
+                                    inputs=INPUTS, seams=seams.namespace)
+        check = next(c for c in report["checks"] if c["id"] == "core")
+        self.assertEqual((check["ok"], check["command"]), (False, "devteam update"))
+        self.assertEqual(seams.asked_commands, ["brief", "logo-kit", "design-system", "layout"])
+        self.assertEqual(Path(seams.asked_root), Path(self.root), "the project's own pin decides which core is read")
+        self.assertFalse(report["ready"])
+        with self.assertRaises(UsageError) as caught:
+            workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                         emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
+        self.assertIn("older than this workflow needs", caught.exception.message)
         self.assertEqual(seams.calls, [])
         self.assertEqual(self.events, [])
 
@@ -1514,6 +1541,8 @@ class CliTest(StoreTestCase):
                 project_step=SimpleNamespace(run=run, preflight_checks=lambda ctx: []),
                 headless=SimpleNamespace(capability=lambda p: {"provider": p, "headless": True, "why": None},
                                          signin=lambda p: {"ok": True, "message": "signed in", "fix": None, "command": None},
+                                         unattended_support=lambda c, root=None: {"ok": True, "message": "can run", "fix": None,
+                                                                       "command": None},
                                          run_command=None),
                 inputs=SimpleNamespace(check=lambda d, i: [], intake=None, inputs_dir=None),
             )
