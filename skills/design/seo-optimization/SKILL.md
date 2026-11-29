@@ -33,6 +33,7 @@ Load a reference only when its signal is present in the pages under review.
 | A product feed, catalog export, or AI shopping surface (Google AI Mode/Gemini checkout, ChatGPT, Perplexity) | `references/ai-commerce-feeds.md` |
 | A page template reviewed or built (home, category, product, blog, FAQ), or page-type guidance asked for | `references/page-type-playbook.md` |
 | The request or brief uses AEO, GEO, AIO, SXO or AX, or a framework that splits search into them | `references/search-disciplines.md` |
+| The SEO guide is being written for a site that does not exist yet (`/devteam:seo-guide`): there are no pages to review, only the client briefing | `references/seo-guide-structure.md` |
 
 ## Detection Signals — When SEO Is Required
 
