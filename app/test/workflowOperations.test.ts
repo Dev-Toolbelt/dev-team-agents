@@ -472,6 +472,18 @@ describe('the stream events', () => {
         level: 'warn',
       }),
     ).toEqual({ event: 'activity', step: 'a', message: 'hi', level: 'warn' });
+    // A line may carry what it opens when clicked: text only, capped, and left out when there is none.
+    expect(parseWorkflowEvent({ event: 'activity', step: 'a', message: 'Shell: list', level: 'info', detail: 'ls\n-la' })).toEqual({
+      event: 'activity',
+      step: 'a',
+      message: 'Shell: list',
+      level: 'info',
+      detail: 'ls\n-la',
+    });
+    for (const detail of ['', null, 42, ['ls'], { a: 1 }])
+      expect(parseWorkflowEvent({ event: 'activity', step: 'a', message: 'm', level: 'info', detail })).toEqual({ event: 'activity', step: 'a', message: 'm', level: 'info' });
+    const long = parseWorkflowEvent({ event: 'activity', step: 'a', message: 'm', level: 'info', detail: 'x'.repeat(5000) });
+    expect(typeof long === 'object' && long !== null && long.event === 'activity' ? long.detail?.length : null).toBe(2000);
     expect(
       parseWorkflowEvent({
         event: 'end',

@@ -2,14 +2,15 @@
 /** The run screen of a New project workflow: steps, the banner, documents and the image gallery. */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { act, cleanup, configure, render as renderScreen, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render as renderScreen, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ActivityLog } from "../../src/renderer/newProject/ActivityLog.js";
 import { ArtifactGallery } from "../../src/renderer/newProject/ArtifactGallery.js";
 import { RunBanner } from "../../src/renderer/newProject/RunBanner.js";
 import { RunScreen } from "../../src/renderer/newProject/RunScreen.js";
 import { Projects } from "../../src/renderer/screens/Projects.js";
-import type { WorkflowEventMessage } from "../../src/shared/api.js";
+import type { WorkflowActivityEntry, WorkflowEventMessage } from "../../src/shared/api.js";
 import { deferred, environment, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from "./support.js";
 import { render, PNG } from "./newProjectSupport.js";
 
@@ -1154,5 +1155,144 @@ describe("the images of a directory artifact", () => {
       await pending.promise;
     });
     expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe("the activity log", () => {
+  const line = (seq: number, extra: Partial<WorkflowActivityEntry> = {}): WorkflowActivityEntry => ({
+    seq,
+    step: "brief",
+    message: `line ${String(seq)}`,
+    level: "info",
+    ...extra,
+  });
+  const lines = (count: number) => Array.from({ length: count }, (_, index) => line(index + 1));
+
+  /**
+   * jsdom lays nothing out: give the box a height, a content height that grows with the lines and
+   * opened details, and a `scrollTop` that cannot pass the end, as in a browser.
+   */
+  function measured(log: HTMLElement, perLine = 26, visible = 100) {
+    const height = () => (log.querySelectorAll("li").length + log.querySelectorAll("pre").length * 3) * perLine;
+    let top = 0;
+    Object.defineProperty(log, "clientHeight", { configurable: true, get: () => visible });
+    Object.defineProperty(log, "scrollHeight", { configurable: true, get: height });
+    Object.defineProperty(log, "scrollTop", {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => {
+        top = Math.max(0, Math.min(value, height() - visible));
+      },
+    });
+  }
+  const end = (count: number, perLine = 26, visible = 100) => count * perLine - visible;
+  const scrollTo = (log: HTMLElement, top: number) => {
+    log.scrollTop = top;
+    fireEvent.scroll(log);
+  };
+
+  it("opens a line that has more to show, and closes it again", async () => {
+    const user = userEvent.setup();
+    renderScreen(
+      <ActivityLog
+        label="Activity: Client briefing"
+        entries={[
+          line(1, { message: "Shell: Resolve the briefing path", detail: "bash scripts/doc-path.sh client-briefing\ngit status" }),
+          line(2, { message: "Read docs/briefing.md" }),
+          line(3, { message: "Shell: push failed", level: "error", detail: "git push" }),
+        ]}
+      />,
+    );
+    const log = screen.getByRole("log", { name: "Activity: Client briefing" });
+    // Only a line with a detail is a control; the others stay plain text.
+    expect(within(log).getAllByRole("button")).toHaveLength(2);
+    expect(within(log).getByText("Read docs/briefing.md").closest("button")).toBeNull();
+
+    const shell = within(log).getByRole("button", { name: "Shell: Resolve the briefing path" });
+    expect(shell).toHaveAttribute("aria-expanded", "false");
+    expect(within(log).queryByText(/doc-path\.sh/)).not.toBeInTheDocument();
+    await user.click(shell);
+    expect(shell).toHaveAttribute("aria-expanded", "true");
+    const detail = within(log).getByText(/doc-path\.sh/);
+    // The command is shown as text, line breaks kept.
+    expect(detail.tagName).toBe("PRE");
+    expect(detail.textContent).toBe("bash scripts/doc-path.sh client-briefing\ngit status");
+    expect(shell).toHaveAttribute("aria-controls", detail.id);
+    await user.click(shell);
+    expect(within(log).queryByText(/doc-path\.sh/)).not.toBeInTheDocument();
+
+    // A line's level is said in words inside its control too.
+    expect(within(log).getByRole("button", { name: /^error:\s*Shell: push failed$/ })).toBeInTheDocument();
+  });
+
+  it("follows new lines, stops when the reader scrolls up and follows again at the end", () => {
+    const view = renderScreen(<ActivityLog label="Activity" entries={lines(10)} />);
+    const log = screen.getByRole("log", { name: "Activity" });
+    measured(log);
+    const add = (count: number) => view.rerender(<ActivityLog label="Activity" entries={lines(count)} />);
+
+    add(11);
+    expect(log.scrollTop).toBe(end(11));
+    // Two lines at once are taller than the slack; the scroll event of the box's own jump, which
+    // arrives afterwards, finds the box at its end and changes nothing.
+    add(13);
+    expect(log.scrollTop).toBe(end(13));
+    fireEvent.scroll(log);
+    add(16);
+    expect(log.scrollTop).toBe(end(16));
+
+    // The reader scrolls up: new lines no longer move the box.
+    scrollTo(log, 50);
+    add(18);
+    expect(log.scrollTop).toBe(50);
+    // Scrolling down without reaching the end is still reading.
+    scrollTo(log, 120);
+    add(19);
+    expect(log.scrollTop).toBe(120);
+
+    // Back at the end (within the slack): it follows again.
+    scrollTo(log, end(19) - 10);
+    add(20);
+    expect(log.scrollTop).toBe(end(20));
+  });
+
+  it("keeps a scroll up whose event has not arrived when the next line does", () => {
+    const view = renderScreen(<ActivityLog label="Activity" entries={lines(10)} />);
+    const log = screen.getByRole("log", { name: "Activity" });
+    measured(log);
+    view.rerender(<ActivityLog label="Activity" entries={lines(11)} />);
+    expect(log.scrollTop).toBe(end(11));
+    // The wheel moved the box, and a line lands before the browser reports the scroll.
+    log.scrollTop = 40;
+    view.rerender(<ActivityLog label="Activity" entries={lines(12)} />);
+    expect(log.scrollTop).toBe(40);
+    fireEvent.scroll(log);
+    view.rerender(<ActivityLog label="Activity" entries={lines(13)} />);
+    expect(log.scrollTop).toBe(40);
+  });
+
+  it("stops following when a line is opened to be read, and follows again once it is closed at the end", async () => {
+    const user = userEvent.setup();
+    const entries = [...lines(5), line(6, { message: "Shell: build", detail: "npm run build" })];
+    const view = renderScreen(<ActivityLog label="Activity" entries={entries} />);
+    const log = screen.getByRole("log", { name: "Activity" });
+    measured(log);
+    const show = (...more: WorkflowActivityEntry[]) => view.rerender(<ActivityLog label="Activity" entries={[...entries, ...more]} />);
+    show(line(7));
+    expect(log.scrollTop).toBe(end(7));
+
+    // The opened detail makes the content taller than the slack allows: the reader is reading.
+    const shell = within(log).getByRole("button", { name: "Shell: build" });
+    await user.click(shell);
+    expect(within(log).getByText("npm run build")).toBeInTheDocument();
+    // Closed with nothing new in between, the box is at its end again and no scroll event says so.
+    await user.click(shell);
+    show(line(7), line(8));
+    expect(log.scrollTop).toBe(end(8));
+
+    // Opened again, a line that arrives meanwhile does not move the box.
+    await user.click(shell);
+    show(line(7), line(8), line(9));
+    expect(log.scrollTop).toBe(end(8));
   });
 });

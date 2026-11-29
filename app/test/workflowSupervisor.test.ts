@@ -228,6 +228,14 @@ describe('the snapshot', () => {
     expect(snapshot.activity.at(-1)?.seq).toBe(WORKFLOW_ACTIVITY_LIMIT + 5);
   });
 
+  it("keeps a line's detail in the snapshot, and no detail key for a line without one", () => {
+    let seq = 0;
+    const withDetail = applyWorkflowEvent(blank(), { event: 'activity', step: 's', message: 'Shell: list', level: 'info', detail: 'ls -la' }, () => ++seq);
+    expect(withDetail.snapshot.activity).toEqual([{ seq: 1, step: 's', message: 'Shell: list', level: 'info', detail: 'ls -la' }]);
+    const plain = applyWorkflowEvent(blank(), { event: 'activity', step: 's', message: 'Read a.md', level: 'info' }, () => ++seq);
+    expect(plain.snapshot.activity[0]).not.toHaveProperty('detail');
+  });
+
   it('adds a step the run line never listed rather than losing its event', () => {
     const before = blank();
     const { snapshot } = applyWorkflowEvent(before, { event: 'step', step: 'late', status: 'running', started_at: 1, finished_at: null, message: null }, () => 1);
