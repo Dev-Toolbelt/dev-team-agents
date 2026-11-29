@@ -50,8 +50,11 @@ export interface StreamHandle {
 }
 
 export function streamDevteam(options: StreamOptions): StreamHandle {
+  // The declaration goes after the subcommand, never before it. The CLI refuses a `workflow run`
+  // whose command line does not start with those two words (ADR-0073 section 4), because the
+  // providers' approval rules match that prefix; every streamed command accepts the flag here.
   const args = [...options.args, '--json'];
-  if (options.declarationFile !== undefined) args.unshift('--client-schemas', options.declarationFile);
+  if (options.declarationFile !== undefined) args.push('--client-schemas', options.declarationFile);
   const killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
   const protocolGraceMs = options.protocolGraceMs ?? PROTOCOL_GRACE_MS;
   const pipeGraceMs = options.pipeGraceMs ?? PIPE_GRACE_MS;

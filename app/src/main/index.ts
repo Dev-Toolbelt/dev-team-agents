@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { BrowserWindow, Menu, Notification, Tray, app, clipboard, nativeImage, screen, session, shell } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, clipboard, dialog, nativeImage, screen, session, shell } from 'electron';
 
 import { APP_ID, DISPLAY_NAME, aboutCredits, type AboutFacts } from './about.js';
 import { hasPendingWrites, settleInFlight, terminateInFlight } from '../cli/invoke.js';
@@ -31,6 +31,11 @@ import { TaskBoard, saveBoardSettings } from './taskBoard.js';
 import { registerTaskBoardIpc } from './taskBoardIpc.js';
 import { TaskGraphRunner } from './taskGraph.js';
 import { registerTaskGraphIpc } from './taskGraphIpc.js';
+import { registerWorkflowIpc } from './workflowIpc.js';
+import { openFilePreview } from './filePreview.js';
+import { openWorkflowPreview } from './workflowPreview.js';
+import { createWorkflowThumbnail } from './workflowThumbnail.js';
+import { WorkflowSupervisor } from './workflowSupervisor.js';
 import { loginItemOptions, loginItemState, shouldHideOnClose, trayTitle, trayTooltip } from './background.js';
 import { readSettings, writeBoardSettings, writeOpenAtLogin } from './settings.js';
 import { CHANNELS, CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, type BackgroundSettings, type NotificationFeed, type ProjectId } from '../shared/api.js';
@@ -148,6 +153,7 @@ let tray: Tray | null = null;
 let center: NotificationCenter | null = null;
 let board: TaskBoard | null = null;
 let graphs: TaskGraphRunner | null = null;
+let workflows: WorkflowSupervisor | null = null;
 /** The window is created hidden on a login launch: the user did not open the app. */
 let startHidden = false;
 /** A project a notification asked to show, delivered once the renderer can hear it. */
@@ -405,6 +411,8 @@ if (!primaryInstance) {
     center?.dispose();
     board?.dispose();
     graphs?.dispose();
+    // Closes each run's stdin; the CLI ends the provider child and the run as `stdin-closed`.
+    workflows?.stopAll();
     // Only cancellable plugin runs are ended; a write (bind, upgrade, prefs, skills...) is
     // never killed mid-write. Quit is held for up to WRITE_SETTLE_MS while writes finish,
     // then resumed. `writesSettled` makes the second `before-quit` pass straight through.
@@ -593,6 +601,49 @@ function onReady(): void {
         },
         next,
       ),
+  });
+
+  const supervisor = new WorkflowSupervisor({
+    emit: (message) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send(CHANNELS.workflowEvent, message);
+      }
+    },
+    notify: showNative,
+    showWindow: () => showWindow(),
+    log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
+  });
+  workflows = supervisor;
+  registerWorkflowIpc({
+    trustedRenderer: RENDERER_TARGET,
+    context: () => ipc.context(),
+    gatedContext: (command) => ipc.gatedContext(command),
+    supervisor,
+    showOpenDialog: (options) => {
+      const parent = BrowserWindow.getFocusedWindow();
+      const request = {
+        ...(options.title !== undefined ? { title: options.title } : {}),
+        properties: [...options.properties],
+        ...(options.filters !== undefined ? { filters: options.filters.map((filter) => ({ name: filter.name, extensions: [...filter.extensions] })) } : {}),
+      };
+      return parent !== null && !parent.isDestroyed() ? dialog.showOpenDialog(parent, request) : dialog.showOpenDialog(request);
+    },
+    showSaveDialog: (options) => {
+      const parent = BrowserWindow.getFocusedWindow();
+      const request = {
+        ...(options.title !== undefined ? { title: options.title } : {}),
+        defaultPath: join(app.getPath('downloads'), options.defaultName),
+        filters: options.filters.map((filter) => ({ name: filter.name, extensions: [...filter.extensions] })),
+      };
+      return parent !== null && !parent.isDestroyed() ? dialog.showSaveDialog(parent, request) : dialog.showSaveDialog(request);
+    },
+    showItemInFolder: (path) => shell.showItemInFolder(path),
+    thumbnail: (path, size) => createWorkflowThumbnail(path, size),
+    openPreview: (file, projectRoot) => openWorkflowPreview(file, projectRoot, app.isPackaged),
+    openFilePreview: (file, kind) => openFilePreview(file, kind, app.isPackaged),
+    openInSystem: (path) => shell.openPath(path),
+    writeClipboard: (text) => clipboard.writeText(text),
+    log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
   });
 
   registerNotificationIpc({

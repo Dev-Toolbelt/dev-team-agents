@@ -13,6 +13,7 @@
 
 import type { ProjectFolders, ProjectFoldersAnswer } from './projectFolders.js';
 import type { Provider } from './providers.js';
+import type { FileOpenMode } from './fileKinds.js';
 import type { AuthGateMode, AuthProvider } from './accountRules.js';
 
 export type { ProjectFolders, ProjectFoldersAnswer, AuthGateMode, AuthProvider };
@@ -303,6 +304,11 @@ export type DirectoryChoice =
 
 export type BindProvider = Provider;
 export type BindMode = 'auto' | 'link' | 'copy' | 'vendored';
+
+/** Whether a value read from outside the app is one of the four bind modes. */
+export function isBindMode(value: unknown): value is BindMode {
+  return value === 'auto' || value === 'link' || value === 'copy' || value === 'vendored';
+}
 
 /** The outcome of `renameProject`. */
 export type RenameProjectAnswer = { readonly ok: true } | { readonly ok: false; readonly message: string };
@@ -864,7 +870,8 @@ export interface IntegrationConfigWrite {
 
 /** `integration resources --json`. */
 export interface IntegrationResources {
-  readonly items: readonly { readonly value: string; readonly label: string }[];
+  /** `kind` is set where the listing tells its items apart (GitHub `owners`: `user` or `organization`). */
+  readonly items: readonly { readonly value: string; readonly label: string; readonly kind?: string }[];
   readonly truncated: boolean;
 }
 
@@ -1571,6 +1578,61 @@ export interface DevteamBridge {
   readonly taskGraph: (projectId: ProjectId) => Promise<TaskGraphResult>;
   /** Subscribe to one project's graph; `listener` hears every new result. Returns the unsubscribe. */
   readonly onTaskGraph: (projectId: ProjectId, listener: (result: TaskGraphResult) => void) => () => void;
+
+  // Project workflows (ADR-0073). The CLI owns the workflow and its steps; the main process owns
+  // the one `devteam workflow run` child per project folder and keeps the run's latest state, so a
+  // screen that mounts late asks `workflowSnapshot` and then listens with `onWorkflowEvent`. The
+  // renderer never names a path: a folder, and each client file, is chosen in a main-process
+  // dialog and referred to afterwards by the path or id main handed back.
+  /** `workflow list`: every workflow with its steps and the inputs it asks for. */
+  readonly workflowList: () => Promise<OperationResult<WorkflowList>>;
+  /** Opens the native folder picker, which may create a folder. Spawns nothing. */
+  readonly chooseWorkflowFolder: () => Promise<DirectoryChoice>;
+  /** Opens a multi-select file dialog filtered to the input's extensions. Spawns nothing. */
+  readonly chooseWorkflowInputs: (workflow: string, key: string) => Promise<WorkflowInputChoice>;
+  /** A thumbnail of a file `chooseWorkflowInputs` returned in this session, rendered by the main process. Spawns nothing. */
+  readonly workflowInputPreview: (id: string) => Promise<WorkflowInputPreview>;
+  /**
+   * Opens a file `chooseWorkflowInputs` returned: `preview` in the app's own preview window (an
+   * image, an audio file or a PDF), `system` with the operating system's default program.
+   */
+  readonly openWorkflowInput: (id: string, mode: FileOpenMode) => Promise<WorkflowActionAnswer>;
+  /** `detect` for a folder `chooseWorkflowFolder` returned: the AI tools found on this machine. */
+  readonly workflowDetect: (projectPath: string) => Promise<OperationResult<DetectReport>>;
+  /** `workflow preflight`: what stops Start from being enabled, with the fix for each. May be asked before the form is complete. */
+  readonly workflowPreflight: (request: WorkflowPreflightRequest) => Promise<OperationResult<WorkflowPreflight>>;
+  /** Starts the run and returns its first snapshot; refused while that folder already has a run. */
+  readonly workflowStart: (request: WorkflowRequest) => Promise<WorkflowStartAnswer>;
+  /** Continues the folder's last run at the first step that is not done. */
+  readonly workflowResume: (projectPath: string) => Promise<WorkflowStartAnswer>;
+  /** Closes the run's stream; the CLI ends it as `stdin-closed`. A no-op without a live run. */
+  readonly workflowStop: (projectPath: string) => Promise<WorkflowActionAnswer>;
+  /** The latest state of the folder's run in this session, or `null` when none ran. */
+  readonly workflowSnapshot: (projectPath: string) => Promise<WorkflowSnapshot | null>;
+  /** `workflow status`: the stored record of the folder's last run, across app launches. */
+  readonly workflowStatus: (projectPath: string) => Promise<OperationResult<WorkflowStatus>>;
+  /** `workflow artifact`: the documents a step produced. */
+  readonly workflowArtifact: (projectPath: string, step: string) => Promise<OperationResult<WorkflowArtifacts>>;
+  /** Shows one artifact in the OS file manager. */
+  readonly revealWorkflowArtifact: (projectPath: string, step: string, key: string) => Promise<WorkflowActionAnswer>;
+  /**
+   * Previews one `.html` artifact in a sandboxed window of this app with no network (label it
+   * "Preview", not "Open in browser"). A Markdown artifact is refused; it is shown, copied or revealed instead.
+   */
+  readonly openWorkflowArtifact: (projectPath: string, step: string, key: string) => Promise<WorkflowActionAnswer>;
+  /** Puts one artifact's text on the clipboard. */
+  readonly copyWorkflowArtifact: (projectPath: string, step: string, key: string) => Promise<WorkflowActionAnswer>;
+  /**
+   * A thumbnail of one image in a directory artifact (a logo kit), rendered by the main process from
+   * a path the CLI named for that step. `{ ok: false }` for anything it will not render. Never a path.
+   */
+  readonly workflowArtifactPreview: (projectPath: string, step: string, key: string, file: string) => Promise<WorkflowInputPreview>;
+  /** Saves one file of a directory artifact where the user chooses in a system save dialog; the chosen path never comes back. */
+  readonly saveWorkflowArtifactFile: (projectPath: string, step: string, key: string, file: string) => Promise<WorkflowSaveAnswer>;
+  /** Saves a directory artifact as one .zip where the user chooses in a system save dialog; the chosen path never comes back. */
+  readonly saveWorkflowArtifactZip: (projectPath: string, step: string, key: string) => Promise<WorkflowSaveAnswer>;
+  /** Called with every event of every run, in order, until unsubscribed. */
+  readonly onWorkflowEvent: (listener: (message: WorkflowEventMessage) => void) => () => void;
 }
 
 export type NotificationLevel = 'info' | 'warning' | 'critical';
@@ -2016,6 +2078,299 @@ export interface AuthSignUpPending {
   readonly pending: true;
 }
 
+// ── project workflows (ADR-0073) ─────────────────────────────────────────────
+
+/** One step of a workflow definition, as `workflow list` reports it. */
+export interface WorkflowStepDefinition {
+  readonly id: string;
+  readonly title: string;
+  /** Display text only (ADR-0073), never a stored estimate. `null` when the definition gives none. */
+  readonly approx_minutes: number | null;
+  /** `builtin` for a step the CLI runs itself, `command` for one a provider runs; others are shown as given. */
+  readonly kind: string;
+}
+
+/** One kind of client file a workflow asks for. */
+export interface WorkflowInputDefinition {
+  readonly key: string;
+  readonly label: string;
+  /** Fewest files the workflow needs for this key; `0` means optional. */
+  readonly min: number;
+  /** Lowercase, without the dot. */
+  readonly extensions: readonly string[];
+}
+
+export interface WorkflowDefinition {
+  readonly name: string;
+  readonly title: string;
+  readonly description: string | null;
+  readonly steps: readonly WorkflowStepDefinition[];
+  readonly inputs: readonly WorkflowInputDefinition[];
+}
+
+export interface WorkflowList {
+  readonly workflows: readonly WorkflowDefinition[];
+}
+
+export interface WorkflowCheck {
+  readonly id: string;
+  readonly ok: boolean;
+  readonly message: string;
+  /** What fixes a failed check: an instruction, or numbered steps one per line, shown as text. `null` when there is none. */
+  readonly fix: string | null;
+  /** A command the person runs in a terminal as part of that fix, offered with a copy button. Absent or `null` for most checks. */
+  readonly command?: string | null;
+}
+
+/** `workflow preflight`. Start is enabled only when `ready`. */
+export interface WorkflowPreflight {
+  readonly ready: boolean;
+  readonly checks: readonly WorkflowCheck[];
+}
+
+export type WorkflowVisibility = 'private' | 'public';
+
+/**
+ * What the intake screen sends to preflight and to start. `path` is a folder
+ * `chooseWorkflowFolder` handed back; each id in `inputs` is one `chooseWorkflowInputs`
+ * returned. Main resolves them to paths; none of them crosses the bridge.
+ */
+export interface WorkflowRequest {
+  readonly workflow: string;
+  readonly path: string;
+  readonly provider: Provider;
+  /** `owner/name` on GitHub. */
+  readonly repository: string;
+  readonly visibility: WorkflowVisibility;
+  /** How the framework is bound into the new project; the CLI's own default is `auto`. */
+  readonly mode: BindMode;
+  /** Input key to the file ids chosen for it. */
+  readonly inputs: Readonly<Record<string, readonly string[]>>;
+}
+
+/**
+ * What preflight is asked with. It may come before the form is complete, so that each part of the
+ * screen can show its own check: no tool yet is `null`, no usable repository yet is `''`.
+ */
+export type WorkflowPreflightRequest = Omit<WorkflowRequest, 'provider' | 'repository'> & {
+  readonly provider: Provider | null;
+  readonly repository: string;
+};
+
+/** One client file the user chose. The path stays in the main process. */
+export interface WorkflowInputFile {
+  readonly id: string;
+  readonly name: string;
+  /** Bytes. */
+  readonly size: number;
+}
+
+/**
+ * A small preview of one chosen client file, as a `data:image/png;base64,` URL the CSP allows.
+ * `ok: false` for an id main did not hand out, a file that is gone or changed, a kind of file with
+ * no preview, or a result over the size cap. Never carries a path or a name.
+ */
+export type WorkflowInputPreview = { readonly ok: true; readonly dataUrl: string } | { readonly ok: false };
+
+export type WorkflowInputChoice =
+  | {
+      readonly chosen: true;
+      readonly files: readonly WorkflowInputFile[];
+      /** One sentence per file that was not accepted (wrong extension, not a file, over a cap). */
+      readonly refused: readonly string[];
+    }
+  /** The dialog was dismissed, or the request was refused (`message` says why). */
+  | { readonly chosen: false; readonly message?: string };
+
+/** Caps `chooseWorkflowInputs` and the start request enforce. Shared so the screen can say them. */
+export const WORKFLOW_INPUT_LIMITS = {
+  /** Files in one choice, and files across one request. */
+  maxFiles: 20,
+  /** Bytes across one choice, and across one request. */
+  maxTotalBytes: 100 * 1024 * 1024,
+} as const;
+
+export type WorkflowStepStatus = 'pending' | 'running' | 'done' | 'failed' | 'needs-input' | 'interrupted';
+export type WorkflowSubstepStatus = 'running' | 'done' | 'failed' | 'skipped';
+export type WorkflowActivityLevel = 'info' | 'warn' | 'error';
+/**
+ * Why a run ended. `stdin-closed` is a stop the user asked for. A run whose child died without
+ * writing `end` is reported as `failed`, with `problem` saying why.
+ */
+export type WorkflowEndReason = 'completed' | 'failed' | 'needs-input' | 'stdin-closed';
+
+export interface WorkflowStepSummary {
+  readonly id: string;
+  readonly title: string;
+  readonly approx_minutes: number | null;
+  readonly status: WorkflowStepStatus;
+}
+
+/** A finding as the doctor reports it, and whether the run repaired it. */
+export interface WorkflowFinding {
+  readonly level: string;
+  readonly category: string;
+  readonly message: string;
+  readonly hint: string | null;
+  readonly fixed: boolean;
+}
+
+/** `run`, `step`, `substep`, `finding`, `activity` and `end` lines of the stream, parsed. */
+export type WorkflowEvent =
+  | {
+      readonly event: 'run';
+      readonly workflow: string;
+      readonly run_id: string;
+      readonly steps: readonly WorkflowStepSummary[];
+    }
+  | {
+      readonly event: 'step';
+      readonly step: string;
+      readonly status: WorkflowStepStatus;
+      /** Epoch seconds, or `null` when the step has not started or finished. */
+      readonly started_at: number | null;
+      readonly finished_at: number | null;
+      readonly message: string | null;
+    }
+  | {
+      readonly event: 'substep';
+      readonly step: string;
+      readonly id: string;
+      readonly title: string;
+      readonly status: WorkflowSubstepStatus;
+      readonly message: string | null;
+    }
+  | { readonly event: 'finding'; readonly step: string; readonly finding: WorkflowFinding }
+  | {
+      readonly event: 'activity';
+      readonly step: string;
+      readonly message: string;
+      readonly level: WorkflowActivityLevel;
+      /** Set by the main process: the entry's number in the run's activity log. */
+      readonly seq?: number;
+    }
+  | {
+      readonly event: 'end';
+      readonly reason: WorkflowEndReason;
+      readonly failed_step: string | null;
+      /** Only on an `end` main composed because the child died without writing one. */
+      readonly problem?: string;
+    };
+
+/** One event of one folder's run, as pushed to the renderer. */
+export interface WorkflowEventMessage {
+  readonly projectPath: string;
+  readonly event: WorkflowEvent;
+}
+
+export interface WorkflowSubstepState {
+  readonly id: string;
+  readonly title: string;
+  readonly status: WorkflowSubstepStatus;
+  readonly message: string | null;
+}
+
+export interface WorkflowStepState extends WorkflowStepSummary {
+  readonly started_at: number | null;
+  readonly finished_at: number | null;
+  readonly message: string | null;
+  readonly substeps: readonly WorkflowSubstepState[];
+  readonly findings: readonly WorkflowFinding[];
+}
+
+export interface WorkflowActivityEntry {
+  /** Increases by one per entry for the whole run, so a renderer can tell which it already has. */
+  readonly seq: number;
+  readonly step: string;
+  readonly message: string;
+  readonly level: WorkflowActivityLevel;
+}
+
+/**
+ * The latest state of one folder's run, kept by the main process for the session. A screen that
+ * mounts mid-run reads it with `workflowSnapshot`, then applies `onWorkflowEvent` messages; an
+ * `activity` event carries the `seq` of its entry, so one already in the snapshot is skipped.
+ */
+export interface WorkflowSnapshot {
+  readonly projectPath: string;
+  /** `null` until the stream's first line arrives. */
+  readonly workflow: string | null;
+  readonly run_id: string | null;
+  /** `starting` is the time before the first `run` line. */
+  readonly state: 'starting' | 'running' | 'ended';
+  readonly steps: readonly WorkflowStepState[];
+  /** The newest entries only; older ones are dropped past a cap. */
+  readonly activity: readonly WorkflowActivityEntry[];
+  /** `null` while running. */
+  readonly end: { readonly reason: WorkflowEndReason; readonly failed_step: string | null } | null;
+  /** Why the run ended without the CLI saying so (it could not start, or died); otherwise `null`. */
+  readonly problem: string | null;
+}
+
+export type WorkflowStartAnswer =
+  | { readonly started: true; readonly snapshot: WorkflowSnapshot }
+  | { readonly started: false; readonly message: string };
+
+export type WorkflowActionAnswer = { readonly ok: true } | { readonly ok: false; readonly message: string };
+
+/** One step as the stored run record keeps it. */
+export interface WorkflowRecordStep {
+  readonly id: string;
+  readonly status: WorkflowStepStatus;
+  readonly started_at: number | null;
+  readonly finished_at: number | null;
+  readonly message: string | null;
+}
+
+/** The stored record of a folder's last run. Holds no token and no file content. */
+export interface WorkflowRunRecord {
+  readonly workflow: string;
+  readonly run_id: string;
+  readonly provider: string | null;
+  readonly repository: string | null;
+  readonly visibility: WorkflowVisibility | null;
+  /** The bind mode the run used; `null` when the record predates the field or names an unknown one. */
+  readonly mode: BindMode | null;
+  readonly steps: readonly WorkflowRecordStep[];
+}
+
+/** `workflow status`: `run` is `null` when the folder never ran one. */
+export interface WorkflowStatus {
+  readonly run: WorkflowRunRecord | null;
+}
+
+/** One document a finished step produced. */
+export interface WorkflowArtifact {
+  readonly key: string;
+  readonly path: string;
+  readonly kind: string;
+  /** The text, when the CLI included it (text under its size cap); `null` otherwise. */
+  readonly content: string | null;
+  /** The files of a directory artifact, when the CLI listed them; absent for any other artifact. */
+  readonly files?: readonly WorkflowArtifactFile[];
+  /** `true` when the CLI cut `files` short. */
+  readonly truncated?: boolean;
+}
+
+/** One file inside a directory artifact. `path` is relative to the project folder. */
+export interface WorkflowArtifactFile {
+  /** The file's name inside the directory; never holds a path separator. */
+  readonly name: string;
+  readonly path: string;
+  /** `image`, `markdown` or `file`. */
+  readonly kind: string;
+  readonly size: number;
+}
+
+/** What saving an artifact file or archive came to. `cancelled` is the user closing the dialog; it is not an error. */
+export type WorkflowSaveAnswer =
+  | { readonly saved: true }
+  | { readonly saved: false; readonly cancelled: boolean; readonly message?: string };
+
+export interface WorkflowArtifacts {
+  readonly artifacts: readonly WorkflowArtifact[];
+}
+
 /** The channel names, shared so main and preload cannot disagree about a string. */
 export const CHANNELS = {
   buildInfo: 'devteam:build-info',
@@ -2117,4 +2472,25 @@ export const CHANNELS = {
   taskGraphUnsubscribe: 'devteam:task-graph-unsubscribe',
   /** Main → renderer push of a `TaskGraphUpdate`. */
   taskGraphChanged: 'devteam:task-graph-changed',
+  workflowList: 'devteam:workflow-list',
+  chooseWorkflowFolder: 'devteam:choose-workflow-folder',
+  chooseWorkflowInputs: 'devteam:choose-workflow-inputs',
+  workflowInputPreview: 'devteam:workflow-input-preview',
+  openWorkflowInput: 'devteam:workflow-input-open',
+  workflowDetect: 'devteam:workflow-detect',
+  workflowPreflight: 'devteam:workflow-preflight',
+  workflowStart: 'devteam:workflow-start',
+  workflowResume: 'devteam:workflow-resume',
+  workflowStop: 'devteam:workflow-stop',
+  workflowSnapshot: 'devteam:workflow-snapshot',
+  workflowStatus: 'devteam:workflow-status',
+  workflowArtifact: 'devteam:workflow-artifact',
+  revealWorkflowArtifact: 'devteam:reveal-workflow-artifact',
+  openWorkflowArtifact: 'devteam:open-workflow-artifact',
+  copyWorkflowArtifact: 'devteam:copy-workflow-artifact',
+  workflowArtifactPreview: 'devteam:workflow-artifact-preview',
+  saveWorkflowArtifactFile: 'devteam:save-workflow-artifact-file',
+  saveWorkflowArtifactZip: 'devteam:save-workflow-artifact-zip',
+  /** Main → renderer push of a `WorkflowEventMessage`. */
+  workflowEvent: 'devteam:workflow-event',
 } as const;

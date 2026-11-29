@@ -1,0 +1,884 @@
+/**
+ * The IPC channels for project workflows (ADR-0073).
+ *
+ * Same door as `ipc.ts`: every channel goes through `trustedHandler`, every argument from the
+ * renderer is re-checked here (a type is a compile-time claim, and this is a process boundary),
+ * and **the renderer never names a path**. A folder is one `chooseWorkflowFolder` handed back; a
+ * client file is an id `chooseWorkflowInputs` handed back, resolved to its path here and checked
+ * again (a regular file, the input's extension, the size caps) at the moment it is used; an
+ * artifact is opened only at a path the CLI itself returned for that project's step, proven to be
+ * inside the project folder.
+ *
+ * `createWorkflowHandlers` holds the logic and imports nothing from `electron`, so the tests drive
+ * it against a real fake CLI; `registerWorkflowIpc` only binds it to the channels.
+ */
+
+import { randomUUID } from 'node:crypto';
+import { lstat, realpath, stat } from 'node:fs/promises';
+import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path';
+
+import { ipcMain } from 'electron';
+
+import {
+  startWorkflowRun,
+  workflowArtifacts,
+  workflowExport,
+  workflowList,
+  workflowPreflight,
+  workflowStatus,
+  WORKFLOW_INPUT_KEY,
+  WORKFLOW_NAME,
+  WORKFLOW_REPOSITORY,
+  WORKFLOW_STEP_ID,
+  isPlainFileName,
+  type WorkflowInvocation,
+} from '../cli/workflowOperations.js';
+import { detect } from '../cli/onboardingOperations.js';
+import type { CliContext } from '../cli/operations.js';
+import {
+  CHANNELS,
+  WORKFLOW_INPUT_LIMITS,
+  isBindMode,
+  type DetectReport,
+  type DirectoryChoice,
+  type OperationResult,
+  type WorkflowActionAnswer,
+  type WorkflowArtifactFile,
+  type WorkflowArtifacts,
+  type WorkflowDefinition,
+  type WorkflowInputChoice,
+  type WorkflowInputFile,
+  type WorkflowInputPreview,
+  type WorkflowList,
+  type WorkflowPreflight,
+  type WorkflowPreflightRequest,
+  type WorkflowRequest,
+  type WorkflowSaveAnswer,
+  type WorkflowSnapshot,
+  type WorkflowStartAnswer,
+  type WorkflowStatus,
+} from '../shared/api.js';
+import { filePreviewKind, kindOfName, wantsThumbnail, type FilePreviewKind } from '../shared/fileKinds.js';
+import { PROVIDERS, type Provider } from '../shared/providers.js';
+import { trustedHandler, type RendererTarget } from './security.js';
+import type { WorkflowSupervisor } from './workflowSupervisor.js';
+import { WORKFLOW_THUMBNAIL_SIZE } from './workflowThumbnail.js';
+
+/** Extensions an artifact may be opened or revealed with: documents, never something executable. */
+export const WORKFLOW_ARTIFACT_EXTENSIONS: readonly string[] = ['.md', '.html'];
+/** File ids main remembers at once; the oldest are forgotten past it. */
+export const WORKFLOW_INPUT_REGISTRY_LIMIT = 200;
+/** The longest `data:` URL a thumbnail may be returned as; anything larger is refused. */
+export const WORKFLOW_PREVIEW_MAX_CHARS = 400_000;
+/** Extensions a kit image may be rendered with. */
+export const WORKFLOW_IMAGE_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif'];
+/** Thumbnail jobs main runs at once; a kit has a dozen images and each decodes in memory. */
+export const WORKFLOW_THUMBNAIL_CONCURRENCY = 4;
+/** Thumbnail requests that may wait for a slot; a gallery asks for a dozen, so beyond this the request is refused. */
+export const WORKFLOW_PREVIEW_MAX_QUEUED = 32;
+/** How long one step's artifact listing is reused by previews, so a gallery runs the CLI once. */
+export const WORKFLOW_LISTING_TTL_MS = 5_000;
+const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+
+export interface OpenDialogOptions {
+  readonly title?: string;
+  readonly properties: readonly ('openFile' | 'openDirectory' | 'multiSelections' | 'createDirectory')[];
+  readonly filters?: readonly {
+    readonly name: string;
+    readonly extensions: readonly string[];
+  }[];
+}
+
+export interface SaveDialogOptions {
+  readonly title?: string;
+  /** The suggested file name, never a path. */
+  readonly defaultName: string;
+  readonly filters: readonly { readonly name: string; readonly extensions: readonly string[] }[];
+}
+
+export interface WorkflowIpcDeps {
+  /** Who may call these channels; see `trustedHandler` in `security.ts`. */
+  readonly trustedRenderer: Pick<RendererTarget, 'indexUrl' | 'devServerOrigin'>;
+  readonly context: () => Promise<CliContext | null>;
+  /** `context()` for a command in `compat.MUTATING`, or `null` when it must not run ungated. */
+  readonly gatedContext: (command: string) => Promise<CliContext | null>;
+  readonly supervisor: WorkflowSupervisor;
+  readonly showOpenDialog: (options: OpenDialogOptions) => Promise<{
+    readonly canceled: boolean;
+    readonly filePaths: readonly string[];
+  }>;
+  /** The system save dialog; a path comes back only here, in main, and never goes to the renderer. */
+  readonly showSaveDialog: (options: SaveDialogOptions) => Promise<{ readonly canceled: boolean; readonly filePath?: string }>;
+  /** `shell.showItemInFolder`. */
+  readonly showItemInFolder: (path: string) => void;
+  /** A `data:image/png;base64,` thumbnail of a file, or `null`. May throw; the handler treats that as `null`. */
+  readonly thumbnail: (path: string, size: number) => Promise<string | null>;
+  /** Opens an HTML document in the app's own sandboxed preview window (`workflowPreview.ts`). Both paths are real paths. */
+  readonly openPreview: (file: string, projectRoot: string) => void;
+  /** Opens an image, an audio file or a PDF in the app's own preview window (`filePreview.ts`). `file` is a real path. */
+  readonly openFilePreview: (file: string, kind: FilePreviewKind) => void;
+  /** `shell.openPath`: the operating system's default program for the file. Resolves to an error text, empty on success. */
+  readonly openInSystem: (path: string) => Promise<string>;
+  /** The plain clipboard; an artifact is a document, not a secret. */
+  readonly writeClipboard: (text: string) => Promise<void>;
+  readonly log?: (message: string) => void;
+  /** The clock the listing cache reads, in milliseconds. */
+  readonly now?: () => number;
+}
+
+const NO_CLI: Extract<OperationResult<never>, { ok: false }> = {
+  ok: false,
+  kind: 'unavailable',
+  message: 'No `devteam` CLI was found on this host.',
+  hint: 'Install it with the devteam installer, or point the app at one with DEVTEAM_CLI_PATH.',
+  exitCode: null,
+  command: 'devteam',
+  durationMs: 0,
+};
+
+function refusedResult(command: string, message: string): Extract<OperationResult<never>, { ok: false }> {
+  return {
+    ok: false,
+    kind: 'refused',
+    message,
+    exitCode: null,
+    command: `devteam ${command}`,
+    durationMs: 0,
+  };
+}
+
+const refusedAction = (message: string): WorkflowActionAnswer => ({
+  ok: false,
+  message,
+});
+const NOT_OFFERED = 'This app never offered that folder. Choose it again.';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/**
+ * The renderer's request, rebuilt from `unknown`, or the reason it was refused.
+ *
+ * A start needs every field. A preflight (`partial`) may leave the tool out (`null`) and the
+ * repository empty: the checks then say so, each beside the part of the screen it belongs to,
+ * which is how a section validates itself before the whole form is filled in.
+ */
+export function parseWorkflowRequest(raw: unknown): WorkflowRequest | string;
+export function parseWorkflowRequest(raw: unknown, partial: true): WorkflowPreflightRequest | string;
+export function parseWorkflowRequest(raw: unknown, partial = false): WorkflowPreflightRequest | string {
+  if (!isRecord(raw)) return 'a workflow request must be an object';
+  const { workflow, path, provider, repository, visibility, mode, inputs } = raw;
+  if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return 'that is not a workflow name';
+  if (typeof path !== 'string') return 'a workflow request must name a string `path`';
+  const noProvider = partial && provider === null;
+  if (!noProvider && !PROVIDERS.includes(provider as Provider)) return 'that is not a provider this app knows';
+  const noRepository = partial && repository === '';
+  if (!noRepository && (typeof repository !== 'string' || !WORKFLOW_REPOSITORY.test(repository) || /^\.{1,2}$/.test(repository.split('/')[1] ?? ''))) {
+    return 'a repository is `owner/name`';
+  }
+  if (visibility !== 'private' && visibility !== 'public') return 'visibility is private or public';
+  if (!isBindMode(mode)) return 'a bind mode is link, auto, copy or vendored';
+  if (!isRecord(inputs)) return '`inputs` must be an object';
+  const rebuilt: Record<string, string[]> = {};
+  for (const [key, ids] of Object.entries(inputs)) {
+    if (!WORKFLOW_INPUT_KEY.test(key)) return 'an input key is lowercase letters, digits, hyphens and underscores';
+    if (
+      !Array.isArray(ids) ||
+      ids.length > WORKFLOW_INPUT_LIMITS.maxFiles ||
+      !ids.every((entry): entry is string => typeof entry === 'string')
+    ) {
+      return `the files for \`${key}\` are not a short list of ids`;
+    }
+    rebuilt[key] = [...new Set(ids)];
+  }
+  return {
+    workflow,
+    path,
+    provider: noProvider ? null : (provider as Provider),
+    repository: noRepository ? '' : String(repository),
+    visibility,
+    mode,
+    inputs: rebuilt,
+  };
+}
+
+function insideFolder(root: string, target: string): boolean {
+  const rel = relative(root, target);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/**
+ * Whether the CLI's artifact path is a document this app may hand to the OS: a regular file with
+ * an allowed extension that lies inside the project folder once both sides are resolved through
+ * `realpath`, so a symlink that leads out is judged by where it lands. A relative path is the
+ * project's own. With `allowDirectory` a directory inside the project also passes: revealing a
+ * folder of generated files (a logo kit) in the file manager opens nothing.
+ */
+export async function artifactPathProblem(
+  projectPath: string,
+  artifactPath: string,
+  allowDirectory = false,
+): Promise<PathAnswer> {
+  return pathInsideProject(projectPath, artifactPath, {
+    noun: 'document',
+    allowDirectory,
+    extensions: WORKFLOW_ARTIFACT_EXTENSIONS,
+    wrongKind: 'Only Markdown and HTML documents can be opened from here.',
+  });
+}
+
+/**
+ * Whether a file a directory artifact lists may be read by this app: a regular file that lies
+ * inside the project folder once both sides are resolved through `realpath`, with one of the
+ * allowed extensions when `extensions` is given. A relative path is the project's own.
+ */
+export async function artifactFileProblem(
+  projectPath: string,
+  filePath: string,
+  extensions?: readonly string[],
+): Promise<PathAnswer> {
+  return pathInsideProject(projectPath, filePath, {
+    noun: 'file',
+    allowDirectory: false,
+    ...(extensions !== undefined ? { extensions } : {}),
+    wrongKind: 'That kind of file is not shown here.',
+  });
+}
+
+type PathAnswer = { readonly ok: true; readonly path: string } | { readonly ok: false; readonly message: string };
+
+/** The one check behind both functions above: resolve both sides, stay inside, then kind and type. */
+async function pathInsideProject(
+  projectPath: string,
+  target: string,
+  rule: {
+    readonly noun: 'document' | 'file';
+    readonly allowDirectory: boolean;
+    readonly extensions?: readonly string[];
+    readonly wrongKind: string;
+  },
+): Promise<PathAnswer> {
+  const root = await realpath(projectPath).catch(() => null);
+  const real = await realpath(resolve(projectPath, target)).catch(() => null);
+  if (root === null || real === null) return { ok: false, message: `That ${rule.noun} could not be found on disk.` };
+  if (!insideFolder(root, real)) return { ok: false, message: `That ${rule.noun} is outside the project folder.` };
+  const info = await stat(real).catch(() => null);
+  if (rule.allowDirectory && info !== null && info.isDirectory()) return { ok: true, path: real };
+  if (rule.extensions !== undefined && !rule.extensions.includes(extname(real).toLowerCase())) {
+    return { ok: false, message: rule.wrongKind };
+  }
+  if (info === null || !info.isFile()) {
+    return { ok: false, message: rule.noun === 'document' ? 'That document is not a regular file.' : 'That is not a regular file.' };
+  }
+  return { ok: true, path: real };
+}
+
+const QUEUE_FULL = Symbol('queue full');
+
+/**
+ * Runs jobs at most `max` at a time; the rest wait their turn in arrival order, up to `maxQueued`.
+ * Past that a job is not run at all and the answer is `QUEUE_FULL`. A job that throws still hands
+ * its slot on.
+ */
+function limiter(max: number, maxQueued: number): <T>(job: () => Promise<T>) => Promise<T | typeof QUEUE_FULL> {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(job: () => Promise<T>): Promise<T | typeof QUEUE_FULL> => {
+    if (active < max) active += 1;
+    else if (waiting.length >= maxQueued) return QUEUE_FULL;
+    else await new Promise<void>((resume) => waiting.push(resume)); // the finishing job hands its slot over
+    try {
+      return await job();
+    } finally {
+      const next = waiting.shift();
+      if (next !== undefined) next();
+      else active -= 1;
+    }
+  };
+}
+
+interface RememberedFile {
+  readonly path: string;
+  readonly name: string;
+  readonly workflow: string;
+  readonly key: string;
+}
+
+export interface WorkflowHandlers {
+  readonly workflowList: () => Promise<OperationResult<WorkflowList>>;
+  readonly chooseWorkflowFolder: () => Promise<DirectoryChoice>;
+  readonly chooseWorkflowInputs: (workflow: unknown, key: unknown) => Promise<WorkflowInputChoice>;
+  readonly workflowInputPreview: (id: unknown) => Promise<WorkflowInputPreview>;
+  readonly openWorkflowInput: (id: unknown, mode: unknown) => Promise<WorkflowActionAnswer>;
+  readonly workflowDetect: (projectPath: unknown) => Promise<OperationResult<DetectReport>>;
+  readonly workflowPreflight: (request: unknown) => Promise<OperationResult<WorkflowPreflight>>;
+  readonly workflowStart: (request: unknown) => Promise<WorkflowStartAnswer>;
+  readonly workflowResume: (projectPath: unknown) => Promise<WorkflowStartAnswer>;
+  readonly workflowStop: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
+  readonly workflowSnapshot: (projectPath: unknown) => Promise<WorkflowSnapshot | null>;
+  readonly workflowStatus: (projectPath: unknown) => Promise<OperationResult<WorkflowStatus>>;
+  readonly workflowArtifact: (projectPath: unknown, step: unknown) => Promise<OperationResult<WorkflowArtifacts>>;
+  readonly revealWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown) => Promise<WorkflowActionAnswer>;
+  readonly openWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown) => Promise<WorkflowActionAnswer>;
+  readonly copyWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown) => Promise<WorkflowActionAnswer>;
+  readonly workflowArtifactPreview: (projectPath: unknown, step: unknown, key: unknown, file: unknown) => Promise<WorkflowInputPreview>;
+  readonly saveWorkflowArtifactFile: (projectPath: unknown, step: unknown, key: unknown, file: unknown) => Promise<WorkflowSaveAnswer>;
+  readonly saveWorkflowArtifactZip: (projectPath: unknown, step: unknown, key: unknown) => Promise<WorkflowSaveAnswer>;
+}
+
+export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers {
+  /** Folders `chooseWorkflowFolder` has handed back this session, by resolved path. */
+  const offered = new Set<string>();
+  const files = new Map<string, RememberedFile>();
+  let definitions: readonly WorkflowDefinition[] | null = null;
+  const thumbnailSlot = limiter(WORKFLOW_THUMBNAIL_CONCURRENCY, WORKFLOW_PREVIEW_MAX_QUEUED);
+  const now = deps.now ?? Date.now;
+  /** A step's artifact listing, shared by the previews of one gallery for a few seconds. Saves never read it. */
+  const listings = new Map<string, { readonly at: number; readonly answer: ReturnType<typeof workflowArtifacts> }>();
+  /** Folders with a save in progress: one dialog and one export at a time per project. */
+  const saving = new Set<string>();
+
+  /** The thumbnail of a file already validated, or `null`. */
+  const encodeThumbnail = async (path: string): Promise<string | null> => {
+    const dataUrl = await deps.thumbnail(path, WORKFLOW_THUMBNAIL_SIZE);
+    return dataUrl === null || dataUrl.length > WORKFLOW_PREVIEW_MAX_CHARS || !PNG_DATA_URL.test(dataUrl) ? null : dataUrl;
+  };
+  /** `encodeThumbnail` in a slot: a few at once, a bounded line behind them, `null` when the line is full. */
+  const render = async (path: string): Promise<string | null> => {
+    const dataUrl = await thumbnailSlot(() => encodeThumbnail(path));
+    return dataUrl === QUEUE_FULL ? null : dataUrl;
+  };
+
+  const folderOf = (path: unknown): string | null =>
+    typeof path === 'string' && path !== '' && offered.has(resolve(path)) ? resolve(path) : null;
+
+  function remember(entry: RememberedFile): string {
+    const id = randomUUID();
+    files.set(id, entry);
+    while (files.size > WORKFLOW_INPUT_REGISTRY_LIMIT) {
+      const oldest = files.keys().next();
+      if (oldest.done === true) break;
+      files.delete(oldest.value);
+    }
+    return id;
+  }
+
+  async function definitionsFor(ctx: CliContext): Promise<readonly WorkflowDefinition[] | string> {
+    if (definitions !== null) return definitions;
+    const listed = await workflowList(ctx);
+    if (!listed.ok) return listed.message;
+    definitions = listed.data.workflows;
+    return definitions;
+  }
+
+  /** A file's size when it is a regular file with one of the extensions, else why not. */
+  async function checkFile(path: string, extensions: readonly string[]): Promise<number | string> {
+    const name = basename(path);
+    const extension = extname(name).slice(1).toLowerCase();
+    if (extensions.length > 0 && !extensions.includes(extension)) return `${name}: this kind of file is not accepted here.`;
+    const info = await stat(path).catch(() => null);
+    if (info === null || !info.isFile()) return `${name}: not a regular file.`;
+    return info.size;
+  }
+
+  /** The request's file ids as `key=path` pairs, each checked again now. */
+  async function resolveInputs(ctx: CliContext, request: WorkflowPreflightRequest): Promise<WorkflowInvocation['inputs'] | string> {
+    const defined = await definitionsFor(ctx);
+    if (typeof defined === 'string') return defined;
+    const definition = defined.find((entry) => entry.name === request.workflow);
+    if (definition === undefined) return 'That workflow is not one the CLI lists.';
+    const resolved: { key: string; path: string }[] = [];
+    let total = 0;
+    for (const [key, ids] of Object.entries(request.inputs)) {
+      const input = definition.inputs.find((entry) => entry.key === key);
+      if (input === undefined) return `\`${key}\` is not an input of this workflow.`;
+      for (const id of ids) {
+        const remembered = files.get(id);
+        if (remembered === undefined || remembered.workflow !== request.workflow || remembered.key !== key) {
+          return 'A chosen file is no longer available. Choose it again.';
+        }
+        const size = await checkFile(remembered.path, input.extensions);
+        if (typeof size === 'string') return size;
+        total += size;
+        resolved.push({ key, path: remembered.path });
+      }
+    }
+    if (resolved.length > WORKFLOW_INPUT_LIMITS.maxFiles) return `At most ${String(WORKFLOW_INPUT_LIMITS.maxFiles)} files can be sent.`;
+    if (total > WORKFLOW_INPUT_LIMITS.maxTotalBytes) return 'Those files are too large to send together.';
+    return resolved;
+  }
+
+  async function invocationFor(ctx: CliContext, request: WorkflowPreflightRequest, path: string): Promise<WorkflowInvocation | string> {
+    const inputs = await resolveInputs(ctx, request);
+    if (typeof inputs === 'string') return inputs;
+    return {
+      workflow: request.workflow,
+      path,
+      // A preflight may come before the tool or the repository is chosen; the CLI reports each as its own check.
+      ...(request.provider !== null ? { provider: request.provider } : {}),
+      ...(request.repository !== '' ? { repository: request.repository } : {}),
+      visibility: request.visibility,
+      mode: request.mode,
+      inputs,
+    };
+  }
+
+  /** One listing per (folder, step) within the TTL; a failed answer is not kept. */
+  function cachedListing(ctx: CliContext, folder: string, step: string): ReturnType<typeof workflowArtifacts> {
+    const id = `${folder}\0${step}`;
+    const kept = listings.get(id);
+    if (kept !== undefined && now() - kept.at < WORKFLOW_LISTING_TTL_MS) return kept.answer;
+    const answer = workflowArtifacts(ctx, folder, step);
+    // Entries past their TTL are never read again; without this the map grows with every folder and step.
+    for (const [key, entry] of listings) if (now() - entry.at >= WORKFLOW_LISTING_TTL_MS) listings.delete(key);
+    listings.set(id, { at: now(), answer });
+    void answer.then((result) => {
+      if (!result.ok && listings.get(id)?.answer === answer) listings.delete(id);
+    });
+    return answer;
+  }
+
+  async function artifactOf(
+    projectPath: unknown,
+    step: unknown,
+    key: unknown,
+    cached = false,
+  ): Promise<
+    | {
+        readonly folder: string;
+        readonly artifact: WorkflowArtifacts['artifacts'][number];
+      }
+    | string
+  > {
+    const folder = folderOf(projectPath);
+    if (folder === null) return NOT_OFFERED;
+    if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step)) return 'That is not a step.';
+    if (typeof key !== 'string' || key === '' || key.length > 256) return 'That is not a document.';
+    const ctx = await deps.context();
+    if (ctx === null) return NO_CLI.message;
+    // Asked again rather than remembered: the path acted on is the CLI's current answer.
+    const listed = await (cached ? cachedListing(ctx, folder, step) : workflowArtifacts(ctx, folder, step));
+    if (!listed.ok) return listed.message;
+    const artifact = listed.data.artifacts.find((entry) => entry.key === key);
+    if (artifact === undefined) return 'That document was not produced by this step.';
+    return { folder, artifact };
+  }
+
+  /** A directory artifact, and with `file` the entry of it that name, both from the CLI's current answer. */
+  async function kitOf(
+    projectPath: unknown,
+    step: unknown,
+    key: unknown,
+    file: unknown,
+    cached = false,
+  ): Promise<
+    | {
+        readonly folder: string;
+        readonly artifact: WorkflowArtifacts['artifacts'][number];
+        readonly entry: WorkflowArtifactFile | null;
+      }
+    | string
+  > {
+    const found = await artifactOf(projectPath, step, key, cached);
+    if (typeof found === 'string') return found;
+    if (found.artifact.files === undefined && found.artifact.kind !== 'directory') return 'That is not a folder of files.';
+    if (file === undefined) return { ...found, entry: null };
+    if (typeof file !== 'string' || !isPlainFileName(file)) return 'That is not a file of this folder.';
+    const entry = found.artifact.files?.find((candidate) => candidate.name === file);
+    if (entry === undefined) return 'That file was not produced by this step.';
+    return { ...found, entry };
+  }
+
+  async function save(
+    projectPath: unknown,
+    step: unknown,
+    key: unknown,
+    file: unknown,
+    whole: boolean,
+  ): Promise<WorkflowSaveAnswer> {
+    const refuse = (message: string): WorkflowSaveAnswer => ({ saved: false, cancelled: false, message });
+    const folder = folderOf(projectPath);
+    if (folder === null) return refuse(NOT_OFFERED);
+    if (saving.has(folder)) return refuse('A save is already in progress for this project.');
+    saving.add(folder);
+    try {
+      const found = await kitOf(projectPath, step, key, whole ? undefined : file);
+      if (typeof found === 'string') return refuse(found);
+      const checked = found.entry === null
+        ? await artifactPathProblem(found.folder, found.artifact.path, true)
+        : await artifactFileProblem(found.folder, found.entry.path);
+      if (!checked.ok) return refuse(checked.message);
+      if (found.entry === null && !(await stat(checked.path).catch(() => null))?.isDirectory()) return refuse('That is not a folder of files.');
+      const defaultName = found.entry !== null ? found.entry.name : `${basename(checked.path)}.zip`;
+      const extension = extname(defaultName).slice(1).toLowerCase();
+      const chosen = await deps.showSaveDialog({
+        title: found.entry !== null ? 'Save file' : 'Save all as .zip',
+        defaultName,
+        filters: extension === '' ? [] : [{ name: found.entry !== null ? extension.toUpperCase() : 'Zip archive', extensions: [extension] }],
+      });
+      if (chosen.canceled || chosen.filePath === undefined || chosen.filePath === '') return { saved: false, cancelled: true };
+      const ctx = await deps.context();
+      if (ctx === null) return refuse(NO_CLI.message);
+      // The dialog already asked about replacing an existing file, so the CLI is told to.
+      const exported = await workflowExport(ctx, {
+        path: found.folder,
+        step: step as string,
+        key: found.artifact.key,
+        ...(found.entry !== null ? { file: found.entry.name } : {}),
+        to: chosen.filePath,
+      });
+      return exported.ok ? { saved: true } : refuse(exported.message);
+    } catch {
+      return refuse('The file could not be saved.');
+    } finally {
+      saving.delete(folder);
+    }
+  }
+
+  async function startRun(folder: string, invocation: WorkflowInvocation, ctx: CliContext): Promise<WorkflowStartAnswer> {
+    const started = await deps.supervisor.start(folder, (handlers) => Promise.resolve(startWorkflowRun(ctx, invocation, handlers)));
+    return started.ok ? { started: true, snapshot: started.snapshot } : { started: false, message: started.message };
+  }
+
+  return {
+    workflowList: async () => {
+      const ctx = await deps.context();
+      if (ctx === null) return NO_CLI;
+      const result = await workflowList(ctx);
+      if (result.ok) definitions = result.data.workflows;
+      return result;
+    },
+
+    chooseWorkflowFolder: async () => {
+      const result = await deps.showOpenDialog({
+        title: 'Choose the project folder',
+        properties: ['openDirectory', 'createDirectory'],
+      });
+      const path = result.filePaths[0];
+      if (result.canceled || path === undefined) return { chosen: false };
+      offered.add(resolve(path));
+      return { chosen: true, path };
+    },
+
+    chooseWorkflowInputs: async (workflow, key): Promise<WorkflowInputChoice> => {
+      if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return { chosen: false, message: 'That is not a workflow.' };
+      if (typeof key !== 'string' || !WORKFLOW_INPUT_KEY.test(key)) return { chosen: false, message: 'That is not an input.' };
+      const ctx = await deps.context();
+      if (ctx === null) return { chosen: false, message: NO_CLI.message };
+      const defined = await definitionsFor(ctx);
+      if (typeof defined === 'string') return { chosen: false, message: defined };
+      const input = defined.find((entry) => entry.name === workflow)?.inputs.find((entry) => entry.key === key);
+      if (input === undefined)
+        return {
+          chosen: false,
+          message: 'That workflow does not ask for that input.',
+        };
+      const picked = await deps.showOpenDialog({
+        title: input.label,
+        properties: ['openFile', 'multiSelections'],
+        ...(input.extensions.length > 0 ? { filters: [{ name: input.label, extensions: input.extensions }] } : {}),
+      });
+      if (picked.canceled || picked.filePaths.length === 0) return { chosen: false };
+      const accepted: WorkflowInputFile[] = [];
+      const refused: string[] = [];
+      let total = 0;
+      for (const path of picked.filePaths) {
+        const name = basename(path);
+        if (accepted.length >= WORKFLOW_INPUT_LIMITS.maxFiles) {
+          refused.push(`${name}: at most ${String(WORKFLOW_INPUT_LIMITS.maxFiles)} files at a time.`);
+          continue;
+        }
+        const size = await checkFile(path, input.extensions);
+        if (typeof size === 'string') {
+          refused.push(size);
+          continue;
+        }
+        if (total + size > WORKFLOW_INPUT_LIMITS.maxTotalBytes) {
+          refused.push(`${name}: too large to send with the others.`);
+          continue;
+        }
+        total += size;
+        accepted.push({
+          id: remember({ path, name, workflow, key }),
+          name,
+          size,
+        });
+      }
+      return { chosen: true, files: accepted, refused };
+    },
+
+    workflowInputPreview: async (id): Promise<WorkflowInputPreview> => {
+      const none: WorkflowInputPreview = { ok: false };
+      try {
+        const remembered = typeof id === 'string' ? files.get(id) : undefined;
+        // Only an image has a thumbnail; a document's card shows the icon of its kind.
+        if (remembered === undefined || !wantsThumbnail(remembered.name)) return none;
+        const ctx = await deps.context();
+        if (ctx === null) return none;
+        const defined = await definitionsFor(ctx);
+        if (typeof defined === 'string') return none;
+        const input = defined.find((entry) => entry.name === remembered.workflow)?.inputs.find((entry) => entry.key === remembered.key);
+        if (input === undefined) return none;
+        if (typeof (await checkFile(remembered.path, input.extensions)) === 'string') return none;
+        const dataUrl = await render(remembered.path);
+        return dataUrl === null ? none : { ok: true, dataUrl };
+      } catch {
+        return none;
+      }
+    },
+
+    openWorkflowInput: async (id, mode): Promise<WorkflowActionAnswer> => {
+      if (mode !== 'preview' && mode !== 'system') return refusedAction('That is not a way to open a file.');
+      const remembered = typeof id === 'string' ? files.get(id) : undefined;
+      if (remembered === undefined) return refusedAction('That file is no longer available. Choose it again.');
+      try {
+        const ctx = await deps.context();
+        if (ctx === null) return refusedAction(NO_CLI.message);
+        const defined = await definitionsFor(ctx);
+        if (typeof defined === 'string') return refusedAction(defined);
+        const input = defined.find((entry) => entry.name === remembered.workflow)?.inputs.find((entry) => entry.key === remembered.key);
+        if (input === undefined) return refusedAction('That file does not belong to an input of this workflow.');
+        // Checked again now: the file may have been replaced since it was chosen.
+        const size = await checkFile(remembered.path, input.extensions);
+        if (typeof size === 'string') return refusedAction(size);
+        const real = await realpath(remembered.path).catch(() => null);
+        if (real === null) return refusedAction(`${remembered.name}: could not be found on disk.`);
+        // Everything below is judged on the file that will actually be opened, not on the name
+        // that was picked: `brief.pdf` may be a link to a script, and the operating system runs
+        // a file by what it is. So the real name must be accepted by the input too, and must be a
+        // kind this app knows; an input that accepts anything does not get to open anything.
+        const realName = basename(real);
+        const realCheck = await checkFile(real, input.extensions);
+        if (typeof realCheck === 'string' || kindOfName(realName) === 'file') {
+          return refusedAction(`${remembered.name} is not a kind of file this app opens.`);
+        }
+        if (mode === 'preview') {
+          const kind = filePreviewKind(realName);
+          if (kind === null) return refusedAction(`${remembered.name} cannot be shown in the app. Open it with its own program instead.`);
+          deps.openFilePreview(real, kind);
+          return { ok: true };
+        }
+        // What the app can show, it shows: a PDF or an SVG handed to a browser or a reader would
+        // run its scripts there, outside the preview window's bounds. The screen never asks for
+        // this; the refusal is for a renderer that would.
+        if (filePreviewKind(realName) !== null) return refusedAction(`${remembered.name} opens in the app's own preview.`);
+        // A swap between the checks above and this call is still possible; it is bounded by the
+        // user having chosen this file a moment ago, in their own session. A link put at the real
+        // path in that gap is refused here, which narrows it further.
+        const last = await lstat(real).catch(() => null);
+        if (last === null || !last.isFile()) return refusedAction(`${remembered.name} is not a kind of file this app opens.`);
+        const failure = await deps.openInSystem(real);
+        return failure === '' ? { ok: true } : refusedAction(`${remembered.name} could not be opened: ${failure}`);
+      } catch (error) {
+        return refusedAction(error instanceof Error ? error.message : String(error));
+      }
+    },
+
+    // The tools on this machine, for a folder this flow's own picker handed back. `detectProject`
+    // answers the same question for the bind flow and checks that flow's folders, not these.
+    workflowDetect: async (projectPath) => {
+      const folder = folderOf(projectPath);
+      if (folder === null) return refusedResult('detect', NOT_OFFERED);
+      const ctx = await deps.context();
+      if (ctx === null) return NO_CLI;
+      return detect(ctx, folder);
+    },
+
+    workflowPreflight: async (raw) => {
+      const request = parseWorkflowRequest(raw, true);
+      if (typeof request === 'string') return refusedResult('workflow preflight', request);
+      const folder = folderOf(request.path);
+      if (folder === null) return refusedResult('workflow preflight', NOT_OFFERED);
+      const ctx = await deps.context();
+      if (ctx === null) return NO_CLI;
+      const invocation = await invocationFor(ctx, request, folder);
+      if (typeof invocation === 'string') return refusedResult('workflow preflight', invocation);
+      return workflowPreflight(ctx, invocation);
+    },
+
+    workflowStart: async (raw): Promise<WorkflowStartAnswer> => {
+      const request = parseWorkflowRequest(raw);
+      if (typeof request === 'string') return { started: false, message: request };
+      const folder = folderOf(request.path);
+      if (folder === null) return { started: false, message: NOT_OFFERED };
+      if (deps.supervisor.isRunning(folder))
+        return {
+          started: false,
+          message: 'That folder already has a run in progress.',
+        };
+      const ctx = await deps.gatedContext('workflow run');
+      if (ctx === null)
+        return {
+          started: false,
+          message: 'Running a workflow is withheld until the app has declared its schemas to the CLI.',
+        };
+      const invocation = await invocationFor(ctx, request, folder);
+      if (typeof invocation === 'string') return { started: false, message: invocation };
+      return startRun(folder, invocation, ctx);
+    },
+
+    workflowResume: async (projectPath): Promise<WorkflowStartAnswer> => {
+      const folder = folderOf(projectPath);
+      if (folder === null) return { started: false, message: NOT_OFFERED };
+      if (deps.supervisor.isRunning(folder))
+        return {
+          started: false,
+          message: 'That folder already has a run in progress.',
+        };
+      const read = await deps.context();
+      if (read === null) return { started: false, message: NO_CLI.message };
+      const status = await workflowStatus(read, folder);
+      if (!status.ok) return { started: false, message: status.message };
+      const record = status.data.run;
+      if (record === null)
+        return {
+          started: false,
+          message: 'There is no earlier run to continue in that folder.',
+        };
+      if (record.provider === null || record.repository === null)
+        return {
+          started: false,
+          message: 'The earlier run did not record its provider and repository.',
+        };
+      const ctx = await deps.gatedContext('workflow run');
+      if (ctx === null)
+        return {
+          started: false,
+          message: 'Running a workflow is withheld until the app has declared its schemas to the CLI.',
+        };
+      return startRun(
+        folder,
+        {
+          workflow: record.workflow,
+          path: folder,
+          provider: record.provider,
+          repository: record.repository,
+          ...(record.visibility !== null ? { visibility: record.visibility } : {}),
+          inputs: [],
+          resume: true,
+        },
+        ctx,
+      );
+    },
+
+    workflowStop: (projectPath) => {
+      const folder = folderOf(projectPath);
+      if (folder === null) return Promise.resolve(refusedAction(NOT_OFFERED));
+      // Saying "stopping" when nothing runs would leave the user waiting for an end that never comes.
+      if (!deps.supervisor.stop(folder)) return Promise.resolve(refusedAction('No run is in progress in that folder.'));
+      return Promise.resolve({ ok: true });
+    },
+
+    workflowSnapshot: (projectPath) => {
+      const folder = folderOf(projectPath);
+      return Promise.resolve(folder === null ? null : deps.supervisor.snapshot(folder));
+    },
+
+    workflowStatus: async (projectPath) => {
+      const folder = folderOf(projectPath);
+      if (folder === null) return refusedResult('workflow status', NOT_OFFERED);
+      const ctx = await deps.context();
+      return ctx === null ? NO_CLI : workflowStatus(ctx, folder);
+    },
+
+    workflowArtifact: async (projectPath, step) => {
+      const folder = folderOf(projectPath);
+      if (folder === null) return refusedResult('workflow artifact', NOT_OFFERED);
+      if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step)) return refusedResult('workflow artifact', 'That is not a step.');
+      const ctx = await deps.context();
+      return ctx === null ? NO_CLI : workflowArtifacts(ctx, folder, step);
+    },
+
+    revealWorkflowArtifact: async (projectPath, step, key) => {
+      const found = await artifactOf(projectPath, step, key);
+      if (typeof found === 'string') return refusedAction(found);
+      const checked = await artifactPathProblem(found.folder, found.artifact.path, true);
+      if (!checked.ok) return refusedAction(checked.message);
+      deps.showItemInFolder(checked.path);
+      return { ok: true };
+    },
+
+    openWorkflowArtifact: async (projectPath, step, key) => {
+      const found = await artifactOf(projectPath, step, key);
+      if (typeof found === 'string') return refusedAction(found);
+      const checked = await artifactPathProblem(found.folder, found.artifact.path);
+      if (!checked.ok) return refusedAction(checked.message);
+      // A page an unattended session wrote never goes to the user's browser; only HTML is previewed.
+      if (extname(checked.path).toLowerCase() !== '.html')
+        return refusedAction('Only HTML documents can be previewed. Use Show in folder for the rest.');
+      const root = await realpath(found.folder).catch(() => null);
+      if (root === null) return refusedAction('The project folder could not be found on disk.');
+      deps.openPreview(checked.path, root);
+      return { ok: true };
+    },
+
+    copyWorkflowArtifact: async (projectPath, step, key) => {
+      const found = await artifactOf(projectPath, step, key);
+      if (typeof found === 'string') return refusedAction(found);
+      if (found.artifact.content === null) return refusedAction('That document is too large to copy. Open it instead.');
+      await deps.writeClipboard(found.artifact.content);
+      return { ok: true };
+    },
+
+    workflowArtifactPreview: async (projectPath, step, key, file): Promise<WorkflowInputPreview> => {
+      const none: WorkflowInputPreview = { ok: false };
+      try {
+        // The listing, the checks and the render all happen in one slot, so a burst cannot start a flood of processes.
+        const answer = await thumbnailSlot(async (): Promise<WorkflowInputPreview> => {
+          const found = await kitOf(projectPath, step, key, file ?? null, true);
+          if (typeof found === 'string' || found.entry === null || found.entry.kind !== 'image') return none;
+          const checked = await artifactFileProblem(found.folder, found.entry.path, WORKFLOW_IMAGE_EXTENSIONS);
+          if (!checked.ok) return none;
+          const dataUrl = await encodeThumbnail(checked.path);
+          return dataUrl === null ? none : { ok: true, dataUrl };
+        });
+        return answer === QUEUE_FULL ? none : answer;
+      } catch {
+        return none;
+      }
+    },
+
+    saveWorkflowArtifactFile: (projectPath, step, key, file) => save(projectPath, step, key, file ?? null, false),
+
+    saveWorkflowArtifactZip: (projectPath, step, key) => save(projectPath, step, key, undefined, true),
+  };
+}
+
+export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
+  const handlers = createWorkflowHandlers(deps);
+  const handle = (channel: string, listener: Parameters<typeof trustedHandler>[1]): void =>
+    ipcMain.handle(channel, trustedHandler(deps.trustedRenderer, listener));
+  handle(CHANNELS.workflowList, () => handlers.workflowList());
+  handle(CHANNELS.chooseWorkflowFolder, () => handlers.chooseWorkflowFolder());
+  handle(CHANNELS.chooseWorkflowInputs, (_event, workflow: unknown, key: unknown) => handlers.chooseWorkflowInputs(workflow, key));
+  handle(CHANNELS.workflowInputPreview, (_event, id: unknown) => handlers.workflowInputPreview(id));
+  handle(CHANNELS.openWorkflowInput, (_event, id: unknown, mode: unknown) => handlers.openWorkflowInput(id, mode));
+  handle(CHANNELS.workflowDetect, (_event, path: unknown) => handlers.workflowDetect(path));
+  handle(CHANNELS.workflowPreflight, (_event, request: unknown) => handlers.workflowPreflight(request));
+  handle(CHANNELS.workflowStart, (_event, request: unknown) => handlers.workflowStart(request));
+  handle(CHANNELS.workflowResume, (_event, path: unknown) => handlers.workflowResume(path));
+  handle(CHANNELS.workflowStop, (_event, path: unknown) => handlers.workflowStop(path));
+  handle(CHANNELS.workflowSnapshot, (_event, path: unknown) => handlers.workflowSnapshot(path));
+  handle(CHANNELS.workflowStatus, (_event, path: unknown) => handlers.workflowStatus(path));
+  handle(CHANNELS.workflowArtifact, (_event, path: unknown, step: unknown) => handlers.workflowArtifact(path, step));
+  handle(CHANNELS.revealWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown) =>
+    handlers.revealWorkflowArtifact(path, step, key),
+  );
+  handle(CHANNELS.openWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown) =>
+    handlers.openWorkflowArtifact(path, step, key),
+  );
+  handle(CHANNELS.copyWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown) =>
+    handlers.copyWorkflowArtifact(path, step, key),
+  );
+  handle(CHANNELS.workflowArtifactPreview, (_event, path: unknown, step: unknown, key: unknown, file: unknown) =>
+    handlers.workflowArtifactPreview(path, step, key, file),
+  );
+  handle(CHANNELS.saveWorkflowArtifactFile, (_event, path: unknown, step: unknown, key: unknown, file: unknown) =>
+    handlers.saveWorkflowArtifactFile(path, step, key, file),
+  );
+  handle(CHANNELS.saveWorkflowArtifactZip, (_event, path: unknown, step: unknown, key: unknown) =>
+    handlers.saveWorkflowArtifactZip(path, step, key),
+  );
+  return handlers;
+}

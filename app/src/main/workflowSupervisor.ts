@@ -1,0 +1,216 @@
+/**
+ * The supervisor of project-workflow runs (ADR-0073): one `devteam workflow run` child per
+ * project folder, and the latest state of each run.
+ *
+ * **It lives in the main process on purpose**, for the reason `notifications.ts` does: a run
+ * takes minutes, the user navigates away, and the renderer's screen is gone while the child is
+ * not. The supervisor keeps a snapshot a screen reads when it mounts and forwards every event on
+ * one channel, so the screen is a view of the run and never its owner.
+ *
+ * Stopping is closing the child's stdin (`StreamHandle.stop`): the CLI terminates its provider
+ * child, marks the step `interrupted` and ends with `stdin-closed`. A child that dies without
+ * writing `end` is given one here, so the renderer always sees a run finish.
+ *
+ * Imports nothing from `electron`; `index.ts` injects the native pieces, which is what lets the
+ * supervisor be tested against a real fake child.
+ */
+
+import { resolve } from 'node:path';
+
+import type { StreamEnd, StreamHandle } from '../cli/stream.js';
+import type { WorkflowStreamHandlers } from '../cli/workflowOperations.js';
+import type {
+  WorkflowEndReason,
+  WorkflowEvent,
+  WorkflowEventMessage,
+  WorkflowSnapshot,
+} from '../shared/api.js';
+import { WORKFLOW_FINDING_LIMIT, reduceWorkflowEvent } from '../shared/workflowReducer.js';
+import type { NativeNotice } from './notifications.js';
+
+/** Activity lines a snapshot keeps; the oldest are dropped past it. */
+export const WORKFLOW_ACTIVITY_LIMIT = 200;
+/** A finished run's snapshot stays for this many folders; the oldest finished one is dropped past it. */
+export const WORKFLOW_SNAPSHOT_LIMIT = 16;
+
+export interface WorkflowSupervisorDeps {
+  /** One event of one run, in order. */
+  readonly emit: (message: WorkflowEventMessage) => void;
+  /** A run ended in a state the user should hear about. */
+  readonly notify: (notice: NativeNotice) => void;
+  /** A notification was clicked: show the window. */
+  readonly showWindow: () => void;
+  readonly log?: (message: string) => void;
+}
+
+interface Run {
+  /** Replaced, never changed in place: the shared reducer is pure. */
+  snapshot: WorkflowSnapshot;
+  handle: StreamHandle | null;
+  stopRequested: boolean;
+  ended: boolean;
+  seq: number;
+}
+
+/** The key a folder is held under: the same folder reached by two spellings is one run. */
+export function workflowRunKey(projectPath: string): string {
+  return resolve(projectPath);
+}
+
+function emptySnapshot(projectPath: string): WorkflowSnapshot {
+  return { projectPath, workflow: null, run_id: null, state: 'starting', steps: [], activity: [], end: null, problem: null };
+}
+
+export function copySnapshot(snapshot: WorkflowSnapshot): WorkflowSnapshot {
+  return JSON.parse(JSON.stringify(snapshot)) as WorkflowSnapshot;
+}
+
+/**
+ * Apply one event and return the new snapshot with the event to forward: an `activity` line gets
+ * the `seq` of its entry before it is reduced, so the renderer can tell a line it already holds.
+ * Exported for the tests; the supervisor is its only caller.
+ */
+export function applyWorkflowEvent(
+  snapshot: WorkflowSnapshot,
+  event: WorkflowEvent,
+  nextSeq: () => number,
+): { readonly snapshot: WorkflowSnapshot; readonly forwarded: WorkflowEvent } {
+  const forwarded: WorkflowEvent = event.event === 'activity' ? { ...event, seq: nextSeq() } : event;
+  return {
+    snapshot: reduceWorkflowEvent(snapshot, forwarded, { activity: WORKFLOW_ACTIVITY_LIMIT, findings: WORKFLOW_FINDING_LIMIT }),
+    forwarded,
+  };
+}
+
+function describeEnd(end: StreamEnd): string {
+  switch (end.kind) {
+    case 'spawn-failed':
+      return `The workflow could not be started: ${end.detail}`;
+    case 'protocol':
+      return `The workflow stream broke: ${end.detail}`;
+    case 'exited': {
+      const tail = end.stderr.trim().split('\n').pop()?.trim() ?? '';
+      const how = end.signal !== null ? `was stopped by ${end.signal}` : `exited with code ${String(end.code)}`;
+      return tail === '' ? `The workflow ${how} without finishing.` : `The workflow ${how} without finishing: ${tail.slice(0, 300)}`;
+    }
+  }
+}
+
+const NOTICE_BODY: Readonly<Record<Exclude<WorkflowEndReason, 'stdin-closed'>, string>> = {
+  completed: 'Your project is ready.',
+  failed: 'A step failed. Open the project to see which.',
+  'needs-input': 'A step needs your input. Open the project to continue.',
+};
+
+/** Starts the child with the supervisor's handlers; a string is the reason it was refused (no CLI, a refused argv). */
+export type WorkflowLaunch = (handlers: WorkflowStreamHandlers) => Promise<StreamHandle | string>;
+
+export class WorkflowSupervisor {
+  private readonly runs = new Map<string, Run>();
+
+  constructor(private readonly deps: WorkflowSupervisorDeps) {}
+
+  /** Whether this folder has a child running right now. */
+  isRunning(projectPath: string): boolean {
+    const run = this.runs.get(workflowRunKey(projectPath));
+    return run !== undefined && !run.ended;
+  }
+
+  snapshot(projectPath: string): WorkflowSnapshot | null {
+    const run = this.runs.get(workflowRunKey(projectPath));
+    return run === undefined ? null : copySnapshot(run.snapshot);
+  }
+
+  /**
+   * Start a run for a folder. One run per folder: a second `start` while one is live is
+   * refused, and a finished run's snapshot is replaced.
+   */
+  async start(projectPath: string, launch: WorkflowLaunch): Promise<{ readonly ok: true; readonly snapshot: WorkflowSnapshot } | { readonly ok: false; readonly message: string }> {
+    const key = workflowRunKey(projectPath);
+    if (this.runs.get(key)?.ended === false) return { ok: false, message: 'That folder already has a run in progress.' };
+    const run: Run = { snapshot: emptySnapshot(projectPath), handle: null, stopRequested: false, ended: false, seq: 0 };
+    // Registered before the child exists: a second `start` that arrives while the CLI is being
+    // resolved must see this one.
+    this.runs.set(key, run);
+    const handlers: WorkflowStreamHandlers = {
+      onEvent: (event) => this.apply(run, event),
+      onInvalid: (detail) => this.deps.log?.(`workflow event ignored: ${detail}`),
+      onEnd: (end) => this.finish(run, end),
+    };
+    let started: StreamHandle | string;
+    try {
+      started = await launch(handlers);
+    } catch (error) {
+      started = `The workflow could not be started: ${String(error)}`;
+    }
+    if (typeof started === 'string') {
+      this.runs.delete(key);
+      return { ok: false, message: started };
+    }
+    run.handle = started;
+    if (run.stopRequested) started.stop();
+    this.prune();
+    return { ok: true, snapshot: copySnapshot(run.snapshot) };
+  }
+
+  /** Close the run's stream. Returns whether there was a live run to stop. */
+  stop(projectPath: string): boolean {
+    const run = this.runs.get(workflowRunKey(projectPath));
+    if (run === undefined || run.ended) return false;
+    run.stopRequested = true;
+    run.handle?.stop();
+    return true;
+  }
+
+  /** Every live run, for app quit. */
+  stopAll(): void {
+    for (const run of this.runs.values()) {
+      if (run.ended) continue;
+      run.stopRequested = true;
+      run.handle?.stop();
+    }
+  }
+
+  private emit(run: Run, event: WorkflowEvent): void {
+    this.deps.emit({ projectPath: run.snapshot.projectPath, event });
+  }
+
+  private apply(run: Run, event: WorkflowEvent): void {
+    if (run.ended) return;
+    const applied = applyWorkflowEvent(run.snapshot, event, () => ++run.seq);
+    run.snapshot = applied.snapshot;
+    this.emit(run, applied.forwarded);
+    if (event.event === 'end') this.conclude(run);
+  }
+
+  private finish(run: Run, end: StreamEnd): void {
+    if (run.ended) return;
+    const failedStep = run.snapshot.steps.find((step) => step.status === 'running')?.id ?? null;
+    const reason: WorkflowEndReason = run.stopRequested ? 'stdin-closed' : 'failed';
+    const event: WorkflowEvent = {
+      event: 'end',
+      reason,
+      failed_step: reason === 'failed' ? failedStep : null,
+      ...(reason === 'failed' ? { problem: describeEnd(end) } : {}),
+    };
+    this.apply(run, event);
+  }
+
+  private conclude(run: Run): void {
+    if (run.ended) return;
+    run.ended = true;
+    const reason = run.snapshot.end?.reason;
+    if (reason === undefined || reason === 'stdin-closed') return;
+    this.deps.notify({
+      title: run.snapshot.workflow ?? 'Workflow',
+      body: NOTICE_BODY[reason],
+      persistent: reason !== 'completed',
+      onClick: () => this.deps.showWindow(),
+    });
+  }
+
+  private prune(): void {
+    const finished = [...this.runs.entries()].filter(([, run]) => run.ended);
+    for (const [key] of finished.slice(0, Math.max(0, finished.length - WORKFLOW_SNAPSHOT_LIMIT))) this.runs.delete(key);
+  }
+}

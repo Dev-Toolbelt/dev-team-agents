@@ -1,0 +1,68 @@
+/**
+ * The project-workflow commands this app may run (ADR-0073), kept apart from `operations.ts`
+ * for the reason `onboardingCommands.ts` is.
+ *
+ * `list`, `preflight`, `status` and `artifact` only read; `export` is store-neutral (below); `run` creates a folder's repository,
+ * binds it and runs provider commands, which the framework classifies in `compat.MUTATING`, so
+ * it joins `GATED_COMMANDS`. `test/operations.test.ts` checks both lists against `compat.py`.
+ *
+ * `run` is the one command here that never completes on its own; it goes through
+ * `streamDevteam`, which consults the same shapes (`workflowOperations.ts`).
+ */
+
+export const WORKFLOW_READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.freeze([
+  ['workflow', 'list'],
+  ['workflow', 'preflight'],
+  ['workflow', 'status'],
+  ['workflow', 'artifact'],
+]);
+
+/**
+ * `compat.STORE_NEUTRAL`: `export` reads a step's files and writes only the file the caller names
+ * with `--to`, never the store or the project. A declared client is never refused it, so it is
+ * listed with the read-only commands in `operations.ts`; the test tells the two tables apart.
+ */
+export const WORKFLOW_STORE_NEUTRAL_COMMANDS: readonly (readonly string[])[] = Object.freeze([['workflow', 'export']]);
+
+export const WORKFLOW_GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([['workflow', 'run']]);
+
+type Shape = {
+  readonly operands: 0 | 1 | 2 | 3;
+  readonly flags: Readonly<Record<string, 'value' | 'bare' | 'repeatable'>>;
+};
+
+/** Keyed like `COMMAND_SHAPES`: the command words joined with a space. */
+export const WORKFLOW_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
+  'workflow list': { operands: 0, flags: {} },
+  // The operand is the workflow's name; `--input` is `key=path`, once per file.
+  'workflow preflight': {
+    operands: 1,
+    flags: {
+      '--path': 'value',
+      '--provider': 'value',
+      '--repo': 'value',
+      '--mode': 'value',
+      '--input': 'repeatable',
+    },
+  },
+  'workflow run': {
+    operands: 1,
+    flags: {
+      '--path': 'value',
+      '--provider': 'value',
+      '--repo': 'value',
+      '--visibility': 'value',
+      '--mode': 'value',
+      '--input': 'repeatable',
+      '--resume': 'bare',
+    },
+  },
+  'workflow status': { operands: 0, flags: { '--path': 'value' } },
+  // The operand is a step id.
+  'workflow artifact': { operands: 1, flags: { '--path': 'value' } },
+  // The operand is a step id. `--to` is the absolute destination; it never leaves the main process.
+  'workflow export': {
+    operands: 1,
+    flags: { '--to': 'value', '--key': 'value', '--file': 'value', '--overwrite': 'bare', '--path': 'value' },
+  },
+});

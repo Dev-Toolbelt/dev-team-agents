@@ -5,8 +5,20 @@
  * the filesystem, or the network — so each of the following is a load-bearing decision
  * rather than a default worth reconsidering casually:
  *
- *   - `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true` on the one
- *     window. The renderer gets the named operations in `shared/api.ts` and nothing else.
+ *   - `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true` on every window:
+ *     the app's own, and the preview windows below. The renderer gets the named operations in
+ *     `shared/api.ts` and nothing else; a preview window gets no preload at all.
+ *   - **preview windows** show content this app did not write: a page a workflow generated
+ *     (`workflowPreview.ts`) and a file the user picked (`filePreview.ts`). Each has a throwaway
+ *     in-memory session, a dead proxy, a request filter that lets through that page's project
+ *     folder or that one file, no navigation, no new window, no download and no permission. A
+ *     PDF preview is the one window with `plugins: true` (`filePreviewWebPreferences`), since
+ *     Chromium's PDF viewer is a plugin; its filter also admits that viewer's own two origins.
+ *   - **one file may be handed to the operating system**: `shell.openPath`, from
+ *     `openWorkflowInput` in `workflowIpc.ts`, for a file the user picked in this session and
+ *     that the preview cannot show. The main process decides by the file's real name after
+ *     resolving links, which must be accepted by the input and be a known document, image or
+ *     audio kind; the renderer's confirmation is a courtesy, not the guard.
  *   - **no remote content, ever.** The packaged app loads `file://` only. Every request
  *     to any other scheme is cancelled at the session level, so a dependency that tries
  *     to fetch a font or report telemetry fails rather than succeeding quietly.

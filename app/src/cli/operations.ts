@@ -25,6 +25,7 @@
 import { invokeDevteam, type InvokeOptions } from './invoke.js';
 import { ACCOUNT_COMMANDS, ACCOUNT_SHAPES } from './accountCommands.js';
 import { ONBOARDING_GATED_COMMANDS, ONBOARDING_READ_ONLY_COMMANDS, ONBOARDING_SHAPES } from './onboardingCommands.js';
+import { WORKFLOW_GATED_COMMANDS, WORKFLOW_READ_ONLY_COMMANDS, WORKFLOW_SHAPES, WORKFLOW_STORE_NEUTRAL_COMMANDS } from './workflowCommands.js';
 import { streamDevteam, type StreamEnd, type StreamHandle } from './stream.js';
 import { explain, ranAndAnswered, type CliResult } from './contract.js';
 import { CREDENTIALS_MAX_SECRET_BYTES, CREDENTIALS_MAX_SECURE_POINTERS, CREDENTIALS_SAVED_UNREADABLE } from '../shared/api.js';
@@ -145,7 +146,7 @@ export type CliContext = Required<Pick<InvokeOptions, 'binary' | 'cwd'>> &
 
 /**
  * Subcommands this build runs that a declared client is never refused: `compat.READ_ONLY`,
- * plus the account leaves in `compat.STORE_NEUTRAL`.
+ * plus the store-neutral leaves this build runs (the account leaves, `workflow export`).
  */
 export const READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.freeze([
   ['version'],
@@ -181,6 +182,10 @@ export const READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.freeze(
   ...ACCOUNT_COMMANDS,
   // ADR-0030. `detect` inspects a folder and the PATH and writes nothing.
   ...ONBOARDING_READ_ONLY_COMMANDS,
+  // ADR-0073. Four reads of a workflow definition, a folder and its stored run record.
+  ...WORKFLOW_READ_ONLY_COMMANDS,
+  // `workflow export` is `compat.STORE_NEUTRAL`: it writes only the file the user chose.
+  ...WORKFLOW_STORE_NEUTRAL_COMMANDS,
 ]);
 
 /**
@@ -267,6 +272,8 @@ export const GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([
   ['tools', 'install'],
   // ADR-0030: the first-run action. It sets the chosen folder up, which is a write.
   ...ONBOARDING_GATED_COMMANDS,
+  // ADR-0073: runs a workflow, which creates the repository, binds the folder and runs provider commands.
+  ...WORKFLOW_GATED_COMMANDS,
 ]);
 
 /**
@@ -436,6 +443,7 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   'tools install': { operands: 0, flags: {} },
   ...ACCOUNT_SHAPES,
   ...ONBOARDING_SHAPES,
+  ...WORKFLOW_SHAPES,
 });
 
 const MAX_COMMAND_WORDS = 3;
@@ -2013,10 +2021,14 @@ export function asIntegrationConfigWrite(body: Record<string, unknown>): Integra
 /** `integration resources --json`. */
 export function asIntegrationResources(body: Record<string, unknown>): IntegrationResources | string {
   if (!Array.isArray(body['items'])) return 'no `items` array';
-  const items: { value: string; label: string }[] = [];
+  const items: { value: string; label: string; kind?: string }[] = [];
   for (const raw of body['items']) {
     if (!isRecord(raw) || typeof raw['value'] !== 'string') return 'an `items` entry has no string `value`';
-    items.push({ value: raw['value'], label: typeof raw['label'] === 'string' ? raw['label'] : raw['value'] });
+    items.push({
+      value: raw['value'],
+      label: typeof raw['label'] === 'string' ? raw['label'] : raw['value'],
+      ...(typeof raw['kind'] === 'string' ? { kind: raw['kind'] } : {}),
+    });
   }
   return { items, truncated: body['truncated'] === true };
 }

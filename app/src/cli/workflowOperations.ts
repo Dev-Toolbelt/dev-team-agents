@@ -1,0 +1,556 @@
+/**
+ * The project-workflow operations (ADR-0073): `devteam workflow list|preflight|status|artifact`
+ * through `run()`, and `devteam workflow run` through the stream reader.
+ *
+ * Same discipline as `onboardingOperations.ts`: the argument vector is built here from validated
+ * values as an array (never a shell string), `COMMAND_SHAPES` is consulted before anything is
+ * spawned, and every document is checked for the keys a screen reads. A folder is always one the
+ * main process handed back, and a client file is always a path main resolved from an id; this file
+ * only refuses values that could be read as a flag.
+ *
+ * The stream's events are parsed here too. A reader ignores unknown keys and unknown event kinds,
+ * which are additive by contract; a known kind with a malformed field is reported, not repaired.
+ */
+
+import { isAbsolute } from 'node:path';
+
+import { isBindMode } from '../shared/api.js';
+import type {
+  BindMode,
+  OperationResult,
+  WorkflowArtifact,
+  WorkflowArtifactFile,
+  WorkflowArtifacts,
+  WorkflowDefinition,
+  WorkflowEvent,
+  WorkflowFinding,
+  WorkflowList,
+  WorkflowPreflight,
+  WorkflowRecordStep,
+  WorkflowRunRecord,
+  WorkflowStatus,
+  WorkflowStepStatus,
+  WorkflowSubstepStatus,
+  WorkflowVisibility,
+} from '../shared/api.js';
+import { PROVIDERS } from '../shared/providers.js';
+import { folderProblem } from './onboardingOperations.js';
+import { argvProblem, run, type CliContext } from './operations.js';
+import { streamDevteam, type StreamEnd, type StreamHandle } from './stream.js';
+
+/** A workflow's name, as `workflow list` reports it. */
+export const WORKFLOW_NAME = /^[a-z][a-z0-9-]{0,63}$/;
+/** A step id. */
+export const WORKFLOW_STEP_ID = /^[a-z][a-z0-9_-]{0,63}$/;
+/** An input key; it is also the left side of `--input key=path`, so it never holds `=`. */
+export const WORKFLOW_INPUT_KEY = /^[a-z][a-z0-9_-]{0,63}$/;
+/** `owner/name` on GitHub: an owner of up to 39 letters, digits and inner hyphens, a name of up to 100. */
+export const WORKFLOW_REPOSITORY = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+
+const STEP_STATUSES: readonly WorkflowStepStatus[] = ['pending', 'running', 'done', 'failed', 'needs-input', 'interrupted'];
+const SUBSTEP_STATUSES: readonly WorkflowSubstepStatus[] = ['running', 'done', 'failed', 'skipped'];
+const ACTIVITY_LEVELS = ['info', 'warn', 'error'] as const;
+const END_REASONS = ['completed', 'failed', 'needs-input', 'stdin-closed'] as const;
+const MAX_TEXT = 2_000;
+const MAX_ID = 128;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function id(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' && value.length <= MAX_ID ? value : null;
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
+}
+
+function oneOf<T extends string>(list: readonly T[], value: unknown): T | null {
+  return typeof value === 'string' && (list as readonly string[]).includes(value) ? (value as T) : null;
+}
+
+/** An epoch-seconds field: a finite number, or absent / `null`. Anything else is malformed. */
+function seconds(value: unknown): number | null | undefined {
+  if (value === undefined || value === null) return null;
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function refused<T>(command: string, message: string): Promise<OperationResult<T>> {
+  return Promise.resolve({
+    ok: false,
+    kind: 'refused',
+    message,
+    exitCode: null,
+    command: `devteam ${command}`,
+    durationMs: 0,
+  });
+}
+
+// ── documents ─────────────────────────────────────────────────────────────────
+
+function minutes(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+export function parseWorkflowList(body: Record<string, unknown>): WorkflowList | string {
+  const raw = body['workflows'];
+  if (!Array.isArray(raw)) return 'no `workflows` array';
+  const workflows: WorkflowDefinition[] = [];
+  for (const entry of raw as unknown[]) {
+    if (!isRecord(entry)) return 'a workflow is not an object';
+    const name = entry['name'];
+    if (typeof name !== 'string' || !WORKFLOW_NAME.test(name)) return 'a workflow has no valid `name`';
+    if (!Array.isArray(entry['steps']) || entry['steps'].length === 0) return `\`${name}\` has no \`steps\``;
+    const steps: WorkflowDefinition['steps'][number][] = [];
+    for (const step of entry['steps'] as unknown[]) {
+      if (!isRecord(step)) return `a step of \`${name}\` is not an object`;
+      const stepId = step['id'];
+      if (typeof stepId !== 'string' || !WORKFLOW_STEP_ID.test(stepId)) return `a step of \`${name}\` has no valid \`id\``;
+      if (typeof step['title'] !== 'string') return `step \`${stepId}\` has no string \`title\``;
+      steps.push({
+        id: stepId,
+        title: step['title'],
+        approx_minutes: minutes(step['approx_minutes']),
+        kind: typeof step['kind'] === 'string' ? step['kind'] : 'command',
+      });
+    }
+    const rawInputs = entry['inputs'] === undefined ? [] : entry['inputs'];
+    if (!Array.isArray(rawInputs)) return `\`${name}\`: \`inputs\` is not an array`;
+    const inputs: WorkflowDefinition['inputs'][number][] = [];
+    for (const input of rawInputs as unknown[]) {
+      if (!isRecord(input)) return `an input of \`${name}\` is not an object`;
+      const key = input['key'];
+      if (typeof key !== 'string' || !WORKFLOW_INPUT_KEY.test(key)) return `an input of \`${name}\` has no valid \`key\``;
+      if (typeof input['label'] !== 'string') return `input \`${key}\` has no string \`label\``;
+      const min = input['min'] === undefined ? 0 : input['min'];
+      if (typeof min !== 'number' || !Number.isInteger(min) || min < 0) return `input \`${key}\` has no non-negative integer \`min\``;
+      inputs.push({
+        key,
+        label: input['label'],
+        min,
+        extensions: strings(input['extensions']).map((extension) => extension.replace(/^\./, '').toLowerCase()),
+      });
+    }
+    workflows.push({
+      name,
+      title: typeof entry['title'] === 'string' && entry['title'] !== '' ? entry['title'] : name,
+      description: text(entry['description']),
+      steps,
+      inputs,
+    });
+  }
+  return { workflows };
+}
+
+/** A command the app offers to copy: one line of printable characters, nothing that hides what is pasted. */
+const COPYABLE_COMMAND = /^[\x20-\x7e]{1,200}$/;
+
+export function parseWorkflowPreflight(body: Record<string, unknown>): WorkflowPreflight | string {
+  if (typeof body['ready'] !== 'boolean') return 'no boolean `ready`';
+  if (!Array.isArray(body['checks'])) return 'no `checks` array';
+  const checks: WorkflowPreflight['checks'][number][] = [];
+  for (const entry of body['checks'] as unknown[]) {
+    if (!isRecord(entry)) return 'a check is not an object';
+    if (typeof entry['id'] !== 'string' || typeof entry['ok'] !== 'boolean' || typeof entry['message'] !== 'string') {
+      return 'a check has no string `id` and `message` and boolean `ok`';
+    }
+    checks.push({
+      id: entry['id'],
+      ok: entry['ok'],
+      message: entry['message'],
+      fix: text(entry['fix']),
+      ...(typeof entry['command'] === 'string' && COPYABLE_COMMAND.test(entry['command']) ? { command: entry['command'] } : {}),
+    });
+  }
+  return { ready: body['ready'], checks };
+}
+
+function recordStep(raw: unknown): WorkflowRecordStep | string {
+  if (!isRecord(raw)) return 'a step is not an object';
+  const stepId = id(raw['id']);
+  if (stepId === null) return 'a step has no `id`';
+  const status = oneOf(STEP_STATUSES, raw['status']);
+  if (status === null) return `step \`${stepId}\` has an unknown \`status\``;
+  const started = seconds(raw['started_at']);
+  const finished = seconds(raw['finished_at']);
+  if (started === undefined || finished === undefined) return `step \`${stepId}\` has a non-numeric timestamp`;
+  return {
+    id: stepId,
+    status,
+    started_at: started,
+    finished_at: finished,
+    message: text(raw['message']),
+  };
+}
+
+export function parseWorkflowStatus(body: Record<string, unknown>): WorkflowStatus | string {
+  if (!('run' in body)) return 'no `run` key';
+  const raw = body['run'];
+  if (raw === null) return { run: null };
+  if (!isRecord(raw)) return '`run` is neither null nor an object';
+  const workflow = id(raw['workflow']);
+  const runId = id(raw['run_id']);
+  if (workflow === null || runId === null) return '`run` has no string `workflow` and `run_id`';
+  if (!Array.isArray(raw['steps'])) return '`run` has no `steps` array';
+  const steps: WorkflowRecordStep[] = [];
+  for (const entry of raw['steps'] as unknown[]) {
+    const step = recordStep(entry);
+    if (typeof step === 'string') return step;
+    steps.push(step);
+  }
+  const repository = raw['repository'] ?? raw['repo'];
+  const visibility = raw['visibility'];
+  const mode = raw['mode'];
+  const record: WorkflowRunRecord = {
+    workflow,
+    run_id: runId,
+    provider: text(raw['provider']),
+    repository: text(repository),
+    visibility: visibility === 'private' || visibility === 'public' ? visibility : null,
+    mode: isBindMode(mode) ? mode : null,
+    steps,
+  };
+  return { run: record };
+}
+
+export function parseWorkflowArtifacts(body: Record<string, unknown>): WorkflowArtifacts | string {
+  if (!Array.isArray(body['artifacts'])) return 'no `artifacts` array';
+  const artifacts: WorkflowArtifact[] = [];
+  for (const entry of body['artifacts'] as unknown[]) {
+    if (!isRecord(entry)) return 'an artifact is not an object';
+    if (typeof entry['key'] !== 'string' || entry['key'] === '' || typeof entry['path'] !== 'string' || entry['path'] === '') {
+      return 'an artifact has no string `key` and `path`';
+    }
+    if (typeof entry['kind'] !== 'string') return `artifact \`${entry['key']}\` has no string \`kind\``;
+    const listed = entry['files'] === undefined ? undefined : parseArtifactFiles(entry['key'], entry['files']);
+    if (typeof listed === 'string') return listed;
+    if (entry['truncated'] !== undefined && typeof entry['truncated'] !== 'boolean') {
+      return `artifact \`${entry['key']}\` has a \`truncated\` that is not a boolean`;
+    }
+    artifacts.push({
+      key: entry['key'],
+      path: entry['path'],
+      kind: entry['kind'],
+      content: text(entry['content']),
+      ...(listed !== undefined ? { files: listed } : {}),
+      ...(entry['truncated'] === true ? { truncated: true } : {}),
+    });
+  }
+  return { artifacts };
+}
+
+/** The most files of one directory artifact a document may list. */
+const MAX_ARTIFACT_FILES = 500;
+const MAX_FILE_FIELD = 1_024;
+
+function parseArtifactFiles(key: string, raw: unknown): readonly WorkflowArtifactFile[] | string {
+  if (!Array.isArray(raw)) return `artifact \`${key}\` has \`files\` that is not an array`;
+  if (raw.length > MAX_ARTIFACT_FILES) return `artifact \`${key}\` lists too many files`;
+  const files: WorkflowArtifactFile[] = [];
+  for (const entry of raw as unknown[]) {
+    if (!isRecord(entry)) return `a file of artifact \`${key}\` is not an object`;
+    const { name, path, kind, size } = entry;
+    const bounded = (value: unknown): value is string => typeof value === 'string' && value !== '' && value.length <= MAX_FILE_FIELD;
+    if (typeof name !== 'string' || typeof path !== 'string' || !bounded(kind)) {
+      return `a file of artifact \`${key}\` has no string \`name\`, \`path\` and \`kind\``;
+    }
+    // One unusable name (empty, too long, a separator) drops that file only: the rest of the kit still shows.
+    if (!bounded(name) || !bounded(path) || !isNameWithoutSeparator(name)) continue;
+    if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) return `file \`${name}\` of artifact \`${key}\` has no non-negative \`size\``;
+    files.push({ name, path, kind, size });
+  }
+  return files;
+}
+
+function isNameWithoutSeparator(name: string): boolean {
+  return name !== '.' && name !== '..' && !/[\\/\0]/.test(name);
+}
+
+/** A file name with no separator, no NUL, and nothing a flag parser could read as an option. */
+export function isPlainFileName(name: string): boolean {
+  return name !== '' && isNameWithoutSeparator(name) && !name.startsWith('-') && name.length <= MAX_FILE_FIELD;
+}
+
+export interface WorkflowExportAnswer {
+  readonly step: string;
+  readonly key: string;
+  readonly to: string;
+  readonly files: number;
+  readonly bytes: number;
+  readonly archive: boolean;
+  /** Files the CLI left out of the export (an unusable name, a link out of the folder); absent from an older CLI. */
+  readonly skipped?: number;
+}
+
+export function parseWorkflowExport(body: Record<string, unknown>): WorkflowExportAnswer | string {
+  const { step, key, to, files, bytes, archive, skipped } = body;
+  if (typeof step !== 'string' || typeof key !== 'string' || typeof to !== 'string') return 'no string `step`, `key` and `to`';
+  if (typeof files !== 'number' || !Number.isFinite(files) || typeof bytes !== 'number' || !Number.isFinite(bytes)) {
+    return 'no numeric `files` and `bytes`';
+  }
+  if (typeof archive !== 'boolean') return 'no boolean `archive`';
+  if (skipped !== undefined && (typeof skipped !== 'number' || !Number.isFinite(skipped) || skipped < 0)) {
+    return '`skipped` is not a non-negative number';
+  }
+  return { step, key, to, files, bytes, archive, ...(skipped !== undefined ? { skipped } : {}) };
+}
+
+// ── stream events ─────────────────────────────────────────────────────────────
+
+function parseFinding(raw: unknown, fixed: unknown): WorkflowFinding | string {
+  if (!isRecord(raw)) return '`finding` is not an object';
+  if (typeof raw['message'] !== 'string') return '`finding` has no string `message`';
+  return {
+    level: typeof raw['level'] === 'string' ? raw['level'] : 'info',
+    category: typeof raw['category'] === 'string' ? raw['category'] : '',
+    message: raw['message'].slice(0, MAX_TEXT),
+    hint: text(raw['hint']),
+    fixed: fixed === true,
+  };
+}
+
+/**
+ * One line of the stream. Returns `null` for an `event` kind this build does not know (the
+ * contract's additive rule), or a problem for a known kind with a malformed field.
+ */
+export function parseWorkflowEvent(raw: Record<string, unknown>): WorkflowEvent | null | string {
+  const kind = raw['event'];
+  if (typeof kind !== 'string') return null;
+  const message = (value: unknown): string | null => (typeof value === 'string' ? value.slice(0, MAX_TEXT) : null);
+  switch (kind) {
+    case 'run': {
+      const workflow = id(raw['workflow']);
+      const runId = id(raw['run_id']);
+      if (workflow === null || runId === null) return '`run` has no string `workflow` and `run_id`';
+      if (!Array.isArray(raw['steps'])) return '`run` has no `steps` array';
+      const steps: Extract<WorkflowEvent, { event: 'run' }>['steps'][number][] = [];
+      for (const entry of raw['steps'] as unknown[]) {
+        if (!isRecord(entry)) return 'a step of `run` is not an object';
+        const stepId = id(entry['id']);
+        const status = entry['status'] === undefined ? 'pending' : oneOf(STEP_STATUSES, entry['status']);
+        if (stepId === null || typeof entry['title'] !== 'string' || status === null)
+          return 'a step of `run` has no `id`, `title` and known `status`';
+        steps.push({
+          id: stepId,
+          title: entry['title'],
+          approx_minutes: minutes(entry['approx_minutes']),
+          status,
+        });
+      }
+      return { event: 'run', workflow, run_id: runId, steps };
+    }
+    case 'step': {
+      const step = id(raw['step']);
+      const status = oneOf(STEP_STATUSES, raw['status']);
+      if (step === null || status === null) return '`step` has no `step` id and known `status`';
+      const started = seconds(raw['started_at']);
+      const finished = seconds(raw['finished_at']);
+      if (started === undefined || finished === undefined) return '`step` has a non-numeric timestamp';
+      return {
+        event: 'step',
+        step,
+        status,
+        started_at: started,
+        finished_at: finished,
+        message: message(raw['message']),
+      };
+    }
+    case 'substep': {
+      const step = id(raw['step']);
+      const subId = id(raw['id']);
+      const status = oneOf(SUBSTEP_STATUSES, raw['status']);
+      if (step === null || subId === null || status === null) return '`substep` has no `step`, `id` and known `status`';
+      return {
+        event: 'substep',
+        step,
+        id: subId,
+        title: typeof raw['title'] === 'string' ? raw['title'] : subId,
+        status,
+        message: message(raw['message']),
+      };
+    }
+    case 'finding': {
+      const step = id(raw['step']);
+      if (step === null) return '`finding` has no `step`';
+      const finding = parseFinding(raw['finding'], raw['fixed']);
+      if (typeof finding === 'string') return finding;
+      return { event: 'finding', step, finding };
+    }
+    case 'activity': {
+      const step = id(raw['step']);
+      const level = raw['level'] === undefined ? 'info' : oneOf(ACTIVITY_LEVELS, raw['level']);
+      const line = message(raw['message']);
+      if (step === null || level === null || line === null) return '`activity` has no `step`, string `message` and known `level`';
+      return { event: 'activity', step, message: line, level };
+    }
+    case 'end': {
+      const reason = oneOf(END_REASONS, raw['reason']);
+      if (reason === null) return '`end` has an unknown `reason`';
+      return { event: 'end', reason, failed_step: id(raw['failed_step']) };
+    }
+    default:
+      return null;
+  }
+}
+
+// ── argv ──────────────────────────────────────────────────────────────────────
+
+/** One client file: the input key it belongs to and the absolute path main resolved. */
+export interface WorkflowInputPath {
+  readonly key: string;
+  readonly path: string;
+}
+
+/** What `preflight` and `run` are called with. Every field is validated by `invocationProblem`. */
+export interface WorkflowInvocation {
+  readonly workflow: string;
+  readonly path: string;
+  readonly provider?: string;
+  readonly repository?: string;
+  readonly visibility?: WorkflowVisibility;
+  /** Sent on a start and a preflight; a resume omits it, the CLI reads it from the stored record. */
+  readonly mode?: BindMode;
+  readonly inputs: readonly WorkflowInputPath[];
+  readonly resume?: boolean;
+}
+
+/** Why this invocation may not be built into an argv, or `null`. */
+export function invocationProblem(invocation: WorkflowInvocation): string | null {
+  if (!WORKFLOW_NAME.test(invocation.workflow)) return 'that is not a workflow name';
+  const folder = folderProblem(invocation.path);
+  if (folder !== null) return folder;
+  if (invocation.provider !== undefined && !PROVIDERS.includes(invocation.provider as (typeof PROVIDERS)[number])) {
+    return `\`${invocation.provider}\` is not a provider this app knows`;
+  }
+  if (invocation.repository !== undefined) {
+    if (!WORKFLOW_REPOSITORY.test(invocation.repository) || /^\.{1,2}$/.test(invocation.repository.split('/')[1] ?? '')) {
+      return 'a repository is `owner/name`';
+    }
+  }
+  if (invocation.visibility !== undefined && invocation.visibility !== 'private' && invocation.visibility !== 'public') {
+    return 'visibility is private or public';
+  }
+  if (invocation.mode !== undefined && !isBindMode(invocation.mode)) return 'a bind mode is link, auto, copy or vendored';
+  for (const input of invocation.inputs) {
+    if (!WORKFLOW_INPUT_KEY.test(input.key)) return 'an input key is lowercase letters, digits, hyphens and underscores';
+    const problem = folderProblem(input.path);
+    if (problem !== null) return `an input file: ${problem}`;
+  }
+  return null;
+}
+
+function commonFlags(invocation: WorkflowInvocation): string[] {
+  const args = [invocation.workflow, '--path', invocation.path];
+  if (invocation.provider !== undefined) args.push('--provider', invocation.provider);
+  if (invocation.repository !== undefined) args.push('--repo', invocation.repository);
+  if (invocation.mode !== undefined) args.push('--mode', invocation.mode);
+  return args;
+}
+
+function inputFlags(invocation: WorkflowInvocation): string[] {
+  return invocation.inputs.flatMap((input) => ['--input', `${input.key}=${input.path}`]);
+}
+
+export function preflightArgs(invocation: WorkflowInvocation): string[] {
+  return ['workflow', 'preflight', ...commonFlags(invocation), ...inputFlags(invocation)];
+}
+
+export function runArgs(invocation: WorkflowInvocation): string[] {
+  const args = ['workflow', 'run', ...commonFlags(invocation)];
+  if (invocation.visibility !== undefined) args.push('--visibility', invocation.visibility);
+  args.push(...inputFlags(invocation));
+  if (invocation.resume === true) args.push('--resume');
+  return args;
+}
+
+// ── operations ────────────────────────────────────────────────────────────────
+
+export function workflowList(context: CliContext): Promise<OperationResult<WorkflowList>> {
+  return run(context, ['workflow', 'list'], parseWorkflowList);
+}
+
+export function workflowPreflight(context: CliContext, invocation: WorkflowInvocation): Promise<OperationResult<WorkflowPreflight>> {
+  const problem = invocationProblem(invocation);
+  if (problem !== null) return refused('workflow preflight', problem);
+  return run(context, preflightArgs(invocation), parseWorkflowPreflight);
+}
+
+export function workflowStatus(context: CliContext, path: string): Promise<OperationResult<WorkflowStatus>> {
+  const problem = folderProblem(path);
+  if (problem !== null) return refused('workflow status', problem);
+  return run(context, ['workflow', 'status', '--path', path], parseWorkflowStatus);
+}
+
+export function workflowArtifacts(context: CliContext, path: string, step: string): Promise<OperationResult<WorkflowArtifacts>> {
+  const problem = folderProblem(path);
+  if (problem !== null) return refused('workflow artifact', problem);
+  if (!WORKFLOW_STEP_ID.test(step)) return refused('workflow artifact', 'that is not a step id');
+  return run(context, ['workflow', 'artifact', step, '--path', path], parseWorkflowArtifacts);
+}
+
+export interface WorkflowExportRequest {
+  readonly path: string;
+  readonly step: string;
+  readonly key: string;
+  /** One file of the directory artifact; absent exports the whole directory as a zip. */
+  readonly file?: string;
+  /** The absolute destination the user chose in a save dialog. */
+  readonly to: string;
+}
+
+/** `devteam workflow export`, as an array: the destination is the user's own save-dialog choice, replaced without asking again. */
+export function workflowExport(context: CliContext, request: WorkflowExportRequest): Promise<OperationResult<WorkflowExportAnswer>> {
+  const problem = folderProblem(request.path);
+  if (problem !== null) return refused('workflow export', problem);
+  if (!WORKFLOW_STEP_ID.test(request.step)) return refused('workflow export', 'that is not a step id');
+  if (request.key === '' || request.key.startsWith('-')) return refused('workflow export', 'that is not an artifact key');
+  if (request.file !== undefined && !isPlainFileName(request.file)) return refused('workflow export', 'that is not a plain file name');
+  if (!isAbsolute(request.to) || request.to.includes('\0')) return refused('workflow export', 'the destination must be an absolute path');
+  const args = ['workflow', 'export', request.step, '--key', request.key];
+  if (request.file !== undefined) args.push('--file', request.file);
+  args.push('--to', request.to, '--overwrite', '--path', request.path);
+  return run(context, args, parseWorkflowExport);
+}
+
+export interface WorkflowStreamHandlers {
+  readonly onEvent: (event: WorkflowEvent) => void;
+  /** A known event kind with a malformed field. The stream continues. */
+  readonly onInvalid: (detail: string) => void;
+  readonly onEnd: (end: StreamEnd) => void;
+}
+
+/**
+ * Start `devteam workflow run`, through the same allow-list `run()` enforces. Returns the
+ * handle, or the reason it was refused before anything was spawned.
+ */
+export function startWorkflowRun(
+  context: CliContext,
+  invocation: WorkflowInvocation,
+  handlers: WorkflowStreamHandlers,
+  spawnStream: typeof streamDevteam = streamDevteam,
+): StreamHandle | string {
+  const problem = invocationProblem(invocation);
+  if (problem !== null) return problem;
+  const args = runArgs(invocation);
+  const refusal = argvProblem(args);
+  if (refusal !== null) return refusal;
+  return spawnStream({
+    binary: context.binary,
+    cwd: context.cwd,
+    ...(context.env !== undefined ? { env: context.env } : {}),
+    ...(context.declarationFile !== undefined ? { declarationFile: context.declarationFile } : {}),
+    args,
+    onEvent: (raw) => {
+      const event = parseWorkflowEvent(raw);
+      if (event === null) return;
+      if (typeof event === 'string') handlers.onInvalid(event);
+      else handlers.onEvent(event);
+    },
+    onEnd: handlers.onEnd,
+  });
+}
