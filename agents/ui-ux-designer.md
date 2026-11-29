@@ -53,6 +53,8 @@ When handed a brand reference image (logo, moodboard), also load `skills/design/
 
 When handed a client reference folder to propose layouts from, load `skills/design/layout-flow-proposals/SKILL.md` — three flow-only directions for client approval (`/devteam:layout`).
 
+When handed a logo reference to rebuild, load `skills/design/logo-kit/SKILL.md` — a faithful vector master, its variants and a color board (`/devteam:logo-kit`).
+
 ### Mobile Platform Design Skills
 
 When the project targets mobile, detect the platform and load the corresponding skill **before** creating any UI specification or reviewing any mobile interface. These skills are never loaded by default.
