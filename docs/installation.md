@@ -150,7 +150,7 @@ Configure these preferences (see [Where preferences live](#where-preferences-liv
 ```json
 {
   "context_window_percent_warning": 55,
-  "context_window_percent_limit": 60,
+  "context_window_percent_limit": 65,
   "suppress_notifications": false,
   "model_max_tokens": 0
 }
@@ -159,7 +159,7 @@ Configure these preferences (see [Where preferences live](#where-preferences-liv
 | Key | Default | Purpose |
 |-----|---------|---------|
 | `context_window_percent_warning` | `55` | % at which a warning is emitted |
-| `context_window_percent_limit` | `60` | % at which a critical alert is emitted |
+| `context_window_percent_limit` | `65` | % at which a critical alert is emitted |
 | `suppress_notifications` | `false` | `false` / `true` / `["info"]` |
 | `model_max_tokens` | `0` | Context window for the percentage. `0` = auto (the window of the model that runs); a number pins it |
 

@@ -24,8 +24,8 @@ The design is borrowed from trailhq/Trail-Code: deliver existing knowledge by de
    - **Relevance bar:** an entry is shown only with two shared keywords, or one keyword in its title or name. An unrelated entry never rides along.
    - Best first, at most 5, **pointers only** — path plus the one-line "read it when". Never the document body.
    - Output prefix `[DEVTEAM:RECALL]`.
-5. **Fail-open and cheap.** Bash gates run before any python fork: prompt at least 12 characters, `recall_active` not `false`, at least one index present. Any error exits 0. Target under 150 ms typical.
-6. **Preference** `recall_active`, default `true`, added to `scripts/lib/preferences-defaults.json` and its mirrors.
+5. **Fail-open and cheap.** Bash gates run before any python fork: prompt at least 12 characters, at least one index present. The `recall_active` opt-out was removed (2026-11-29): the hook ignores it, the key stays in `preferences.json` untouched and is hidden in the desktop app. Any error exits 0. Target under 150 ms typical.
+6. **Preference** `recall_active`, default `true`, added to `scripts/lib/preferences-defaults.json` and its mirrors. Amended 2026-11-29: the preference is no longer an opt-out, so recall is always effective; the key is kept for compatibility and hidden in the desktop app.
 
 ## Consequences
 
@@ -41,7 +41,7 @@ The design is borrowed from trailhq/Trail-Code: deliver existing knowledge by de
 
 ### Neutral
 - The Context Loading Order stays in force; recall is a floor under it, not a replacement.
-- Users can turn recall off per project with `recall_active: false`.
+- Recall cannot be turned off per project. A stored `recall_active: false` is ignored and left in place (amended 2026-11-29).
 
 ## Alternatives Considered
 

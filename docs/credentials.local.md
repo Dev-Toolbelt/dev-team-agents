@@ -37,7 +37,7 @@ The file is machine-local (never exported or committed) and ignored by the bind-
 
 ## Creating and Editing
 
-The file does not exist by default. Create it in one of three ways:
+`devteam bind`, `devteam sync`, `devteam update` and `devteam doctor` create the file from the canonical template when it is absent and git ignores it (ADR-0077). They never overwrite an existing file. Create it explicitly in one of three ways:
 
 ### Via the Desktop App
 
@@ -51,7 +51,7 @@ Secrets are write-only: a value marked in `$secrets`, or one that looks secret, 
 devteam cred local init
 ```
 
-Creates the file with the canonical template. Exits with error (code 4) if the file already exists.
+Creates the file with the canonical template (`scripts/lib/credentials-local-template.json`). Exits with error (code 4) if the file already exists.
 
 ### By Hand
 
@@ -65,7 +65,7 @@ chmod 600 .dev-team-agents/credentials.local.json
 
 ## Structure
 
-The file is free-form. Name, nest and remove groups and fields however suits the project: there is no fixed category, environment or agent list. `devteam cred local init` writes a small `example` group to start from; edit it or delete it.
+The file is free-form. Name, nest and remove groups and fields however suits the project: there is no fixed category, environment or agent list. `devteam cred local init` writes the canonical template, a blank starting point; edit it or delete what does not apply.
 
 Two reserved keys may appear in **any** object. Every other key is yours:
 

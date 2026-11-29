@@ -3,6 +3,7 @@
 **Date:** 2026-10-01
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
+**Superseded in part by:** [ADR-0077](0077-the-local-credentials-file-is-created-from-the-template-when-absent-on-bind-sync-and-doctor.md) (§ 3 only: the file is created from the template when absent on bind, sync and doctor)
 **Amended by:** ADR-0046 (§ 5: a fourth leaf, `cred local copy-value`, lets the app copy a hidden value); ADR-0053 (§ 5: `set-secret`, `secure`, `exec`; § 6: the `{"$ref": …}` leaf form)
 
 ## Context
@@ -89,6 +90,8 @@ copy to the new path only when the target is absent, after its `.gitignore` line
 has no blank-template rule, and `devteam doctor` settles whatever it leaves behind.
 
 ### 3. Nothing creates the file implicitly
+
+> **Superseded by [ADR-0077](0077-the-local-credentials-file-is-created-from-the-template-when-absent-on-bind-sync-and-doctor.md).** `devteam bind`, `sync`, `update` and `doctor` now create the file from the template when it is absent and git ignores it. The text below is kept for history.
 
 The canonical template is `scripts/lib/credentials-local-template.json`, the only copy of its
 content; documentation points at `devteam cred local init` instead of reproducing it. The file is

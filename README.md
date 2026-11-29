@@ -376,7 +376,7 @@ git commit -m "chore: add dev-team-agents"
 
 Worktree isolation, notification thresholds, language settings, and other local runtime knobs now live in [User Preferences](docs/user-preferences.md).
 
-For staging/production access structure, see [Credentials Reference](docs/credentials.local.md).
+`devteam bind`, `sync`, `update` and `doctor` create `.dev-team-agents/credentials.local.json` from the template when it is absent and git ignores it; they never overwrite it (ADR-0077). For staging/production access structure, see [Credentials Reference](docs/credentials.local.md).
 
 ---
 
@@ -407,7 +407,7 @@ Hooks put a few short lines in front of the agent without being asked. Each one 
 
 | When | What arrives | Switch off |
 |------|--------------|------------|
-| You send a prompt | Up to 5 pointers to the ADRs, wiki entries and reuse rules whose keywords match the prompt: a path and a "read it when" line, never the body ([ADR-0048](docs/development/adrs/0048-a-context-hints-channel-and-deterministic-per-prompt-recall-from-the-retrieval-indexes.md)) | `recall_active: false` |
+| You send a prompt | Up to 5 pointers to the ADRs, wiki entries and reuse rules whose keywords match the prompt: a path and a "read it when" line, never the body ([ADR-0048](docs/development/adrs/0048-a-context-hints-channel-and-deterministic-per-prompt-recall-from-the-retrieval-indexes.md)) | none (the opt-out was removed) |
 | You run `/devteam:pr` or `/devteam:push` | `devteam check` compares the branch diff with the base branch's accepted ADRs and reuse rules first. A conflict asks you to fix it, justify it in the PR body, or abort ([ADR-0049](docs/development/adrs/0049-devteam-check-compares-a-branch-diff-with-base-branch-decisions-before-a-pr.md)) | `check_active: false` |
 | A shell command fails and a later retry succeeds | On the next failure of that command: "this failed before; what fixed it". The ledger is machine-local ([ADR-0051](docs/development/adrs/0051-a-machine-local-repair-ledger-turns-repeated-command-failures-into-hints.md)) | `repair_hints_active: false` |
 | You edit a file that a teammate changed on an unmerged branch | A warning naming the branch and its author ([ADR-0052](docs/development/adrs/0052-teammates-unmerged-branches-are-cached-locally-to-warn-about-overlapping-edits.md)) | `branch_overlap_active: false` |

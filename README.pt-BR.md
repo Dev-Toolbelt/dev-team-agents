@@ -376,7 +376,7 @@ git commit -m "chore: add dev-team-agents"
 
 Isolamento com worktree, thresholds de notificação, idioma e outros ajustes locais de runtime agora ficam em [Preferências do Usuário](docs/user-preferences.pt-BR.md).
 
-Para a estrutura de acesso a staging/produção, veja [Referência de Credentials](docs/credentials.local.pt-BR.md).
+`devteam bind`, `sync`, `update` e `doctor` criam `.dev-team-agents/credentials.local.json` a partir do template quando ele não existe e o git o ignora; nunca sobrescrevem o arquivo (ADR-0077). Para a estrutura de acesso a staging/produção, veja [Referência de Credentials](docs/credentials.local.pt-BR.md).
 
 ---
 
@@ -407,7 +407,7 @@ Hooks colocam algumas linhas curtas na frente do agente sem que ninguém peça. 
 
 | Quando | O que chega | Desligar |
 |--------|-------------|----------|
-| Você envia um prompt | Até 5 ponteiros para os ADRs, entradas da wiki e regras de reuso cujas palavras-chave casam com o prompt: um caminho e uma linha "leia quando", nunca o corpo ([ADR-0048](docs/development/adrs/0048-a-context-hints-channel-and-deterministic-per-prompt-recall-from-the-retrieval-indexes.md)) | `recall_active: false` |
+| Você envia um prompt | Até 5 ponteiros para os ADRs, entradas da wiki e regras de reuso cujas palavras-chave casam com o prompt: um caminho e uma linha "leia quando", nunca o corpo ([ADR-0048](docs/development/adrs/0048-a-context-hints-channel-and-deterministic-per-prompt-recall-from-the-retrieval-indexes.md)) | nenhum (o opt-out foi removido) |
 | Você roda `/devteam:pr` ou `/devteam:push` | `devteam check` compara antes o diff da branch com os ADRs aceitos e as regras de reuso da branch base. Um conflito pede para corrigir, justificar no corpo do PR ou abortar ([ADR-0049](docs/development/adrs/0049-devteam-check-compares-a-branch-diff-with-base-branch-decisions-before-a-pr.md)) | `check_active: false` |
 | Um comando de shell falha e uma nova tentativa depois dá certo | Na próxima falha desse comando: "isto falhou antes; o que resolveu". O ledger é local da máquina ([ADR-0051](docs/development/adrs/0051-a-machine-local-repair-ledger-turns-repeated-command-failures-into-hints.md)) | `repair_hints_active: false` |
 | Você edita um arquivo que um colega alterou numa branch não mergeada | Um aviso com o nome da branch e do autor ([ADR-0052](docs/development/adrs/0052-teammates-unmerged-branches-are-cached-locally-to-warn-about-overlapping-edits.md)) | `branch_overlap_active: false` |

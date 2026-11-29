@@ -85,7 +85,7 @@ on every layout; a `graphify.json` left by the retired Graphify plugin is report
 | 7 .gitignore | `bind`/`sync` write this block from the project's recorded layout. `IN_STORE: no` → the `user-data/` directory line and the `graphify.json` negation are **required** — `user-data/` is gitignored and holds `session-summary.md` and other runtime state; check them as written. `IN_STORE: yes` → do not add them back (`upgrade` retired them); `credentials.local.json` at the project root is managed on both layouts. A missing managed line is fixed by `devteam sync`, not by appending |
 | 8 User Preferences | Read `PREFS_FILE` only. A missing field is a stale projection → `devteam sync`, never inject it. Step 3's legacy `.auto-update` flag is looked for in `STATE_DIR`; if present, `devteam prefs set auto_update true --scope project` and rename the flag to `.auto-update.pre-migration.bak` |
 | 9 Notifier | Read `state.json` from `STATE_DIR` |
-| 10 Credentials | Run `devteam doctor` and report its `credentials_local` findings. Check `.dev-team-agents/credentials.local.json` only if it exists — never create it. A legacy copy in `user-data/` or in the store is relocated byte-for-byte by `devteam doctor` / `devteam sync`; a conflict between two non-blank copies is reported for the user to merge by hand |
+| 10 Credentials | Run `devteam doctor` and report its `credentials_local` findings. Check `.dev-team-agents/credentials.local.json`; `devteam doctor` creates it from the template only when absent and git-ignored (ADR-0077), never overwrites it. A legacy copy in `user-data/` or in the store is relocated byte-for-byte by `devteam doctor` / `devteam sync`; a conflict between two non-blank copies is reported for the user to merge by hand |
 | 11 Memory Artifacts | Check `session-summary.md` in `MEMORY_DIR`; the missing-file fix creates it there |
 
 Categories 4, 6, 12, 13 and 14 are unchanged.
@@ -639,7 +639,7 @@ devteam doctor
 
 | Check | Status | Report / Fix |
 |-------|--------|-------------|
-| `credentials.local.json` at `.dev-team-agents/credentials.local.json` | INFO if missing | Report present/absent. If missing, tell the user to create it via `devteam cred local init` or the app's Credentials tab. Never create the file yourself. |
+| `credentials.local.json` at `.dev-team-agents/credentials.local.json` | INFO if missing | Report present/absent. `devteam doctor` creates it from the template only when absent and git-ignored (ADR-0077). If it still is missing, tell the user to create it via `devteam cred local init` or the app's Credentials tab. Never create the file yourself. |
 | Legacy copies (`user-data/`, store) | WARN if `devteam doctor` reports a conflict | `devteam doctor` moves a legacy copy to the root without changing its content and quarantines blank or duplicate copies. Two different non-blank copies are left untouched — tell the user to merge them by hand. |
 | `.gitignore` entry for `.dev-team-agents/credentials.local.json` | OK if present | The managed `.gitignore` block includes this entry on both layouts — `devteam sync` fixes a missing line. |
 

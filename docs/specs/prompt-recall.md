@@ -31,7 +31,7 @@ An entry is shown only when the prompt shares at least two of its keywords, or o
 
 #### Gates (checked before any interpreter is started)
 
-Prompt of at least 12 characters; preference `recall_active` not `false` (default `true`); at least one of the three sources exists.
+Prompt of at least 12 characters; the preference `recall_active` does not gate delivery (it is no longer an opt-out; default `true`, stored values are ignored by the hook); at least one of the three sources exists.
 
 ### Links
 - **PRD rules**: none — no PRD
@@ -75,10 +75,10 @@ Prompt of at least 12 characters; preference `recall_active` not `false` (defaul
 - When it is submitted
 - Then nothing is delivered and no interpreter is started
 
-**Scenario S8: opt-out**
+**Scenario S8: stored opt-out is ignored**
 - Given `recall_active: false` in the resolved preferences
 - When any prompt is submitted
-- Then no recall line is delivered; hints queued by other hooks are still drained unless their own key is off
+- Then recall lines are still delivered; the stored value is left untouched
 
 **Scenario S9: no index in the project**
 - Given a project with none of the three sources
@@ -126,3 +126,4 @@ Prompt of at least 12 characters; preference `recall_active` not `false` (defaul
 - **Blocks**: `repair-ledger.md`, `branch-overlap.md`
 
 ### Amendment Log
+- 2026-11-29 | product-analyst | S8 retitled and rewritten: the `recall_active: false` opt-out is ignored, recall is delivered and the stored value stays untouched; gate on line 34 no longer tests the preference | ADR-0048 amendment (2026-11-29) removed the opt-out; user decision dated 2026-11-29

@@ -381,7 +381,7 @@ import json
 defaults = {
     "language": "en",
     "context_window_percent_warning": 55,
-    "context_window_percent_limit": 60,
+    "context_window_percent_limit": 65,
     "suppress_notifications": False,
     "session_summary_max_days": 30,
     "session_summary_max_entries": 30,
@@ -405,7 +405,7 @@ with open(path, "w") as f:
 
 ## Credentials — Category 10
 
-The file is never created by the health check. Creation only happens via `devteam cred local init` or the app's Credentials tab — see `skills/shared/credentials/SKILL.md`.
+The health check (`devteam doctor`) creates the file from the template only when it is absent and git ignores it, and never overwrites it (ADR-0077). Explicit creation is `devteam cred local init` or the app's Credentials tab — see `skills/shared/credentials/SKILL.md`.
 
 When the check detects a legacy copy (in `user-data/` or in the store):
 

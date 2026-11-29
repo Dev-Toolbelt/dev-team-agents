@@ -41,9 +41,9 @@ parity with the plain session rather than the question tool itself; ADR-0033 alr
    missing question tool alone does not stop it — it uses the ADR-0033 fallback.
 2. **`/devteam:orchestrate`** activates the persona for the current session on every provider
    (`$devteam-orchestrate` on Codex). It is the only activation path on Codex.
-3. **`orchestrator_default`** (preference, default `false`) is personal, so it never lands in a
+3. **`orchestrator_default`** (preference, default `true` since 2026-11-29; was `false`) is personal, so it never lands in a
    committed file. On Claude Code, `devteam bind`/`sync` write `"agent": "orchestrator"` into the
-   git-ignored `.claude/settings.local.json`, only when `agent` is absent there; turning the
+   git-ignored `.claude/settings.local.json`, only when `agent` is absent there. Projects bound before the default changed pick it up on their next `devteam sync` or `update`, because the default is resolved live and nothing in their file sets the key; turning the
    preference off, or unbinding, removes it only while it still holds `"orchestrator"` — that value is
    treated as ours. opencode and Codex are excluded: opencode's only default-agent key lives in a
    committed project config (or in the user's global one, outside the project bind owns), and devteam

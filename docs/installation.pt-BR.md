@@ -150,7 +150,7 @@ Configure estas preferências (veja [Onde ficam as preferências](#onde-ficam-as
 ```json
 {
   "context_window_percent_warning": 55,
-  "context_window_percent_limit": 60,
+  "context_window_percent_limit": 65,
   "suppress_notifications": false,
   "model_max_tokens": 0
 }
@@ -159,7 +159,7 @@ Configure estas preferências (veja [Onde ficam as preferências](#onde-ficam-as
 | Chave | Padrão | Propósito |
 |-------|--------|-----------|
 | `context_window_percent_warning` | `55` | % a partir da qual um warning é emitido |
-| `context_window_percent_limit` | `60` | % a partir da qual um alerta crítico é emitido |
+| `context_window_percent_limit` | `65` | % a partir da qual um alerta crítico é emitido |
 | `suppress_notifications` | `false` | `false` / `true` / `["info"]` |
 | `model_max_tokens` | `0` | Janela de contexto usada no percentual. `0` = auto (a janela do modelo em uso); um número fixa o valor |
 

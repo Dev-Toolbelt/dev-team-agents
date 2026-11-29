@@ -11,7 +11,7 @@ Use this skill whenever a task requires accessing a remote environment (staging,
 
 `.dev-team-agents/credentials.local.json` in the **main checkout** — every linked git worktree shares that one file (see § 1 for resolving it).
 
-This file is **gitignored** and **never committed**. It is created only via an explicit action: `devteam cred local init` or the app's Credentials tab. If the file does not exist, tell the user to create it via one of those methods — never create it yourself.
+This file is **gitignored** and **never committed**. It is created from the template when absent by `devteam bind`, `sync`, `update` and `doctor` (ADR-0077), or explicitly via `devteam cred local init` or the app's Credentials tab. If the file does not exist, tell the user to create it via one of those methods — never create it yourself.
 
 ## Structure
 

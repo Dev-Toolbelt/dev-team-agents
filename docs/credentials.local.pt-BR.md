@@ -37,11 +37,11 @@ O arquivo é específico da máquina (nunca exportado ou commitado) e ignorado p
 
 ## Criando e Editando
 
-O arquivo não existe por padrão. Crie-o de uma das três formas:
+O `devteam bind`, `sync`, `update` e `doctor` criam o arquivo a partir do template canônico quando ele não existe e o git o ignora; nunca sobrescrevem um arquivo existente (ADR-0077). Crie-o explicitamente de uma das três formas:
 
 ### Via Aplicativo Desktop
 
-Abra a aba **Credentials** na visão do projeto. Clique em **Create file** para criar o `credentials.local.json` a partir do exemplo inicial. A aba é um editor em árvore: adicione, renomeie, aninhe, mova entre grupos e remova grupos e campos, marque um campo como segredo ou um grupo como produção, e pesquise por chaves e valores visíveis.
+Abra a aba **Credentials** na visão do projeto. Clique em **Create file** para criar o `credentials.local.json` a partir do template canônico. A aba é um editor em árvore: adicione, renomeie, aninhe, mova entre grupos e remova grupos e campos, marque um campo como segredo ou um grupo como produção, e pesquise por chaves e valores visíveis.
 
 Segredos são somente escrita: um valor marcado em `$secrets`, ou que parece segredo, aparece só como definido / não definido, com Substituir. Um segredo definido também tem um botão de copiar. Ele coloca o valor bruto na área de transferência sem exibi-lo, e a área de transferência é limpa após 30 segundos, ou quando o app fecha, a menos que você tenha copiado outra coisa nesse meio-tempo. Salve ou descarte suas edições antes de copiar.
 
@@ -65,7 +65,7 @@ chmod 600 .dev-team-agents/credentials.local.json
 
 ## Estrutura
 
-O arquivo é livre. Nomeie, aninhe e remova grupos e campos como fizer sentido para o projeto: não existe lista fixa de categorias, ambientes ou agentes. `devteam cred local init` grava um grupo `example` para começar; edite-o ou apague-o.
+O arquivo é livre. Nomeie, aninhe e remova grupos e campos como fizer sentido para o projeto: não existe lista fixa de categorias, ambientes ou agentes. `devteam cred local init` grava o template canônico, um ponto de partida em branco; edite ou remova o que não se aplica.
 
 Duas chaves reservadas podem aparecer em **qualquer** objeto. Todas as outras chaves são suas:
 

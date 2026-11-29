@@ -9,7 +9,7 @@ On a v2 install that is not bound yet, all user-level preferences are stored in 
 {
   "language": "pt-BR",
   "context_window_percent_warning": 55,
-  "context_window_percent_limit": 60,
+  "context_window_percent_limit": 65,
   "suppress_notifications": false,
   "session_summary_max_days": 30,
   "session_summary_max_entries": 30,
@@ -19,24 +19,24 @@ On a v2 install that is not bound yet, all user-level preferences are stored in 
   "model_max_tokens": 0,
   "session_no_commit_turns": 8,
   "telemetry": true,
-  "worktree_active": true,
+  "worktree_active": false,
   "worktree_base_branch": null,
   "worktree_commit_action": "ask",
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
   "qa_browser": null,
-  "review_gate_mode": "ask",
+  "review_gate_mode": "auto",
   "ci_cd_detected": null,
   "recall_active": true,
   "check_active": true,
   "repair_hints_active": true,
   "branch_overlap_active": true,
-  "orchestrator_default": false
+  "orchestrator_default": true
 }
 ```
 
-**These are the values a preferences.json gets when it does not exist yet.** They are never applied to a file that already exists: `install.sh` merges with existing values winning, and the backfill only adds absent keys. `credentials.local.json` is not created implicitly; see [Credentials Reference](../docs/credentials.local.md) for creation methods.
+**These are the values a preferences.json gets when it does not exist yet.** They are never applied to a file that already exists: `install.sh` merges with existing values winning, and the backfill only adds absent keys. `credentials.local.json` is created from the template when absent, by `devteam bind`, `sync`, `update` and `doctor`, only when git ignores it, and never overwritten (ADR-0077); see [Credentials Reference](../docs/credentials.local.md) for creation methods.
 
 **Consent keys — `telemetry`, `auto_update` and `branch_overlap_active`.** All are `true` in the schema, which is the value a *fresh* file gets (for `telemetry`, still subject to the install prompt below). None is ever written as `true` into a preferences.json that already exists: that file's owner never saw a prompt for a field added after they installed, so an absent key means "no". `install.sh` and the session-start backfill write `false` in that case. `branch_overlap_active` is a consent key for that backfill only: the v3 cascade (`scripts/lib/devteam/prefs.py` `CONSENT_KEYS`) lists just `telemetry` and `auto_update`, so a v3 project resolves it to `true` unless a layer sets it (ADR-0052).
 
@@ -59,7 +59,7 @@ Existing preferences.json files keep the key forever; the backfill does not rein
 |-------|---------|---------|-------------------------------|
 | `language` | `"pt-BR"` | BCP 47 language tag for agent conversation with the user. The installer prompts for it on first install; this is the value used when nobody answers | `skills/shared/project-context/SKILL.md` (agent-executed) |
 | `context_window_percent_warning` | `55` | % at which agents emit a `warning` notification | `scripts/hooks/stop/04-notifier.sh` |
-| `context_window_percent_limit` | `60` | % at which agents emit a `critical` notification | `scripts/hooks/stop/04-notifier.sh` |
+| `context_window_percent_limit` | `65` | % at which agents emit a `critical` notification | `scripts/hooks/stop/04-notifier.sh` |
 | `suppress_notifications` | `false` | `false` / `true` / `["info"]` — suppress notification types | `scripts/hooks/stop/04-notifier.sh`, `scripts/hooks/session-start.sh`, `scripts/hooks/lib/update-check.sh` (update notices, via `session-start.sh`) |
 | `session_summary_max_days` | `30` | Days before session-summary entries are trimmed | `skills/shared/project-context/SKILL.md` (agent-executed) |
 | `session_summary_max_entries` | `30` | Maximum number of session-summary entries | `skills/shared/project-context/SKILL.md` (agent-executed) |
@@ -69,20 +69,20 @@ Existing preferences.json files keep the key forever; the backfill does not rein
 | `model_max_tokens` | `0` | Context window used to compute the context percentage from transcript tokens. `0` or `null` = auto: the window the provider reports, else `scripts/lib/model-context.json`, else 200000 (`scripts/lib/devteam/model_context.py`). Any positive number pins it | `scripts/hooks/stop/04-notifier.sh` |
 | `session_no_commit_turns` | `8` | Turn count after which a `warning` fires if the session has real work (dirty working tree) but HEAD hasn't moved since `session-start.sh` recorded it. Fires at most once per session | `scripts/hooks/stop/04-notifier.sh` |
 | `telemetry` | written by consent, not by the schema | Anonymous usage telemetry. On first install `install.sh` **overwrites** the schema value with the user's answer, and it is `false` unless the user actively accepted — see "Telemetry consent" below. Set to `false` at any time to opt out. No personal data is ever collected — see `PRIVACY.md` | `scripts/lib/telemetry-guard.sh` (`_telemetry_enabled`), consumed by `scripts/hooks/pre-tool-use/02b-telemetry.sh`, `scripts/hooks/stop/05-telemetry.sh`, `scripts/helpers/telemetry-send.sh` |
-| `worktree_active` | `true` | When `true`, coding agents default to a git worktree per task without asking. See [worktree cascade](#worktree-defaults) | CLAUDE.md worktree decision cascade + `## Worktree Isolation` section in every coding agent (agent-executed) |
+| `worktree_active` | `false` | When `true`, coding agents default to a git worktree per task without asking. See [worktree cascade](#worktree-defaults) | CLAUDE.md worktree decision cascade + `## Worktree Isolation` section in every coding agent (agent-executed) |
 | `worktree_base_branch` | `null` | Base branch for new worktrees. `null` = auto-detect (`origin/HEAD` → current branch). Project `CLAUDE.md`/config overrides | `skills/shared/worktree/SKILL.md`, `skills/shared/worktree/references/branch-flow.md` (agent-executed) |
 | `worktree_commit_action` | `"ask"` | Default `/devteam:commit` behavior inside an active worktree: `ask`, `finalize`, `rebase`, or `commit-only`. Lets Codex skip the interactive chooser when a fixed action is preferred | `commands/commit.md` (agent-executed) |
 | `auto_learn_before_commit` | `true` | When `true`, `/devteam:commit` Step 2.7 runs `/devteam:learn --embedded` silently before grouping the commits — no plan, no approval — so the docs it writes land in the same commit run. Set to `false` to skip it by default (equivalent to always passing `--skip-learn`) | `commands/commit.md` (agent-executed) |
 | `worktree_path` | `".worktrees"` | Directory where worktrees are created (`<path>/<context>/<title>`) | `skills/shared/worktree/SKILL.md` (agent-executed) |
 | `worktree_docker_isolate` | `true` | When `worktree_active` and the project uses Docker Compose, spin up an isolated compose stack per worktree. Gated: no effect unless both conditions hold | `skills/shared/worktree/SKILL.md`, `skills/shared/worktree/references/docker-isolation.md` (agent-executed) |
 | `qa_browser` | `null` | Preferred browser when the in-app Claude browser is unavailable — used by `qa-specialist` browser testing and by the Visual Check Gate. `null` = ask on first use and offer to save the choice here | `skills/shared/interaction-patterns/SKILL.md` § Visual Check Gate → Browser Choice |
-| `review_gate_mode` | `"ask"` | What the Review Next-Step Gate does when a flow that changed code finishes: `ask` (show the gate), `auto` (run the recommended review without asking; `/devteam:sprint` also applies task findings without asking), or `skip` (go straight to the commit/PR hand-off). Absent or unknown means `ask`. A review a command runs as a mandatory phase is not affected | `skills/shared/interaction-patterns/SKILL.md` § Review Next-Step Gate (agent-executed) |
+| `review_gate_mode` | `"auto"` | What the Review Next-Step Gate does when a flow that changed code finishes: `ask` (show the gate), `auto` (run the recommended review without asking; `/devteam:sprint` also applies task findings without asking), or `skip` (go straight to the commit/PR hand-off). Absent or unknown means `ask`. A review a command runs as a mandatory phase is not affected | `skills/shared/interaction-patterns/SKILL.md` § Review Next-Step Gate (agent-executed) |
 | `ci_cd_detected` | `null` | Cached result of the GitHub Actions detection (`.github/workflows/*.yml`/`.yaml` present). `null` = not yet checked; `true`/`false` once checked. A cached `true` is trusted as-is; a cached `false` is always rechecked (cheap, and workflows get added over time) | `skills/shared/github-actions/SKILL.md` (agent-executed) |
-| `recall_active` | `true` | Per-prompt recall pointers from the ADR, wiki and reuse retrieval indexes (ADR-0048). `false` turns it off | the per-prompt recall hook (`scripts/hooks/`) |
+| `recall_active` | `true` | Per-prompt recall pointers from the ADR, wiki and reuse retrieval indexes (ADR-0048). Not an opt-out: the hook ignores `false` (ADR-0048, amended 2026-11-29); the key is hidden in the desktop app | the per-prompt recall hook (`scripts/hooks/`) |
 | `check_active` | `true` | The `devteam check` pre-flight that compares the branch diff with base-branch decisions in `/devteam:pr` and `/devteam:push` (ADR-0049). `false` turns it off | `commands/pr.md`, `commands/push.md`, `devteam check` |
 | `repair_hints_active` | `true` | Repair hints surfaced from the machine-local repair ledger after repeated command failures (ADR-0051). `false` turns it off | the repair-ledger hint hook |
 | `branch_overlap_active` | `true` on a fresh file, `false` on backfill | Warnings about overlapping edits on teammates' unmerged branches (ADR-0052). `false` turns it off. Consent key — it fetches from the remote | the branch-overlap check |
-| `orchestrator_default` | `false` | Makes the `orchestrator` persona the Claude Code session default (ADR-0062): `devteam bind`/`sync` write `"agent": "orchestrator"` into the git-ignored `.claude/settings.local.json`, only when `agent` is absent there; `false` removes it only while it still holds that value. Not a consent key. opencode and Codex have no default: use `/devteam:orchestrate` (or opencode's agent switcher) | `devteam bind`/`sync`, `install.sh` |
+| `orchestrator_default` | `true` | Makes the `orchestrator` persona the Claude Code session default (ADR-0062): `devteam bind`/`sync` write `"agent": "orchestrator"` into the git-ignored `.claude/settings.local.json`, only when `agent` is absent there; `false` removes it only while it still holds that value. Not a consent key. opencode and Codex have no default: use `/devteam:orchestrate` (or opencode's agent switcher) | `devteam bind`/`sync`, `install.sh` |
 
 > **Fallback safety**: all scripts that read `preferences.json` use hardcoded defaults for every key. If the file is missing, malformed, or a key is removed, scripts fall back to the defaults above without error. Never leave a key out — the schema above is the authoritative default set.
 >

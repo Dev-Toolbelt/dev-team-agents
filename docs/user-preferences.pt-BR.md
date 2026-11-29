@@ -53,7 +53,7 @@ scripts/lib/preferences-defaults.json
 {
   "language": "pt-BR",
   "context_window_percent_warning": 55,
-  "context_window_percent_limit": 60,
+  "context_window_percent_limit": 65,
   "suppress_notifications": false,
   "session_summary_max_days": 30,
   "session_summary_max_entries": 30,
@@ -63,20 +63,20 @@ scripts/lib/preferences-defaults.json
   "model_max_tokens": 0,
   "session_no_commit_turns": 8,
   "telemetry": true,
-  "worktree_active": true,
+  "worktree_active": false,
   "worktree_base_branch": null,
   "worktree_commit_action": "ask",
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
   "qa_browser": null,
-  "review_gate_mode": "ask",
+  "review_gate_mode": "auto",
   "ci_cd_detected": null,
   "recall_active": true,
   "check_active": true,
   "repair_hints_active": true,
   "branch_overlap_active": true,
-  "orchestrator_default": false
+  "orchestrator_default": true
 }
 ```
 
@@ -88,7 +88,7 @@ scripts/lib/preferences-defaults.json
 |-------|--------|------|----------------|
 | `language` | `"pt-BR"` | string | Idioma usado quando os agentes falam diretamente com o usuário |
 | `context_window_percent_warning` | `55` | number | Threshold para warnings de uso de contexto |
-| `context_window_percent_limit` | `60` | number | Threshold para alertas críticos de uso de contexto |
+| `context_window_percent_limit` | `65` | number | Threshold para alertas críticos de uso de contexto |
 | `suppress_notifications` | `false` | bool ou array | Política de supressão de notificações |
 | `session_summary_max_days` | `30` | number | Janela de retenção do resumo de sessão |
 | `session_summary_max_entries` | `30` | number | Número máximo de entradas retidas no resumo |
@@ -98,20 +98,20 @@ scripts/lib/preferences-defaults.json
 | `model_max_tokens` | `0` | number | Tamanho da janela de contexto para os warnings. `0` (ou vazio) = auto: a janela do modelo em uso, informada pelo provider ou pelo catálogo embutido. Um número positivo fixa o valor |
 | `session_no_commit_turns` | `8` | number | Número de turns antes de avisar sobre sessão suja sem commit |
 | `telemetry` | `true` | bool | Flag de opt-in para telemetria anônima |
-| `worktree_active` | `true` | bool | Se tasks de codificação devem usar worktree isolada por padrão |
+| `worktree_active` | `false` | bool | Se tasks de codificação devem usar worktree isolada por padrão |
 | `worktree_base_branch` | `null` | string ou null | Base branch preferida para novas worktrees |
 | `worktree_commit_action` | `"ask"` | string | Comportamento padrão do `/devteam:commit` dentro de worktree ativa |
 | `auto_learn_before_commit` | `true` | bool | Executa `/devteam:learn` silenciosamente antes de todo `/devteam:commit`, sem pedir aprovação (`false` = pula por padrão) |
 | `worktree_path` | `".worktrees"` | string | Diretório-raiz onde as worktrees são criadas |
 | `worktree_docker_isolate` | `true` | bool | Se Docker Compose deve ser isolado por worktree |
 | `qa_browser` | `null` | string ou null | Navegador preferido quando o browser do app não está disponível — testes de QA e a conferência visual após trabalho de UI |
-| `review_gate_mode` | `"ask"` | string | O que acontece quando um trabalho que alterou código termina: `ask` mostra a escolha de review, `auto` também faz o `/devteam:sprint` aplicar os achados das tarefas sem perguntar e roda o review recomendado sem perguntar, `skip` vai direto para o hand-off de commit/PR |
+| `review_gate_mode` | `"auto"` | string | O que acontece quando um trabalho que alterou código termina: `ask` mostra a escolha de review, `auto` também faz o `/devteam:sprint` aplicar os achados das tarefas sem perguntar e roda o review recomendado sem perguntar, `skip` vai direto para o hand-off de commit/PR |
 | `ci_cd_detected` | `null` | bool ou null | Estado em cache da detecção de CI/CD |
 | `recall_active` | `true` | bool | Ponteiros de recall por prompt a partir dos índices de ADR, wiki e reuso (ADR-0048) |
 | `check_active` | `true` | bool | Pré-checagem `devteam check` que compara o diff da branch com as decisões da base em `/devteam:pr` e `/devteam:push` (ADR-0049) |
 | `repair_hints_active` | `true` | bool | Dicas de reparo vindas do ledger local de reparos após falhas repetidas de comando (ADR-0051) |
 | `branch_overlap_active` | `true` | bool | Avisos de edições sobrepostas em branches não mergeadas de colegas (ADR-0052) |
-| `orchestrator_default` | `false` | bool | Torna a persona `orchestrator` o padrão da sessão no Claude Code (ADR-0062) |
+| `orchestrator_default` | `true` | bool | Torna a persona `orchestrator` o padrão da sessão no Claude Code (ADR-0062) |
 
 ---
 
@@ -121,7 +121,7 @@ O comportamento de worktree é guiado principalmente por cinco preferências:
 
 | Chave | Padrão | Efeito |
 |-------|--------|--------|
-| `worktree_active` | `true` | Cria uma worktree por task de codificação sem prompt nas instalações modernas |
+| `worktree_active` | `false` | Quando `true`, cria uma worktree por task de codificação sem prompt nas instalações modernas |
 | `worktree_base_branch` | `null` | Usa uma base branch fixa ou detecta a branch padrão do repositório |
 | `worktree_commit_action` | `"ask"` | Controla se o fluxo de commit pergunta, faz rebase, finaliza ou apenas commita |
 | `auto_learn_before_commit` | `true` | Executa `/devteam:learn` silenciosamente antes de cada commit — os docs gerados entram nos commits do trabalho; `false` pula por padrão |
@@ -132,11 +132,11 @@ O comportamento de worktree é guiado principalmente por cinco preferências:
 
 | Chave | Padrão | Efeito |
 |-------|--------|--------|
-| `recall_active` | `true` | Ponteiros de recall por prompt a partir dos índices de ADR, wiki e reuso (ADR-0048); `false` desliga |
+| `recall_active` | `true` | Ponteiros de recall por prompt a partir dos índices de ADR, wiki e reuso (ADR-0048); sempre ativo — um `false` gravado é ignorado (ADR-0048, emendado em 2026-11-29) |
 | `check_active` | `true` | Pré-checagem `devteam check` que compara o diff da branch com as decisões da base em `/devteam:pr` e `/devteam:push` (ADR-0049); `false` desliga |
 | `repair_hints_active` | `true` | Dicas de reparo vindas do ledger local de reparos após falhas repetidas de comando (ADR-0051); `false` desliga |
 | `branch_overlap_active` | `true` | Avisos de edições sobrepostas em branches não mergeadas de colegas (ADR-0052); `false` desliga |
-| `orchestrator_default` | `false` | `true` grava `"agent": "orchestrator"` em `.claude/settings.local.json` (ignorado pelo git, então fica só seu) no `devteam bind`/`sync`, só quando `agent` está ausente ali; `false` o remove apenas enquanto ainda tiver esse valor. opencode e Codex não têm padrão: use `/devteam:orchestrate` (ou o seletor de agentes do opencode) |
+| `orchestrator_default` | `true` | `true` grava `"agent": "orchestrator"` em `.claude/settings.local.json` (ignorado pelo git, então fica só seu) no `devteam bind`/`sync`, só quando `agent` está ausente ali; `false` o remove apenas enquanto ainda tiver esse valor. opencode e Codex não têm padrão: use `/devteam:orchestrate` (ou o seletor de agentes do opencode) |
 
 ### Cascata de decisão
 
