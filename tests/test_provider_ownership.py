@@ -14,7 +14,7 @@ from pathlib import Path
 
 from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
 
-from devteam import bind, migrate, permissions, project, providers, registry, versions
+from devteam import bind, lock, migrate, paths, permissions, project, providers, registry, versions, workflow
 from devteam.errors import ConflictError, UsageError
 
 #: Files a project authored itself, next to (never on top of) the framework's
@@ -62,6 +62,13 @@ LEDGERS = {
 }
 
 TOOLS = {"claude": (), "opencode": ("bash", "python3", "jq"), "codex": ("bash", "python3")}
+
+#: The directory an installer run by hand must leave as it is while a workflow runs in the
+#: project (ADR-0073 section 3). Claude has no case: its installer, `install.sh`, refuses
+#: every bound project, with or without a run (ADR-0071, test_bound_project_update_guard.py).
+#: A run binds its project in its first step, so only that step is uncovered, and a hand
+#: install there makes the run's own bind refuse.
+UNDER_A_RUN = {"claude": None, "opencode": ".opencode", "codex": ".codex"}
 
 #: Every bind mode a provider must work in. `copy` shares `link`'s code path for the
 #: delegated providers (the installers copy either way), so these two cover both.
@@ -112,6 +119,12 @@ class ProviderOwnershipTest(StoreTestCase):
         self.assertEqual(set(V2_OUTPUT), set(providers.ALL_PROVIDERS))
         self.assertEqual(set(LEDGERS), set(providers.ALL_PROVIDERS))
         self.assertEqual(set(TOOLS), set(providers.ALL_PROVIDERS))
+        self.assertEqual(set(UNDER_A_RUN), set(providers.ALL_PROVIDERS))
+        self.assertEqual(
+            {name for name, case in UNDER_A_RUN.items() if case is not None},
+            set(providers.DELEGATED_INSTALLERS),
+            "every provider with an installer of its own has a case under a workflow run",
+        )
 
     def _cases(self):
         for provider in self._providers():
@@ -336,6 +349,170 @@ class ProviderOwnershipTest(StoreTestCase):
         ledger = LEDGERS[provider]
         self.assertTrue((root / ledger).is_file(), ledger)
         return version_dir
+
+    @staticmethod
+    def _tree(root):
+        """Every path under ``root`` outside ``.git``, with a link's target or a file's bytes."""
+        state = {}
+        for current, dirs, files in os.walk(str(root)):
+            dirs[:] = [name for name in dirs if name != ".git"]
+            for name in dirs + files:
+                path = os.path.join(current, name)
+                if os.path.islink(path):
+                    state[path] = ("link", os.readlink(path))
+                elif os.path.isfile(path):
+                    state[path] = ("file", Path(path).read_bytes())
+                else:
+                    state[path] = ("dir", None)
+        return state
+
+    def _by_hand(self, root, script, *args):
+        """An installer of the store's version, run the way a person runs it in the project."""
+        version_dir = versions.require(versions.resolve(None))
+        return subprocess.run(
+            ["bash", str(version_dir / "scripts" / script), *args, "--source", str(version_dir)],
+            cwd=str(root), env=dict(os.environ, DEVTEAM_SKIP_TOOLS="1"),
+            capture_output=True, text=True, timeout=300,
+        )
+
+    def _run_lock(self, root):
+        """This process holding the run lock of ``root``, as a workflow run does."""
+        held = lock.store_lock(workflow.run_lock_name(root), timeout=0)
+        held.acquire()
+        self.addCleanup(held.release)
+        return held
+
+    def test_an_installer_run_by_hand_changes_nothing_under_a_workflow_run(self):
+        for provider in self._providers():
+            directory = UNDER_A_RUN[provider]
+            if directory is None:
+                continue
+            script = providers.DELEGATED_INSTALLERS[provider]
+            with self.subTest(provider=provider):
+                root = self.new_project("run-{}".format(provider))
+                bind.bind(root, provider_names=["claude"], mode="link")
+                held = self._run_lock(root)
+                before = self._tree(root)
+
+                # A dry run is refused with the rest: it creates the provider's directories.
+                refusals = (
+                    self._by_hand(root, script),
+                    self._by_hand(root, script, "--adopt"),
+                    self._by_hand(root, script, "--dry-run"),
+                    self._by_hand(root, "install-provider.sh", provider),
+                )
+                for refused in refusals:
+                    self.assertEqual(refused.returncode, 4, refused.stderr)
+                    self.assertIn("a workflow is running", refused.stderr)
+                    self.assertIn("Nothing was changed", refused.stderr)
+                # It is `install-provider.sh` that refused, before it handed over.
+                self.assertIn("install-provider: ERROR", refusals[-1].stderr)
+                self.assertNotIn("install-{}: ERROR".format(provider), refusals[-1].stderr)
+                # `--list-targets` writes nothing, and is what `devteam bind` asks first.
+                listed = self._by_hand(root, script, "--list-targets")
+                self.assertEqual(listed.returncode, 0, listed.stderr)
+                self.assertIn(directory + "/", listed.stdout)
+                self.assertEqual(self._tree(root), before, "a refused install wrote nothing")
+                self.assertFalse((root / directory).exists())
+
+                held.release()
+                installed = self._by_hand(root, script)
+                self.assertEqual(installed.returncode, 0, installed.stderr)
+                self.assertTrue((root / directory).is_dir())
+
+    def test_the_bind_of_the_run_itself_installs_every_provider(self):
+        # A run binds the project it runs in, from the process that holds the lock. The
+        # installer it starts is another process, and is told so by `--owned`.
+        for provider in self._providers():
+            with self.subTest(provider=provider):
+                root = self.new_project("own-run-{}".format(provider))
+                self._run_lock(root)
+                result = bind.bind(root, provider_names=[provider], mode="link")
+                self.assertEqual(result["version"], "9.9.9")
+                directory = UNDER_A_RUN[provider]
+                if directory is not None:
+                    self.assertTrue((root / directory).is_dir())
+
+    def _ask(self, scripts_dir, root, env=None):
+        """`po_refuse_while_workflow_runs` alone, with the CLI package of ``scripts_dir``."""
+        guard = REPO_ROOT / "scripts" / "lib" / "provider-ownership.sh"
+        return subprocess.run(
+            ["bash", "-c", '. "$0"; po_refuse_while_workflow_runs install-x "$1" "$2"; echo went-on',
+             str(guard), str(scripts_dir), str(root)],
+            cwd=str(root), env=env, capture_output=True, text=True, timeout=60,
+        )
+
+    def test_an_installer_that_cannot_ask_goes_on(self):
+        # The question must never be what stops an install: a tree with no CLI package beside
+        # the installer, and one whose package cannot be imported, both go on.
+        root = self.new_project("cannot-ask")
+        self._run_lock(root)
+        absent = self.tmp / "no-cli-scripts"
+        (absent / "lib").mkdir(parents=True)
+        broken = self.tmp / "broken-cli-scripts"
+        (broken / "lib" / "devteam").mkdir(parents=True)
+        (broken / "lib" / "devteam" / "__init__.py").write_text("", encoding="utf-8")
+        (broken / "lib" / "devteam" / "bind.py").write_text("raise RuntimeError('broken')\n", encoding="utf-8")
+        for label, scripts_dir in (("no package", absent), ("package that fails to import", broken)):
+            with self.subTest(label):
+                asked = self._ask(scripts_dir, root)
+                self.assertEqual((asked.returncode, asked.stdout.strip()), (0, "went-on"), asked.stderr)
+        # The same question, with the real package, is the one that refuses.
+        refused = self._ask(REPO_ROOT / "scripts", root)
+        self.assertEqual((refused.returncode, refused.stdout.strip()), (4, ""), refused.stderr)
+
+    def test_asking_creates_nothing_on_a_machine_the_cli_never_ran_on(self):
+        root = self.new_project("fresh-machine")
+        home = self.tmp / "never-used-home"
+        home.mkdir()
+        asked = self._ask(REPO_ROOT / "scripts", root, env=dict(os.environ, **{paths.HOME_ENV: str(home)}))
+        self.assertEqual((asked.returncode, asked.stdout.strip()), (0, "went-on"), asked.stderr)
+        self.assertEqual(list(home.iterdir()), [], "a question minted no machine id and created no store")
+
+    def test_nothing_of_the_project_is_run_in_place_of_the_cli(self):
+        # The installer's working directory is the project. Files there named like the CLI
+        # package or the standard library, reachable through PYTHONPATH or not, are never run.
+        root = self.new_project("planted")
+        marker = self.tmp / "planted-ran"
+        planted = "open({!r}, 'a').write('ran')\n".format(str(marker))
+        (root / "devteam").mkdir()
+        for name in ("devteam/__init__.py", "json.py", "sitecustomize.py", "usercustomize.py"):
+            (root / name).write_text(planted, encoding="utf-8")
+        for label, extra in (("plain", {}), ("empty PYTHONPATH entry", {"PYTHONPATH": ":/nowhere"})):
+            with self.subTest(label):
+                asked = self._ask(REPO_ROOT / "scripts", root, env=dict(os.environ, **extra))
+                self.assertEqual((asked.returncode, asked.stdout.strip()), (0, "went-on"), asked.stderr)
+                self.assertFalse(marker.exists(), "a file of the project's was run")
+
+    def test_install_provider_reads_no_library_from_the_project(self):
+        # Piped into bash the script has no file, and its own-directory lookup names the
+        # current directory; saved into the project it sits beside the project's own lib/.
+        # Either way a library planted there under the installer's name is never sourced.
+        for provider in self._providers():
+            if UNDER_A_RUN[provider] is None:
+                continue
+            version_dir = versions.require(versions.resolve(None))
+            source = version_dir / "scripts" / "install-provider.sh"
+            for form in ("piped", "saved"):
+                with self.subTest(form=form):
+                    root = self.new_project("{}-{}".format(form, provider))
+                    marker = self.tmp / "sourced-{}-{}".format(form, provider)
+                    (root / "lib").mkdir()
+                    (root / "lib" / "provider-ownership.sh").write_text(
+                        "touch '{}'\n".format(marker), encoding="utf-8")
+                    run = dict(cwd=str(root), env=dict(os.environ, DEVTEAM_SKIP_TOOLS="1"),
+                               capture_output=True, text=True, timeout=300)
+                    args = [provider, "--source", str(version_dir)]
+                    if form == "piped":
+                        with open(str(source), "rb") as script:
+                            result = subprocess.run(["bash", "-s", *args], stdin=script, **run)
+                    else:
+                        shutil.copy(str(source), str(root / "install-provider.sh"))
+                        result = subprocess.run(["bash", "install-provider.sh", *args], **run)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertFalse(marker.exists(), "the project's lib/provider-ownership.sh was sourced")
+            return
+        self.skipTest("no delegated provider's tools are installed")
 
     def test_bind_trusts_the_ledger_a_standalone_install_wrote(self):
         for provider in self._providers():
