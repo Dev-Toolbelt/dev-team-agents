@@ -60,7 +60,7 @@ scripts/lib/preferences-defaults.json
   "docs_stale_after_days": 30,
   "auto_update": true,
   "update_check_interval_hours": 24,
-  "model_max_tokens": 200000,
+  "model_max_tokens": 0,
   "session_no_commit_turns": 8,
   "telemetry": true,
   "worktree_active": true,
@@ -95,7 +95,7 @@ scripts/lib/preferences-defaults.json
 | `docs_stale_after_days` | `30` | number | Staleness threshold for maintained project docs |
 | `auto_update` | `true` | bool | Whether update checks may auto-apply updates. No effect in a bound project (one with `.dev-team-agents/project.json`): the check notifies either way; run `devteam update` |
 | `update_check_interval_hours` | `24` | number | Delay between update checks |
-| `model_max_tokens` | `200000` | number | Assumed context window size for warning calculations |
+| `model_max_tokens` | `0` | number | Context window size for warning calculations. `0` (or empty) = auto: the window of the model that runs, from the provider or the built-in catalog. A positive number pins it |
 | `session_no_commit_turns` | `8` | number | Turns before warning about long dirty sessions with no commit |
 | `telemetry` | `true` | bool | Anonymous telemetry opt-in flag |
 | `worktree_active` | `true` | bool | Whether coding tasks default to isolated git worktrees |

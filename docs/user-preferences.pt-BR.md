@@ -60,7 +60,7 @@ scripts/lib/preferences-defaults.json
   "docs_stale_after_days": 30,
   "auto_update": true,
   "update_check_interval_hours": 24,
-  "model_max_tokens": 200000,
+  "model_max_tokens": 0,
   "session_no_commit_turns": 8,
   "telemetry": true,
   "worktree_active": true,
@@ -95,7 +95,7 @@ scripts/lib/preferences-defaults.json
 | `docs_stale_after_days` | `30` | number | Limiar de desatualização para docs mantidos |
 | `auto_update` | `true` | bool | Se a checagem de atualização pode aplicar updates automaticamente. Sem efeito em um projeto vinculado (com `.dev-team-agents/project.json`): a checagem notifica de qualquer forma; execute `devteam update` |
 | `update_check_interval_hours` | `24` | number | Intervalo entre checagens de atualização |
-| `model_max_tokens` | `200000` | number | Tamanho assumido da janela de contexto para warnings |
+| `model_max_tokens` | `0` | number | Tamanho da janela de contexto para os warnings. `0` (ou vazio) = auto: a janela do modelo em uso, informada pelo provider ou pelo catálogo embutido. Um número positivo fixa o valor |
 | `session_no_commit_turns` | `8` | number | Número de turns antes de avisar sobre sessão suja sem commit |
 | `telemetry` | `true` | bool | Flag de opt-in para telemetria anônima |
 | `worktree_active` | `true` | bool | Se tasks de codificação devem usar worktree isolada por padrão |

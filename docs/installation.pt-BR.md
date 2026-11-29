@@ -152,7 +152,7 @@ Configure estas preferências (veja [Onde ficam as preferências](#onde-ficam-as
   "context_window_percent_warning": 55,
   "context_window_percent_limit": 60,
   "suppress_notifications": false,
-  "model_max_tokens": 200000
+  "model_max_tokens": 0
 }
 ```
 
@@ -161,7 +161,7 @@ Configure estas preferências (veja [Onde ficam as preferências](#onde-ficam-as
 | `context_window_percent_warning` | `55` | % a partir da qual um warning é emitido |
 | `context_window_percent_limit` | `60` | % a partir da qual um alerta crítico é emitido |
 | `suppress_notifications` | `false` | `false` / `true` / `["info"]` |
-| `model_max_tokens` | `200000` | Janela de contexto do modelo ativo |
+| `model_max_tokens` | `0` | Janela de contexto usada no percentual. `0` = auto (a janela do modelo em uso); um número fixa o valor |
 
 Defina `suppress_notifications` como `true` para silenciar todas as notificações, ou como `["info"]` para suprimir apenas as dicas.
 

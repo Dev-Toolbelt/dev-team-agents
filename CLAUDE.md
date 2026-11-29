@@ -112,7 +112,7 @@ The test for adding an agent there is recorded in `tiers.json` (`_why_qa_special
 
 `security-specialist` is deliberately **not** in that map, and the reason is recorded in `tiers.json` so it survives the next person who notices the gap: low effort means fewer, more consolidated tool calls and less exploration before answering, and in a security audit that exploration is the product. Adding an agent there is a decision to spend less reasoning on that role — make it explicitly, not by pattern-matching on the name.
 
-> `repetitive` is the only tier on Haiku, and Haiku's context window is 200K against 1M on the others. Keep that tier for work that is genuinely low-judgment and bounded — it currently holds `technical-writer` alone. Test authoring is **not** low-judgment: `backend-test-specialist` sits in `backend-exec`, matching `frontend-test-specialist` in `frontend`. Do not move a test agent to `repetitive`.
+> `repetitive` is the only tier on Haiku, the smallest model of the three (its context window is 1M since Claude Haiku 5.5; Claude Haiku 4.5 had 200K). Keep that tier for work that is genuinely low-judgment and bounded — it currently holds `technical-writer` alone. Test authoring is **not** low-judgment: `backend-test-specialist` sits in `backend-exec`, matching `frontend-test-specialist` in `frontend`. Do not move a test agent to `repetitive`.
 
 - Every agent must include: **Foundational Rule** (load context first) + **Immutability Warning** + a **`## Model Identity`** section carrying the `<!-- run-banner -->` block (see the Run Banner rule below)
 - Stack-agnostic: no hardcoded framework, language, or tool references in agent core behavior

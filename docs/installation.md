@@ -152,7 +152,7 @@ Configure these preferences (see [Where preferences live](#where-preferences-liv
   "context_window_percent_warning": 55,
   "context_window_percent_limit": 60,
   "suppress_notifications": false,
-  "model_max_tokens": 200000
+  "model_max_tokens": 0
 }
 ```
 
@@ -161,7 +161,7 @@ Configure these preferences (see [Where preferences live](#where-preferences-liv
 | `context_window_percent_warning` | `55` | % at which a warning is emitted |
 | `context_window_percent_limit` | `60` | % at which a critical alert is emitted |
 | `suppress_notifications` | `false` | `false` / `true` / `["info"]` |
-| `model_max_tokens` | `200000` | Context window of the active model |
+| `model_max_tokens` | `0` | Context window for the percentage. `0` = auto (the window of the model that runs); a number pins it |
 
 Set `suppress_notifications` to `true` to silence all notifications, or to `["info"]` to suppress only tips.
 

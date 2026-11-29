@@ -82,9 +82,15 @@ turn, so reading it is inherent — everything else in the script is bash):
 
 1. **Transcript-based** (primary): reads `transcript_path` from the Stop payload and takes the **last**
    assistant usage entry's `cache_read_input_tokens + cache_creation_input_tokens + input_tokens` —
-   with prompt caching that sum is the exact size of the context sent on the most recent call.
-   Compared to `model_max_tokens`. Scanned incrementally from a cached byte offset.
+   with prompt caching that sum is the exact size of the context sent on the most recent call
+   (a Codex rollout: `last_token_usage.input_tokens`). Scanned incrementally from a cached byte offset.
 2. **Turn-count heuristic** (fallback): `100% ≈ 45 turns`, scaled linearly.
+
+The percentage is taken against the running model's window: `model_max_tokens` when it is a
+positive number, else what the provider reports, else the catalog `scripts/lib/model-context.json`.
+The order and its sources live in `scripts/lib/devteam/model_context.py` (ADR-0074). A model
+whose window is larger than its id says (a 1M beta run without the `[1m]` suffix) needs
+`model_max_tokens` pinned.
 
 Each level fires **once per session** and expires after 2 hours. The retired
 `transcript_multiplier` key is no longer in the schema (see `RETIRED_KEYS` in

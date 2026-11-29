@@ -16,7 +16,7 @@ On a v2 install that is not bound yet, all user-level preferences are stored in 
   "docs_stale_after_days": 30,
   "auto_update": true,
   "update_check_interval_hours": 24,
-  "model_max_tokens": 200000,
+  "model_max_tokens": 0,
   "session_no_commit_turns": 8,
   "telemetry": true,
   "worktree_active": true,
@@ -66,7 +66,7 @@ Existing preferences.json files keep the key forever; the backfill does not rein
 | `docs_stale_after_days` | `30` | Days before `project.md`, `session-summary.md`, and the last `/devteam:health-check` run are flagged as stale | `scripts/hooks/session-start.sh`, `skills/shared/notifier/SKILL.md` |
 | `auto_update` | `true` on a fresh file, `false` on backfill | Auto-update when a new version is detected. No effect in a v3-bound project: the hook notifies either way and names `devteam update` (ADR-0071). Consent key — see the note above the table | `scripts/hooks/lib/update-check.sh` (`uc_auto_update_enabled`), gates the update check in `scripts/hooks/session-start.sh` |
 | `update_check_interval_hours` | `24` | Hours between update checks | `scripts/hooks/lib/update-check.sh` |
-| `model_max_tokens` | `200000` | Maximum context window for the active model; used to compute context percentage from transcript tokens | `scripts/hooks/stop/04-notifier.sh` |
+| `model_max_tokens` | `0` | Context window used to compute the context percentage from transcript tokens. `0` or `null` = auto: the window the provider reports, else `scripts/lib/model-context.json`, else 200000 (`scripts/lib/devteam/model_context.py`). Any positive number pins it | `scripts/hooks/stop/04-notifier.sh` |
 | `session_no_commit_turns` | `8` | Turn count after which a `warning` fires if the session has real work (dirty working tree) but HEAD hasn't moved since `session-start.sh` recorded it. Fires at most once per session | `scripts/hooks/stop/04-notifier.sh` |
 | `telemetry` | written by consent, not by the schema | Anonymous usage telemetry. On first install `install.sh` **overwrites** the schema value with the user's answer, and it is `false` unless the user actively accepted — see "Telemetry consent" below. Set to `false` at any time to opt out. No personal data is ever collected — see `PRIVACY.md` | `scripts/lib/telemetry-guard.sh` (`_telemetry_enabled`), consumed by `scripts/hooks/pre-tool-use/02b-telemetry.sh`, `scripts/hooks/stop/05-telemetry.sh`, `scripts/helpers/telemetry-send.sh` |
 | `worktree_active` | `true` | When `true`, coding agents default to a git worktree per task without asking. See [worktree cascade](#worktree-defaults) | CLAUDE.md worktree decision cascade + `## Worktree Isolation` section in every coding agent (agent-executed) |
