@@ -29,3 +29,13 @@ export const MODE_DESCRIPTIONS: Record<BindMode, string> = {
   copy: 'No links; run sync after each update.',
   vendored: 'Copies the framework into your repo.',
 };
+
+/** The label for a mode string from the registry; an unknown mode is shown as written. */
+export function bindModeLabel(mode: string): string {
+  return (MODE_LABELS as Record<string, string | undefined>)[mode] ?? mode;
+}
+
+/** The one-line description for a mode string; empty for a mode this app does not know. */
+export function bindModeDescription(mode: string): string {
+  return (MODE_DESCRIPTIONS as Record<string, string | undefined>)[mode] ?? '';
+}

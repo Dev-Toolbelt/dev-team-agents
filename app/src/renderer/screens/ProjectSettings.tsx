@@ -31,6 +31,7 @@ import { ProjectCredentials } from '../credentials/ProjectCredentials.js';
 import { useAction, useOperation } from '../useOperation.js';
 import { isWithheld, type Withheld } from '../writeActionGating.js';
 import { BackNav } from '../BackNav.js';
+import { bindModeDescription, bindModeLabel } from '../bindModes.js';
 import { useOnDeactivate } from '../useOnDeactivate.js';
 import { WriteButton } from '../WriteButton.js';
 import {
@@ -389,6 +390,16 @@ export function ProjectSettings({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {project.mode != null ? (
+            <Hint content={bindModeDescription(project.mode) || bindModeLabel(project.mode)}>
+              <Badge
+                variant="outline"
+                aria-label={[`Bind mode ${bindModeLabel(project.mode)}`, bindModeDescription(project.mode)].filter(Boolean).join(': ')}
+              >
+                Bind: {bindModeLabel(project.mode)}
+              </Badge>
+            </Hint>
+          ) : null}
           {loaded !== null ? <Badge variant="outline">harness {loaded.version}</Badge> : null}
           <WriteButton
             command="pin"
@@ -422,7 +433,7 @@ export function ProjectSettings({
     .sort();
   const groups = GROUPS.map((group) => ({
     group,
-    fields: FIELDS.filter((field) => field.group === group.id && fieldStates.has(field.key)),
+    fields: FIELDS.filter((field) => field.group === group.id && field.hidden !== true && fieldStates.has(field.key)),
   })).filter((entry) => entry.fields.length > 0);
   const changedIn = (id: GroupId) =>
     FIELDS.filter((field) => field.group === id && fieldStates.get(field.key)?.changed === true).length;

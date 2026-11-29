@@ -6,7 +6,7 @@
  * key `prefs list` returns that is not described here is still shown, as a read-only row
  * under "Other", so a key added to the framework before this table learns about it is
  * visible rather than silently dropped. A key described here that `prefs list` does not
- * return is not rendered at all.
+ * return is not rendered at all, and neither is a described key marked `hidden`.
  *
  * No React in this file: the validators are exercised directly by `test/preferences.test.ts`.
  */
@@ -89,6 +89,8 @@ export interface Field {
   readonly label: string;
   readonly help: string;
   readonly control: Control;
+  /** Never rendered: not in its group, and not under "Other" either. What a stored value still does is up to its reader (the recall hook ignores `recall_active: false`, ADR-0048). */
+  readonly hidden?: boolean;
   /**
    * A consent key the app can turn on (`CONSENT_KEYS` in `shared/preferenceRules.ts`): off
    * until someone explicitly opts in. `prefs.py` also lists `auto_update`; see `INERT_KEYS`.
@@ -183,6 +185,7 @@ export const FIELDS: readonly Field[] = [
     key: 'recall_active',
     group: 'context',
     label: 'Prompt recall pointers',
+    hidden: true,
     help: 'Point each prompt at the ADR, wiki and reuse entries that match it.',
     control: { type: 'switch' },
   },
