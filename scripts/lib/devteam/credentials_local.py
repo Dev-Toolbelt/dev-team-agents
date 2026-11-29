@@ -345,6 +345,11 @@ def relocate(project_root, project_id=None):
             content = _read_bytes(source)
             for _attempt in range(4):
                 if not root_file.is_file():
+                    if is_blank_template(content):
+                        # A never-filled copy is not moved in: ensure() then writes the current
+                        # starter instead of an old template shape (ADR-0077).
+                        quarantine_file(source, "blank-legacy")
+                        break
                     if _move_file(source, root_file):
                         report["moved"].append({"from": str(source), "to": str(root_file)})
                         report["changed"] = True
@@ -903,6 +908,55 @@ def init(project_root):
         if not _write_bytes(path, template, exclusive=True):
             raise exists
     return show(project_root)
+
+
+def _starter_git_state(project_root):
+    """:func:`tracked_state`, failing closed when git is missing inside a repository.
+
+    ``tracked_state`` reads a missing git binary, or a repository git refuses to open, as
+    "not a repository"; for creating a file
+    that must stay out of commits that is fail-open, so a ``.git`` entry in the main root or
+    any ancestor turns it into ``unknown`` (ADR-0077 § 3).
+    """
+    state = tracked_state(project_root)
+    if state != "not-a-repo":
+        return state
+    here = Path(os.path.realpath(str(main_root(project_root))))
+    for directory in (here, *here.parents):
+        if os.path.lexists(str(directory / ".git")):
+            return "unknown"
+    return state
+
+
+def ensure(project_root):
+    """Create the starter file when it is absent. Never overwrites, never raises.
+
+    Call after :func:`relocate` and after the managed ``.gitignore`` block is written, so a
+    legacy copy is moved in first and the file is ignorable. A symlink at the path counts as
+    present. Returns ``{"path", "created", "skipped", "error"}``.
+    """
+    path = file_path(project_root)
+    report = {"path": str(path), "created": False, "skipped": None, "error": None}
+    try:
+        _require_contained(path, main_root(project_root))
+        with store_lock(LOCK_NAME):
+            _require_contained(path, main_root(project_root))
+            state = _starter_git_state(project_root)
+            if os.path.lexists(str(path)):
+                report["skipped"] = "exists"
+            elif state == "tracked":
+                report["skipped"] = "tracked"
+            elif state == "unknown":
+                report["skipped"] = "ignore-unknown"
+            elif not ensure_ignored(project_root):
+                report["skipped"] = "not-ignored"
+            elif _write_bytes(path, TEMPLATE_FILE.read_bytes(), exclusive=True):
+                report["created"] = True
+            else:
+                report["skipped"] = "exists"
+    except (EnvError, ConflictError, OSError) as exc:
+        report["error"] = str(exc)
+    return report
 
 
 # --- patch -------------------------------------------------------------------------

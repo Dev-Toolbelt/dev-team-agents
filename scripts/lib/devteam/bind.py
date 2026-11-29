@@ -1304,6 +1304,7 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
         )
 
     return {
+        "credentials_local": _ensure_credentials_starter(project_root, project_id),
         "project_id": project_id,
         "path": str(project_root),
         "version": version,
@@ -1397,6 +1398,65 @@ def _prune_stale(project_root, previous, current_paths, project_id, version_dir=
     return {"unlinked": unlinked, "quarantined": quarantined}
 
 
+def _ensure_credentials_starter(root, project_id):
+    """Create the starter file when absent, unless a legacy copy still has to be relocated.
+
+    ``bind`` does not relocate (``sync`` and ``doctor`` do), so a legacy copy is left for that
+    step and no blank file is written next to it (ADR-0077).
+    """
+    try:
+        legacy_present = any(
+            os.path.lexists(str(p)) for p in credentials_local.legacy_paths(root, project_id)
+        )
+    except (EnvError, OSError) as exc:
+        return {
+            "path": None,
+            "created": False,
+            "skipped": None,
+            "error": str(exc),
+        }
+    if legacy_present:
+        return {
+            "path": str(credentials_local.file_path(root)),
+            "created": False,
+            "skipped": "legacy-present",
+            "error": None,
+        }
+    return credentials_local.ensure(root)
+
+
+def _relocate_and_ensure(root, project_id):
+    """Relocate legacy copies, then create the starter file when absent (ADR-0077).
+
+    The ensure report is merged into the relocation report additively (``created``,
+    ``skipped``, ``ensure_error``).
+    """
+    report = credentials_local.relocate_safely(root, project_id)
+    legacy_left = report.get("error") and any(
+        os.path.lexists(str(p)) for p in credentials_local.legacy_paths(root, project_id)
+    )
+    if report.get("conflicts") or legacy_left:
+        # A legacy copy is still in place: no blank starter is written beside it.
+        report["created"] = False
+        report["skipped"] = "legacy-present"
+        report["ensure_error"] = None
+        return report
+    ensured = credentials_local.ensure(root)
+    report["created"] = ensured["created"]
+    report["skipped"] = ensured["skipped"]
+    report["ensure_error"] = ensured["error"]
+    return report
+
+
+def _merge_credentials_reports(first, second):
+    """Fold the starter ``bind`` already wrote into the report ``sync`` returns."""
+    merged = dict(second)
+    if first and first.get("created"):
+        merged["created"] = True
+        merged["changed"] = True
+    return merged
+
+
 def sync_project(project_id, emitter=None):
     entry = registry.get(project_id)
     if entry is None:
@@ -1435,7 +1495,9 @@ def sync_project(project_id, emitter=None):
         )
         refreshed.append(worktree)
     result["worktrees"] = refreshed
-    result["credentials_local"] = credentials_local.relocate_safely(root, project_id)
+    result["credentials_local"] = _merge_credentials_reports(
+        result.get("credentials_local"), _relocate_and_ensure(root, project_id)
+    )
     registry.touch_sync(project_id, result["version"])
     return result
 

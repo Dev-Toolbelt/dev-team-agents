@@ -756,6 +756,29 @@ def check_credentials_local(root):
             _finding(WARN, "credentials", "cannot relocate credentials.local.json: {}".format(exc))
         )
         return findings, actions, None
+    ensured = (
+        {"created": False, "skipped": "legacy-present", "error": None, "path": None}
+        if report["conflicts"]
+        else credentials_local.ensure(root)
+    )
+    skip_reasons = {
+        "not-ignored": "git would not ignore it; run `devteam sync` to write the managed .gitignore block",
+        "tracked": "git still tracks that path; remove it from the index first",
+        "ignore-unknown": "git could not confirm the path is ignored",
+    }
+    if ensured["skipped"] in skip_reasons:
+        findings.append(
+            _finding(
+                INFO,
+                "credentials",
+                "credentials.local.json not created: {}".format(skip_reasons[ensured["skipped"]]),
+            )
+        )
+    if ensured["created"]:
+        actions.append({"action": "credentials_created", "path": ensured["path"]})
+        findings.append(_finding(OK, "credentials", "credentials.local.json created from the template"))
+    elif ensured["error"]:
+        findings.append(_finding(WARN, "credentials", "cannot create credentials.local.json: {}".format(ensured["error"])))
     for item in report["moved"]:
         actions.append({"action": "credentials_relocated", "from": item["from"], "to": item["to"]})
         findings.append(
