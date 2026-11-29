@@ -100,6 +100,54 @@ class ArchiveSafetyTest(StoreTestCase):
         self.assertEqual([m.name for m in self._members(archive)], ["root/sub/link"])
 
 
+class UpdateCollectsOldVersionsTest(StoreTestCase):
+    """`update` removes the versions nothing uses after it syncs (ADR-0075).
+
+    The ref is already installed, so no archive is fetched.
+    """
+
+    def setUp(self):
+        super().setUp()
+        for version in ("3.0.0", "3.1.0", "3.2.0", "3.3.0"):
+            self.install_version(version)
+        versions.set_current("3.0.0")
+
+    def test_update_removes_what_nothing_uses_and_keeps_the_rollback_version(self):
+        result = update.run(ref="v3.3.0")
+        self.assertEqual(result["gc"], {"removed": ["3.0.0", "3.1.0"], "kept": ["3.2.0", "3.3.0"], "error": None})
+        self.assertEqual(versions.installed(), ["3.2.0", "3.3.0"])
+
+    def test_no_activate_keeps_the_version_it_installed(self):
+        result = update.run(ref="v3.3.0", activate=False)
+        self.assertIsNone(result["activated"])
+        self.assertIn("3.3.0", versions.installed())
+        self.assertNotIn("3.3.0", result["gc"]["removed"])
+
+    def test_no_gc_keeps_every_version(self):
+        result = update.run(ref="v3.3.0", collect=False)
+        self.assertIsNone(result["gc"])
+        self.assertEqual(versions.installed(), ["3.0.0", "3.1.0", "3.2.0", "3.3.0"])
+
+    def test_a_gc_failure_is_reported_and_the_update_still_succeeds(self):
+        original = versions.gc
+
+        def broken(dry_run=True):
+            raise EnvError("store is locked")
+
+        versions.gc = broken
+        self.addCleanup(setattr, versions, "gc", original)
+        result = update.run(ref="v3.3.0")
+        self.assertEqual(result["activated"], "3.3.0")
+        self.assertEqual(result["gc"], {"removed": [], "kept": [], "error": "store is locked"})
+
+    def test_the_cli_accepts_no_gc(self):
+        code, out, _err = self.run_cli("--json", "update", "--ref", "v3.3.0", "--no-gc")
+        body = json.loads(out)
+        self.assertEqual(code, 0, out)
+        self.assertIsNone(body["gc"])
+        self.assertIn("3.0.0", versions.installed())
+
+
 class RefAndDigestTest(StoreTestCase):
     def test_a_ref_that_retargets_the_url_is_refused_before_any_request(self):
         for bad in (
