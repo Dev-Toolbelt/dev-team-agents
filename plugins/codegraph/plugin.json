@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "name": "codegraph",
+  "title": "CodeGraph",
+  "description": "Indexes the codebase into a local code graph and serves it to agents over MCP, kept current as files change.",
+  "homepage": "https://github.com/colbymchenry/codegraph",
+  "requires": [
+    { "binary": "codegraph", "install_hint": "devteam tools install codegraph" }
+  ],
+  "actions": [
+    {
+      "id": "index",
+      "label": "Build index",
+      "help": "Build .codegraph/ for this project (the first time) or rebuild it from scratch. While an agent session runs, the MCP server keeps it current on its own.",
+      "runtime": "bash",
+      "script": "scripts/index.sh",
+      "output": "log",
+      "requires_enabled": true,
+      "timeout_seconds": 1800
+    }
+  ],
+  "status": { "runtime": "bash", "script": "scripts/status.sh", "timeout_seconds": 10 },
+  "hooks": { "pre_tool_use": "hooks/pre-tool-use.sh" },
+  "mcp": {
+    "server": "codegraph",
+    "command": "codegraph",
+    "args": ["serve", "--mcp", "--no-telemetry"],
+    "env": { "CODEGRAPH_TELEMETRY": "0" }
+  }
+}

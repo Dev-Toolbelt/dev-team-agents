@@ -58,10 +58,10 @@ PREFS_FILE="$(devteam_prefs_file "$MAIN_REPO_ROOT")"
 PREFS_DEFAULTS_FILE="${SCRIPT_DIR}/../lib/preferences-defaults.json"
 
 mkdir -p "$STATE_DIR" 2>/dev/null || true
-# Reset the once-per-session graphify-hint marker (see
-# scripts/hooks/pre-tool-use/02-graphify-hint.sh) so the hint fires again at
+# Reset the once-per-session codegraph-hint marker (see
+# plugins/codegraph/hooks/pre-tool-use.sh) so the hint fires again at
 # the start of this session instead of staying suppressed from a prior one.
-rm -f "${STATE_DIR}/.graphify-hint-shown" 2>/dev/null || true
+rm -f "${STATE_DIR}/.codegraph-hint-shown" 2>/dev/null || true
 
 # ── Session-scoped worktree decision ──────────────────────────────
 # .dev-team-agents/.worktree-session is written by agents DURING a session, so a
@@ -90,7 +90,7 @@ esac
 STATE_FILE="${STATE_DIR}/state.json"
 # Only the layout-1 path can still hold the legacy standalone dotfiles this
 # migrates — on layout 2, STATE_DIR != USER_DATA_DIR, and a leftover
-# user-data/ (e.g. holding only graphify.json) must not have state.json
+# user-data/ (e.g. holding only a graphify.json kept from the retired plugin) must not have state.json
 # written back into it.
 [ "$STATE_DIR" = "$USER_DATA_DIR" ] && [ -d "$USER_DATA_DIR" ] && state_migrate_legacy "$USER_DATA_DIR"
 
