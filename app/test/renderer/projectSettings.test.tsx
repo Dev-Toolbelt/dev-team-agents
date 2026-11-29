@@ -276,6 +276,43 @@ describe('ProjectSettings — grouping and origin', () => {
     expect(screen.getByText(/120,000 tokens/)).toBeInTheDocument();
   });
 
+  it('shows a stored 0 or null context window as Auto, with no token counts on the meter', async () => {
+    for (const stored of [0, null]) {
+      renderSettings({ projectPreferences: prefsWith({ model_max_tokens: stored }) });
+      const input = await screen.findByLabelText('Model context window');
+      expect(input, String(stored)).toHaveValue('');
+      expect(input).toHaveAttribute('placeholder', 'Auto');
+      expect(screen.getByRole('button', { name: 'Auto' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByText(/tokens\)/)).not.toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it('writes 0 for Auto or an emptied field, keeps 200K explicit, and steps up from 200K', async () => {
+    const { bridge } = renderSettings();
+    const user = userEvent.setup();
+    const input = await screen.findByLabelText('Model context window');
+    expect(screen.getByRole('button', { name: '200K' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.clear(input);
+    await user.tab();
+    expect(input).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Auto' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: /Save changes/ }));
+    expect(bridge.updateProjectPreferences).toHaveBeenCalledWith('proj-1', [
+      { key: 'model_max_tokens', action: 'set', value: 0 },
+    ]);
+  });
+
+  it('steps from Auto starting at the 200K preset, not at the minimum', async () => {
+    renderSettings({ projectPreferences: prefsWith({ model_max_tokens: 0 }) });
+    const user = userEvent.setup();
+    const input = await screen.findByLabelText('Model context window');
+    await user.click(input);
+    await user.keyboard('{ArrowUp}');
+    expect(input).toHaveValue('201,000');
+  });
+
   it('shows keys the table does not know as read-only under Other', async () => {
     renderSettings({
       projectPreferences: vi.fn(() => {

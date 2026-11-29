@@ -93,10 +93,16 @@ describe('the presentation table matches the shipped defaults', () => {
     for (const key of CONSENT_KEYS) expect(CLI_CONSENT_KEYS, key).toContain(key);
   });
 
+  it('ships the context window on auto, the one integer default allowed outside its range', () => {
+    expect(DEFAULTS.model_max_tokens).toBe(0);
+    expect(field('model_max_tokens').control).toMatchObject({ auto: 0 });
+  });
+
   it('has every integer default inside its own range, so the default is never shown as invalid', () => {
     for (const candidate of FIELDS) {
       if (candidate.control.type !== 'integer') continue;
       const value = DEFAULTS[candidate.key] as number;
+      if (candidate.control.auto !== undefined && value === candidate.control.auto) continue;
       expect(value, candidate.key).toBeGreaterThanOrEqual(candidate.control.min);
       expect(value, candidate.key).toBeLessThanOrEqual(candidate.control.max);
     }
@@ -108,8 +114,19 @@ describe('parsing a draft', () => {
     const tokens = field('model_max_tokens');
     expect(parseDraft(tokens, { kind: 'text', text: '200,000' })).toEqual({ ok: true, value: 200000 });
     expect(parseDraft(tokens, { kind: 'text', text: '999' })).toMatchObject({ ok: false });
-    expect(parseDraft(tokens, { kind: 'text', text: '' })).toMatchObject({ ok: false, error: 'Enter a number.' });
+    expect(parseDraft(field('session_no_commit_turns'), { kind: 'text', text: '' })).toMatchObject({
+      ok: false,
+      error: 'Enter a number.',
+    });
     expect(parseDraft(field('session_no_commit_turns'), { kind: 'text', text: '1.5' })).toMatchObject({ ok: false });
+  });
+
+  it('reads an empty or zero context window as auto, and still refuses a window below the range', () => {
+    const tokens = field('model_max_tokens');
+    expect(parseDraft(tokens, { kind: 'text', text: '' })).toEqual({ ok: true, value: 0 });
+    expect(parseDraft(tokens, { kind: 'text', text: '0' })).toEqual({ ok: true, value: 0 });
+    expect(parseDraft(tokens, { kind: 'text', text: '200,000' })).toEqual({ ok: true, value: 200000 });
+    expect(parseDraft(tokens, { kind: 'text', text: '500' })).toMatchObject({ ok: false });
   });
 
   it('turns an empty nullable text into null, and refuses an empty required one', () => {
@@ -156,6 +173,10 @@ describe('the rules the main process enforces', () => {
   it('refuses a value of the wrong type for its key', () => {
     expect(valueProblem('model_max_tokens', true)).not.toBeNull();
     expect(valueProblem('model_max_tokens', null)).not.toBeNull();
+    // 0 is auto; 200000 is an explicit window like any other; the gap between them is not.
+    expect(valueProblem('model_max_tokens', 0)).toBeNull();
+    expect(valueProblem('model_max_tokens', 200000)).toBeNull();
+    expect(valueProblem('model_max_tokens', 500)).not.toBeNull();
     expect(valueProblem('worktree_active', 'true')).not.toBeNull();
     expect(valueProblem('ci_cd_detected', null)).toBeNull();
     expect(valueProblem('qa_browser', null)).toBeNull();
