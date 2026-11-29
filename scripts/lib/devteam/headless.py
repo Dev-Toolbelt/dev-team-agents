@@ -41,6 +41,10 @@ HEADLESS_RUN_FILE = Path(__file__).resolve().parent / "headless-run.json"
 
 #: The text that makes a session unattended; it counts only as the last argument of the command.
 UNATTENDED_MARKER = "[DEVTEAM:UNATTENDED]"
+#: The line a session ends on (``_RESULT_RE`` reads it back). Stated here once, for the reader
+#: below and for the contract the launch line hands the session.
+RESULT_DONE = "<!-- unattended-result: done -->"
+RESULT_NEEDS_INPUT = "<!-- unattended-result: needs-input -->"
 
 #: One run is bounded in time. Intake and layout steps take up to tens of minutes.
 RUN_TIMEOUT_SECONDS = 2 * 60 * 60
@@ -132,6 +136,23 @@ def _quote(arg):
     return shlex.quote(arg)
 
 
+def contract():
+    """What every unattended session is told through its launch line, outside the command's arguments.
+
+    The engine reads the result line, so the engine says how to write it: a session used to learn
+    the format only by opening the interaction-patterns skill, and ended without a result whenever
+    the model did not. The behaviour itself (defaults, Open Decisions, what never to do) stays in
+    that skill's Unattended Run section, which this names and does not repeat.
+    """
+    return (
+        "This session is unattended (a devteam workflow started it): nobody can answer a question or approve "
+        "anything. Follow the Unattended Run section of the interaction-patterns skill. The last line of your "
+        "final message must be exactly `%s` when every output was written, or `%s` when you stopped on a decision "
+        "only the user can make. If the run failed, say why in one paragraph and write neither line."
+        % (RESULT_DONE, RESULT_NEEDS_INPUT)
+    )
+
+
 def build_prompt(entry, command, args):
     """The provider's command form with every argument quoted, then the marker as the last one."""
     quoted = " ".join([_quote(arg) for arg in args] + [UNATTENDED_MARKER])
@@ -142,7 +163,8 @@ def _tokens(cwd):
     """Values substituted into the argv: the project directory and this machine's secrets directory.
 
     Both are written as the JSON-string body they appear in, because the only argv part that carries
-    them is a ``--settings`` JSON document.
+    them is a ``--settings`` JSON document. The core store is not here: its rules are expanded by
+    ``_with_core_rules``, because one placeholder can become two rules, or none.
     """
     def body(value):
         return json.dumps(str(value))[1:-1]
@@ -152,6 +174,79 @@ def _tokens(cwd):
         "{cwd}": body(Path(cwd).resolve()) if cwd is not None else "{cwd}",
         "{store_secrets}": body(paths.data_dir() / paths.MACHINES_DIR / machine / "secrets"),
     }
+
+
+#: What a permission rule's path may hold. Anything the rule syntax could read as a pattern or as
+#: its own end (``*``, ``?``, brackets, parentheses, a backslash, a control character) is refused.
+_RULE_PATH_RE = re.compile(r"^/[^*?\[\](){}\\\x00-\x1f\x7f]+$")
+_DRIVE_RE = re.compile(r"^([A-Za-z]):/(.+)$")
+
+
+def _rule_path(path):
+    """``path`` as a permission rule spells an absolute path, or None when it cannot be written safely.
+
+    A rule's own prefix ``/`` makes it ``//absolute``. A Windows drive is written the POSIX way
+    (``/c/Users/…``); a path of any other shape, or one holding a character the rule syntax gives a
+    meaning to, gets no rule at all: the read then stays refused, which is narrower, never broader.
+    """
+    text = Path(path).as_posix()
+    drive = _DRIVE_RE.match(text)
+    if drive:
+        text = "/%s/%s" % (drive.group(1).lower(), drive.group(2))
+    if text.startswith("//") or not _RULE_PATH_RE.match(text) or "/../" in text + "/":
+        return None
+    return text.rstrip("/")
+
+
+def _core_rule_paths():
+    """The core store as rules must name it: its resolved path, and the path as given when a link
+    on the way makes the two differ (a rule matches the spelling a tool was called with)."""
+    core = paths.core_dir()
+    try:
+        spellings = [core.resolve(), core]
+    except (OSError, RuntimeError):
+        spellings = [core]
+    found = []
+    for spelling in spellings:
+        rule = _rule_path(spelling)
+        if rule and rule not in found:
+            found.append(rule)
+    return found
+
+
+def _with_core_rules(part):
+    """``part`` (a ``--settings`` document) with each entry that names ``{core}`` written once per
+    spelling of the core store, or left out when the store's path cannot be written safely.
+
+    The store is named in four lists: the Read allow rule, the Edit deny rule, the additional
+    directories (the Read tool judges the target of a project's skill link by those) and the
+    sandbox's write denials. All four come and go together.
+    """
+    if "{core}" not in part:
+        return part
+    settings = json.loads(part)
+    spellings = _core_rule_paths()
+
+    def expand(holder, key):
+        entries = holder.get(key) if isinstance(holder, dict) else None
+        if not isinstance(entries, list):
+            return
+        expanded = []
+        for entry in entries:
+            if isinstance(entry, str) and "{core}" in entry:
+                expanded.extend(entry.replace("{core}", spelling) for spelling in spellings)
+            else:
+                expanded.append(entry)
+        if expanded:
+            holder[key] = expanded
+        else:
+            del holder[key]
+
+    permissions = settings.get("permissions")
+    for key in ("allow", "deny", "additionalDirectories"):
+        expand(permissions, key)
+    expand((settings.get("sandbox") or {}).get("filesystem"), "denyWrite")
+    return json.dumps(settings, separators=(",", ":"))
 
 
 def build_argv(provider, command, args, profile=None, table=None, cwd=None):
@@ -172,9 +267,13 @@ def build_argv(provider, command, args, profile=None, table=None, cwd=None):
         if part == "{profile}":
             argv.extend(fragment)
             continue
-        part = part.replace("{prompt}", prompt).replace("{command}", command)
+        # Every placeholder of the map is filled while the part is still the map's own text, and
+        # the prompt goes in last: nothing a file name in it holds can then be taken for one.
+        part = part.replace("{contract_toml}", json.dumps(contract())).replace("{contract}", contract())
+        part = _with_core_rules(part).replace("{command}", command)
         for token, value in tokens.items():
             part = part.replace(token, value)
+        part = part.replace("{prompt}", prompt)
         argv.append(part)
     return argv, notes
 
@@ -330,6 +429,10 @@ def describe_tool(tool, tool_input, cwd):
     return ("Used a tool" if not _name(tool) else "Used tool %s" % tool), None
 
 
+#: How many reported calls a run remembers for naming a refusal.
+_CALLS_KEPT = 2000
+
+
 class _Run:
     """What the parser keeps between lines: the final message and why a run failed."""
 
@@ -338,6 +441,9 @@ class _Run:
         self._emit = emit
         self.final = None
         self.error = None
+        #: What each tool call was reported as, by the provider's id for it, so a later refusal
+        #: of that call can say which one it was.
+        self.calls = {}
 
     def activity(self, message, level="info", detail=None):
         if not message:
@@ -347,10 +453,20 @@ class _Run:
             event["detail"] = detail
         self._emit(event)
 
-    def tool(self, tool, tool_input):
+    def tool(self, tool, tool_input, call_id=None):
         described = describe_tool(tool, tool_input, self.cwd)
         if described:
+            if isinstance(call_id, str) and len(self.calls) < _CALLS_KEPT:
+                self.calls[call_id] = described
             self.activity(described[0], detail=described[1])
+
+    def refused(self, tool, call_id=None):
+        """A call a deny rule refused, or one that needed an approval nobody is there to give."""
+        line, detail = self.calls.get(call_id) or (None, None)
+        if line:
+            self.activity("Refused: %s" % line, "warn", detail)
+        else:
+            self.activity("Refused: %s was not allowed in this unattended session" % (_name(tool) or "a call"), "warn")
 
 
 def _json_line(line):
@@ -376,9 +492,12 @@ def parse_claude(line, run):
             if not isinstance(block, dict):
                 continue
             if block.get("type") == "tool_use":
-                run.tool(block.get("name"), block.get("input"))
+                run.tool(block.get("name"), block.get("input"), block.get("id"))
             elif block.get("type") == "text" and top_level and isinstance(block.get("text"), str):
                 run.final = block["text"]
+    elif kind == "system" and data.get("subtype") == "permission_denied":
+        # Said in the log, because the session carries on without what the call would have given.
+        run.refused(data.get("tool_name"), data.get("tool_use_id"))
     elif kind == "result":
         if isinstance(data.get("result"), str):
             run.final = data["result"]
