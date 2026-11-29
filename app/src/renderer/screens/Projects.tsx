@@ -15,7 +15,6 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Hint } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { Empty, Loading, Problem } from '../Problem.js';
@@ -24,10 +23,20 @@ import { basename, displayName, settingsButtonId } from './ProjectRow.js';
 import { ProjectSettings } from './ProjectSettings.js';
 import { useAction, useOperation } from '../useOperation.js';
 import { runToolsInstall } from '../toolsInstall.js';
-import { toastFailure, toastPartialFailure, toastResult } from '../toasts.js';
+import { toastFailure, toastInfo, toastPartialFailure, toastResult } from '../toasts.js';
 import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon, providerChoiceLabel } from '../providers/ProviderIcon.js';
+import { NewProjectFlow } from '../newProject/NewProjectFlow.js';
+import { NewProjectMenu } from '../newProject/NewProjectMenu.js';
+import { RunBanner } from '../newProject/RunBanner.js';
+import { COPY as NEW_PROJECT_COPY } from '../newProject/copy.js';
+import { findRun } from '../newProject/findRun.js';
+import type { FlowView } from '../newProject/flowView.js';
+import { useWorkflowRuns } from '../newProject/useWorkflowRuns.js';
 import { hostPlatformFrom, isSameDirectory, isSameOrInside } from '../../shared/directoryPaths.js';
+import { MODES, MODE_LABELS, RECOMMENDED_MODE } from '../bindModes.js';
+import { ModeChoice } from '../ModeChoice.js';
+import { NATIVE_SELECT_CLASS } from '../nativeSelect.js';
 import { PROVIDERS } from '../../shared/providers.js';
 import type {
   BindMode,
@@ -38,38 +47,11 @@ import type {
   MigrationPlan,
   MigrationReport,
   OperationResult,
+  WorkflowSnapshot,
   PreferencesImport,
   SyncAllReport,
   ProjectRecord,
 } from '../../shared/api.js';
-
-// `link` first: it is what the app recommends, and putting the recommendation first
-// reads as a recommendation rather than as something buried in a list sorted some other
-// way. The other three keep no particular order among themselves.
-const MODES: readonly BindMode[] = ['link', 'auto', 'copy', 'vendored'];
-
-const MODE_LABELS: Record<BindMode, string> = {
-  link: 'Link',
-  auto: 'Auto',
-  copy: 'Copy',
-  vendored: 'Vendored',
-};
-
-// `link` is what the app recommends — it is the only mode where a store update reaches a
-// bound project with no further step. `auto` stays the CLI's own default (it probes for
-// symlink or junction support and resolves to `link` or `copy` accordingly); this constant only decides
-// what the dialog pre-selects and labels, never the CLI contract.
-const RECOMMENDED_MODE: BindMode = 'link';
-
-// One line per mode, phrased as the consequence a user cares about — not the mechanism.
-// One line each (reuse guideline `app_support_copy`): the consequence that decides the
-// choice, not how the mode works — `CLAUDE-md/cli.md` § bind modes has that.
-const MODE_DESCRIPTIONS: Record<BindMode, string> = {
-  auto: 'Link if links work here, else Copy.',
-  link: 'Updates reach the project automatically.',
-  copy: 'No links; run sync after each update.',
-  vendored: 'Copies the framework into your repo.',
-};
 
 /** A bound project as the bind dialog needs it: where it is, and what the list calls it. */
 interface BoundDirectory {
@@ -117,6 +99,34 @@ export function Projects({
   const { state, refreshing, reload: reloadList } = useOperation((): ReturnType<typeof window.devteam.listProjects> => window.devteam.listProjects());
   const [bindOpen, setBindOpen] = useState(false);
   const syncAll = useAction(() => window.devteam.syncAllProjects());
+  // The New project flow (ADR-0073). Its runs live here, not in the flow's screens, so a run
+  // keeps updating while the list is showing and the banner can say what it is doing.
+  const workflowList = useOperation((): ReturnType<typeof window.devteam.workflowList> => window.devteam.workflowList());
+  const { runs, adopt } = useWorkflowRuns();
+  const [flow, setFlow] = useState<FlowView | null>(null);
+  const workflows = workflowList.state.phase === 'done' ? workflowList.state.result : null;
+  const definitions = workflows !== null && workflows.ok ? workflows.data.workflows : [];
+
+  // Leaving the flow puts the list back; focus goes to the button the flow was opened from
+  // instead of dropping to the top of the page.
+  const returnFocus = useRef(false);
+  useEffect(() => {
+    if (flow !== null || !returnFocus.current) return;
+    returnFocus.current = false;
+    document.querySelector<HTMLElement>('[data-new-project-trigger]')?.focus();
+  }, [flow]);
+
+  function openRun(snapshot: WorkflowSnapshot) {
+    void adopt(snapshot);
+    setFlow({ kind: 'run', path: snapshot.projectPath });
+  }
+
+  async function resumeWorkflow() {
+    const found = await findRun(definitions);
+    if (found.found === 'run') openRun(found.snapshot);
+    else if (found.found === 'none') toastInfo(NEW_PROJECT_COPY.resume.none(found.path), 'workflow-resume-none');
+    else if (found.found === 'error') toastFailure(found.result, 'workflow-resume-error');
+  }
 
   // The app's own names, fetched separately from `list` because they live in this app's
   // settings file, not the store. Re-fetched every time the project list itself reloads —
@@ -144,6 +154,9 @@ export function Projects({
   function reload() {
     reloadList();
     setNamesNonce((n) => n + 1);
+    // A list of project types that failed to load is asked for again; one that loaded is not,
+    // since it only changes with the CLI itself.
+    if (workflows !== null && !workflows.ok) workflowList.reload();
   }
 
   // Every sync on the screen goes through one coordinator, so none runs beside another.
@@ -184,6 +197,30 @@ export function Projects({
     if (active && !wasActive.current) reload();
     wasActive.current = active;
   });
+
+  if (flow !== null) {
+    return (
+      <NewProjectFlow
+        view={flow}
+        list={workflows}
+        runs={runs}
+        onClose={() => {
+          setFlow(null);
+          returnFocus.current = true;
+          reload();
+        }}
+        onStarted={openRun}
+        onOpenIntegrations={
+          onOpenIntegrations === undefined
+            ? undefined
+            : () => {
+                setFlow(null);
+                onOpenIntegrations();
+              }
+        }
+      />
+    );
+  }
 
   if (state.phase === 'loading') return <Loading what="devteam list" />;
   if (!state.result.ok) {
@@ -310,6 +347,7 @@ export function Projects({
         <div className="flex items-center gap-2">
           {/* With no projects there is no table toolbar to hold Refresh, so it stays here. */}
           {projects.length === 0 ? refreshButton : null}
+          <NewProjectMenu list={workflows} onPick={(workflow) => setFlow({ kind: 'intake', workflow })} onResume={() => void resumeWorkflow()} />
           <WriteButton
             command="bind"
             environment={environment}
@@ -318,13 +356,15 @@ export function Projects({
             onClick={() => setBindOpen(true)}
           >
             <Plus />
-            New project
+            Bind project
           </WriteButton>
         </div>
       </header>
 
+      <RunBanner runs={runs} definitions={definitions} onView={(path) => setFlow({ kind: 'run', path })} />
+
       {projects.length === 0 ? (
-        <Empty>Nothing is bound yet. Use New project above to choose a project directory.</Empty>
+        <Empty>Nothing is bound yet. Use Bind project above to choose a project directory.</Empty>
       ) : (
         <>
           <ProjectFilters
@@ -473,7 +513,7 @@ function ProjectFilters({
           id="project-filter-mode"
           value={mode}
           onChange={(event) => onMode(event.target.value as BindMode | 'all')}
-          className="h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
+          className={NATIVE_SELECT_CLASS}
         >
           <option value="all">All modes</option>
           {MODES.map((candidate) => (
@@ -815,44 +855,10 @@ function BindDialog({
                 </fieldset>
 
                 <fieldset className="space-y-2">
-                  <legend className="text-sm font-medium">Mode</legend>
-                  {/* Two columns of option cards: the same four choices and their consequences
-                      in half the height, and the whole card is the click target. */}
-                  <RadioGroup
-                    value={mode}
-                    onValueChange={(value) => setMode(value as BindMode)}
-                    className="grid gap-2 sm:grid-cols-2"
-                  >
-                    {MODES.map((candidate) => (
-                      <label
-                        key={candidate}
-                        htmlFor={`mode-${candidate}`}
-                        className={cn(
-                          'flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 transition-colors hover:bg-accent/50',
-                          mode === candidate ? 'border-primary bg-accent/40' : 'border-border',
-                        )}
-                      >
-                        <RadioGroupItem
-                          value={candidate}
-                          id={`mode-${candidate}`}
-                          // Named by the title alone and described by the consequence — the
-                          // wrapping <label> would otherwise read both as the name.
-                          aria-labelledby={`mode-${candidate}-label`}
-                          aria-describedby={`mode-${candidate}-description`}
-                          className="mt-0.5"
-                        />
-                        <span className="space-y-0.5">
-                          <span id={`mode-${candidate}-label`} className="block text-sm font-medium leading-none">
-                            {MODE_LABELS[candidate]}
-                            {candidate === RECOMMENDED_MODE ? ' (recommended)' : ''}
-                          </span>
-                          <span id={`mode-${candidate}-description`} className="block text-xs text-muted-foreground">
-                            {MODE_DESCRIPTIONS[candidate]}
-                          </span>
-                        </span>
-                      </label>
-                    ))}
-                  </RadioGroup>
+                  <legend id="bind-mode-legend" className="text-sm font-medium">
+                    Mode
+                  </legend>
+                  <ModeChoice labelledBy="bind-mode-legend" idPrefix="mode" value={mode} onChange={setMode} />
                 </fieldset>
               </>
             ) : null}

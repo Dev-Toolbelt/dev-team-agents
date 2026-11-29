@@ -1,0 +1,238 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, CircleAlert, Hand, Loader2, OctagonX, Play, Square } from 'lucide-react';
+
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import type { WorkflowActivityEntry, WorkflowDefinition, WorkflowSnapshot, WorkflowStepState } from '../../shared/api.js';
+import { BackNav } from '../BackNav.js';
+import { useFocusOnMount } from '../onboarding/CopyButton.js';
+import { toastAnswer, toastRefusal } from '../toasts.js';
+import { StepCard } from './StepCard.js';
+import { COPY } from './copy.js';
+import { currentStep, endKind, groupActivity, type EndKind } from './runModel.js';
+import { useStepArtifacts, type ArtifactsState } from './useStepArtifacts.js';
+
+/** Whether a step starts open: the one that is running or stopped, and a finished one that left a document to read or files to look at. */
+function defaultOpen(step: WorkflowStepState, artifacts: ArtifactsState | undefined): boolean {
+  if (step.status === 'done') {
+    return (
+      artifacts?.phase === 'done' &&
+      artifacts.artifacts.some(
+        (artifact) => (artifact.kind === 'markdown' && artifact.content !== null) || (artifact.files !== undefined && artifact.files.length > 0),
+      )
+    );
+  }
+  return step.status !== 'pending';
+}
+
+const NO_ACTIVITY: readonly WorkflowActivityEntry[] = [];
+
+/** Whether an AI tool runs the step, with activity to follow and documents at the end: a built-in step has neither, and a step the definition does not know might. */
+function runsAgent(definition: WorkflowDefinition | undefined, stepId: string): boolean {
+  return definition?.steps.find((step) => step.id === stepId)?.kind !== 'builtin';
+}
+
+/**
+ * One folder's run, drawn from its snapshot: the steps, what each is doing and produced, and what
+ * to do when it stopped. The run belongs to the main process; leaving this screen does not stop it.
+ */
+export function RunScreen({
+  snapshot,
+  definition,
+  onBack,
+  onResumed,
+}: {
+  snapshot: WorkflowSnapshot;
+  definition: WorkflowDefinition | undefined;
+  onBack: () => void;
+  onResumed: (snapshot: WorkflowSnapshot) => void;
+}) {
+  const [opened, setOpened] = useState<Readonly<Record<string, boolean>>>({});
+  const [confirmStop, setConfirmStop] = useState(false);
+  const [resuming, setResuming] = useState(false);
+  const headingRef = useFocusOnMount<HTMLHeadingElement>();
+  // Only a step an AI tool runs leaves documents; a built-in one is never asked for any.
+  const agentSteps = useMemo(() => snapshot.steps.filter((step) => runsAgent(definition, step.id)), [snapshot.steps, definition]);
+  const { byStep: artifacts, retry } = useStepArtifacts(snapshot.projectPath, agentSteps);
+  const toggle = useCallback((stepId: string, open: boolean) => setOpened((previous) => ({ ...previous, [stepId]: open })), []);
+  const grouped = useRef<ReadonlyMap<string, readonly WorkflowActivityEntry[]>>(new Map());
+  const activityByStep = useMemo(() => {
+    grouped.current = groupActivity(snapshot.activity, grouped.current);
+    return grouped.current;
+  }, [snapshot.activity]);
+  const kind = endKind(snapshot);
+  const current = currentStep(snapshot);
+  const title = definition?.title ?? snapshot.workflow ?? COPY.resume.title;
+  const live = kind === null;
+  const failedStep = snapshot.steps.find((step) => step.id === snapshot.end?.failed_step);
+
+  async function stop() {
+    setConfirmStop(false);
+    try {
+      toastAnswer(await window.devteam.workflowStop(snapshot.projectPath), COPY.run.stopping, COPY.run.stopRefused, 'workflow-stop');
+    } catch (error) {
+      toastRefusal(COPY.run.stopRefused, String(error), 'workflow-stop');
+    }
+  }
+
+  async function resume() {
+    setResuming(true);
+    try {
+      const answer = await window.devteam.workflowResume(snapshot.projectPath);
+      if (answer.started) onResumed(answer.snapshot);
+      else toastRefusal(COPY.run.resumeRefused, answer.message, 'workflow-resume');
+    } catch (error) {
+      toastRefusal(COPY.run.resumeRefused, String(error), 'workflow-resume');
+    } finally {
+      setResuming(false);
+    }
+  }
+
+  const resumeButton = (
+    <Button type="button" size="sm" disabled={resuming} onClick={() => void resume()}>
+      {resuming ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
+      {resuming ? COPY.run.resuming : COPY.run.resume}
+    </Button>
+  );
+
+  return (
+    <section aria-labelledby="run-heading" className="mx-auto max-w-4xl space-y-4">
+      <BackNav to={COPY.run.back} onBack={onBack} />
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h2 id="run-heading" ref={headingRef} tabIndex={-1} className="text-lg font-semibold outline-hidden">
+            {COPY.run.title(title)}
+          </h2>
+          <p className="truncate font-mono text-xs text-muted-foreground" title={snapshot.projectPath}>
+            {COPY.run.project}: {snapshot.projectPath}
+          </p>
+          {current !== null ? (
+            <p className="text-sm text-muted-foreground">
+              {COPY.run.progress(kind === 'completed' ? snapshot.steps.length : current.index + 1, snapshot.steps.length)}
+              {kind === 'completed' ? '' : `: ${current.step.title}`}
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {COPY.run.status.running}…
+            </p>
+          )}
+        </div>
+        {live ? (
+          <Button type="button" variant="outline" size="sm" onClick={() => setConfirmStop(true)}>
+            <Square aria-hidden="true" />
+            {COPY.run.stop}
+          </Button>
+        ) : null}
+      </header>
+
+      {/* One region for the whole screen, mounted from the start so a change is announced: the current
+          step and its status, never the timer. */}
+      <p role="status" className="sr-only">
+        {current === null ? '' : COPY.run.currentStatus(current.step.title, COPY.run.status[current.step.status])}
+      </p>
+
+      <EndNotice kind={kind} failedStep={failedStep} snapshot={snapshot} artifacts={artifacts} resumeButton={resumeButton} />
+
+      {snapshot.problem !== null ? (
+        <Alert variant="destructive" role="alert">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>{COPY.run.end.problem}</AlertTitle>
+          <AlertDescription>
+            <p>{snapshot.problem}</p>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <ol className="space-y-2">
+        {snapshot.steps.map((step, index) => (
+          <StepCard
+            key={step.id}
+            projectPath={snapshot.projectPath}
+            step={step}
+            index={index}
+            open={opened[step.id] ?? defaultOpen(step, artifacts[step.id])}
+            onToggle={toggle}
+            activity={activityByStep.get(step.id) ?? NO_ACTIVITY}
+            artifacts={artifacts[step.id]}
+            runsAgent={runsAgent(definition, step.id)}
+            onRetryDocuments={retry}
+          />
+        ))}
+      </ol>
+
+      <Dialog open={confirmStop} onOpenChange={setConfirmStop}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{COPY.run.stopTitle}</DialogTitle>
+            <DialogDescription>{COPY.run.stopBody}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setConfirmStop(false)}>
+              {COPY.run.keepRunning}
+            </Button>
+            <Button type="button" variant="destructive" onClick={() => void stop()}>
+              {COPY.run.stopConfirm}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+function EndNotice({
+  kind,
+  failedStep,
+  snapshot,
+  artifacts,
+  resumeButton,
+}: {
+  kind: EndKind | null;
+  failedStep: WorkflowStepState | undefined;
+  snapshot: WorkflowSnapshot;
+  artifacts: Readonly<Record<string, ArtifactsState>>;
+  resumeButton: React.ReactNode;
+}) {
+  if (kind === null) return null;
+  const end = COPY.run.end;
+  if (kind === 'completed') {
+    return (
+      <Alert role="status">
+        <CheckCircle2 className="text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+        <AlertTitle>{end.completedTitle}</AlertTitle>
+        <AlertDescription>
+          <p>{end.completedBody}</p>
+          <ul className="mt-1 list-disc pl-4">
+            {snapshot.steps.map((step) => {
+              const state = artifacts[step.id];
+              const keys = state?.phase === 'done' ? state.artifacts.map((artifact) => artifact.key) : [];
+              return (
+                <li key={step.id}>
+                  <span className="font-medium">{step.title}</span>
+                  {keys.length > 0 ? `: ${keys.join(', ')}` : ''}
+                </li>
+              );
+            })}
+          </ul>
+        </AlertDescription>
+      </Alert>
+    );
+  }
+  const Icon = kind === 'failed' ? CircleAlert : kind === 'needs-input' ? Hand : OctagonX;
+  const heading = kind === 'failed' ? end.failedTitle : kind === 'needs-input' ? end.needsInputTitle : end.stoppedTitle;
+  const message = failedStep?.message ?? null;
+  return (
+    <Alert role="status" {...(kind === 'failed' ? { variant: 'destructive' as const } : {})}>
+      <Icon aria-hidden="true" />
+      <AlertTitle>{heading}</AlertTitle>
+      <AlertDescription>
+        {failedStep !== undefined ? <p>{kind === 'failed' ? end.failedAt(failedStep.title) : failedStep.title}</p> : null}
+        {message !== null && message !== '' ? <p className="whitespace-pre-wrap break-words">{message}</p> : null}
+        {kind === 'needs-input' ? <p>{end.needsInputBody}</p> : null}
+        {kind === 'stopped' ? <p>{end.stoppedBody}</p> : null}
+        <div className="mt-2">{resumeButton}</div>
+      </AlertDescription>
+    </Alert>
+  );
+}

@@ -1,7 +1,7 @@
 {
   "name": "dev-team-agents-app",
   "productName": "Dev Team Agents",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "private": true,
   "description": "Desktop client for the dev-team-agents multi-agent development harness (ADR-0011)",
   "license": "MIT",
@@ -50,6 +50,8 @@
     "radix-ui": "1.6.7",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1",
     "sonner": "2.0.8",
     "tailwind-merge": "3.7.0",
     "tailwindcss": "4.3.3",

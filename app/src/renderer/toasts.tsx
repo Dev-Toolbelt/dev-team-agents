@@ -70,6 +70,27 @@ export function toastPartialFailure(title: string, notice?: string): void {
   });
 }
 
+/** The answer of a workflow action that is not a CLI result: `{ ok }` with the main process's reason. */
+export function toastAnswer(
+  answer: { readonly ok: true } | { readonly ok: false; readonly message: string },
+  success: string,
+  failureTitle: string,
+  id?: string,
+): void {
+  if (answer.ok) toast.success(success, { ...idOf(id), duration: SUCCESS_MS });
+  else toastRefusal(failureTitle, answer.message, id);
+}
+
+/** A request the main process declined, kept until closed like every failure. */
+export function toastRefusal(title: string, message: string, id?: string): void {
+  toast.error(title, { ...idOf(id), description: <p>{message}</p>, duration: Infinity, closeButton: true });
+}
+
+/** A fact the user asked for that is not an error, such as a folder with nothing to resume. */
+export function toastInfo(message: string, id?: string): void {
+  toast.message(message, { ...idOf(id), duration: NOTICE_MS, closeButton: true });
+}
+
 /** Sonner's options are exact: an `id` key set to `undefined` is not the same as no key. */
 function idOf(id: string | undefined): { id?: string } {
   return id === undefined ? {} : { id };

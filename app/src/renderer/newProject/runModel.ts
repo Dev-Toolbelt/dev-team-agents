@@ -1,0 +1,124 @@
+import type {
+  WorkflowActivityEntry,
+  WorkflowDefinition,
+  WorkflowEvent,
+  WorkflowRunRecord,
+  WorkflowSnapshot,
+  WorkflowStepState,
+  WorkflowStepStatus,
+} from '../../shared/api.js';
+import { WORKFLOW_FINDING_LIMIT, reduceWorkflowEvent } from '../../shared/workflowReducer.js';
+
+/** The activity lines a screen keeps; the main process keeps fewer, so this is only a guard. */
+export const ACTIVITY_KEEP = 1000;
+
+export type EndKind = 'completed' | 'failed' | 'needs-input' | 'stopped';
+
+/** One event applied to the snapshot a screen draws; the rules are the shared reducer's. */
+export function applyEvent(snapshot: WorkflowSnapshot, event: WorkflowEvent): WorkflowSnapshot {
+  return reduceWorkflowEvent(snapshot, event, { activity: ACTIVITY_KEEP, findings: WORKFLOW_FINDING_LIMIT });
+}
+
+/** Whether the run is still going: started but not ended. */
+export function isLive(snapshot: WorkflowSnapshot): boolean {
+  return snapshot.state !== 'ended';
+}
+
+export function endKind(snapshot: WorkflowSnapshot): EndKind | null {
+  if (snapshot.state !== 'ended') return null;
+  switch (snapshot.end?.reason) {
+    case 'completed':
+      return 'completed';
+    case 'needs-input':
+      return 'needs-input';
+    case 'stdin-closed':
+      return 'stopped';
+    case 'failed':
+    case undefined:
+      return 'failed';
+  }
+}
+
+/** The step to say is current: the running one, else the first not done, else the last. */
+export function currentStep(snapshot: WorkflowSnapshot): { readonly step: WorkflowStepState; readonly index: number } | null {
+  const { steps } = snapshot;
+  if (steps.length === 0) return null;
+  let at = steps.findIndex((step) => step.status === 'running');
+  if (at === -1) at = steps.findIndex((step) => step.status !== 'done');
+  if (at === -1) at = steps.length - 1;
+  const step = steps[at];
+  return step === undefined ? null : { step, index: at };
+}
+
+/** Seconds a step has taken: live while it runs, fixed once finished, `null` before it started. */
+export function stepSeconds(step: WorkflowStepState, nowSeconds: number): number | null {
+  if (step.started_at === null) return null;
+  if (step.finished_at !== null) return Math.max(0, step.finished_at - step.started_at);
+  return step.status === 'running' ? Math.max(0, nowSeconds - step.started_at) : null;
+}
+
+/** The snapshot of a stored run: what a folder shows when nothing runs in this session. */
+export function snapshotFromRecord(projectPath: string, record: WorkflowRunRecord, definition: WorkflowDefinition | undefined): WorkflowSnapshot {
+  const known = new Map(record.steps.map((step) => [step.id, step]));
+  const ids = [...(definition?.steps.map((step) => step.id) ?? []), ...record.steps.map((step) => step.id).filter((id) => definition?.steps.every((step) => step.id !== id) ?? true)];
+  const steps: WorkflowStepState[] = ids.map((id) => {
+    const defined = definition?.steps.find((step) => step.id === id);
+    const stored = known.get(id);
+    // A stored `running` belongs to a process that is gone.
+    const status: WorkflowStepStatus = stored === undefined ? 'pending' : stored.status === 'running' ? 'interrupted' : stored.status;
+    return {
+      id,
+      title: defined?.title ?? id,
+      approx_minutes: defined?.approx_minutes ?? null,
+      status,
+      started_at: stored?.started_at ?? null,
+      finished_at: stored?.finished_at ?? null,
+      message: stored?.message ?? null,
+      substeps: [],
+      findings: [],
+    };
+  });
+  const failed = steps.find((step) => step.status === 'failed');
+  const needsInput = steps.find((step) => step.status === 'needs-input');
+  const allDone = steps.length > 0 && steps.every((step) => step.status === 'done');
+  const end = allDone
+    ? { reason: 'completed' as const, failed_step: null }
+    : failed !== undefined
+      ? { reason: 'failed' as const, failed_step: failed.id }
+      : needsInput !== undefined
+        ? { reason: 'needs-input' as const, failed_step: needsInput.id }
+        : { reason: 'stdin-closed' as const, failed_step: null };
+  return {
+    projectPath,
+    workflow: record.workflow,
+    run_id: record.run_id,
+    state: 'ended',
+    steps,
+    activity: [],
+    end,
+    problem: null,
+  };
+}
+
+/**
+ * The activity lines of each step. An array whose lines did not change is the one `previous` held,
+ * so a step that got no new line keeps its identity and a memoized view of it does not re-render.
+ */
+export function groupActivity(
+  entries: readonly WorkflowActivityEntry[],
+  previous: ReadonlyMap<string, readonly WorkflowActivityEntry[]>,
+): ReadonlyMap<string, readonly WorkflowActivityEntry[]> {
+  const fresh = new Map<string, WorkflowActivityEntry[]>();
+  for (const entry of entries) {
+    const list = fresh.get(entry.step);
+    if (list === undefined) fresh.set(entry.step, [entry]);
+    else list.push(entry);
+  }
+  const next = new Map<string, readonly WorkflowActivityEntry[]>();
+  for (const [step, list] of fresh) {
+    const old = previous.get(step);
+    const same = old !== undefined && old.length === list.length && old[0]?.seq === list[0]?.seq && old.at(-1)?.seq === list.at(-1)?.seq;
+    next.set(step, same ? old : list);
+  }
+  return next;
+}
