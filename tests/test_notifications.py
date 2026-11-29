@@ -413,9 +413,8 @@ class NotifyShTest(StoreTestCase):
         self.assertEqual([r["message"] for r in rows], ["n2", "n3", "n4", "n5", "n6"])
 
 
-@requires_bash()
-class NotifierHookTest(StoreTestCase):
-    """`stop/04-notifier.sh`: once per session, silent on stdout, one python fork."""
+class _NotifierHookBase(StoreTestCase):
+    """A bound project with a session state and a one-line Claude transcript; no tests of its own."""
 
     def setUp(self):
         super().setUp()
@@ -448,6 +447,11 @@ class NotifierHookTest(StoreTestCase):
     def queued(self):
         path = self.state / notifications.QUEUE_FILE
         return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines()] if path.is_file() else []
+
+
+@requires_bash()
+class NotifierHookTest(_NotifierHookBase):
+    """`stop/04-notifier.sh`: once per session, silent on stdout, one python fork."""
 
     def test_nothing_reaches_stdout(self):
         # Stop stdout is not shown to the user; anything printed there is noise.
@@ -499,6 +503,116 @@ class NotifierHookTest(StoreTestCase):
         (shim / "python3").chmod(0o755)
         self.run_hook({"PATH": "{}{}{}".format(shim, os.pathsep, os.environ["PATH"])})
         self.assertEqual(len(log.read_text().splitlines()), 1)
+
+
+def _transcript_lines(provider, tokens):
+    """A Stop transcript for ``provider`` whose last request was ``tokens`` big."""
+    if provider == "claude":
+        return [{"message": {"model": "claude-fable-5-2",
+                             "usage": {"input_tokens": 10, "cache_read_input_tokens": tokens - 10}}}]
+    if provider == "codex":
+        return [
+            {"type": "turn_context", "payload": {"model": "gpt-6-astra"}},
+            {"type": "event_msg", "payload": {"type": "token_count", "info": {
+                "last_token_usage": {"input_tokens": tokens, "cached_input_tokens": tokens - 10},
+                "model_context_window": 258400,
+            }}},
+        ]
+    if provider == "opencode":
+        return [{"model": "opencode-go/kimi-k2.6",
+                 "usage": {"input_tokens": 10, "cache_read_input_tokens": tokens - 10}}]
+    raise AssertionError(provider)
+
+
+#: What a 150,000-token request is, per provider, with `model_max_tokens` on auto: the window
+#: comes from the catalog (Claude, 1M), the rollout (Codex, 258,400) and opencode's models.dev
+#: cache (1M here). One entry per provider in `providers.ALL_PROVIDERS`.
+CONTEXT_AUTO = {"claude": None, "codex": "context.warning", "opencode": None}
+
+
+@requires_bash()
+class NotifierContextWindowTest(_NotifierHookBase):
+    """The divisor is the running model's window, on every provider, unless a number pins it."""
+
+    def setUp(self):
+        super().setUp()
+        cache = self.tmp / "xdg-cache" / "opencode"
+        cache.mkdir(parents=True)
+        (cache / "models.json").write_text(json.dumps(
+            {"opencode-go": {"models": {"kimi-k2.6": {"limit": {"context": 1000000, "output": 32768}}}}}
+        ), encoding="utf-8")
+        self.env = {"XDG_CACHE_HOME": str(self.tmp / "xdg-cache")}
+
+    def stop_with(self, provider, prefs=None):
+        (self.state / notifications.QUEUE_FILE).unlink(missing_ok=True)
+        for leftover in (".notifier-state", ".notifier-transcript-cache"):
+            (self.state / leftover).unlink(missing_ok=True)
+        transcript = self.root / "{}.jsonl".format(provider)
+        transcript.write_text(
+            "".join(json.dumps(line) + "\n" for line in _transcript_lines(provider, 150000)), encoding="utf-8"
+        )
+        self.payload.write_text(json.dumps({"transcript_path": str(transcript)}), encoding="utf-8")
+        (self.state / "preferences.json").write_text(json.dumps(prefs or {}), encoding="utf-8")
+        self.run_hook(self.env)
+        return [r["code"] for r in self.queued() if r["code"].startswith("context.")]
+
+    def test_every_provider_has_a_case(self):
+        from devteam import providers
+        self.assertEqual(set(CONTEXT_AUTO), set(providers.ALL_PROVIDERS))
+
+    def test_auto_measures_against_the_models_window(self):
+        from devteam import providers
+        for provider in providers.ALL_PROVIDERS:
+            for auto in ({}, {"model_max_tokens": 0}, {"model_max_tokens": None}):
+                expected = [CONTEXT_AUTO[provider]] if CONTEXT_AUTO[provider] else []
+                self.assertEqual(self.stop_with(provider, auto), expected, (provider, auto))
+
+    def test_a_second_stop_reuses_the_opencode_window_without_the_cache_file(self):
+        self.assertEqual(self.stop_with("opencode"), [])
+        (self.tmp / "xdg-cache" / "opencode" / "models.json").unlink()
+        transcript = self.root / "opencode.jsonl"
+        self.payload.write_text(json.dumps({"transcript_path": str(transcript)}), encoding="utf-8")
+        (self.state / notifications.QUEUE_FILE).unlink(missing_ok=True)
+        self.run_hook(self.env)
+        self.assertEqual([r["code"] for r in self.queued() if r["code"].startswith("context.")], [])
+
+    def test_an_old_three_field_cache_is_still_read(self):
+        transcript = self.root / "claude.jsonl"
+        transcript.write_text(
+            "".join(json.dumps(line) + "\n" for line in _transcript_lines("claude", 150000)), encoding="utf-8"
+        )
+        (self.state / ".notifier-transcript-cache").write_text(
+            "{}\x1f0\x1f0\n".format(transcript), encoding="utf-8"
+        )
+        self.payload.write_text(json.dumps({"transcript_path": str(transcript)}), encoding="utf-8")
+        self.run_hook(self.env)
+        self.assertEqual([r["code"] for r in self.queued() if r["code"].startswith("context.")], [])
+
+    def test_a_synthetic_entry_does_not_replace_the_real_model(self):
+        transcript = self.root / "claude.jsonl"
+        lines = _transcript_lines("claude", 150000) + [
+            {"message": {"model": "<synthetic>", "usage": {"input_tokens": 150000}}}
+        ]
+        transcript.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        self.payload.write_text(json.dumps({"transcript_path": str(transcript)}), encoding="utf-8")
+        self.run_hook(self.env)
+        self.assertEqual([r["code"] for r in self.queued() if r["code"].startswith("context.")], [])
+
+    def test_a_model_id_carrying_a_field_separator_cannot_shift_the_session_id(self):
+        transcript = self.root / "evil.jsonl"
+        transcript.write_text(json.dumps({"model": "m\x1fX\x1fY", "usage": {"input_tokens": 150000}}) + "\n",
+                              encoding="utf-8")
+        self.payload.write_text(json.dumps({"transcript_path": str(transcript)}), encoding="utf-8")
+        self.run_hook(self.env)
+        keys = [r["dedupe_key"] for r in self.queued() if r["code"].startswith("context.")]
+        self.assertEqual(keys, ["context.critical:s1"])
+
+    def test_an_explicit_200000_still_pins_the_window(self):
+        from devteam import providers
+        for provider in providers.ALL_PROVIDERS:
+            self.assertEqual(
+                self.stop_with(provider, {"model_max_tokens": 200000}), ["context.critical"], provider
+            )
 
 
 @requires_bash()

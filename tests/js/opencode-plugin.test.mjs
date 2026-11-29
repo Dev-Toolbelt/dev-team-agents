@@ -139,6 +139,37 @@ test("a Stop message (exit 2) is logged instead of dropped", async () => {
   assert.ok(logs.some((l) => /SESSION SUMMARY REQUIRED/.test(l.message)))
 })
 
+test("the Stop transcript line names the model as <provider>/<model> for the context-window lookup", async () => {
+  const dir = makeProject()
+  // The plugin deletes the synthetic transcript once stop.sh returns, so the stub keeps a copy.
+  writeFileSync(
+    join(dir, ".dev-team-agents", "scripts", "hooks", "stop.sh"),
+    [
+      "#!/usr/bin/env bash",
+      `payload="$(cat)"`,
+      `path="$(printf '%s' "$payload" | sed -n 's/.*"transcript_path":"\\([^"]*\\)".*/\\1/p')"`,
+      `cp "$path" "${dir}/transcript.copy"`,
+    ].join("\n"),
+  )
+  const messages = async () => ({
+    data: [
+      {
+        info: {
+          role: "assistant",
+          providerID: "opencode-go",
+          modelID: "kimi-k2.6",
+          tokens: { input: 10, output: 5, cache: { read: 100, write: 7 } },
+        },
+      },
+    ],
+  })
+  const { plugin } = await load(dir, messages)
+  await plugin.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } })
+  const line = JSON.parse(readFileSync(join(dir, "transcript.copy"), "utf8"))
+  assert.equal(line.model, "opencode-go/kimi-k2.6")
+  assert.equal(line.usage.cache_read_input_tokens, 100)
+})
+
 // A store whose self-heal.sh is a stub: it records the dispatcher it was asked for and the payload.
 const makeStore = (dir) => {
   const core = join(dir, "store-core")
