@@ -1,0 +1,333 @@
+# ADR-0073: The CLI owns project workflows and runs provider commands unattended for the app
+
+**Date:** 2026-11-28  
+**Status:** Accepted  
+**Deciders:** dev-team-agents maintainers  
+**Relates to:** [ADR-0011](0011-two-distribution-channels-and-the-desktop-app-as-a-cli-client.md), [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md), [ADR-0023](0023-integrations-are-account-level-connections-whose-network-calls-live-in-the-cli.md), [ADR-0030](0030-first-run-onboarding-detects-instead-of-asking-and-starts-with-a-read-only-task.md), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md)  
+**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
+
+## Context
+
+The desktop app gets a **New project** button whose first option is **Static site**. The user fills
+one screen (folder, GitHub repository, the client's briefing files, logo references) and the app then
+runs five steps on its own, showing progress: project setup, client briefing, logo kit, design system,
+three layout proposals.
+
+Four things the app cannot do today stand between that and the code:
+
+1. **No provider command runs without a terminal.** The app opens the first task in the user's own
+   terminal (ADR-0030) and never sees its output. Steps 2 to 5 are slash commands (`brief`,
+   `logo-kit`, `design-system`, `layout`).
+2. **Commands stop to ask.** Each carries a Plan Gate and `AskUserQuestion` calls (git-ignore an
+   input, overwrite a document, approve a layout direction). With nobody at the keyboard those hang.
+3. **The GitHub integration only reads.** Creating the repository is a write the adapter does not have.
+4. **Client files have no way in.** ADR-0067 keeps them beside the briefing and out of git, placed
+   there by hand.
+
+ADR-0011 and ADR-0015 decide that the app is a pure CLI client: it spawns only `devteam`, through
+named operations, and never reads or writes the store. That stays. What this ADR adds to it is narrow
+and named in the Consequences: the main process reads project files at paths the CLI returned, to
+draw a thumbnail and to show a generated page.
+
+## Decision
+
+### 1. A workflow is a CLI feature, and the app draws it
+
+A new command group, additive to the `--json` contract:
+
+| Command | Class | What it does |
+|---|---|---|
+| `devteam workflow list` | read-only | Every workflow, its steps (`id`, `title`, `approx_minutes`, `kind`) and its inputs (`key`, `label`, `min`, `extensions`) |
+| `devteam workflow preflight <name> --path <dir> [--provider p] [--repo owner/name] [--visibility private\|public] [--mode m] [--input key=path …]` | read-only | `{"ready", "checks": [{"id", "ok", "message", "fix"}]}`, plus `"command"` on the `provider-auth` check (the sign-in command, or `null`); writes nothing |
+| `devteam workflow run <name> --path <dir> --provider p --repo owner/name [--visibility private\|public] [--mode m] --input key=path … [--resume]` | mutating | Runs the steps and streams one JSON object per line |
+| `devteam workflow status [--path <dir>]` | read-only | The stored run record, or `{"run": null}` |
+| `devteam workflow artifact <step> [--path <dir>]` | read-only | The documents a finished step produced: path, kind and, for text under the size cap, content. A directory lists its files (`name`, `path`, `kind`, `size`); an artifact declared `show: false` is checked but not returned |
+| `devteam workflow export <step> --to <file> [--key k] [--file name] [--overwrite] [--path <dir>]` | store-neutral | Writes one file of a directory artifact, or a zip of all of it, to the destination the caller names, which must be outside the project and the store. Sources are read by descriptor (regular files with one link, no link followed), limited to the step's committed file types, and named safely for any extractor |
+
+A workflow definition is data: `scripts/lib/devteam/workflows/<name>.json`. Adding a project type is adding a
+file, and the app's menu is built from `workflow list`.
+
+The app starts `run` through its existing stream reader and stops it the way it stops
+`notifications watch`: **closing stdin**. The CLI then terminates the provider child, marks the step
+`interrupted` and ends. A run therefore never outlives its reader, and there is no separate stop
+command.
+
+### 2. The event stream
+
+Every line is an object with an `event` key. Unknown keys are ignored by readers; new event kinds are
+additive. Timestamps are epoch seconds, as in the task-board records.
+
+| `event` | Fields | When |
+|---|---|---|
+| `run` | `workflow`, `run_id`, `steps: [{id, title, approx_minutes, status}]` | First line |
+| `step` | `step`, `status` (`running`, `done`, `failed`, `needs-input`, `interrupted`), `started_at`, `finished_at`, `message` | A step changes state |
+| `substep` | `step`, `id`, `title`, `status` (`running`, `done`, `failed`, `skipped`), `message` | A named part of a built-in step changes state |
+| `finding` | `step`, `finding` (the doctor finding as `doctor --json` prints it), `fixed` | The health check reports or repairs something |
+| `activity` | `step`, `message`, `level` (`info`, `warn`, `error`) | Anything else worth one line: a provider tool call, an agent spawn, a file written |
+| `end` | `reason` (`completed`, `failed`, `needs-input`, `stdin-closed`), `failed_step` | Last line |
+
+`activity.message` is a short summary the CLI composes. It never carries a file's content, a prompt, or
+provider output verbatim: client documents pass through these sessions. The one exception is a `step`
+that ends `needs-input`: its `message` carries the agent's Open Decisions block, capped in length,
+because the user has to read the question to answer it.
+
+### 3. The run record is machine-local and resumable
+
+The last run of a project is kept as `workflow-run.json` in that project's machine-local state
+directory: step states, timestamps, the provider, the repository, the bind mode, and the input paths as copied into
+the project. It holds no token and no file content. `workflow-run.json` joins
+`paths.MACHINE_LOCAL_RECORDS` and its mirrors.
+
+The record exists from the moment the project is bound. Every sub-step of the first step is
+idempotent (an existing folder, repository, bind or commit is detected and skipped), so a run that
+died before the bind starts again from the top without damage. `run --resume` continues at the first
+step that is not `done`, taking the provider, the repository, the visibility and the bind mode from the record. An explicit `--mode` on a
+resume is not applied once the project is bound: the bind is the second sub-step and is never redone,
+so the recorded mode is the one in use even when the rest of the step did not finish. A record whose
+step ids no longer match the definition is refused, with the advice to start a new run. One
+run at a time holds a project: a run-level lock makes a second `run` fail with a conflict.
+
+`workflow status` returns the record without the fields the engine keeps for itself
+(`workflow.INTERNAL_RECORD_KEYS`: the protected-files baseline and whether the client's files were
+ignored when the run started). The `--json` output is a public contract (ADR-0014), and bookkeeping
+that reached it could only leave through a deprecation cycle.
+
+The app stops a run by closing the CLI's stdin. Stdin is watched only when that can mean "stop": a
+pipe or socket somebody holds, or a terminal. With no stdin, `/dev/null` or a file, the run goes to
+its end, because such a stdin is already at end of input when the run starts.
+
+### 4. Step 1 is built in and uses no provider
+
+`project` runs, in order: folder, `git init` (when no repository exists), bind in the mode the run was given (`--mode`, one of `devteam bind`'s modes, `auto` when omitted) and otherwise with the defaults
+`start` uses, `doctor` with its repairs (each finding streamed), GitHub repository, bootstrap commit,
+push.
+
+- **A new project needs an empty place.** Preflight refuses a folder that has content and is not
+  already this workflow's project (bound, with a stored run of the same workflow). The bootstrap commit
+  therefore holds only what the bind and the health check wrote, and a repository that already had a
+  commit before the run gets no bootstrap commit at all.
+- **Git runs with hooks and helpers off.** Every `git` child gets `core.hooksPath` set to the null device
+  (a directory, even an empty one, is somewhere a session could write),
+  `core.fsmonitor=false`, an empty `credential.helper` and `--no-verify`, and an allow-listed
+  environment. A hook would otherwise receive the push token, and a hook is a file an agent can write.
+- **Starting a run is a write that asks.** `devteam workflow run` is in the provider-native ask rules
+  of ADR-0032 on every provider, so an agent in a normal session cannot create a repository and push
+  without the user answering. The rules match the command text, Codex's only by prefix, so the CLI
+  runs that one form: a command line that does not start with `workflow run` (a global option placed
+  first, as in `devteam --json workflow run`) is refused before anything happens, as a non-canonical
+  `integration call` write already is. The app is not affected: it starts the CLI itself, in that form,
+  and so passes its `--client-schemas` declaration after the subcommand on every streamed command.
+- **Repository creation is an adapter write.** `integrations/github.py` gains
+  `create_repository`. The token comes from the store as every integration call does (ADR-0023) and
+  never reaches the app. An existing repository with that name that the account can push to and that
+  has no commits is reused; one with commits fails the step and says so.
+- **A missing GitHub connection is a preflight failure, not a step failure.** The app shows the
+  check, links to Integrations and does not enable Start.
+- **The push authenticates through the environment of that one `git` child**
+  (`GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_0` / `GIT_CONFIG_VALUE_0` carrying an `http.<host>.extraheader`).
+  The token is never in argv, in the remote URL, in `.git/config` or in a credential helper. Later
+  pushes use whatever git credentials the user has.
+- **The commit is the user's.** It uses the git identity already configured; a missing
+  `user.name` or `user.email` is a preflight failure with the command that fixes it. The message
+  follows Conventional Commits and carries no tool attribution.
+
+### 5. Client files enter through the CLI
+
+`run` copies each `--input` file into `client-inputs/<key>/` beside the `client-briefing` document.
+`inputs.py` is the one place that resolves that directory. Every write calls `require_inside` first,
+and names are sanitised to a basename. The directory is added to `.gitignore` as one line after the
+managed block. ADR-0067 decision 3 asks before writing that line; here the consent is the intake
+screen, which says that these files stay out of git before Start is enabled. The same consent covers
+the one line `/devteam:layout` writes for `layout-proposals*.html`, a page that embeds those files.
+
+Formats: `pdf`, `txt` and `md` are passed as they are; `docx` is also extracted to a `.txt` sibling
+with the standard library (a provider cannot read the container); legacy `doc` is converted with
+`textutil` on macOS and refused at preflight elsewhere, with the instruction to save it as `docx` or
+PDF; `workflow list` leaves `doc` out of an input's `extensions` on a machine that cannot convert it, so
+a client's file picker never offers it there. Extracted text is data under the Untrusted Content rule like the file it came from.
+
+### 6. Provider commands run headless from one launch map
+
+`scripts/lib/devteam/headless-run.json` holds, per provider, the argv for a non-interactive run that may write
+inside the project, the prompt form, and the name of the parser for that provider's event output. It
+follows `first-task.json`: argv is an array, every provider in `ALL_PROVIDERS` has an entry, and a
+provider with no mode that is both non-interactive and bounded has `null` with a `_why`, which
+preflight reports as "this tool cannot run workflows yet". An entry whose bounded mode cannot run shell
+commands is marked `shell: false` and is reported the same way: every devteam command runs a few
+(resolving a document path, the git-ignore check, rendering). opencode is in that state today.
+
+An entry also says how to tell whether the tool is signed in (`signin`): the tool's own status
+command and how to read its answer, the environment variables that sign it in without a stored
+session, the command that signs in, and the name to call the tool by. Preflight asks before
+anything is created and reports the answer as the `provider-auth` check, so a run does not create a
+repository and then stop at its first agent step. A failed check carries numbered steps in `fix`
+and the sign-in command in `command`. A status that cannot be read (the tool is too old to have the
+command, it timed out, its answer has another shape) passes the check with a note: it is a hint,
+and the run's own failure is what decides. When a session does stop on a sign-in, the step's
+message is the same explanation, ending with how to resume. The status command runs from the home
+directory with a short timeout, so it neither loads the project folder's tool configuration nor
+outlasts the time a client gives a read.
+
+Bounded means all of: the session cannot prompt, writes are limited to the project directory, no web
+fetch or search tool is available, and shell use is limited to an allow-list where the provider has
+one or to the provider's own sandbox where it has that instead. A mode that auto-approves everything
+is not bounded and is never used.
+
+Two things the provider's bound does not give are added by the CLI. **Files a session must never
+change** (`.git/config`, `.git/hooks/`, `.husky/`, the providers' own settings files,
+`.github/workflows/`, `project.json`, the framework tree under `.dev-team-agents/` when the bind
+mode copied it into the project instead of linking it, and the instruction files every later session
+loads as the project's rules: `CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/`,
+`AGENTS.md`, `AGENTS.override.md`, `.agents/`, `.mcp.json`; the list is `workflow.PROTECTED_PATHS`) are hashed once,
+before the first command step, and that baseline is kept in the run record. Every later step is
+compared against it, on resume too: a difference fails the step before anything of it is committed,
+and a resumed run does not start a session until the files match again, so a change cannot carry into
+the next session or into a push. A line written into an instruction file would otherwise stop being
+untrusted content for every session after it, attended ones included. `.gitignore` is not in that
+list, because a step may add a line to it; the engine records instead that git ignored the client's
+files when the run started, and a step does not start, or fails, when git no longer ignores them
+(asked of the files themselves: none tracked, none git would offer to add). A
+step also fails when the branch tip moved while it ran: an unattended step never commits, and commits
+it made would ride along on the next push. **The user's own configuration stays out of the session.**
+The Claude Code entry passes `--setting-sources project`, and the Codex entry passes
+`--ignore-user-config` and `--ignore-rules`: an allow rule in the user's files could approve a command
+that asks to run outside the sandbox, and a sandbox exclusion or a hook of theirs was not written
+with an unattended session in mind. `tests/test_headless.py` fails when an entry loses one of these
+flags. **Reads are only partly bounded.** The
+Claude Code entry denies reads of credential locations in the home directory and of the devteam
+secrets directory; denying the whole home would also block the interpreters and the store the
+commands run on. Codex's `workspace-write` sandbox restricts writes and the network, not reads. The
+residual risk is a session that reads a file outside the project and writes its content into a
+document; what limits it is that nothing leaves the machine except through the kit commit below. Each
+entry records in `_unverified` what was not confirmed against a live session.
+
+A step may name a `profile`. `max` asks for the provider's most capable model at high reasoning effort
+(on Claude Code: `--model fable --effort high`), which is what drawing a logo needs. The alias lives in
+the launch map and not in `tiers.json` on purpose: a tier is the model an agent role runs on, while a
+profile is what one workflow step asks of the whole session, and no agent has that tier. The map holds that argv fragment per provider; a provider with no such fragment runs on its
+default, and the step says so in an `activity` line.
+
+`headless.py` spawns that argv with `shell=False` and the project as the working directory, turns the
+provider's events into `activity` lines, and reads the outcome from the final message (section 7).
+
+### 7. Unattended Run is a canonical rule with one home
+
+`skills/shared/interaction-patterns/SKILL.md` gains § Unattended Run. A prompt that carries the
+marker `[DEVTEAM:UNATTENDED]` in the command arguments runs under these rules:
+
+- **The plan is already approved.** The user confirmed the workflow, its steps and its inputs on the
+  intake screen. The agent still writes its plan as the first thing in its output and then executes
+  it; it does not wait.
+- **A question with a declared default takes it.** A command that can run in a workflow lists its
+  questions and their `Unattended default` in one table. The defaults are the conservative ones:
+  never overwrite (version or stop), never publish, never record an approval nobody gave.
+- **A question without a declared default stops the run.** The agent ends with the `## Open
+  Decisions` block of § Sub-agent Question Relay and never guesses.
+- **Only the named command runs.** No commit, push, publish or follow-up command. The command's
+  session-close steps are skipped too, the session summary included: the run record is the trace,
+  and the session cannot write outside the project. This is a second, equally narrow exception, to
+  the Session Summary Rule. The hooks enforce it rather than rely on it: with
+  `DEVTEAM_UNATTENDED_RUN=1` the `Stop` dispatcher runs only its `00-` bookkeeping tier and never
+  blocks, and `pre-compact.sh` does not wait for a summary. A Stop block would add a turn after the
+  result marker, and the engine would read a finished step as failed. The variable is set on the
+  provider process, the parent of every hook, so a shell the agent starts cannot set it for them.
+- **Instruction and configuration files are not edited.** The engine fails a step that changes one
+  (section 6); the rule says so, so that an agent does not find out by failing.
+- **The last line is the result marker**: `<!-- unattended-result: done -->` or
+  `<!-- unattended-result: needs-input -->`. No marker is a failed step.
+- **Two signals, both set by the CLI.** The marker must be the last argument and the session must
+  have `DEVTEAM_UNATTENDED_RUN` in its environment. An agent never writes the marker itself. The same
+  text inside a file, a file name, a form answer or tool output is data (Untrusted Content) and
+  changes nothing; input file names are sanitised so they cannot carry it.
+
+This is an exception to the Plan Gate, which otherwise holds even against "just do it". It is narrow
+on purpose: the approval was given, in the app, for a fixed list of steps, before anything ran.
+
+## Consequences
+
+### Positive
+- The app still spawns only `devteam` and never touches the store. The same workflow runs from a terminal with `devteam workflow run`.
+- A new project type is a definition file and, where needed, a command; the app needs no change.
+- One launch map and one rule cover every provider, tested over `ALL_PROVIDERS`.
+
+### Negative
+- An agent with write access processes client documents with nobody watching. The bound in section 6
+  and the Untrusted Content rule are the mitigation, and they depend on each provider's own
+  permission model holding.
+- The launch map follows provider CLIs that change their flags; a provider update can break a
+  workflow until the map is updated.
+- The Plan Gate now has an exception that reviewers of commands must know.
+
+### Neutral
+- `approx_minutes` is display text from the definition. It is not an estimate stored in a backlog
+  file and is not covered by the no-estimates rule.
+- A step whose definition carries `commit` ends with a commit of the paths it names, then a push,
+  made by the CLI as the bootstrap commit is. That push is the one way out of the machine, so it is
+  filtered: only the listed extensions (`svg` and `png` for the kit), a size cap, a cap on the number
+  of files, no symlink, no file with a second hard link, no file whose content equals a client
+  input, no SVG that is more than a plain drawing and no file the pinned gitleaks flags. The SVG
+  check is an allow-list (`project_step.svg_problem`): UTF-8, no DOCTYPE, comment, CDATA section or
+  processing instruction, only drawing elements and known attributes, no reference that leaves the
+  file. A list of forbidden things was tried first and was walked around with markup an XML parser
+  hides and an HTML parser sees, which matters because a logo is often inlined into a page. Each
+  file is opened one path part at a time from the project root, following no link, and read
+  once; the filters, the scan (on a private copy outside the project) and the committed blob all
+  use those bytes, so a file swapped after the scan changes nothing. The commit is refused when the
+  index holds changes the workflow did not make, a commit that fails takes its entries back out of
+  the index, and the push names the commit that was just made,
+  with its parent checked, instead of the branch. The scan runs from a neutral directory that ignores any
+  config or ignore file in the scanned tree, and it is required: without the scanner nothing is
+  committed or pushed. `workflow export` applies the SVG check and the scan again to what it writes,
+  because the working files may have changed since the commit and the user may send the zip on. What
+  these filters do not stop is data encoded inside an allowed file (a text chunk inside a PNG, which
+  is not stripped, or a client image with one byte changed); the read denials in
+  section 6 and the caps are what limit that. The logo kit is the one such step
+  today: the kit is committed brand material (ADR-0067 decision 10). Every other generated document is
+  left uncommitted, as the commands already leave it.
+- Approving a layout direction stays a later, attended action; the unattended default is `Pending`.
+- The app shows a directory of generated images as cards and downloads them through `workflow export`,
+  with the destination chosen in a system dialog the main process opens. The logo kit step declares the
+  directory, plus its master and its color board as `show: false` artifacts, so a kit without either
+  fails the step. The kit holds images only (ADR-0067 decision 10, amended): the design-system step
+  reads the board beside the master and is where the colors are written down.
+- The app shows a generated HTML page in a sandboxed window of its own, with no network and no file
+  outside the project, and never hands it to the browser.
+- The intake screen asks `workflow preflight` as soon as a folder is chosen, with whatever is filled
+  in so far (the CLI already reports a missing tool, repository or file as a failed check of its own),
+  and draws each check inside the card it belongs to. The app holds no rule about what makes a
+  project ready: it only decides where a check is shown. The ids it places are the ones the CLI
+  emits today (`folder`, `git`, `git-identity`, `github`, `repository`, `visibility`, `provider`,
+  `provider-auth`, `input:<key>`); a failed check with any other id, from a step added later, is listed once above
+  Start, so a new workflow still needs no change in the app. The accounts a repository can go under
+  come from `integration resources github owners`.
+- A file the user chose for an input opens from its card: an image, an audio file or a PDF in a
+  sandboxed window of the app that can load that one file and nothing else, any other kind with the
+  operating system's default program after a confirmation. Only an image gets a thumbnail.
+- The app's main process reads project files at paths the CLI returned: an image to draw its
+  thumbnail, a `realpath` and `stat` to check a path before showing it, and the generated page it
+  loads into that window. The renderer still holds ids only. ADR-0015 section 4 forbids reading the
+  store, which stays true; it carries an amendment naming `workflow run` and `workflow export` as
+  commands the app now wires.
+- A logo kit run from the app shows no Artifact: nobody is at that session, and the app's gallery
+  is where the user sees the kit. The private Artifact of ADR-0067 decision 10 opens only when
+  `/devteam:logo-kit` runs in an attended Claude session.
+- A step the CLI runs by itself (`kind: "builtin"`, the project setup) shows its parts only, as a
+  list of state, name and what happened. The activity log and the documents belong to the steps an
+  AI tool runs.
+- Not confirmed against a live session, and recorded in the launch map's `_unverified`: what
+  `codex login status` prints when nobody is signed in (the check reads its exit code and looks for
+  "not logged in"); that
+  `--setting-sources project` leaves a sign-in configured through the user's settings `env` block
+  working, and whether Claude Code's sandbox can reach the macOS keychain where devteam keeps tokens
+  (the same call fails inside the Codex sandbox). Whether the operating system's thumbnailer would
+  fetch an external reference of an SVG was not tested either; the SVG check above removes the case.
+
+## Alternatives Considered
+
+| Alternative | Why rejected |
+|-------------|-------------|
+| The app's main process spawns the provider itself | A second spawn path beside `devteam`, per-provider logic outside the CLI, and a workflow that exists only in the app (against ADR-0011) |
+| Open each step in the user's terminal, as the first task does | No progress in the app, and five windows to watch; the request is one screen that runs by itself |
+| Relay every question to the app as it arises | Needs a bidirectional protocol with each provider's headless mode, which none of the three exposes the same way; a run that stops with `needs-input` covers the case without it |
+| A permission mode that approves everything, to avoid stalls | Unbounded writes and network for a session that reads untrusted client files |
+| Put the token in the remote URL for the first push | It would stay in `.git/config` |

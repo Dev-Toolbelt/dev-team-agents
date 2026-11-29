@@ -34,11 +34,15 @@ the binary is actually there.
 
 On macOS, `npm start` and `npm run dev:app` first run `scripts/brand-dev-electron.mjs`,
 which gives the `Electron.app` under `node_modules` the app's name and icon (and re-signs
-it ad hoc). Without that, the menu bar, ⌘-Tab, Activity Monitor and notifications say
+it ad hoc), then renames it to `Dev Team Agents.app` and points the `electron` package's
+`path.txt` at it. Without that, the Dock, the menu bar, ⌘-Tab and notifications say
 "Electron" in development: macOS reads them from the running bundle, which `app.setName`
-cannot change. A packaged build brands its own bundle and never runs the script. A fresh
-`npm ci` restores the stock bundle and the next start brands it again; if the Dock still
-shows the old icon, quit the app and start it again.
+cannot change, and the Dock and ⌘-Tab go by the bundle's folder name whatever its
+`Info.plist` says. The helper processes keep their stock names, so Activity Monitor still
+lists "Electron Helper" rows. A packaged build brands its own bundle and never runs the
+script. A fresh `npm ci` restores the stock bundle and the next start brands it again. The
+script leaves a bundle alone while an app is running from it: if the Dock still shows
+"Electron" or the old icon, quit the app and start it again.
 
 ## First-Run Wizard (ADR-0030)
 
@@ -54,7 +58,47 @@ After sign-in that is three clicks: folder, confirm, start. Finishing writes `on
 
 After the first task completes, **Advanced settings** appears: bind mode, worktree preference, notifications, and language.
 
----
+## New project (ADR-0073)
+
+On the Projects screen, **New project** lists the workflows `devteam workflow list` reports (today: **Static site**), plus **Resume a workflow…**. The button beside it, **Bind project**, binds an existing folder as before.
+
+1. **One intake screen** — numbered cards: **1** the project folder and the GitHub repository, **2** the AI tool (detected, preselected) and the bind type (the same four modes as **Bind project**, Link preselected), then one card per input the workflow asks for. The repository is an account picker (two groups, **Personal** with the signed-in account and **Organizations** with the ones the connected token belongs to, each in alphabetical order, from `integration resources github owners`) plus the repository's name, new or existing; the line under it says what the check found (it will be created, or it exists and will be reused). Without a connected GitHub the field takes `owner/name` as text. Each added file is a square card: an image shows a small thumbnail that the main process renders (the renderer still holds an id, never a path) and every other file shows the icon of its type. Clicking a card opens the file: an image, an audio file or a PDF in a preview window of the app, anything else, after a confirmation, with the operating system's default program. Client files are copied into the project and kept out of git. There is no list of checks: `workflow preflight` runs as soon as a folder is chosen, and **each card validates itself**, with a mark in its title and, only when something failed, the message and its fix inside the card. Start stays disabled until every card is ready. A failed `github` check links to the Integrations tab. The AI tool card also says when the chosen tool is not signed in on this computer (`provider-auth`), with the steps to sign in and the command to copy, so nothing is created before the tool can run.
+2. **A run screen** — the steps with status, time and activity, driven by `workflowSnapshot` plus `onWorkflowEvent`. A step the CLI runs by itself (project setup) shows its parts as a list, one row each with its state, its name and what happened, and no activity log or documents. A finished step that an AI tool ran shows its documents: Markdown is rendered in the app (tables included, no raw HTML, links inert, images omitted), with **Show in folder** and **Copy**; a web page gets **Preview**, which opens it in an app-owned window with no network access and no file outside the project; a folder of generated images (the logo kit) is a gallery of cards, each with a thumbnail and a **Download**, plus **Download all (.zip)**. Both downloads go through the system's "Save as" dialog and are written by `devteam workflow export`, so the chosen path never reaches the renderer. **Stop** asks first; a failed, stopped or needs-input run offers **Resume**.
+3. **The run belongs to the main process.** Leaving the run screen does not stop it; the Projects screen shows a banner with a **View** button until the run ends.
+
+Code and copy live in `src/renderer/newProject/` (strings in `copy.ts`, pure logic in `intakeModel.ts` and `runModel.ts`). The event stream is reduced by one function, `src/shared/workflowReducer.ts`, which the main process and the screen both call, and the bind type options are one component, `src/renderer/ModeChoice.tsx`, shared with the Bind project dialog. Tests are one file per screen: `test/renderer/newProjectMenu.test.tsx`, `newProjectIntake.test.tsx` and `newProjectRun.test.tsx`, with what they share in `newProjectSupport.tsx`.
+
+### Rules behind it
+
+- **The CLI owns the run.** The app only starts it, draws it and stops it by closing the stream's
+  stdin. The same workflow runs from a terminal.
+- **The main process owns the stream**, so a run survives leaving the screen and ends with a desktop
+  notification. One run per project folder; every run is stopped when the app quits.
+- **Paths never come from the renderer.** The folder and each client file are picked in main-process
+  dialogs; the renderer holds ids. A document is revealed, opened or copied only from a path the CLI
+  returned for that step, re-checked to be a regular `.md` or `.html` file inside the project. A
+  directory of generated files (the logo kit) can be revealed in the file manager, never opened.
+- **A chosen file is previewed in a window of its own** (`src/main/filePreview.ts`): sandboxed, an
+  empty in-memory session, a dead proxy, and a request filter that lets through that one file and,
+  for a PDF, Chromium's built-in viewer. Nothing else on disk and nothing on the network. Only
+  images, audio and PDF are shown there; any other file is handed to the operating system, and only
+  after the user says so.
+- **File cards are shared components** in `src/renderer/files/` (`FileCard`, `FileGrid`, `ThumbCard`,
+  `useFileOpener`, the kind table in `src/shared/fileKinds.ts`). A screen supplies its own bridge call,
+  since only the main process knows which file an id stands for.
+- **The tools of a workflow folder come from `workflowDetect`**, not from the bind flow's
+  `detectProject`: main keeps one set of offered folders per flow, and each call checks its own.
+- **A generated page never reaches the browser.** It was written by an unattended session from
+  client files, so **Preview** shows it in a sandboxed window with its own empty session: every
+  request that is not a file inside the project is cancelled, and it cannot navigate or open windows.
+- **Resume.** A run that failed, stopped or needs a decision is resumed from the run screen, or later
+  through **New project > Resume a workflow…** and the project folder.
+- **Markdown is rendered without raw HTML**, with inert links and no images; the CSP is unchanged.
+- **A tool that cannot run workflows is refused at preflight** with the CLI's reason. Today that is
+  opencode, whose bounded mode cannot run shell commands.
+- **A tool that is not signed in is refused at preflight** too, with how to sign in. Being signed
+  in to a tool's desktop app does not sign in its command-line tool. If a session still stops on a
+  sign-in mid-run, the failed step says the same and **Resume** continues from that step.
 
 ## Run
 

@@ -21,7 +21,7 @@
 Check for a running instance before launching:
 
 ```bash
-pgrep -fl "node_modules/electron/dist/Electron.app/Contents/MacOS/Electron"
+pgrep -fl "node_modules/electron/dist/.*\.app/Contents/MacOS/Electron"
 ```
 
 The path in each result names the checkout that owns the process. Quit that instance, then launch again.

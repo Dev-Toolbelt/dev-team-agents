@@ -82,3 +82,12 @@ provider prompt cannot. The provider prompt is now the gate that does not depend
   shipped in no release before this one.
 - **Adding a provider:** a new provider needs its own native rule. The tests key every per-provider
   map by `ALL_PROVIDERS`, so a provider added without one fails them.
+
+## Amendments
+
+- **2026-11-28** — `devteam workflow run` joins the ask rules on every provider (Claude `Bash(devteam workflow run)` and
+  `Bash(devteam workflow run *)`, the same two keys in opencode's `permission.bash`, a second `prefix_rule(decision = "prompt")`
+  on `devteam workflow run` in Codex). It creates a GitHub repository and pushes through the stored token, so it is an external
+  write like the ones above ([ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md)).
+  `workflow list`, `preflight`, `status` and `artifact` are read-only and do not prompt; `export` writes one local file where the user said and does not prompt either. An existing install gets the rule on its
+  next `devteam sync` or installer run; unbind removes it with the others. The CLI runs that one form only: a command line that does not start with `workflow run` is refused (ADR-0073 section 4), which is what keeps Codex's prefix rule reliable. Inside a workflow's own Codex session the rule file is not loaded (`--ignore-rules`, so that no allow rule of the user's can approve an unsandboxed command); a `workflow run` started from there could not create a repository or push anyway, because that sandbox has no network.

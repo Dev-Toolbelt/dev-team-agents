@@ -27,6 +27,8 @@ Each agent has a defined role, expertise, and workflow integration. What makes i
 
 The first task only reads your code: audit a module, or review your latest changes, in the provider's read-only mode.
 
+**New project > Static site** starts a client site from one screen: pick the folder, the GitHub repository, the client's briefing files and logo references, and the app sets the project up, creates the repository and runs the briefing, the logo kit, the design system and three layout proposals, showing each step as it goes.
+
 ### CLI only
 
 ```bash
@@ -140,6 +142,7 @@ Both install for your user only, put `devteam` on your PATH and install the fram
 | See which sprint tasks are ready, blocked or claimed, and the waves their dependencies imply | `devteam backlog ready` |
 | Check a sprint file's dependency graph (cycles, unknown ids, out-of-order waves) | `devteam backlog lint` |
 | See cost and reliability per agent and command, with suggestions you decide | `devteam insights report` |
+| Create a client site project and run its first steps unattended: repository, briefing, logo kit, design system, layouts (the app's **New project** does the same) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Compare the branch diff with the base branch's ADRs and reuse rules before a PR (`--base <ref>`, `--json`) | `devteam check` |
 | List candidate rules from past corrections and resolved PR review threads (nothing is written) | `devteam mine sessions` · `devteam mine reviews` |
 | Update every bound project at once | `devteam update` |
@@ -234,11 +237,12 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:sprint` | Execute approved sprints from `/devteam:plan` — by default each sprint in its own worktree on `sprint/<scope>-<n>` with its own isolated infra when the project uses Docker, its tasks in order, and independent sprints (`Runs with`) in parallel; worktree per task remains an option for one sprint; the task's agent bound to its spec and looking in your documents before asking, each task reviewed, resumable; the dependency graph is linted, a task whose blocker is still open is held back, tasks are claimed so a second session on the same sprint is told instead of redoing work, and the active sprint is re-injected after a compaction |
 | `/devteam:orchestrate` | Runs the current session as the `orchestrator`: it routes each request to the right flow and agents, relays between them and you, and checks every result (run banner, review marker) before it counts as done. Set `orchestrator_default` to make it the session default on Claude Code; on opencode pick it in the agent switcher, on Codex run `$devteam-orchestrate` per session |
 | `/devteam:spec` | Retroactive spec — writes the spec of a feature that already exists from its code, tests and docs; qa-specialist checks every scenario against the running feature, existing tests get the scenario token, and you decide each divergence (describe it as built, or keep the intended behavior and fix it) |
-| `/devteam:brief` | Client kickoff, business-only — strategic briefing from the client's filled-in form (product-analyst) |
+| `/devteam:brief` | Client kickoff, business-only — strategic briefing from the client's briefing files, one or several (`pdf`, `docx`, `txt`, `md`) (product-analyst) |
 | `/devteam:briefing` | Plan a project using the client's filled-in briefing form as the top reference |
 | `/devteam:brand` | Visual identity — brand guide and design system from the client's logo (ui-ux-designer) |
 | `/devteam:layout` | Three distinct flow-only layout proposals from a reference folder (briefing, references, logos) for client approval, a full mobile flow per direction, saved locally, or published as a private Artifact on Claude Code with `--publish` (ui-ux-designer) |
-| `/devteam:design-system` | One self-contained design system document from the client's logo and, optionally, a briefing (ui-ux-designer) |
+| `/devteam:logo-kit` | Faithful reconstruction of the client's existing logo from one reference, with a flat finish: vector master, layout and contrast variants and a color board, written to a committed `kit-logomarca/` directory; shown as a private Artifact on Claude Code unless `--local` is passed |
+| `/devteam:design-system` | One self-contained design system document from the client's logo and, optionally, a briefing; from a logo kit it also reads the kit's color board and is where its colors are written down (ui-ux-designer) |
 | `/devteam:design` | UI/UX design — ui-ux-designer |
 | `/devteam:relayout` | Redesign an existing screen to match visual references — ui-ux-designer + frontend-developer, mandatory reference/target-screen gate, isolated worktree, automatic post-execution review |
 | `/devteam:seo` | SEO quality gate — seo-specialist (technical, on-page, Core Web Vitals, structured data, AI search (AEO/GEO)) |

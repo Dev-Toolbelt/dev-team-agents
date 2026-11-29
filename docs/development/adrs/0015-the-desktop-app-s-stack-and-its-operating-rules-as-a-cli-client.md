@@ -3,7 +3,7 @@
 **Date:** 2026-09-28
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
-**Amended by:** ADR-0024 (app runs `devteam cred local` commands for credentials editing); ADR-0046 (§ 7: a hidden value of the local credentials file enters the main process, never the renderer, to be copied); the app's follow-up to ADR-0071 (`auto_update` does nothing in a bound project, so the app neither shows nor writes it)
+**Amended by:** ADR-0024 (app runs `devteam cred local` commands for credentials editing); ADR-0046 (§ 7: a hidden value of the local credentials file enters the main process, never the renderer, to be copied); the app's follow-up to ADR-0071 (`auto_update` does nothing in a bound project, so the app neither shows nor writes it); ADR-0073 (the app runs `workflow run` and `workflow export`, and the main process reads project files at CLI-returned paths)
 
 ## Context
 
@@ -592,3 +592,21 @@ Every row is a condition in the shipped code or in the shipped absence of code.
 > Resolution (§ 5) gains a fourth step after the channel locations: the installers' own `bin`
 > directories (`%LOCALAPPDATA%\Programs\devteam\bin`, `~/.local/bin`), so a CLI installed after the
 > app started is found without a restart.
+
+> **Amendment (2026-11-28, ADR-0073): the app runs project workflows.** Two more commands are wired:
+> `workflow run`, a mutating command that goes through the declaration gate of § 6 like every other
+> write and is supervised as one long-lived child per project, and `workflow export`, which writes one
+> file where a system dialog of the main process said. § 4 still holds as written: every invocation
+> is in the main process and the app never reads the store. What is new is that the main process
+> reads **project** files at paths the CLI returned, for three purposes only: an image's thumbnail, a
+> `realpath` and `stat` before a path is shown or opened, and the generated HTML page it loads into
+> a sandboxed window with no network. The renderer still receives ids and data URLs, never a path.
+>
+> Two more uses concern a file that did not come from the CLI: one the user picked in a
+> main-process dialog as a workflow input. The main process may load it into a preview window of
+> its own (`filePreview.ts`: an image, an audio file or a PDF, behind a request filter that admits
+> that one file) or hand it to the operating system's default program (`shell.openPath`). The guard
+> for both is in the main process: the id must be one the picker returned this session, and the
+> file is judged by its real name after links are resolved, which the input must accept and which
+> must be a known document, image or audio kind. The confirmation the renderer shows before a
+> system open is a courtesy. A PDF preview is the only window with `plugins: true`.

@@ -27,6 +27,8 @@ Cada agente tem um papel definido, expertise e integração com workflows. O que
 
 A primeira tarefa só lê o código: auditar um módulo ou revisar suas últimas mudanças, no modo somente leitura do provedor.
 
+**New project > Static site** começa um site de cliente a partir de uma única tela: escolha a pasta, o repositório no GitHub, os arquivos de briefing do cliente e as referências de logomarca, e o app prepara o projeto, cria o repositório e roda o briefing, o kit de logomarca, o design system e três propostas de layout, mostrando cada etapa em andamento.
+
 ### Só a linha de comando
 
 ```bash
@@ -140,6 +142,7 @@ Os dois instalam só para o seu usuário, colocam o `devteam` no PATH e instalam
 | Ver quais tarefas da sprint estão prontas, bloqueadas ou com claim, e as ondas que as dependências implicam | `devteam backlog ready` |
 | Verificar o grafo de dependências de um arquivo de sprint (ciclos, ids desconhecidos, ondas fora de ordem) | `devteam backlog lint` |
 | Ver custo e confiabilidade por agente e comando, com sugestões que você decide | `devteam insights report` |
+| Criar um projeto de site de cliente e rodar as primeiras etapas sem supervisão: repositório, briefing, kit de logomarca, design system, layouts (o **New project** do app faz o mesmo) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Comparar o diff da branch com os ADRs e regras de reuso da base antes de um PR (`--base <ref>`, `--json`) | `devteam check` |
 | Listar regras candidatas a partir de correções antigas e threads de review resolvidas em PRs (nada é escrito) | `devteam mine sessions` · `devteam mine reviews` |
 | Atualizar todos os projetos de uma vez | `devteam update` |
@@ -234,11 +237,12 @@ Os comandos de implementação também recebem uma tarefa de sprint (`/devteam:b
 | `/devteam:sprint` | Executa sprints aprovadas do `/devteam:plan` — por padrão cada sprint na sua própria worktree em `sprint/<scope>-<n>`, com infra isolada quando o projeto usa Docker, as tarefas em ordem e as sprints independentes (`Runs with`) em paralelo; worktree por tarefa continua como opção para uma sprint; o agente da tarefa preso à sua spec e consultando seus documentos antes de perguntar, cada tarefa revisada, retomável; o grafo de dependências passa por lint, uma tarefa com bloqueio ainda aberto fica retida, as tarefas recebem claim para que uma segunda sessão na mesma sprint seja avisada em vez de refazer o trabalho, e a sprint ativa é reinjetada após uma compactação |
 | `/devteam:orchestrate` | Faz a sessão atual rodar como o `orchestrator`: encaminha cada pedido ao fluxo e aos agentes certos, faz a ponte entre eles e você, e confere cada resultado (run banner, marcador de review) antes de considerá-lo pronto. Ative `orchestrator_default` para torná-lo o padrão da sessão no Claude Code; no opencode escolha-o no seletor de agentes, no Codex rode `$devteam-orchestrate` a cada sessão |
 | `/devteam:spec` | Spec retroativa — escreve a spec de uma feature que já existe a partir do código, dos testes e dos docs; o qa-specialist confere cada cenário com a feature rodando, os testes existentes recebem o token do cenário e você decide cada divergência (descrever como está construído, ou manter o comportamento pretendido e corrigi-lo) |
-| `/devteam:brief` | Kickoff de cliente, só negócio — briefing estratégico a partir do formulário preenchido pelo cliente (product-analyst) |
+| `/devteam:brief` | Kickoff de cliente, só negócio — briefing estratégico a partir dos arquivos de briefing do cliente, um ou vários (`pdf`, `docx`, `txt`, `md`) (product-analyst) |
 | `/devteam:briefing` | Planeja um projeto usando o formulário de briefing preenchido pelo cliente como referência máxima |
 | `/devteam:brand` | Identidade visual — guia de marca e design system a partir da logo do cliente (ui-ux-designer) |
 | `/devteam:layout` | Três propostas de layout distintas, só com o fluxo de telas, a partir de uma pasta de referências (briefing, referências, logomarcas) para aprovação do cliente, com fluxo mobile completo por direção, salvas localmente, ou publicadas como Artifact privado no Claude Code com `--publish` (ui-ux-designer) |
-| `/devteam:design-system` | Um documento de design system autocontido a partir da logo do cliente e, opcionalmente, de um briefing (ui-ux-designer) |
+| `/devteam:logo-kit` | Reconstrução fiel da logomarca atual do cliente a partir de uma referência, com acabamento plano: master vetorial, variações de composição e de contraste e uma prancha de cores, gravados na pasta versionada `kit-logomarca/`; exibido como Artifact privado no Claude Code, a menos que `--local` seja passado |
+| `/devteam:design-system` | Um documento de design system autocontido a partir da logo do cliente e, opcionalmente, de um briefing; a partir de um kit de logo ele também lê a prancha de cores do kit e é onde essas cores ficam registradas (ui-ux-designer) |
 | `/devteam:design` | Design UI/UX — ui-ux-designer |
 | `/devteam:relayout` | Refazer o layout de uma tela existente para corresponder a referências visuais — ui-ux-designer + frontend-developer, gate obrigatório de referência/tela alvo, worktree isolada, review automática pós-execução |
 | `/devteam:seo` | Quality gate de SEO — seo-specialist (técnico, on-page, Core Web Vitals, dados estruturados, busca por IA (AEO/GEO)) |
