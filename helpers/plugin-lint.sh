@@ -21,6 +21,7 @@ import json, os, re, subprocess, sys
 root, verbose = sys.argv[1], sys.argv[2] == "1"
 errors = []
 names = {}
+mcp_servers = {}
 TYPES = {"boolean", "string", "integer", "string_list", "enum"}
 RUNTIMES = {"bash", "python3"}
 OUTPUTS = {"config", "json", "log"}
@@ -37,7 +38,7 @@ def check(plugin, d):
 
     if not isinstance(d, dict):
         return err("manifest must be a JSON object")
-    allowed = {"schema", "name", "title", "description", "homepage", "requires", "config", "actions", "status", "hooks"}
+    allowed = {"schema", "name", "title", "description", "homepage", "requires", "config", "actions", "status", "hooks", "mcp"}
     for k in d:
         if k not in allowed:
             err(f"unknown top-level key '{k}'")
@@ -224,6 +225,29 @@ def check(plugin, d):
         else:
             for k, v in hk.items():
                 script(v, "bash", f"hooks.{k}")
+
+    mcp = d.get("mcp")
+    if mcp is not None:
+        if not isinstance(mcp, dict) or set(mcp) - {"server", "command", "args", "env"}:
+            err("mcp: must be an object with server, command, args, env only")
+        else:
+            if not (isinstance(mcp.get("server"), str) and re.fullmatch(r"[a-z][a-z0-9-]{1,31}", mcp["server"])):
+                err("mcp.server must match ^[a-z][a-z0-9-]{1,31}$")
+            if not (isinstance(mcp.get("command"), str) and re.fullmatch(r"[A-Za-z0-9._-]+", mcp["command"])):
+                err("mcp.command must match ^[A-Za-z0-9._-]+$")
+            args = mcp.get("args", [])
+            if not (isinstance(args, list) and len(args) <= 16
+                    and all(isinstance(a, str) and 1 <= len(a) <= 200 for a in args)):
+                err("mcp.args must be an array of at most 16 strings of 1-200 characters")
+            env = mcp.get("env", {})
+            if not (isinstance(env, dict) and len(env) <= 16
+                    and all(isinstance(k, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k) for k in env)
+                    and all(isinstance(v, str) and len(v) <= 200 for v in env.values())):
+                err("mcp.env must map at most 16 ^[A-Z][A-Z0-9_]{0,63}$ names to strings")
+            servers = [o for o, m in mcp_servers.items() if m == mcp.get("server") and o != plugin]
+            if servers:
+                err("mcp.server '{}' is also declared by {}".format(mcp.get("server"), servers[0]))
+            mcp_servers[plugin] = mcp.get("server")
 
     pdir = os.path.join(root, plugin)
     real_root = os.path.realpath(pdir)

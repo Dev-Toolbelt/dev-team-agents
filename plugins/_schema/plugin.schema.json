@@ -92,6 +92,27 @@
         "pre_tool_use": { "$ref": "#/$defs/relativeScript" },
         "stop": { "$ref": "#/$defs/relativeScript" }
       }
+    },
+    "mcp": {
+      "description": "One MCP server the plugin offers. bind writes it into every bound provider's MCP config while the plugin is enabled (ADR-0075).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["server", "command"],
+      "properties": {
+        "server": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
+        "command": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+        "args": {
+          "type": "array",
+          "maxItems": 16,
+          "items": { "type": "string", "minLength": 1, "maxLength": 200 }
+        },
+        "env": {
+          "type": "object",
+          "maxProperties": 16,
+          "propertyNames": { "pattern": "^[A-Z][A-Z0-9_]{0,63}$" },
+          "additionalProperties": { "type": "string", "maxLength": 200 }
+        }
+      }
     }
   },
   "$defs": {

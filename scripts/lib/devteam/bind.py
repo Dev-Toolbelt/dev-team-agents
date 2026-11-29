@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import plugins as plugins_module
+from . import plugin_mcp, plugins as plugins_module
 from . import credentials_local, default_agent, gitignore, hooks, jsonio, paths, prefs, project, providers, quarantine, registry, versions
 from .errors import ConflictError, EnvError, UsageError
 
@@ -51,11 +51,13 @@ PROJECT_GITIGNORE_ENTRIES = (
     # away and the archive can hold credential references and a quarantined
     # pre-upgrade memory directory. Never a thing to commit.
     "devteam-data-*.tar.gz",
+    # ADR-0075: the CodeGraph plugin's index is machine-built and regenerable.
+    ".codegraph/",
 )
 
 #: Ignore lines that only make sense while a project's memory is still inside it.
-#: `graphify.json`'s negation travels with the directory line: it exists to keep one
-#: committed file tracked *inside* `user-data/`, so it is meaningless once there is no
+#: `graphify.json`'s negation travels with the directory line: it keeps a file a project
+#: kept from the retired Graphify plugin tracked *inside* `user-data/`, so it is meaningless once there is no
 #: `user-data/` — and `upgrade` keeps it out of its retired list for the opposite
 #: reason, that a layout-1 project must not lose it.
 LEGACY_MEMORY_GITIGNORE_ENTRIES = (
@@ -886,7 +888,7 @@ def _same_git_repository(path_a, path_b):
 
 #: The version trees the framework's own text reaches by a project-relative path:
 #: 121 references to `.dev-team-agents/scripts/…` (hooks, `new-adr.sh`,
-#: `graphify-refresh.sh`, the reuse and design-token lints), 17 to
+#: the reuse and design-token lints), 17 to
 #: `.dev-team-agents/templates/…`, and the plugin manifests and hook scripts under
 #: `.dev-team-agents/plugins/…` (ADR-0019; the per-project *settings* live beside it in
 #: `plugin-settings/`, never inside this link). Nothing shipped reads agents, commands or
@@ -1145,12 +1147,16 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
     # every sync: both are projections of state that lives elsewhere, so a stale
     # one is a bug rather than a user edit to preserve.
     artifacts.append(prefs.materialize(project_root, project_id, version))
-    # Pre-plugin `user-data/graphify.json` -> `plugin-settings/graphify.json`. Idempotent,
-    # and a no-op when the new file already exists (the leftover is reported, not touched).
+    # Plugin settings files still in the pre-plugin location (`LEGACY_FILES`); reported,
+    # never overwritten.
     plugins_migration = plugins_module.migrate_legacy(project_root)
     for leftover in plugins_migration["skipped"]:
         if emitter:
             emitter.warn("plugin {}: {}".format(leftover["plugin"], leftover["reason"]))
+    shipped_plugins, _invalid_plugins = plugins_module.discover(version_dir)
+    if emitter:
+        for item in plugins_module.retired_settings(project_root, set(shipped_plugins)):
+            emitter.warn(plugins_module.retired_message(item))
     artifacts.extend(project.write_pointers(project_root, project_id))
     _stamp_installed_version(project_root, project_id, version)
 
@@ -1198,6 +1204,13 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
             )
         )
         merged.extend(providers.merged_project_files("codex", project_root))
+
+    # After the installers, which merge into the same opencode and Codex files: the plugin
+    # servers are reconciled last, for every bound provider, by one writer (ADR-0075).
+    mcp_result = plugin_mcp.reconcile(project_root, selected, shipped_plugins)
+    if emitter:
+        for item in mcp_result["problems"]:
+            emitter.warn(plugin_mcp.describe(item))
 
     # The manifest records those paths now, and a bind runs the installers with
     # `--owned`, so nothing would ever update the ledger again: retired once the
@@ -1284,6 +1297,7 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
         "git_exclude": exclude_action,
         "fallback_reason": fallback_reason,
         "preferences_import": preferences_import,
+        "plugin_mcp": mcp_result,
     }
 
 
@@ -1616,6 +1630,20 @@ def unbind(root=None, project_id=None, keep_artifacts=False):
                         "error": "not plain JSON, left untouched; remove its `devteam:*` command keys by hand",
                     }
                 )
+
+    if not keep_artifacts:
+        try:
+            unbind_plugins, _ = plugins_module.discover(versions.require(manifest.get("version")))
+        except (EnvError, UsageError, TypeError) as exc:
+            unbind_plugins = {}
+            problems.append({"path": plugin_mcp.CLAUDE_FILE, "error": "plugin MCP servers were not checked: "
+                             "the bound core version is unavailable ({}); remove any `{}`-marked entry by "
+                             "hand".format(exc, plugin_mcp.MARKER_ENV)})
+        mcp_removed = plugin_mcp.remove_all(project_root, manifest.get("providers") or (), unbind_plugins)
+        for item in mcp_removed["changes"]:
+            unlinked.append("{} (MCP server: {})".format(item["file"], item["server"]))
+        for item in mcp_removed["problems"]:
+            problems.append({"path": item["file"], "error": item["error"]})
 
     pruned_dirs = []
     if not keep_artifacts:

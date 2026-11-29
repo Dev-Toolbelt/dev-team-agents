@@ -16,7 +16,7 @@ from pathlib import Path
 from . import bind as bind_module
 from . import detect as detect_module
 from .errors import ConflictError, EnvError
-from . import creds, credentials_local, hooks, integrations, migrate, paths, permissions, prefs, project, registry, versions
+from . import creds, credentials_local, hooks, integrations, migrate, paths, permissions, plugin_mcp, plugins as plugins_module, prefs, project, registry, versions
 from . import providers as providers_module
 
 OK = "ok"
@@ -129,6 +129,32 @@ def _task_board_findings(root, bound):
                     "devteam does not write Codex config",
                     hint,
                 ))
+    return findings
+
+
+def _plugin_findings(root, bound, version):
+    """Plugin MCP servers a bound provider lacks, and settings left by retired plugins (ADR-0075)."""
+    try:
+        shipped, _ = plugins_module.discover(versions.require(version))
+    except (EnvError, ConflictError, OSError, ValueError):
+        return []
+    findings = []
+    for item in plugin_mcp.missing(root, bound, shipped):
+        if item["blocked"]:
+            findings.append(_finding(
+                WARN, "plugins",
+                "{} ({}) already defines an MCP server named '{}' that devteam did not write".format(
+                    item["file"], item["provider"], item["server"]),
+                "Remove or rename that entry by hand, then run `devteam sync`; devteam never edits it.",
+            ))
+            continue
+        findings.append(_finding(
+            WARN, "plugins",
+            "MCP server '{}' missing from {} ({})".format(item["server"], item["file"], item["provider"]),
+            "Run `devteam sync` — it writes the servers of every enabled plugin.",
+        ))
+    for item in plugins_module.retired_settings(root, set(shipped)):
+        findings.append(_finding(WARN, "plugins", plugins_module.retired_message(item)))
     return findings
 
 
@@ -670,6 +696,7 @@ def check_project(project_root):
                 )
             )
 
+    findings.extend(_plugin_findings(root, bound, expected_version))
     findings.extend(_ask_rule_findings(root, bound, manifest))
     findings.extend(_task_board_findings(root, bound))
 

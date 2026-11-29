@@ -19,7 +19,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, global_skills, integrations, migrate, notifications, paths, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, global_skills, integrations, migrate, notifications, paths, plugin_mcp, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -1345,7 +1345,7 @@ def _plugin_human(view):
         "  {}".format(view["description"]),
         "  state     {}{}".format(
             "enabled" if view["enabled"] else "disabled",
-            "  [legacy graphify.json]" if view["source"] == "legacy" else "",
+            "  [legacy settings file]" if view["source"] == "legacy" else "",
         ),
         "  settings  {}".format(view["settings_file"]),
     ]
@@ -1387,20 +1387,37 @@ def cmd_plugin_show(args, emitter):
     return view, _plugin_human(view)
 
 
+def _reconcile_plugin_mcp(ctx, result, emitter):
+    """Write or remove the plugin's MCP server in every bound provider (ADR-0075)."""
+    outcome = plugin_mcp.reconcile(ctx.root, plugin_mcp.bound_providers(ctx.project_id), ctx.plugins)
+    for item in outcome["problems"]:
+        emitter.warn(plugin_mcp.describe(item))
+    result["mcp"] = outcome
+    return [plugin_mcp.describe(item) for item in outcome["changes"]]
+
+
 def cmd_plugin_enable(args, emitter):
-    result = plugins.enable(_plugin_context(args), args.name, force=args.force)
+    ctx = _plugin_context(args)
+    result = plugins.enable(ctx, args.name, force=args.force)
+    mcp_lines = _reconcile_plugin_mcp(ctx, result, emitter)
     verb = "enabled" if result["changed"] else "already enabled"
     human = "{} {}{}".format(verb, args.name, " (config seeded)" if result["seeded"] else "")
     if result["changed"]:
         human += "\n  {} is committed: the team gets this on the next pull".format(
             result["plugin"]["settings_file"]
         )
+    for line in mcp_lines:
+        human += "\n  " + line
     return result, human
 
 
 def cmd_plugin_disable(args, emitter):
-    result = plugins.disable(_plugin_context(args), args.name)
-    return result, "{} {}".format("disabled" if result["changed"] else "already disabled", args.name)
+    ctx = _plugin_context(args)
+    result = plugins.disable(ctx, args.name)
+    human = "{} {}".format("disabled" if result["changed"] else "already disabled", args.name)
+    for line in _reconcile_plugin_mcp(ctx, result, emitter):
+        human += "\n  " + line
+    return result, human
 
 
 def cmd_plugin_config_get(args, emitter):
