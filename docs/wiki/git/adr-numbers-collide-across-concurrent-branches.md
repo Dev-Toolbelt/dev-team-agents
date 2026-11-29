@@ -24,6 +24,8 @@ Each branch takes the next free ADR number from its own tree. When another branc
 - Moving in ascending order overwrites the next file. Move the highest number first.
 - Both branches add a row to `docs/development/adrs/README.md`, so a rebase conflicts there. Keep main's row and re-add the branch rows with the new numbers.
 - Check the number before creating an ADR (`skills/shared/adr/SKILL.md` § Check Before Creating). That check does not see an unmerged branch, so it does not prevent a collision.
+- A collision can stay hidden until the rebase. Two ADRs with different file names under one number do not conflict as files, so git keeps both. Only the shared index row conflicts. Check the file list after the rebase, not only the conflicts (`ls docs/development/adrs/`, then `bash scripts/index-lint.sh`).
+- The same "both sides added lines" conflict repeats on each replayed commit of a long rebase in the ADR index, the wiki index's "Last entries added" line and the top of CHANGELOG `[Unreleased]`. Keep both sides, with index rows in number order. After renaming a row, grep the old name, because a resolved conflict can leave the old row behind as a duplicate that points at a missing file.
 
 ## References
 - `skills/shared/adr/SKILL.md` § File Location, § ADR Index

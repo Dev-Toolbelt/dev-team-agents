@@ -28,6 +28,8 @@ Before committing from a shared checkout:
 - A staged file from another session is committed by a plain `git commit`, even though this session never touched it.
 - Staging state is shared across sessions in one checkout. A clean `git status` at the start does not stay clean.
 - Confirm the user's intent before running the pre-flight. Its "commit everything" default is the wrong default here.
+- Stage and commit by explicit path in a shared checkout: `git add -- <files>`, `git commit -- <files>`. A `git add -A` meant for one renumbering swept three files another session was still editing into an unrelated commit. Read `git show --stat` after each commit. Undo a wrong one with `git reset --soft HEAD~1` and unstage the foreign files.
+- `git rebase`, and `git rebase --continue`, refuse to run while tracked files have uncommitted changes. The refusal is the other session's unfinished work, not a conflict, so it does not mean "resolve the conflicts". Wait until the other session has committed before rebasing.
 
 ## References
 

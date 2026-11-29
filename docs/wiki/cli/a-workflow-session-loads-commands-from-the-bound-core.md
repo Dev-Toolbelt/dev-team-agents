@@ -35,7 +35,7 @@ Use this command to test a workflow from a working tree. It installs the tree as
 
 A step that ends "without saying whether it finished" on a current core has one of two causes, both fixed in the launch map (`scripts/lib/devteam/headless-run.json`):
 
-- The session could not read the core. Claude Code's Read tool asks for an approval outside the project, and nobody is there to give one. The log shows `Refused: Read …`. The Claude entry carries an allow rule for `Read` on the core store.
+- The session could not read the core. Claude Code's Read tool asks for an approval outside the project, and nobody is there to give one. The log shows `Refused: Read …`. The Claude entry carries an allow rule for `Read` on the core store. That rule alone was not enough: a read of `.claude/skills/<name>/SKILL.md` is a symlink into the store, and Claude Code judges a link's target by the session's working directories, not by the allow rule. The read stayed refused ("resolves through a symlink to …, which is outside the allowed working directories") until the store was also listed in `permissions.additionalDirectories`. An additional directory is one where `acceptEdits` approves edits, so the store carries an `Edit` deny rule and a sandbox `denyWrite` entry (`scripts/lib/devteam/headless-run.json`, `_with_core_rules` in `scripts/lib/devteam/headless.py`).
 - The session never opened the rule that defines the result line. `headless.contract()` now states the line, and the launch map passes it outside the command's arguments (`--append-system-prompt` on Claude Code, `developer_instructions` on Codex).
 
 ## Gotchas
