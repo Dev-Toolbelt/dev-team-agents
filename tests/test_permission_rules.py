@@ -38,6 +38,28 @@ READS = [
 ]
 
 
+WORKFLOW_RUNS = [
+    "devteam workflow run static-site",
+    "devteam workflow run static-site --json --path /tmp/x",
+    "devteam workflow run",
+]
+WORKFLOW_READS = [
+    "devteam workflow list --json",
+    "devteam workflow preflight static-site",
+    "devteam workflow status abc",
+    "devteam workflow artifact abc brief",
+    "devteam workflow export abc --to /tmp/kit.zip",
+]
+
+#: How each provider's rule decides whether a command line is a workflow run: Claude and opencode
+#: by glob, Codex by word prefix. A provider added to ALL_PROVIDERS with no entry fails the test.
+WORKFLOW_RULE_MATCHERS = {
+    "claude": lambda command: any(glob_matches(p, command) for p in permissions.command_patterns()),
+    "opencode": lambda command: any(glob_matches(p, command) for p in permissions.command_patterns()),
+    "codex": lambda command: shlex.split(command)[:3] == permissions.WORKFLOW_RUN_PREFIX.split(),
+}
+
+
 def glob_matches(pattern, command):
     """Claude and opencode `*` matches any run of characters, spaces included."""
     return fnmatch.fnmatchcase(command, pattern)
@@ -76,6 +98,18 @@ def rules_in(provider, root):
     return not permissions.opencode_findings(data)
 
 
+def workflow_rule_in(provider, root):
+    """True when the provider's rule file carries the `devteam workflow run` ask rule."""
+    text = (root / RULE_FILES[provider]).read_text(encoding="utf-8")
+    if provider == "codex":
+        return 'pattern = ["devteam", "workflow", "run"]' in text and 'decision = "prompt"' in text
+    data = json.loads(text)
+    if provider == "claude":
+        return {"Bash(devteam workflow run *)", "Bash(devteam workflow run)"} <= set(data["permissions"]["ask"])
+    bash = data["permission"]["bash"]
+    return all(bash.get(k) == "ask" for k in ("devteam workflow run", "devteam workflow run *"))
+
+
 #: A rule the user wrote themselves, in each provider's own file, that must survive.
 USER_RULE = {
     "claude": ("{\"permissions\": {\"ask\": [\"Bash(rm *)\"], \"allow\": [\"Bash(devteam *)\"]}}\n",
@@ -98,6 +132,47 @@ class RuleTextTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertFalse(any(glob_matches(p, command) for p in permissions.command_patterns()))
 
+    def test_glob_rules_match_workflow_run_and_no_read_only_workflow_command(self):
+        for command in WORKFLOW_RUNS:
+            with self.subTest(command=command):
+                self.assertTrue(any(glob_matches(p, command) for p in permissions.command_patterns()))
+        for command in WORKFLOW_READS:
+            with self.subTest(command=command):
+                self.assertFalse(any(glob_matches(p, command) for p in permissions.command_patterns()))
+
+    def test_codex_workflow_run_rule_is_a_prefix_prompt_and_leaves_reads_out(self):
+        text = permissions.codex_rules([])
+        self.assertIn('pattern = ["devteam", "workflow", "run"]', text)
+        self.assertEqual(text.count("prefix_rule("), 1)
+        self.assertEqual(text, permissions.codex_rules([]))
+        for sub in permissions.UNPROMPTED_WORKFLOW:
+            self.assertRegex(text, r'not_match = \[[^\]]*"devteam workflow {} static-site"'.format(sub))
+
+    def test_only_the_form_the_rules_match_is_a_canonical_run(self):
+        self.assertTrue(permissions.is_canonical_workflow_run(["workflow", "run", "static-site", "--json"]))
+        self.assertTrue(permissions.is_canonical_workflow_run(["workflow", "run"]))
+        for argv in (
+            ["--json", "workflow", "run", "static-site"],
+            ["--client-schemas", "x", "workflow", "run", "static-site"],
+            ["workflow", "--json", "run", "static-site"],
+            ["workflow", "preflight", "static-site"],
+            [],
+        ):
+            with self.subTest(argv=argv):
+                self.assertFalse(permissions.is_canonical_workflow_run(argv))
+
+    def test_every_provider_rule_matches_the_canonical_run_and_not_the_refused_form(self):
+        canonical = "devteam workflow run static-site --json"
+        refused = "devteam --json workflow run static-site"
+        self.assertEqual(set(WORKFLOW_RULE_MATCHERS), set(providers.ALL_PROVIDERS))
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                matches = WORKFLOW_RULE_MATCHERS[provider]
+                self.assertTrue(matches(canonical))
+                # No rule sees this form, which is why the CLI refuses to run it.
+                self.assertFalse(matches(refused))
+                self.assertFalse(permissions.is_canonical_workflow_run(shlex.split(refused)[1:]))
+
     def test_claude_rules_wrap_the_same_patterns(self):
         self.assertEqual(
             list(permissions.CLAUDE_ASK_RULES), ["Bash({})".format(p) for p in permissions.command_patterns()]
@@ -113,7 +188,7 @@ class RuleTextTest(unittest.TestCase):
     def test_codex_rules_name_every_callable_integration_and_carry_examples(self):
         text = permissions.codex_rules(["cloudflare", "zeta"])
         self.assertTrue(text.startswith(permissions.CODEX_RULES_MARKER))
-        self.assertEqual(text.count("prefix_rule("), 2)
+        self.assertEqual(text.count("prefix_rule("), 3)  # two integrations + workflow run
         self.assertIn('decision = "prompt"', text)
         for method in permissions.WRITE_METHODS:
             self.assertIn("devteam integration call zeta {} /example --allow-write".format(method), text)
@@ -285,6 +360,7 @@ class ProviderAskRulesTest(StoreTestCase):
 
                 result = bind.bind(root, provider_names=[provider])
                 self.assertTrue(rules_in(provider, root), provider)
+                self.assertTrue(workflow_rule_in(provider, root), "no workflow run rule for {}".format(provider))
                 first = rule_file.read_text(encoding="utf-8")
 
                 bind.bind(root, provider_names=[provider])

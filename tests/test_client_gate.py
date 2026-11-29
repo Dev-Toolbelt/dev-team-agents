@@ -281,6 +281,7 @@ class IncompatibleDeclarationRefusesEveryMutatingCommandTest(ClientGateTestCase)
             # through fails validation instead of touching the (pinned) user home.
             ("skills", "install"): ("--source", str(self.tmp / "no-such-skill")),
             ("skills", "remove"): ("no-such-skill",),
+            ("workflow", "run"): ("static-site", "--path", str(self.tmp / "no-such-site")),
         }
 
     def _sweep(self, seam, declaration):

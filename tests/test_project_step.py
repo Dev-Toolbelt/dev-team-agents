@@ -1,0 +1,822 @@
+"""The built-in ``project`` step: preflight, sub-steps, token handling and the GitHub write (ADR-0073 § 4)."""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from devteam_support import StoreTestCase  # noqa: E402
+
+from devteam import bind, project, project_step  # noqa: E402
+from devteam.errors import ConflictError, DevteamError, EnvError  # noqa: E402
+from devteam.integrations import github as github_module  # noqa: E402
+from devteam.integrations import http  # noqa: E402
+
+TOKEN = "ghp_SENTINEL-token-0123456789"
+BASIC = base64.b64encode("x-access-token:{}".format(TOKEN).encode()).decode()
+ACCOUNT = {"api_url": "https://api.github.com"}
+
+
+class FakeAdapter:
+    def __init__(self, login="ada", orgs=(), existing=None, has_commits=False, unreachable=False):
+        self.login_name = login
+        self.orgs = list(orgs)
+        self.existing = existing
+        self.has_commits = has_commits
+        self.unreachable = unreachable
+        self.created = []
+        self.writes = 0
+
+    def _down(self):
+        if self.unreachable:
+            raise http.FetchError("unreachable", "Cannot reach the server")
+
+    def login(self, account, token):
+        self._down()
+        return self.login_name
+
+    def organizations(self, account, token):
+        self._down()
+        return self.orgs
+
+    def get_repository(self, account, token, owner, name):
+        self._down()
+        return self.existing
+
+    def repository_has_commits(self, account, token, owner, name):
+        self._down()
+        return self.has_commits
+
+    def create_repository(self, account, token, owner, name, private):
+        self.writes += 1
+        self.created.append((owner, name, private))
+        return {"full_name": "{}/{}".format(owner, name)}
+
+
+class FakeRunner:
+    """Real git for everything local; the push is recorded and simulated."""
+
+    def __init__(self, config=None, push_stderr=None, real_push=False):
+        self.calls = []
+        self.config = config
+        self.push_stderr = push_stderr
+        self.real_push = real_push
+
+    @staticmethod
+    def verb(argv):
+        """The git arguments after the ``-c key=value`` hardening pairs."""
+        rest = list(argv[1:])
+        while rest[:1] == ["-c"]:
+            rest = rest[2:]
+        return rest
+
+    def __call__(self, argv, cwd, env=None, timeout=120):
+        self.calls.append((list(argv), dict(env or {})))
+        rest = self.verb(argv)
+        if self.config is not None and rest[:2] == ["config", "--get"]:
+            value = self.config.get(rest[2], "")
+            return SimpleNamespace(returncode=0 if value else 1, stdout=value + "\n", stderr="")
+        if rest[0] == "push" and not self.real_push:
+            if self.push_stderr:
+                return SimpleNamespace(returncode=1, stdout="", stderr=self.push_stderr)
+            branch = argv[-1].split("refs/heads/")[-1]
+            return project_step._run_process(["git", "update-ref", "refs/remotes/origin/" + branch, "HEAD"], cwd)
+        return project_step._run_process(argv, cwd, env=env, timeout=timeout)
+
+    def pushes(self):
+        return [call for call in self.calls if self.verb(call[0])[0] == "push"]
+
+
+def make_ctx(root, repository="ada/site", provider="claude", visibility="private", mode="auto"):
+    return SimpleNamespace(root=Path(root), provider=provider, repository=repository, visibility=visibility, mode=mode,
+                           record=None, workflow=None, inputs={})
+
+
+class ProjectStepCase(StoreTestCase):
+    def bind_seam(self, root, provider, emitter, mode="auto"):
+        self.bind_modes.append(mode)
+        return bind.bind(root, provider_names=[provider], mode="link")
+
+    def setUp(self):
+        super().setUp()
+        self.install_version("3.0.0", activate=True)
+        self.adapter = FakeAdapter()
+        self.runner = FakeRunner()
+        self.bind_modes = []
+        git_env = {"GIT_AUTHOR_NAME": "Ada", "GIT_AUTHOR_EMAIL": "ada@example.com",
+                   "GIT_COMMITTER_NAME": "Ada", "GIT_COMMITTER_EMAIL": "ada@example.com"}
+        patcher = mock.patch.dict("os.environ", git_env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        seams = mock.patch.multiple(
+            project_step.SEAMS,
+            runner=self.runner,
+            github=lambda: (self.adapter, dict(ACCOUNT), TOKEN),
+            bind=self.bind_seam,
+            gitleaks=lambda: "/bin/gitleaks",
+            scan=lambda binary, path, workdir: False,
+        )
+        seams.start()
+        self.addCleanup(seams.stop)
+        self.events = []
+
+    def emit(self, event):
+        self.events.append(event)
+
+    def substeps(self):
+        return [(e["id"], e["status"]) for e in self.events if e["event"] == "substep" and e["status"] != "running"]
+
+    def run_step(self, ctx, stop=lambda: False):
+        self.events = []
+        return project_step.run(ctx, self.emit, stop)
+
+
+class PreflightTest(ProjectStepCase):
+    def checks(self, ctx):
+        return {c["id"]: c for c in project_step.preflight_checks(ctx)}
+
+    def test_everything_ready(self):
+        self.runner.config = {"user.name": "Ada", "user.email": "ada@example.com"}
+        checks = self.checks(make_ctx(self.tmp / "new"))
+        self.assertEqual(sorted(checks), ["git", "git-identity", "github", "repository"])
+        self.assertTrue(all(c["ok"] for c in checks.values()), checks)
+        self.assertIn("created", checks["repository"]["message"])
+
+    def test_missing_identity_names_the_two_commands(self):
+        self.runner.config = {"user.name": "Ada"}
+        check = self.checks(make_ctx(self.tmp))["git-identity"]
+        self.assertFalse(check["ok"])
+        self.assertIn("git config --global user.name", check["fix"])
+        self.assertIn("git config --global user.email", check["fix"])
+
+    def test_github_not_connected(self):
+        def refuse():
+            raise DevteamError("github has no token")
+
+        with mock.patch.object(project_step.SEAMS, "github", refuse):
+            checks = self.checks(make_ctx(self.tmp))
+        self.assertFalse(checks["github"]["ok"])
+        self.assertIn("devteam integration connect github", checks["github"]["fix"])
+        self.assertFalse(checks["repository"]["ok"])
+
+    def test_repository_with_commits_is_not_ok(self):
+        self.adapter.existing = {"permissions": {"push": True}}
+        self.adapter.has_commits = True
+        check = self.checks(make_ctx(self.tmp))["repository"]
+        self.assertFalse(check["ok"])
+        self.assertIn("has commits", check["message"])
+
+    def test_empty_repository_is_reused(self):
+        self.adapter.existing = {"permissions": {"push": True}}
+        check = self.checks(make_ctx(self.tmp))["repository"]
+        self.assertTrue(check["ok"])
+        self.assertIn("reused", check["message"])
+
+    def test_empty_repository_without_push_access_is_not_ok(self):
+        self.adapter.existing = {"permissions": {"push": False}}
+        self.assertFalse(self.checks(make_ctx(self.tmp))["repository"]["ok"])
+
+    def test_unreachable_api_says_so(self):
+        self.adapter.unreachable = True
+        checks = self.checks(make_ctx(self.tmp))
+        self.assertFalse(checks["github"]["ok"])
+        self.assertIn("could not be reached", checks["github"]["message"])
+        self.assertFalse(checks["repository"]["ok"])
+        self.assertIn("could not be reached", checks["repository"]["message"])
+
+    def test_owner_must_be_the_login_or_an_organisation(self):
+        self.assertFalse(self.checks(make_ctx(self.tmp, repository="stranger/site"))["repository"]["ok"])
+        self.adapter.orgs = ["acme"]
+        self.assertTrue(self.checks(make_ctx(self.tmp, repository="acme/site"))["repository"]["ok"])
+
+    def test_bad_repository_name(self):
+        self.assertFalse(self.checks(make_ctx(self.tmp, repository="nope"))["repository"]["ok"])
+
+    def test_preflight_writes_nothing(self):
+        target = self.tmp / "fresh"
+        project_step.preflight_checks(make_ctx(target))
+        self.assertFalse(target.exists())
+        self.assertEqual(self.adapter.writes, 0)
+        self.assertEqual([c for c in self.runner.calls if FakeRunner.verb(c[0])[0] in ("init", "add", "commit", "push", "remote")], [])
+
+
+class RunTest(ProjectStepCase):
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "clients" / "site"
+        self.ctx = make_ctx(self.root)
+
+    def test_the_bootstrap_commit_leaves_the_machine_path_pointers_out(self):
+        pointers = [project.STATE_DIR_POINTER, project.MEMORY_DIR_POINTER, project.CORE_DIR_POINTER]
+
+        def bind_with_unignored_pointers(root, provider, emitter, mode="auto"):
+            result = self.bind_seam(root, provider, emitter, mode)
+            for name in pointers:
+                (Path(root) / project.PROJECT_DIR / name).write_text("/Users/someone/store\n")
+            (Path(root) / ".gitignore").write_text("")
+            return result
+
+        with mock.patch.object(project_step.SEAMS, "bind", bind_with_unignored_pointers):
+            self.run_step(self.ctx)
+        listed = project_step._run_process(
+            ["git", "ls-tree", "-r", "--name-only", "HEAD"], self.root).stdout.splitlines()
+        for name in pointers:
+            self.assertNotIn("{}/{}".format(project.PROJECT_DIR, name), listed)
+        self.assertIn("{}/project.json".format(project.PROJECT_DIR), listed)
+
+    def test_first_run_streams_every_substep(self):
+        self.run_step(self.ctx)
+        self.assertEqual(self.substeps(), [
+            ("folder", "done"), ("git", "done"), ("bind", "done"), ("health-check", "done"),
+            ("repository", "done"), ("commit", "done"), ("push", "done"),
+        ])
+        starts = [e["id"] for e in self.events if e["event"] == "substep" and e["status"] == "running"]
+        self.assertEqual(starts, [s for s, _ in self.substeps()])
+        self.assertEqual(self.adapter.created, [("ada", "site", True)])
+        log = project_step._run_process(["git", "log", "--format=%s%n%b"], self.root).stdout
+        self.assertIn("chore: bootstrap project with dev-team-agents", log)
+        self.assertNotIn("Claude", log)
+        remote = project_step._run_process(["git", "remote", "get-url", "origin"], self.root).stdout.strip()
+        self.assertEqual(remote, "https://github.com/ada/site.git")
+
+    def test_public_visibility_is_passed_on(self):
+        self.run_step(make_ctx(self.root, visibility="public"))
+        self.assertEqual(self.adapter.created, [("ada", "site", False)])
+
+    def test_rerun_skips_everything_that_is_done(self):
+        self.run_step(self.ctx)
+        self.adapter.created.clear()
+        self.run_step(self.ctx)
+        self.assertEqual(self.substeps(), [
+            ("folder", "skipped"), ("git", "skipped"), ("bind", "skipped"), ("health-check", "done"),
+            ("repository", "skipped"), ("commit", "skipped"), ("push", "skipped"),
+        ])
+        self.assertEqual(self.adapter.created, [])
+        self.assertEqual(len(self.runner.pushes()), 1)
+
+    def test_an_empty_existing_repository_is_reused_not_created(self):
+        self.adapter.existing = {"permissions": {"push": True}}
+        self.run_step(self.ctx)
+        self.assertEqual(self.adapter.created, [])
+        self.assertIn(("repository", "done"), self.substeps())
+
+    def test_origin_pointing_elsewhere_fails_the_repository_substep(self):
+        self.root.mkdir(parents=True)
+        project_step._run_process(["git", "init"], self.root)
+        project_step._run_process(["git", "remote", "add", "origin", "https://github.com/other/thing.git"], self.root)
+        with self.assertRaises(ConflictError) as raised:
+            self.run_step(self.ctx)
+        self.assertIn("somewhere else", raised.exception.message)
+        self.assertEqual(self.substeps()[-1], ("repository", "failed"))
+        self.assertEqual(self.adapter.created, [])
+
+    def test_folder_that_is_a_file_is_refused(self):
+        self.root.parent.mkdir(parents=True)
+        self.root.write_text("x")
+        with self.assertRaises(DevteamError):
+            self.run_step(self.ctx)
+        self.assertEqual(self.substeps(), [("folder", "failed")])
+
+    def test_should_stop_ends_the_run_between_substeps(self):
+        flags = iter([False, False, True])
+        self.run_step(self.ctx, stop=lambda: next(flags, True))
+        self.assertEqual([s for s, _ in self.substeps()], ["folder", "git"])
+
+    def test_an_existing_repository_with_commits_fails(self):
+        self.adapter.existing = {"permissions": {"push": True}}
+        self.adapter.has_commits = True
+        with self.assertRaises(ConflictError):
+            self.run_step(self.ctx)
+
+    def test_health_check_failures_fail_the_step_and_warnings_do_not(self):
+        fail = {"level": "fail", "category": "links", "message": "broken"}
+        warn = {"level": "warn", "category": "tools", "message": "slow"}
+        with mock.patch.object(project_step.doctor, "check_project", return_value=([warn], [{"action": "repointed"}])), \
+                mock.patch.object(project_step.doctor, "check_credentials_local", return_value=([], [], None)):
+            self.run_step(self.ctx)
+        findings = [(e["finding"]["category"], e["fixed"]) for e in self.events if e["event"] == "finding"]
+        self.assertEqual(findings, [("repair", True), ("tools", False)])
+        self.root_ = self.tmp / "other"
+        with mock.patch.object(project_step.doctor, "check_project", return_value=([fail], [])), \
+                mock.patch.object(project_step.doctor, "check_credentials_local", return_value=([], [], None)):
+            with self.assertRaises(DevteamError) as raised:
+                self.run_step(make_ctx(self.root_))
+        self.assertIn("links", raised.exception.message)
+
+
+class TokenHandlingTest(ProjectStepCase):
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "site"
+        self.ctx = make_ctx(self.root)
+
+    def test_token_reaches_only_the_push_environment(self):
+        self.run_step(self.ctx)
+        for argv, _env in self.runner.calls:
+            joined = " ".join(argv)
+            self.assertNotIn(TOKEN, joined)
+            self.assertNotIn(BASIC, joined)
+        (argv, env), = self.runner.pushes()
+        self.assertEqual(FakeRunner.verb(argv), ["push", "--no-verify", "-u", "origin", argv[-1]])
+        self.assertIn("core.hooksPath=" + os.devnull, argv)
+        self.assertIn("credential.helper=", argv)
+        self.assertIn("core.fsmonitor=false", argv)
+        self.assertEqual(env["GIT_CONFIG_COUNT"], "1")
+        self.assertEqual(env["GIT_CONFIG_KEY_0"], "http.https://github.com/.extraheader")
+        self.assertEqual(env["GIT_CONFIG_VALUE_0"], "Authorization: Basic " + BASIC)
+        self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
+        others = [env for argv, env in self.runner.calls if FakeRunner.verb(argv)[0] != "push"]
+        self.assertTrue(all("GIT_CONFIG_VALUE_0" not in env for env in others))
+        self.assertTrue(all(TOKEN not in " ".join(env.values()) for env in others))
+        self.assertNotIn(TOKEN, (self.root / ".git" / "config").read_text())
+        self.assertNotIn(BASIC, (self.root / ".git" / "config").read_text())
+        blob = json.dumps(self.events)
+        self.assertNotIn(TOKEN, blob)
+        self.assertNotIn(BASIC, blob)
+
+    def test_a_failed_push_message_is_scrubbed(self):
+        self.runner.push_stderr = (
+            "fatal: unable to access 'https://x-access-token:{}@github.com/ada/site.git/': "
+            "Authorization: Basic {} denied {}".format(TOKEN, BASIC, TOKEN)
+        )
+        with self.assertRaises(DevteamError) as raised:
+            self.run_step(self.ctx)
+        shown = raised.exception.message + " " + str(raised.exception.hint) + json.dumps(self.events)
+        self.assertNotIn(TOKEN, shown)
+        self.assertNotIn(BASIC, shown)
+        self.assertEqual(self.substeps()[-1], ("push", "failed"))
+
+
+class CommitPathsTest(ProjectStepCase):
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "site"
+        self.ctx = make_ctx(self.root)
+        self.run_step(self.ctx)
+        self.pushes_before = len(self.runner.pushes())
+
+    def test_commits_and_pushes_exactly_the_given_paths(self):
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "brand.md").write_text("brand\n")
+        (self.root / "other.txt").write_text("not mine\n")
+        events = []
+        result = project_step.commit_paths(self.ctx, ["docs/brand.md"], "docs: add the brand guide", events.append)
+        self.assertEqual(result, {"committed": True, "pushed": True, "skipped": [], "error": None})
+        self.assertEqual(len(self.runner.pushes()), self.pushes_before + 1)
+        files = project_step._run_process(["git", "show", "--name-only", "--format=%s", "HEAD"], self.root).stdout
+        self.assertIn("docs: add the brand guide", files)
+        self.assertIn("docs/brand.md", files)
+        self.assertNotIn("other.txt", files)
+        status = project_step._run_process(["git", "status", "--porcelain"], self.root).stdout
+        self.assertIn("other.txt", status)
+
+    def test_a_path_outside_the_project_is_refused(self):
+        outside = self.tmp / "elsewhere.txt"
+        outside.write_text("x")
+        for bad in ("../elsewhere.txt", str(outside)):
+            with self.assertRaises(ConflictError):
+                project_step.commit_paths(self.ctx, [bad], "docs: x", lambda e: None)
+
+    def test_a_symlinked_directory_cannot_relocate_the_commit(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        (outside / "a.txt").write_text("x")
+        (self.root / "linked").symlink_to(outside, target_is_directory=True)
+        with self.assertRaises(ConflictError):
+            project_step.commit_paths(self.ctx, ["linked/a.txt"], "docs: x", lambda e: None)
+
+    def test_an_ignored_path_is_skipped_with_a_warning(self):
+        (self.root / ".gitignore").write_text("secret.txt\n", encoding="utf-8")
+        (self.root / "secret.txt").write_text("x")
+        events = []
+        result = project_step.commit_paths(self.ctx, ["secret.txt"], "docs: x", events.append)
+        self.assertEqual((result["committed"], result["pushed"], result["skipped"]), (False, False, ["secret.txt"]))
+        self.assertEqual([(e["event"], e["level"]) for e in events], [("activity", "warn")])
+        self.assertEqual(len(self.runner.pushes()), self.pushes_before)
+
+    def test_nothing_changed_commits_nothing(self):
+        result = project_step.commit_paths(self.ctx, [".gitignore"], "docs: x", lambda e: None)
+        self.assertEqual((result["committed"], result["pushed"]), (False, False))
+
+    def commit(self, paths, **filters):
+        events = []
+        result = project_step.commit_paths(self.ctx, paths, "docs: x", events.append, **filters)
+        return result, events
+
+    def committed_files(self):
+        out = project_step._run_process(["git", "show", "--name-only", "--format=", "HEAD"], self.root).stdout
+        return out.split()
+
+    def test_a_directory_is_walked_and_a_symlink_inside_is_skipped(self):
+        (self.root / "docs").mkdir()
+        (self.root / "docs" / "a.md").write_text("a\n")
+        (self.root / "docs" / "link.md").symlink_to(self.root / "docs" / "a.md")
+        result, events = self.commit(["docs"])
+        self.assertEqual(self.committed_files(), ["docs/a.md"])
+        self.assertEqual(result["skipped"], ["docs/link.md"])
+        self.assertEqual([e["level"] for e in events if "link.md" in e["message"]], ["warn"])
+        self.assertNotIn(str(self.root), json.dumps(events))
+
+    def test_allow_extensions(self):
+        (self.root / "a.png").write_bytes(b"png")
+        (self.root / "b.exe").write_bytes(b"exe")
+        (self.root / "c").write_bytes(b"none")
+        result, _ = self.commit(["a.png", "b.exe", "c"], allow_extensions=["png", "svg"])
+        self.assertEqual(self.committed_files(), ["a.png"])
+        self.assertEqual(sorted(result["skipped"]), ["b.exe", "c"])
+
+    def test_max_file_bytes(self):
+        (self.root / "small.md").write_text("x")
+        (self.root / "big.md").write_text("x" * 50)
+        result, _ = self.commit(["small.md", "big.md"], max_file_bytes=10)
+        self.assertEqual(self.committed_files(), ["small.md"])
+        self.assertEqual(result["skipped"], ["big.md"])
+
+    def test_forbid_copies_of_a_directory(self):
+        (self.root / "client-inputs").mkdir()
+        (self.root / "client-inputs" / "brief.pdf").write_bytes(b"secret brief")
+        (self.root / "copy.pdf").write_bytes(b"secret brief")
+        (self.root / "fresh.md").write_text("new\n")
+        result, _ = self.commit(["copy.pdf", "fresh.md"], forbid_copies_of="client-inputs")
+        self.assertEqual(self.committed_files(), ["fresh.md"])
+        self.assertEqual(result["skipped"], ["copy.pdf"])
+
+    def test_forbid_copies_of_outside_the_project_is_refused(self):
+        with self.assertRaises(ConflictError):
+            self.commit(["x"], forbid_copies_of="../elsewhere")
+
+    def test_gitleaks_flagged_files_are_skipped(self):
+        (self.root / "ok.md").write_text("fine\n")
+        (self.root / "leak.md").write_text("key\n")
+        scanned = []
+        with mock.patch.object(project_step.SEAMS, "scan", lambda binary, path, workdir: scanned.append(path.name) or path.name == "leak.md"):
+            result, _ = self.commit(["ok.md", "leak.md"])
+        self.assertEqual(sorted(scanned), ["leak.md", "ok.md"])
+        self.assertEqual(self.committed_files(), ["ok.md"])
+        self.assertEqual(result["skipped"], ["leak.md"])
+
+    def test_a_missing_gitleaks_commits_and_pushes_nothing(self):
+        (self.root / "ok.md").write_text("fine\n")
+        pushes = len(self.runner.pushes())
+        with mock.patch.object(project_step.SEAMS, "gitleaks", lambda: None):
+            result, events = self.commit(["ok.md"])
+        self.assertEqual((result["committed"], result["pushed"]), (False, False))
+        self.assertEqual(result["error"], "the secret scanner is not installed; run `devteam tools install`")
+        self.assertEqual([(e["event"], e["level"]) for e in events], [("activity", "warn")])
+        self.assertEqual(len(self.runner.pushes()), pushes)
+        status = project_step._run_process(["git", "status", "--porcelain"], self.root).stdout
+        self.assertIn("?? ok.md", status)
+
+    def test_a_crashing_scanner_skips_the_file(self):
+        crash = lambda *a, **k: SimpleNamespace(returncode=2, stdout="", stderr="")  # noqa: E731
+        with mock.patch.object(project_step, "_run_process", crash):
+            self.assertTrue(project_step._scan_file("/bin/gitleaks", self.root / "ok.md", self.root))
+
+    def test_the_scan_runs_from_a_neutral_directory_with_fixed_flags(self):
+        calls = []
+
+        def fake(argv, cwd, **kwargs):
+            calls.append((argv, cwd))
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+        workdir = project_step._scan_workdir(self.root)
+        self.assertFalse(str(workdir).startswith(str(self.root)))
+        self.assertEqual((workdir / "gitleaks.toml").read_text(), "[extend]\nuseDefault = true\n")
+        with mock.patch.object(project_step, "_run_process", fake):
+            project_step._scan_file("/bin/gitleaks", self.root / "a.md", workdir)
+        (argv, cwd), = calls
+        self.assertEqual(cwd, workdir)
+        for flag in ("--config", "--gitleaks-ignore-path", "--ignore-gitleaks-allow"):
+            self.assertIn(flag, argv)
+        self.assertEqual(argv[argv.index("--config") + 1], str(workdir / "gitleaks.toml"))
+        self.assertEqual(argv[argv.index("--gitleaks-ignore-path") + 1], str(workdir / "ignore"))
+
+    @unittest.skipUnless(project_step._find_gitleaks(), "gitleaks is not installed")
+    def test_a_planted_ignore_file_config_or_allow_comment_does_not_rescue_a_real_secret(self):
+        secret = "AKIA" + "QYLPMN5HHHFPZAM2"
+        binary = project_step._find_gitleaks()
+        workdir = project_step._scan_workdir(self.root)
+        (self.root / "ok.md").write_text("nothing here\n")
+        (self.root / "leak.md").write_text("aws_access_key_id = {}\n".format(secret))
+        self.assertTrue(project_step._scan_file(binary, self.root / "leak.md", workdir))
+        (self.root / ".gitleaksignore").write_text("leak.md:aws-access-token:1\n")
+        (self.root / ".gitleaks.toml").write_text("[allowlist]\npaths = [\"leak.md\"]\n")
+        (self.root / "leak.md").write_text("aws_access_key_id = {} # gitleaks:allow\n".format(secret))
+        self.assertTrue(project_step._scan_file(binary, self.root / "leak.md", workdir))
+        self.assertFalse(project_step._scan_file(binary, self.root / "ok.md", workdir))
+        with mock.patch.object(project_step.SEAMS, "gitleaks", lambda: binary), \
+                mock.patch.object(project_step.SEAMS, "scan", project_step._scan_file):
+            result, _ = self.commit(["leak.md", "ok.md"])
+        self.assertEqual(result["skipped"], ["leak.md"])
+        self.assertEqual(self.committed_files(), ["ok.md"])
+
+    def test_the_commit_holds_the_bytes_that_were_scanned(self):
+        (self.root / "logo.md").write_text("scanned\n")
+
+        def swap_after_scan(binary, path, workdir):
+            (self.root / "logo.md").write_text("swapped after the scan\n")
+            return False
+
+        with mock.patch.object(project_step.SEAMS, "scan", swap_after_scan):
+            result, _ = self.commit(["logo.md"])
+        self.assertTrue(result["committed"])
+        shown = project_step._run_process(["git", "show", "HEAD:logo.md"], self.root).stdout
+        self.assertEqual(shown, "scanned\n")
+
+    def test_the_scan_copy_is_outside_the_project_and_removed(self):
+        (self.root / "note.md").write_text("hi\n")
+        seen = []
+        with mock.patch.object(project_step.SEAMS, "scan", lambda binary, path, workdir: seen.append(path) or False):
+            self.commit(["note.md"])
+        self.assertEqual(len(seen), 1)
+        self.assertNotIn(self.root.resolve(), seen[0].resolve().parents)
+        self.assertFalse(seen[0].exists())
+
+    def test_a_hard_linked_file_is_skipped(self):
+        outside = self.tmp / "outside.md"
+        outside.write_text("from elsewhere\n")
+        try:
+            os.link(str(outside), str(self.root / "linked.md"))
+        except OSError:
+            self.skipTest("hard links are not available here")
+        result, _ = self.commit(["linked.md"])
+        self.assertEqual((result["committed"], result["skipped"]), (False, ["linked.md"]))
+
+    def test_an_svg_that_is_not_a_plain_drawing_is_skipped(self):
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">{}</svg>'
+        hostile = {
+            "script.svg": svg.format("<script>fetch('//x')</script>"),
+            "handler.svg": svg.format('<rect onload="x()"/>'),
+            "foreign.svg": svg.format("<foreignObject><p>x</p></foreignObject>"),
+            "remote.svg": svg.format('<image href="https://example.com/a.png"/>'),
+            "xlink.svg": svg.format('<use xlink:href="other.svg#a"/>'),
+            "css.svg": svg.format("<style>@import url(https://example.com/a.css);</style>"),
+            "fill.svg": svg.format('<rect fill="url(https://example.com/a.svg#g)"/>'),
+            "doctype.svg": '<!DOCTYPE svg [<!ENTITY a "b">]>' + svg.format("<rect/>"),
+            "broken.svg": "<svg><rect></svg>",
+            "notsvg.svg": "<html/>",
+        }
+        plain = svg.format('<defs><linearGradient id="g"/></defs><path d="M0 0h1" fill="url(#g)"/><use href="#g"/>')
+        for name, text in hostile.items():
+            (self.root / name).write_text(text)
+        (self.root / "plain.svg").write_text(plain)
+        result, _ = self.commit(sorted(hostile) + ["plain.svg"], allow_extensions=["svg"])
+        self.assertEqual(sorted(result["skipped"]), sorted(hostile))
+        self.assertEqual(self.committed_files(), ["plain.svg"])
+
+    def test_the_svg_check_is_an_allow_list_that_html_parsing_tricks_do_not_pass(self):
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">{}</svg>'
+        refused = {
+            "an html element": svg.format('<div xmlns="http://www.w3.org/1999/xhtml">x</div>'),
+            "a comment in a style": svg.format('<style><!--</style><img src="#" onerror="alert(1)">--></style>'),
+            "a cdata section": svg.format('<style><![CDATA[</style><img src=x onerror=alert(1)>]]></style>'),
+            "formaction": svg.format('<rect formaction="javascript:alert(1)"/>'),
+            "srcset": svg.format('<rect srcset="https://example.com/a.png 1x"/>'),
+            "a css escape": svg.format('<rect style="fill:\\75 rl(https://example.com/a.svg#g)"/>'),
+            "an embedded image": svg.format('<image href="data:image/png;base64,AAAA"/>'),
+            "a filter": svg.format('<filter id="f"/>'),
+            "a processing instruction": svg.format('<?php echo 1 ?><rect/>'),
+            "an unknown namespace attribute": svg.format('<rect xmlns:ev="http://www.w3.org/2001/xml-events" ev:event="x"/>'),
+        }
+        for what, text in refused.items():
+            with self.subTest(what=what):
+                self.assertIsNotNone(project_step.svg_problem(text.encode("utf-8")))
+        utf16 = ('<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE svg [<!ENTITY a "b">]>' + svg.format("<rect/>")).encode("utf-16")
+        self.assertIsNotNone(project_step.svg_problem(utf16))
+        plain = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            + svg.replace("<svg ", '<svg viewBox="0 0 10 10" xml:space="preserve" ').format(
+                '<title>Acme</title><defs><linearGradient id="g" gradientUnits="userSpaceOnUse">'
+                '<stop offset="0" stop-color="#fff"/></linearGradient><clipPath id="c"><rect width="1" height="1"/></clipPath></defs>'
+                '<style>.a{fill:#123456}</style><g class="a" clip-path="url(#c)" data-name="mark">'
+                '<path d="M0 0h1v1z" fill="url(#g)" fill-rule="evenodd"/><use xlink:href="#g" href="#g"/></g>'
+            )
+        )
+        self.assertIsNone(project_step.svg_problem(plain.encode("utf-8")))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs a FIFO")
+    def test_a_fifo_in_the_folder_does_not_hang_the_commit(self):
+        (self.root / "kit").mkdir()
+        os.mkfifo(str(self.root / "kit" / "pipe.md"))
+        (self.root / "kit" / "ok.md").write_text("fine\n")
+        result, _ = self.commit(["kit"])
+        self.assertEqual(result["skipped"], ["kit/pipe.md"])
+        self.assertEqual(self.committed_files(), ["kit/ok.md"])
+
+    def test_a_folder_swapped_for_a_link_after_the_walk_is_not_read_through(self):
+        outside = self.tmp / "elsewhere"
+        outside.mkdir()
+        (outside / "secret.md").write_text("not the project's\n")
+        (self.root / "kit").mkdir()
+        (self.root / "kit" / "sub").symlink_to(outside, target_is_directory=True)
+        data, why = project_step._read_regular(self.root, "kit/sub/secret.md", None)
+        self.assertIsNone(data)
+        self.assertIn("could not be opened", why)
+        for bad in ("../elsewhere/secret.md", "kit/../../elsewhere/secret.md"):
+            self.assertIsNone(project_step._read_regular(self.root, bad, None)[0])
+
+    def test_a_commit_that_fails_leaves_the_index_as_it_was(self):
+        (self.root / "note.md").write_text("hi\n")
+        with mock.patch.object(project_step, "_commit", side_effect=EnvError("git commit failed: boom")):
+            with self.assertRaises(EnvError):
+                self.commit(["note.md"])
+        self.assertFalse(project_step._has_staged(self.root))
+        result, _ = self.commit(["note.md"])
+        self.assertTrue(result["committed"])
+
+    def test_more_files_than_expected_commit_nothing(self):
+        for index in range(3):
+            (self.root / "f{}.md".format(index)).write_text("x{}\n".format(index))
+        result, _ = self.commit(["f0.md", "f1.md", "f2.md"], max_files=2)
+        self.assertFalse(result["committed"])
+        self.assertIn("at most 2", result["error"])
+
+    def test_a_large_text_file_is_skipped(self):
+        (self.root / "big.md").write_text("x" * 50)
+        (self.root / "small.md").write_text("x")
+        result, _ = self.commit(["big.md", "small.md"], max_text_bytes=10)
+        self.assertEqual(result["skipped"], ["big.md"])
+        self.assertEqual(self.committed_files(), ["small.md"])
+
+    def test_changes_somebody_else_staged_commit_nothing(self):
+        (self.root / "other.txt").write_text("not mine\n")
+        project_step._run_process(["git", "add", "other.txt"], self.root)
+        (self.root / "note.md").write_text("hi\n")
+        before = project_step.head(self.root)
+        result, _ = self.commit(["note.md"])
+        self.assertFalse(result["committed"])
+        self.assertIn("staged changes", result["error"])
+        self.assertEqual(project_step.head(self.root), before)
+
+    def test_the_push_names_the_commit_that_was_made(self):
+        (self.root / "note.md").write_text("hi\n")
+        result, _ = self.commit(["note.md"])
+        self.assertTrue(result["pushed"])
+        spec = self.runner.pushes()[-1][0][-1]
+        self.assertEqual(spec.split(":", 1)[0], project_step.head(self.root))
+        self.assertTrue(spec.endswith(":refs/heads/" + project_step._current_branch(self.root)))
+
+    def test_a_failed_push_is_returned_not_raised(self):
+        (self.root / "note.md").write_text("hi\n")
+        self.runner.push_stderr = "fatal: denied {} Authorization: Basic {}".format(TOKEN, BASIC)
+        result, events = self.commit(["note.md"])
+        self.assertEqual((result["committed"], result["pushed"]), (True, False))
+        self.assertIn("denied", result["error"])
+        self.assertNotIn(TOKEN, json.dumps(result) + json.dumps(events))
+        self.assertNotIn(BASIC, json.dumps(result))
+
+
+class ResumeTest(ProjectStepCase):
+    def test_preflight_after_a_completed_run_reports_the_project_as_connected(self):
+        ctx = make_ctx(self.tmp / "site")
+        self.run_step(ctx)
+        self.adapter.existing = {"permissions": {"push": True}}
+        self.adapter.has_commits = True
+        check = {c["id"]: c for c in project_step.preflight_checks(ctx)}["repository"]
+        self.assertTrue(check["ok"], check)
+        self.assertIn("already connected", check["message"])
+
+    def test_preflight_still_refuses_a_repository_with_commits_for_another_origin(self):
+        ctx = make_ctx(self.tmp / "site")
+        self.run_step(ctx)
+        self.adapter.existing = {"permissions": {"push": True}}
+        self.adapter.has_commits = True
+        other = make_ctx(ctx.root, repository="ada/other")
+        self.assertFalse({c["id"]: c for c in project_step.preflight_checks(other)}["repository"]["ok"])
+
+
+class EngineInterfaceTest(ProjectStepCase):
+    def test_run_returns_none_on_completion_and_stopped_when_interrupted(self):
+        self.assertIsNone(self.run_step(make_ctx(self.tmp / "a")))
+        flags = iter([False, True])
+        self.assertEqual(self.run_step(make_ctx(self.tmp / "b"), stop=lambda: next(flags, True)), "stopped")
+
+    def test_the_bind_seam_gets_the_context_mode(self):
+        ctx = make_ctx(self.tmp / "site", mode="copy")
+        self.events = []
+        project_step.run(ctx, self.events.append, lambda: False)
+        self.assertEqual(self.bind_modes, ["copy"])
+
+    def test_the_record_is_saved_right_after_bind(self):
+        order = []
+        record = SimpleNamespace(save=lambda: order.append("save"))
+        ctx = make_ctx(self.tmp / "site")
+        ctx.record = record
+        self.events = []
+        project_step.run(ctx, lambda e: (self.events.append(e), order.append((e["id"], e["status"]))
+                                         if e["event"] == "substep" else None), lambda: False)
+        bind_done = order.index(("bind", "done"))
+        self.assertEqual(order[bind_done + 1], "save")
+        self.assertEqual(order.count("save"), 1)
+
+
+class ChildEnvironmentTest(unittest.TestCase):
+    def test_the_environment_is_an_allow_list_not_a_copy(self):
+        dirty = {"PATH": "/bin", "HOME": "/home/x", "LC_CTYPE": "C", "HTTPS_PROXY": "http://p", "GH_TOKEN": TOKEN,
+                 "GITHUB_TOKEN": TOKEN, "SSH_AUTH_SOCK": "/s", "GIT_TRACE": "1", "GIT_TRACE_CURL": "1",
+                 "GIT_CURL_VERBOSE": "1", "AWS_SECRET_ACCESS_KEY": "x"}
+        with mock.patch.dict("os.environ", dirty, clear=True):
+            env = project_step._child_env({"GIT_CONFIG_COUNT": "1"})
+        self.assertEqual(sorted(env), sorted(["PATH", "HOME", "LC_CTYPE", "HTTPS_PROXY", "LC_ALL",
+                                              "GIT_TERMINAL_PROMPT", "GIT_CONFIG_COUNT"]))
+        self.assertNotIn(TOKEN, " ".join(env.values()))
+
+
+@unittest.skipUnless(sys.platform != "win32", "shell hooks")
+class HooksStayOffTest(ProjectStepCase):
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "site"
+        self.root.mkdir()
+        self.hooks = self.tmp / "hooks"
+        self.hooks.mkdir()
+        self.marker = self.tmp / "marker"
+        for name in ("pre-commit", "pre-push", "post-commit", "commit-msg", "reference-transaction", "post-checkout"):
+            hook = self.hooks / name
+            hook.write_text('#!/bin/sh\nenv > "{}"\n'.format(self.marker))
+            hook.chmod(0o755)
+        raw = project_step._run_process
+        raw(["git", "init"], self.root)
+        raw(["git", "config", "core.hooksPath", str(self.hooks)], self.root)
+        self.bare = self.tmp / "remote.git"
+        raw(["git", "init", "--bare", str(self.bare)], self.tmp)
+        raw(["git", "config", "url.{}.insteadOf".format(self.bare), "https://github.com/ada/site.git"], self.root)
+        self.runner.real_push = True
+
+    def test_nothing_is_created_under_the_temp_directory(self):
+        scratch = self.tmp / "scratch-tmp"
+        scratch.mkdir()
+        ctx = make_ctx(self.root)
+        with mock.patch.object(tempfile, "tempdir", str(scratch)), mock.patch.dict("os.environ", {"TMPDIR": str(scratch)}):
+            self.run_step(ctx)
+            (self.root / "n.md").write_text("n\n")
+            project_step.commit_paths(ctx, ["n.md"], "docs: n", lambda e: None)
+        self.assertEqual(list(scratch.iterdir()), [])
+
+    def test_the_control_hook_does_fire_without_the_hardening(self):
+        project_step._run_process(["git", "commit", "--allow-empty", "-m", "x"], self.root)
+        self.assertTrue(self.marker.exists())
+        self.marker.unlink()
+
+    def test_no_hook_runs_during_run_or_commit_paths(self):
+        ctx = make_ctx(self.root)
+        self.run_step(ctx)
+        self.assertFalse(self.marker.exists())
+        self.assertTrue(project_step._run_process(["git", "rev-parse", "origin/HEAD"], self.bare).returncode in (0, 128))
+        branch = project_step._run_process(["git", "symbolic-ref", "--short", "HEAD"], self.root).stdout.strip()
+        self.assertEqual(project_step._run_process(["git", "rev-parse", branch], self.bare).returncode, 0)
+        (self.root / "note.md").write_text("hi\n")
+        result = project_step.commit_paths(ctx, ["note.md"], "docs: note", lambda e: None)
+        self.assertEqual((result["committed"], result["pushed"]), (True, True))
+        self.assertFalse(self.marker.exists())
+        for argv, env in self.runner.calls:
+            self.assertNotIn(TOKEN, " ".join(argv))
+        for argv, env in self.runner.calls:
+            if FakeRunner.verb(argv)[0] != "push":
+                self.assertNotIn(TOKEN, " ".join(env.values()))
+            self.assertIn("--no-verify", argv) if FakeRunner.verb(argv)[0] in ("commit", "push") else None
+
+
+class CreateRepositoryTest(unittest.TestCase):
+    def create(self, owner):
+        posts = []
+
+        def post_json(base, path, headers, body, **kwargs):
+            posts.append((base, path, body, headers))
+            return {"full_name": "{}/{}".format(owner, body["name"])}, {}
+
+        adapter = github_module.GitHub()
+        with mock.patch.object(github_module.http, "get_json", return_value=({"login": "Ada"}, {})), \
+                mock.patch.object(github_module.http, "post_json", side_effect=post_json):
+            adapter.create_repository(ACCOUNT, TOKEN, owner, "site", True)
+        return posts
+
+    def test_the_user_endpoint_for_the_signed_in_login(self):
+        (base, path, body, _headers), = self.create("ada")
+        self.assertEqual((base, path), ("https://api.github.com", "/user/repos"))
+        self.assertEqual(body, {"name": "site", "private": True, "auto_init": False})
+
+    def test_the_organisation_endpoint_for_any_other_owner(self):
+        (_base, path, _body, _headers), = self.create("acme")
+        self.assertEqual(path, "/orgs/acme/repos")
+
+    def test_a_malformed_name_is_refused_before_any_request(self):
+        adapter = github_module.GitHub()
+        with mock.patch.object(github_module.http, "get_json") as get, mock.patch.object(github_module.http, "post_json") as post:
+            with self.assertRaises(DevteamError):
+                adapter.create_repository(ACCOUNT, TOKEN, "..", "site", True)
+        get.assert_not_called()
+        post.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

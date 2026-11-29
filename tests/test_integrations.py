@@ -688,6 +688,51 @@ class ResourcesTest(IntegrationTestCase):
         self.assertIn("per_page=100", self.server.log[-1]["query"])
         self.assertEqual(self.server.log[-1]["headers"]["Authorization"], "Bearer " + TOKEN)
 
+    def test_github_owners_lists_the_login_first_then_its_organisations(self):
+        self.connect_github()
+        self.server.routes["/user"] = (200, {}, {"login": "octo"})
+        self.server.routes["/user/orgs"] = (200, {}, [{"login": "zeta-org"}, {"login": "Acme"}, {"bogus": 1}])
+
+        code, body, _o, _e = self.cli("resources", "github", "owners")
+
+        self.assertEqual(code, 0)
+        self.assertEqual(body["items"], [
+            {"value": "octo", "label": "octo", "kind": "user"},
+            {"value": "Acme", "label": "Acme", "kind": "organization"},
+            {"value": "zeta-org", "label": "zeta-org", "kind": "organization"},
+        ])
+        self.assertFalse(body["truncated"])
+
+    def test_github_owners_marks_a_full_page_of_organisations_as_truncated(self):
+        self.connect_github()
+        self.server.routes["/user"] = (200, {}, {"login": "octo"})
+        for count, expected in ((99, False), (100, True)):
+            with self.subTest(count=count):
+                self.server.routes["/user/orgs"] = (200, {}, [{"login": "org-%03d" % n} for n in range(count)])
+                _c, body, _o, _e = self.cli("resources", "github", "owners")
+                self.assertEqual(len(body["items"]), count + 1)
+                self.assertEqual(body["truncated"], expected)
+
+    def test_github_owners_still_offers_the_login_when_organisations_cannot_be_listed(self):
+        self.connect_github()
+        self.server.routes["/user"] = (200, {}, {"login": "octo"})
+        self.server.routes["/user/orgs"] = (403, {}, {"message": "Resource not accessible by personal access token"})
+
+        code, body, _o, _e = self.cli("resources", "github", "owners")
+
+        self.assertEqual(code, 0)
+        self.assertEqual(body["items"], [{"value": "octo", "label": "octo", "kind": "user"}])
+        self.assertTrue(body["truncated"])
+        self.assertEqual([entry["path"] for entry in self.server.log[-2:]], ["/user", "/user/orgs"])
+
+    def test_github_owners_fails_when_the_login_itself_cannot_be_read(self):
+        self.connect_github()
+        self.server.routes["/user"] = (200, {}, {"id": 1})
+
+        code, _body, _o, _e = self.cli("resources", "github", "owners")
+
+        self.assertNotEqual(code, 0)
+
     def test_github_repos_not_truncated_without_a_next_link(self):
         self.connect_github()
         self.server.routes["/user/repos"] = (200, {}, [{"full_name": "octo/a"}])

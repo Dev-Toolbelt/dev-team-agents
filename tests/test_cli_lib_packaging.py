@@ -83,5 +83,24 @@ class CliLibPackagingTest(unittest.TestCase):
         self.assertEqual(sorted(_windows_list()), sorted(_install_cli_list()))
 
 
+class PackageSubdirectoryTest(unittest.TestCase):
+    """The Homebrew formula installs the package by glob, one directory at a time.
+
+    `install-cli.sh` and the Windows build copy `scripts/lib/devteam` whole; the formula does not,
+    so a new subdirectory with files the CLI reads is missing from that channel until it is named.
+    """
+
+    def test_formula_installs_every_package_subdirectory_that_holds_files(self):
+        formula = (REPO_ROOT / "packaging" / "homebrew" / "devteam.rb").read_text(encoding="utf-8")
+        package = REPO_ROOT / "scripts" / "lib" / "devteam"
+        for child in sorted(package.iterdir()):
+            if not child.is_dir() or child.name == "__pycache__":
+                continue
+            if not any(p.is_file() and p.suffix in (".py", ".json", ".mjs") for p in child.iterdir()):
+                continue
+            with self.subTest(directory=child.name):
+                self.assertIn('(libexec/"scripts/lib/devteam/{}").install'.format(child.name), formula)
+
+
 if __name__ == "__main__":
     unittest.main()

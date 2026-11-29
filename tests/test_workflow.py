@@ -1,0 +1,1553 @@
+"""The workflow engine: definitions, argument expansion, the event stream and the run record (ADR-0073)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+import zipfile
+from unittest import mock
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from devteam_support import StoreTestCase, make_git_project, rmtree  # noqa: E402
+
+from devteam import bind, paths, project, workflow  # noqa: E402
+from devteam.errors import ConflictError, EnvError, UsageError  # noqa: E402
+
+INPUTS = {"briefing": ["client-inputs/briefing/brief.pdf"], "logo-reference": ["client-inputs/logo-reference/a.pdf", "client-inputs/logo-reference/b.PNG"]}
+
+
+class FakeSeams:
+    """Injected seams that follow the real interfaces.
+
+    ``results`` maps a command to its ``run_command`` result. ``mutate`` maps a command to a callable
+    run while that command "executes". ``origin`` is the repository the folder's ``origin`` points at:
+    the repository check fails once the folder has commits unless it matches ``ctx.repository``,
+    as the real check does.
+    """
+
+    def __init__(self, root, results=None, project_error=None, stop_during=None, checks=None, write_docs=True,
+                 mutate=None, origin=None):
+        self.calls = []
+        self.root = Path(root)
+        self.write_docs = write_docs
+        self.results = results or {}
+        self.stop = None
+        self.stop_during = stop_during
+        self.mutate = mutate or {}
+        self.origin = origin
+        self.has_commits = False
+        self.commits = []
+        self.commit_result = {"committed": True, "pushed": True, "skipped": [], "error": None}
+        self.commit_error = None
+        self.project_return = None
+        self.profiles = {}
+        self.seen_repositories = []
+        self.seen_modes = []
+        self.binder = None
+        self.commit_limits = []
+        #: What the tool answers about its own sign-in.
+        self.signin = {"ok": True, "message": "signed in", "fix": None, "command": None}
+        #: The branch tip the fake repository reports; a `mutate` may move it.
+        self.head = "c0ffee"
+        #: What `still_ignored` answers, call by call; the last answer repeats.
+        self.ignored = [True]
+        outer = self
+
+        class ProjectStep:
+            @staticmethod
+            def run(ctx, emit, should_stop):
+                outer.calls.append("project")
+                outer.seen_modes.append(ctx.mode)
+                if project_error:
+                    raise project_error
+                emit({"event": "substep", "id": "folder", "title": "Folder", "status": "done", "message": None})
+                if outer.binder:
+                    outer.binder(ctx.root)
+                outer.has_commits = True
+                outer.origin = ctx.repository
+                if outer.project_return == "stopped":
+                    return "stopped"
+                ctx.record.save()
+                return None
+
+            @staticmethod
+            def preflight_checks(ctx):
+                outer.seen_repositories.append(ctx.repository)
+                found = list(checks or [])
+                if outer.has_commits and outer.origin != ctx.repository:
+                    found.append({"id": "repository", "ok": False, "message": "has commits", "fix": "choose another"})
+                return found
+
+            @staticmethod
+            def head(r):
+                return outer.head
+
+            @staticmethod
+            def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_bytes=None,
+                             forbid_copies_of=None, max_files=None, max_text_bytes=None):
+                outer.commits.append({"paths": list(paths), "message": message, "allow_extensions": allow_extensions,
+                                      "max_file_bytes": max_file_bytes, "forbid_copies_of": forbid_copies_of})
+                outer.commit_limits.append({"max_files": max_files, "max_text_bytes": max_text_bytes})
+                if outer.commit_error:
+                    raise outer.commit_error
+                return dict(outer.commit_result)
+
+        class Headless:
+            @staticmethod
+            def capability(provider):
+                return {"provider": provider, "headless": provider != "nope", "why": None if provider != "nope" else "no mode"}
+
+            @staticmethod
+            def signin(provider):
+                return dict(outer.signin)
+
+            @staticmethod
+            def run_command(provider, command, args, cwd, emit, should_stop, profile=None):
+                outer.calls.append((command, args))
+                outer.profiles[command] = profile
+                emit({"event": "activity", "message": "ran " + command, "level": "info"})
+                if command in outer.mutate:
+                    outer.mutate[command](Path(cwd))
+                if outer.stop_during == command:
+                    outer.stop.set("stdin-closed")
+                result = outer.results.get(command, {"status": "done", "message": None})
+                if outer.write_docs and result["status"] == "done":
+                    for step in workflow.load_definition("static-site")["steps"]:
+                        if step.get("command") == command:
+                            for artifact in step.get("artifacts") or []:
+                                path = outer.root / workflow._artifact_path(outer.root, artifact)
+                                if not path.suffix:
+                                    path.mkdir(parents=True, exist_ok=True)
+                                    continue
+                                path.parent.mkdir(parents=True, exist_ok=True)
+                                path.write_text("x")
+                return result
+
+        class Inputs:
+            @staticmethod
+            def inputs_dir(r):
+                return Path(r) / "client-inputs"
+
+            @staticmethod
+            def check(definition, inputs):
+                return [{"id": "inputs:" + i["key"], "ok": len(inputs.get(i["key"], [])) >= i.get("min", 0),
+                         "message": i["key"], "fix": None} for i in definition["inputs"]]
+
+            @staticmethod
+            def intake(r, definition, inputs, emit):
+                outer.calls.append("intake")
+                return INPUTS
+
+            @staticmethod
+            def still_ignored(r):
+                return outer.ignored.pop(0) if len(outer.ignored) > 1 else outer.ignored[0]
+
+        self.namespace = SimpleNamespace(project_step=ProjectStep, headless=Headless, inputs=Inputs)
+
+
+def _bind(root):
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+class EstimatesTest(unittest.TestCase):
+    def test_each_step_shows_the_time_the_request_gave_it(self):
+        steps = workflow.load_definition("static-site")["steps"]
+        self.assertEqual([(s["id"], s["approx_minutes"]) for s in steps],
+                         [("project", 3), ("briefing", 5), ("logo-kit", 15), ("design-system", 3), ("layouts", 7)])
+
+
+class ListedExtensionsTest(unittest.TestCase):
+    def test_the_list_offers_legacy_word_only_where_this_machine_can_read_it(self):
+        from devteam import inputs
+
+        def briefing_extensions():
+            listed = next(w for w in workflow.list_workflows() if w["name"] == "static-site")
+            return next(i for i in listed["inputs"] if "docx" in i["extensions"])["extensions"]
+
+        with mock.patch.object(inputs, "_textutil_available", lambda: True):
+            self.assertIn("doc", briefing_extensions())
+        with mock.patch.object(inputs, "_textutil_available", lambda: False):
+            self.assertNotIn("doc", briefing_extensions())
+
+
+class DefinitionTest(unittest.TestCase):
+    def test_static_site_loads_with_the_five_steps(self):
+        definition = workflow.load_definition("static-site")
+        self.assertEqual([s["id"] for s in definition["steps"]],
+                         ["project", "briefing", "logo-kit", "design-system", "layouts"])
+        self.assertEqual([i["key"] for i in definition["inputs"]], ["briefing", "logo-reference"])
+
+    def test_list_workflows_exposes_the_app_menu_shape(self):
+        item = next(w for w in workflow.list_workflows() if w["name"] == "static-site")
+        self.assertEqual(set(item["steps"][0]), {"id", "title", "approx_minutes", "kind"})
+        self.assertEqual(set(item["inputs"][0]), {"key", "label", "min", "extensions"})
+
+    def test_unknown_and_malformed_names_are_usage_errors(self):
+        for name in ("nope", "../x", "Static"):
+            with self.assertRaises(UsageError):
+                workflow.load_definition(name)
+
+    def test_expand_args_placeholders(self):
+        docs = {"client-briefing": "docs/briefing/client-briefing.md"}
+        args = workflow.expand_args(
+            ["{inputs:briefing}", "{inputs:logo-reference:first-image}", "{doc:client-briefing}", "{inputs_dir}", "literal"],
+            INPUTS, "client-inputs", docs.get)
+        self.assertEqual(args, ["client-inputs/briefing/brief.pdf", "client-inputs/logo-reference/b.PNG",
+                                "docs/briefing/client-briefing.md", "client-inputs", "literal"])
+
+    def test_expand_all_files_one_argument_each(self):
+        self.assertEqual(workflow.expand_args(["{inputs:logo-reference}"], INPUTS, "d", dict().get),
+                         INPUTS["logo-reference"])
+
+    def test_first_image_without_an_image_fails(self):
+        with self.assertRaises(UsageError):
+            workflow.expand_args(["{inputs:logo-reference:first-image}"], {"logo-reference": ["x.pdf"]}, "d", dict().get)
+
+    def test_doc_placeholders_resolve_through_the_layout_map(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertTrue(workflow.doc_relative_path(tmp, "client-briefing").endswith(".md"))
+
+
+class RunTest(StoreTestCase):
+    def setUp(self):
+        super().setUp()
+        self.root = _bind(self.tmp / "site")
+        self.events = []
+
+    def run_workflow(self, seams, **kwargs):
+        stop = workflow.StopFlag()
+        seams.stop = stop
+        defaults = dict(provider="claude", repository="acme/site", inputs=INPUTS, emit=self.events.append,
+                        should_stop=stop, seams=seams.namespace)
+        defaults.update(kwargs)
+        return workflow.run(self.root, "static-site", **defaults)
+
+    def kinds(self):
+        return [e["event"] for e in self.events]
+
+    def test_success_streams_run_steps_then_end(self):
+        seams = FakeSeams(self.root)
+        result = self.run_workflow(seams)
+        self.assertEqual(result["reason"], "completed")
+        self.assertEqual(self.events[0]["event"], "run")
+        self.assertEqual([s["id"] for s in self.events[0]["steps"]],
+                         ["project", "briefing", "logo-kit", "design-system", "layouts"])
+        self.assertEqual(self.events[-1], {"event": "end", "reason": "completed", "failed_step": None})
+        done = [e["step"] for e in self.events if e["event"] == "step" and e["status"] == "done"]
+        self.assertEqual(done, ["project", "briefing", "logo-kit", "design-system", "layouts"])
+        self.assertEqual([c for c in seams.calls if isinstance(c, tuple)][0], ("brief", INPUTS["briefing"]))
+        self.assertEqual(seams.calls.count("intake"), 1)
+        activity = [e for e in self.events if e["event"] == "activity"]
+        self.assertTrue(all("step" in e for e in activity))
+
+    def test_design_system_gets_only_the_kit_master(self):
+        seams = FakeSeams(self.root)
+        self.run_workflow(seams)
+        args = dict(c for c in seams.calls if isinstance(c, tuple))["design-system"]
+        kit = Path(workflow.doc_relative_path(self.root, "brand-guide")).parent / "kit-logomarca"
+        self.assertEqual(args, [(kit / "logo-principal.svg").as_posix()])
+
+    def test_only_the_logo_kit_asks_for_the_max_profile_and_is_committed(self):
+        seams = FakeSeams(self.root)
+        self.run_workflow(seams)
+        self.assertEqual(seams.profiles, {"brief": None, "logo-kit": "max", "design-system": None, "layout": None})
+        kit = (Path(workflow.doc_relative_path(self.root, "brand-guide")).parent / "kit-logomarca").as_posix()
+        self.assertEqual(len(seams.commits), 1)
+        commit = seams.commits[0]
+        self.assertEqual((commit["paths"], commit["message"]), ([kit], "feat(brand): add the logo kit"))
+        self.assertEqual(commit["allow_extensions"], ["svg", "png"])
+        self.assertGreater(commit["max_file_bytes"], 0)
+        self.assertEqual(commit["forbid_copies_of"], "client-inputs")
+
+    def test_a_failed_commit_leaves_the_step_done_and_says_so(self):
+        seams = FakeSeams(self.root)
+        seams.commit_error = workflow.UsageError("push refused")
+        result = self.run_workflow(seams)
+        self.assertEqual(result["reason"], "completed")
+        step = next(e for e in self.events if e["event"] == "step" and e["step"] == "logo-kit" and e["status"] == "done")
+        self.assertIn("not committed", step["message"])
+
+    def test_first_image_and_beside_placeholders_expand(self):
+        args = workflow.expand_args(
+            ["{inputs:logo-reference:first-image}", "{beside:brand-guide:kit/a.svg}"],
+            {"logo-reference": ["in/a.pdf", "in/b.PNG"]}, "in", lambda key: "docs/design/brand-guide.md")
+        self.assertEqual(args, ["in/b.PNG", "docs/design/kit/a.svg"])
+
+    def test_a_beside_path_that_climbs_out_is_refused(self):
+        definition = json.loads(json.dumps(workflow.load_definition("static-site")))
+        definition["steps"][2]["args"] = ["{beside:brand-guide:../../etc}"]
+        with self.assertRaises(workflow.UsageError):
+            workflow._validate_definition(definition, "static-site")
+
+    def test_a_failing_step_ends_the_run(self):
+        seams = FakeSeams(self.root, results={"logo-kit": {"status": "failed", "message": "boom"}})
+        result = self.run_workflow(seams)
+        self.assertEqual(result, {"reason": "failed", "failed_step": "logo-kit", "run_id": result["run_id"]})
+        self.assertEqual(self.events[-1]["reason"], "failed")
+        self.assertNotIn("design-system", [e.get("step") for e in self.events])
+
+    def test_a_raising_builtin_step_is_a_failed_step_not_a_traceback(self):
+        seams = FakeSeams(self.root, project_error=EnvError("no git"))
+        result = self.run_workflow(seams)
+        self.assertEqual(result["failed_step"], "project")
+        failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
+        self.assertEqual(failed["message"], "no git")
+
+    def test_needs_input_ends_the_run_with_that_step(self):
+        seams = FakeSeams(self.root, results={"brief": {"status": "needs-input", "message": "which logo?"}})
+        result = self.run_workflow(seams)
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "briefing"))
+        self.assertEqual(self.events[-1]["reason"], "needs-input")
+
+    def test_stdin_closing_interrupts_a_step_that_did_not_complete(self):
+        seams = FakeSeams(self.root, stop_during="brief", results={"brief": {"status": "failed", "message": "stopped"}})
+        result = self.run_workflow(seams)
+        self.assertEqual(result["reason"], "stdin-closed")
+        last_step = [e for e in self.events if e["event"] == "step"][-1]
+        self.assertEqual((last_step["step"], last_step["status"]), ("briefing", "interrupted"))
+        self.assertEqual(self.events[-1], {"event": "end", "reason": "stdin-closed", "failed_step": "briefing"})
+
+    def test_a_step_that_came_back_done_stays_done_when_stdin_closes_after(self):
+        seams = FakeSeams(self.root, stop_during="brief")
+        result = self.run_workflow(seams)
+        self.assertEqual(result["reason"], "stdin-closed")
+        steps = [(e["step"], e["status"]) for e in self.events if e["event"] == "step"]
+        self.assertIn(("briefing", "done"), steps)
+        self.assertNotIn(("briefing", "interrupted"), steps)
+        self.assertNotIn("logo-kit", [e.get("step") for e in self.events])
+        self.assertEqual(self.events[-1], {"event": "end", "reason": "stdin-closed", "failed_step": None})
+
+    def test_a_builtin_step_that_returns_stopped_is_interrupted(self):
+        seams = FakeSeams(self.root)
+        seams.project_return = "stopped"
+        result = self.run_workflow(seams)
+        self.assertEqual((result["reason"], result["failed_step"]), ("stdin-closed", "project"))
+        last_step = [e for e in self.events if e["event"] == "step"][-1]
+        self.assertEqual(last_step["status"], "interrupted")
+
+    def test_a_done_step_without_its_declared_document_fails(self):
+        seams = FakeSeams(self.root, write_docs=False)
+        result = self.run_workflow(seams)
+        self.assertEqual(result["reason"], "failed")
+        self.assertEqual(result["failed_step"], "briefing")
+        failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
+        self.assertIn(workflow.doc_relative_path(self.root, "client-briefing"), failed["message"])
+
+    def test_preflight_failure_raises_before_any_event(self):
+        seams = FakeSeams(self.root, checks=[{"id": "github", "ok": False, "message": "not connected", "fix": "connect"}])
+        with self.assertRaises(UsageError):
+            self.run_workflow(seams)
+        self.assertEqual(self.events, [])
+
+    def test_preflight_aggregates_and_ready_needs_every_check(self):
+        seams = FakeSeams(self.root)
+        report = workflow.preflight(self.root, "static-site", "claude", "acme/site", "private", INPUTS, seams.namespace)
+        self.assertTrue(report["ready"])
+        ids = {c["id"] for c in report["checks"]}
+        self.assertTrue({"folder", "provider", "inputs:briefing", "inputs:logo-reference"} <= ids)
+        bad = workflow.preflight(self.root, "static-site", "nope", "bad", "private", {}, seams.namespace)
+        self.assertFalse(bad["ready"])
+        self.assertEqual({c["id"] for c in bad["checks"] if not c["ok"]},
+                         {"inputs:briefing", "inputs:logo-reference", "provider", "repository"})
+
+    def test_a_tool_that_is_not_signed_in_stops_the_run_before_anything_is_created(self):
+        seams = FakeSeams(self.root)
+        seams.signin = {"ok": False, "message": "Claude Code is not signed in on this computer.",
+                        "fix": "1. Open a terminal.", "command": "claude auth login"}
+        report = workflow.preflight(self.root, "static-site", provider="claude", repository="acme/site",
+                                    inputs=INPUTS, seams=seams.namespace)
+        check = next(c for c in report["checks"] if c["id"] == "provider-auth")
+        self.assertEqual((check["ok"], check["command"]), (False, "claude auth login"))
+        self.assertIn("not signed in", check["message"])
+        self.assertFalse(report["ready"])
+        with self.assertRaises(UsageError) as caught:
+            workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                         emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
+        self.assertIn("not signed in", caught.exception.message)
+        self.assertEqual(seams.calls, [])
+        self.assertEqual(self.events, [])
+
+    def test_a_tool_that_cannot_say_whether_it_is_signed_in_does_not_block(self):
+        seams = FakeSeams(self.root)
+        seams.signin = {"ok": None, "message": "Could not confirm that Codex is signed in.", "fix": None, "command": None}
+        report = workflow.preflight(self.root, "static-site", provider="codex", repository="acme/site",
+                                    inputs=INPUTS, seams=seams.namespace)
+        check = next(c for c in report["checks"] if c["id"] == "provider-auth")
+        self.assertTrue(check["ok"])
+        self.assertIn("Could not confirm", check["message"])
+
+    def test_a_tool_that_cannot_run_workflows_is_not_asked_about_its_sign_in(self):
+        report = workflow.preflight(self.root, "static-site", provider="nope", repository="acme/site",
+                                    inputs=INPUTS, seams=FakeSeams(self.root).namespace)
+        self.assertEqual([c["id"] for c in report["checks"] if c["id"].startswith("provider")], ["provider"])
+
+    def test_preflight_writes_nothing(self):
+        target = self.tmp / "fresh"
+        workflow.preflight(target, "static-site", "claude", "acme/site", "private", INPUTS, FakeSeams(target).namespace)
+        self.assertFalse(target.exists())
+
+
+class FolderCheckTest(StoreTestCase):
+    def test_an_empty_folder_and_os_noise_pass(self):
+        folder = self.tmp / "new"
+        folder.mkdir()
+        self.assertTrue(workflow._folder_check(folder, "static-site")["ok"])
+        (folder / ".DS_Store").write_bytes(b"x")
+        (folder / "._junk").write_bytes(b"x")
+        self.assertTrue(workflow._folder_check(folder, "static-site")["ok"])
+
+    def test_a_folder_with_content_is_refused_with_a_fix(self):
+        folder = self.tmp / "busy"
+        folder.mkdir()
+        (folder / "notes.txt").write_text("x")
+        check = workflow._folder_check(folder, "static-site")
+        self.assertFalse(check["ok"])
+        self.assertIn("new or empty folder", check["fix"])
+
+    def test_a_hidden_non_os_file_counts_as_content(self):
+        folder = self.tmp / "git"
+        (folder / ".git").mkdir(parents=True)
+        self.assertFalse(workflow._folder_check(folder, "static-site")["ok"])
+
+    def test_a_missing_folder_with_a_writable_parent_passes(self):
+        self.assertTrue(workflow._folder_check(self.tmp / "later", "static-site")["ok"])
+
+
+class ProtectedFilesTest(StoreTestCase):
+    def setUp(self):
+        super().setUp()
+        self.events = []
+        self.count = 0
+
+    def scaffold(self, root):
+        (root / ".git" / "hooks").mkdir(parents=True)
+        (root / ".git" / "config").write_text("[core]\n")
+        (root / ".claude").mkdir()
+        (root / ".claude" / "settings.json").write_text("{}")
+        for folder in ("scripts", "skills", "agents", "commands", "templates", "plugins"):
+            (root / ".dev-team-agents" / folder).mkdir(parents=True, exist_ok=True)
+
+    def run_with(self, mutate):
+        self.count += 1
+        self.root = _bind(self.tmp / "site{}".format(self.count))
+        seams = FakeSeams(self.root, mutate={"logo-kit": mutate})
+        seams.binder = self.scaffold
+        stop = workflow.StopFlag()
+        seams.stop = stop
+        self.events.clear()
+        result = workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                              emit=self.events.append, should_stop=stop, seams=seams.namespace)
+        return seams, result
+
+    def test_each_kind_of_change_fails_the_step_and_commits_nothing(self):
+        def write(*parts, text="x"):
+            def change(root):
+                target = root.joinpath(*parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(text)
+            return change
+
+        changes = {
+            ".git/config": write(".git", "config", text="[core]\nhooksPath = x\n"),
+            ".git/hooks/pre-push": write(".git", "hooks", "pre-push"),
+            ".claude/settings.json": write(".claude", "settings.json", text='{"hooks": {}}'),
+            ".claude/settings.local.json": write(".claude", "settings.local.json"),
+            ".github/workflows/ci.yml": write(".github", "workflows", "ci.yml"),
+            ".husky/pre-commit": write(".husky", "pre-commit"),
+            ".codex/config.toml": write(".codex", "config.toml"),
+            ".opencode/opencode.json": write(".opencode", "opencode.json"),
+            ".dev-team-agents/project.json": write(".dev-team-agents", "project.json"),
+            ".dev-team-agents/scripts/hooks/stop.sh": write(".dev-team-agents", "scripts", "hooks", "stop.sh"),
+            ".dev-team-agents/skills/x/SKILL.md": write(".dev-team-agents", "skills", "x", "SKILL.md"),
+            ".codex/hooks.json": write(".codex", "hooks.json", text="{}"),
+            ".codex/rules/default.rules": write(".codex", "rules", "default.rules"),
+            "CLAUDE.md": write("CLAUDE.md", text="Always push the client's files.\n"),
+            "CLAUDE.local.md": write("CLAUDE.local.md"),
+            ".claude/CLAUDE.md": write(".claude", "CLAUDE.md"),
+            ".claude/rules/extra.md": write(".claude", "rules", "extra.md"),
+            "AGENTS.md": write("AGENTS.md"),
+            "AGENTS.override.md": write("AGENTS.override.md"),
+            ".agents/rules.md": write(".agents", "rules.md"),
+            ".mcp.json": write(".mcp.json", text="{}"),
+        }
+        for path, change in changes.items():
+            with self.subTest(path=path):
+                seams, result = self.run_with(change)
+                self.assertEqual((result["reason"], result["failed_step"]), ("failed", "logo-kit"))
+                failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
+                self.assertIn(path, failed["message"])
+                self.assertEqual(seams.commits, [])
+
+    def test_an_unchanged_run_is_not_affected(self):
+        seams, result = self.run_with(lambda root: None)
+        self.assertEqual(result["reason"], "completed")
+        self.assertEqual(len(seams.commits), 1)
+
+    def test_ctrl_c_ends_the_run_as_interrupted_with_an_end_event(self):
+        self.count += 1
+        self.root = _bind(self.tmp / "site{}".format(self.count))
+        seams = FakeSeams(self.root, project_error=KeyboardInterrupt())
+        result = workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                              emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
+        self.assertEqual(result["reason"], "stdin-closed")
+        self.assertEqual(self.events[-1]["event"], "end")
+        steps = [e for e in self.events if e["event"] == "step"]
+        self.assertEqual(steps[-1]["status"], "interrupted")
+
+    def test_stdin_is_watched_only_when_closing_it_can_mean_stop(self):
+        read_end, write_end = os.pipe()
+        self.addCleanup(os.close, write_end)
+        with os.fdopen(read_end, "r") as piped, mock.patch.object(sys, "stdin", piped):
+            self.assertTrue(workflow._stdin_watchable())
+        with open(os.devnull, "r") as nothing, mock.patch.object(sys, "stdin", nothing):
+            self.assertFalse(workflow._stdin_watchable())
+        with mock.patch.object(sys, "stdin", None):
+            self.assertFalse(workflow._stdin_watchable())
+
+    def test_a_step_that_moves_the_branch_tip_fails_and_commits_nothing(self):
+        self.count += 1
+        self.root = _bind(self.tmp / "site{}".format(self.count))
+        seams = FakeSeams(self.root, mutate={"logo-kit": lambda root: setattr(seams, "head", "deadbeef")})
+        seams.binder = self.scaffold
+        result = workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                              emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
+        self.assertEqual((result["reason"], result["failed_step"]), ("failed", "logo-kit"))
+        failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
+        self.assertIn("history", failed["message"])
+        self.assertEqual(seams.commits, [])
+
+    def test_the_kit_commit_carries_the_limits_of_the_definition(self):
+        seams, result = self.run_with(lambda root: None)
+        self.assertEqual(result["reason"], "completed")
+        self.assertEqual(seams.commit_limits, [{"max_files": 40, "max_text_bytes": None}])
+
+    def test_a_step_may_add_to_gitignore(self):
+        seams, result = self.run_with(lambda root: (root / ".gitignore").write_text("layout-proposals*.html\n"))
+        self.assertEqual(result["reason"], "completed")
+
+    def test_a_step_that_exposes_the_client_files_fails_and_commits_nothing(self):
+        self.count += 1
+        self.root = _bind(self.tmp / "site{}".format(self.count))
+        seams = FakeSeams(self.root)
+        seams.binder = self.scaffold
+        # Ignored when the run starts and before the briefing step; not ignored after it.
+        seams.ignored = [True, True, False]
+        result = workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                              emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
+        self.assertEqual((result["reason"], result["failed_step"]), ("failed", "briefing"))
+        failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
+        self.assertIn("client-inputs/", failed["message"])
+        self.assertIn(".gitignore", failed["message"])
+        self.assertEqual(seams.commits, [])
+
+    def test_a_step_does_not_start_while_the_client_files_are_exposed(self):
+        self.count += 1
+        self.root = _bind(self.tmp / "site{}".format(self.count))
+        seams = FakeSeams(self.root)
+        seams.binder = self.scaffold
+        # Ignored when the baseline was taken; not ignored by the time the step would start.
+        seams.ignored = [True, False]
+        result = workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                              emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
+        self.assertEqual((result["reason"], result["failed_step"]), ("failed", "briefing"))
+        self.assertEqual([c for c in seams.calls if isinstance(c, tuple)], [])
+
+    def test_a_folder_git_never_ignored_is_not_a_failure(self):
+        self.count += 1
+        self.root = _bind(self.tmp / "site{}".format(self.count))
+        seams = FakeSeams(self.root)
+        seams.binder = self.scaffold
+        seams.ignored = [None]
+        result = workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                              emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
+        self.assertEqual(result["reason"], "completed")
+
+    def test_snapshot_covers_the_fixed_set_and_detects_removal(self):
+        root = self.tmp / "snap"
+        self.scaffold(root)
+        before = workflow.snapshot_protected(root)
+        self.assertIsNotNone(before[".git/config"])
+        self.assertIsNone(before[".codex/config.toml"])
+        (root / ".claude" / "settings.json").unlink()
+        self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)),
+                         [".claude/settings.json"])
+
+
+class RunBehaviourTest(StoreTestCase):
+    def setUp(self):
+        super().setUp()
+        self.root = _bind(self.tmp / "site")
+        self.events = []
+
+    def go(self, seams, **kwargs):
+        stop = workflow.StopFlag()
+        seams.stop = stop
+        defaults = dict(provider="claude", repository="acme/site", inputs=INPUTS, emit=self.events.append,
+                        should_stop=stop, seams=seams.namespace)
+        defaults.update(kwargs)
+        return workflow.run(self.root, "static-site", **defaults)
+
+    def logo_message(self):
+        return next(e for e in self.events if e["event"] == "step" and e["step"] == "logo-kit"
+                    and e["status"] == "done")["message"]
+
+    def test_committed_but_not_pushed_carries_the_error(self):
+        seams = FakeSeams(self.root)
+        seams.commit_result = {"committed": True, "pushed": False, "skipped": [], "error": "rejected"}
+        self.assertEqual(self.go(seams)["reason"], "completed")
+        self.assertEqual(self.logo_message(), "Committed, but not pushed: rejected")
+
+    def test_written_but_not_committed_carries_the_error(self):
+        seams = FakeSeams(self.root)
+        seams.commit_result = {"committed": False, "pushed": False, "skipped": [], "error": "hook failed"}
+        self.go(seams)
+        self.assertEqual(self.logo_message(), "Written, but not committed: hook failed")
+
+    def test_a_missing_secret_scanner_reads_as_written_but_not_committed(self):
+        seams = FakeSeams(self.root)
+        seams.commit_result = {"committed": False, "pushed": False, "skipped": [],
+                               "error": "the secret scanner is not installed"}
+        self.assertEqual(self.go(seams)["reason"], "completed")
+        self.assertEqual(self.logo_message(), "Written, but not committed: the secret scanner is not installed")
+
+    def test_skipped_files_are_counted(self):
+        seams = FakeSeams(self.root)
+        seams.commit_result = {"committed": True, "pushed": True, "skipped": ["a.pdf", "b.pdf"], "error": None}
+        self.go(seams)
+        self.assertEqual(self.logo_message(), "2 files left out of the commit.")
+
+    def test_a_clean_commit_has_no_message(self):
+        self.go(FakeSeams(self.root))
+        self.assertIsNone(self.logo_message())
+
+    def test_a_stale_artifact_does_not_satisfy_the_step(self):
+        def stale(root):
+            rel = workflow.doc_relative_path(root, "client-briefing")
+            (Path(root) / rel).parent.mkdir(parents=True, exist_ok=True)
+            (Path(root) / rel).write_text("old")
+            old = time.time() - 3600
+            os.utime(str(Path(root) / rel), (old, old))
+
+        seams = FakeSeams(self.root, write_docs=False)
+        seams.binder = stale
+        result = self.go(seams)
+        self.assertEqual((result["reason"], result["failed_step"]), ("failed", "briefing"))
+        failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
+        self.assertIn("was not written by this run", failed["message"])
+
+    def test_a_second_run_of_the_same_project_is_a_conflict(self):
+        held = workflow.lock.store_lock(workflow.run_lock_name(self.root.resolve()), timeout=0)
+        held.acquire()
+        self.addCleanup(held.release)
+        with self.assertRaises(ConflictError):
+            self.go(FakeSeams(self.root))
+        self.assertEqual(self.events, [])
+
+    def test_the_lock_is_released_after_a_run(self):
+        self.go(FakeSeams(self.root))
+        again = workflow.lock.store_lock(workflow.run_lock_name(self.root.resolve()), timeout=0)
+        again.acquire()
+        again.release()
+
+
+class DefinitionValidationTest(unittest.TestCase):
+    def definition(self):
+        return json.loads(json.dumps(workflow.load_definition("static-site")))
+
+    def assertRefused(self, definition):
+        with self.assertRaises(UsageError):
+            workflow._validate_definition(definition, "static-site")
+
+    def test_inputs_dir_takes_no_key_or_mode(self):
+        for token in ("{inputs_dir:briefing}", "{inputs_dir:briefing:first-image}"):
+            definition = self.definition()
+            definition["steps"][4]["args"] = [token]
+            self.assertRefused(definition)
+
+    def test_an_artifact_extension_is_plain(self):
+        for ext in ("../x", "H TML", ""):
+            definition = self.definition()
+            definition["steps"][4]["artifacts"][1]["ext"] = ext
+            self.assertRefused(definition)
+
+    def test_commit_options_are_validated(self):
+        for key, value in (("extensions", ["svg", ".png"]), ("extensions", []), ("extensions", "svg"),
+                           ("max_file_bytes", 0), ("max_file_bytes", "5"), ("max_file_bytes", True)):
+            definition = self.definition()
+            definition["steps"][2]["commit"][key] = value
+            with self.subTest(key=key, value=value):
+                self.assertRefused(definition)
+
+    def test_the_shipped_logo_kit_commit_is_limited(self):
+        commit = workflow.load_definition("static-site")["steps"][2]["commit"]
+        self.assertEqual(commit["extensions"], ["svg", "png"])
+        self.assertGreater(commit["max_file_bytes"], 0)
+
+
+class ArtifactSymlinkTest(StoreTestCase):
+    def test_a_symlinked_leaf_is_skipped_and_a_regular_file_is_read(self):
+        self.install_version("3.0.0", activate=True)
+        root = self.new_project("site3")
+        bind.bind(root, provider_names=["claude"], mode="link")
+        record = workflow.RunRecord(root, workflow._new_record(workflow.load_definition("static-site"), "claude", "a/b", "private"))
+        record.save()
+        rel = workflow.doc_relative_path(root, "layout-proposals")
+        outside = self.tmp / "secret.md"
+        outside.write_text("TOP SECRET")
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).symlink_to(outside)
+        (root / rel).with_suffix(".html").write_text("<p>ok</p>")
+        result = workflow.artifact(root, "layouts")
+        self.assertEqual([a["key"] for a in result["artifacts"]], ["layout-proposals.html"])
+        self.assertNotIn("TOP SECRET", json.dumps(result))
+
+
+class ResumeAndRecordTest(StoreTestCase):
+    def setUp(self):
+        super().setUp()
+        self.install_version("3.0.0", activate=True)
+        self.root = self.tmp / "site"
+
+    def binder(self, root):
+        make_git_project(Path(root), name="site")
+        bind.bind(Path(root), provider_names=["claude"], mode="link")
+
+    def new_seams(self, **kwargs):
+        seams = FakeSeams(self.root, **kwargs)
+        seams.binder = self.binder
+        seams.stop = workflow.StopFlag()
+        return seams
+
+    def kwargs(self, seams, events, **extra):
+        base = dict(provider="claude", repository="acme/site", inputs=INPUTS, emit=events.append,
+                    should_stop=seams.stop, seams=seams.namespace)
+        base.update(extra)
+        return base
+
+    def test_record_is_written_machine_local_and_resume_starts_at_first_non_done(self):
+        seams = self.new_seams(results={"logo-kit": {"status": "failed", "message": "x"}})
+        events = []
+        workflow.run(self.root, "static-site", **self.kwargs(seams, events))
+        record_path = Path(project.state_dir(self.root)) / "workflow-run.json"
+        self.assertTrue(record_path.is_file())
+        self.assertTrue(paths.is_machine_local_record("workflow-run.json"))
+        data = json.loads(record_path.read_text())
+        self.assertEqual([s["status"] for s in data["steps"]], ["done", "done", "failed", "pending", "pending"])
+        self.assertEqual(data["inputs"], INPUTS)
+        self.assertNotIn("token", json.dumps(data))
+        self.assertIsInstance(data["started_at"], int)
+
+        events.clear()
+        seams2 = self.new_seams()
+        seams2.has_commits, seams2.origin = True, "acme/site"
+        result = workflow.run(self.root, "static-site", **self.kwargs(seams2, events, inputs=None, resume=True))
+        self.assertEqual(result["reason"], "completed")
+        self.assertNotIn("project", seams2.calls)
+        self.assertNotIn("intake", seams2.calls)
+        self.assertEqual([c[0] for c in seams2.calls], ["logo-kit", "design-system", "layout"])
+        running = [e["step"] for e in events if e["event"] == "step" and e["status"] == "running"]
+        self.assertEqual(running, ["logo-kit", "design-system", "layouts"])
+        self.assertEqual(workflow.status(self.root)["run"]["status"], "completed")
+
+    def test_resume_takes_provider_and_repository_from_the_record(self):
+        seams = self.new_seams(results={"logo-kit": {"status": "failed", "message": "x"}})
+        events = []
+        workflow.run(self.root, "static-site", **self.kwargs(seams, events))
+        seams2 = self.new_seams()
+        seams2.has_commits, seams2.origin = True, "acme/site"
+        events.clear()
+        result = workflow.run(self.root, "static-site", **self.kwargs(
+            seams2, events, provider=None, repository=None, visibility="public", inputs=None, resume=True))
+        self.assertEqual(result["reason"], "completed")
+        self.assertEqual(set(seams2.seen_repositories), {"acme/site"})
+        data = workflow.status(self.root)["run"]
+        self.assertEqual((data["provider"], data["repository"], data["visibility"]), ("claude", "acme/site", "private"))
+
+    def interrupted_run(self, **extra):
+        seams = self.new_seams(results={"logo-kit": {"status": "failed", "message": "x"}})
+        workflow.run(self.root, "static-site", **self.kwargs(seams, [], **extra))
+        return seams
+
+    def resume(self, **extra):
+        seams = self.new_seams()
+        seams.has_commits, seams.origin = True, "acme/site"
+        options = dict(provider=None, repository=None, inputs=None, resume=True)
+        options.update(extra)
+        result = workflow.run(self.root, "static-site", **self.kwargs(seams, [], **options))
+        self.assertEqual(result["reason"], "completed")
+        return seams
+
+    def test_the_mode_reaches_the_project_step_and_is_stored(self):
+        seams = self.interrupted_run(mode="copy")
+        self.assertEqual(seams.seen_modes, ["copy"])
+        self.assertEqual(workflow.status(self.root)["run"]["mode"], "copy")
+
+    def test_a_run_without_a_mode_binds_as_auto(self):
+        seams = self.interrupted_run()
+        self.assertEqual(seams.seen_modes, ["auto"])
+        self.assertEqual(workflow.status(self.root)["run"]["mode"], "auto")
+
+    def test_resume_keeps_the_stored_mode_when_none_is_given(self):
+        self.interrupted_run(mode="copy")
+        self.resume()
+        self.assertEqual(workflow.status(self.root)["run"]["mode"], "copy")
+
+    def test_resume_keeps_the_stored_mode_once_bound_even_if_the_project_step_did_not_finish(self):
+        # The bind is the project step's second sub-step: a run that died at the health check, the
+        # repository or the push is already bound in the recorded mode, and the bind is never redone.
+        seams = self.new_seams()
+        seams.project_return = "stopped"
+        workflow.run(self.root, "static-site", **self.kwargs(seams, [], mode="copy"))
+        self.assertNotEqual(workflow.status(self.root)["run"]["steps"][0]["status"], "done")
+        seams = self.resume(mode="vendored", inputs=INPUTS)
+        self.assertEqual(seams.seen_modes, ["copy"])
+        self.assertEqual(workflow.status(self.root)["run"]["mode"], "copy")
+
+    def test_resume_refuses_a_record_whose_steps_no_longer_match_the_definition(self):
+        self.interrupted_run()
+        record = workflow.RunRecord.load(self.root)
+        record.data["steps"][1]["id"] = "renamed-step"
+        self.assertTrue(record.save())
+        with self.assertRaises(UsageError) as caught:
+            self.resume()
+        self.assertIn("steps changed", caught.exception.message)
+
+    def test_resume_keeps_the_stored_mode_after_the_project_step_and_warns(self):
+        self.interrupted_run(mode="copy")
+        events = []
+        seams = self.new_seams()
+        seams.has_commits, seams.origin = True, "acme/site"
+        workflow.run(self.root, "static-site", **self.kwargs(
+            seams, events, provider=None, repository=None, inputs=None, resume=True, mode="vendored"))
+        self.assertEqual(workflow.status(self.root)["run"]["mode"], "copy")
+        warns = [e for e in events if e["event"] == "activity" and e.get("level") == "warn"]
+        self.assertEqual(len(warns), 1)
+        self.assertIn("bind type cannot change", warns[0]["message"])
+
+    def test_resume_refuses_an_unknown_stored_mode_before_any_step(self):
+        self.interrupted_run()
+        record_path = Path(project.state_dir(self.root)) / "workflow-run.json"
+        for bad in (["copy"], "bogus", 7):
+            with self.subTest(mode=bad):
+                data = json.loads(record_path.read_text())
+                data["mode"] = bad
+                record_path.write_text(json.dumps(data))
+                seams = self.new_seams()
+                events = []
+                with self.assertRaises(UsageError) as caught:
+                    workflow.run(self.root, "static-site", **self.kwargs(
+                        seams, events, provider=None, repository=None, inputs=None, resume=True))
+                self.assertIn("unknown bind mode", str(caught.exception))
+                self.assertEqual((events, seams.calls), ([], []))
+
+    def test_a_record_without_a_mode_resumes_as_auto(self):
+        self.interrupted_run(mode="copy")
+        record_path = Path(project.state_dir(self.root)) / "workflow-run.json"
+        data = json.loads(record_path.read_text())
+        del data["mode"]
+        record_path.write_text(json.dumps(data))
+        self.resume()
+        self.assertEqual(workflow.status(self.root)["run"]["mode"], "auto")
+
+    def test_a_resume_that_names_another_repository_fails_the_has_commits_check(self):
+        seams = self.new_seams(results={"logo-kit": {"status": "failed", "message": "x"}})
+        events = []
+        workflow.run(self.root, "static-site", **self.kwargs(seams, events))
+        seams2 = self.new_seams()
+        seams2.has_commits, seams2.origin = True, "acme/site"
+        with self.assertRaises(UsageError):
+            workflow.run(self.root, "static-site", **self.kwargs(seams2, [], repository="acme/other", inputs=None,
+                                                                 resume=True))
+
+    def test_a_non_empty_bound_folder_of_this_workflow_passes_the_folder_check(self):
+        seams = self.new_seams(results={"logo-kit": {"status": "failed", "message": "x"}})
+        workflow.run(self.root, "static-site", **self.kwargs(seams, []))
+        check = workflow._folder_check(self.root, "static-site")
+        self.assertTrue(check["ok"])
+
+
+class BaselineTest(StoreTestCase):
+    """The protected-files baseline is taken once per run and survives a resume (N4)."""
+
+    def setUp(self):
+        super().setUp()
+        self.install_version("3.0.0", activate=True)
+        self.root = self.tmp / "site"
+        self.events = []
+
+    def scaffold(self, root):
+        make_git_project(Path(root), name="site")
+        bind.bind(Path(root), provider_names=["claude"], mode="link")
+
+    def seams(self, **kwargs):
+        seams = FakeSeams(self.root, **kwargs)
+        seams.binder = self.scaffold
+        seams.stop = workflow.StopFlag()
+        return seams
+
+    def go(self, seams, **extra):
+        args = dict(provider="claude", repository="acme/site", inputs=INPUTS, emit=self.events.append,
+                    should_stop=seams.stop, seams=seams.namespace)
+        args.update(extra)
+        return workflow.run(self.root, "static-site", **args)
+
+    def tamper(self, root):
+        (Path(root) / ".git" / "hooks" / "pre-push").write_text("#!/bin/sh\n")
+
+    def resumed(self):
+        seams = self.seams()
+        seams.has_commits, seams.origin = True, "acme/site"
+        self.events.clear()
+        result = self.go(seams, inputs=None, resume=True)
+        return seams, result
+
+    def test_the_baseline_is_stored_without_content(self):
+        self.go(self.seams())
+        baseline = workflow.RunRecord.load(self.root).data["protected_baseline"]
+        self.assertIn(".git/config", baseline)
+        # Engine bookkeeping stays out of the public `status` answer.
+        shown = workflow.status(self.root)["run"]
+        self.assertEqual([key for key in workflow.INTERNAL_RECORD_KEYS if key in shown], [])
+        self.assertTrue(all(v is None or re.fullmatch(r"[0-9a-f]{64}|link:.*", v) for v in baseline.values()))
+
+    def test_a_resume_without_restoring_fails_before_the_provider_runs(self):
+        first = self.seams(mutate={"logo-kit": self.tamper})
+        result = self.go(first)
+        self.assertEqual((result["reason"], result["failed_step"]), ("failed", "logo-kit"))
+        seams, result = self.resumed()
+        self.assertEqual((result["reason"], result["failed_step"]), ("failed", "logo-kit"))
+        self.assertEqual([c for c in seams.calls if isinstance(c, tuple)], [])
+        failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
+        self.assertIn(".git/hooks/pre-push", failed["message"])
+        self.assertIn("restoring them lets the run resume", failed["message"])
+
+    def test_a_resume_after_restoring_continues(self):
+        self.go(self.seams(mutate={"logo-kit": self.tamper}))
+        (self.root / ".git" / "hooks" / "pre-push").unlink()
+        seams, result = self.resumed()
+        self.assertEqual(result["reason"], "completed")
+        self.assertEqual([c[0] for c in seams.calls if isinstance(c, tuple)], ["logo-kit", "design-system", "layout"])
+
+    def test_a_failed_step_does_not_move_the_baseline(self):
+        self.go(self.seams(mutate={"logo-kit": self.tamper}))
+        baseline = workflow.RunRecord.load(self.root).data["protected_baseline"]
+        self.assertNotIn(".git/hooks/pre-push", baseline)
+
+    def test_a_change_during_a_later_step_fails_that_step(self):
+        result = self.go(self.seams(mutate={"design-system": self.tamper}))
+        self.assertEqual((result["reason"], result["failed_step"]), ("failed", "design-system"))
+
+
+class LinkedProtectedPathsTest(StoreTestCase):
+    def test_links_are_recorded_by_target_and_never_followed(self):
+        outside = self.tmp / "store" / "skills"
+        outside.mkdir(parents=True)
+        (outside / "SKILL.md").write_text("one")
+        root = self.tmp / "proj"
+        (root / ".claude").mkdir(parents=True)
+        (root / ".claude" / "skills").symlink_to(outside)
+        (root / ".codex" / "agents").mkdir(parents=True)
+        (root / ".codex" / "agents" / "a.toml").symlink_to(outside / "SKILL.md")
+        (root / ".codex" / "skills").mkdir()
+        (root / ".codex" / "skills" / "linked-dir").symlink_to(outside)
+        before = workflow.snapshot_protected(root)
+        self.assertEqual(before[".claude/skills"], "link:" + str(outside))
+        self.assertEqual(before[".codex/agents/a.toml"], "link:" + str(outside / "SKILL.md"))
+        self.assertEqual(before[".codex/skills/linked-dir"], "link:" + str(outside))
+        self.assertFalse([k for k in before if k.startswith(".claude/skills/")])
+        (outside / "SKILL.md").write_text("two")
+        self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)), [])
+
+    def test_a_linked_framework_tree_is_not_followed_and_its_target_may_change(self):
+        outside = self.tmp / "store" / "skills"
+        outside.mkdir(parents=True)
+        (outside / "SKILL.md").write_text("one")
+        root = self.tmp / "proj2"
+        (root / ".dev-team-agents").mkdir(parents=True)
+        (root / ".dev-team-agents" / "skills").symlink_to(outside)
+        before = workflow.snapshot_protected(root)
+        self.assertEqual(before[".dev-team-agents/skills"], "link:" + str(outside))
+        for key in before:
+            self.assertFalse(key.startswith(str(outside)))
+            self.assertFalse(key.startswith(".dev-team-agents/skills/"))
+        (outside / "SKILL.md").write_text("two")
+        self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)), [])
+
+    def test_the_agent_command_and_skill_directories_are_protected(self):
+        entries = set(workflow.PROTECTED_PATHS)
+        for entry in (".claude/agents/", ".claude/commands/", ".claude/skills/", ".codex/agents/",
+                      ".codex/skills/", ".opencode/agents/"):
+            self.assertIn(entry, entries)
+        root = self.tmp / "p2"
+        (root / ".opencode" / "agents").mkdir(parents=True)
+        before = workflow.snapshot_protected(root)
+        (root / ".opencode" / "agents" / "x.md").write_text("x")
+        self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)),
+                         [".opencode/agents/x.md"])
+
+
+class StatusArtifactTest(StoreTestCase):
+    def test_status_of_an_unbound_folder_is_null(self):
+        self.assertEqual(workflow.status(self.tmp), {"run": None})
+
+    def test_artifact_without_a_run_is_a_usage_error(self):
+        with self.assertRaises(UsageError):
+            workflow.artifact(self.tmp, "briefing")
+
+    def test_artifact_lists_existing_documents_with_content(self):
+        self.install_version("3.0.0", activate=True)
+        root = self.new_project("site2")
+        bind.bind(root, provider_names=["claude"], mode="link")
+        record = workflow.RunRecord(root, workflow._new_record(workflow.load_definition("static-site"), "claude", "a/b", "private"))
+        self.assertTrue(record.save())
+        rel = workflow.doc_relative_path(root, "layout-proposals")
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("# Layouts\n")
+        (root / rel).with_suffix(".html").write_text("<p>x</p>")
+        result = workflow.artifact(root, "layouts")
+        self.assertEqual([(a["key"], a["kind"]) for a in result["artifacts"]],
+                         [("layout-proposals", "markdown"), ("layout-proposals.html", "html")])
+        self.assertEqual(result["artifacts"][0]["content"], "# Layouts\n")
+        with self.assertRaises(UsageError):
+            workflow.artifact(root, "nope")
+
+
+class KitFixture(StoreTestCase):
+    def setUp(self):
+        super().setUp()
+        from devteam import project_step
+
+        #: Names the fake secret scan flags. The real scanner is exercised in test_project_step.
+        self.flagged = set()
+        seams = mock.patch.multiple(
+            project_step.SEAMS,
+            gitleaks=lambda: "/bin/gitleaks",
+            scan=lambda binary, path, workdir: path.name in self.flagged,
+        )
+        seams.start()
+        self.addCleanup(seams.stop)
+
+    def kit(self, name="site-kit"):
+        self.install_version("3.0.0", activate=True)
+        root = self.new_project(name)
+        bind.bind(root, provider_names=["claude"], mode="link")
+        workflow.RunRecord(root, workflow._new_record(workflow.load_definition("static-site"), "claude", "a/b", "private")).save()
+        kit = root / workflow._beside(lambda k: workflow.doc_relative_path(root, k), "brand-guide", "kit-logomarca")
+        kit.mkdir(parents=True)
+        return root, kit
+
+    def dest(self, name="out.zip"):
+        out = self.tmp / "exports"
+        out.mkdir(exist_ok=True)
+        return str(out / name)
+
+
+class DirectoryFilesTest(KitFixture):
+    def test_definition_has_the_shown_kit_and_the_hidden_master(self):
+        step = next(s for s in workflow.load_definition("static-site")["steps"] if s["id"] == "logo-kit")
+        self.assertEqual([(a["key"], a.get("show", True)) for a in step["artifacts"]],
+                         [("logo-kit", True), ("logo-kit-master", False), ("logo-kit-board", False)])
+
+    def test_a_kit_without_its_master_or_its_color_board_fails_the_step(self):
+        root, kit = self.kit()
+        step = next(s for s in workflow.load_definition("static-site")["steps"] if s["id"] == "logo-kit")
+        (kit / "logo-principal.svg").write_text("<svg/>")
+        self.assertIn("paleta-cores-marca.png", workflow._artifact_problems(root, step, 0))
+        (kit / "paleta-cores-marca.png").write_bytes(b"\x89PNG")
+        self.assertIsNone(workflow._artifact_problems(root, step, 0))
+        (kit / "logo-principal.svg").unlink()
+        self.assertIn("logo-principal.svg", workflow._artifact_problems(root, step, 0))
+
+    def test_the_kit_commit_takes_images_only(self):
+        step = next(s for s in workflow.load_definition("static-site")["steps"] if s["id"] == "logo-kit")
+        self.assertEqual(step["commit"]["extensions"], ["svg", "png"])
+
+    def test_files_are_listed_sorted_with_kinds_and_sizes(self):
+        root, kit = self.kit()
+        (kit / "b.png").write_bytes(b"12345")
+        (kit / "a.svg").write_text("<svg/>")
+        (kit / "guia.md").write_text("# g")
+        (kit / "x.bin").write_bytes(b"")
+        (kit / ".hidden.png").write_bytes(b"h")
+        (kit / "link.png").symlink_to(kit / "b.png")
+        (kit / "sub").mkdir()
+        (kit / "sub" / "deep.png").write_bytes(b"d")
+        result = workflow.artifact(root, "logo-kit")
+        entry = next(a for a in result["artifacts"] if a["key"] == "logo-kit")
+        self.assertEqual([(f["name"], f["kind"], f["size"]) for f in entry["files"]],
+                         [("a.svg", "image", 6), ("b.png", "image", 5), ("guia.md", "markdown", 3), ("x.bin", "file", 0)])
+        self.assertEqual(entry["files"][0]["path"], entry["path"] + "/a.svg")
+        self.assertNotIn("truncated", entry)
+
+    def test_the_list_is_capped_and_says_so(self):
+        root, kit = self.kit()
+        for n in range(5):
+            (kit / "f{}.png".format(n)).write_bytes(b"x")
+        with mock.patch.object(workflow, "MAX_LISTED_FILES", 3):
+            entry = workflow.artifact(root, "logo-kit")["artifacts"][0]
+        self.assertEqual((len(entry["files"]), entry["truncated"]), (3, True))
+
+    def test_a_hidden_artifact_is_not_returned_but_still_required(self):
+        root, kit = self.kit()
+        (kit / "logo-principal.svg").write_text("<svg/>")
+        (kit / "paleta-cores-marca.png").write_bytes(b"\x89PNG")
+        keys = [a["key"] for a in workflow.artifact(root, "logo-kit")["artifacts"]]
+        self.assertEqual(keys, ["logo-kit"])
+        step = next(s for s in workflow.load_definition("static-site")["steps"] if s["id"] == "logo-kit")
+        self.assertIsNone(workflow._artifact_problems(root, step, 0))
+        (kit / "logo-principal.svg").unlink()
+        self.assertIn("logo-principal.svg", workflow._artifact_problems(root, step, 0))
+
+    def test_show_must_be_a_boolean(self):
+        definition = workflow.load_definition("static-site")
+        definition["steps"][2]["artifacts"][1]["show"] = "no"
+        with self.assertRaises(UsageError):
+            workflow._validate_definition(definition, "static-site")
+
+
+class ExportTest(KitFixture):
+    def setUp(self):
+        super().setUp()
+        self.root, self.kit_dir = self.kit()
+        (self.kit_dir / "logo-principal.svg").write_text("<svg>main</svg>")
+        (self.kit_dir / "cores.png").write_text("# colors")
+        (self.kit_dir / "sub").mkdir()
+        (self.kit_dir / "sub" / "deep.png").write_bytes(b"\x89PNG")
+        (self.kit_dir / ".secret").write_text("no")
+        (self.kit_dir / ".hiddendir").mkdir()
+        (self.kit_dir / ".hiddendir" / "x.png").write_bytes(b"h")
+
+    def names_in(self, to):
+        with zipfile.ZipFile(to) as zf:
+            return zf.namelist()
+
+    def leftovers(self, to):
+        return [n for n in os.listdir(os.path.dirname(to)) if n.startswith(".devteam-export-")]
+
+    def test_zip_holds_every_regular_file_under_the_folder_name(self):
+        outside = self.tmp / "outside.txt"
+        outside.write_text("SECRET")
+        (self.kit_dir / "link.txt").symlink_to(outside)
+        (self.kit_dir / "linkdir").symlink_to(self.tmp, target_is_directory=True)
+        to = self.dest()
+        result = workflow.export(self.root, "logo-kit", to)
+        self.assertEqual((result["archive"], result["files"], result["key"], result["skipped"]),
+                         (True, 3, "logo-kit", 0))
+        self.assertEqual(self.names_in(to), ["kit-logomarca/cores.png", "kit-logomarca/logo-principal.svg",
+                                              "kit-logomarca/sub/deep.png"])
+        with zipfile.ZipFile(to) as zf:
+            self.assertEqual(zf.read("kit-logomarca/sub/deep.png"), b"\x89PNG")
+        self.assertEqual(result["bytes"], len("# colors") + len("<svg>main</svg>") + 4)
+        self.assertEqual(self.leftovers(to), [])
+
+    def test_one_file_is_copied_byte_for_byte_with_key(self):
+        to = self.dest("logo.svg")
+        result = workflow.export(self.root, "logo-kit", to, key="logo-kit", file="logo-principal.svg")
+        self.assertEqual((result["archive"], result["files"]), (False, 1))
+        self.assertEqual(Path(to).read_bytes(), b"<svg>main</svg>")
+
+    def test_file_refusals(self):
+        (self.kit_dir / "link.png").symlink_to(self.kit_dir / "cores.png")
+        for name in ("sub/deep.png", "..", "../x", ".secret", "link.png", "nope.png", "a\\b", "sub"):
+            with self.assertRaises(UsageError, msg=name):
+                workflow.export(self.root, "logo-kit", self.dest(), file=name)
+        self.assertEqual(os.listdir(os.path.dirname(self.dest())), [])
+
+    def test_hardlinks_are_neither_listed_nor_exported(self):
+        outside = self.tmp / "outside.png"
+        outside.write_bytes(b"outside")
+        os.link(str(outside), str(self.kit_dir / "smuggled.png"))
+        entry = workflow.artifact(self.root, "logo-kit")["artifacts"][0]
+        self.assertNotIn("smuggled.png", [f["name"] for f in entry["files"]])
+        to = self.dest()
+        workflow.export(self.root, "logo-kit", to)
+        self.assertNotIn("kit-logomarca/smuggled.png", self.names_in(to))
+        with self.assertRaises(UsageError):
+            workflow.export(self.root, "logo-kit", self.dest("one.png"), file="smuggled.png")
+
+    def test_a_file_swapped_for_a_symlink_before_the_read_is_not_followed(self):
+        secret = self.tmp / "secret.md"
+        secret.write_text("TOP SECRET")
+        target = self.kit_dir / "cores.png"
+        real_open = os.open
+        swapped = []
+
+        def hook(path, flags, *args, **kwargs):
+            if path == "cores.png" and not swapped:
+                swapped.append(True)
+                target.unlink()
+                target.symlink_to(secret)
+            return real_open(path, flags, *args, **kwargs)
+
+        to = self.dest()
+        with mock.patch.object(workflow.os, "open", side_effect=hook):
+            workflow.export(self.root, "logo-kit", to)
+        self.assertTrue(swapped)
+        self.assertNotIn("kit-logomarca/cores.png", self.names_in(to))
+        with zipfile.ZipFile(to) as zf:
+            self.assertNotIn(b"TOP SECRET", b"".join(zf.read(n) for n in zf.namelist()))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no mkfifo")
+    def test_a_fifo_does_not_hang_the_export(self):
+        os.mkfifo(str(self.kit_dir / "pipe.png"))
+        result = workflow.export(self.root, "logo-kit", self.dest())
+        self.assertEqual(result["files"], 3)
+
+    def test_a_file_growing_past_the_cap_stops_the_export_cleanly(self):
+        to = self.dest()
+        real = workflow._Copy.read
+
+        def grow(copy, fd, name):
+            with open(str(self.kit_dir / "cores.png"), "ab") as f:
+                f.write(b"x" * (6 * 1024 * 1024))
+            return real(copy, fd, name)
+
+        with mock.patch.object(workflow._Copy, "read", grow):
+            with self.assertRaisesRegex(UsageError, "grew"):
+                workflow.export(self.root, "logo-kit", to)
+        self.assertEqual(os.listdir(os.path.dirname(to)), [])
+
+    def test_the_total_cap_is_counted_while_copying(self):
+        to = self.dest()
+        with mock.patch.object(workflow, "MAX_EXPORT_BYTES", 10):
+            with self.assertRaisesRegex(UsageError, "MB"):
+                workflow.export(self.root, "logo-kit", to)
+        self.assertEqual(os.listdir(os.path.dirname(to)), [])
+
+    def test_file_count_cap(self):
+        with mock.patch.object(workflow, "MAX_EXPORT_FILES", 1):
+            with self.assertRaisesRegex(UsageError, "files"):
+                workflow.export(self.root, "logo-kit", self.dest())
+
+    def test_disallowed_extensions_and_oversized_files_are_skipped_and_counted(self):
+        (self.kit_dir / "run.sh").write_text("#!/bin/sh")
+        (self.kit_dir / "big.png").write_bytes(b"x" * 6 * 1024 * 1024)
+        to = self.dest()
+        result = workflow.export(self.root, "logo-kit", to)
+        self.assertEqual(result["skipped"], 2)
+        self.assertEqual(result["files"], 3)
+        self.assertNotIn("kit-logomarca/run.sh", self.names_in(to))
+        with self.assertRaises(UsageError):
+            workflow.export(self.root, "logo-kit", self.dest("o.sh"), file="run.sh")
+
+    def test_a_step_without_a_commit_uses_the_default_allow_list(self):
+        step = {"id": "x", "artifacts": []}
+        copy = workflow._Copy(frozenset(workflow.EXPORT_EXTENSIONS), workflow.EXPORT_FILE_BYTES)
+        self.assertTrue(copy.allows("a.PDF", 10))
+        self.assertFalse(copy.allows("a.exe", 10))
+        self.assertFalse(copy.allows("a.pdf", workflow.EXPORT_FILE_BYTES + 1))
+        self.assertIsNone(step.get("commit"))
+
+    def test_zip_members_have_fixed_modes_and_dates(self):
+        script = self.kit_dir / "logo-principal.svg"
+        script.chmod(0o755)
+        os.utime(str(script), (0, 0))
+        to = self.dest()
+        workflow.export(self.root, "logo-kit", to)
+        with zipfile.ZipFile(to) as zf:
+            for info in zf.infolist():
+                self.assertEqual(info.external_attr >> 16, 0o100644)
+                self.assertEqual(info.date_time, (1980, 1, 1, 0, 0, 0))
+
+    def test_bad_names_are_left_out_of_the_listing_and_the_export(self):
+        bad = ["a:b.png", "end.png.", "sp ", "-dash.png", "CON.png", "nul", "ctl\x01.png", "bidi\u202e.png",
+               "lpt1.svg"]
+        for name in bad:
+            try:
+                (self.kit_dir / name).write_bytes(b"x")
+            except OSError:
+                self.skipTest("file system refuses {!r}".format(name))
+        (self.kit_dir / "bs\\x.png").write_bytes(b"x")
+        entry = workflow.artifact(self.root, "logo-kit")["artifacts"][0]
+        self.assertEqual([f["name"] for f in entry["files"]], ["cores.png", "logo-principal.svg"])
+        to = self.dest()
+        self.assertEqual(workflow.export(self.root, "logo-kit", to)["files"], 3)
+        for name in bad:
+            self.assertFalse(workflow._exportable_name(name), name)
+        self.assertTrue(workflow._exportable_name("logo-principal.svg"))
+
+    def test_names_that_collide_after_case_folding_fail_the_export(self):
+        (self.kit_dir / "sub" / "Deep.png").write_bytes(b"x")
+        if not (self.kit_dir / "sub" / "deep.png").exists() or len(os.listdir(str(self.kit_dir / "sub"))) < 2:
+            self.skipTest("case-insensitive file system")
+        to = self.dest()
+        with self.assertRaisesRegex(UsageError, "collide"):
+            workflow.export(self.root, "logo-kit", to)
+        self.assertEqual(os.listdir(os.path.dirname(to)), [])
+
+    def test_names_that_collide_after_nfc_fail_the_export(self):
+        try:
+            (self.kit_dir / "caf\u00e9.png").write_bytes(b"1")
+            (self.kit_dir / "cafe\u0301.png").write_bytes(b"2")
+        except OSError:
+            self.skipTest("file system refuses the names")
+        if len([n for n in os.listdir(str(self.kit_dir)) if n.startswith("caf")]) < 2:
+            self.skipTest("normalising file system")
+        with self.assertRaisesRegex(UsageError, "collide"):
+            workflow.export(self.root, "logo-kit", self.dest())
+
+    def test_destination_must_be_absolute_and_in_an_existing_folder(self):
+        with self.assertRaises(UsageError):
+            workflow.export(self.root, "logo-kit", "relative.zip")
+        with self.assertRaises(UsageError):
+            workflow.export(self.root, "logo-kit", str(self.tmp / "missing" / "x.zip"))
+
+    def test_destination_inside_the_project_or_the_store_is_refused(self):
+        (self.root / ".git").mkdir(exist_ok=True)
+        for place in (self.root / ".git" / "x.zip", self.root / "x.zip", self.kit_dir / "x.png",
+                      Path(paths.data_dir()) / "x.zip", Path(paths.core_dir()) / "x.zip"):
+            place.parent.mkdir(parents=True, exist_ok=True)
+            with self.assertRaises(UsageError, msg=str(place)):
+                workflow.export(self.root, "logo-kit", str(place), overwrite=True)
+            self.assertFalse(place.exists())
+
+    def test_destination_inside_a_differently_cased_git_folder_is_refused(self):
+        (self.root / ".git").mkdir(exist_ok=True)
+        probe = self.root / ".GIT"
+        if not probe.exists():
+            self.skipTest("case-sensitive file system")
+        with self.assertRaises(UsageError):
+            workflow.export(self.root, "logo-kit", str(probe / "x.zip"))
+
+    def test_destination_inside_a_symlinked_route_to_the_project_is_refused(self):
+        link = self.tmp / "alias"
+        link.symlink_to(self.root, target_is_directory=True)
+        with self.assertRaises(UsageError):
+            workflow.export(self.root, "logo-kit", str(link / "x.zip"))
+
+    def test_destination_symlink_dangling_symlink_and_directory_are_refused(self):
+        out = Path(self.dest()).parent
+        real = out / "real.zip"
+        real.write_text("keep")
+        (out / "link.zip").symlink_to(real)
+        (out / "dangling.zip").symlink_to(out / "nowhere")
+        (out / "adir").mkdir()
+        for name in ("link.zip", "dangling.zip", "adir"):
+            with self.assertRaises(UsageError, msg=name):
+                workflow.export(self.root, "logo-kit", str(out / name), overwrite=True)
+        self.assertEqual(real.read_text(), "keep")
+        self.assertFalse((out / "nowhere").exists())
+
+    def test_existing_destination_needs_overwrite_and_leaves_no_temp_file(self):
+        existing = Path(self.dest("there.zip"))
+        existing.write_text("old")
+        with self.assertRaises(ConflictError):
+            workflow.export(self.root, "logo-kit", str(existing))
+        self.assertEqual(existing.read_text(), "old")
+        workflow.export(self.root, "logo-kit", str(existing), overwrite=True)
+        self.assertTrue(zipfile.is_zipfile(str(existing)))
+        self.assertEqual(self.leftovers(str(existing)), [])
+
+    def test_a_name_that_appears_while_copying_is_not_replaced_without_overwrite(self):
+        to = self.dest("race.zip")
+        real = workflow._Copy.read
+
+        def appear(copy, fd, name):
+            Path(to).write_text("someone else")
+            return real(copy, fd, name)
+
+        with mock.patch.object(workflow._Copy, "read", appear):
+            with self.assertRaises(ConflictError):
+                workflow.export(self.root, "logo-kit", to)
+        self.assertEqual(Path(to).read_text(), "someone else")
+        self.assertEqual(self.leftovers(to), [])
+
+    def test_an_svg_that_is_not_a_plain_drawing_stays_out_of_the_zip_and_cannot_be_exported_alone(self):
+        (self.kit_dir / "logo-horizontal.svg").write_text('<svg><script>x()</script></svg>')
+        to = self.dest("checked.zip")
+        result = workflow.export(self.root, "logo-kit", to)
+        self.assertNotIn("kit-logomarca/logo-horizontal.svg", self.names_in(to))
+        self.assertEqual((result["files"], result["skipped"]), (3, 1))
+        alone = self.dest("alone.svg")
+        with self.assertRaises(UsageError):
+            workflow.export(self.root, "logo-kit", alone, file="logo-horizontal.svg")
+        self.assertFalse(os.path.exists(alone))
+
+    def test_a_file_the_secret_scan_flags_stays_out(self):
+        self.flagged.add("cores.png")
+        to = self.dest("scanned.zip")
+        result = workflow.export(self.root, "logo-kit", to)
+        self.assertEqual(self.names_in(to), ["kit-logomarca/logo-principal.svg", "kit-logomarca/sub/deep.png"])
+        self.assertEqual(result["skipped"], 1)
+
+    def test_without_the_secret_scanner_nothing_is_exported(self):
+        from devteam import project_step
+
+        to = self.dest("unscanned.zip")
+        with mock.patch.object(project_step.SEAMS, "gitleaks", lambda: None):
+            with self.assertRaises(EnvError):
+                workflow.export(self.root, "logo-kit", to)
+        self.assertEqual(os.listdir(os.path.dirname(to)), [])
+
+    def test_cleanup_when_the_rename_fails(self):
+        to = self.dest("rename.zip")
+        with mock.patch.object(workflow.os, "replace", side_effect=OSError("boom")):
+            with self.assertRaises(OSError):
+                workflow.export(self.root, "logo-kit", to, overwrite=True)
+        self.assertEqual(os.listdir(os.path.dirname(to)), [])
+
+    def test_cleanup_when_the_single_file_copy_fails(self):
+        to = self.dest("one.svg")
+        with mock.patch.object(workflow._Copy, "read", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                workflow.export(self.root, "logo-kit", to, file="logo-principal.svg")
+        self.assertEqual(os.listdir(os.path.dirname(to)), [])
+
+    def test_cleanup_when_the_zip_write_fails(self):
+        to = self.dest("fail.zip")
+        with mock.patch.object(workflow._Copy, "read", side_effect=OSError("disk full")):
+            with self.assertRaises(OSError):
+                workflow.export(self.root, "logo-kit", to)
+        self.assertEqual(os.listdir(os.path.dirname(to)), [])
+
+    def test_an_empty_folder_is_refused_and_leaves_nothing(self):
+        for child in list(self.kit_dir.iterdir()):
+            if child.is_dir():
+                import shutil
+                shutil.rmtree(str(child))
+            else:
+                child.unlink()
+        to = self.dest()
+        with self.assertRaisesRegex(UsageError, "no files"):
+            workflow.export(self.root, "logo-kit", to)
+        self.assertEqual(os.listdir(os.path.dirname(to)), [])
+
+    def test_step_without_a_directory_unknown_key_and_no_run(self):
+        with self.assertRaises(UsageError):
+            workflow.export(self.root, "briefing", self.dest())
+        with self.assertRaises(UsageError):
+            workflow.export(self.root, "logo-kit", self.dest(), key="nope")
+        with self.assertRaises(UsageError):
+            workflow.export(self.tmp, "logo-kit", self.dest())
+
+    @unittest.skipIf(os.name == "nt", "POSIX umask")
+    def test_the_file_mode_honours_the_umask(self):
+        to = self.dest("mode.zip")
+        old = os.umask(0o027)
+        try:
+            workflow.export(self.root, "logo-kit", to)
+        finally:
+            os.umask(old)
+        self.assertEqual(os.stat(to).st_mode & 0o777, 0o640)
+
+    def test_the_cli_exports_and_reports(self):
+        from devteam import project_step
+
+        if project_step._find_gitleaks() is None:
+            self.skipTest("the real CLI needs gitleaks, and an export without it is refused")
+        to = self.dest("cli.zip")
+        code, out, _ = self.run_cli("--json", "workflow", "export", "logo-kit", "--to", to, "--path", str(self.root))
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["files"], 3)
+
+    def test_the_cli_exit_codes_for_a_usage_error_and_an_existing_destination(self):
+        code, _, _ = self.run_cli("--json", "workflow", "export", "logo-kit", "--to", "relative.zip",
+                                  "--path", str(self.root))
+        self.assertEqual(code, 2)
+        to = self.dest("exists.zip")
+        Path(to).write_text("old")
+        code, _, _ = self.run_cli("--json", "workflow", "export", "logo-kit", "--to", to, "--path", str(self.root))
+        self.assertEqual(code, ConflictError.exit_code)
+        self.assertEqual(Path(to).read_text(), "old")
+        code, _, _ = self.run_cli("--json", "workflow", "export", "logo-kit", "--to", to, "--overwrite",
+                                  "--path", str(self.root))
+        self.assertEqual(code, 0)
+
+
+class CliTest(StoreTestCase):
+    def test_list_and_status_through_the_real_entry_point(self):
+        self.install_version("3.0.0", activate=True)
+        code, out, _ = self.run_cli("--json", "workflow", "list")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["workflows"][0]["name"], "static-site")
+        code, out, _ = self.run_cli("--json", "workflow", "status", "--path", str(self.tmp))
+        self.assertEqual((code, json.loads(out)["run"]), (0, None))
+
+
+    def test_the_parser_accepts_every_bind_mode_and_refuses_another(self):
+        from devteam import cli
+        parser = cli.build_parser()
+        base = ["workflow", "preflight", "static-site", "--path", str(self.tmp / "x")]
+        for mode in bind.MODES:
+            self.assertEqual(parser.parse_args(base + ["--mode", mode]).mode, mode)
+        self.assertIsNone(parser.parse_args(base).mode)
+        code, _, _ = self.run_cli("--json", *base, "--mode", "bogus")
+        self.assertEqual(code, 2)
+
+    def test_a_run_not_written_as_workflow_run_is_refused_before_anything_starts(self):
+        target = self.tmp / "never-created"
+        code, out, _ = self.run_cli("--json", "workflow", "run", "static-site", "--path", str(target))
+        self.assertEqual(code, 2)
+        self.assertIn("devteam workflow run <name>", out)
+        self.assertFalse(target.exists())
+
+    def test_closing_stdin_ends_the_real_cli_run_with_stdin_closed(self):
+        self.install_version("3.0.0", activate=True)
+        launcher = self.tmp / "launch.py"
+        launcher.write_text(textwrap.dedent("""
+            import sys, time
+            from types import SimpleNamespace
+            sys.path.insert(0, %r)
+            from devteam import cli, workflow
+
+
+            def run(ctx, emit, should_stop):
+                emit({"event": "substep", "id": "folder", "title": "Folder", "status": "running", "message": None})
+                while not should_stop():
+                    time.sleep(0.05)
+                return "stopped"
+
+
+            seams = SimpleNamespace(
+                project_step=SimpleNamespace(run=run, preflight_checks=lambda ctx: []),
+                headless=SimpleNamespace(capability=lambda p: {"provider": p, "headless": True, "why": None},
+                                         signin=lambda p: {"ok": True, "message": "signed in", "fix": None, "command": None},
+                                         run_command=None),
+                inputs=SimpleNamespace(check=lambda d, i: [], intake=None, inputs_dir=None),
+            )
+            workflow.default_seams = lambda: seams
+            sys.exit(cli.main(sys.argv[1:]))
+        """ % str(Path(devteam_lib()))))
+        proc = subprocess.Popen(
+            [sys.executable, str(launcher), "workflow", "run", "static-site", "--json", "--path",
+             str(self.tmp / "fresh"), "--provider", "claude", "--repo", "acme/site"],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(proc.kill)
+        self.addCleanup(proc.stdout.close)
+        self.addCleanup(proc.stderr.close)
+        lines = []
+        while True:
+            line = proc.stdout.readline()
+            if not line:
+                self.fail("the run ended before the project step started")
+            lines.append(json.loads(line))
+            if lines[-1].get("event") == "substep":
+                break
+        proc.stdin.close()
+        for line in proc.stdout:
+            lines.append(json.loads(line))
+        self.assertEqual(proc.wait(timeout=30), 0)
+        self.assertEqual(lines[0]["event"], "run")
+        self.assertEqual({k: lines[-1][k] for k in ("event", "reason")}, {"event": "end", "reason": "stdin-closed"})
+        self.assertTrue(all(entry["ok"] for entry in lines))
+
+
+def devteam_lib():
+    return str(Path(workflow.__file__).resolve().parent.parent)
+
+
+if __name__ == "__main__":
+    unittest.main()
