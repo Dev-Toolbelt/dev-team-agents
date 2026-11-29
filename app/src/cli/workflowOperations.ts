@@ -386,7 +386,8 @@ export function parseWorkflowEvent(raw: Record<string, unknown>): WorkflowEvent 
       const level = raw['level'] === undefined ? 'info' : oneOf(ACTIVITY_LEVELS, raw['level']);
       const line = message(raw['message']);
       if (step === null || level === null || line === null) return '`activity` has no `step`, string `message` and known `level`';
-      return { event: 'activity', step, message: line, level };
+      const detail = message(raw['detail']);
+      return { event: 'activity', step, message: line, level, ...(detail !== null && detail !== '' ? { detail } : {}) };
     }
     case 'end': {
       const reason = oneOf(END_REASONS, raw['reason']);

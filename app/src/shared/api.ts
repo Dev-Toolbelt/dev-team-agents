@@ -2246,6 +2246,8 @@ export type WorkflowEvent =
       readonly step: string;
       readonly message: string;
       readonly level: WorkflowActivityLevel;
+      /** More than the line says: the command behind a shell line, or a file's full path. Text, redacted by the CLI. */
+      readonly detail?: string;
       /** Set by the main process: the entry's number in the run's activity log. */
       readonly seq?: number;
     }
@@ -2284,6 +2286,8 @@ export interface WorkflowActivityEntry {
   readonly step: string;
   readonly message: string;
   readonly level: WorkflowActivityLevel;
+  /** What the line opens when clicked; absent when the line already says everything. */
+  readonly detail?: string;
 }
 
 /**

@@ -66,7 +66,13 @@ export function reduceWorkflowEvent(snapshot: WorkflowSnapshot, event: WorkflowE
     case 'activity': {
       const last = snapshot.activity.at(-1)?.seq ?? 0;
       if (event.seq !== undefined && event.seq <= last) return snapshot;
-      const entry = { seq: event.seq ?? last + 1, step: event.step, message: event.message, level: event.level };
+      const entry = {
+        seq: event.seq ?? last + 1,
+        step: event.step,
+        message: event.message,
+        level: event.level,
+        ...(event.detail !== undefined ? { detail: event.detail } : {}),
+      };
       return { ...snapshot, activity: [...snapshot.activity, entry].slice(-limits.activity) };
     }
     case 'end':
