@@ -1,0 +1,169 @@
+#!/usr/bin/env node
+/**
+ * A fake `devteam` for the project-workflow tests (ADR-0073): `workflow list|preflight|status|
+ * artifact` answer one document each, and `workflow run` streams JSON Lines the way the CLI does.
+ *
+ * Every call appends its argv, as one JSON line, to the file named by `FAKE_WORKFLOW_LOG`.
+ * `FAKE_WORKFLOW_MODE` picks what `run` does:
+ *   complete    — a full run, ending `completed`, exit 0.
+ *   wait        — starts a step and waits for stdin to close, then ends `stdin-closed` like the CLI.
+ *   die         — starts a step and exits 1 without an `end` line.
+ *   needs-input — ends `needs-input` with a failed step named.
+ *   unknown     — mixes an unknown event kind, unknown keys and a malformed `step` into a run.
+ * `workflow export` answers like the CLI and fails (exit 1, the CLI's JSON error document) when
+ * `FAKE_WORKFLOW_EXPORT_FAIL` is set; `FAKE_WORKFLOW_EXPORT_DELAY_MS` holds it for that long first.
+ * `FAKE_WORKFLOW_ROOT` is the folder `workflow artifact` reports documents in.
+ */
+
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const args = process.argv.slice(2);
+// The command line as it arrived, before the global flags are taken off below.
+if (process.env.FAKE_WORKFLOW_RAW_LOG) appendFileSync(process.env.FAKE_WORKFLOW_RAW_LOG, `${JSON.stringify(args)}\n`);
+const schemas = args.indexOf('--client-schemas');
+if (schemas !== -1) args.splice(schemas, 2);
+const json = args.indexOf('--json');
+if (json !== -1) args.splice(json, 1);
+
+if (process.env.FAKE_WORKFLOW_LOG) appendFileSync(process.env.FAKE_WORKFLOW_LOG, `${JSON.stringify(args)}\n`);
+
+const out = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
+const mode = process.env.FAKE_WORKFLOW_MODE ?? 'complete';
+const root = process.env.FAKE_WORKFLOW_ROOT ?? '/nowhere';
+
+const STEPS = [
+  { id: 'project', title: 'Project setup', approx_minutes: 2, kind: 'builtin' },
+  { id: 'brief', title: 'Client briefing', approx_minutes: 5, kind: 'command' },
+];
+
+if (args[0] !== 'workflow') {
+  process.stderr.write('devteam: error: not a workflow command\n');
+  process.exit(2);
+}
+
+switch (args[1]) {
+  case 'list':
+    out({
+      ok: true,
+      workflows: [
+        {
+          name: 'static-site',
+          title: 'Static site',
+          steps: STEPS,
+          inputs: [
+            { key: 'briefing', label: 'Client briefing', min: 1, extensions: ['pdf', 'docx', 'md'] },
+            { key: 'logo', label: 'Logo references', min: 0, extensions: ['png', 'svg'] },
+          ],
+        },
+      ],
+    });
+    break;
+  case 'preflight':
+    out({ ok: true, ready: false, checks: [{ id: 'github', ok: false, message: 'GitHub is not connected', fix: 'Connect it in Integrations' }, { id: 'git', ok: true, message: 'git is ready', fix: null }] });
+    break;
+  case 'status':
+    out(
+      process.env.FAKE_WORKFLOW_RECORD
+        ? {
+            ok: true,
+            run: {
+              workflow: 'static-site',
+              run_id: 'r1',
+              provider: 'claude',
+              repository: 'acme/site',
+              visibility: 'private',
+              steps: [
+                { id: 'project', status: 'done', started_at: 1790000000, finished_at: 1790000100, message: null },
+                { id: 'brief', status: 'interrupted', started_at: 1790000100, finished_at: null, message: null },
+              ],
+            },
+          }
+        : { ok: true, run: null },
+    );
+    break;
+  case 'artifact':
+    out({
+      ok: true,
+      artifacts: [
+        { key: 'brief', path: join(root, 'docs', 'brief.md'), kind: 'markdown', content: '# Brief\n' },
+        { key: 'page', path: join(root, 'docs', 'page.html'), kind: 'html', content: null },
+        { key: 'relative', path: 'docs/brief.md', kind: 'markdown', content: null },
+        { key: 'outside', path: join(root, '..', 'outside.md'), kind: 'markdown', content: 'x' },
+        { key: 'image', path: join(root, 'docs', 'logo.png'), kind: 'image' },
+        {
+          key: 'kit',
+          path: join(root, 'docs', 'kit'),
+          kind: 'directory',
+          files: [
+            { name: 'logo.png', path: 'docs/kit/logo.png', kind: 'image', size: 3 },
+            { name: 'mark.svg', path: 'docs/kit/mark.svg', kind: 'image', size: 5 },
+            { name: 'notes.md', path: 'docs/kit/notes.md', kind: 'markdown', size: 4 },
+            { name: 'escape.png', path: 'docs/kit/escape.png', kind: 'image', size: 6 },
+            { name: 'tool.exe', path: 'docs/kit/tool.exe', kind: 'image', size: 6 },
+          ],
+          truncated: true,
+        },
+        { key: 'script', path: join(root, 'docs', 'run.sh'), kind: 'text', content: 'echo' },
+      ],
+    });
+    break;
+  case 'export': {
+    const flag = (name) => {
+      const at = args.indexOf(name);
+      return at === -1 ? null : args[at + 1];
+    };
+    const respond = () => {
+      if (process.env.FAKE_WORKFLOW_EXPORT_FAIL) {
+        out({ ok: false, error: process.env.FAKE_WORKFLOW_EXPORT_FAIL, exit_code: 1 });
+        process.exit(1);
+      }
+      out({ ok: true, step: args[2], key: flag('--key') ?? '', to: flag('--to'), files: flag('--file') ? 1 : 3, bytes: 12, archive: !flag('--file') });
+    };
+    const delay = Number(process.env.FAKE_WORKFLOW_EXPORT_DELAY_MS ?? 0);
+    if (delay > 0) setTimeout(respond, delay);
+    else respond();
+    break;
+  }
+  case 'run': {
+    const base = { workflow: 'static-site', run_id: 'r1', steps: STEPS.map((step) => ({ ...step, status: 'pending' })) };
+    out({ event: 'run', ...base });
+    out({ event: 'step', step: 'project', status: 'running', started_at: 1790000000, finished_at: null, message: null });
+    if (mode === 'complete') {
+      out({ event: 'substep', step: 'project', id: 'bind', title: 'Bind the folder', status: 'running', message: null });
+      out({ event: 'substep', step: 'project', id: 'bind', title: 'Bind the folder', status: 'done', message: null });
+      out({ event: 'finding', step: 'project', finding: { level: 'warn', category: 'git', message: 'No remote', hint: 'Add one' }, fixed: true });
+      out({ event: 'activity', step: 'project', message: 'Wrote project.json', level: 'info' });
+      out({ event: 'step', step: 'project', status: 'done', started_at: 1790000000, finished_at: 1790000010, message: null });
+      out({ event: 'end', reason: 'completed', failed_step: null });
+      process.exit(0);
+    }
+    if (mode === 'unknown') {
+      out({ event: 'surprise', anything: 1 });
+      out({ event: 'activity', step: 'project', message: 'kept', level: 'info', extra: { ignored: true } });
+      out({ event: 'step', step: 'project' });
+      out({ event: 'end', reason: 'completed', failed_step: null, note: 'ignored' });
+      process.exit(0);
+    }
+    if (mode === 'needs-input') {
+      out({ event: 'step', step: 'brief', status: 'needs-input', started_at: 1790000100, finished_at: null, message: 'Asks which logo to use' });
+      out({ event: 'end', reason: 'needs-input', failed_step: 'brief' });
+      process.exit(0);
+    }
+    if (mode === 'die') {
+      process.stderr.write('devteam: error: provider crashed\n');
+      process.exit(1);
+    }
+    out({ event: 'activity', step: 'project', message: 'Working', level: 'info' });
+    process.stdin.resume();
+    process.stdin.on('end', () => {
+      out({ event: 'step', step: 'project', status: 'interrupted', started_at: 1790000000, finished_at: null, message: null });
+      out({ event: 'end', reason: 'stdin-closed', failed_step: null });
+      process.exit(0);
+    });
+    break;
+  }
+  default:
+    process.stderr.write('devteam: error: unknown workflow command\n');
+    process.exit(2);
+}

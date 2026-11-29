@@ -5,12 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { credentialsOpsProblem } from '../src/cli/operations.js';
 import { boardSettingsProblem } from '../src/main/settings.js';
-import { CHANNELS, type DevteamBridge } from '../src/shared/api.js';
+import { parseWorkflowRequest } from '../src/main/workflowIpc.js';
+import { CHANNELS, type DevteamBridge, type WorkflowRequest } from '../src/shared/api.js';
 
 const invoke = vi.fn(() => Promise.resolve(undefined));
 let exposed: DevteamBridge | null = null;
 
 vi.mock('electron', () => ({
+  ipcMain: { handle: vi.fn() },
   ipcRenderer: { invoke: (...args: unknown[]) => (invoke as (...a: unknown[]) => unknown)(...args), on: vi.fn(), removeListener: vi.fn() },
   contextBridge: {
     exposeInMainWorld: (_name: string, api: unknown) => {
@@ -63,5 +65,46 @@ describe('preload bridge — credentialsLocalPatch', () => {
     const ops = (invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS.credentialsLocalPatch)![3];
     expect(ops).toEqual(sent);
     expect(credentialsOpsProblem(ops)).toBeNull();
+  });
+});
+
+describe('preload bridge — workflow request', () => {
+  const request = (mode: WorkflowRequest['mode']): WorkflowRequest => ({
+    workflow: 'static-site',
+    path: '/tmp/acme-site',
+    provider: 'claude',
+    repository: 'acme/site',
+    visibility: 'private',
+    mode,
+    inputs: { brief: ['id-1'], logo: ['id-2', 'id-3'] },
+  });
+
+  it('sends a preflight asked before a tool and a repository are chosen, and main accepts it as one', async () => {
+    invoke.mockClear();
+    await exposed!.workflowPreflight({ ...request('link'), provider: null, repository: '' });
+    const call = (invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS.workflowPreflight)!;
+    expect(parseWorkflowRequest(call[1], true)).toEqual({ ...request('link'), provider: null, repository: '' });
+    // The same payload is not a start.
+    expect(parseWorkflowRequest(call[1])).toBeTypeOf('string');
+  });
+
+  it('asks for the tools of a workflow folder, and to open a chosen file, on channels of their own', async () => {
+    invoke.mockClear();
+    await exposed!.workflowDetect('/tmp/acme-site');
+    await exposed!.openWorkflowInput('id-1', 'preview');
+    const calls = invoke.mock.calls as unknown[][];
+    expect(calls.find((args) => args[0] === CHANNELS.workflowDetect)).toEqual([CHANNELS.workflowDetect, '/tmp/acme-site']);
+    expect(calls.find((args) => args[0] === CHANNELS.openWorkflowInput)).toEqual([CHANNELS.openWorkflowInput, 'id-1', 'preview']);
+    // The intake screen must not reach for the bind flow's detect: main checks a different set of folders there.
+    expect(calls.some((args) => args[0] === CHANNELS.detectProject)).toBe(false);
+  });
+
+  it.each(['workflowPreflight', 'workflowStart'] as const)('%s keeps every field, and main accepts the payload', async (method) => {
+    for (const mode of ['auto', 'link', 'copy', 'vendored'] as const) {
+      invoke.mockClear();
+      await exposed![method](request(mode));
+      const call = (invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS[method])!;
+      expect(parseWorkflowRequest(call[1])).toEqual(request(mode));
+    }
   });
 });

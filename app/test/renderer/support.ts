@@ -42,6 +42,9 @@ import type {
   UpgradePlan,
   UpgradeReport,
   CredentialsLocalView,
+  WorkflowDefinition,
+  WorkflowSnapshot,
+  WorkflowStepState,
 } from '../../src/shared/api.js';
 
 /** A successful `OperationResult`, `notice` omitted unless given — matches the real shape. */
@@ -592,6 +595,26 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     openTaskLink: vi.fn(() => Promise.resolve({ ok: true } as const)),
     taskGraph: vi.fn(() => Promise.resolve({ ok: false, reason: 'unavailable', detail: null } as const)),
     onTaskGraph: vi.fn(() => () => undefined),
+    workflowList: vi.fn(() => Promise.resolve(ok({ workflows: [] }))),
+    chooseWorkflowFolder: vi.fn(() => Promise.resolve({ chosen: false } as const)),
+    chooseWorkflowInputs: vi.fn(() => Promise.resolve({ chosen: false } as const)),
+    workflowInputPreview: vi.fn(() => Promise.resolve({ ok: false } as const)),
+    openWorkflowInput: vi.fn(() => Promise.resolve({ ok: true } as const)),
+    workflowDetect: vi.fn(() => Promise.resolve(ok(detectReport()))),
+    workflowPreflight: vi.fn(() => Promise.resolve(ok({ ready: true, checks: [] }))),
+    workflowStart: vi.fn(() => Promise.resolve({ started: false, message: 'not stubbed' } as const)),
+    workflowResume: vi.fn(() => Promise.resolve({ started: false, message: 'not stubbed' } as const)),
+    workflowStop: vi.fn(() => Promise.resolve({ ok: true } as const)),
+    workflowSnapshot: vi.fn(() => Promise.resolve(null)),
+    workflowStatus: vi.fn(() => Promise.resolve(ok({ run: null }))),
+    workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [] }))),
+    revealWorkflowArtifact: vi.fn(() => Promise.resolve({ ok: true } as const)),
+    openWorkflowArtifact: vi.fn(() => Promise.resolve({ ok: true } as const)),
+    copyWorkflowArtifact: vi.fn(() => Promise.resolve({ ok: true } as const)),
+    workflowArtifactPreview: vi.fn(() => Promise.resolve({ ok: false } as const)),
+    saveWorkflowArtifactFile: vi.fn(() => Promise.resolve({ saved: true } as const)),
+    saveWorkflowArtifactZip: vi.fn(() => Promise.resolve({ saved: true } as const)),
+    onWorkflowEvent: vi.fn(() => () => undefined),
     ...overrides,
   };
 }
@@ -678,6 +701,58 @@ export function credentialsView(overrides: Partial<CredentialsLocalView> = {}): 
         },
       },
     },
+    ...overrides,
+  };
+}
+
+/** The static-site workflow as `workflow list` reports it: a built-in first step, then provider commands. */
+export function workflowDefinition(overrides: Partial<WorkflowDefinition> = {}): WorkflowDefinition {
+  return {
+    name: 'static-site',
+    title: 'Static site',
+    description: null,
+    steps: [
+      { id: 'project', title: 'Project setup', approx_minutes: 2, kind: 'builtin' },
+      { id: 'brief', title: 'Client briefing', approx_minutes: 8, kind: 'command' },
+      { id: 'logo', title: 'Logo kit', approx_minutes: 10, kind: 'command' },
+    ],
+    inputs: [
+      { key: 'briefing', label: 'Client briefing files', min: 1, extensions: ['pdf', 'docx', 'txt'] },
+      { key: 'logo', label: 'Logo references', min: 0, extensions: ['png', 'svg'] },
+    ],
+    ...overrides,
+  };
+}
+
+export function workflowStep(overrides: Partial<WorkflowStepState> = {}): WorkflowStepState {
+  return {
+    id: 'project',
+    title: 'Project setup',
+    approx_minutes: 2,
+    status: 'pending',
+    started_at: null,
+    finished_at: null,
+    message: null,
+    substeps: [],
+    findings: [],
+    ...overrides,
+  };
+}
+
+export function workflowSnapshot(overrides: Partial<WorkflowSnapshot> = {}): WorkflowSnapshot {
+  return {
+    projectPath: '/work/site',
+    workflow: 'static-site',
+    run_id: 'run-1',
+    state: 'running',
+    steps: [
+      workflowStep({ id: 'project', title: 'Project setup', status: 'done', started_at: 100, finished_at: 160 }),
+      workflowStep({ id: 'brief', title: 'Client briefing', approx_minutes: 8, status: 'running', started_at: 160 }),
+      workflowStep({ id: 'logo', title: 'Logo kit', approx_minutes: 10 }),
+    ],
+    activity: [],
+    end: null,
+    problem: null,
     ...overrides,
   };
 }

@@ -758,6 +758,7 @@ describe('buildInfo reports write actions honestly', () => {
         'sync',
         'unbind',
         'upgrade',
+        'workflow run',
       ].sort(),
     );
   });
@@ -813,6 +814,7 @@ describe('environment withholds every gated command when the declaration could n
           'sync',
           'unbind',
           'upgrade',
+          'workflow run',
         ].sort(),
       );
       for (const entry of report.withheld) {

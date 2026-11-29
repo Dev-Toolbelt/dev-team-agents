@@ -72,7 +72,7 @@ describe('Projects — the tools step after a bind', () => {
       </>,
     );
     await screen.findByText(/nothing is bound yet/i);
-    await user.click(screen.getByRole('button', { name: /^new project$/i }));
+    await user.click(screen.getByRole('button', { name: /^bind project$/i }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('button', { name: /choose directory/i }));
     await within(dialog).findByText('/Users/dev/p');

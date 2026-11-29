@@ -1,0 +1,981 @@
+// @vitest-environment jsdom
+/** The New project intake screen: the form, its preflight, the file cards and their previews. */
+import "./setup.js";
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, configure, renderHook, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { IntakeScreen } from "../../src/renderer/newProject/IntakeScreen.js";
+import { usePreflight } from "../../src/renderer/newProject/usePreflight.js";
+import type { WorkflowPreflight, WorkflowRequest } from "../../src/shared/api.js";
+import { deferred, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot } from "./support.js";
+import { render, ready, githubMissing, intakeBridge, fillIntake, PNG, cardsBridge } from "./newProjectSupport.js";
+
+configure({ asyncUtilTimeout: 4000 });
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("the intake screen", () => {
+  const props = {
+    definition: workflowDefinition(),
+    onBack: vi.fn(),
+    onStarted: vi.fn(),
+  };
+
+  it("keeps Start disabled until preflight says ready, then starts the run", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(ready);
+    installBridge(bridge);
+    const onStarted = vi.fn();
+    render(
+      <IntakeScreen
+        {...props}
+        onStarted={onStarted}
+        onOpenIntegrations={undefined}
+      />,
+    );
+
+    const start = screen.getByRole("button", { name: "Start" });
+    expect(start).toBeDisabled();
+    await fillIntake(user);
+    // Folder, tool (preselected), repository and the one minimum: the checks run and each
+    // section says so in its own title. A check that passed is not listed anywhere.
+    await waitFor(() =>
+      expect(within(screen.getByRole("region", { name: "1. Project" })).getByText("ready")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText(/Git identity is set\./)).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /Before you start/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(start).toBeEnabled());
+
+    expect(bridge.workflowPreflight).toHaveBeenCalledWith({
+      workflow: "static-site",
+      path: "/work/site",
+      provider: "claude",
+      repository: "acme/site",
+      visibility: "private",
+      mode: "link",
+      inputs: { briefing: ["f1"], logo: [] },
+    });
+
+    const snapshot = workflowSnapshot();
+    vi.mocked(bridge.workflowStart).mockResolvedValue({
+      started: true,
+      snapshot,
+    });
+    await user.click(start);
+    expect(bridge.workflowStart).toHaveBeenCalledTimes(1);
+    expect(onStarted).toHaveBeenCalledWith(snapshot);
+  });
+
+  it('shows what was refused, the privacy sentence and each file as a card, and no "What will run" section', async () => {
+    const user = userEvent.setup();
+    installBridge(intakeBridge(ready));
+    render(<IntakeScreen {...props} onOpenIntegrations={undefined} />);
+    await fillIntake(user);
+
+    expect(
+      screen.getByText("notes.exe: not an accepted type"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "These files are copied into the project and kept out of git.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("What will run")).not.toBeInTheDocument();
+    expect(screen.queryByText(/about \d+ min/i)).not.toBeInTheDocument();
+    expect(screen.getByText("2.0 KB")).toBeInTheDocument();
+    expect(screen.getByText("PDF")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Remove briefing.pdf" }),
+    );
+    expect(screen.queryByText("briefing.pdf")).not.toBeInTheDocument();
+  });
+
+  it("flags a malformed repository inline and keeps Private as the default", async () => {
+    const user = userEvent.setup();
+    installBridge(intakeBridge(ready));
+    render(<IntakeScreen {...props} onOpenIntegrations={undefined} />);
+    await user.type(await screen.findByLabelText("GitHub repository"), "not a repo");
+    expect(screen.getByText(/Use the form owner\/name/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Private" })).toBeChecked();
+  });
+
+  it("shows a failed GitHub check with its fix and a way to Integrations, and Start stays off", async () => {
+    const user = userEvent.setup();
+    installBridge(intakeBridge(githubMissing));
+    const onOpenIntegrations = vi.fn();
+    render(<IntakeScreen {...props} onOpenIntegrations={onOpenIntegrations} />);
+    await fillIntake(user);
+
+    expect(
+      await screen.findByText(/GitHub is not connected\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Connect GitHub in Integrations."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Open Integrations" }));
+    expect(onOpenIntegrations).toHaveBeenCalledTimes(1);
+  });
+
+  it("never runs two preflights at once, and re-runs once for a change made meanwhile", async () => {
+    const user = userEvent.setup();
+    const first = deferred<ReturnType<typeof ok<WorkflowPreflight>>>();
+    const bridge = intakeBridge(ready);
+    vi.mocked(bridge.workflowPreflight).mockImplementationOnce(
+      () => first.promise,
+    );
+    installBridge(bridge);
+    render(<IntakeScreen {...props} onOpenIntegrations={undefined} />);
+    await fillIntake(user);
+
+    await waitFor(() =>
+      expect(bridge.workflowPreflight).toHaveBeenCalledTimes(1),
+    );
+    await user.type(await screen.findByLabelText("GitHub repository"), "x");
+    // The change waits out the debounce, but the first call has not returned: no second call yet.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(bridge.workflowPreflight).toHaveBeenCalledTimes(1);
+    first.resolve(ok(ready));
+    await waitFor(() =>
+      expect(bridge.workflowPreflight).toHaveBeenCalledTimes(2),
+    );
+    expect(
+      vi.mocked(bridge.workflowPreflight).mock.calls[1]?.[0].repository,
+    ).toBe("acme/sitex");
+  });
+
+  it("turns a refused start into a toast that stays", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(ready);
+    vi.mocked(bridge.workflowStart).mockResolvedValue({
+      started: false,
+      message: "a run is already going in this folder",
+    });
+    installBridge(bridge);
+    render(<IntakeScreen {...props} onOpenIntegrations={undefined} />);
+    await fillIntake(user);
+    const start = screen.getByRole("button", { name: "Start" });
+    await waitFor(() => expect(start).toBeEnabled());
+    await user.click(start);
+    expect(
+      await screen.findByText("a run is already going in this folder"),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("a failed look for AI tools", () => {
+  it("offers Try again, which looks again without choosing the folder a second time", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(ready);
+    vi.mocked(bridge.workflowDetect).mockResolvedValueOnce(fail("the CLI did not answer"));
+    installBridge(bridge);
+    render(
+      <IntakeScreen
+        definition={workflowDefinition()}
+        onBack={vi.fn()}
+        onStarted={vi.fn()}
+        onOpenIntegrations={undefined}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    expect(await screen.findByText("the CLI did not answer")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(bridge.workflowDetect).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByText("the CLI did not answer")).not.toBeInTheDocument(),
+    );
+    expect(bridge.chooseWorkflowFolder).toHaveBeenCalledTimes(1);
+  });
+});
+
+/** What the three describes below render the screen with. */
+const props = {
+  definition: workflowDefinition(),
+  onBack: vi.fn(),
+  onStarted: vi.fn(),
+  onOpenIntegrations: undefined,
+};
+
+describe("sections that validate themselves", () => {
+  const failing: WorkflowPreflight = {
+    ready: false,
+    checks: [
+      { id: "folder", ok: true, message: "The folder is new.", fix: null },
+      { id: "git", ok: true, message: "git is installed", fix: null },
+      { id: "github", ok: false, message: "GitHub is not connected.", fix: "Connect GitHub in Integrations." },
+      { id: "provider", ok: true, message: "claude can run workflows.", fix: null },
+      { id: "input:briefing", ok: false, message: "briefing.pdf is larger than 25 MB", fix: "Choose a smaller file." },
+    ],
+  };
+
+  it("shows a failed check inside its own section, with the fix, and lists no check that passed", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(failing);
+    installBridge(bridge);
+    const onOpenIntegrations = vi.fn();
+    render(<IntakeScreen {...props} onOpenIntegrations={onOpenIntegrations} />);
+    await fillIntake(user);
+
+    const project = screen.getByRole("region", { name: "1. Project" });
+    expect(await within(project).findByText("GitHub is not connected.")).toBeInTheDocument();
+    expect(within(project).getByText("Connect GitHub in Integrations.")).toBeInTheDocument();
+    expect(within(project).getByText("needs attention")).toBeInTheDocument();
+    await user.click(within(project).getByRole("button", { name: "Open Integrations" }));
+    expect(onOpenIntegrations).toHaveBeenCalledTimes(1);
+
+    const briefing = screen.getByRole("region", { name: "3. Client briefing files" });
+    expect(within(briefing).getByText("briefing.pdf is larger than 25 MB")).toBeInTheDocument();
+    expect(within(briefing).getByText("Choose a smaller file.")).toBeInTheDocument();
+    // The briefing's problem is not repeated in the Project section, and the other way round.
+    expect(within(project).queryByText(/larger than 25 MB/)).not.toBeInTheDocument();
+    expect(within(briefing).queryByText("GitHub is not connected.")).not.toBeInTheDocument();
+
+    const tool = screen.getByRole("region", { name: "2. AI tool and bind type" });
+    expect(within(tool).getByText("ready")).toBeInTheDocument();
+    expect(screen.queryByText("claude can run workflows.")).not.toBeInTheDocument();
+    expect(screen.queryByText("git is installed")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+
+    const before = vi.mocked(bridge.workflowPreflight).mock.calls.length;
+    await user.click(within(project).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(vi.mocked(bridge.workflowPreflight).mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it("says in the AI tool section that the tool is not signed in, with the steps and the command to copy", async () => {
+    const user = userEvent.setup();
+    const signedOut: WorkflowPreflight = {
+      ready: false,
+      checks: [
+        { id: "provider", ok: true, message: "claude can run workflows.", fix: null },
+        {
+          id: "provider-auth",
+          ok: false,
+          message: "Claude Code is not signed in on this machine.",
+          fix: "1. Open a terminal.\n2. Run: claude auth login\n3. Come back here and press Check again.",
+          command: "claude auth login",
+        },
+      ],
+    };
+    const bridge = intakeBridge(signedOut);
+    installBridge(bridge);
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    render(<IntakeScreen {...props} />);
+    await fillIntake(user);
+
+    const tool = screen.getByRole("region", { name: "2. AI tool and bind type" });
+    expect(await within(tool).findByText("Claude Code is not signed in on this machine.")).toBeInTheDocument();
+    expect(within(tool).getByText("needs attention")).toBeInTheDocument();
+    // The steps keep their line breaks: one step per line.
+    const steps = within(tool).getByText(/1\. Open a terminal\./);
+    expect(steps.textContent).toBe("1. Open a terminal.\n2. Run: claude auth login\n3. Come back here and press Check again.");
+    expect(steps).toHaveClass("whitespace-pre-line");
+    expect(within(tool).getByLabelText("Command")).toHaveTextContent("claude auth login");
+    await user.click(within(tool).getByRole("button", { name: "Copy command" }));
+    expect(writeText).toHaveBeenCalledWith("claude auth login");
+    // The sign-in problem belongs to the tool, not to the project.
+    expect(within(screen.getByRole("region", { name: "1. Project" })).queryByText(/not signed in/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+
+    const before = vi.mocked(bridge.workflowPreflight).mock.calls.length;
+    await user.click(within(tool).getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(vi.mocked(bridge.workflowPreflight).mock.calls.length).toBeGreaterThan(before));
+  });
+
+  it("runs the checks as soon as a folder is chosen, before the rest is filled in", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(failing);
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    // An empty screen shows no mark and no problem: there is nothing to judge yet.
+    expect(screen.queryByText("needs attention")).not.toBeInTheDocument();
+    expect(screen.queryByText("ready")).not.toBeInTheDocument();
+    expect(bridge.workflowPreflight).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    const project = screen.getByRole("region", { name: "1. Project" });
+    expect(await within(project).findByText("GitHub is not connected.")).toBeInTheDocument();
+    expect(vi.mocked(bridge.workflowPreflight).mock.calls.at(-1)?.[0]).toMatchObject({ path: "/work/site", repository: "" });
+    // No briefing file was added, so its failed check is not shown as a problem yet.
+    expect(screen.queryByText(/larger than 25 MB/)).not.toBeInTheDocument();
+  });
+
+  it("lists above Start a failed check no section knows, and says in one line why Start is off", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge({
+      ready: false,
+      checks: [
+        { id: "folder", ok: true, message: "The folder is new.", fix: null },
+        { id: "dns", ok: false, message: "The domain is not registered.", fix: "Register it first." },
+      ],
+    });
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    // Before anything is filled in: three sections wait (the logo input is optional), in one line.
+    expect(screen.getByText("3 items are not ready yet.")).toBeInTheDocument();
+
+    await fillIntake(user);
+    expect(await screen.findByText("The domain is not registered.")).toBeInTheDocument();
+    expect(screen.getByText("Register it first.")).toBeInTheDocument();
+    for (const name of ["1. Project", "2. AI tool and bind type", "3. Client briefing files"]) {
+      expect(within(screen.getByRole("region", { name })).queryByText("The domain is not registered.")).not.toBeInTheDocument();
+    }
+    expect(screen.getByText("1 item is not ready yet.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  });
+
+  it("says so when the checks themselves could not run", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(ready);
+    vi.mocked(bridge.workflowPreflight).mockResolvedValue(fail("No `devteam` CLI was found on this host."));
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    expect(await screen.findByText(/No `devteam` CLI was found/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  });
+
+  it("asks the workflow's own detect for the tools, never the bind flow's", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(ready);
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    await waitFor(() => expect(bridge.workflowDetect).toHaveBeenCalledWith("/work/site"));
+    expect(bridge.detectProject).not.toHaveBeenCalled();
+  });
+});
+
+describe("the GitHub repository", () => {
+  const owners = ok({
+    items: [
+      // Not in the order the picker shows: an organization comes first here.
+      { value: "zeta", label: "zeta", kind: "organization" },
+      { value: "octo", label: "octo", kind: "user" },
+      { value: "Beta", label: "Beta", kind: "organization" },
+      { value: "acme", label: "acme", kind: "organization" },
+    ],
+    truncated: false,
+  });
+  const created: WorkflowPreflight = {
+    ready: true,
+    checks: [{ id: "repository", ok: true, message: "acme/site will be created", fix: null }],
+  };
+
+  it("groups the personal account first and the organizations below it in alphabetical order, and sends owner/name once a name is typed", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(created);
+    vi.mocked(bridge.integrationResources).mockResolvedValue(owners);
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+
+    const owner = await screen.findByRole("combobox", { name: "Account or organization" });
+    expect(bridge.integrationResources).toHaveBeenCalledWith("github", "owners", null);
+    const groups = within(owner).getAllByRole("group");
+    expect(groups.map((group) => group.getAttribute("label"))).toEqual(["Personal", "Organizations"]);
+    expect(groups.map((group) => within(group).getAllByRole("option").map((option) => option.textContent))).toEqual([
+      ["octo"],
+      ["acme", "Beta", "zeta"],
+    ]);
+    expect(owner).toHaveValue("octo");
+
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    await user.selectOptions(owner, "acme");
+    await user.type(screen.getByRole("textbox", { name: "Repository name" }), "site");
+    await waitFor(() =>
+      expect(vi.mocked(bridge.workflowPreflight).mock.calls.at(-1)?.[0]).toMatchObject({ repository: "acme/site" }),
+    );
+    // What the check found is said under the field: a new repository, or one that will be reused.
+    expect(await screen.findByText("acme/site will be created")).toBeInTheDocument();
+  });
+
+  it("shows no Personal group when every account is an organization, and picks the first one alphabetically", async () => {
+    const bridge = intakeBridge(created);
+    vi.mocked(bridge.integrationResources).mockResolvedValue(
+      ok({
+        items: [
+          { value: "zeta", label: "zeta", kind: "organization" },
+          { value: "acme", label: "acme", kind: "organization" },
+        ],
+        truncated: false,
+      }),
+    );
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    const owner = await screen.findByRole("combobox", { name: "Account or organization" });
+    expect(within(owner).getAllByRole("group").map((group) => group.getAttribute("label"))).toEqual(["Organizations"]);
+    await waitFor(() => expect(owner).toHaveValue("acme"));
+  });
+
+  it("flags a name GitHub would refuse and sends no repository for it", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(created);
+    vi.mocked(bridge.integrationResources).mockResolvedValue(owners);
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    await screen.findByRole("combobox", { name: "Account or organization" });
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    const name = screen.getByRole("textbox", { name: "Repository name" });
+    await user.type(name, "my site!");
+    expect(name).toBeInvalid();
+    expect(screen.getByText("Use letters, digits, hyphens, dots and underscores.")).toBeInTheDocument();
+    await waitFor(() => expect(bridge.workflowPreflight).toHaveBeenCalled());
+    expect(vi.mocked(bridge.workflowPreflight).mock.calls.at(-1)?.[0]).toMatchObject({ repository: "" });
+  });
+
+  it("keeps a name typed while the accounts load, in the same field, and picks the personal account when they arrive", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(created);
+    const list = deferred<typeof owners>();
+    vi.mocked(bridge.integrationResources).mockReturnValue(list.promise);
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+
+    const name = screen.getByRole("textbox", { name: "Repository name" });
+    expect(screen.getByRole("combobox", { name: "Account or organization" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    await user.type(name, "site");
+    expect(name).toHaveFocus();
+
+    await act(async () => {
+      list.resolve(owners);
+      await list.promise;
+    });
+    // The same input element is still there, with its text and the focus.
+    expect(screen.getByRole("textbox", { name: "Repository name" })).toBe(name);
+    expect(name).toHaveValue("site");
+    expect(name).toHaveFocus();
+    expect(screen.getByRole("combobox", { name: "Account or organization" })).toHaveValue("octo");
+    await waitFor(() =>
+      expect(vi.mocked(bridge.workflowPreflight).mock.calls.at(-1)?.[0]).toMatchObject({ repository: "octo/site" }),
+    );
+  });
+
+  it("takes owner/name pasted into the name field when the owner is one of the accounts", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(created);
+    vi.mocked(bridge.integrationResources).mockResolvedValue(owners);
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    const owner = await screen.findByRole("combobox", { name: "Account or organization" });
+    await waitFor(() => expect(owner).toHaveValue("octo"));
+    await user.click(screen.getByRole("button", { name: "Choose folder…" }));
+    const name = screen.getByRole("textbox", { name: "Repository name" });
+    await user.click(name);
+    await user.paste("acme/site");
+    expect(owner).toHaveValue("acme");
+    expect(name).toHaveValue("site");
+  });
+
+  it("falls back to typing owner/name when the accounts cannot be listed", async () => {
+    const bridge = intakeBridge(ready);
+    vi.mocked(bridge.integrationResources).mockResolvedValue(fail("GitHub is not connected"));
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    expect(await screen.findByText(/could not be listed, so type the repository as owner\/name/)).toBeInTheDocument();
+    expect(screen.getByLabelText("GitHub repository")).toHaveAttribute("placeholder", "owner/name");
+    expect(screen.queryByRole("combobox", { name: "Account or organization" })).not.toBeInTheDocument();
+  });
+});
+
+describe("opening a chosen file", () => {
+  it("gives a document the icon of its kind, a thumbnail to an image only, and opens each from its card", async () => {
+    const user = userEvent.setup();
+    const preview = vi.fn<(id: string) => Promise<{ ok: true; dataUrl: string }>>(() => Promise.resolve({ ok: true, dataUrl: PNG }));
+    const bridge = cardsBridge(preview);
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+
+    const briefing = screen.getByRole("region", { name: "3. Client briefing files" });
+    await user.click(within(briefing).getByRole("button", { name: "Add files…" }));
+    const logos = screen.getByRole("region", { name: "4. Logo references" });
+    await user.click(within(logos).getByRole("button", { name: "Add files…" }));
+
+    await waitFor(() => expect(within(logos).getByRole("listitem")).toHaveAttribute("data-preview", "image"));
+    // The PDF is never sent for a thumbnail: its card is the PDF icon.
+    expect(within(briefing).getByRole("listitem")).toHaveAttribute("data-preview", "icon");
+    expect(preview.mock.calls.map((call) => call[0])).toEqual(["img1"]);
+
+    await user.click(within(logos).getByRole("button", { name: "Open logo.png" }));
+    await user.click(within(briefing).getByRole("button", { name: "Open briefing.pdf" }));
+    expect(vi.mocked(bridge.openWorkflowInput).mock.calls).toEqual([
+      ["img1", "preview"],
+      ["doc1", "preview"],
+    ]);
+  });
+});
+
+describe("usePreflight", () => {
+  const request = (repository: string): WorkflowRequest => ({
+    workflow: "static-site",
+    path: "/work/site",
+    provider: "claude",
+    repository,
+    visibility: "private",
+    mode: "link",
+    inputs: { briefing: ["f1"] },
+  });
+
+  it("does not call a request ready again, on returning to an earlier value, until the new check answers", async () => {
+    const second = deferred<ReturnType<typeof ok<WorkflowPreflight>>>();
+    const preflight = vi
+      .fn()
+      .mockResolvedValueOnce(ok(ready))
+      .mockImplementationOnce(() => second.promise);
+    installBridge(fakeBridge({ workflowPreflight: preflight }));
+    const initial: { value: WorkflowRequest | null } = {
+      value: request("acme/site"),
+    };
+    const { result, rerender } = renderHook(
+      ({ value }: { value: WorkflowRequest | null }) => usePreflight(value),
+      {
+        initialProps: initial,
+      },
+    );
+    await waitFor(() => expect(result.current.ready).toBe(true));
+
+    rerender({ value: null });
+    expect(result.current.ready).toBe(false);
+    rerender({ value: request("acme/site") });
+    expect(result.current.ready).toBe(false);
+    expect(result.current.checking).toBe(true);
+    await waitFor(() => expect(preflight).toHaveBeenCalledTimes(2));
+    expect(result.current.ready).toBe(false);
+
+    await act(async () => {
+      second.resolve(ok(ready));
+      await second.promise;
+    });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+  });
+
+  it("drops the answer of a check that was in flight when recheck was pressed", async () => {
+    const first = deferred<ReturnType<typeof ok<WorkflowPreflight>>>();
+    const second = deferred<ReturnType<typeof ok<WorkflowPreflight>>>();
+    const preflight = vi
+      .fn()
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    installBridge(fakeBridge({ workflowPreflight: preflight }));
+    const { result } = renderHook(() => usePreflight(request("acme/site")));
+    await waitFor(() => expect(preflight).toHaveBeenCalledTimes(1));
+
+    act(() => result.current.recheck());
+    await act(async () => {
+      first.resolve(ok(ready));
+      await first.promise;
+    });
+    // The first answer was asked for before the recheck: it must not land as current.
+    await waitFor(() => expect(preflight).toHaveBeenCalledTimes(2));
+    expect(result.current.ready).toBe(false);
+    expect(result.current.checking).toBe(true);
+
+    await act(async () => {
+      second.resolve(ok(githubMissing));
+      await second.promise;
+    });
+    await waitFor(() => expect(result.current.checking).toBe(false));
+    expect(result.current.ready).toBe(false);
+    expect(
+      result.current.result?.ok && result.current.result.data.checks[0]?.id,
+    ).toBe("github");
+  });
+});
+
+describe("the file cards and numbered sections", () => {
+  const props = {
+    definition: workflowDefinition(),
+    onBack: vi.fn(),
+    onStarted: vi.fn(),
+    onOpenIntegrations: undefined,
+  };
+  const logoSection = () =>
+    screen.getByRole("region", { name: "4. Logo references" });
+
+  it("numbers one sequence of four cards, in order, with real headings", () => {
+    installBridge(fakeBridge());
+    render(<IntakeScreen {...props} />);
+    const numbered = screen
+      .getAllByRole("heading", { name: /^\d\. / })
+      .map((heading) => heading.textContent?.replace(/\s+/g, " ").trim());
+    expect(numbered).toEqual([
+      "1. Project",
+      "2. AI tool and bind type",
+      "3. Client briefing files",
+      "4. Logo references",
+    ]);
+  });
+
+  it("keeps the folder and the repository inside card 1 and the tool and bind type inside card 2", async () => {
+    installBridge(fakeBridge());
+    render(<IntakeScreen {...props} />);
+    const project = screen.getByRole("region", { name: "1. Project" });
+    expect(
+      within(project).getByRole("button", { name: "Choose folder…" }),
+    ).toBeInTheDocument();
+    expect(
+      await within(project).findByLabelText("GitHub repository"),
+    ).toBeInTheDocument();
+    expect(
+      within(project).getByRole("radiogroup", { name: "Visibility" }),
+    ).toBeInTheDocument();
+    const tool = screen.getByRole("region", {
+      name: "2. AI tool and bind type",
+    });
+    expect(
+      within(tool).getByRole("radiogroup", { name: "Bind type" }),
+    ).toBeInTheDocument();
+    expect(
+      within(tool).getByText(/Choose the folder first/),
+    ).toBeInTheDocument();
+  });
+
+  it("pre-selects the recommended bind type, re-runs the checks when it changes and starts with it", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(ready);
+    installBridge(bridge);
+    render(<IntakeScreen {...props} onOpenIntegrations={undefined} />);
+    const group = screen.getByRole("radiogroup", { name: "Bind type" });
+    expect(within(group).getAllByRole("radio")).toHaveLength(4);
+    expect(
+      within(group).getByRole("radio", { name: "Link (recommended)" }),
+    ).toBeChecked();
+    expect(
+      within(group).getByText("Updates reach the project automatically."),
+    ).toBeInTheDocument();
+
+    await fillIntake(user);
+    await waitFor(() =>
+      expect(bridge.workflowPreflight).toHaveBeenCalledTimes(1),
+    );
+    expect(vi.mocked(bridge.workflowPreflight).mock.calls[0]?.[0].mode).toBe(
+      "link",
+    );
+    await user.click(within(group).getByRole("radio", { name: "Copy" }));
+    await waitFor(() =>
+      expect(bridge.workflowPreflight).toHaveBeenCalledTimes(2),
+    );
+    expect(vi.mocked(bridge.workflowPreflight).mock.calls[1]?.[0].mode).toBe(
+      "copy",
+    );
+
+    vi.mocked(bridge.workflowStart).mockResolvedValue({
+      started: true,
+      snapshot: workflowSnapshot(),
+    });
+    const start = screen.getByRole("button", { name: "Start" });
+    await waitFor(() => expect(start).toBeEnabled());
+    await user.click(start);
+    expect(vi.mocked(bridge.workflowStart).mock.calls[0]?.[0].mode).toBe(
+      "copy",
+    );
+  });
+
+  it("numbers however many inputs the definition has", () => {
+    installBridge(fakeBridge());
+    const inputs = ["a", "b", "c", "d"].map((key) => ({
+      key,
+      label: `Input ${key}`,
+      min: 0,
+      extensions: ["pdf"],
+    }));
+    render(
+      <IntakeScreen {...props} definition={workflowDefinition({ inputs })} />,
+    );
+    expect(
+      screen.getByRole("heading", { name: "6. Input d" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^7\. / })).not.toBeInTheDocument();
+  });
+
+  it("shows a document as its type card with a label, the name, the size and Remove", async () => {
+    const user = userEvent.setup();
+    installBridge(
+      fakeBridge({
+        chooseWorkflowInputs: vi.fn(() =>
+          Promise.resolve({
+            chosen: true as const,
+            files: [{ id: "d", name: "notes.docx", size: 3000 }],
+            refused: [],
+          }),
+        ),
+      }),
+    );
+    render(<IntakeScreen {...props} />);
+    await user.click(
+      within(
+        screen.getByRole("region", { name: "3. Client briefing files" }),
+      ).getByRole("button", { name: "Add files…" }),
+    );
+
+    const card = (await screen.findByText("notes.docx")).closest("li")!;
+    expect(card).toHaveAttribute("data-preview", "icon");
+    expect(within(card).getByText("Word")).toBeInTheDocument();
+    expect(within(card).getByText("2.9 KB")).toBeInTheDocument();
+    expect(within(card).getByText("notes.docx")).toHaveAttribute(
+      "title",
+      "notes.docx",
+    );
+    expect(
+      within(card).getByRole("button", { name: "Remove notes.docx" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a skeleton while the preview loads, then the image", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<{ ok: true; dataUrl: string }>();
+    const bridge = cardsBridge(() => pending.promise);
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    await user.click(
+      within(logoSection()).getByRole("button", { name: "Add files…" }),
+    );
+
+    const card = (await screen.findByText("logo.png")).closest("li")!;
+    await waitFor(() =>
+      expect(card).toHaveAttribute("data-preview", "loading"),
+    );
+    expect(card.querySelector("img")).toBeNull();
+    await act(async () => {
+      pending.resolve({ ok: true, dataUrl: PNG });
+      await pending.promise;
+    });
+    await waitFor(() => expect(card).toHaveAttribute("data-preview", "image"));
+    expect(card.querySelector("img")).toHaveAttribute("src", PNG);
+    expect(card.querySelector("img")).toHaveAttribute("alt", "");
+    expect(bridge.workflowInputPreview).toHaveBeenCalledTimes(1);
+    expect(bridge.workflowInputPreview).toHaveBeenCalledWith("img1");
+  });
+
+  it("does not ask again when the screen re-renders", async () => {
+    const user = userEvent.setup();
+    const bridge = cardsBridge(() =>
+      Promise.resolve({ ok: true as const, dataUrl: PNG }),
+    );
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    await user.click(
+      within(logoSection()).getByRole("button", { name: "Add files…" }),
+    );
+    await waitFor(() =>
+      expect(document.querySelector('li[data-preview="image"]')).not.toBeNull(),
+    );
+    await user.type(await screen.findByLabelText("GitHub repository"), "acme/site");
+    expect(bridge.workflowInputPreview).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["an answer of ok: false", () => Promise.resolve({ ok: false as const })],
+    ["a rejected call", () => Promise.reject(new Error("boom"))],
+    [
+      "a data URL that is not a PNG",
+      () =>
+        Promise.resolve({
+          ok: true as const,
+          dataUrl: "data:image/svg+xml;base64,PHN2Zz4=",
+        }),
+    ],
+  ])("falls back to the type icon on %s", async (_name, answer) => {
+    const user = userEvent.setup();
+    installBridge(cardsBridge(answer));
+    render(<IntakeScreen {...props} />);
+    await user.click(
+      within(logoSection()).getByRole("button", { name: "Add files…" }),
+    );
+
+    const card = (await screen.findByText("logo.png")).closest("li")!;
+    await waitFor(() => expect(card).toHaveAttribute("data-preview", "icon"));
+    expect(within(card).getByText("Image")).toBeInTheDocument();
+    expect(card.querySelector("img")).toBeNull();
+  });
+
+  it("ignores a preview that arrives after its file was removed", async () => {
+    const user = userEvent.setup();
+    const pending = deferred<{ ok: true; dataUrl: string }>();
+    installBridge(cardsBridge(() => pending.promise));
+    render(<IntakeScreen {...props} />);
+    await user.click(
+      within(logoSection()).getByRole("button", { name: "Add files…" }),
+    );
+    await screen.findByText("logo.png");
+    await user.click(screen.getByRole("button", { name: "Remove logo.png" }));
+    await act(async () => {
+      pending.resolve({ ok: true, dataUrl: PNG });
+      await pending.promise;
+    });
+    expect(screen.queryByText("logo.png")).not.toBeInTheDocument();
+    expect(document.querySelector("img")).toBeNull();
+  });
+
+  it("keeps Start gated on preflight with the cards in place", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(githubMissing);
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    await fillIntake(user);
+    await screen.findByText(/GitHub is not connected\./);
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  });
+});
+
+type Preview =
+  { readonly ok: true; readonly dataUrl: string } | { readonly ok: false };
+
+/** A bridge whose logo input yields `count` PNGs, named `p1.png`…; `preview` answers each thumbnail call. */
+function manyBridge(count: number, preview: (id: string) => Promise<Preview>) {
+  return fakeBridge({
+    chooseWorkflowInputs: vi.fn(() =>
+      Promise.resolve({
+        chosen: true as const,
+        files: Array.from({ length: count }, (_, index) => ({
+          id: `p${index + 1}`,
+          name: `p${index + 1}.png`,
+          size: 100,
+        })),
+        refused: [],
+      }),
+    ),
+    workflowInputPreview: vi.fn(preview),
+  });
+}
+
+describe("previews, in a line", () => {
+  const props = {
+    definition: workflowDefinition(),
+    onBack: vi.fn(),
+    onStarted: vi.fn(),
+    onOpenIntegrations: undefined,
+  };
+  const addLogos = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(
+      within(
+        screen.getByRole("region", { name: "4. Logo references" }),
+      ).getByRole("button", { name: "Add files…" }),
+    );
+    await screen.findByText("p6.png");
+  };
+
+  it("asks for at most three at once, the next only after one settles, and never for a file removed while it waited", async () => {
+    const user = userEvent.setup();
+    const answers = new Map<string, ReturnType<typeof deferred<Preview>>>();
+    const bridge = manyBridge(6, (id) => {
+      const answer = deferred<Preview>();
+      answers.set(id, answer);
+      return answer.promise;
+    });
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    await addLogos(user);
+
+    await waitFor(() =>
+      expect(bridge.workflowInputPreview).toHaveBeenCalledTimes(3),
+    );
+    expect(
+      vi.mocked(bridge.workflowInputPreview).mock.calls.map(([id]) => id),
+    ).toEqual(["p1", "p2", "p3"]);
+
+    // p5 is still waiting: dropping it must mean it is never asked for.
+    await user.click(screen.getByRole("button", { name: "Remove p5.png" }));
+    expect(bridge.workflowInputPreview).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      answers.get("p1")!.resolve({ ok: true, dataUrl: PNG });
+      await answers.get("p1")!.promise;
+    });
+    await waitFor(() =>
+      expect(bridge.workflowInputPreview).toHaveBeenCalledTimes(4),
+    );
+    expect(vi.mocked(bridge.workflowInputPreview).mock.calls[3]?.[0]).toBe(
+      "p4",
+    );
+
+    await act(async () => {
+      answers.get("p2")!.resolve({ ok: false });
+      await answers.get("p2")!.promise;
+    });
+    await waitFor(() =>
+      expect(bridge.workflowInputPreview).toHaveBeenCalledTimes(5),
+    );
+    expect(
+      vi.mocked(bridge.workflowInputPreview).mock.calls.map(([id]) => id),
+    ).toEqual(["p1", "p2", "p3", "p4", "p6"]);
+  });
+
+  it("asks again for an id that is added again after it was removed", async () => {
+    const user = userEvent.setup();
+    const bridge = manyBridge(1, () =>
+      Promise.resolve({ ok: true as const, dataUrl: PNG }),
+    );
+    installBridge(bridge);
+    render(<IntakeScreen {...props} />);
+    const add = () =>
+      within(
+        screen.getByRole("region", { name: "4. Logo references" }),
+      ).getByRole("button", { name: "Add files…" });
+    await user.click(add());
+    await waitFor(() =>
+      expect(document.querySelector('li[data-preview="image"]')).not.toBeNull(),
+    );
+    await user.click(screen.getByRole("button", { name: "Remove p1.png" }));
+    expect(bridge.workflowInputPreview).toHaveBeenCalledTimes(1);
+    await user.click(add());
+    await waitFor(() =>
+      expect(bridge.workflowInputPreview).toHaveBeenCalledTimes(2),
+    );
+    await waitFor(() =>
+      expect(document.querySelector('li[data-preview="image"]')).not.toBeNull(),
+    );
+  });
+});
+
+describe("removing a card", () => {
+  const props = {
+    definition: workflowDefinition(),
+    onBack: vi.fn(),
+    onStarted: vi.fn(),
+    onOpenIntegrations: undefined,
+  };
+  const setup = async (count: number) => {
+    const user = userEvent.setup();
+    installBridge(
+      manyBridge(count, () => Promise.resolve({ ok: false as const })),
+    );
+    render(<IntakeScreen {...props} />);
+    const section = screen.getByRole("region", { name: "4. Logo references" });
+    await user.click(
+      within(section).getByRole("button", { name: "Add files…" }),
+    );
+    await screen.findByText(`p${count}.png`);
+    return { user, section };
+  };
+
+  it("moves focus to the next card, announcing the removal", async () => {
+    const { user, section } = await setup(3);
+    await user.click(screen.getByRole("button", { name: "Remove p2.png" }));
+    expect(screen.getByRole("button", { name: "Remove p3.png" })).toHaveFocus();
+    expect(within(section).getByRole("status")).toHaveTextContent(
+      "Removed p2.png",
+    );
+  });
+
+  it("moves focus to the previous card when the last one is removed", async () => {
+    const { user } = await setup(3);
+    await user.click(screen.getByRole("button", { name: "Remove p3.png" }));
+    expect(screen.getByRole("button", { name: "Remove p2.png" })).toHaveFocus();
+  });
+
+  it("moves focus to Add files when no card is left", async () => {
+    const { user, section } = await setup(1);
+    await user.click(screen.getByRole("button", { name: "Remove p1.png" }));
+    expect(
+      within(section).getByRole("button", { name: "Add files…" }),
+    ).toHaveFocus();
+    expect(within(section).getByRole("status")).toHaveTextContent(
+      "Removed p1.png",
+    );
+  });
+});

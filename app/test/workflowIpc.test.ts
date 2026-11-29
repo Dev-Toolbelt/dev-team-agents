@@ -1,0 +1,1024 @@
+/**
+ * The workflow channels' logic (ADR-0073): what main refuses before it spawns anything, how a
+ * client file is held and re-checked, and which artifact paths it will hand to the OS. The CLI is
+ * `fixtures/fake-devteam-workflow.mjs`, spawned for real.
+ */
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { CliContext } from '../src/cli/operations.js';
+import { WORKFLOW_INPUT_LIMITS, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
+import {
+  artifactPathProblem,
+  createWorkflowHandlers,
+  parseWorkflowRequest,
+  type OpenDialogOptions,
+  type SaveDialogOptions,
+  type WorkflowIpcDeps,
+  WORKFLOW_PREVIEW_MAX_CHARS,
+  WORKFLOW_LISTING_TTL_MS,
+  WORKFLOW_PREVIEW_MAX_QUEUED,
+  WORKFLOW_THUMBNAIL_CONCURRENCY,
+} from '../src/main/workflowIpc.js';
+import {
+  PREVIEW_PROXY,
+  PREVIEW_WEBRTC_POLICY,
+  isPreviewRequestAllowed,
+  preparePreview,
+  type PreviewContents,
+  type PreviewSession,
+} from '../src/main/workflowPreview.js';
+import { WORKFLOW_THUMBNAIL_SIZE } from '../src/main/workflowThumbnail.js';
+import { WorkflowSupervisor } from '../src/main/workflowSupervisor.js';
+
+const FAKE = fileURLToPath(new URL('./fixtures/fake-devteam-workflow.mjs', import.meta.url));
+const skip = process.platform === 'win32';
+
+let root: string;
+let project: string;
+let logFile: string;
+beforeEach(async () => {
+  root = await realpath(await mkdtemp(join(tmpdir(), 'devteam-app-workflow-ipc-')));
+  project = join(root, 'site');
+  logFile = join(root, 'argv.log');
+  await mkdir(join(project, 'docs'), { recursive: true });
+  await writeFile(join(project, 'docs', 'brief.md'), '# Brief\n');
+  await writeFile(join(project, 'docs', 'logo.png'), 'png');
+  await writeFile(join(project, 'docs', 'run.sh'), 'echo');
+  await writeFile(join(project, 'docs', 'page.html'), '<p>hi</p>');
+  await writeFile(join(root, 'outside.md'), 'secret');
+  await mkdir(join(project, 'docs', 'kit'), { recursive: true });
+  for (const name of ['logo.png', 'mark.svg', 'notes.md', 'tool.exe']) await writeFile(join(project, 'docs', 'kit', name), 'data');
+  if (process.platform !== 'win32') await symlink(join(root, 'outside.md'), join(project, 'docs', 'kit', 'escape.png'));
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true });
+});
+
+interface Calls {
+  readonly dialogs: OpenDialogOptions[];
+  readonly revealed: string[];
+  readonly opened: { file: string; root: string }[];
+  readonly previewed: { file: string; kind: string }[];
+  readonly handedToSystem: string[];
+  readonly clipboard: string[];
+  readonly saves: SaveDialogOptions[];
+}
+
+const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+
+function harness(
+  options: {
+    mode?: string;
+    record?: boolean;
+    picks?: string[][];
+    folder?: string;
+    thumbnail?: (path: string, size: number) => Promise<string | null>;
+    env?: Record<string, string>;
+    /** What the save dialog answers; the default cancels. */
+    saveTo?: string;
+    now?: () => number;
+    /** What `shell.openPath` answers: an error text, empty on success. */
+    systemAnswer?: string;
+  } = {},
+) {
+  const calls: Calls = { dialogs: [], revealed: [], opened: [], previewed: [], handedToSystem: [], clipboard: [], saves: [] };
+  const picks = [...(options.picks ?? [])];
+  const supervisor = new WorkflowSupervisor({
+    emit: () => undefined,
+    notify: () => undefined,
+    showWindow: () => undefined,
+  });
+  const ctx: CliContext = {
+    binary: FAKE,
+    cwd: root,
+    env: {
+      FAKE_WORKFLOW_MODE: options.mode ?? 'wait',
+      FAKE_WORKFLOW_LOG: logFile,
+      FAKE_WORKFLOW_ROOT: project,
+      ...(options.record === true ? { FAKE_WORKFLOW_RECORD: '1' } : {}),
+      ...(options.env ?? {}),
+    },
+  };
+  const gated = vi.fn<(command: string) => Promise<CliContext | null>>(() => Promise.resolve(ctx));
+  const deps: WorkflowIpcDeps = {
+    trustedRenderer: {
+      indexUrl: 'file:///app/index.html',
+      devServerOrigin: null,
+    },
+    context: () => Promise.resolve(ctx),
+    gatedContext: gated,
+    supervisor,
+    showOpenDialog: (dialogOptions) => {
+      calls.dialogs.push(dialogOptions);
+      const next = dialogOptions.properties.includes('openDirectory') ? [options.folder ?? project] : (picks.shift() ?? []);
+      return Promise.resolve({ canceled: next.length === 0, filePaths: next });
+    },
+    ...(options.now !== undefined ? { now: options.now } : {}),
+    showSaveDialog: (saveOptions) => {
+      calls.saves.push(saveOptions);
+      return Promise.resolve(options.saveTo === undefined ? { canceled: true } : { canceled: false, filePath: options.saveTo });
+    },
+    showItemInFolder: (path) => calls.revealed.push(path),
+    thumbnail: (path, size) => (options.thumbnail ?? (() => Promise.resolve(PNG)))(path, size),
+    openPreview: (file, projectRoot) => {
+      calls.opened.push({ file, root: projectRoot });
+    },
+    openFilePreview: (file, kind) => {
+      calls.previewed.push({ file, kind });
+    },
+    openInSystem: (path) => {
+      calls.handedToSystem.push(path);
+      return Promise.resolve(options.systemAnswer ?? '');
+    },
+    writeClipboard: (text) => {
+      calls.clipboard.push(text);
+      return Promise.resolve();
+    },
+  };
+  const handlers = createWorkflowHandlers(deps);
+  const argvs = async (): Promise<string[][]> =>
+    existsSync(logFile)
+      ? (await readFile(logFile, 'utf8'))
+          .trim()
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as string[])
+      : [];
+  return { handlers, calls, supervisor, gated, argvs };
+}
+
+const request = (overrides: Partial<WorkflowRequest> = {}): WorkflowRequest => ({
+  workflow: 'static-site',
+  path: project,
+  provider: 'claude',
+  repository: 'acme/site',
+  visibility: 'private',
+  mode: 'link',
+  inputs: {},
+  ...overrides,
+});
+
+async function chosen(choice: Promise<WorkflowInputChoice>) {
+  const answer = await choice;
+  if (!answer.chosen) throw new Error(`nothing chosen: ${answer.message ?? ''}`);
+  return answer;
+}
+
+describe('the request shape', () => {
+  it('accepts exactly the documented shape and rebuilds it', () => {
+    expect(
+      parseWorkflowRequest({
+        ...request(),
+        extra: 'dropped',
+        inputs: { logo: ['a', 'a', 'b'] },
+      }),
+    ).toEqual(request({ inputs: { logo: ['a', 'b'] } }));
+  });
+
+  it('refuses everything else', () => {
+    for (const bad of [
+      null,
+      'x',
+      { ...request(), workflow: '--x' },
+      { ...request(), path: 5 },
+      { ...request(), provider: 'gpt' },
+      { ...request(), repository: 'acme' },
+      { ...request(), repository: 'acme/..' },
+      { ...request(), visibility: 'secret' },
+      { ...request(), mode: 'sideways' },
+      { ...request(), mode: undefined },
+      { ...request(), inputs: [] },
+      { ...request(), inputs: { 'A B': [] } },
+      { ...request(), inputs: { logo: 'a' } },
+      { ...request(), inputs: { logo: [1] } },
+      {
+        ...request(),
+        inputs: {
+          logo: Array.from({ length: WORKFLOW_INPUT_LIMITS.maxFiles + 1 }, (_, index) => String(index)),
+        },
+      },
+    ]) {
+      expect(typeof parseWorkflowRequest(bad), JSON.stringify(bad)).toBe('string');
+    }
+  });
+});
+
+describe.skipIf(skip)('a folder main never handed out', () => {
+  it('is refused by every channel, before any CLI is spawned', async () => {
+    const { handlers, argvs, gated } = harness();
+    const refusedResult = {
+      ok: false,
+      kind: 'refused',
+      message: expect.stringContaining('never offered'),
+    };
+    expect(await handlers.workflowPreflight(request())).toMatchObject(refusedResult);
+    expect(await handlers.workflowStart(request())).toMatchObject({
+      started: false,
+      message: expect.stringContaining('never offered'),
+    });
+    expect(await handlers.workflowResume(project)).toMatchObject({
+      started: false,
+    });
+    expect(await handlers.workflowStop(project)).toMatchObject({ ok: false });
+    expect(await handlers.workflowSnapshot(project)).toBeNull();
+    expect(await handlers.workflowStatus(project)).toMatchObject(refusedResult);
+    expect(await handlers.workflowArtifact(project, 'brief')).toMatchObject(refusedResult);
+    for (const act of [handlers.revealWorkflowArtifact, handlers.openWorkflowArtifact, handlers.copyWorkflowArtifact]) {
+      expect(await act(project, 'brief', 'brief')).toMatchObject({ ok: false });
+    }
+    expect(await handlers.workflowStatus(5)).toMatchObject({ ok: false });
+    expect(await argvs()).toEqual([]);
+    expect(gated).not.toHaveBeenCalled();
+  });
+
+  it('is accepted once the picker handed it back, however the renderer spells it', async () => {
+    const { handlers } = harness();
+    expect(await handlers.chooseWorkflowFolder()).toEqual({
+      chosen: true,
+      path: project,
+    });
+    expect(await handlers.workflowStatus(`${project}/`)).toMatchObject({
+      ok: true,
+      data: { run: null },
+    });
+    expect(await handlers.workflowStatus(join(root, 'other'))).toMatchObject({
+      ok: false,
+      kind: 'refused',
+    });
+  });
+
+  it('lets the folder picker create a folder', async () => {
+    const { handlers, calls } = harness();
+    await handlers.chooseWorkflowFolder();
+    expect(calls.dialogs[0]?.properties).toEqual(['openDirectory', 'createDirectory']);
+  });
+});
+
+describe.skipIf(skip)('client files', () => {
+  async function files() {
+    await writeFile(join(root, 'brief.pdf'), 'pdf');
+    await writeFile(join(root, 'notes.md'), 'notes');
+    await writeFile(join(root, 'logo.png'), 'png');
+    await writeFile(join(root, 'malware.exe'), 'exe');
+    await mkdir(join(root, 'folder.pdf'));
+  }
+
+  it('are chosen for one input, filtered to its extensions, and returned without their paths', async () => {
+    await files();
+    const { handlers, calls } = harness({
+      picks: [
+        [join(root, 'brief.pdf'), join(root, 'notes.md'), join(root, 'malware.exe'), join(root, 'folder.pdf'), join(root, 'missing.pdf')],
+      ],
+    });
+    const answer = await chosen(handlers.chooseWorkflowInputs('static-site', 'briefing'));
+    expect(calls.dialogs[0]).toMatchObject({
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ extensions: ['pdf', 'docx', 'md'] }],
+    });
+    expect(answer.files.map((file) => file.name)).toEqual(['brief.pdf', 'notes.md']);
+    expect(answer.files.map((file) => file.size)).toEqual([3, 5]);
+    expect(answer.refused).toHaveLength(3);
+    expect(JSON.stringify(answer)).not.toContain(root);
+    for (const file of answer.files) expect(Object.keys(file).sort()).toEqual(['id', 'name', 'size']);
+  });
+
+  it('refuse a workflow or input the CLI does not list, and a dismissed dialog', async () => {
+    const { handlers, calls } = harness({ picks: [[]] });
+    expect(await handlers.chooseWorkflowInputs('nope', 'briefing')).toMatchObject({ chosen: false, message: expect.any(String) });
+    expect(await handlers.chooseWorkflowInputs('static-site', 'nope')).toMatchObject({ chosen: false, message: expect.any(String) });
+    expect(await handlers.chooseWorkflowInputs('--x', 'briefing')).toMatchObject({ chosen: false });
+    expect(await handlers.chooseWorkflowInputs('static-site', 5)).toMatchObject({ chosen: false });
+    expect(calls.dialogs).toHaveLength(0);
+    expect(await handlers.chooseWorkflowInputs('static-site', 'briefing')).toEqual({ chosen: false });
+  });
+
+  it('are capped by count', async () => {
+    const paths: string[] = [];
+    for (let index = 0; index < WORKFLOW_INPUT_LIMITS.maxFiles + 2; index += 1) {
+      const path = join(root, `f${String(index)}.md`);
+      await writeFile(path, 'x');
+      paths.push(path);
+    }
+    const { handlers } = harness({ picks: [paths] });
+    const answer = await chosen(handlers.chooseWorkflowInputs('static-site', 'briefing'));
+    expect(answer.files).toHaveLength(WORKFLOW_INPUT_LIMITS.maxFiles);
+    expect(answer.refused).toHaveLength(2);
+  });
+
+  it('reach `workflow preflight` as repeatable `--input key=path` of the real file', async () => {
+    await files();
+    const { handlers, argvs } = harness({
+      picks: [[join(root, 'brief.pdf'), join(root, 'notes.md')], [join(root, 'logo.png')]],
+    });
+    await handlers.chooseWorkflowFolder();
+    const briefing = await chosen(handlers.chooseWorkflowInputs('static-site', 'briefing'));
+    const logo = await chosen(handlers.chooseWorkflowInputs('static-site', 'logo'));
+    const result = await handlers.workflowPreflight(
+      request({
+        inputs: {
+          briefing: briefing.files.map((file) => file.id),
+          logo: logo.files.map((file) => file.id),
+        },
+      }),
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        ready: false,
+        checks: [{ id: 'github', fix: 'Connect it in Integrations' }, { id: 'git' }],
+      },
+    });
+    const argv = (await argvs()).find((entry) => entry[1] === 'preflight');
+    expect(argv).toEqual([
+      'workflow',
+      'preflight',
+      'static-site',
+      '--path',
+      project,
+      '--provider',
+      'claude',
+      '--repo',
+      'acme/site',
+      '--mode',
+      'link',
+      '--input',
+      `briefing=${join(root, 'brief.pdf')}`,
+      '--input',
+      `briefing=${join(root, 'notes.md')}`,
+      '--input',
+      `logo=${join(root, 'logo.png')}`,
+    ]);
+  });
+
+  it('are refused when the id is unknown, belongs to another input, or the file changed on disk', async () => {
+    await files();
+    const { handlers, argvs } = harness({ picks: [[join(root, 'brief.pdf')]] });
+    await handlers.chooseWorkflowFolder();
+    const briefing = await chosen(handlers.chooseWorkflowInputs('static-site', 'briefing'));
+    const id = briefing.files[0]?.id ?? '';
+    const refused = { ok: false, kind: 'refused' };
+    expect(await handlers.workflowPreflight(request({ inputs: { briefing: ['made-up'] } }))).toMatchObject(refused);
+    expect(await handlers.workflowPreflight(request({ inputs: { logo: [id] } }))).toMatchObject(refused);
+    expect(await handlers.workflowPreflight(request({ inputs: { surprise: [id] } }))).toMatchObject(refused);
+    await unlink(join(root, 'brief.pdf'));
+    expect(await handlers.workflowPreflight(request({ inputs: { briefing: [id] } }))).toMatchObject({
+      ...refused,
+      message: expect.stringContaining('not a regular file'),
+    });
+    expect((await argvs()).some((entry) => entry[1] === 'preflight')).toBe(false);
+  });
+});
+
+describe.skipIf(skip)('running', () => {
+  it('starts one run per folder, builds the argv from ids, and stops it', async () => {
+    await writeFile(join(root, 'brief.pdf'), 'pdf');
+    const { handlers, argvs, gated, supervisor } = harness({
+      picks: [[join(root, 'brief.pdf')]],
+    });
+    await handlers.chooseWorkflowFolder();
+    const briefing = await chosen(handlers.chooseWorkflowInputs('static-site', 'briefing'));
+    const input = request({
+      inputs: { briefing: briefing.files.map((file) => file.id) },
+    });
+    const started = await handlers.workflowStart(input);
+    expect(started).toMatchObject({
+      started: true,
+      snapshot: { projectPath: project, state: 'starting' },
+    });
+    expect(gated).toHaveBeenCalledWith('workflow run');
+    expect(await handlers.workflowStart(input)).toMatchObject({
+      started: false,
+      message: expect.stringContaining('already has a run'),
+    });
+    expect(await handlers.workflowSnapshot(project)).toMatchObject({
+      projectPath: project,
+    });
+
+    expect(await handlers.workflowStop(project)).toEqual({ ok: true });
+    for (let waited = 0; supervisor.isRunning(project) && waited < 400; waited += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(await handlers.workflowSnapshot(project)).toMatchObject({
+      state: 'ended',
+      end: { reason: 'stdin-closed' },
+    });
+    // Nothing is running any more, so a second stop says so instead of "stopping".
+    expect(await handlers.workflowStop(project)).toMatchObject({ ok: false, message: expect.stringContaining('No run') });
+    const argv = (await argvs()).find((entry) => entry[1] === 'run');
+    expect(argv).toEqual([
+      'workflow',
+      'run',
+      'static-site',
+      '--path',
+      project,
+      '--provider',
+      'claude',
+      '--repo',
+      'acme/site',
+      '--mode',
+      'link',
+      '--visibility',
+      'private',
+      '--input',
+      `briefing=${join(root, 'brief.pdf')}`,
+    ]);
+  });
+
+  it('is withheld when the schema declaration is, and refuses a malformed request', async () => {
+    const { handlers, gated, argvs } = harness();
+    await handlers.chooseWorkflowFolder();
+    gated.mockResolvedValueOnce(null);
+    expect(await handlers.workflowStart(request())).toMatchObject({
+      started: false,
+      message: expect.stringContaining('withheld'),
+    });
+    expect(await handlers.workflowStart({ nope: true })).toMatchObject({
+      started: false,
+    });
+    expect(await argvs()).toEqual([]);
+  });
+
+  it('resumes from the stored record, with no inputs, and refuses when there is none', async () => {
+    const none = harness();
+    await none.handlers.chooseWorkflowFolder();
+    expect(await none.handlers.workflowResume(project)).toMatchObject({
+      started: false,
+      message: expect.stringContaining('no earlier run'),
+    });
+
+    const { handlers, argvs, supervisor } = harness({ record: true });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.workflowResume(project)).toMatchObject({
+      started: true,
+    });
+    await handlers.workflowStop(project);
+    for (let waited = 0; supervisor.isRunning(project) && waited < 400; waited += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    const argv = (await argvs()).find((entry) => entry[1] === 'run');
+    expect(argv).toEqual([
+      'workflow',
+      'run',
+      'static-site',
+      '--path',
+      project,
+      '--provider',
+      'claude',
+      '--repo',
+      'acme/site',
+      '--visibility',
+      'private',
+      '--resume',
+    ]);
+  });
+});
+
+describe.skipIf(skip)('artifacts', () => {
+  it('reveal, open and copy a document inside the project, whether its path is absolute or relative', async () => {
+    const { handlers, calls } = harness();
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.revealWorkflowArtifact(project, 'brief', 'brief')).toEqual({ ok: true });
+    expect(await handlers.openWorkflowArtifact(project, 'brief', 'page')).toEqual({ ok: true });
+    expect(await handlers.copyWorkflowArtifact(project, 'brief', 'brief')).toEqual({ ok: true });
+    const real = join(project, 'docs', 'brief.md');
+    expect(calls.revealed).toEqual([real]);
+    expect(calls.opened).toEqual([{ file: join(project, 'docs', 'page.html'), root: project }]);
+    expect(calls.clipboard).toEqual(['# Brief\n']);
+  });
+
+  it('refuse a path outside the project, a wrong extension, an unknown key and a bad step', async () => {
+    const { handlers, calls } = harness();
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.openWorkflowArtifact(project, 'brief', 'outside')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('outside'),
+    });
+    expect(await handlers.revealWorkflowArtifact(project, 'brief', 'image')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Markdown and HTML'),
+    });
+    expect(await handlers.openWorkflowArtifact(project, 'brief', 'brief')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Only HTML'),
+    });
+    expect(await handlers.openWorkflowArtifact(project, 'brief', 'script')).toMatchObject({ ok: false });
+    expect(await handlers.openWorkflowArtifact(project, 'brief', 'made-up')).toMatchObject({ ok: false });
+    expect(await handlers.openWorkflowArtifact(project, '../x', 'brief')).toMatchObject({ ok: false });
+    expect(await handlers.openWorkflowArtifact(project, 'brief', 5)).toMatchObject({ ok: false });
+    expect(calls.opened).toEqual([]);
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it('refuse a copy when the CLI sent no content', async () => {
+    const { handlers, calls } = harness();
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.copyWorkflowArtifact(project, 'brief', 'relative')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('too large'),
+    });
+    expect(calls.clipboard).toEqual([]);
+  });
+
+  it("lists a step's documents through the CLI", async () => {
+    const { handlers } = harness();
+    await handlers.chooseWorkflowFolder();
+    const result = await handlers.workflowArtifact(project, 'brief');
+    expect(result).toMatchObject({
+      ok: true,
+      data: {
+        artifacts: expect.arrayContaining([expect.objectContaining({ key: 'brief', kind: 'markdown' })]),
+      },
+    });
+    expect(await handlers.workflowArtifact(project, 'Not A Step')).toMatchObject({ ok: false, kind: 'refused' });
+  });
+});
+
+describe.skipIf(skip)('kit images and saves', () => {
+  const kit = (h: ReturnType<typeof harness>) => h.handlers.chooseWorkflowFolder();
+
+  it('previews an image the CLI listed, through the same thumbnail dep, and nothing else', async () => {
+    const thumbnail = vi.fn<(path: string, size: number) => Promise<string | null>>(() => Promise.resolve(PNG));
+    const h = harness({ thumbnail });
+    await kit(h);
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'logo.png')).toEqual({ ok: true, dataUrl: PNG });
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'mark.svg')).toEqual({ ok: true, dataUrl: PNG });
+    expect(thumbnail).toHaveBeenCalledWith(join(project, 'docs', 'kit', 'logo.png'), WORKFLOW_THUMBNAIL_SIZE);
+  });
+
+  it('refuses an unknown key, an unknown file, a non-image kind, a bad extension and a symlink out of the project', async () => {
+    const thumbnail = vi.fn<(path: string, size: number) => Promise<string | null>>(() => Promise.resolve(PNG));
+    const h = harness({ thumbnail });
+    await kit(h);
+    const none = { ok: false };
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'nope', 'logo.png')).toEqual(none);
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'brief', 'logo.png')).toEqual(none);
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'missing.png')).toEqual(none);
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', '../logo.png')).toEqual(none);
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'notes.md')).toEqual(none);
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'tool.exe')).toEqual(none);
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'escape.png')).toEqual(none);
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 5)).toEqual(none);
+    expect(await h.handlers.workflowArtifactPreview(root, 'logo', 'kit', 'logo.png')).toEqual(none);
+    expect(thumbnail).not.toHaveBeenCalled();
+  });
+
+  it('refuses a thumbnail that is not a bounded PNG data URL, or that throws', async () => {
+    const h = harness({ thumbnail: () => Promise.resolve('data:text/html;base64,AAAA') });
+    await kit(h);
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'logo.png')).toEqual({ ok: false });
+    const boom = harness({ thumbnail: () => Promise.reject(new Error('decode')) });
+    await kit(boom);
+    expect(await boom.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'logo.png')).toEqual({ ok: false });
+  });
+
+  it('renders at most four thumbnails at once and queues the rest', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const releases: (() => void)[] = [];
+    const h = harness({
+      thumbnail: () => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        return new Promise<string>((done) => {
+          releases.push(() => {
+            inFlight -= 1;
+            done(PNG);
+          });
+        });
+      },
+    });
+    await kit(h);
+    const all = Array.from({ length: 6 }, () => h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'logo.png'));
+    await vi.waitFor(() => expect(releases).toHaveLength(4));
+    await new Promise((done) => setTimeout(done, 30));
+    expect(releases).toHaveLength(4);
+    releases.shift()?.();
+    await vi.waitFor(() => expect(releases).toHaveLength(4));
+    while (releases.length > 0) {
+      releases.shift()?.();
+      await new Promise((done) => setTimeout(done, 5));
+    }
+    const results = await Promise.all(all);
+    expect(results.every((result) => result.ok)).toBe(true);
+    expect(peak).toBe(4);
+  });
+
+  const listings = async (h: ReturnType<typeof harness>) => (await h.argvs()).filter((argv) => argv[1] === 'artifact').length;
+
+  it('runs the CLI lookup once for a burst of previews of one step', async () => {
+    const h = harness();
+    await kit(h);
+    const all = await Promise.all(Array.from({ length: 12 }, () => h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'logo.png')));
+    expect(all.every((answer) => answer.ok)).toBe(true);
+    expect(await listings(h)).toBe(1);
+  });
+
+  it('asks the CLI again once the cached listing is older than the TTL', async () => {
+    let clock = 1_000;
+    const h = harness({ now: () => clock });
+    await kit(h);
+    await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'logo.png');
+    clock += WORKFLOW_LISTING_TTL_MS - 1;
+    await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'mark.svg');
+    expect(await listings(h)).toBe(1);
+    clock += 2;
+    await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'logo.png');
+    expect(await listings(h)).toBe(2);
+  });
+
+  it('never serves a save from the cache', async () => {
+    const h = harness({ saveTo: join(root, 'x.png') });
+    await kit(h);
+    await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'logo.png');
+    expect(await listings(h)).toBe(1);
+    expect(await h.handlers.saveWorkflowArtifactFile(project, 'logo', 'kit', 'logo.png')).toEqual({ saved: true });
+    expect(await listings(h)).toBe(2);
+  });
+
+  it('refuses a new preview once the queue is full, and serves the queued ones when slots free', async () => {
+    const releases: (() => void)[] = [];
+    const h = harness({
+      thumbnail: () => new Promise<string>((done) => releases.push(() => done(PNG))),
+    });
+    await kit(h);
+    const total = WORKFLOW_THUMBNAIL_CONCURRENCY + WORKFLOW_PREVIEW_MAX_QUEUED;
+    const accepted = Array.from({ length: total }, () => h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'logo.png'));
+    expect(await h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'logo.png')).toEqual({ ok: false });
+    await vi.waitFor(() => expect(releases).toHaveLength(WORKFLOW_THUMBNAIL_CONCURRENCY));
+    while (releases.length > 0) {
+      releases.shift()?.();
+      await new Promise((done) => setTimeout(done, 3));
+    }
+    await vi.waitFor(async () => expect((await Promise.race([Promise.all(accepted), new Promise((r) => setTimeout(() => r(null), 5))])) !== null || releases.length > 0).toBe(true));
+    while (releases.length > 0) releases.shift()?.();
+    const results = await Promise.all(accepted);
+    expect(results.every((answer) => answer.ok)).toBe(true);
+  }, 20_000);
+
+  it('hands its slot to the next request when a thumbnail job throws', async () => {
+    let calls = 0;
+    const h = harness({
+      thumbnail: () => {
+        calls += 1;
+        return calls <= WORKFLOW_THUMBNAIL_CONCURRENCY ? Promise.reject(new Error('decode')) : Promise.resolve(PNG);
+      },
+    });
+    await kit(h);
+    const all = await Promise.all(Array.from({ length: 6 }, () => h.handlers.workflowArtifactPreview(project, 'logo', 'kit', 'logo.png')));
+    expect(all.filter((answer) => answer.ok)).toHaveLength(2);
+    expect(all.filter((answer) => !answer.ok)).toHaveLength(4);
+  });
+
+  it('answers cancelled when the save dialog is closed, and runs nothing', async () => {
+    const h = harness();
+    await kit(h);
+    expect(await h.handlers.saveWorkflowArtifactFile(project, 'logo', 'kit', 'logo.png')).toEqual({ saved: false, cancelled: true });
+    expect(await h.handlers.saveWorkflowArtifactZip(project, 'logo', 'kit')).toEqual({ saved: false, cancelled: true });
+    expect((await h.argvs()).filter((argv) => argv[1] === 'export')).toEqual([]);
+    expect(h.calls.saves.map((options) => options.defaultName)).toEqual(['logo.png', 'kit.zip']);
+  });
+
+  it('exports one file or the whole kit to the dialog path and never returns that path', async () => {
+    const target = join(root, 'out', 'chosen.png');
+    const h = harness({ saveTo: target });
+    await kit(h);
+    const file = await h.handlers.saveWorkflowArtifactFile(project, 'logo', 'kit', 'logo.png');
+    const zip = await h.handlers.saveWorkflowArtifactZip(project, 'logo', 'kit');
+    expect(file).toEqual({ saved: true });
+    expect(zip).toEqual({ saved: true });
+    expect(JSON.stringify([file, zip])).not.toContain('chosen');
+    const exports = (await h.argvs()).filter((argv) => argv[1] === 'export');
+    expect(exports).toEqual([
+      ['workflow', 'export', 'logo', '--key', 'kit', '--file', 'logo.png', '--to', target, '--overwrite', '--path', project],
+      ['workflow', 'export', 'logo', '--key', 'kit', '--to', target, '--overwrite', '--path', project],
+    ]);
+    expect(h.calls.saves[1]).toMatchObject({ defaultName: 'kit.zip', filters: [{ extensions: ['zip'] }] });
+  });
+
+  it('refuses to save a file the step did not list or one that leaves the project', async () => {
+    const h = harness({ saveTo: join(root, 'x.png') });
+    await kit(h);
+    expect(await h.handlers.saveWorkflowArtifactFile(project, 'logo', 'kit', 'missing.png')).toMatchObject({ saved: false, cancelled: false });
+    expect(await h.handlers.saveWorkflowArtifactFile(project, 'logo', 'kit', 'escape.png')).toMatchObject({ saved: false, cancelled: false });
+    expect(await h.handlers.saveWorkflowArtifactFile(project, 'logo', 'brief', 'brief.md')).toMatchObject({ saved: false, cancelled: false });
+    expect(await h.handlers.saveWorkflowArtifactZip(project, 'logo', 'brief')).toMatchObject({ saved: false, cancelled: false });
+    expect(await h.handlers.saveWorkflowArtifactZip(root, 'logo', 'kit')).toMatchObject({ saved: false, cancelled: false });
+    expect(h.calls.saves).toEqual([]);
+  });
+
+  it('maps a CLI failure to the answer with the CLI message', async () => {
+    const h = harness({ saveTo: join(root, 'x.zip'), env: { FAKE_WORKFLOW_EXPORT_FAIL: 'disk is full' } });
+    await kit(h);
+    const answer = await h.handlers.saveWorkflowArtifactZip(project, 'logo', 'kit');
+    expect(answer).toMatchObject({ saved: false, cancelled: false });
+    expect(JSON.stringify(answer)).toContain('disk is full');
+  });
+
+  it('refuses a second save while one is running for the same project', async () => {
+    const h = harness({ saveTo: join(root, 'x.zip'), env: { FAKE_WORKFLOW_EXPORT_DELAY_MS: '300' } });
+    await kit(h);
+    const first = h.handlers.saveWorkflowArtifactZip(project, 'logo', 'kit');
+    const second = await h.handlers.saveWorkflowArtifactFile(project, 'logo', 'kit', 'logo.png');
+    expect(second).toMatchObject({ saved: false, cancelled: false, message: expect.stringContaining('already in progress') });
+    expect(await first).toEqual({ saved: true });
+    expect(await h.handlers.saveWorkflowArtifactFile(project, 'logo', 'kit', 'logo.png')).toEqual({ saved: true });
+  });
+});
+
+describe('artifactPathProblem', () => {
+  it('judges a symlink by where it lands, and accepts only regular .md and .html files', async () => {
+    await symlink(join(root, 'outside.md'), join(project, 'docs', 'link.md'));
+    await writeFile(join(project, 'docs', 'upper.HTML'), '<p>');
+    await mkdir(join(project, 'docs', 'dir.md'));
+    expect(await artifactPathProblem(project, join(project, 'docs', 'link.md'))).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('outside'),
+    });
+    expect(await artifactPathProblem(project, join(project, 'docs', 'upper.HTML'))).toEqual({
+      ok: true,
+      path: join(project, 'docs', 'upper.HTML'),
+    });
+    expect(await artifactPathProblem(project, join(project, 'docs', 'dir.md'))).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('regular file'),
+    });
+    expect(await artifactPathProblem(project, join(project, 'docs', 'gone.md'))).toMatchObject({ ok: false });
+    expect(await artifactPathProblem(project, project)).toMatchObject({
+      ok: false,
+    });
+    expect(await artifactPathProblem(project, join(project, 'docs'), true)).toEqual({ ok: true, path: join(project, 'docs') });
+    expect(await artifactPathProblem(project, project, true)).toMatchObject({
+      ok: false,
+    });
+    expect(await artifactPathProblem(project, '..', true)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('outside'),
+    });
+    expect(await artifactPathProblem(project, '../outside.md')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('outside'),
+    });
+  });
+});
+
+describe.skipIf(skip)('the preview request filter', () => {
+  it("allows the project's own files and a page's data: and blob: resources, and cancels everything else", async () => {
+    await symlink(join(root, 'outside.md'), join(project, 'docs', 'escape.png'));
+    const allowed = (url: string) => isPreviewRequestAllowed(url, project);
+    const file = (path: string) => pathToFileURL(path).href;
+    expect(await allowed(file(join(project, 'docs', 'page.html')))).toBe(true);
+    expect(await allowed(file(join(project, 'docs', 'logo.png')))).toBe(true);
+    expect(await allowed('data:image/png;base64,AAAA')).toBe(true);
+    expect(await allowed('blob:file:///abc')).toBe(true);
+    expect(await allowed('blob:null/abc')).toBe(true);
+
+    expect(await allowed('https://example.com/a.png')).toBe(false);
+    expect(await allowed('http://localhost:5173/')).toBe(false);
+    expect(await allowed('blob:https://example.com/abc')).toBe(false);
+    expect(await allowed(file(join(root, 'outside.md')))).toBe(false);
+    expect(await allowed(`${file(join(project, 'docs'))}/../../outside.md`)).toBe(false);
+    expect(await allowed(`${file(project)}/%2e%2e/outside.md`)).toBe(false);
+    expect(await allowed(file(join(project, 'docs', 'escape.png')))).toBe(false);
+    expect(await allowed(file(join(project, 'docs', 'missing.png')))).toBe(false);
+    expect(await allowed(file(project))).toBe(false);
+    expect(await allowed('file://server/share/x.png')).toBe(false);
+    for (const url of [
+      'ftp://example.com/x',
+      'ws://example.com/',
+      'wss://example.com/',
+      'chrome://gpu',
+      'javascript:alert(1)',
+      'about:blank',
+      'devtools://x',
+      'not a url',
+      '',
+    ]) {
+      expect(await allowed(url), url).toBe(false);
+    }
+  });
+});
+
+describe('the preview configuration', () => {
+  function fakes() {
+    const order: string[] = [];
+    const preview = {
+      setProxy: (config: unknown) => {
+        order.push(`proxy:${JSON.stringify(config)}`);
+        return new Promise<void>((resolve) => setTimeout(resolve, 20));
+      },
+      webRequest: { onBeforeRequest: () => order.push('filter') },
+      setPermissionRequestHandler: () => order.push('permissions'),
+      setPermissionCheckHandler: () => order.push('permission-check'),
+      on: (event: string) => order.push(`session-on:${event}`),
+    } as unknown as PreviewSession;
+    const contents = {
+      setWebRTCIPHandlingPolicy: (policy: string) => order.push(`webrtc:${policy}`),
+      setWindowOpenHandler: () => order.push('window-open'),
+      on: (event: string) => order.push(`contents-on:${event}`),
+      loadURL: (url: string) => {
+        order.push(`load:${url}`);
+        return Promise.resolve();
+      },
+    } as unknown as PreviewContents;
+    return { order, preview, contents };
+  }
+
+  it('sets the dead proxy and the WebRTC policy before anything loads, and loads only the file', async () => {
+    const { order, preview, contents } = fakes();
+    await preparePreview(preview, contents, join(project, 'docs', 'page.html'), project);
+    const load = order.findIndex((entry) => entry.startsWith('load:'));
+    expect(load).toBe(order.length - 1);
+    expect(order[0]).toBe(`proxy:${JSON.stringify(PREVIEW_PROXY)}`);
+    expect(order).toContain(`webrtc:${PREVIEW_WEBRTC_POLICY}`);
+    expect(order.indexOf(`webrtc:${PREVIEW_WEBRTC_POLICY}`)).toBeLessThan(load);
+    expect(order.indexOf('filter')).toBeLessThan(load);
+    expect(order[load]).toBe(`load:${pathToFileURL(join(project, 'docs', 'page.html')).href}`);
+    expect(PREVIEW_WEBRTC_POLICY).toBe('disable_non_proxied_udp');
+    expect(PREVIEW_PROXY.proxyRules).toMatch(/127\.0\.0\.1/);
+  });
+
+  it('loads nothing when the proxy cannot be set', async () => {
+    const { order, preview, contents } = fakes();
+    (preview as unknown as { setProxy: () => Promise<void> }).setProxy = () => Promise.reject(new Error('no proxy'));
+    await expect(preparePreview(preview, contents, join(project, 'docs', 'page.html'), project)).rejects.toThrow('no proxy');
+    expect(order.some((entry) => entry.startsWith('load:'))).toBe(false);
+  });
+});
+
+describe.skipIf(skip)('the tools of a workflow folder', () => {
+  it('refuses a folder this flow never offered, and asks the CLI about one it did', async () => {
+    const { handlers, argvs } = harness();
+    expect(await handlers.workflowDetect(project)).toMatchObject({ ok: false, message: expect.stringContaining('never offered') });
+    expect(await handlers.workflowDetect(5)).toMatchObject({ ok: false });
+    expect(await argvs()).toEqual([]);
+    await handlers.chooseWorkflowFolder();
+    // The fake CLI has no `detect`: its failure reaches the caller as a failure, not as an empty success.
+    expect(await handlers.workflowDetect(project)).toMatchObject({ ok: false });
+    expect((await argvs()).find((entry) => entry[0] === 'detect')).toEqual(['detect', '--path', project]);
+  });
+});
+
+describe.skipIf(skip)('a preflight asked before the form is complete', () => {
+  it('leaves out the tool and the repository that are not chosen yet', async () => {
+    const { handlers, argvs } = harness();
+    await handlers.chooseWorkflowFolder();
+    const answer = await handlers.workflowPreflight({ ...request(), provider: null, repository: '' });
+    expect(answer.ok).toBe(true);
+    const argv = (await argvs()).find((entry) => entry[1] === 'preflight');
+    expect(argv).toEqual(['workflow', 'preflight', 'static-site', '--path', project, '--mode', 'link']);
+  });
+
+  it('is the only request that may: a start still needs both', async () => {
+    const { handlers } = harness();
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.workflowStart({ ...request(), provider: null })).toMatchObject({ started: false });
+    expect(await handlers.workflowStart({ ...request(), repository: '' })).toMatchObject({ started: false });
+    expect(parseWorkflowRequest({ ...request(), provider: null })).toBeTypeOf('string');
+    expect(parseWorkflowRequest({ ...request(), provider: null, repository: '' }, true)).toMatchObject({ provider: null, repository: '' });
+    expect(parseWorkflowRequest({ ...request(), repository: 'not a repository' }, true)).toBeTypeOf('string');
+  });
+});
+
+describe.skipIf(skip)('opening a chosen file', () => {
+  async function chosenFiles() {
+    await writeFile(join(root, 'brief.pdf'), 'pdf');
+    await writeFile(join(root, 'notes.md'), 'notes');
+    const h = harness({ picks: [[join(root, 'brief.pdf'), join(root, 'notes.md')]] });
+    const answer = await chosen(h.handlers.chooseWorkflowInputs('static-site', 'briefing'));
+    const id = (name: string) => answer.files.find((file) => file.name === name)?.id ?? '';
+    return { ...h, pdf: id('brief.pdf'), markdown: id('notes.md') };
+  }
+
+  it('shows a PDF in the app and hands a Markdown file to the system, each by its real path', async () => {
+    const { handlers, calls, pdf, markdown } = await chosenFiles();
+    expect(await handlers.openWorkflowInput(pdf, 'preview')).toEqual({ ok: true });
+    expect(calls.previewed).toEqual([{ file: await realpath(join(root, 'brief.pdf')), kind: 'pdf' }]);
+    expect(await handlers.openWorkflowInput(markdown, 'system')).toEqual({ ok: true });
+    expect(calls.handedToSystem).toEqual([await realpath(join(root, 'notes.md'))]);
+    // What the app can show is never handed to another program, whoever asks.
+    expect(await handlers.openWorkflowInput(pdf, 'system')).toMatchObject({ ok: false });
+    expect(calls.handedToSystem).toHaveLength(1);
+  });
+
+  it('never previews a kind the app cannot show, and refuses an unknown id or mode', async () => {
+    const { handlers, calls, pdf, markdown } = await chosenFiles();
+    expect(await handlers.openWorkflowInput(markdown, 'preview')).toMatchObject({ ok: false });
+    for (const [id, mode] of [['made-up', 'preview'], [pdf, 'execute'], [5, 'preview'], [pdf, undefined], [join(root, 'brief.pdf'), 'system']] as const) {
+      expect(await handlers.openWorkflowInput(id, mode)).toMatchObject({ ok: false });
+    }
+    // Refused means nothing was opened, by either route.
+    expect(calls.previewed).toEqual([]);
+    expect(calls.handedToSystem).toEqual([]);
+  });
+
+  it('judges the file that would really be opened: a link named like a document to a script is refused', async () => {
+    await writeFile(join(root, 'run.command'), '#!/bin/sh\n');
+    await writeFile(join(root, 'real.md'), 'notes');
+    await symlink(join(root, 'run.command'), join(root, 'brief.pdf'));
+    await symlink(join(root, 'real.md'), join(root, 'notes.pdf'));
+    const h = harness({ picks: [[join(root, 'brief.pdf'), join(root, 'notes.pdf')]] });
+    const answer = await chosen(h.handlers.chooseWorkflowInputs('static-site', 'briefing'));
+    const id = (name: string) => answer.files.find((file) => file.name === name)?.id ?? '';
+    for (const mode of ['preview', 'system'] as const) {
+      expect(await h.handlers.openWorkflowInput(id('brief.pdf'), mode)).toMatchObject({ ok: false });
+    }
+    // A link to an accepted document is shown as what it is, a Markdown file: never as the PDF it is named.
+    expect(await h.handlers.openWorkflowInput(id('notes.pdf'), 'preview')).toMatchObject({ ok: false });
+    expect(await h.handlers.openWorkflowInput(id('notes.pdf'), 'system')).toEqual({ ok: true });
+    expect(h.calls.previewed).toEqual([]);
+    expect(h.calls.handedToSystem).toEqual([await realpath(join(root, 'real.md'))]);
+  });
+
+  it('checks the file again when asked, and reports a failure of the system instead of success', async () => {
+    const { handlers, calls, pdf } = await chosenFiles();
+    await rm(join(root, 'brief.pdf'));
+    expect(await handlers.openWorkflowInput(pdf, 'preview')).toMatchObject({ ok: false });
+    expect(calls.previewed).toEqual([]);
+
+    await writeFile(join(root, 'notes.md'), 'notes');
+    const failing = harness({ picks: [[join(root, 'notes.md')]], systemAnswer: 'No application knows how to open it' });
+    const answer = await chosen(failing.handlers.chooseWorkflowInputs('static-site', 'briefing'));
+    expect(await failing.handlers.openWorkflowInput(answer.files[0]?.id, 'system')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('No application knows'),
+    });
+  });
+});
+
+describe.skipIf(skip)('input thumbnails', () => {
+  async function chosenLogo(thumbnail: (path: string, size: number) => Promise<string | null>) {
+    await writeFile(join(root, 'logo.png'), 'png');
+    const h = harness({ picks: [[join(root, 'logo.png')]], thumbnail });
+    const answer = await chosen(h.handlers.chooseWorkflowInputs('static-site', 'logo'));
+    return { ...h, id: answer.files[0]?.id ?? '' };
+  }
+
+  it('gives a document no thumbnail: only an image has one', async () => {
+    await writeFile(join(root, 'brief.pdf'), 'pdf');
+    const thumbnail = vi.fn<(path: string, size: number) => Promise<string | null>>(() => Promise.resolve(PNG));
+    const h = harness({ picks: [[join(root, 'brief.pdf')]], thumbnail });
+    const answer = await chosen(h.handlers.chooseWorkflowInputs('static-site', 'briefing'));
+    expect(await h.handlers.workflowInputPreview(answer.files[0]?.id)).toEqual({ ok: false });
+    expect(thumbnail).not.toHaveBeenCalled();
+  });
+
+  it('refuses an id main never handed out, without calling the thumbnailer', async () => {
+    const thumbnail = vi.fn<(path: string, size: number) => Promise<string | null>>(() => Promise.resolve(PNG));
+    const { handlers } = harness({ thumbnail });
+    for (const id of ['made-up', '', 5, null, undefined, join(root, 'logo.png')]) {
+      expect(await handlers.workflowInputPreview(id)).toEqual({ ok: false });
+    }
+    expect(thumbnail).not.toHaveBeenCalled();
+  });
+
+  it('returns the data URL for a known id, asked at the fixed size, and nothing else', async () => {
+    const thumbnail = vi.fn<(path: string, size: number) => Promise<string | null>>(() => Promise.resolve(PNG));
+    const { handlers, id } = await chosenLogo(thumbnail);
+    const answer = await handlers.workflowInputPreview(id);
+    expect(answer).toEqual({ ok: true, dataUrl: PNG });
+    expect(thumbnail).toHaveBeenCalledWith(join(root, 'logo.png'), WORKFLOW_THUMBNAIL_SIZE);
+    expect(JSON.stringify(answer)).not.toContain(root);
+  });
+
+  it('is { ok: false } when the thumbnailer throws, returns null, or returns something that is not a PNG data URL', async () => {
+    for (const result of [
+      'https://example.com/x.png',
+      'data:image/svg+xml;base64,AAAA',
+      'data:image/png;base64,',
+      'data:image/png;base64,AA AA',
+      '<svg/>',
+      null,
+    ]) {
+      const { handlers, id } = await chosenLogo(() => Promise.resolve(result));
+      expect(await handlers.workflowInputPreview(id), String(result)).toEqual({
+        ok: false,
+      });
+    }
+    const { handlers, id } = await chosenLogo(() => Promise.reject(new Error('boom')));
+    expect(await handlers.workflowInputPreview(id)).toEqual({ ok: false });
+  });
+
+  it('is { ok: false } above the size cap', async () => {
+    const { handlers, id } = await chosenLogo(() => Promise.resolve(`data:image/png;base64,${'A'.repeat(WORKFLOW_PREVIEW_MAX_CHARS)}`));
+    expect(await handlers.workflowInputPreview(id)).toEqual({ ok: false });
+  });
+
+  it('is { ok: false } once the file is gone or no longer has an accepted extension', async () => {
+    const thumbnail = vi.fn<(path: string, size: number) => Promise<string | null>>(() => Promise.resolve(PNG));
+    const gone = await chosenLogo(thumbnail);
+    await unlink(join(root, 'logo.png'));
+    expect(await gone.handlers.workflowInputPreview(gone.id)).toEqual({
+      ok: false,
+    });
+    expect(thumbnail).not.toHaveBeenCalled();
+    // A path that now holds a directory is no longer a regular file.
+    await mkdir(join(root, 'logo.png'));
+    expect(await gone.handlers.workflowInputPreview(gone.id)).toEqual({
+      ok: false,
+    });
+  });
+});
