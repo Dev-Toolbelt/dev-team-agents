@@ -85,7 +85,11 @@ user's own screen. Bounds: line and detail pass through the excerpt rule in `tas
 `clean_block`: invisible characters deleted, secrets redacted, including one passed as a flag's
 value): 100 characters of agent text in a line (the line itself at most 160), 2000 for a command's
 detail, 400 for a path's. A call into devteam's secret store names no path. Activity is streamed
-and kept in the app's memory only, never written to the run record.
+and kept in the app's memory only, never written to the run record. A call the session was refused
+(a deny rule, or an approval nobody is there to give) is a `warn` line that repeats the line the
+call was reported with, or names the tool when it was not reported; the provider's own words
+about the refusal are not passed on. The session goes on without what the call would have given,
+and the log is where that shows.
 
 ### 3. The run record is machine-local and resumable
 
@@ -189,6 +193,28 @@ fetch or search tool is available, and shell use is limited to an allow-list whe
 one or to the provider's own sandbox where it has that instead. A mode that auto-approves everything
 is not bounded and is never used.
 
+**Amended 2026-11-29.** A bounded session can read the project and devteam's core store without a
+prompt; a provider added to the launch map has to meet that too. With a `link` bind a project's
+skills and commands live there, outside the project, and Claude Code's Read tool asks for an
+approval outside the project: in a session that cannot prompt the read was refused, the session
+never opened the rule that asks for the result line, and the step ended "without saying whether it
+finished" unless the model happened to read the file through the shell instead. The Claude entry
+now carries one allow rule, `Read` on the core store, and an `Edit` deny rule on the same
+directory; an edit or a new file there still needs an approval and is refused. The store is also
+one of the session's additional directories: the Read tool follows a project's skill link and
+judges its target by the working directories, not by the allow rule, so a read of
+`.claude/skills/<name>/SKILL.md` stayed refused without it. An additional directory is one where
+`acceptEdits` would approve an edit, which is why the store carries the `Edit` deny rule and a
+sandbox write denial by name; a live check on a throwaway store saw the read through the link
+succeed and an edit through the link, an edit by path, a new file and a shell redirection all
+refused. The core holds
+framework files only, the secrets directory is elsewhere in the store and keeps its deny rule, and
+a sandboxed shell command could already read the core. The rule covers every installed version,
+not the bound one alone: the session also reads the store's `current` file, and narrowing it would
+bring back a refused read for no secret kept. Codex needs no rule: its sandbox confines writes,
+not reads. A call the session is refused shows in the activity log as a warning (section 2).
+Reading the store was necessary and not enough: see the amendment to section 7.
+
 Two things the provider's bound does not give are added by the CLI. **Files a session must never
 change** (`.git/config`, `.git/hooks/`, `.husky/`, the providers' own settings files,
 `.github/workflows/`, `project.json`, the framework tree under `.dev-team-agents/` when the bind
@@ -258,6 +284,16 @@ marker `[DEVTEAM:UNATTENDED]` in the command arguments runs under these rules:
 
 This is an exception to the Plan Gate, which otherwise holds even against "just do it". It is narrow
 on purpose: the approval was given, in the app, for a fixed list of steps, before anything ran.
+
+**Amended 2026-11-29.** The engine tells the session how to end. The format of the result line was
+written only in the rule, so a session learned it by opening the skill, and a model that did not
+open it ended without a result: one of two live runs of the briefing step, with the skill
+readable. The engine is what reads that line, so `headless.contract()` now states it, from the
+same two constants the reader matches, and the launch map hands it to the session outside the
+command's arguments: `--append-system-prompt` on Claude Code, `developer_instructions` on Codex.
+Two live runs with it both ended on the line. The rule keeps its one home for everything else
+(the defaults, Open Decisions, what a session never does): the contract names that section and
+repeats none of it.
 
 ## Consequences
 

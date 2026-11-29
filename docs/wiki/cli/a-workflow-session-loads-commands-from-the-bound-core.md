@@ -1,7 +1,7 @@
 # A workflow session loads its commands from the bound core
 
 **Origin:** Desktop app "New project > Static site" workflow run, where the second step ended without reporting a result | 2026-11-29
-**Tags:** devteam workflow preflight, bound core, stale core, unattended_support, Unattended run, unattended-result, store install, brand-guide, ui-ux-designer
+**Tags:** devteam workflow preflight, bound core, stale core, unattended_support, unattended-result, permission_denied, core read, headless contract, store install, ui-ux-designer
 
 > A workflow session runs the commands of the core its project is bound to, not the code of the `devteam` that started it, so a bound core older than the workflow makes the step run the wrong command or end without a result.
 
@@ -30,6 +30,13 @@ Use this command to test a workflow from a working tree. It installs the tree as
 - An agent the workflow never asks for writes a document during a step. In the reported run, `ui-ux-designer` wrote `docs/design/brand-guide.md` during the briefing step.
 - A command step ends with no `unattended-result` line. The step fails with "the session ended without saying whether it finished".
 - A command named by the workflow does not exist in the core, for example `logo-kit`, `design-system` or `layout` in the reported core.
+
+## Other causes of the same symptom
+
+A step that ends "without saying whether it finished" on a current core has one of two causes, both fixed in the launch map (`scripts/lib/devteam/headless-run.json`):
+
+- The session could not read the core. Claude Code's Read tool asks for an approval outside the project, and nobody is there to give one. The log shows `Refused: Read …`. The Claude entry carries an allow rule for `Read` on the core store.
+- The session never opened the rule that defines the result line. `headless.contract()` now states the line, and the launch map passes it outside the command's arguments (`--append-system-prompt` on Claude Code, `developer_instructions` on Codex).
 
 ## Gotchas
 
