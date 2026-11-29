@@ -610,3 +610,11 @@ Every row is a condition in the shipped code or in the shipped absence of code.
 > file is judged by its real name after links are resolved, which the input must accept and which
 > must be a known document, image or audio kind. The confirmation the renderer shows before a
 > system open is a courtesy. A PDF preview is the only window with `plugins: true`.
+
+> **Amendment (2026-11-29, ADR-0075): the app runs `store gc --apply` in the background.** The
+> slice table above kept `store gc` out because its `--apply` semantics "deserve their own
+> decision"; ADR-0075 is that decision. The gated commands gain exactly one leaf, `store gc`, and
+> the app runs it with no button: a few minutes after start, then at most once a day, never while a
+> workflow runs. It declares its schemas like every other write, so § 6's exit-4 refusal still
+> protects a newer store. The app chooses no version: which versions stay is decided only by the
+> CLI's keep-set. `store install`, `store use` and `update` stay unwired.

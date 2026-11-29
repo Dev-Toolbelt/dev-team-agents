@@ -145,7 +145,7 @@ Os dois instalam só para o seu usuário, colocam o `devteam` no PATH e instalam
 | Criar um projeto de site de cliente e rodar as primeiras etapas sem supervisão: repositório, briefing, kit de logomarca, design system, layouts (o **New project** do app faz o mesmo) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Comparar o diff da branch com os ADRs e regras de reuso da base antes de um PR (`--base <ref>`, `--json`) | `devteam check` |
 | Listar regras candidatas a partir de correções antigas e threads de review resolvidas em PRs (nada é escrito) | `devteam mine sessions` · `devteam mine reviews` |
-| Atualizar todos os projetos de uma vez | `devteam update` |
+| Atualizar todos os projetos de uma vez (depois remove as versões do core que nada usa, mantendo a anterior para rollback; `--no-gc` mantém todas) | `devteam update` |
 | Manter um projeto numa versão | `devteam pin 3.0.0` |
 | Converter uma instalação v2 existente, em qualquer formato (o `bind` recusa; o diálogo de bind do app oferece) | `devteam migrate --apply --untrack`, depois o commit |
 | Mover a memória de um projeto para o store | `devteam upgrade --apply` |
