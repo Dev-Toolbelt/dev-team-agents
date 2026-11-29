@@ -34,7 +34,6 @@
     {
       "id": "project",
       "title": "Project setup",
-      "approx_minutes": 3,
       "kind": "builtin"
     },
     {

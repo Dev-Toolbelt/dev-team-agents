@@ -173,7 +173,7 @@ def _validate_definition(data, name):
         if step.get("kind") not in STEP_KINDS or not isinstance(step.get("title"), str):
             bad("step {!r} needs a `title` and a `kind` of builtin or command".format(sid))
         if step["kind"] == "command":
-            if not isinstance(step.get("command"), str) or not isinstance(step.get("args"), list):
+            if not isinstance(step.get("command"), str) or not _ID.match(step["command"]) or not isinstance(step.get("args"), list):
                 bad("command step {!r} needs `command` and `args`".format(sid))
             for arg in step["args"]:
                 match = _TOKEN.match(arg) if isinstance(arg, str) and arg.startswith("{") else None
@@ -487,6 +487,14 @@ def preflight(root, name, provider=None, repository=None, visibility="private", 
             check = _check("provider-auth", signed["ok"] is not False, signed["message"], signed.get("fix"))
             check["command"] = signed.get("command")
             checks.append(check)
+    commands = [s["command"] for s in definition["steps"] if s["kind"] == "command"]
+    if commands:
+        # The session loads its commands from the installed core, which may be older than this
+        # code: found here, before a repository exists, instead of at the first agent step.
+        core = seams.headless.unattended_support(commands, root=root)
+        check = _check("core", core["ok"], core["message"], core.get("fix"))
+        check["command"] = core.get("command")
+        checks.append(check)
     if not repository or not _REPOSITORY.match(repository):
         checks.append(_check("repository", False, "The repository must be written owner/name.",
                              "Pass --repo owner/name."))
