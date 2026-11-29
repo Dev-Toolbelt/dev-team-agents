@@ -27,7 +27,7 @@ Cada agente tem um papel definido, expertise e integração com workflows. O que
 
 A primeira tarefa só lê o código: auditar um módulo ou revisar suas últimas mudanças, no modo somente leitura do provedor.
 
-**New project > Static site** começa um site de cliente a partir de uma única tela: escolha a pasta, o repositório no GitHub, os arquivos de briefing do cliente e as referências de logomarca, e o app prepara o projeto, cria o repositório e roda o briefing, o kit de logomarca, o design system e três propostas de layout, mostrando cada etapa em andamento.
+**New project > Static site** começa um site de cliente a partir de uma única tela: escolha a pasta, o repositório no GitHub, os arquivos de briefing do cliente e as referências de logomarca, e o app prepara o projeto, cria o repositório e roda o briefing, o guia de SEO, o kit de logomarca, o design system e três propostas de layout, mostrando cada etapa em andamento.
 
 ### Só a linha de comando
 
@@ -142,7 +142,7 @@ Os dois instalam só para o seu usuário, colocam o `devteam` no PATH e instalam
 | Ver quais tarefas da sprint estão prontas, bloqueadas ou com claim, e as ondas que as dependências implicam | `devteam backlog ready` |
 | Verificar o grafo de dependências de um arquivo de sprint (ciclos, ids desconhecidos, ondas fora de ordem) | `devteam backlog lint` |
 | Ver custo e confiabilidade por agente e comando, com sugestões que você decide | `devteam insights report` |
-| Criar um projeto de site de cliente e rodar as primeiras etapas sem supervisão: repositório, briefing, kit de logomarca, design system, layouts (o **New project** do app faz o mesmo) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
+| Criar um projeto de site de cliente e rodar as primeiras etapas sem supervisão: repositório, briefing, guia de SEO, kit de logomarca, design system, layouts (o **New project** do app faz o mesmo) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Comparar o diff da branch com os ADRs e regras de reuso da base antes de um PR (`--base <ref>`, `--json`) | `devteam check` |
 | Listar regras candidatas a partir de correções antigas e threads de review resolvidas em PRs (nada é escrito) | `devteam mine sessions` · `devteam mine reviews` |
 | Atualizar todos os projetos de uma vez (depois remove as versões do core que nada usa, mantendo a anterior para rollback; `--no-gc` mantém todas) | `devteam update` |
@@ -246,6 +246,7 @@ Os comandos de implementação também recebem uma tarefa de sprint (`/devteam:b
 | `/devteam:design` | Design UI/UX — ui-ux-designer |
 | `/devteam:relayout` | Refazer o layout de uma tela existente para corresponder a referências visuais — ui-ux-designer + frontend-developer, gate obrigatório de referência/tela alvo, worktree isolada, review automática pós-execução |
 | `/devteam:seo` | Quality gate de SEO — seo-specialist (técnico, on-page, Core Web Vitals, dados estruturados, busca por IA (AEO/GEO)) |
+| `/devteam:seo-guide` | Guia de SEO para um site ainda não construído, escrito a partir do briefing do cliente: intenções de busca e hipóteses de palavras-chave, arquitetura do site, orientação por página, dados estruturados, respostas de IA (AEO/GEO), medição e itens em aberto (seo-specialist) |
 | `/devteam:fix` | Correção de bug — desenvolvedor(es) relevante(s) → test-specialist |
 | `/devteam:refactor` | Refatoração — software-architect planeja, desenvolvedor(es) executam |
 | `/devteam:architect` | Decisões de arquitetura e ADRs — software-architect |

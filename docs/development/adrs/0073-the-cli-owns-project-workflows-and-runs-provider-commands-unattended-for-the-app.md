@@ -4,14 +4,15 @@
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0011](0011-two-distribution-channels-and-the-desktop-app-as-a-cli-client.md), [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md), [ADR-0023](0023-integrations-are-account-level-connections-whose-network-calls-live-in-the-cli.md), [ADR-0030](0030-first-run-onboarding-detects-instead-of-asking-and-starts-with-a-read-only-task.md), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md)  
-**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
+**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
 
 ## Context
 
 The desktop app gets a **New project** button whose first option is **Static site**. The user fills
 one screen (folder, GitHub repository, the client's briefing files, logo references) and the app then
 runs five steps on its own, showing progress: project setup, client briefing, logo kit, design system,
-three layout proposals.
+three layout proposals. (Six since 2026-11-29: an SEO guide comes third; see the amendment in
+section 1.)
 
 Four things the app cannot do today stand between that and the code:
 
@@ -46,6 +47,18 @@ A new command group, additive to the `--json` contract:
 
 A workflow definition is data: `scripts/lib/devteam/workflows/<name>.json`. Adding a project type is adding a
 file, and the app's menu is built from `workflow list`.
+
+**Amended 2026-11-29.** `static-site` gains a step: an SEO guide, third, after the client briefing
+and before the logo kit. It runs `/devteam:seo-guide` on the `client-briefing` document and must
+leave the `seo-guide` document, which the layout step then reads as context. It sits there because
+the briefing is all it needs and the layouts are what use it; the logo kit and the design system
+neither feed it nor read it. Like the briefing, the guide is not committed by the engine. The step
+was added in the definition, a command and a document key: the app draws it with no change, which
+is what "a workflow is data" was for. A run started before the step existed has a record whose
+steps no longer match the definition, so `--resume` refuses it (section 3) and the way on is a new
+run in the same folder: its project step repeats nothing that is done, but the briefing and the
+later steps run again, each keeping the earlier document as a numbered version where its command
+does.
 
 The app starts `run` through its existing stream reader and stops it the way it stops
 `notifications watch`: **closing stdin**. The CLI then terminates the provider child, marks the step

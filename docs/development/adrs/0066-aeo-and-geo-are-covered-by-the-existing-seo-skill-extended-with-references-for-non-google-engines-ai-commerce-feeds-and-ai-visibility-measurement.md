@@ -3,7 +3,7 @@
 **Date:** 2026-11-16  
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers; `software-architect`  
-**Applies to:** `skills/design/seo-optimization/**`, `agents/seo-specialist.md`, `agents/product-analyst.md`, `skills/shared/frontend-done-checklist/SKILL.md`, `helpers/canonical-facts.json`  
+**Applies to:** `skills/design/seo-optimization/**`, `commands/seo-guide.md`, `agents/seo-specialist.md`, `agents/product-analyst.md`, `skills/shared/frontend-done-checklist/SKILL.md`, `helpers/canonical-facts.json`  
 **Relates to:** research notes in `docs/development/aeo-geo/` (pt-BR, marked language exception)
 
 ## Context
@@ -19,6 +19,8 @@ Sites and online stores built with the framework need to appear in AI answers: G
 5. Off-site signals (third-party mentions and reviews) are advisory and routed to marketing, never executed by an agent.
 6. `product-analyst` records the AI-crawler policy by purpose, the feed destinations and AI-visibility measurement as open scope decisions when a project matches the SEO Detection Signals. `frontend-done-checklist` requires main content and price in the initial server HTML on public surfaces, with JSON-LD preferred there.
 7. `helpers/canonical-facts.json` gains tripwires for recurring wrong claims about `llms.txt`, `Google-Extended` and `GPTBot`.
+
+**Amended 2026-11-29.** The skill has a second output besides the Quality Gate: the SEO guide, a planning document `seo-specialist` writes from the client briefing before a site exists (`/devteam:seo-guide`, the `seo-guide` document key, shaped by `references/seo-guide-structure.md`). Decision 1 holds for it: AEO and GEO are sections of that one guide, written by the same agent from the same skill, and the reference owns only the document's shape. It names the section or reference each recommendation comes from and repeats no rule. The guide states no search volume, ranking or forecast, since it is written without web access and before there is anything to measure, and it carries no `BLOCKER`, `ISSUE` or verdict, which belong to the gate. The AI-crawler policy of decision 6 keeps one record: when a PRD already holds it, the guide cites it and does not open it again.
 
 ## Rationale
 
