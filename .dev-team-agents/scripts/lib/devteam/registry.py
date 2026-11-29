@@ -210,6 +210,10 @@ def add_worktree(project_id, path, version):
         worktrees.append(resolved)
         entry["worktrees"] = sorted(worktrees)
         entry["last_sync"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-        entry["last_synced_version"] = version
+        # Per checkout, not `last_synced_version`: that one belongs to the main checkout,
+        # and a worktree linked to another version must not overwrite it (ADR-0075).
+        versions = dict(entry.get("worktree_versions") or {})
+        versions[resolved] = version
+        entry["worktree_versions"] = versions
         save(data)
         return entry

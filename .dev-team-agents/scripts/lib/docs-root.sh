@@ -40,6 +40,7 @@ _devteam_doc_rel() {
         adr) printf '%s' "development/adrs/" ;;
         conformance-report) printf '%s' "development/conformance-report.md" ;;
         client-briefing) printf '%s' "product/briefing.md" ;;
+        seo-guide) printf '%s' "product/seo-guide.md" ;;
         design-system) printf '%s' "design/design-system.md" ;;
         brand-guide) printf '%s' "design/brand-guide.md" ;;
         layout-proposals) printf '%s' "design/layout-proposals.md" ;;

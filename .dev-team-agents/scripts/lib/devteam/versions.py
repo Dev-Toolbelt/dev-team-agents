@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from pathlib import Path
@@ -226,8 +227,74 @@ def pinned_versions():
     }
 
 
+def synced_versions():
+    """The version every bound checkout last synced to: each main checkout, each worktree.
+
+    A bind links into ``core/versions/<version>/`` by absolute path, and ``sync --all``
+    re-points an unpinned project only when its sync succeeds. A checkout whose sync
+    failed, or a worktree that was absent during the sync, still links into the version
+    recorded here, so GC must keep it.
+    """
+    from . import registry
+
+    found = set()
+    for entry in registry.entries().values():
+        if entry.get("last_synced_version"):
+            found.add(entry["last_synced_version"])
+        worktree_versions = entry.get("worktree_versions")
+        if isinstance(worktree_versions, dict):
+            found.update(v for v in worktree_versions.values() if isinstance(v, str) and v)
+    return found
+
+
+def previous_version(active, available):
+    """The newest version in ``available`` older than ``active``, kept for a rollback."""
+    if not active:
+        return None
+    older = [v for v in available if sort_key(v) < sort_key(active)]
+    return max(older, key=sort_key) if older else None
+
+
+#: Suffix of a version directory being removed. Not a version name, so `installed()`
+#: never lists it; a leftover from an interrupted removal is finished by the next gc.
+_REMOVING = ".removing"
+
+
+def _remove_version(version):
+    """Move the version out of the listing first, then delete it. True when it is gone.
+
+    Renaming first means a removal that fails half-way (a file held open on Windows)
+    never leaves a half-deleted tree that `installed()` would still list, offer as the
+    rollback version or let `store use` activate.
+    """
+    root = paths.versions_dir()
+    source = version_dir(version)
+    target = root / ".{}{}".format(version, _REMOVING)
+    if target.exists():
+        shutil.rmtree(str(target), ignore_errors=True)
+    try:
+        os.replace(str(source), str(target))
+    except OSError:
+        return False
+    shutil.rmtree(str(target), ignore_errors=True)
+    return True
+
+
+def _finish_interrupted_removals():
+    root = paths.versions_dir()
+    if not root.is_dir():
+        return
+    for leftover in root.iterdir():
+        if leftover.name.startswith(".") and leftover.name.endswith(_REMOVING) and not leftover.is_symlink():
+            shutil.rmtree(str(leftover), ignore_errors=True)
+
+
 def gc(dry_run=True):
-    """Remove versions that are neither ``current`` nor pinned by any project.
+    """Remove the versions no checkout uses and that are not kept on purpose (ADR-0075).
+
+    Kept: ``current``, every version newer than ``current`` (installed but not activated
+    yet), every pin, every checkout's last-synced version, and the newest version older
+    than ``current`` as the rollback target.
 
     The keep-set is computed **inside** the locks that protect the state it reads.
     Computing it outside let a `devteam pin` land between the read and the
@@ -239,15 +306,18 @@ def gc(dry_run=True):
     """
     with store_lock("registry"):
         with store_lock("core"):
-            keep = set(pinned_versions())
+            available = installed()
+            keep = set(pinned_versions()) | synced_versions()
             active = current()
             if active:
                 keep.add(active)
-            removable = [v for v in installed() if v not in keep]
+                keep.update(v for v in available if sort_key(v) > sort_key(active))
+            rollback = previous_version(active, available)
+            if rollback:
+                keep.add(rollback)
+            removable = [v for v in available if v not in keep]
             if dry_run:
                 return {"removed": [], "would_remove": removable, "kept": sorted(keep)}
-            removed = []
-            for version in removable:
-                shutil.rmtree(str(version_dir(version)), ignore_errors=True)
-                removed.append(version)
+            _finish_interrupted_removals()
+            removed = [version for version in removable if _remove_version(version)]
     return {"removed": removed, "would_remove": [], "kept": sorted(keep)}

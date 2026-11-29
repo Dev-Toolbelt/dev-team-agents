@@ -484,6 +484,7 @@ def cmd_update(args, emitter):
         force=args.force,
         sha256=args.sha256,
         emitter=emitter,
+        collect=not args.no_gc,
     )
     lines = [
         "{} {} | current: {} | synced {} project(s)".format(
@@ -502,6 +503,13 @@ def cmd_update(args, emitter):
         lines.append("  {} project(s) failed to sync:".format(len(result["problems"])))
         for problem in result["problems"]:
             lines.append("    {}: {}".format(problem["project_id"], problem["error"]))
+    collected = result["gc"]
+    if collected and collected["error"]:
+        lines.append("  old versions not removed: {}".format(collected["error"]))
+    elif collected and collected["removed"]:
+        lines.append("  removed {} old version(s): {}".format(
+            len(collected["removed"]), ", ".join(collected["removed"])
+        ))
     return result, "\n".join(lines)
 
 
@@ -2241,6 +2249,9 @@ def build_parser():
     update_parser.add_argument("--no-activate", action="store_true")
     update_parser.add_argument("--no-sync", action="store_true")
     update_parser.add_argument("--force", action="store_true")
+    update_parser.add_argument(
+        "--no-gc", action="store_true", help="keep the versions nothing uses any more (ADR-0075)"
+    )
     update_parser.add_argument(
         "--sha256", help="expected sha256 of the release archive (out-of-band pinning)"
     )
