@@ -518,6 +518,9 @@ def apply(root=None, emitter=None):
     preview = plan(root)
     project_root = Path(preview["path"])
     project_id = preview["project_id"]
+    # The upgrade rewrites the project's memory pointers and ignore entries, and a workflow that
+    # is running there compares the project with the state it started from (ADR-0073 § 3).
+    bind_module.refuse_while_workflow_runs(project_root, "upgraded")
 
     if preview["collisions"]:
         unmerged = _UNMERGED.get(_checkout_role(project_root, project_id))

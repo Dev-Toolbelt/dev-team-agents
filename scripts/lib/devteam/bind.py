@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import plugin_mcp, plugins as plugins_module
 from . import credentials_local, default_agent, gitignore, hooks, jsonio, paths, prefs, project, providers, quarantine, registry, versions
-from .errors import ConflictError, EnvError, UsageError
+from .errors import ConflictError, DevteamError, EnvError, UsageError
 
 MODES = ("auto", "link", "copy", "vendored")
 MANIFEST_SCHEMA = 1
@@ -1047,8 +1047,31 @@ def check(root=None, provider_names=None, mode="auto", pin=None, vacated=frozens
     _prepare(root, provider_names, mode, pin, None, vacated=frozenset(vacated))
 
 
+def refuse_while_workflow_runs(project_root, action):
+    """Raise when another process is running a workflow in ``project_root`` (ADR-0073 § 3)."""
+    # Imported here: `workflow` imports this module.
+    from . import workflow
+
+    # The run named its lock after the path it was given. The registry holds that spelling (the
+    # run's own bind wrote it), which a path typed in another letter case on a case-insensitive
+    # file system does not repeat, so both spellings are asked.
+    spellings = [str(project_root)]
+    try:
+        entry = registry.get(registry.registered_id(project_root, project.load(project_root)))
+    except (DevteamError, OSError, ValueError, TypeError):
+        entry = None
+    if isinstance(entry, dict) and entry.get("path") and entry["path"] not in spellings:
+        spellings.append(entry["path"])
+    for spelling in spellings:
+        workflow.refuse_while_running(spelling, action)
+
+
 def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
     """Bind ``root`` to the store. Idempotent, and safe to re-run."""
+    # First of all, before a provider's installer is even asked what it would write: `sync`,
+    # `sync --all` and `update` all arrive here, and none of them may move a bind a workflow is
+    # running on.
+    refuse_while_workflow_runs(project.resolve_root(root), "bound")
     ready = _prepare(root, provider_names, mode, pin, emitter)
     project_root = ready["project_root"]
     selected = ready["selected"]
@@ -1384,6 +1407,12 @@ def sync_project(project_id, emitter=None):
             "bound path no longer exists: {}".format(root),
             hint="Run `devteam doctor` from the project's new location to reconcile it.",
         )
+    # All of it or none of it: a run in a linked worktree has its own run lock, and a sync that
+    # re-pointed the main checkout before being refused there would leave the project on two
+    # core versions, with its registry entry never touched.
+    worktrees = [worktree for worktree in entry.get("worktrees", []) if Path(worktree).is_dir()]
+    for checkout in [root] + worktrees:
+        refuse_while_workflow_runs(checkout, "synced")
     result = bind(
         root,
         provider_names=entry.get("providers"),
@@ -1418,7 +1447,10 @@ def sync_all(emitter=None):
         try:
             results.append(sync_project(project_id, emitter=emitter))
         except (EnvError, ConflictError) as exc:
-            problems.append({"project_id": project_id, "error": exc.message})
+            # `reason` is on every entry, null when the refusal carries none, so the entry's shape
+            # never depends on the data. A client can act on a known one (a running workflow: sync
+            # the project again once the run has ended).
+            problems.append({"project_id": project_id, "error": exc.message, "reason": exc.details.get("reason")})
             if emitter:
                 emitter.warn("{}: {}".format(project_id, exc.message))
         except OSError as exc:
@@ -1427,7 +1459,7 @@ def sync_all(emitter=None):
             # aborted every project after this one and emitted zero bytes on
             # stdout, breaking the --json contract.
             message = "{}: {}".format(type(exc).__name__, exc)
-            problems.append({"project_id": project_id, "error": message})
+            problems.append({"project_id": project_id, "error": message, "reason": None})
             if emitter:
                 emitter.warn("{}: {}".format(project_id, message))
     return {"synced": results, "problems": problems}
@@ -1503,6 +1535,7 @@ def unbind(root=None, project_id=None, keep_artifacts=False):
             )
         project_root = Path(bound_path)
 
+    refuse_while_workflow_runs(project_root, "unbound")
     manifest = read_manifest(project_id)
     unlinked = []
     quarantined = []

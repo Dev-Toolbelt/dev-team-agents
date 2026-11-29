@@ -577,6 +577,55 @@ def run_lock_name(root):
     return "workflow-run-{}".format(digest)
 
 
+#: Longer than any run: each step is bounded by ``headless.RUN_TIMEOUT_SECONDS`` and a workflow
+#: has a handful of them.
+LIVE_RUN_MAX_AGE_SECONDS = 24 * 60 * 60
+
+
+def live_run(root):
+    """The process running a workflow in ``root`` right now (``{"pid", "host", "path"}``, the
+    last being its run lock), or ``None``.
+
+    A run holds its run lock from start to end, so the lock's live holder is the answer; the
+    record's ``status`` is not, because a run that was killed leaves it saying ``running``.
+    The calling process never counts: the run's own project step binds the project it runs in.
+    """
+    holder = lock.store_lock(run_lock_name(root)).holder()
+    if holder is None or holder.get("pid") == os.getpid():
+        return None
+    # A run that was killed leaves its lock behind, and the process id it recorded can be given
+    # to something else that lives for weeks. No run lasts this long, so an older lock is not one.
+    age = holder.get("age")
+    if isinstance(age, (int, float)) and age > LIVE_RUN_MAX_AGE_SECONDS:
+        return None
+    return holder
+
+
+#: `details.reason` of the refusal below: part of the `--json` contract (ADR-0011).
+WORKFLOW_RUNNING_REASON = "workflow_running"
+
+
+def refuse_while_running(root, action):
+    """Raise when a workflow is running in ``root`` and ``action`` would move its bind.
+
+    A run compares the project's protected files with the baseline it took at its start, and a
+    linked bind artifact is compared by its target. Re-pointing the bind to another core version
+    (or removing it) therefore reads as every one of those files changed, and fails the step
+    that happens to be running, however long it has run.
+    """
+    holder = live_run(root)
+    if holder is None:
+        return
+    raise ConflictError(
+        "a workflow is running in {}, so it cannot be {} now".format(root, action),
+        hint="Wait for the run to finish, or stop it, then run this again. Until then the project's "
+             "bind stays as it is. If no workflow is running there and process {} is "
+             "something else, a run that was killed left its lock behind: remove {}.".format(
+                 holder.get("pid"), holder.get("path")),
+        details={"reason": WORKFLOW_RUNNING_REASON, "pid": holder.get("pid"), "lock": holder.get("path")},
+    )
+
+
 def run(root, name, provider, repository, visibility="private", inputs=None, resume=False, emit=None,
         should_stop=None, watch_stdin=True, seams=None, mode=None):
     """Run the workflow; returns ``{"reason", "failed_step", "run_id"}``.
