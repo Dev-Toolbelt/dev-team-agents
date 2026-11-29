@@ -1,0 +1,132 @@
+{
+  "_comment": "A workflow definition (ADR-0073). Step args are literals or exactly one placeholder per argument: {inputs:KEY} expands to every project-relative path copied for that input (one argument each), {inputs:KEY:first-image} to the first copied file of KEY with an image extension (png, jpg, jpeg, webp, svg), {inputs_dir} to the project-relative client-inputs directory, {doc:KEY} to the project-relative path of the document KEY in doc-layouts.json under the project's docs layout, {beside:KEY:PATH} to PATH inside the directory that holds the document KEY. An `artifacts` entry names a document key (with `ext`, the sibling of that document with that extension) or, as {beside, path, key}, a file or directory beside a document; each artifact's key is unique within its step, and `show: false` keeps an artifact out of what the app shows while the step must still have written it. `profile` names a headless-run.json profile for the step. `commit` = {message, paths, extensions?, max_file_bytes?} makes the CLI commit and push those paths when the step is done: `extensions` (plain, no dot) lists the only file types that may be committed, `max_file_bytes` is the largest single file, and a copy of any client input is never committed. A commit or push that fails leaves the step done and says so in its message.",
+  "name": "static-site",
+  "title": "Static site",
+  "description": "A client site project: repository, briefing, logo kit, design system and three layout proposals.",
+  "inputs": [
+    {
+      "key": "briefing",
+      "label": "Client briefing",
+      "min": 1,
+      "extensions": [
+        "pdf",
+        "docx",
+        "doc",
+        "txt",
+        "md"
+      ]
+    },
+    {
+      "key": "logo-reference",
+      "label": "Logo references",
+      "min": 1,
+      "extensions": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp",
+        "svg",
+        "pdf"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "project",
+      "title": "Project setup",
+      "approx_minutes": 3,
+      "kind": "builtin"
+    },
+    {
+      "id": "briefing",
+      "title": "Client briefing",
+      "approx_minutes": 5,
+      "kind": "command",
+      "command": "brief",
+      "args": [
+        "{inputs:briefing}"
+      ],
+      "artifacts": [
+        {
+          "doc": "client-briefing"
+        }
+      ]
+    },
+    {
+      "id": "logo-kit",
+      "title": "Logo kit",
+      "approx_minutes": 15,
+      "kind": "command",
+      "command": "logo-kit",
+      "args": [
+        "{inputs:logo-reference}"
+      ],
+      "profile": "max",
+      "artifacts": [
+        {
+          "beside": "brand-guide",
+          "path": "kit-logomarca",
+          "key": "logo-kit"
+        },
+        {
+          "beside": "brand-guide",
+          "path": "kit-logomarca/logo-principal.svg",
+          "key": "logo-kit-master",
+          "show": false
+        },
+        {
+          "beside": "brand-guide",
+          "path": "kit-logomarca/paleta-cores-marca.png",
+          "key": "logo-kit-board",
+          "show": false
+        }
+      ],
+      "commit": {
+        "message": "feat(brand): add the logo kit",
+        "paths": [
+          "{beside:brand-guide:kit-logomarca}"
+        ],
+        "extensions": [
+          "svg",
+          "png"
+        ],
+        "max_file_bytes": 5242880,
+        "max_files": 40
+      }
+    },
+    {
+      "id": "design-system",
+      "title": "Design system",
+      "approx_minutes": 3,
+      "kind": "command",
+      "command": "design-system",
+      "args": [
+        "{beside:brand-guide:kit-logomarca/logo-principal.svg}"
+      ],
+      "artifacts": [
+        {
+          "doc": "design-system-full"
+        }
+      ]
+    },
+    {
+      "id": "layouts",
+      "title": "Layout proposals",
+      "approx_minutes": 7,
+      "kind": "command",
+      "command": "layout",
+      "args": [
+        "{inputs_dir}"
+      ],
+      "artifacts": [
+        {
+          "doc": "layout-proposals"
+        },
+        {
+          "doc": "layout-proposals",
+          "ext": "html"
+        }
+      ]
+    }
+  ]
+}

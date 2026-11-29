@@ -19,7 +19,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, global_skills, integrations, migrate, notifications, paths, plugin_mcp, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, global_skills, integrations, migrate, notifications, paths, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -1161,6 +1161,94 @@ def cmd_tasks_watch(args, emitter):
     return {"reason": reason}, None
 
 
+def _workflow_inputs(pairs):
+    inputs = {}
+    for key, value in pairs or []:
+        inputs.setdefault(key, []).append(value)
+    return inputs
+
+
+def _input_pair(text):
+    key, sep, value = text.partition("=")
+    if not sep or not key or not value:
+        raise argparse.ArgumentTypeError("expected key=path, got {!r}".format(text))
+    return key, value
+
+
+def cmd_workflow_list(args, emitter):
+    items = workflow.list_workflows()
+    human = "\n".join(
+        "{:<14} {}  ({})".format(w["name"], w["title"], ", ".join(s["id"] for s in w["steps"])) for w in items
+    )
+    return {"workflows": items}, human or "no workflows"
+
+
+def cmd_workflow_preflight(args, emitter):
+    report = workflow.preflight(
+        Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
+        _workflow_inputs(args.input), mode=args.mode,
+    )
+    human = "\n".join(
+        "{} {}{}".format("ok  " if c["ok"] else "FAIL", c["message"], "" if c["ok"] or not c["fix"] else " -> " + c["fix"])
+        for c in report["checks"]
+    )
+    return report, human
+
+
+def _workflow_line(event):
+    kind = event["event"]
+    if kind == "step":
+        return "{} {}{}".format(event["step"], event["status"], ": " + event["message"] if event.get("message") else "")
+    if kind == "substep":
+        return "  {} {}".format(event["id"], event["status"])
+    if kind == "activity":
+        return "  {}".format(event["message"])
+    if kind == "end":
+        return "workflow {}".format(event["reason"])
+    return None
+
+
+def cmd_workflow_run(args, emitter):
+    # The provider ask rules match `devteam workflow run` as a prefix (ADR-0032, ADR-0073 § 4).
+    if not permissions.is_canonical_workflow_run(getattr(args, "raw_argv", None) or []):
+        raise UsageError(
+            "a run must be written as `devteam workflow run <name> ...`",
+            hint="Every option goes after `workflow run`: that is the form the provider's approval "
+            "prompt recognises (ADR-0032).",
+        )
+
+    def emit(event):
+        emitter.stream(event, _workflow_line(event))
+
+    result = workflow.run(
+        Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
+        _workflow_inputs(args.input), resume=args.resume, emit=emit, mode=args.mode,
+    )
+    return {"reason": result["reason"], "failed_step": result["failed_step"]}, None
+
+
+def cmd_workflow_status(args, emitter):
+    result = workflow.status(project.resolve_root(args.path))
+    run = result["run"]
+    if run is None:
+        return result, "no workflow run recorded"
+    return result, "\n".join(
+        ["{} {}".format(run["workflow"], run["status"])]
+        + ["  {:<14} {}".format(s["id"], s["status"]) for s in run["steps"]]
+    )
+
+
+def cmd_workflow_artifact(args, emitter):
+    result = workflow.artifact(project.resolve_root(args.path), args.step)
+    return result, "\n".join("{} ({})".format(a["path"], a["kind"]) for a in result["artifacts"]) or "no documents yet"
+
+
+def cmd_workflow_export(args, emitter):
+    result = workflow.export(project.resolve_root(args.path), args.step, args.to, key=args.key,
+                             file=args.file, overwrite=args.overwrite)
+    return result, "wrote {} ({} file{})".format(result["to"], result["files"], "" if result["files"] == 1 else "s")
+
+
 def _skill_row(entry):
     flags = []
     if entry["is_symlink"]:
@@ -2212,6 +2300,46 @@ def build_parser():
     )
     notif_watch.set_defaults(func=cmd_notifications_watch)
 
+    workflow_parser = leaf(
+        sub, "workflow", help="project workflows: list, preflight, run unattended with a JSON Lines stream, status, artifact, export"
+    ).add_subparsers(dest="workflow_cmd")
+    leaf(workflow_parser, "list", help="every workflow with its steps and inputs").set_defaults(func=cmd_workflow_list)
+
+    def workflow_run_args(parser, require_path):
+        parser.add_argument("name", help="the workflow name (see `workflow list`)")
+        parser.add_argument("--path", required=require_path, help="the project folder (created when absent)")
+        parser.add_argument("--provider", help="the provider that runs the commands")
+        parser.add_argument("--repo", metavar="OWNER/NAME", help="the GitHub repository")
+        parser.add_argument("--visibility", choices=("private", "public"), default="private")
+        parser.add_argument("--mode", choices=bind_module.MODES,
+                            help="how the project is bound (default: auto; a resumed run keeps its own)")
+        parser.add_argument("--input", action="append", type=_input_pair, metavar="KEY=PATH",
+                            help="a client file for the input KEY (repeatable)")
+
+    workflow_pre = leaf(workflow_parser, "preflight", help="whether a run can start; writes nothing")
+    workflow_run_args(workflow_pre, True)
+    workflow_pre.set_defaults(func=cmd_workflow_preflight)
+    workflow_run_cmd = leaf(
+        workflow_parser, "run", help="run a workflow; JSON Lines with --json, stops when stdin closes"
+    )
+    workflow_run_args(workflow_run_cmd, True)
+    workflow_run_cmd.add_argument("--resume", action="store_true", help="continue at the first step that is not done")
+    workflow_run_cmd.set_defaults(func=cmd_workflow_run)
+    workflow_status = leaf(workflow_parser, "status", help="the stored run record of a project")
+    workflow_status.add_argument("--path", help="the project (default: the current directory)")
+    workflow_status.set_defaults(func=cmd_workflow_status)
+    workflow_artifact = leaf(workflow_parser, "artifact", help="the documents a finished step produced")
+    workflow_artifact.add_argument("step", help="a step id")
+    workflow_artifact.add_argument("--path", help="the project (default: the current directory)")
+    workflow_artifact.set_defaults(func=cmd_workflow_artifact)
+    workflow_export = leaf(workflow_parser, "export", help="write a step's folder as a zip, or one file of it, to --to")
+    workflow_export.add_argument("step", help="a step id")
+    workflow_export.add_argument("--to", required=True, help="the absolute path of the file to write")
+    workflow_export.add_argument("--key", help="the folder artifact (needed when the step has more than one)")
+    workflow_export.add_argument("--file", help="export only this file of the folder, not a zip")
+    workflow_export.add_argument("--overwrite", action="store_true", help="replace an existing --to")
+    workflow_export.add_argument("--path", help="the project (default: the current directory)")
+    workflow_export.set_defaults(func=cmd_workflow_export)
     tasks_parser = leaf(
         sub, "tasks", help="the cross-project task board the hooks feed and the app shows"
     ).add_subparsers(dest="tasks_cmd")
@@ -2436,7 +2564,7 @@ def build_parser():
     integration_config_unset.set_defaults(func=cmd_integration_config_unset)
     integration_resources = integration_leaf("resources", help="list what a field picker can offer")
     integration_resources.add_argument("name")
-    integration_resources.add_argument("kind", help="github: repos; jira: projects; cloudflare: zones, accounts")
+    integration_resources.add_argument("kind", help="github: repos, owners; jira: projects; cloudflare: zones, accounts")
     integration_resources.set_defaults(func=cmd_integration_resources)
     # allow_abbrev=False: `--allow` must not parse as `--allow-write`, so a permission rule
     # that matches the literal flag cannot be walked around with a prefix.
@@ -2747,7 +2875,7 @@ def build_parser():
 
 #: Commands whose `--json` stdout is JSON Lines rather than one document. Every line,
 #: a failure included, is then one compact object (`Emitter.lines`).
-STREAMING_COMMANDS = frozenset({("notifications", "watch"), ("tasks", "watch")})
+STREAMING_COMMANDS = frozenset({("notifications", "watch"), ("tasks", "watch"), ("workflow", "run")})
 
 
 def _looks_streaming(raw):
@@ -3008,6 +3136,9 @@ def main(argv=None, stdout=None, stderr=None):
         if payload.get("may_write") is False:
             ok = False
             exit_code = 1
+    elif args.command == "workflow" and payload.get("reason") in ("failed", "needs-input"):
+        ok = False
+        exit_code = 1
     elif payload.get("exec_exit_code") is not None:
         # `cred local exec`: the child's exit code is the command's own.
         exit_code = payload["exec_exit_code"]

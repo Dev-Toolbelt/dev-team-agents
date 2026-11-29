@@ -101,6 +101,8 @@ class Devteam < Formula
     # The pinned tool manifest `tools.py` reads as a sibling (ADR-0060).
     (libexec/"scripts/lib/devteam").install Dir["scripts/lib/devteam/*.json"]
     (libexec/"scripts/lib/devteam/integrations").install Dir["scripts/lib/devteam/integrations/*.py"]
+    # The workflow definitions `workflow.py` reads from its own directory (ADR-0073).
+    (libexec/"scripts/lib/devteam/workflows").install Dir["scripts/lib/devteam/workflows/*.json"]
     # The compiled account identity; entitlement.py resolves it as a sibling of the package.
     (libexec/"scripts/lib").install "scripts/lib/auth-config.json"
     # Modules and data `devteam check` imports as top-level siblings of the package

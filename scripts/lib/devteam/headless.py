@@ -1,0 +1,670 @@
+"""Running a provider command without a terminal (ADR-0073 § 6, § 7).
+
+* ``capability(provider)`` returns ``{"provider": str, "headless": bool, "why": str | None}``;
+  ``why`` says in one sentence why a provider cannot run workflows when ``headless`` is false.
+* ``run_command(provider, command, args, cwd, emit, should_stop, profile=None)`` runs the
+  provider's devteam command ``command`` with ``args`` (project-relative paths) in ``cwd`` under
+  the Unattended Run rules, and returns ``{"status": "done" | "needs-input" | "failed",
+  "message": str}``; a ``needs-input`` result may also carry ``decisions``, the Open Decisions
+  block the session ended with (capped). ``emit`` receives ``activity`` events
+  (``{"event": "activity", "message", "level"}``) that never carry provider output or file content
+  verbatim: every message is composed here from the kind of tool call and, at most, a
+  project-relative path. It polls ``should_stop()`` and terminates its child process when that
+  turns true, returning ``{"status": "failed", "message": "stopped"}``; the caller decides what
+  the stop means.
+
+The argv, the prompt form and the parser name per provider live in ``headless-run.json``.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+from . import detect, paths
+
+LIB_DIR = Path(__file__).resolve().parent.parent
+HEADLESS_RUN_FILE = Path(__file__).resolve().parent / "headless-run.json"
+
+#: The text that makes a session unattended; it counts only as the last argument of the command.
+UNATTENDED_MARKER = "[DEVTEAM:UNATTENDED]"
+
+#: One run is bounded in time. Intake and layout steps take up to tens of minutes.
+RUN_TIMEOUT_SECONDS = 2 * 60 * 60
+#: Seconds a terminated child gets before it is killed.
+TERMINATE_GRACE_SECONDS = 5
+#: How often the main loop wakes to look at ``should_stop`` and the deadline.
+POLL_SECONDS = 0.2
+#: Seconds a pipe may stay open after the child exited. A grandchild that inherited stdout holds it
+#: open; the process group is killed once this passes instead of waiting for the run deadline.
+EXIT_GRACE_SECONDS = 3
+
+MESSAGE_MAX = 160
+DECISIONS_MAX = 4000
+STDERR_TAIL_MAX = 4000
+
+_RESULT_RE = re.compile(r"^<!--\s*unattended-result:\s*(done|needs-input)\s*-->$")
+_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,59}$")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+#: Variables a provider needs to start and sign in. Everything else is left out of the child.
+_ENV_NAMES = frozenset(
+    {
+        "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TMPDIR", "TEMP",
+        "TMP", "SYSTEMROOT", "WINDIR", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATHEXT",
+        "COMSPEC", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "HTTP_PROXY",
+        "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+        # Where the store is (`paths.py`). Without them the session's own `devteam` calls would
+        # resolve the default store while `{store_secrets}` above names the overridden one. By
+        # name, never the `DEVTEAM_` prefix: that would also pass escape hatches through.
+        "DEVTEAM_HOME", "DEVTEAM_MACHINE_ID", "DEVTEAM_PLATFORM",
+    }
+)
+_ENV_PREFIXES = ("LC_", "XDG_", "ANTHROPIC_", "OPENAI_", "CODEX_", "OPENCODE_")
+#: Cloud credentials reach the child only when the provider is told to use that cloud.
+_CLOUD_ENV = (
+    ("CLAUDE_CODE_USE_BEDROCK", ("AWS_",)),
+    ("CLAUDE_CODE_USE_VERTEX", ("GOOGLE_", "CLOUD_ML_REGION")),
+)
+#: Set in the child of every provider: the Unattended Run rule needs this and the marker.
+UNATTENDED_ENV = "DEVTEAM_UNATTENDED_RUN"
+
+
+def _load():
+    with HEADLESS_RUN_FILE.open("r", encoding="utf-8") as stream:
+        return json.load(stream)
+
+
+def _entry(provider, table=None):
+    table = table if table is not None else _load()
+    return (table.get("providers") or {}).get(provider)
+
+
+def _why_not(provider, table):
+    table = table if table is not None else _load()
+    entries = table.get("providers") or {}
+    if provider not in entries:
+        return "this tool is not one devteam knows how to run without a terminal"
+    entry = entries[provider]
+    if entry is None:
+        return entries.get("_why_" + provider) or (
+            "this tool cannot run workflows yet: it has no mode that is both non-interactive and bounded"
+        )
+    if entry.get("shell") is False:
+        return entry.get("_shell_note") or (
+            "this tool cannot run workflows yet: its bounded mode cannot run the shell commands a devteam command needs"
+        )
+    binary = entry["argv"][0]
+    if not shutil.which(binary):
+        return "%s is not installed on this machine" % binary
+    if not detect.probe(binary)[0]:
+        return "%s is installed but did not start" % binary
+    return None
+
+
+def capability(provider, table=None):
+    why = _why_not(provider, table)
+    return {"provider": provider, "headless": why is None, "why": why}
+
+
+# ── prompt and argv ───────────────────────────────────────────────────────────
+
+def _quote(arg):
+    if not isinstance(arg, str) or not arg or _CONTROL_RE.search(arg):
+        raise ValueError("an argument is empty or contains a line break")
+    return shlex.quote(arg)
+
+
+def build_prompt(entry, command, args):
+    """The provider's command form with every argument quoted, then the marker as the last one."""
+    quoted = " ".join([_quote(arg) for arg in args] + [UNATTENDED_MARKER])
+    return entry["prompt"].format(command=command, args=quoted).strip()
+
+
+def _tokens(cwd):
+    """Values substituted into the argv: the project directory and this machine's secrets directory.
+
+    Both are written as the JSON-string body they appear in, because the only argv part that carries
+    them is a ``--settings`` JSON document.
+    """
+    def body(value):
+        return json.dumps(str(value))[1:-1]
+
+    machine = paths.machine_id(create=False) or "unknown"
+    return {
+        "{cwd}": body(Path(cwd).resolve()) if cwd is not None else "{cwd}",
+        "{store_secrets}": body(paths.data_dir() / paths.MACHINES_DIR / machine / "secrets"),
+    }
+
+
+def build_argv(provider, command, args, profile=None, table=None, cwd=None):
+    """``(argv, notes)`` for one run; ``notes`` are composed sentences worth an activity line."""
+    entry = _entry(provider, table)
+    if not entry:
+        raise ValueError("no headless entry for %s" % provider)
+    notes = []
+    fragment = []
+    if profile:
+        fragment = (entry.get("profiles") or {}).get(profile) or []
+        if not fragment:
+            notes.append("This tool has no %s profile, so the step runs on its default model." % profile)
+    prompt = build_prompt(entry, command, args)
+    tokens = _tokens(cwd)
+    argv = []
+    for part in entry["argv"]:
+        if part == "{profile}":
+            argv.extend(fragment)
+            continue
+        part = part.replace("{prompt}", prompt).replace("{command}", command)
+        for token, value in tokens.items():
+            part = part.replace(token, value)
+        argv.append(part)
+    return argv, notes
+
+
+def child_env(entry=None):
+    prefixes = list(_ENV_PREFIXES)
+    for flag, extra in _CLOUD_ENV:
+        if os.environ.get(flag, "").strip().lower() not in ("", "0", "false"):
+            prefixes.extend(extra)
+    env = {}
+    for name, value in os.environ.items():
+        if name.upper() in _ENV_NAMES or name.startswith(tuple(prefixes)):
+            env[name] = value
+    env.update((entry or {}).get("env") or {})
+    env[UNATTENDED_ENV] = "1"
+    return env
+
+
+# ── composing activity lines ──────────────────────────────────────────────────
+
+def _clean(text):
+    return _CONTROL_RE.sub(" ", text).strip()[:MESSAGE_MAX]
+
+
+def _relative(path, cwd):
+    """A project-relative spelling of ``path``, or None when it is not a plain path inside ``cwd``."""
+    if not isinstance(path, str) or not path or _CONTROL_RE.search(path) or len(path) > 400:
+        return None
+    try:
+        root = Path(cwd).resolve()
+        candidate = Path(path)
+        target = candidate if candidate.is_absolute() else root / candidate
+        rel = target.resolve().relative_to(root)
+    except (OSError, ValueError, RuntimeError):
+        return None
+    text = rel.as_posix()
+    return text if text and text != "." else None
+
+
+def _name(value):
+    return value if isinstance(value, str) and _NAME_RE.match(value) else None
+
+
+def _path_phrase(verb, raw, cwd):
+    rel = _relative(raw, cwd)
+    if rel:
+        return "%s %s" % (verb, rel)
+    return "%s a file outside the project" % verb if raw else "%s a file" % verb
+
+
+def summarise_tool(tool, tool_input, cwd):
+    """One composed line for a tool call, or None when it is not worth one."""
+    if not isinstance(tool, str) or not tool:
+        return None
+    name = tool.lower()
+    data = tool_input if isinstance(tool_input, dict) else {}
+    path = data.get("file_path") or data.get("filePath") or data.get("path") or data.get("notebook_path")
+    if name in ("read", "view"):
+        return _path_phrase("Read", path, cwd)
+    if name == "write":
+        return _path_phrase("Wrote", path, cwd)
+    if name in ("edit", "multiedit", "notebookedit", "apply_patch"):
+        return _path_phrase("Edited", path, cwd)
+    if name in ("bash", "shell", "command_execution"):
+        return "Ran a shell command"
+    if name in ("task", "agent"):
+        agent = _name(data.get("subagent_type") or data.get("agent"))
+        return "Started agent %s" % agent if agent else "Started an agent"
+    if name == "skill":
+        skill = _name(data.get("skill") or data.get("name"))
+        return "Loaded skill %s" % skill if skill else "Loaded a skill"
+    if name in ("glob", "grep", "list", "ls", "search"):
+        return "Searched the project"
+    if name in ("webfetch", "websearch", "web_search"):
+        return "A web tool was requested and is not available"
+    if name in ("todowrite", "toolsearch", "taskcreate", "taskupdate", "todoread"):
+        return None
+    return "Used a tool" if not _name(tool) else "Used tool %s" % tool
+
+
+class _Run:
+    """What the parser keeps between lines: the final message and why a run failed."""
+
+    def __init__(self, cwd, emit):
+        self.cwd = cwd
+        self._emit = emit
+        self.final = None
+        self.error = None
+
+    def activity(self, message, level="info"):
+        if message:
+            self._emit({"event": "activity", "message": _clean(message), "level": level})
+
+    def tool(self, tool, tool_input):
+        self.activity(summarise_tool(tool, tool_input, self.cwd))
+
+
+def _json_line(line):
+    try:
+        data = json.loads(line)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def parse_claude(line, run):
+    data = _json_line(line)
+    if data is None:
+        return
+    kind = data.get("type")
+    if kind == "assistant":
+        message = data.get("message")
+        blocks = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(blocks, list):
+            return
+        top_level = not data.get("parent_tool_use_id")
+        for block in blocks:
+            if not isinstance(block, dict):
+                continue
+            if block.get("type") == "tool_use":
+                run.tool(block.get("name"), block.get("input"))
+            elif block.get("type") == "text" and top_level and isinstance(block.get("text"), str):
+                run.final = block["text"]
+    elif kind == "result":
+        if isinstance(data.get("result"), str):
+            run.final = data["result"]
+        if data.get("is_error") is True:
+            run.error = data.get("result") if isinstance(data.get("result"), str) else "error"
+
+
+def parse_codex(line, run):
+    data = _json_line(line)
+    if data is None:
+        return
+    kind = data.get("type")
+    item = data.get("item") if isinstance(data.get("item"), dict) else {}
+    item_type = item.get("type")
+    if kind == "item.started":
+        if item_type == "command_execution":
+            run.tool("bash", {})
+        elif item_type == "mcp_tool_call":
+            run.activity("Called an external tool")
+        elif item_type == "web_search":
+            run.activity("A web tool was requested and is not available", "warn")
+        elif item_type in ("collab_tool_call", "agent_spawn"):
+            run.activity("Started an agent")
+    elif kind == "item.completed":
+        if item_type == "agent_message" and isinstance(item.get("text"), str):
+            run.final = item["text"]
+        elif item_type == "file_change":
+            changes = item.get("changes")
+            for change in (changes if isinstance(changes, list) else [])[:20]:
+                if not isinstance(change, dict):
+                    continue
+                verb = {"add": "Wrote", "update": "Edited", "delete": "Deleted"}.get(change.get("kind"), "Changed")
+                run.activity(_path_phrase(verb, change.get("path"), run.cwd))
+    elif kind in ("turn.failed", "error"):
+        error = data.get("error")
+        text = error.get("message") if isinstance(error, dict) else data.get("message")
+        run.error = text if isinstance(text, str) else "error"
+
+
+def parse_opencode(line, run):
+    data = _json_line(line)
+    if data is None:
+        return
+    kind = data.get("type")
+    part = data.get("part") if isinstance(data.get("part"), dict) else {}
+    if kind == "tool_use":
+        state = part.get("state") if isinstance(part.get("state"), dict) else {}
+        run.tool(part.get("tool"), state.get("input"))
+    elif kind == "text" and isinstance(part.get("text"), str) and part["text"].strip():
+        run.final = part["text"]
+    elif kind == "error":
+        error = data.get("error")
+        text = None
+        if isinstance(error, dict):
+            inner = error.get("data")
+            text = inner.get("message") if isinstance(inner, dict) else error.get("name")
+        run.error = text if isinstance(text, str) else "error"
+
+
+PARSERS = {
+    "claude-stream-json": parse_claude,
+    "codex-jsonl": parse_codex,
+    "opencode-json": parse_opencode,
+}
+
+
+# ── outcome ───────────────────────────────────────────────────────────────────
+
+_SIGNIN_ERROR = "the tool is not signed in, or its session expired"
+
+# What a tool says when it is the sign-in itself that failed. Kept to those words on purpose:
+# "certificate has expired" or a git credential helper's complaint is not a reason to tell the
+# person to sign the tool in again.
+_SIGNIN_RE = re.compile(
+    r"not (?:logged|signed) in|/login\b|\b(?:claude auth|codex) login\b|log ?in required|please (?:log|sign) ?in"
+    r"|(?:log|sign) ?in again|refresh token|unauthori[sz]ed|\b401\b|authenticat|oauth|invalid api key"
+    r"|(?:session|token) (?:has |is )?expired"
+)
+
+
+def _classify_error(text, default="the tool reported an error"):
+    """A composed sentence for a provider-reported error; the provider's own words are not passed on."""
+    low = (text or "").lower()
+    if _SIGNIN_RE.search(low):
+        return _SIGNIN_ERROR
+    if re.search(r"rate.?limit|quota|\b429\b|overloaded|usage limit", low):
+        return "the tool hit a usage or rate limit"
+    if re.search(r"sandbox", low):
+        return "the tool's sandbox could not start"
+    return default
+
+
+def _decisions(final):
+    lines = final.strip().splitlines()
+    for index, line in enumerate(lines):
+        if re.match(r"^#{1,6}\s*open decisions\b", line.strip(), re.IGNORECASE):
+            body = [item for item in lines[index:] if not _RESULT_RE.match(item.strip())]
+            return "\n".join(body).strip()[:DECISIONS_MAX]
+    return None
+
+
+def outcome(final, error, returncode, stderr_tail=""):
+    """The result of a session. A failure the tool blamed on its sign-in carries ``"signin": True``,
+    so the caller can say which tool and how to sign in instead of this generic sentence."""
+    if returncode not in (0, None) or error:
+        default = "the tool exited with code %s" % returncode if returncode not in (0, None) else "the tool reported an error"
+        # After a failed exit the tail of stderr stands in for an error the tool did not report.
+        said = (error or stderr_tail) if returncode not in (0, None) else error
+        reason = _classify_error(said, default)
+        result = {"status": "failed", "message": "The step failed: %s." % reason}
+        if reason == _SIGNIN_ERROR:
+            result["signin"] = True
+        return result
+    last = ""
+    for line in (final or "").splitlines():
+        if line.strip():
+            last = line.strip()
+    found = _RESULT_RE.match(last)
+    if not found:
+        return {"status": "failed", "message": "The step failed: the session ended without a result marker."}
+    if found.group(1) == "done":
+        return {"status": "done", "message": "The step finished."}
+    result = {"status": "needs-input", "message": "The step stopped on a decision only you can make."}
+    decisions = _decisions(final)
+    if decisions:
+        result["decisions"] = decisions
+    return result
+
+
+# ── sign-in ───────────────────────────────────────────────────────────────────
+
+# Well under the 20 seconds a client gives a read (the app's `DEFAULT_TIMEOUT_MS`): a tool that
+# hangs here must come back as "could not tell", not take the whole preflight down with it.
+SIGNIN_TIMEOUT_SECONDS = 6
+
+
+def _signin_entry(provider, table=None):
+    entry = _entry(provider, table)
+    return (entry or {}).get("signin") if isinstance(entry, dict) else None
+
+
+def _ask_status(argv, env):
+    """``(returncode, output)`` of the tool's own status command, or None when it could not be asked.
+
+    The command runs from the home directory, never from where the CLI was started: that may be the
+    project folder, and a check that writes nothing must not load that folder's tool configuration
+    or run a binary a relative ``PATH`` entry would find in it.
+    """
+    binary = shutil.which(argv[0], path=env.get("PATH"))
+    if binary is None or not os.path.isabs(binary):
+        return None
+    try:
+        done = subprocess.run([binary, *argv[1:]], env=env, cwd=str(Path.home()), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=SIGNIN_TIMEOUT_SECONDS,
+                              shell=False, check=False)
+    except (OSError, RuntimeError, subprocess.SubprocessError):
+        return None
+    return done.returncode, done.stdout.decode("utf-8", errors="replace")
+
+
+_AFTER_SIGNIN = {
+    # Said to whoever asked, in the app or in a terminal: each names its own way back.
+    "check": "Run the checks again (in the app: Check again).",
+    "resume": "Resume the run (in the app: Resume; in a terminal: the same `devteam workflow run` command with "
+              "`--resume`). The steps already done are not repeated.",
+}
+
+
+def signin_steps(provider, table=None, then="check"):
+    """How a person signs the tool in, as numbered lines; ``then`` picks what comes after (`_AFTER_SIGNIN`)."""
+    rule = _signin_entry(provider, table)
+    if not rule:
+        return None
+    return "\n".join([
+        "1. Open a terminal.",
+        "2. Run `%s` and finish the sign-in it starts (it opens the browser)." % rule["login"],
+        "3. %s" % _AFTER_SIGNIN[then],
+    ])
+
+
+def signin(provider, table=None, ask=None):
+    """Whether the tool is signed in, asked of the tool itself in the environment a run would get.
+
+    Returns ``{"ok", "message", "fix", "command"}``. ``ok`` is None when the tool could not say (no
+    status command in this version, a timeout, an answer that does not parse): that is reported and
+    does not block, because a run that then fails on sign-in says so with the same steps. Never
+    reads a credential: the tool answers yes or no about its own session.
+    """
+    rule = _signin_entry(provider, table)
+    if not rule:
+        return {"ok": None, "message": "This tool has no way to say whether it is signed in.", "fix": None, "command": None}
+    label = rule["label"]
+    env = child_env(_entry(provider, table))
+    if any(env.get(name, "").strip().lower() not in ("", "0", "false") for name in rule.get("env") or []):
+        return {"ok": True, "message": "%s signs in through its environment." % label, "fix": None, "command": None}
+    answer = (ask or _ask_status)(list(rule["status"]), env)
+    verdict = None
+    if answer is not None:
+        returncode, output = answer
+        reading = rule.get("signed_in") or {}
+        if "json" in reading:
+            try:
+                value = json.loads(output).get(reading["json"])
+            except (ValueError, AttributeError):
+                value = None
+            # Only a plain yes or no counts: an error object, or a later shape without the key, is "could not tell".
+            verdict = value if isinstance(value, bool) else None
+        # The words first: a tool that says "not logged in" is believed whatever its exit code.
+        elif reading.get("not") and reading["not"] in output.lower():
+            verdict = False
+        elif returncode == reading.get("exit", 0):
+            verdict = True
+    if verdict is True:
+        return {"ok": True, "message": "%s is signed in." % label, "fix": None, "command": None}
+    if verdict is None:
+        return {"ok": None, "message": "Could not confirm that %s is signed in; a run that needs it will say so." % label,
+                "fix": None, "command": None}
+    message = "%s is not signed in on this computer." % label
+    if rule.get("note"):
+        message += " " + rule["note"]
+    return {"ok": False, "message": message, "fix": signin_steps(provider, table), "command": rule["login"]}
+
+
+def signin_failure(provider, table=None):
+    """The message of a step that failed because the tool was not signed in, with the way out."""
+    rule = _signin_entry(provider, table)
+    if not rule:
+        return "The step failed: %s." % _SIGNIN_ERROR
+    lines = ["The step failed: %s is not signed in, or its session expired." % rule["label"]]
+    if rule.get("note"):
+        lines.append(rule["note"])
+    lines += ["", "To fix it:", signin_steps(provider, table, "resume")]
+    return "\n".join(lines)
+
+
+# ── the child process ─────────────────────────────────────────────────────────
+
+def _spawn_process(argv, cwd, env):
+    kwargs = {}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        kwargs["start_new_session"] = True
+    return subprocess.Popen(
+        argv,
+        cwd=str(cwd),
+        env=env,
+        shell=False,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        **kwargs,
+    )
+
+
+def _signal_tree(proc, sig):
+    try:
+        if os.name == "nt":
+            proc.terminate() if sig == signal.SIGTERM else proc.kill()
+        else:
+            os.killpg(proc.pid, sig)
+    except (OSError, ProcessLookupError):
+        pass
+
+
+def _terminate(proc):
+    if proc.poll() is not None:
+        return
+    _signal_tree(proc, signal.SIGTERM)
+    deadline = time.monotonic() + TERMINATE_GRACE_SECONDS
+    while proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if proc.poll() is None:
+        _signal_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
+        try:
+            proc.wait(timeout=TERMINATE_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _pump_stdout(stream, lines):
+    try:
+        for raw in iter(stream.readline, b""):
+            lines.put(raw.decode("utf-8", "replace"))
+    except (OSError, ValueError):
+        pass
+    finally:
+        lines.put(None)
+
+
+def _pump_stderr(stream, tail):
+    try:
+        for raw in iter(stream.readline, b""):
+            tail.append(raw.decode("utf-8", "replace"))
+            while sum(len(item) for item in tail) > STDERR_TAIL_MAX and len(tail) > 1:
+                tail.pop(0)
+    except (OSError, ValueError):
+        pass
+
+
+def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
+                table=None, spawn=None, timeout=None):
+    """Run one devteam command headless and return its outcome (see the module docstring)."""
+    table = table if table is not None else _load()
+    why = _why_not(provider, table) if spawn is None else None
+    if why:
+        return {"status": "failed", "message": "The step cannot run: %s." % why}
+    try:
+        argv, notes = build_argv(provider, command, list(args), profile, table, cwd)
+    except ValueError as error:
+        return {"status": "failed", "message": "The step cannot start: %s." % error}
+    entry = _entry(provider, table)
+    parser = PARSERS.get(entry.get("events"))
+    if parser is None:
+        return {"status": "failed", "message": "The step cannot run: this tool's output format is not supported."}
+
+    run = _Run(cwd, emit)
+    for note in notes:
+        run.activity(note, "warn")
+    run.activity("Running %s on %s" % (command, provider))
+
+    try:
+        proc = (spawn or _spawn_process)(argv, cwd, child_env(entry))
+    except OSError:
+        return {"status": "failed", "message": "The step failed: the tool could not be started."}
+
+    lines = queue.Queue()
+    stderr_tail = []
+    pumps = [threading.Thread(target=_pump_stdout, args=(proc.stdout, lines), daemon=True)]
+    if proc.stderr is not None:
+        pumps.append(threading.Thread(target=_pump_stderr, args=(proc.stderr, stderr_tail), daemon=True))
+    for pump in pumps:
+        pump.start()
+
+    deadline = time.monotonic() + (RUN_TIMEOUT_SECONDS if timeout is None else timeout)
+    exited_at = None
+    try:
+        while True:
+            if should_stop():
+                _terminate(proc)
+                return {"status": "failed", "message": "stopped"}
+            if time.monotonic() >= deadline:
+                _terminate(proc)
+                return {"status": "failed", "message": "The step failed: it ran longer than the time limit."}
+            try:
+                line = lines.get(timeout=POLL_SECONDS)
+            except queue.Empty:
+                if proc.poll() is not None:
+                    exited_at = exited_at or time.monotonic()
+                    if time.monotonic() - exited_at >= EXIT_GRACE_SECONDS:
+                        _signal_tree(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
+                        break
+                continue
+            if line is None:
+                break
+            try:
+                parser(line, run)
+            except Exception:
+                continue
+        try:
+            returncode = proc.wait(timeout=TERMINATE_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            _terminate(proc)
+            returncode = proc.returncode
+    finally:
+        _terminate(proc)
+        for pump in pumps:
+            pump.join(timeout=1)
+        for stream in (proc.stdout, proc.stderr):
+            try:
+                stream.close()
+            except (AttributeError, OSError, ValueError):
+                pass
+    result = outcome(run.final, run.error, returncode, "".join(stderr_tail))
+    if result.pop("signin", False):
+        result["message"] = signin_failure(provider, table)
+    return result

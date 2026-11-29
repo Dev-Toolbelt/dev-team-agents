@@ -591,6 +591,9 @@ def locks_dir():
 #: (env var, flag, wrapper, step) that made the same signature succeed (ADR-0051). The fix
 #: belongs to this host's toolchain.
 #:
+#: `workflow-run.json` is the last workflow run of a project on this machine (ADR-0073): step
+#: states, timestamps, provider, repository and the input paths as copied into the project.
+#:
 #: `qa-sessions/` holds the browser sessions `devteam qa auth` signed in for a release QA run
 #: (ADR-0054): one 0600 Playwright storageState file per credentials group, a credential
 #: that means nothing on another host.
@@ -638,6 +641,10 @@ MACHINE_LOCAL_RECORDS = (
     # signature succeed (ADR-0051): an env var, a flag, a wrapper, a step. The fix belongs to
     # this host's toolchain, so it is neither committed nor carried to another machine.
     "repair-ledger.json",
+    # The last workflow run of THIS project on THIS machine (ADR-0073): which step each ran,
+    # when, with which provider and which copied input paths. No token, no file content; a run
+    # in progress is a live fact about this host only.
+    "workflow-run.json",
     # Browser sessions `devteam qa auth` signed in for a release QA run (ADR-0054): one 0600
     # Playwright storageState file per credentials group. A directory, so everything under it
     # is machine-local. A cookie jar from this host's run means nothing, and is a credential,

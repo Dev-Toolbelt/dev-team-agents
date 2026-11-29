@@ -395,6 +395,7 @@ def client_declaration(flag_value=None, environ=None):
 #: reason beside each entry because several were judgment calls and a bare list invites
 #: the next person to re-decide them from the name alone.
 MUTATING = {
+    ("workflow", "run"): "creates the project folder, binds it, writes client inputs and the run record",
     ("store", "install"): "writes a new version into the core store",
     ("store", "use"): "rewrites the `current` pointer every bound project resolves through",
     ("store", "gc"): "removes installed versions with --apply; classified by what the "
@@ -470,6 +471,10 @@ MUTATING = {
 #: precisely what must keep working — including `compat` itself, or a client that has
 #: fallen behind could not ask how far behind it is.
 READ_ONLY = {
+    ("workflow", "list"): "reads the workflow definitions",
+    ("workflow", "preflight"): "checks whether a run could start; writes nothing",
+    ("workflow", "status"): "reads the stored run record",
+    ("workflow", "artifact"): "reads the documents a step produced",
     ("path",): "resolves store locations; creates nothing",
     ("version",): "reports installed versions and the compat block",
     ("compat",): "the question itself — gating it would leave an incompatible client no "
@@ -549,6 +554,8 @@ STORE_NEUTRAL = {
     "protect here; the remote write is gated by --allow-write (ADR-0031)",
     ("qa", "auth"): "writes a browser session file (or removes them with `clean`) in the machine-local "
     "qa-sessions directory and appends audit lines (ADR-0054); no declared store shape",
+    ("workflow", "export"): "writes one file or zip the caller names with --to, outside the store and "
+    "outside the project; it touches no declared store shape",
     ("auth", "login"): "signs in; writes the machine-local session and entitlement records, "
     "which are not declared store shapes",
     ("auth", "logout"): "removes the machine-local session and entitlement records",

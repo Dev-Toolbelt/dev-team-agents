@@ -1,0 +1,921 @@
+"""The built-in ``project`` step of a workflow (ADR-0073 § 4).
+
+``ctx`` is the workflow context (``workflow.Context``): ``root`` (``pathlib.Path`` of the project
+folder), ``provider``, ``repository`` (``owner/name``), ``visibility`` (``private`` or ``public``),
+``record`` (the run record handle) and ``inputs`` (project-relative paths per input key, empty until
+intake). ``emit`` receives event dicts and the caller tags them with the step id.
+
+* ``run(ctx, emit, should_stop)`` performs, in order and idempotently: folder, ``git init`` when no
+  repository exists, bind, the project health check with its repairs, GitHub repository, bootstrap
+  commit, push. It emits ``substep`` events ``{"event": "substep", "id", "title", "status",
+  "message"}`` and one ``finding`` event per health-check finding
+  ``{"event": "finding", "finding": {...}, "fixed": bool}``. It returns ``None`` on success and
+  raises a ``DevteamError`` on failure. It checks ``should_stop()`` between sub-steps and returns
+  early when it is true, returning ``"stopped"`` (``None`` when every sub-step ran). It saves
+  ``ctx.record`` right after the bind sub-step (ADR-0073 § 3).
+* ``preflight_checks(ctx)`` returns ``[{"id", "ok", "message", "fix"}]``: git present, git identity
+  configured, GitHub connected, repository name usable. It writes nothing and calls the GitHub API
+  with GET requests only.
+* ``commit_paths(ctx, paths, message, emit, ...)`` commits and pushes exactly the given files and
+  returns ``{"committed", "pushed", "skipped", "error"}``.
+
+The GitHub token is read through the integrations module and reaches exactly one place: the
+environment of the ``git push`` child (``GIT_CONFIG_*`` carrying an ``http.<origin>/.extraheader``).
+It is never in argv, the remote URL, ``.git/config``, an event or a message; everything git prints
+goes through ``_scrub`` before it is put in a message.
+
+Every ``git`` child runs with hooks (``core.hooksPath`` is the null device, not a directory anyone could plant a hook in), the fsmonitor and credential helpers switched off, from a
+minimal environment (``_child_env``), so a hook in the project or in the user's config never sees the
+token and never runs at all.
+
+Process and network access go through ``SEAMS`` so tests need neither a real remote nor the network.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import io
+import os
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from xml.etree import ElementTree
+
+from . import bind as bind_module
+from . import doctor, integrations, output, project, tools
+from .errors import ConflictError, DevteamError, EnvError, UsageError
+from .integrations import github as github_module
+from .integrations import http
+
+GIT_TIMEOUT = 120
+PUSH_TIMEOUT = 600
+BOOTSTRAP_MESSAGE = "chore: bootstrap project with dev-team-agents"
+GITHUB_FIX = (
+    "Connect GitHub in the app's Integrations screen, or run `devteam integration connect github`."
+)
+IDENTITY_FIX = (
+    'git config --global user.name "Your Name"\n'
+    'git config --global user.email "you@example.com"'
+)
+_REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
+# ── seams ───────────────────────────────────────────────────────────────────
+
+
+_ENV_ALLOW = frozenset((
+    "PATH", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "LANG", "LANGUAGE", "TMPDIR", "TEMP", "TMP",
+    "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",
+    "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "CURL_CA_BUNDLE", "GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GIT_EXEC_PATH", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
+))
+
+def _child_env(extra=None):
+    """The environment of a child: an allow-list of the process's, never a copy, plus ``extra``."""
+    env = {}
+    for key, value in os.environ.items():
+        upper = key.upper()
+        if upper in _ENV_ALLOW or upper.startswith("LC_"):
+            env[key] = value
+    env["LC_ALL"] = "C"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    env.update(extra or {})
+    return env
+
+
+def _run_process(argv, cwd, env=None, timeout=GIT_TIMEOUT):
+    """Run ``argv`` (never through a shell); returns ``(returncode, stdout, stderr)``."""
+    try:
+        done = subprocess.run(
+            argv, cwd=str(cwd), env=_child_env(env), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, timeout=timeout, check=False, shell=False,
+        )
+    except subprocess.TimeoutExpired:
+        return SimpleNamespace(returncode=124, stdout="", stderr="timed out")
+    except OSError as exc:
+        return SimpleNamespace(returncode=127, stdout="", stderr=exc.strerror or "cannot run")
+    return SimpleNamespace(
+        returncode=done.returncode,
+        stdout=done.stdout.decode("utf-8", "replace"),
+        stderr=done.stderr.decode("utf-8", "replace"),
+    )
+
+
+def _find_gitleaks():
+    return tools.find_existing({"name": "gitleaks", "binary": "gitleaks"})
+
+
+def _scan_workdir(root):
+    """A neutral directory under the project's machine-local state, with a fixed config.
+
+    The scan runs from here and reads its ignore file and config from here, never from the
+    scanned tree or from the project: an ignore file, a config or an inline allow comment planted
+    next to the files cannot switch the scan off.
+    """
+    directory = Path(project.state_dir(root)) / ".secret-scan"
+    directory.mkdir(parents=True, exist_ok=True)
+    config = directory / "gitleaks.toml"
+    wanted = "[extend]\nuseDefault = true\n"
+    if not config.is_file() or config.read_text(encoding="utf-8") != wanted:
+        config.write_text(wanted, encoding="utf-8")
+    (directory / "ignore").mkdir(exist_ok=True)
+    return directory
+
+
+def _scan_file(binary, path, workdir):
+    """True when gitleaks flags ``path`` or fails on it (a scan that cannot say is not a pass).
+
+    Pinned gitleaks 8.30.1 flags: ``--config`` is explicit (so ``<target>/.gitleaks.toml`` is never
+    read), ``--gitleaks-ignore-path`` points at an empty folder (so no ``.gitleaksignore`` is read),
+    and ``--ignore-gitleaks-allow`` disables inline ``gitleaks:allow`` comments.
+    """
+    res = _run_process(
+        [binary, "dir", str(Path(path).resolve()), "--config", str(workdir / "gitleaks.toml"),
+         "--gitleaks-ignore-path", str(workdir / "ignore"), "--ignore-gitleaks-allow",
+         "--redact", "--no-banner", "--no-color", "--log-level", "error", "--exit-code", "3"],
+        workdir,
+    )
+    return res.returncode != 0
+
+
+def _github_access():
+    """``(adapter, account, token)`` of the connected GitHub integration."""
+    return integrations.ready("github")
+
+
+def _bind_project(root, provider, emitter, mode="auto"):
+    """The bind ``devteam start`` performs, with the workflow's bind mode."""
+    from . import cli
+
+    namespace = argparse.Namespace(
+        path=str(root), provider=[provider] if provider else None, mode=mode, pin=None, no_tools=False
+    )
+    return cli.cmd_bind(namespace, emitter)[0]
+
+
+SEAMS = SimpleNamespace(
+    runner=_run_process, which=shutil.which, github=_github_access, bind=_bind_project,
+    gitleaks=_find_gitleaks, scan=_scan_file,
+)
+
+
+# ── helpers ─────────────────────────────────────────────────────────────────
+
+
+def _git(root, *args, env=None, timeout=GIT_TIMEOUT):
+    hardening = [
+        "-c", "core.hooksPath={}".format(os.devnull),
+        "-c", "core.fsmonitor=false",
+        "-c", "credential.helper=",
+    ]
+    return SEAMS.runner(["git"] + hardening + list(args), root, env=env, timeout=timeout)
+
+
+def _has_staged(root, *pathspec):
+    """True when the index differs from HEAD; ``git diff --quiet`` answers 0 (same) or 1 (differs)."""
+    res = _git(root, "diff", "--cached", "--quiet", *(["--"] + list(pathspec) if pathspec else []))
+    if res.returncode not in (0, 1):
+        raise EnvError("git diff failed: {}".format(_scrub(res.stderr)))
+    return res.returncode == 1
+
+
+def _scrub(text, *secrets):
+    """One line of git's or the API's output with credentials removed, for a message."""
+    out = text or ""
+    for secret in secrets:
+        if secret:
+            out = out.replace(secret, "***")
+    out = re.sub(r"(?i)(authorization:\s*\w+\s+)\S+", r"\1***", out)
+    out = re.sub(r"://[^/@\s]+@", "://***@", out)
+    return " ".join(out.split())[:300]
+
+
+def _fetch_message(exc):
+    if exc.state == "invalid_token":
+        return "GitHub refused the stored token: {}".format(exc.summary)
+    if exc.state == "rate_limited":
+        return "GitHub's rate limit was reached: {}".format(exc.summary)
+    return "The GitHub API could not be reached: {}".format(exc.summary)
+
+
+def _nearest_existing(path):
+    path = Path(path)
+    while not path.exists() and path.parent != path:
+        path = path.parent
+    return path if path.is_dir() else Path.home()
+
+
+def _repository_parts(repository):
+    if not isinstance(repository, str) or not _REPOSITORY.match(repository):
+        raise UsageError("the repository must look like owner/name")
+    owner, _, name = repository.partition("/")
+    if set(owner) == {"."} or set(name) == {"."}:
+        raise UsageError("the repository must look like owner/name")
+    return owner, name
+
+
+def _remote_url(account, owner, name):
+    return "{}/{}/{}.git".format(github_module.web_origin(account["api_url"]), owner, name)
+
+
+def _auth_env(account, token):
+    """The environment that authenticates one ``git`` child; the only place the token goes."""
+    basic = base64.b64encode("x-access-token:{}".format(token).encode("utf-8")).decode("ascii")
+    return {
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "http.{}/.extraheader".format(github_module.web_origin(account["api_url"])),
+        "GIT_CONFIG_VALUE_0": "Authorization: Basic {}".format(basic),
+    }, basic
+
+
+def _current_branch(root):
+    res = _git(root, "symbolic-ref", "--short", "HEAD")
+    branch = res.stdout.strip()
+    if res.returncode != 0 or not branch:
+        raise ConflictError(
+            "the project is on a detached HEAD", hint="Check out a branch, then run the step again."
+        )
+    return branch
+
+
+def _origin_url(root):
+    res = _git(root, "remote", "get-url", "origin")
+    return res.stdout.strip() if res.returncode == 0 else None
+
+
+def _origin_points_at(account, url, owner, name):
+    host = (github_module.web_origin(account["api_url"]).split("://", 1)[1]).split(":")[0]
+    found = github_module.parse_remote(url, host.lower())
+    return found is not None and found.lower() == "{}/{}".format(owner, name).lower()
+
+
+def _push(root, account, token, branch, commit=None):
+    """Push ``branch``, or exactly ``commit`` to it when the caller names the commit it made."""
+    env, basic = _auth_env(account, token)
+    what = ["-u", "origin", branch] if commit is None else ["origin", "{}:refs/heads/{}".format(commit, branch)]
+    res = _git(root, "push", "--no-verify", *what, env=env, timeout=PUSH_TIMEOUT)
+    if res.returncode != 0:
+        raise EnvError(
+            "git push failed: {}".format(_scrub(res.stderr or res.stdout, token, basic)),
+            hint="Check that the repository exists and that the GitHub token may push to it.",
+        )
+
+
+# ── preflight ───────────────────────────────────────────────────────────────
+
+
+def _github_state(ctx):
+    """What the GitHub checks share: the connection, the login and the call outcome."""
+    try:
+        adapter, account, token = SEAMS.github()
+    except DevteamError as exc:
+        return {"ok": False, "message": "GitHub is not connected: {}".format(exc.message), "fix": GITHUB_FIX}
+    try:
+        login = adapter.login(account, token)
+    except http.FetchError as exc:
+        return {"ok": False, "message": _fetch_message(exc), "fix": GITHUB_FIX if exc.state == "invalid_token" else None}
+    return {"ok": True, "adapter": adapter, "account": account, "token": token, "login": login}
+
+
+def _inspect_repository(state, owner, name):
+    """``"create"`` or ``"reuse"``; raises when the name cannot be used."""
+    adapter, account, token, login = state["adapter"], state["account"], state["token"], state["login"]
+    if owner.lower() != login.lower():
+        orgs = [org.lower() for org in adapter.organizations(account, token)]
+        if owner.lower() not in orgs:
+            raise UsageError(
+                "{} is neither the signed-in GitHub login nor an organisation the account belongs to".format(owner),
+                hint="Use {}/{} or the name of one of your organisations.".format(login, name),
+            )
+    existing = adapter.get_repository(account, token, owner, name)
+    if existing is None:
+        return "create"
+    permissions = existing.get("permissions")
+    if isinstance(permissions, dict) and not permissions.get("push", True):
+        raise ConflictError("{}/{} exists and the account cannot push to it".format(owner, name))
+    if adapter.repository_has_commits(account, token, owner, name):
+        raise ConflictError(
+            "{}/{} already exists and has commits".format(owner, name),
+            hint="Pick another repository name, or empty that repository first.",
+        )
+    return "reuse"
+
+
+def preflight_checks(ctx):
+    """Read-only checks for the ``project`` step; the GitHub API is only ever read."""
+    checks = []
+    has_git = SEAMS.which("git") is not None
+    checks.append({
+        "id": "git", "ok": has_git,
+        "message": "git is installed" if has_git else "git was not found on this computer",
+        "fix": None if has_git else "Install git from https://git-scm.com/downloads, then try again.",
+    })
+    identity_ok, identity_message = False, "git is needed to read the identity"
+    if has_git:
+        cwd = _nearest_existing(ctx.root)
+        values = [_git(cwd, "config", "--get", key).stdout.strip() for key in ("user.name", "user.email")]
+        identity_ok = all(values)
+        identity_message = (
+            "git commits as {} <{}>".format(*values) if identity_ok
+            else "git has no user.name and user.email to commit with"
+        )
+    checks.append({"id": "git-identity", "ok": identity_ok, "message": identity_message,
+                   "fix": None if identity_ok else IDENTITY_FIX})
+
+    state = _github_state(ctx)
+    checks.append({
+        "id": "github", "ok": state["ok"],
+        "message": "GitHub is connected as {}".format(state["login"]) if state["ok"] else state["message"],
+        "fix": None if state["ok"] else state.get("fix"),
+    })
+
+    try:
+        owner, name = _repository_parts(ctx.repository)
+    except UsageError as exc:
+        checks.append({"id": "repository", "ok": False, "message": exc.message, "fix": "Write it as owner/name."})
+        return checks
+    if not state["ok"]:
+        checks.append({"id": "repository", "ok": False,
+                       "message": "{} could not be checked: {}".format(ctx.repository, state["message"]),
+                       "fix": state.get("fix")})
+        return checks
+    root = Path(ctx.root)
+    origin = _origin_url(root) if has_git and (root / ".git").exists() else None
+    if origin is not None and _origin_points_at(state["account"], origin, owner, name):
+        checks.append({"id": "repository", "ok": True, "fix": None,
+                       "message": "This project is already connected to {}".format(ctx.repository)})
+        return checks
+    try:
+        action = _inspect_repository(state, owner, name)
+        message = ("{} will be created".format(ctx.repository) if action == "create"
+                   else "{} exists and is empty, it will be reused".format(ctx.repository))
+        checks.append({"id": "repository", "ok": True, "message": message, "fix": None})
+    except DevteamError as exc:
+        checks.append({"id": "repository", "ok": False, "message": exc.message, "fix": exc.hint})
+    except http.FetchError as exc:
+        checks.append({"id": "repository", "ok": False, "message": _fetch_message(exc), "fix": None})
+    return checks
+
+
+# ── sub-steps ───────────────────────────────────────────────────────────────
+
+
+def _step_folder(ctx, emit):
+    root = Path(ctx.root)
+    if root.exists():
+        if not root.is_dir():
+            raise UsageError("{} exists and is not a folder".format(root))
+        return "skipped", "The folder already exists"
+    missing, probe = [], root
+    while not probe.exists() and probe.parent != probe:
+        missing.append(probe)
+        probe = probe.parent
+    if not probe.is_dir():
+        raise UsageError("{} is not a folder".format(probe))
+    for directory in reversed(missing):
+        directory.mkdir()
+    return "done", "Created the project folder"
+
+
+def _step_git(ctx, emit):
+    root = Path(ctx.root)
+    if (root / ".git").exists():
+        return "skipped", "The folder is already a git repository"
+    res = _git(root, "init")
+    if res.returncode != 0:
+        raise EnvError("git init failed: {}".format(_scrub(res.stderr)))
+    return "done", "Initialised a git repository"
+
+
+def _step_bind(ctx, emit):
+    root = Path(ctx.root)
+    data = project.load(root)
+    if data is not None and bind_module.read_manifest(data["project_id"]):
+        return "skipped", "The project is already bound"
+    stderr = io.StringIO()
+    emitter = output.Emitter(as_json=True, stdout=io.StringIO(), stderr=stderr)
+    SEAMS.bind(root, ctx.provider, emitter, ctx.mode)
+    for line in stderr.getvalue().splitlines():
+        if line.startswith("devteam: "):
+            emit({"event": "activity", "message": _scrub(line[len("devteam: "):]), "level": "warn"})
+    return "done", "Bound the project to dev-team-agents"
+
+
+def _step_health(ctx, emit):
+    root = Path(ctx.root)
+    findings, actions = doctor.check_project(root)
+    cred_findings, cred_actions, _report = doctor.check_credentials_local(root)
+    findings, actions = list(findings) + list(cred_findings), list(actions) + list(cred_actions)
+    for action in actions:
+        label = ", ".join("{}".format(v) for k, v in sorted(action.items()) if k != "action")
+        emit({"event": "finding", "fixed": True, "finding": {
+            "level": doctor.OK, "category": "repair",
+            "message": "{}{}".format(action.get("action", "repaired"), " ({})".format(label) if label else ""),
+        }})
+    problems = [f for f in findings if f.get("level") != doctor.OK]
+    for item in problems:
+        emit({"event": "finding", "fixed": False, "finding": item})
+    errors = [f for f in problems if f.get("level") == doctor.FAIL]
+    if errors:
+        raise EnvError(
+            "the health check found errors: {}".format(", ".join(sorted({f["category"] for f in errors}))),
+            hint="Run `devteam doctor` in the project to see them.",
+        )
+    return "done", "{} repaired, {} to review".format(len(actions), len(problems))
+
+
+def _step_repository(ctx, emit):
+    root = Path(ctx.root)
+    owner, name = _repository_parts(ctx.repository)
+    adapter, account, token = SEAMS.github()
+    url = _remote_url(account, owner, name)
+    origin = _origin_url(root)
+    if origin is not None:
+        if _origin_points_at(account, origin, owner, name):
+            return "skipped", "origin already points at {}/{}".format(owner, name)
+        raise ConflictError(
+            "origin already points somewhere else: {}".format(_scrub(origin, token)),
+            hint="Remove or change that remote, or use the repository it points at.",
+        )
+    try:
+        action = _inspect_repository(
+            {"adapter": adapter, "account": account, "token": token, "login": adapter.login(account, token)},
+            owner, name,
+        )
+        if action == "create":
+            adapter.create_repository(account, token, owner, name, ctx.visibility != "public")
+    except http.FetchError as exc:
+        if exc.http_status == 422:
+            raise ConflictError("GitHub rejected {}/{}: the name is taken or not allowed".format(owner, name)) from None
+        raise EnvError(_fetch_message(exc)) from None
+    res = _git(root, "remote", "add", "origin", url)
+    if res.returncode != 0:
+        raise EnvError("git remote add failed: {}".format(_scrub(res.stderr, token)))
+    return "done", "{} {}/{}".format("Created" if action == "create" else "Reusing the empty", owner, name)
+
+
+def _has_head(root):
+    return _git(root, "rev-parse", "--verify", "-q", "HEAD").returncode == 0
+
+
+def _commit(root, message, *pathspec):
+    res = _git(root, "commit", "--no-verify", "-m", message, *(["--"] + list(pathspec) if pathspec else []))
+    if res.returncode != 0:
+        raise EnvError("git commit failed: {}".format(_scrub(res.stderr or res.stdout)))
+
+
+def _step_commit(ctx, emit):
+    root = Path(ctx.root)
+    if _has_head(root):
+        return "skipped", "The repository already has commits; nothing is added to them"
+    # Precondition: this is the first run of the workflow, and preflight refused a folder that was
+    # not empty, so everything in the tree is what the bind and the health check just wrote.
+    # `add -A` still never stages what git ignores.
+    res = _git(root, "add", "-A")
+    if res.returncode != 0:
+        raise EnvError("git add failed: {}".format(_scrub(res.stderr)))
+    # The pointer files hold absolute machine paths; no bind mode may publish them.
+    pointers = ["{}/{}".format(project.PROJECT_DIR, name) for name in (
+        project.STATE_DIR_POINTER, project.MEMORY_DIR_POINTER, project.CORE_DIR_POINTER)]
+    res = _git(root, "rm", "--cached", "-q", "--ignore-unmatch", "--", *pointers)
+    if res.returncode != 0:
+        raise EnvError("git rm --cached failed: {}".format(_scrub(res.stderr)))
+    staged = _has_staged(root)
+    res = _git(root, "commit", "--no-verify", "-m", BOOTSTRAP_MESSAGE, *([] if staged else ["--allow-empty"]))
+    if res.returncode != 0:
+        raise EnvError(
+            "git commit failed: {}".format(_scrub(res.stderr or res.stdout)),
+            hint="Check `git config user.name` and `git config user.email`.",
+        )
+    return "done", "Committed the bootstrap files"
+
+
+def _step_push(ctx, emit):
+    root = Path(ctx.root)
+    branch = _current_branch(root)
+    local = _git(root, "rev-parse", "HEAD").stdout.strip()
+    remote = _git(root, "rev-parse", "-q", "--verify", "refs/remotes/origin/{}".format(branch))
+    if remote.returncode == 0 and remote.stdout.strip() == local:
+        return "skipped", "Already pushed"
+    _adapter, account, token = SEAMS.github()
+    _push(root, account, token, branch)
+    return "done", "Pushed {} to origin".format(branch)
+
+
+_STEPS = (
+    ("folder", "Project folder", _step_folder),
+    ("git", "Git repository", _step_git),
+    ("bind", "Bind dev-team-agents", _step_bind),
+    ("health-check", "Health check", _step_health),
+    ("repository", "GitHub repository", _step_repository),
+    ("commit", "Bootstrap commit", _step_commit),
+    ("push", "Push to GitHub", _step_push),
+)
+
+
+def run(ctx, emit, should_stop):
+    """``None`` when every sub-step ran, ``"stopped"`` when ``should_stop()`` ended it early."""
+    for sid, title, function in _STEPS:
+        if should_stop():
+            return "stopped"
+
+        def substep(status, message=None, sid=sid, title=title):
+            emit({"event": "substep", "id": sid, "title": title, "status": status, "message": message})
+
+        substep("running")
+        try:
+            status, message = function(ctx, emit)
+        except DevteamError as exc:
+            substep("failed", exc.message)
+            raise
+        except OSError as exc:
+            substep("failed", exc.strerror or "file system error")
+            raise EnvError("{}: {}".format(title, exc.strerror or "file system error")) from None
+        except Exception as exc:
+            # The engine turns this into a failed step; the sub-step must not stay `running`.
+            substep("failed", "unexpected {}".format(type(exc).__name__))
+            raise
+        substep(status, message)
+        if sid == "bind" and ctx.record is not None:
+            ctx.record.save()
+    return None
+
+
+# ── commit paths ────────────────────────────────────────────────────────────
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _walk_files(root, rel, skip):
+    """Project-relative files under ``rel`` (a file or a directory); symlinks are skipped, never followed."""
+    absolute = root / rel
+    if os.path.islink(str(absolute)):
+        skip(rel, "is a symlink")
+        return []
+    if absolute.is_file():
+        return [rel]
+    if not absolute.is_dir():
+        skip(rel, "does not exist")
+        return []
+    found = []
+    for current, dirs, files in os.walk(str(absolute), followlinks=False):
+        dirs[:] = sorted(d for d in dirs if d != ".git")
+        for name in sorted(files):
+            full = os.path.join(current, name)
+            relative = Path(os.path.relpath(full, str(root))).as_posix()
+            if os.path.islink(full):
+                skip(relative, "is a symlink")
+            else:
+                found.append(relative)
+        for name in list(dirs):
+            full = os.path.join(current, name)
+            if os.path.islink(full):
+                skip(Path(os.path.relpath(full, str(root))).as_posix(), "is a symlink")
+                dirs.remove(name)
+    return found
+
+
+def head(root):
+    """The commit id ``HEAD`` points at, or None when there is none (no repository, no commit)."""
+    res = _git(Path(root), "rev-parse", "--verify", "-q", "HEAD^{commit}")
+    return res.stdout.strip() or None if res.returncode == 0 else None
+
+
+def _open_under(root, rel):
+    """A read descriptor for ``rel`` under ``root``, following no link in any part of the path.
+
+    Opened one path part at a time from a descriptor of the root, so a folder swapped for a link
+    between the walk and this call leads nowhere (`O_NOFOLLOW` on a whole path guards only its last
+    part). `O_NONBLOCK` keeps a FIFO planted under that name from blocking the open forever. Where
+    the platform has no descriptor-relative open, every part is checked for a link first instead.
+    """
+    parts = Path(rel).parts
+    if not parts or any(part in ("", ".", "..") for part in parts):
+        raise OSError("not a path inside the project")
+    binary = getattr(os, "O_BINARY", 0)
+    if not (hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY") and os.open in os.supports_dir_fd):
+        current = Path(root)
+        for part in parts:
+            current = current / part
+            if os.path.islink(str(current)):
+                raise OSError("a symbolic link is in the path")
+        return os.open(str(current), os.O_RDONLY | binary)
+    cloexec = getattr(os, "O_CLOEXEC", 0)
+    folder = os.open(str(root), os.O_RDONLY | os.O_DIRECTORY | cloexec)
+    try:
+        for part in parts[:-1]:
+            deeper = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | cloexec, dir_fd=folder)
+            os.close(folder)
+            folder = deeper
+        return os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | cloexec, dir_fd=folder)
+    finally:
+        os.close(folder)
+
+
+def _read_regular(root, rel, limit):
+    """``(bytes, None)`` of a regular file with one name, or ``(None, why)``.
+
+    One read through one descriptor (``_open_under``): every later check, the secret scan and the
+    commit all work on these bytes, so a file swapped after this call changes nothing. A second
+    hard link is refused because the other name can sit outside the project, where nothing else
+    here looks.
+    """
+    try:
+        fd = _open_under(root, rel)
+    except OSError:
+        return None, "could not be opened as a plain file"
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            return None, "is not a regular file"
+        if info.st_nlink != 1:
+            return None, "has more than one hard link"
+        if limit is not None and info.st_size > limit:
+            return None, "is larger than the size limit"
+        cap = limit if limit is not None else info.st_size
+        with os.fdopen(os.dup(fd), "rb") as stream:
+            data = stream.read(cap + 1)
+        if len(data) > cap:
+            return None, "is larger than the size limit"
+        return data, None
+    except OSError:
+        return None, "could not be read"
+    finally:
+        os.close(fd)
+
+
+_SVG_NS = "http://www.w3.org/2000/svg"
+_XLINK_NS = "http://www.w3.org/1999/xlink"
+_XML_NS = "http://www.w3.org/XML/1998/namespace"
+#: What a logo is drawn with. Anything else is refused: a list of what is allowed cannot be walked
+#: around the way a list of what is forbidden can.
+_SVG_ELEMENTS = frozenset({
+    "svg", "g", "defs", "symbol", "use", "title", "desc", "style",
+    "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan",
+    "lineargradient", "radialgradient", "stop", "clippath", "mask", "pattern",
+})
+_SVG_ATTRIBUTES = frozenset({
+    "id", "class", "style", "d", "points", "transform", "viewbox", "preserveaspectratio", "version",
+    "width", "height", "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "fx", "fy", "dx", "dy",
+    "fill", "fill-rule", "fill-opacity", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin",
+    "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "stroke-opacity", "opacity", "color",
+    "display", "visibility", "vector-effect", "paint-order", "shape-rendering", "offset", "stop-color",
+    "stop-opacity", "gradientunits", "gradienttransform", "spreadmethod", "clip-path", "clip-rule",
+    "clippathunits", "mask", "maskunits", "maskcontentunits", "patternunits", "patterntransform",
+    "patterncontentunits", "font-family", "font-size", "font-weight", "font-style", "text-anchor",
+    "letter-spacing", "dominant-baseline", "role", "aria-label", "aria-hidden", "aria-labelledby",
+    "focusable", "href",
+})
+_SVG_REFERENCE = re.compile(r"url\(\s*['\"]?\s*([^)'\"\s]*)", re.IGNORECASE)
+_SVG_ACTIVE_TEXT = re.compile(r"@import|expression\s*\(|javascript:|\\", re.IGNORECASE)
+
+
+def _split_name(name):
+    """``(namespace, lower-case local name)`` of an ElementTree tag or attribute name."""
+    if name.startswith("{"):
+        namespace, _, local = name[1:].partition("}")
+        return namespace, local.lower()
+    return "", name.lower()
+
+
+def _svg_text_problem(text):
+    if _SVG_ACTIVE_TEXT.search(text):
+        return "active styling or an escape sequence"
+    if any(not found.strip().startswith("#") for found in _SVG_REFERENCE.findall(text)):
+        return "a reference outside the file"
+    return None
+
+
+def svg_problem(data):
+    """Why an SVG is not a plain drawing, or None.
+
+    The kit's SVGs are pushed and later placed in the client's site, often inlined into a page,
+    where a browser reads them by HTML rules and not by XML ones. So this is an allow-list: UTF-8
+    text, no DOCTYPE, comment, CDATA section or processing instruction (each can hide markup from
+    an XML parser that an HTML parser then sees), only SVG drawing elements, only known
+    attributes, and no reference that leaves the file. A file that does not parse is refused too.
+    """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return "an encoding other than UTF-8"
+    if "\x00" in text:
+        return "an encoding other than UTF-8"
+    body = text.lstrip("﻿").lstrip()
+    if body.startswith("<?xml"):
+        body = body[body.find("?>") + 2:] if "?>" in body else ""
+    lowered = body.lower()
+    for marker, what in (("<!doctype", "a DOCTYPE"), ("<!entity", "an entity declaration"), ("<!--", "a comment"),
+                         ("<![cdata[", "a CDATA section"), ("<?", "a processing instruction")):
+        if marker in lowered:
+            return what
+    try:
+        tree = ElementTree.fromstring(data)
+    except (ElementTree.ParseError, ValueError):
+        return "markup that does not parse"
+    if _split_name(tree.tag)[1] != "svg":
+        return "a root element that is not <svg>"
+    for element in tree.iter():
+        if not isinstance(element.tag, str):
+            return "markup that is not an element"
+        namespace, name = _split_name(element.tag)
+        if namespace not in ("", _SVG_NS) or name not in _SVG_ELEMENTS:
+            return "a <{}> element".format(name)
+        for attribute, value in element.attrib.items():
+            attr_namespace, key = _split_name(attribute)
+            if attr_namespace == _XML_NS and key in ("space", "lang"):
+                continue
+            if attr_namespace not in ("", _XLINK_NS) or (attr_namespace == _XLINK_NS and key != "href"):
+                return "an attribute from another vocabulary ({})".format(key)
+            if key not in _SVG_ATTRIBUTES and not key.startswith("data-"):
+                return "an attribute that is not allowed ({})".format(key)
+            if key == "href" and not value.strip().startswith("#"):
+                return "a reference outside the file"
+            problem = _svg_text_problem(value)
+            if problem:
+                return problem
+        if name == "style":
+            problem = _svg_text_problem("".join(element.itertext()))
+            if problem:
+                return problem
+    return None
+
+
+def _unstage(root, paths, has_head):
+    """Take ``paths`` back out of the index; the working files are not touched."""
+    if not paths:
+        return
+    if has_head:
+        _git(root, "reset", "-q", "--", *paths)
+    else:
+        _git(root, "rm", "--cached", "-q", "--ignore-unmatch", "--", *paths)
+
+
+class BytesScan:
+    """The secret scan for bytes already read, used where no file may be read a second time.
+
+    Each item is written to a private folder outside the project and scanned there, then removed.
+    Raises ``EnvError`` when the scanner is missing: a scan that cannot run is not a pass.
+    """
+
+    def __init__(self, root):
+        self.binary = SEAMS.gitleaks()
+        if self.binary is None:
+            raise EnvError("the secret scanner is not installed", hint="Run `devteam tools install`.")
+        self.workdir = _scan_workdir(root)
+        self.folder = Path(tempfile.mkdtemp(prefix="snapshot-", dir=str(self.workdir)))
+        self.count = 0
+
+    def flags(self, name, data):
+        self.count += 1
+        copy = self.folder / str(self.count) / os.path.basename(name)
+        copy.parent.mkdir()
+        try:
+            copy.write_bytes(data)
+            return bool(SEAMS.scan(self.binary, copy, self.workdir))
+        finally:
+            shutil.rmtree(str(copy.parent), ignore_errors=True)
+
+    def close(self):
+        shutil.rmtree(str(self.folder), ignore_errors=True)
+
+
+def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_bytes=None, forbid_copies_of=None,
+                 max_files=None, max_text_bytes=None):
+    """Commit exactly the files under ``paths`` (project-relative) and push that one commit.
+
+    Returns ``{"committed", "pushed", "skipped", "error"}``. A failed push does not raise: the
+    commit stands and ``error`` carries a scrubbed reason. A path outside the project raises.
+
+    Each file is read once (``_read_regular``) and everything after works on those bytes: the
+    filters, the secret scan (run on a private copy outside the project) and the blob that is
+    committed. Filters, per file: symlinks, hard-linked files, extensions outside
+    ``allow_extensions``, files over ``max_file_bytes`` (``max_text_bytes`` for Markdown),
+    byte-for-byte copies of any file under ``forbid_copies_of``, SVGs that are not plain drawings,
+    git-ignored files and files gitleaks flags. More than ``max_files`` files, a missing gitleaks or
+    changes somebody else staged commit nothing (fail closed).
+    """
+    root = Path(ctx.root)
+    result = {"committed": False, "pushed": False, "skipped": [], "error": None}
+
+    def skip(rel, why):
+        result["skipped"].append(rel)
+        emit({"event": "activity", "message": "{} {}, not committed".format(rel, why), "level": "warn"})
+
+    def refuse(why, hint=None):
+        emit({"event": "activity", "level": "warn", "message": "Nothing was committed: {}".format(why)})
+        result["error"] = why if hint is None else "{}; {}".format(why, hint)
+        return result
+
+    for rel in paths:
+        bind_module.require_inside(root / rel, root, what="path")
+    forbidden = set()
+    if forbid_copies_of:
+        bind_module.require_inside(root / forbid_copies_of, root, what="path")
+        for rel in _walk_files(root, forbid_copies_of, lambda *_: None):
+            forbidden.add(_sha256(root / rel))
+    candidates = []
+    for rel in paths:
+        for found in _walk_files(root, rel, skip):
+            if found not in candidates:
+                candidates.append(found)
+    chosen = []
+    for rel in candidates:
+        extension = os.path.splitext(rel)[1].lstrip(".").lower()
+        if allow_extensions is not None and extension not in allow_extensions:
+            skip(rel, "has a file type that is not allowed")
+            continue
+        if _git(root, "check-ignore", "-q", "--", rel).returncode == 0:
+            skip(rel, "is git-ignored")
+            continue
+        data, why = _read_regular(root, rel, max_file_bytes)
+        if data is None:
+            skip(rel, why)
+        elif max_text_bytes is not None and extension == "md" and len(data) > max_text_bytes:
+            skip(rel, "is larger than the size limit for a text file")
+        elif forbidden and hashlib.sha256(data).hexdigest() in forbidden:
+            skip(rel, "is a copy of a protected file")
+        elif extension == "svg" and svg_problem(data):
+            skip(rel, "is an SVG with {}".format(svg_problem(data)))
+        else:
+            chosen.append((rel, data))
+    if not chosen:
+        return result
+    if max_files is not None and len(chosen) > max_files:
+        return refuse("the step wrote {} files where at most {} are expected".format(len(chosen), max_files))
+    binary = SEAMS.gitleaks()
+    if binary is None:
+        return refuse("the secret scanner is not installed", "run `devteam tools install`")
+    try:
+        workdir = _scan_workdir(root)
+        snapshot = Path(tempfile.mkdtemp(prefix="snapshot-", dir=str(workdir)))
+    except (DevteamError, OSError):
+        return refuse("the secret scan could not be prepared")
+    try:
+        clean = []
+        for index, (rel, data) in enumerate(chosen):
+            copy = snapshot / str(index) / os.path.basename(rel)
+            copy.parent.mkdir()
+            copy.write_bytes(data)
+            if SEAMS.scan(binary, copy, workdir):
+                skip(rel, "was flagged by the secret scan")
+            else:
+                clean.append((rel, copy))
+        if not clean:
+            return result
+        if _has_staged(root):
+            return refuse("the repository has staged changes this workflow did not make",
+                          "commit or unstage them, then commit the files by hand")
+        before = head(root)
+        staged = []
+        try:
+            for rel, copy in clean:
+                stored = _git(root, "hash-object", "-w", "--no-filters", "--", str(copy))
+                blob = stored.stdout.strip()
+                if stored.returncode != 0 or not blob:
+                    raise EnvError("git hash-object failed: {}".format(_scrub(stored.stderr)))
+                staged.append(rel)
+                res = _git(root, "update-index", "--add", "--cacheinfo", "100644,{},{}".format(blob, rel))
+                if res.returncode != 0:
+                    raise EnvError("git update-index failed: {}".format(_scrub(res.stderr)))
+            if not _has_staged(root):
+                return result
+            # No pathspec: `git commit -- <path>` would read the working tree again, not these blobs.
+            _commit(root, message)
+        except Exception:
+            # Leave the index as it was found: entries left staged here would make the next
+            # attempt refuse its own leftovers as "changes this workflow did not make".
+            _unstage(root, staged, before)
+            raise
+        made = head(root)
+        parent = _git(root, "rev-parse", "--verify", "-q", "{}^".format(made)).stdout.strip() if made else ""
+        if made is None or made == before or (before is not None and parent != before):
+            raise EnvError("the repository's history changed while the files were being committed")
+        result["committed"] = True
+    finally:
+        shutil.rmtree(str(snapshot), ignore_errors=True)
+    if _origin_url(root) is None:
+        emit({"event": "activity", "message": "No origin remote, committed without pushing", "level": "info"})
+        return result
+    try:
+        _adapter, account, token = SEAMS.github()
+        _push(root, account, token, _current_branch(root), commit=made)
+        result["pushed"] = True
+    except DevteamError as exc:
+        result["error"] = _scrub(exc.message)
+    return result
