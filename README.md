@@ -145,7 +145,7 @@ Both install for your user only, put `devteam` on your PATH and install the fram
 | Create a client site project and run its first steps unattended: repository, briefing, SEO guide, logo kit, design system, layouts (the app's **New project** does the same) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Compare the branch diff with the base branch's ADRs and reuse rules before a PR (`--base <ref>`, `--json`) | `devteam check` |
 | List candidate rules from past corrections and resolved PR review threads (nothing is written) | `devteam mine sessions` · `devteam mine reviews` |
-| Update every bound project at once (it then removes the core versions nothing uses, keeping the previous one for a rollback; `--no-gc` keeps them all) | `devteam update` |
+| Update every bound project at once (it then removes the core versions nothing uses, keeping the previous one for a rollback; `--no-gc` keeps them all). A project a workflow is running in is skipped and reported | `devteam update` |
 | Hold one project on a version | `devteam pin 3.0.0` |
 | Convert an existing v2 install, either shape (`bind` refuses one; the app's bind dialog offers it) | `devteam migrate --apply --untrack`, then commit |
 | Move a project's memory into the store | `devteam upgrade --apply` |

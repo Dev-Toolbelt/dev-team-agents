@@ -125,6 +125,29 @@ run at a time holds a project: a run-level lock makes a second `run` fail with a
 ignored when the run started). The `--json` output is a public contract (ADR-0014), and bookkeeping
 that reached it could only leave through a deprecation cycle.
 
+**Amended 2026-11-29.** The run lock also keeps the bind still. A run compares the project's
+protected files with the baseline of its start (section 6), and a linked bind artifact is compared
+by its target, so `devteam sync` to another core version reads as every one of them changed and
+fails the step in progress: 184 paths on a real project, caught before a long step ended. `bind`,
+`unbind`, `sync`, `migrate --apply` and `upgrade --apply` now refuse a project whose run lock
+another process holds (`workflow.live_run`, conflict exit, `details.reason: "workflow_running"`),
+each before its first write. `sync` asks for the main checkout and every linked worktree first, so
+it moves all of them or none. `sync --all`, which `update` ends with, skips that project, lists it
+under `problems` with the same `reason` (the key is on every entry, `null` when a refusal carries
+none) and goes on; `store gc` keeps the skipped project's version, which is still its
+`last_synced_version`. The signal is the lock's live holder, never the record's `status`: a run
+that was killed leaves the record saying `running`. The process that holds the lock is exempt,
+because the run's own project step binds the project it runs in. There is no flag to force it: a
+flag would let the next caller break a real run. A lock is not a live run when its holder is dead,
+on another host, has an impossible process id, or is older than 24 hours, which no run lasts; when
+a killed run's lock still reads as live because its process id was given to something else, the
+refusal names that process and the lock file to remove (`details.pid`, `details.lock`). Two limits
+are accepted. The check and the write are not one step, so a run that starts in the moment between
+them is not seen; the run would then fail its step on the protected-file comparison, which is the
+state before this amendment and not a silent one. And the provider installers run by hand
+(`install-provider.sh`, `install-codex.sh`, `install-opencode.sh`) do not go through `bind` and do
+not ask: a later change makes them refuse a v3-bound project the way `update.sh` already does.
+
 The app stops a run by closing the CLI's stdin. Stdin is watched only when that can mean "stop": a
 pipe or socket somebody holds, or a terminal. With no stdin, `/dev/null` or a file, the run goes to
 its end, because such a stdin is already at end of input when the run starts.

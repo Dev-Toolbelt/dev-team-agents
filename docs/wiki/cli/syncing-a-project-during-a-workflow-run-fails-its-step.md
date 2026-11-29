@@ -1,9 +1,9 @@
 # Re-pointing a project's bind during a workflow run fails its step
 
 **Origin:** Desktop app "New project > Static site" workflow run, where a core upgrade synced the project while its logo-kit step was running | 2026-11-29
-**Tags:** devteam sync, sync --all, workflow run, running workflow, PROTECTED_PATHS, changed_protected, bind link, store use, must not change
+**Tags:** devteam sync, sync --all, workflow run, running workflow, workflow_running, PROTECTED_PATHS, changed_protected, bind link, must not change
 
-> Do not sync a project, or run `devteam sync --all`, while its workflow record says `running`: a link-mode re-point makes every protected bind path read as changed, and the running step fails with "must not change".
+> A link-mode re-point under a workflow run makes every protected bind path read as changed, and the running step fails with "must not change". The CLI now refuses to sync, bind or unbind a project while another process holds its run lock; a step that fails this way on an older CLI is recovered by putting the links back.
 
 ---
 
@@ -43,8 +43,9 @@ Restoring the links before the step ended was enough: the step went on and finis
 
 ## How to avoid it
 
-- Before syncing, check the project: `devteam workflow status --path <project>`. Do not sync while it reports `running`.
-- Before `devteam sync --all`, check every bound project the same way. `sync --all` has no guard for a running workflow today.
+- Since the same day this happened, the CLI refuses it: `sync`, `bind`, `unbind`, `migrate --apply` and `upgrade --apply` exit 4 with `details.reason: "workflow_running"` while another process holds the project's run lock (`workflow.live_run`), and `sync --all` skips that project and reports it under `problems`. A project skipped that way stays on its core version until it is synced again after the run.
+- The record is not the signal. `devteam workflow status` goes on saying `running` after a run is killed, so the guard reads the lock's live holder instead. When a refusal names a process that is not a workflow, a killed run left its lock behind: the hint gives the lock file to remove.
+- The provider installers run by hand (`install-provider.sh`, `install-codex.sh`, `install-opencode.sh`) do not ask. Do not run them in a project while its workflow runs.
 - To test a new core without touching a running project, install it without `--activate`. Then bind a separate test project with `--pin <version>`.
 
 ## Gotchas
