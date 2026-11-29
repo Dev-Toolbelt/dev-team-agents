@@ -91,7 +91,7 @@ Before writing prose a person reads — docs, README, release notes, PR text and
 | **Episodic** | `<memory-dir>/session-summary.md` (`.dev-team-agents/memory-dir` pointer → portable memory) | What happened, in order | Decays (rotation policy below) |
 | **Semantic** | `docs/wiki/` | What isn't derivable from the code | Permanent; superseded, never deleted |
 | **Decisional** | ADR directory (`new-adr.sh --dir`) + its `README.md` index | Why a hard-to-reverse choice was made | Permanent and immutable |
-| **Mechanical** | `graphify-out/graph.json` | Where things are in the code | Regenerated — never hand-written |
+| **Mechanical** | `.codegraph/` index (CodeGraph), queried through the `codegraph_explore` MCP tool or `codegraph explore` | Where things are in the code | Machine-built, kept current by the MCP server — never hand-written |
 
 ### Routing — which layer gets this?
 

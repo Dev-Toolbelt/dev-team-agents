@@ -50,7 +50,6 @@ SLIM_KEEP_LIST=(
   "scripts/validate-commit-msg.sh"
   "scripts/fix-symlinks.sh"
   "scripts/check-updates.sh"
-  "scripts/graphify-refresh.sh"
   "scripts/hooks/stop.sh"
   "scripts/hooks/pre-tool-use.sh"
   "scripts/hooks/session-start.sh"

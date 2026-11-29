@@ -649,10 +649,10 @@ MACHINE_LOCAL_RECORDS = (
 #: committed, shared by every developer on the repository, and therefore not moved
 #: into a per-user store at all. `plugin-settings/` (ADR-0019) is the directory form of
 #: the same idea: which integrations a project uses, and over which paths, describes the
-#: project. `graphify.json` is the pre-plugin record for the graphify plugin; it stays
-#: listed until the next major, carries its own gitignore exception
-#: (`!.dev-team-agents/user-data/graphify.json`) so the team shares one, and is moved into
-#: `plugin-settings/graphify.json` by `plugins.migrate_legacy` on bind/sync.
+#: project. `graphify.json` protects a file a project kept from the retired Graphify plugin
+#: (ADR-0075 § 4): it stays listed so nothing the project owns is moved or deleted, and it
+#: carries its own gitignore exception (`!.dev-team-agents/user-data/graphify.json`) so the
+#: file stays tracked for the team.
 #: `integration-settings/` is the same idea for integrations (GitHub, Jira): which
 #: repository or project key this project works against is committed, shared config.
 #: The two directory entries are documentation: `upgrade` matches *file* basenames under

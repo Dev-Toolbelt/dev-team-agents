@@ -19,11 +19,11 @@ Every entry follows the same shape: **detect** (already installed?) → **instal
 |------|------|------------|
 | `rg` (ripgrep) | Faster, lower-token alternative to `grep -r` — smaller output, respects `.gitignore` | — |
 | `fd` | Faster, `.gitignore`-aware alternative to `find` | — |
-| `jq` | JSON field extraction without reading whole files; also required by Graphify | — |
+| `jq` | JSON field extraction without reading whole files | — |
 | `ast-grep` | Structural code search/rewrite by AST pattern instead of regex — targets exact syntax nodes for large refactors | — |
 | `tokei` | Instant codebase size/complexity stats without an agent reading the whole tree | — |
 | `delta` | Readable git diff pager for human review of agent-generated diffs/PRs | — |
-| `graphify` | Knowledge-graph codebase navigation — the largest single token-economy win in this repo's toolset | `jq`, Python 3.10+ |
+| `codegraph` | Code-graph codebase navigation over MCP — the largest single token-economy win in this repo's toolset | — |
 | `gitleaks` | Secret scanning — the commit-time guard (ADR-0059) refuses a commit that carries a secret | — |
 | `semgrep` | Static security analysis, run by `/devteam:security` and `/devteam:audit` | Python 3.10+ |
 
@@ -156,19 +156,12 @@ command -v apt-get >/dev/null 2>&1 && echo "Linux: apt" || { command -v dnf >/de
 - **Post-install (optional):** offer to wire it into git — `git config --global core.pager delta` — but only after explicit confirmation, since it changes a global git setting outside the project.
 - **Verify:** re-run detect.
 
-## graphify
+## codegraph
 
-- **Detect:** `command -v graphify >/dev/null 2>&1 && echo found || echo NOT_FOUND` (it has no `--version` flag)
-- **Package:** the PyPI distribution is **`graphifyy`** (double y). `graphify` on PyPI and on npm is a different project — never install it by that name.
-- **Install:**
-
-| OS | Command |
-|----|---------|
-| Any (Python 3.10+) | `pipx install graphifyy` — or `python3 -m pip install --user graphifyy` when pipx is missing |
-
-- **Dependency:** `jq` must also be installed (see above) — install it first if missing.
-- **Verify:** re-run detect, then confirm `jq` is present too.
-- **After the binary is confirmed working:** hand off to `skills/devops/graphify-setup/SKILL.md` starting at its Step 3 (Detect and Enable) — that skill owns enabling the plugin and its config, `.gitignore` entries, the first build, and the `CLAUDE.md` injection. This skill's job stops at "the binary and its dependency are installed and on PATH."
+- **Detect:** `command -v codegraph >/dev/null 2>&1 && codegraph --version || echo NOT_FOUND`
+- **Install:** `devteam tools install codegraph` installs the pinned, sha256-verified release bundle (a self-contained runtime, ~60 MB) under the tools home with no `sudo`. When that reports `skipped` or `failed`, download the release bundle for the OS from <https://github.com/colbymchenry/codegraph/releases>, check its sha256 against the digest in `scripts/lib/devteam/tool-pins.json`, extract it into a directory you own and link `bin/codegraph` onto the `PATH`. Never run `codegraph install`: it edits `CLAUDE.md` / `AGENTS.md` and permissions, which bind owns.
+- **Verify:** re-run detect.
+- **After the binary is confirmed working:** hand off to `skills/devops/codegraph-setup/SKILL.md` starting at its Step 2 (Enable) — that skill owns enabling the plugin, the first index and the MCP server wiring. This skill's job stops at "the binary works".
 
 ## gitleaks
 

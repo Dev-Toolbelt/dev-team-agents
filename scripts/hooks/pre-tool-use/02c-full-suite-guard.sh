@@ -25,7 +25,7 @@ case "$INPUT" in
 esac
 
 # Pull the command string out of tool_input.command without a JSON parser —
-# consistent with 02-graphify-hint.sh's pure-bash approach on the hot path.
+# consistent with the other PreToolUse hooks' pure-bash approach on the hot path.
 # The match stops at the closing quote of the JSON string value (an escaped
 # \" or \\ inside the value is consumed as a pair), so sibling keys such as
 # "description" are never absorbed into the command.

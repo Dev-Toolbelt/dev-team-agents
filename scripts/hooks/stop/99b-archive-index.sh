@@ -2,8 +2,8 @@
 # Stop sub-script: rotate fingerprint sections older than 90 days out of
 # docs/reports/_index.md into quarterly archives (helpers/archive-index.sh).
 #
-# Tier 99- (final/cleanup), letter-suffixed because 99-graphify-refresh.sh
-# already holds the number. This is not a check: it MUTATES repository files, so
+# Tier 99- (final/cleanup), letter-suffixed so other tier-99 cleanup
+# scripts can hold the bare number. This is not a check: it MUTATES repository files, so
 # it belongs in the cleanup tier and must run after every sub-script that reads
 # the bank — in particular 03b-fingerprint-uniqueness.sh, which would otherwise
 # be validating a file that is rewritten underneath it in the same Stop.

@@ -98,7 +98,7 @@ Report every quarantined path in the audit output. Nothing empties this director
 | 2 | Scripts & Executability | All hook dispatchers and sub-scripts are executable |
 | 3 | User Data | `.dev-team-agents/user-data/` directory and `.installed-version` (directory checks skipped once `devteam upgrade` has moved state to the store) |
 | 4 | settings.json | Hook dispatcher entries, `includeCoAuthoredBy: false` |
-| 5 | Graphify | Skip if not enabled; validate config/paths, hook wiring, output integrity; a missing or stale build is rebuilt in the background, never skipped |
+| 5 | CodeGraph | Skip if not enabled; binary present, `.mcp.json` / provider MCP entry, `.codegraph/` index exists; a missing index is built, never skipped |
 | 6 | CLAUDE.md / AGENTS.md | `## dev-team-agents` section present in each installed provider's file; no stale v1 planning-routing; no pre-v3 verbose routing |
 | 7 | .gitignore | Directory-pattern entries, legacy per-file migration |
 | 8 | User Preferences | `preferences.json` exists, schema complete |

@@ -174,7 +174,7 @@ chmod +x .dev-team-agents/scripts/update.sh
 
 When legacy individual entries are detected, offer migration:
 
-> Your `.gitignore` uses the old per-file pattern for `user-data/`. The current version uses a directory-level ignore (`.dev-team-agents/user-data/`) with a `graphify.json` exception. Migrate automatically?
+> Your `.gitignore` uses the old per-file pattern for `user-data/`. The current version uses a directory-level ignore (`.dev-team-agents/user-data/`) with a `graphify.json` exception (kept for a file left by the retired Graphify plugin). Migrate automatically?
 
 On confirmation: **replace** the 4 legacy lines with the 3 new entries — a single rewrite of the block, not a delete followed by an append. The 4 legacy paths are all covered by the directory pattern that replaces them, so nothing stops being ignored at any point; a two-step edit leaves a window where `user-data/` is tracked. This is a config rewrite, not a removal — see the No-Destruction Rule in `../SKILL.md`.
 

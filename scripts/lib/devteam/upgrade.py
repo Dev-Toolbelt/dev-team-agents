@@ -117,12 +117,11 @@ def _inventory(root):
 def _is_project_owned(rel):
     """True for a record that stays in the project instead of moving anywhere.
 
-    `graphify.json` is committed, shared config: `scripts/graphify-refresh.sh` reads
-    it at this in-project path, and every developer on the repository sees the same
-    file through a deliberate `.gitignore` exception. Copying it into the per-user
+    `graphify.json` is a file a project kept from the retired Graphify plugin
+    (ADR-0075 § 4): committed, shared config that every developer on the repository
+    sees through a deliberate `.gitignore` exception. Copying it into the per-user
     store like the rest of the legacy directory — and retiring the exception that
-    keeps it tracked — would silently break graph refresh for everyone else the
-    next time they pull.
+    keeps it tracked — would drop the file for everyone else the next time they pull.
     """
     return Path(rel).name in paths.PROJECT_OWNED_RECORDS
 

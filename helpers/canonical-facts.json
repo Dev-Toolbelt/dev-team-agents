@@ -184,14 +184,15 @@
       "source": "https://semgrep.dev/docs/semgrep-ci/sample-ci-configs"
     },
     {
-      "id": "graphify-wrong-package-name",
-      "pattern": "(npm|pip|pipx|uv tool)\\s+install\\s+(-g\\s+|--user\\s+)?graphify\\b",
+      "id": "graphify-plugin-removed",
+      "pattern": "graphify-setup|devteam plugin \\w+ graphify|/devteam:install graphify|(set up|enable|install) graphify\\b",
       "allow": [
-        "\\bnever install\\b",
-        "\\bdifferent project\\b"
+        "\\bretired\\b",
+        "\\bremoved\\b",
+        "\\bADR-0075\\b"
       ],
-      "why": "the graphify CLI ships as the PyPI distribution `graphifyy`; `graphify` on PyPI and npm is an unrelated project (typosquat risk)",
-      "source": "https://pypi.org/project/graphifyy/"
+      "why": "Graphify was removed in favour of the CodeGraph plugin",
+      "source": "docs/development/adrs/0075-plugins-declare-mcp-servers-and-codegraph-replaces-graphify.md"
     },
     {
       "id": "backlog-time-estimates",

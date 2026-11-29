@@ -257,7 +257,7 @@ if ! command -v claude >/dev/null 2>&1; then
 fi
 if ! command -v python3 >/dev/null 2>&1; then
     echo "  WARNING: python3 not found. It is a prerequisite for dev-team-agents"
-    echo "  (used by the render engine, graphify, and settings.json merges)."
+    echo "  (used by the render engine and settings.json merges)."
     case "$(uname -s 2>/dev/null)" in
         Darwin) echo "  Install it with: brew install python3" ;;
         Linux)  echo "  Install it with: sudo apt install python3   (Debian/Ubuntu)"
@@ -1103,7 +1103,7 @@ _GITIGNORE="$PROJECT_ROOT/.gitignore"
 
 # Remove legacy individual entries if present (migration to directory pattern).
 # state.json needs no entry of its own — the directory-level pattern below
-# already covers everything under user-data/ except the graphify.json exception.
+# already covers everything under user-data/ except the graphify.json exception (a file kept from the retired Graphify plugin).
 _LEGACY_ENTRIES=(
     ".dev-team-agents/user-data/session-summary.md"
     ".dev-team-agents/user-data/.last-update-check"
@@ -1133,6 +1133,7 @@ _add_gitignore ".dev-team-agents/user-data/"
 _add_gitignore "!.dev-team-agents/user-data/graphify.json"
 _add_gitignore ".dev-team-agents/user-data/credentials.local.json"
 _add_gitignore ".dev-team-agents/credentials.local.json"
+_add_gitignore ".codegraph/"
 _add_gitignore ".dev-team-agents/credentials.local.json.*"
 _add_gitignore ".dev-team-agents/.worktree-session"
 _add_gitignore ".dev-team-agents/.learn-last-run"
@@ -1465,15 +1466,15 @@ echo "  opencode:   agents registered in .opencode/opencode.json"
 echo "  Codex CLI:  agents available at .codex/agents/ (run install-provider.sh codex)"
 echo "  Skills:     available in your provider's skill search path"
 echo ""
-if [ ! -f "$USER_DATA_DIR/graphify.json" ] && [ ! -f "$PROJECT_ROOT/.dev-team-agents/plugin-settings/graphify.json" ]; then
+if [ ! -f "$PROJECT_ROOT/.dev-team-agents/plugin-settings/codegraph.json" ]; then
 echo "---"
-echo "Optional: Graphify (knowledge graph for this codebase)"
+echo "Optional: CodeGraph (code graph for this codebase)"
 echo ""
-echo "  Graphify indexes your codebase so agents can navigate code without"
-echo "  reading every file — fewer tokens per task, faster responses."
+echo "  CodeGraph indexes your codebase so agents can query code structure"
+echo "  instead of reading every file — fewer tokens per task, faster responses."
 echo ""
-echo "  To enable it, ask your AI CLI \"Set up Graphify for this project\"."
-echo "  (After \`devteam bind\`, \`devteam plugin enable graphify\` or the desktop app's"
+echo "  To enable it, ask your AI CLI \"Set up CodeGraph for this project\"."
+echo "  (After \`devteam bind\`, \`devteam plugin enable codegraph\` or the desktop app's"
 echo "  Plugins tab do the same.)"
 echo "---"
 fi

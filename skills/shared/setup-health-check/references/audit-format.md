@@ -11,7 +11,7 @@
  Scripts ................. 🔧 FIX  (hooks/stop.sh not executable)
  User Data ............... ✅ OK
  settings.json ........... 🔧 FIX  (stale direct hooks found — see diff below)
- Graphify ................ ✅ OK
+ CodeGraph ............... ✅ OK
  CLAUDE.md ............... ✅ OK
  .gitignore .............. ⚠️ WARN  (1 entry missing)
  User Preferences ........ 🔧 FIX  (2 fields missing from preferences.json)

@@ -58,8 +58,8 @@ class Devteam < Formula
   # The others are the helper tools `devteam tools install` provisions everywhere else
   # (ADR-0060). A formula cannot download into ~/.local/bin from its sandbox, so Homebrew
   # installs them as dependencies instead; `tools install` then finds them on PATH and
-  # downloads nothing. graphify has no formula — the first `devteam bind` installs it into
-  # its own venv.
+  # downloads nothing. codegraph has no formula — the first `devteam bind` installs its pinned
+  # bundle under the tools home.
   #
   # Keep the list alphabetical: `brew audit` (FormulaAudit/DependencyOrder) fails the
   # release's formula verification otherwise, and that skips the tap publish.

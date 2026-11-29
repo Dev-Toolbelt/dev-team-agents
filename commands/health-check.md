@@ -41,7 +41,7 @@ Run the 14 health check categories from `setup-health-check/references/checks-li
 2. Scripts & Executability
 3. User Data & Legacy Paths
 4. settings.json / provider config
-5. Graphify (skip if not enabled)
+5. CodeGraph (skip if not enabled)
 6. CLAUDE.md / AGENTS.md
 7. .gitignore
 8. User Preferences

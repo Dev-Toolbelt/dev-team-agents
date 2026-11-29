@@ -30,11 +30,12 @@ Key fields:
 | `name` | string | Lowercase identifier, 2–32 chars, matches directory name. Pattern: `^[a-z][a-z0-9-]{1,31}$` |
 | `title` | string | Display name, max 40 chars |
 | `description` | string | One-line summary, max 200 chars |
-| `requires` | array | Binaries needed (e.g., `graphify`, `jq`). Each has `binary` name and `install_hint` (command to install) |
+| `requires` | array | Binaries needed (e.g., `codegraph`, `jq`). Each has `binary` name and `install_hint` (command to install) |
 | `config` | array | Configurable fields users can set via `devteam plugin config set` |
-| `actions` | array | Named operations (e.g., `detect`, `rebuild`) that users can trigger |
+| `actions` | array | Named operations (e.g., `detect`, `index`) that users can trigger |
 | `status` | object | Optional script that prints `{ "summary": str, "facts": [{ "label": str, "value": str, "tone"?: "positive"\|"warning"\|"neutral" }] }`. `tone` is optional; the app renders it as a badge, and any other value is dropped |
 | `hooks` | object | Optional `pre_tool_use` and `stop` hook scripts |
+| `mcp` | object | Optional MCP server the plugin provides: `server`, `command`, `args`, `env`. See [MCP Server](#mcp-server) |
 
 ## Config Field Types
 
@@ -90,10 +91,14 @@ sub-script conventions in `CLAUDE-md/hooks.md`:
   fails the Stop.
 - Machine-local markers go through `scripts/lib/state.sh` (`state_get` / `state_set`) against
   `$DEVTEAM_STATE_DIR/state.json` — for what this machine observed. A marker describing a build output
-  belongs next to that output instead (Graphify writes `graphify-out/.build-commit`, per checkout).
+  belongs next to that output instead (CodeGraph's index lives in `.codegraph/`, per checkout).
 - Paths read from config are **untrusted**: the settings file is committed, so a cloned repository
   chooses them. Refuse absolute paths, `..` components, a leading `-` and anything resolving outside
-  the project root before using one (Graphify: `plugins/graphify/lib/config.sh`).
+  the project root before using one.
+
+## MCP Server
+
+A manifest may declare one MCP server in `mcp` (`server`, `command`, `args`, optional `env`). While the plugin is enabled, `devteam` writes the entry into the MCP config of every bound provider (`.mcp.json`, `.opencode/opencode.json`, `.codex/config.toml`) and removes it on `disable` / `unbind`; an entry the user wrote under the same name is left alone. Ownership rules and the reasoning are in ADR-0075.
 
 ## Settings File
 
@@ -157,4 +162,4 @@ devteam plugin config get <name>    # see the saved values
 4. Lint: `bash helpers/plugin-lint.sh`.
 5. No app or CLI changes needed — the system picks it up from the manifest.
 
-Graphify (`plugins/graphify/`) is the reference implementation.
+CodeGraph (`plugins/codegraph/`) is the reference implementation.
