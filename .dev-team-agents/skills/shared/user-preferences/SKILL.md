@@ -59,7 +59,7 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
   "docs_stale_after_days": 30,
   "auto_update": true,
   "update_check_interval_hours": 24,
-  "model_max_tokens": 200000,
+  "model_max_tokens": 0,
   "session_no_commit_turns": 8,
   "telemetry": true,
   "worktree_active": true,
@@ -74,7 +74,8 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
   "recall_active": true,
   "check_active": true,
   "repair_hints_active": true,
-  "branch_overlap_active": true
+  "branch_overlap_active": true,
+  "orchestrator_default": false
 }
 ```
 
@@ -91,9 +92,9 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
 | `session_summary_max_days` | number | `30` | Days before session-summary entries are trimmed |
 | `session_summary_max_entries` | number | `30` | Maximum number of entries in session-summary.md |
 | `docs_stale_after_days` | number | `30` | Days before project.md, session-summary.md, and the last health check are considered stale |
-| `auto_update` | bool | `true` | Auto-update dev-team-agents when a new version is detected (consent key) |
+| `auto_update` | bool | `true` | Auto-update dev-team-agents when a new version is detected; no effect in a bound project, where the hook notifies either way and names `devteam update` (consent key) |
 | `update_check_interval_hours` | number | `24` | Hours between update checks |
-| `model_max_tokens` | number | `200000` | Context window for the active model |
+| `model_max_tokens` | number | `0` | Context window for the context percentage. `0`/`null` = auto (the running model's window); a positive number pins it |
 | `session_no_commit_turns` | number | `8` | Turns of work with a dirty tree and no commit before a one-time-per-session warning |
 | `telemetry` | bool | `true` | Anonymous usage telemetry (opt out with `false`) (consent key) |
 | `worktree_active` | bool | `true` | Default to a git worktree per task without asking |
@@ -103,12 +104,13 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
 | `worktree_path` | string | `".worktrees"` | Directory where worktrees are created |
 | `worktree_docker_isolate` | bool | `true` | Isolated Docker Compose stack per worktree (when Docker present) |
 | `qa_browser` | string or null | `null` | Browser used when the in-app browser is unavailable — `qa-specialist` and the Visual Check Gate (`null` = ask on first use) |
-| `review_gate_mode` | string | `"ask"` | Review Next-Step Gate behavior: `ask`, `auto` (review without asking), or `skip` |
+| `review_gate_mode` | string | `"ask"` | Review Next-Step Gate behavior: `ask`, `auto` (review without asking; `/devteam:sprint` also applies task findings without asking), or `skip` |
 | `ci_cd_detected` | bool or null | `null` | Cached GitHub Actions detection (`null` = unchecked) |
 | `recall_active` | bool | `true` | Per-prompt recall pointers from the ADR, wiki and reuse retrieval indexes (ADR-0048) |
 | `check_active` | bool | `true` | The `devteam check` pre-flight that compares the branch diff with base-branch decisions in `/devteam:pr` and `/devteam:push` (ADR-0049) |
 | `repair_hints_active` | bool | `true` | Repair hints surfaced from the machine-local repair ledger after repeated command failures (ADR-0051) |
 | `branch_overlap_active` | bool | `true` | Warnings about overlapping edits on teammates' unmerged branches (ADR-0052; consent key) |
+| `orchestrator_default` | bool | `false` | Make the `orchestrator` persona the Claude Code session default (ADR-0062), through the git-ignored `.claude/settings.local.json`; written only when `agent` is absent there, removed only while it still holds our value. opencode and Codex: use `/devteam:orchestrate` |
 
 > For where each field is actually read and applied, see the "Consumed at" column in `CLAUDE-md/preferences.md` — the canonical consumer table, kept current whenever a field's wiring changes.
 

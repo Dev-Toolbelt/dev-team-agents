@@ -132,6 +132,19 @@ component inventory: values live only in the `design-tokens` doc (`docs/design/t
 user flows in the `design-flows` doc (`docs/design/flows/<feature>.md`). In the development layout
 values stay in `design-system.md` as above.
 
+**`design-system` and `brand-guide`.** When the project has a `brand-guide` doc (written from a brand reference image by
+`skills/design/brand-design-system/SKILL.md`), the split is fixed: `design-system` (with `design-tokens` in gated) owns
+every implementable value — palette, CSS tokens, type and spacing scales; a color family's tints fit one row — and
+`brand-guide` owns the reasoning (logo analysis, roles, image direction, AI image layer, voice), naming tokens and linking
+here for their values. A value changes in `design-system` first; the guide never holds a copy.
+
+**`design-system-full`** — `docs/design/design-system-full.md`, no line cap. Written by `/devteam:design-system` from a brand
+image: one self-contained document (values, reasoning, AI image layer) for a project that has no `brand-guide` and
+`design-system` yet. When those docs exist it is a **derived snapshot**: it opens with a dated banner naming them as the
+owners (`design-tokens` in `gated`), and a value changes there first. It is a hand-off document for designers and image tools: never the always-read design doc, and implementers do not read it, so building the UI needs `/devteam:brand`. When split mode later writes `design-system` and this doc exists, ask with `AskUserQuestion`: add the snapshot banner to it, or leave it as it is.
+
+**`layout-proposals`** — `docs/design/layout-proposals.md`, written by `/devteam:layout`: the record of three flow-only layout proposals (source map, directions, assumptions, approval). The wireframe page sits beside it as `layout-proposals.html`; each new run archives the previous pair as `layout-proposals-v<N>`. The doc never holds wireframe detail.
+
 ---
 
 ## Task Closure Rule

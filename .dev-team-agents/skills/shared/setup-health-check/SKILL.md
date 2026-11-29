@@ -62,14 +62,15 @@ The health check runs unattended, on an installation it has just decided is brok
 | Directory left over and **empty** | `rmdir` without `-r` | `rm -rf` |
 | `<name>.pre-migration.bak` from `state_migrate_legacy`, confirmed | `rm` — only after Category 3 confirms the mapped key already holds a value in `state.json` | Delete before confirming, or on a mere assumption the migration ran |
 
-| A bind artifact that is a **symlink**, retired by the `devteam` CLI | `unlink` — the link holds no content and `devteam sync` recreates it | `rmtree` the directory it points at |
+| A bind artifact that is a **link** (symlink or NTFS junction), retired by the `devteam` CLI | `paths.remove_link` — the link holds no content and `devteam sync` recreates it | `rmtree` the directory it points at |
 
 `rmdir` without `-r` and the confirmed-`.bak` `rm` are the only two removals in the skill. `rmdir` is permitted because it fails by construction on a non-empty directory. The `.bak` deletion is permitted because the value it would destroy was already durably copied into `state.json` by the same operation that created it — verified again, independently, by Category 3 before any `rm` runs. Everything else stays a move, never a delete, because the check cannot make that same guarantee about content it did not itself just write.
 
 > **Named exception — the `devteam` CLI.** `scripts/lib/devteam/quarantine.py` implements this
-> rule for the v3 CLI, with exactly one carve-out: an artifact that is a **symlink** is unlinked
-> rather than moved, because a symlink carries no content and `devteam sync` regenerates it from
-> the store. Every real file or directory the CLI would otherwise remove is moved here instead —
+> rule for the v3 CLI, with exactly one carve-out: an artifact that is a **link** — a symlink, or an
+> NTFS junction on Windows without symlink privilege (ADR-0069), as `paths.is_link` decides — is
+> removed with `paths.remove_link` rather than moved, because a link carries no content and
+> `devteam sync` regenerates it from the store. Every real file or directory the CLI would otherwise remove is moved here instead —
 > including in `copy` and `vendored` modes, where an artifact directory can contain files the
 > user added. This is the only exception; `CLAUDE-md/cli.md` cites it rather than restating it.
 
@@ -105,7 +106,7 @@ Report every quarantined path in the audit output. Nothing empties this director
 | 10 | Credentials | `credentials.local.json` present/absent, no legacy copies, gitignored (via `devteam doctor`) |
 | 11 | Memory Artifacts | Docs root resolved from `context_paths` (relocation offered when it is not the write root), `session-summary.md`, `<docs-root>/wiki/` index format and coverage, ADRs — adapted in place, never regenerated; detection-only check for undocumented conventions, pointing to `/devteam:sync-rules`; rule registry validity (`reuse-lint.sh --validate`) and standards-document staleness — WARN only |
 | 12 | Python Prerequisite | `python3` on PATH — WARN only, with OS-specific install hint; not auto-installable |
-| 13 | Productivity & Token-Efficiency Tools | `rg`, `fd`, `jq`, `ast-grep`, `tokei`, `delta` on PATH — WARN only, with OS-specific install hint per tool; not auto-installable |
+| 13 | Helper Tools | every tool in `devteam tools list` (search, JSON, diff, secret scanning, static analysis) — a missing one is installed by `devteam tools install`, no question asked (ADR-0060) |
 | 14 | Docs Layout | `docs_layout` via `doc-path.sh --layout`: `development` → OK plus one INFO line offering the opt-in migration; `gated` → skeleton present (missing docs created from templates), read-only folders unedited, gate artifacts for each stage reached — gaps handed to the owner agent |
 
 ## Load on Demand

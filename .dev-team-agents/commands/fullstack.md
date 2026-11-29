@@ -41,26 +41,15 @@ After Phase 1 (and Phase 2, if it ran) complete, **always** spawn the following 
 - `code-reviewer` — scope: all files changed this session (`git diff` against the base branch)
 - `qa-specialist` — scope: validate the behavior of the changes against acceptance criteria and regression risk; when a spec was resolved, pass it per `spec-gate` § Task Resolution
 
-**After both complete**, synthesize their outputs into a single consolidated block of **critical findings only** and present it to the user:
-
-```
-## Post-implementation review
-
-### Code review (critical only)
-[bullets]
-
-### QA (gaps / risks)
-[bullets]
-
-### Summary
-[1–2 sentences: verdict and recommended next step]
-```
+**After both complete**, merge their BLOCKING and SUGGESTION findings and present them to the user in the `review-result` skill § Findings Presentation, with a closing 1–2 sentence verdict and recommended next step.
 
 If both agents report no findings, output exactly:
 
 ```
 Post-implementation review: no issues found.
 ```
+
+Then add the **Verified:** lines the agents returned (`review-result` skill § Clean Verdict Evidence).
 
 **If findings exist**, use `AskUserQuestion` to ask the user what to do. Read `.dev-team-agents/resolved/preferences.json` → `language` (default: `en`) and present the quiz in that language:
 

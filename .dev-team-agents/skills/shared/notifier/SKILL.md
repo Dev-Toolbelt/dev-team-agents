@@ -44,7 +44,7 @@ hook ──devteam_notify──▶ <state-dir>/notifications.jsonl ──devteam
 
 The four `tasks.*` messages name the session by its provider title, quoted and cut to 15 characters (`Sessão "Notificações do…": …`), or by the first 8 characters of its id when it has no title. `tasks.pr_created` also names the PR/MR number (e.g. `#123` for GitHub, `!456` for GitLab). Where each provider keeps the title: `docs/providers.md`.
 
-Thresholds come from preferences: `context_window_percent_warning`, `context_window_percent_limit`, `model_max_tokens`, `session_no_commit_turns`, `docs_stale_after_days`. Messages are rendered by the hook in `language`.
+Thresholds come from preferences: `context_window_percent_warning`, `context_window_percent_limit`, `model_max_tokens`, `session_no_commit_turns`, `docs_stale_after_days`. `model_max_tokens` is `0` (auto) by default: the hook measures against the running model's window, reported by the provider or looked up in `scripts/lib/model-context.json`; a positive number pins it. Messages are rendered by the hook in `language`.
 
 ## Suppression
 

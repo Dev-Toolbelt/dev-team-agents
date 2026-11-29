@@ -13,7 +13,7 @@ Run through every item before declaring a task complete:
 - [ ] Accessible — keyboard navigable, no missing ARIA labels, sufficient contrast
 - [ ] No console errors or warnings
 - [ ] No hardcoded strings for international projects (use i18n keys)
-- [ ] LCP measured (Lighthouse or DevTools) — target < 2.5 s
+- [ ] LCP checked in the lab (Lighthouse or DevTools) against the thresholds in `skills/architecture/performance-budgets/SKILL.md`; field data decides
 - [ ] No duplicate/redundant API calls — checked against `skills/architecture/data-fetching-integrity/SKILL.md` (network panel: no repeated identical requests per action, no re-fetch on every render, no avoidable waterfall)
 - [ ] Linters pass
 - [ ] No debug artifacts
@@ -22,6 +22,7 @@ Run through every item before declaring a task complete:
 - [ ] No auth tokens or PII stored in `localStorage` / `sessionStorage`
 - [ ] No type errors — type checker passes with no new errors or warnings (where the language supports it)
 - [ ] Tests covering the change pass — load `skills/shared/scoped-test-execution/SKILL.md` **before** invoking any test runner and derive the scope from it; the full suite runs only if the user explicitly asked in this session
+- [ ] Public indexable surface: main content and price/availability are in the initial server HTML (JSON-LD preferred there), and the SEO gate (`seo-specialist`) has run — rules in `skills/design/seo-optimization/SKILL.md`
 - [ ] Bundle impact reviewed — no new dependency added without checking its size and necessity
 - [ ] Visual check offered, never stated — close with the **Visual Check Gate** (`skills/shared/interaction-patterns/SKILL.md`), not a plain-text "check it in the browser" line; as a sub-agent, end your report with a **Screens to check** list so the orchestrator asks it
 - [ ] Commit message follows project convention — if none is defined, load and follow `skills/shared/conventional-commits/SKILL.md`

@@ -1,0 +1,118 @@
+{
+  "_comment": "Per-provider launch map for running one devteam command without a terminal (ADR-0073 section 6). Read by scripts/lib/devteam/headless.py. Every provider in providers.ALL_PROVIDERS has an entry; tests/test_headless.py fails when one is missing or when an entry loses a bound. `argv` is an array, never a shell string. Placeholders: `{prompt}` (the entry's `prompt` with the command, its quoted arguments and the unattended marker substituted), `{command}` (the devteam command name) and `{profile}` (replaced by the chosen profile's argv fragment, or by nothing). `env` adds variables to the minimal child environment. `events` names the parser for the provider's machine-readable output. `signin` (required for a provider that can run a session) says how to ask the tool whether it is signed in before a run starts: `status` is the argv, `signed_in` reads the answer (`json`: a key of the JSON it prints that must be true; `exit`: the exit code that means yes, with `not` as the text that means no), `login` is the command a person runs to sign in, `env` lists variables that sign the tool in by themselves, and `note` is an extra sentence for the not-signed-in message. Bounded means: the session cannot prompt, writes stay in the project directory, no web fetch or search tool, and the shell is confined by the provider's own sandbox or allow-list; `bounded_via` says how each entry meets that. A mode that auto-approves everything is never used. A provider with no mode that is both non-interactive and bounded has `null` here and a `_why` sibling; preflight then reports that the tool cannot run workflows yet. An entry with `shell: false` has a bounded mode that cannot run shell commands; `capability` reports it as unable to run workflows and gives `_shell_note` as the reason. `{cwd}` and `{store_secrets}` inside an argv part are replaced by the project directory and this machine's devteam secrets directory (JSON-escaped, for the `--settings` document). `_unverified` records bounds that could not be confirmed against a live session.",
+  "providers": {
+    "claude": {
+      "prompt": "/devteam:{command} {args}",
+      "argv": [
+        "claude",
+        "-p",
+        "{prompt}",
+        "{profile}",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--permission-mode",
+        "acceptEdits",
+        "--permission-prompts",
+        "none",
+        "--strict-mcp-config",
+        "--setting-sources",
+        "project",
+        "--no-session-persistence",
+        "--disallowedTools",
+        "WebFetch",
+        "WebSearch",
+        "--settings",
+        "{\"permissions\":{\"deny\":[\"Read(~/.ssh/**)\",\"Read(~/.aws/**)\",\"Read(~/.gnupg/**)\",\"Read(~/.config/gcloud/**)\",\"Read(~/.azure/**)\",\"Read(~/.kube/**)\",\"Read(~/.docker/**)\",\"Read(~/.config/hub/**)\",\"Read(~/.config/gh/**)\",\"Read(~/.netrc)\",\"Read(~/.npmrc)\",\"Read(~/.git-credentials)\",\"Read(~/.cargo/credentials.toml)\",\"Read(~/.cargo/credentials)\",\"Read(~/.pypirc)\",\"Read(~/.terraform.d/credentials.tfrc.json)\",\"Read(~/.config/git/credentials)\",\"Read(~/.claude/.credentials.json)\",\"Read(~/.codex/auth.json)\",\"Read(/{store_secrets}/**)\",\"Edit(.git/**)\",\"Edit(.claude/**)\",\"Edit(.codex/**)\",\"Edit(.opencode/**)\",\"Edit(.husky/**)\",\"Edit(.github/**)\",\"Edit(.dev-team-agents/**)\"]},\"sandbox\":{\"enabled\":true,\"autoAllowBashIfSandboxed\":true,\"allowUnsandboxedCommands\":false,\"failIfUnavailable\":true,\"network\":{\"allowedDomains\":[]},\"filesystem\":{\"denyRead\":[\"~/.ssh\",\"~/.aws\",\"~/.gnupg\",\"~/.config/gcloud\",\"~/.azure\",\"~/.kube\",\"~/.docker\",\"~/.cargo/credentials.toml\",\"~/.cargo/credentials\",\"~/.pypirc\",\"~/.terraform.d/credentials.tfrc.json\",\"~/.config/git/credentials\",\"~/.config/hub\",\"~/.config/gh\",\"~/.netrc\",\"~/.npmrc\",\"~/.git-credentials\",\"~/.claude/.credentials.json\",\"~/.codex/auth.json\",\"{store_secrets}\"],\"denyWrite\":[\"{cwd}/.git\",\"{cwd}/.claude\",\"{cwd}/.codex\",\"{cwd}/.opencode\",\"{cwd}/.husky\",\"{cwd}/.github\",\"{cwd}/.dev-team-agents\"]}}}"
+      ],
+      "env": {},
+      "signin": {
+        "label": "Claude Code",
+        "status": ["claude", "auth", "status"],
+        "signed_in": {"json": "loggedIn"},
+        "login": "claude auth login",
+        "env": ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"],
+        "note": "Being signed in to the Claude desktop app does not sign in the `claude` command."
+      },
+      "events": "claude-stream-json",
+      "bounded_via": "--permission-prompts none denies anything that would prompt, acceptEdits allows file edits only inside the project, the web tools are disallowed and no MCP server loads. --setting-sources project leaves out the user's and the machine-local settings files, so their allow rules, sandbox exclusions and hooks do not reach the session; the project settings file it keeps is in the workflow engine's protected-files baseline. The --settings document sets sandbox.enabled with failIfUnavailable (shell commands run in Claude Code's sandbox: writes confined to the project, no network), permissions.deny Edit rules plus sandbox.filesystem.denyWrite for .git, .claude, .codex, .opencode, .husky, .github and .dev-team-agents, and permissions.deny Read rules plus sandbox.filesystem.denyRead for the credential directories and files of the user's home (ssh, aws, gnupg, gcloud, azure, kube, docker, gh, hub, git credentials, terraform, pypirc, cargo, netrc, npmrc, git-credentials, the Claude and Codex sign-in files) and this machine's devteam secrets directory. The key names are verified against the settings schema embedded in Claude Code 2.1.331 (sandbox.filesystem.denyRead, allowRead, denyWrite, allowWrite; permission rules of the form Tool(specifier), where `~/` is the home and `//` an absolute path).",
+      "profiles": {
+        "max": [
+          "--model",
+          "fable",
+          "--effort",
+          "high"
+        ]
+      },
+      "_unverified": "Not exercised against a live session: that --setting-sources project still lets a session sign in when the user's sign-in or cloud routing is set through an `env` block or `apiKeyHelper` in their own settings file (those no longer load; the normal sign-in and exported variables do not depend on them); whether the sandbox lets a command reach the macOS keychain where devteam keeps tokens (the same call fails inside the Codex sandbox); that denyRead and the Read rules stop `cat` and the Read tool on the listed paths, that Edit(.git/**) style relative rules resolve against the project directory, and that the built-in Read tool refuses paths outside the project when prompts are answered `none` (the documented default asks first). Reads of the rest of the home directory by sandboxed shell commands are NOT blocked: denying the whole home would also block the interpreters and the devteam store the commands run on. `{cwd}` and `{store_secrets}` are replaced by headless.py before the run. The secrets rule covers this machine's secrets directory only; the `~/.cargo/credentials*` pattern is spelled as its two usual file names."
+    },
+    "codex": {
+      "prompt": "$devteam-{command} {args}",
+      "argv": [
+        "codex",
+        "exec",
+        "--json",
+        "--ignore-user-config",
+        "--ignore-rules",
+        "--skip-git-repo-check",
+        "--ephemeral",
+        "--sandbox",
+        "workspace-write",
+        "-c",
+        "approval_policy=\"never\"",
+        "-c",
+        "web_search=\"disabled\"",
+        "-c",
+        "sandbox_workspace_write.network_access=false",
+        "{profile}",
+        "{prompt}"
+      ],
+      "env": {},
+      "signin": {
+        "label": "Codex",
+        "status": ["codex", "login", "status"],
+        "signed_in": {"exit": 0, "not": "not logged in"},
+        "login": "codex login",
+        "env": ["OPENAI_API_KEY", "CODEX_API_KEY"],
+        "_unverified": "What `codex login status` prints and exits with when nobody is signed in was not observed (the machine this was written on is signed in: exit 0, 'Logged in using ChatGPT'). Exit 0 is read as signed in, the words 'not logged in' as not signed in, and anything else as unknown, which does not block."
+      },
+      "events": "codex-jsonl",
+      "bounded_via": "codex exec never prompts (approval_policy never), the workspace-write sandbox confines writes to the project directory and temp folders and blocks the network, web search is disabled, --ignore-user-config drops the user's MCP servers and profiles, and --ignore-rules drops the user's and the project's command approval rules, so no allow rule can approve a command that asks to run outside the sandbox. The workflow engine's protected-files baseline (taken once per run, kept in the run record) also covers the agents, commands and skills directories the next session loads.",
+      "profiles": {
+        "max": [
+          "-c",
+          "model_reasoning_effort=\"high\""
+        ]
+      },
+      "_profiles_note": "Codex has no model alias for 'most capable'; max raises the reasoning effort and leaves the model at the CLI default.",
+      "_unverified": "Reads are not bounded: Codex 0.170's workspace-write sandbox permits reading files anywhere and restricts only writes and the network (its own sandbox template says so). A newer `[permissions.<name>]` profile table with `default_permissions` and filesystem entries exists in the binary, but its schema could not be confirmed offline, so no read restriction is relied on. Credential files in the user's home stay readable to this provider's session."
+    },
+    "opencode": {
+      "prompt": "{args}",
+      "argv": [
+        "opencode",
+        "run",
+        "--format",
+        "json",
+        "--command",
+        "devteam:{command}",
+        "{profile}",
+        "{prompt}"
+      ],
+      "env": {
+        "OPENCODE_CONFIG_CONTENT": "{\"permission\":{\"webfetch\":\"deny\",\"websearch\":\"deny\"}}"
+      },
+      "events": "opencode-json",
+      "bounded_via": "Without --auto, opencode run auto-rejects every permission request, so the rendered agents' `bash: ask` and any write outside the project are refused; the injected config denies webfetch and websearch.",
+      "profiles": {
+        "max": [
+          "--variant",
+          "high"
+        ]
+      },
+      "_profiles_note": "opencode has no model alias for 'most capable'; max sets the variant to high and leaves the model at its default.",
+      "shell": false,
+      "_shell_note": "opencode cannot run workflows yet: without --auto it refuses every shell command, and each devteam command needs a few (resolving document paths, the git-ignore check, rendering). The entry keeps the argv and parser so the provider only needs `shell` flipped once it has a bounded mode that runs them."
+    }
+  }
+}

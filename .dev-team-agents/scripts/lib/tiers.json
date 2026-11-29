@@ -2,7 +2,7 @@
   "$schema": "internal://tiers.json",
   "_comment": "Canonical tier → provider model id map. To add a new provider, add a column to each tier entry (and an effort entry if applicable). Source agents/commands only declare their tier; the renderer looks the model id up here.",
   "_claude_note": "The `claude` column holds Claude Code model ALIASES (opus/sonnet/haiku), not pinned model ids. Claude Code resolves an alias to the current model of that family, so the column never goes stale on a model launch — pinned ids did, which is why they were replaced. This value is mirrored into each agent's `model:` frontmatter key and into its run-banner row; helpers/agent-lint.sh fails on any drift between the three.",
-  "_claude_resolves_to": "As of 2026-07-31: opus → Claude Opus 5 ($5/$25 per MTok) · sonnet → Claude Sonnet 5 ($3/$15, introductory $2/$10 through 2026-08-31) · haiku → Claude Haiku 4.5 ($1/$5, 200K context vs 1M on the others).",
+  "_claude_resolves_to": "As of 2026-11-03: opus → Claude Opus 5.5 ($4/$20 per MTok) · sonnet → Claude Sonnet 5.5 ($2/$10) · haiku → Claude Haiku 5.5 ($0.10/$0.50 up to 100K-token prompts). All three have a 1M context window; Claude Haiku 4.5, the haiku before 5.5, had 200K. The context-window notifier does not rely on this note: it reads the model id from the transcript (scripts/lib/model-context.json).",
   "tiers": {
     "reasoning": {
       "_roles": "architecture, planning, refactoring, security analysis, onboarding decisions",

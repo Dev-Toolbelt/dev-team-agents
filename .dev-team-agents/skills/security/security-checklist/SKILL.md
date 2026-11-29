@@ -25,7 +25,7 @@ Two agents load this checklist. They do **not** run the same checks. Read this s
 | A08 Integrity Failures | CI/CD integrity, deserialization, SRI hashes |
 | A10 SSRF | URL allowlists, internal address blocking, metadata endpoints |
 | HTTP Security Headers | Presence and correctness of every header |
-| LGPD / GDPR | Legal basis, DPAs, cross-border transfers, breach process |
+| LGPD / GDPR | Legal basis, DPAs, cross-border transfers, breach deadlines (LGPD 3 business days, GDPR 72h), subject requests, minors |
 | Secrets & Credentials | Secret managers, git history, DB user privileges, key rotation |
 
 **Owned by behavioral QA — the security audit assumes QA covers these and does not duplicate them:**
@@ -133,15 +133,31 @@ Permissions-Policy: geolocation=(), microphone=(), camera=()
 
 ## LGPD / GDPR Checklist
 
-- [ ] Personal data inventory documented (what, where, who accesses)
-- [ ] Legal basis for processing documented (consent, legitimate interest, contract)
-- [ ] Consent collected explicitly and stored with timestamp
-- [ ] Data minimization — only collect what's needed
-- [ ] Right to access: endpoint/process to export user data
-- [ ] Right to erasure: process to delete or anonymize user data
-- [ ] Data breach notification process defined (72h for GDPR)
-- [ ] Third-party processors (subprocessors) have DPA (Data Processing Agreement)
-- [ ] Cross-border transfers use Standard Contractual Clauses (GDPR) or equivalent
+Apply the LGPD block when the project processes personal data of people in Brazil, the GDPR block for the EU; both can apply. Legal deadlines are facts to confirm against the current official text, not legal advice.
+
+**Common to both**
+- [ ] Personal data inventory documented (what, where, who accesses, which third parties receive it)
+- [ ] Legal basis recorded per processing activity (consent, legitimate interest, contract, legal obligation)
+- [ ] Consent collected explicitly, stored with timestamp and version, and revocable as easily as it was given
+- [ ] Data minimization — only collect what's needed; retention period defined per category, with deletion or anonymization at the end
+- [ ] Right of access and portability: endpoint or process to export the subject's data
+- [ ] Right to erasure: process to delete or anonymize, including replicas and backups on their rotation
+- [ ] Processors and subprocessors have a data processing agreement
+- [ ] Records of processing activities kept; impact assessment written for high-risk processing
+
+**LGPD (Lei 13.709/2018)** — for a small processing agent, deadlines may be doubled (verify in Res. CD/ANPD nº 2/2022 before applying the ones below)
+- [ ] Security incident that may cause relevant risk or damage: communicated to the ANPD and to the affected subjects within **3 business days** of awareness (Resolução CD/ANPD nº 15/2024, Arts. 6 and 9) — never the GDPR 72h
+- [ ] Internal record of security incidents kept, including those not communicated (retention period: verify in Res. CD/ANPD nº 15/2024)
+- [ ] Data subject's complete declaration delivered within **15 days** of the request (LGPD Art. 19, II)
+- [ ] Encarregado (data protection officer) appointed and publicly identified, or — for a small processing agent — the alternative communication channel (verify scope in Res. CD/ANPD nº 2/2022 and nº 18/2024)
+- [ ] Records of processing (Art. 37) and, when required, the data protection impact report (RIPD, Art. 38)
+- [ ] International transfers rest on an Art. 33 mechanism (adequacy decision or ANPD standard contractual clauses — verify the current resolution, e.g. Res. CD/ANPD nº 19/2024)
+- [ ] Product directed at or likely accessed by children or adolescents: assessed against Lei nº 15.211/2025 (Estatuto Digital da Criança e do Adolescente) and its regulating decrees (verify which are in force)
+
+**GDPR**
+- [ ] Personal data breach notified to the supervisory authority within 72 hours of awareness where required (Art. 33), and to data subjects without undue delay when the risk is high (Art. 34)
+- [ ] Subject access requests answered within one month (Art. 12(3))
+- [ ] Cross-border transfers use Standard Contractual Clauses or another Chapter V mechanism
 
 ---
 

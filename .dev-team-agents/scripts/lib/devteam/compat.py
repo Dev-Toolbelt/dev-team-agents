@@ -395,6 +395,7 @@ def client_declaration(flag_value=None, environ=None):
 #: reason beside each entry because several were judgment calls and a bare list invites
 #: the next person to re-decide them from the name alone.
 MUTATING = {
+    ("workflow", "run"): "creates the project folder, binds it, writes client inputs and the run record",
     ("store", "install"): "writes a new version into the core store",
     ("store", "use"): "rewrites the `current` pointer every bound project resolves through",
     ("store", "gc"): "removes installed versions with --apply; classified by what the "
@@ -458,6 +459,8 @@ MUTATING = {
     "quarantines the one it replaces with --replace (ADR-0020)",
     ("skills", "remove"): "moves a global skill into the store's quarantine, or unlinks a "
     "symlinked one (ADR-0020)",
+    ("tools", "install"): "downloads the pinned helper tools into the user's bin and tools "
+    "directories, outside the store (ADR-0060)",
     ("doctor",): "repairs what it finds — it rewrites the directory pointers, relocates a "
     "moved registry entry, and reassigns identity with --reassign-identity. Read the "
     "actions it returns, not the word 'diagnose', before reclassifying this one",
@@ -468,6 +471,10 @@ MUTATING = {
 #: precisely what must keep working — including `compat` itself, or a client that has
 #: fallen behind could not ask how far behind it is.
 READ_ONLY = {
+    ("workflow", "list"): "reads the workflow definitions",
+    ("workflow", "preflight"): "checks whether a run could start; writes nothing",
+    ("workflow", "status"): "reads the stored run record",
+    ("workflow", "artifact"): "reads the documents a step produced",
     ("path",): "resolves store locations; creates nothing",
     ("version",): "reports installed versions and the compat block",
     ("compat",): "the question itself — gating it would leave an incompatible client no "
@@ -511,6 +518,8 @@ READ_ONLY = {
     "and the decisions record; writes nothing",
     ("tasks", "trace"): "reads one session's execution trace in the project's machine-local "
     "state directory; writes nothing",
+    ("tasks", "graph"): "reads one project's session records and execution traces and joins "
+    "them for the canvas; writes nothing",
     ("cred", "backends"): "probes which secret stores this machine offers",
     ("backlog", "ready"): "reads the sprint files and the machine-local claims record; writes nothing",
     ("backlog", "lint"): "reads the sprint files; writes nothing",
@@ -526,6 +535,7 @@ READ_ONLY = {
     ("catalog", "show"): "read-only browse",
     ("skills", "list"): "reads the providers' global skill directories; creates nothing",
     ("skills", "show"): "reads one global skill; creates nothing",
+    ("tools", "list"): "looks the pinned helper tools up on PATH; creates nothing",
 }
 
 
@@ -544,6 +554,8 @@ STORE_NEUTRAL = {
     "protect here; the remote write is gated by --allow-write (ADR-0031)",
     ("qa", "auth"): "writes a browser session file (or removes them with `clean`) in the machine-local "
     "qa-sessions directory and appends audit lines (ADR-0054); no declared store shape",
+    ("workflow", "export"): "writes one file or zip the caller names with --to, outside the store and "
+    "outside the project; it touches no declared store shape",
     ("auth", "login"): "signs in; writes the machine-local session and entitlement records, "
     "which are not declared store shapes",
     ("auth", "logout"): "removes the machine-local session and entitlement records",

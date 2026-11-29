@@ -9,7 +9,7 @@ Ejecuta un health check ocasionalmente: 'Haz un health check en este proyecto' �
 Usa /devteam:security antes de cualquier release o después de tocar código de auth, permisos o manejo de datos.
 El session-summary.md es leído por agentes al inicio — mantenerlo actualizado significa que los agentes retoman el contexto de tu última sesión sin hacer preguntas repetidas.
 Usa /devteam:dba al agregar migraciones o modificar esquemas — el database-specialist detecta índices faltantes y problemas de bloqueo antes de que lleguen a producción.
-Establece auto_update: true en preferences.json para recibir actualizaciones automáticas de dev-team-agents cuando se publiquen nuevas versiones.
+Ejecuta /devteam:update para comprobar si hay una versión nueva de dev-team-agents y aplicarla.
 Usa /devteam:docs para generar changelogs, runbooks y notas de versión desde tu historial git.
 Los skills específicos de stack (Next.js, Laravel, Vue, etc.) son cargados automáticamente por los agentes cuando se detectan — revisa .claude/skills/ para ver qué está disponible.
 Usa /devteam:tester cuando solo necesitas agregar o actualizar pruebas — evita activar al equipo completo cuando el alcance es solo cobertura.

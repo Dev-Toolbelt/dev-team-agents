@@ -7,6 +7,8 @@ description: Delegation mechanics — execution gate, autonomous sprint protocol
 
 Reference material for an agent that plans work and delegates every implementation step to
 specialized subagents via the Task tool. The orchestrator never writes implementation code.
+Whoever runs the main session applies it: a command that orchestrates, or the `orchestrator`
+persona (`agents/orchestrator.md`), which is never itself a spawn target.
 
 ---
 
@@ -126,6 +128,7 @@ model-identity skill — the orchestrator never names a model.
 
 | Agent | Tier | Role |
 |---|---|---|
+| `software-architect` | `reasoning` | Architecture decisions, contracts, ADRs |
 | `backend-developer` | `backend-exec` | Server-side implementation |
 | `frontend-developer` | `frontend` | Client-side implementation |
 | `mobile-developer` | `backend-exec` | Mobile implementation |
@@ -189,6 +192,12 @@ run.**
 Fill the summary from what came back. A subagent that returned no banner is reported `NOT RUN`.
 Never compose a banner yourself to fill the row — writing evidence you did not receive defeats the
 only check that can catch a phantom spawn.
+
+A returned banner is also checked against the spawn prompt: paths the agent touched outside the
+scope you gave it are a finding to report, not extra work to accept. On Claude Code and Codex a
+SubagentStop hook already sends an agent back once when its banner or review marker is missing
+(ADR-0062); a result that still lacks it is reported `FAILED` with what is missing, never retried a
+third time, and the user decides how to continue.
 
 ### 4. Liveness — "still running" is a claim, not a default
 
@@ -284,7 +293,9 @@ same stalled-looking pile as an un-followed-up subagent.
 A subagent's final message is the only thing that reaches the orchestrator's context (see check 3
 above) — every other line it produced along the way is invisible to you but still cost real tokens
 to generate. That final message must be a **report**, not a transcript: what was done, key
-decisions, files touched, and the run banner. Nothing else.
+decisions (with the `Assumptions` and `Answered from` lists of
+`skills/shared/interaction-patterns/SKILL.md` § Documented Answer First when any exist), files
+touched, and the run banner. Nothing else.
 
 Every spawn prompt MUST include this instruction **verbatim, as the literal closing line of the
 prompt text** — not a paraphrase, not a reference to a skill the subagent is trusted to recall:
@@ -363,7 +374,8 @@ than one or two parallel spawns.
    If the scope is unclear, ask the user which areas to delegate.
 
 2. **Spawn via the Task tool.** Each prompt must include: the task description from the closed
-   scope; `WORKTREE_PATH=<path>` and `BRANCH=<branch>`; references to `docs/development/`
+   scope; `PLAN_APPROVED: <where the user approved it>` when the user approved the plan
+   (`skills/shared/plan-mode/SKILL.md`); `WORKTREE_PATH=<path>` and `BRANCH=<branch>`; references to `docs/development/`
    (`architecture.md`, `tech-stack.md`, `code-standards.md`) and any relevant ADR; and the
    instruction: "Read the architecture documents before implementing, then load
    `skills/shared/model-identity/SKILL.md` and announce your model. All file operations MUST target

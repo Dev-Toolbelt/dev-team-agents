@@ -18,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from . import permissions, shells
+from . import paths, permissions, shells
 from .errors import ConflictError, EnvError
 
 ALL_PROVIDERS = ("claude", "opencode", "codex")
@@ -151,6 +151,9 @@ _ENV_PASSTHROUGH = (
     "LC_ALL",
     "TMPDIR",
     "DEVTEAM_HOME",
+    # Test-only: makes po_link_skills skip `ln -s`, so a Windows runner (which holds the
+    # symlink privilege) exercises the junction branch (ADR-0069).
+    "DEVTEAM_TEST_NO_SYMLINK",
     "TERM",
     # Windows (Git Bash, python, mktemp) cannot start or find a temp dir without
     # these; all are absent on POSIX, so passing them through changes nothing there.
@@ -188,9 +191,15 @@ def _run_installer(script, version_dir, project_root, extra_args=None):
         raise EnvError("installer not found in the core version: {}".format(script))
     bash = shells.bash_path()
     if bash is None:
+        if shells.is_windows():
+            raise EnvError(
+                "Git Bash is required to run {} but was not found".format(script.name),
+                hint="Looked for {}. Install Git for Windows (or put its cmd or bin folder on PATH) "
+                "and retry.".format(shells.GIT_BASH_SEARCH),
+            )
         raise EnvError(
             "bash is required to run {} but was not found on PATH".format(script.name),
-            hint="On Windows, install Git for Windows (which provides bash) and retry.",
+            hint="Install bash and retry.",
         )
     command = [bash, str(script), "--source", str(version_dir)]
     if extra_args:
@@ -441,7 +450,7 @@ def is_v2_render(rel, dest, version_dir):
     if rel.parent.as_posix() == ".codex/skills" and rel.name.startswith("devteam-"):
         # The renderer writes one SKILL.md per command and nothing else: a skill
         # holding anything more has been extended by the project and stays its own.
-        if dest.is_symlink() or not dest.is_dir():
+        if paths.is_link(dest) or not dest.is_dir():
             return False
         if [item.name for item in dest.iterdir()] != ["SKILL.md"]:
             return False
@@ -449,7 +458,10 @@ def is_v2_render(rel, dest, version_dir):
         return _has_marker(text) and (_frontmatter(text) or {}).get("name") == rel.name
     if rel.parent.as_posix() == ".opencode/agents" and rel.suffix == ".md":
         text = read_regular_file(dest)
-        return _has_marker(text) and (_frontmatter(text) or {}).get("mode") in _OPENCODE_AGENT_MODES
+        mode = (_frontmatter(text) or {}).get("mode")
+        return _has_marker(text) and (
+            mode in _OPENCODE_AGENT_MODES or (mode == "primary" and rel.stem in OPENCODE_PRIMARY_AGENTS)
+        )
     if rel.as_posix() == OPENCODE_PLUGIN_FILE:
         return _has_marker(read_regular_file(dest))
     if rel.as_posix() == permissions.CODEX_RULES_FILE:
@@ -491,7 +503,7 @@ def delegated_artifacts(provider, project_root, targets):
     records = []
     for rel in targets:
         candidate = root / rel
-        if candidate.exists() or candidate.is_symlink():
+        if candidate.exists() or paths.is_link(candidate):
             records.append({"path": rel, "kind": "delegated", "provider": provider})
     if provider == "codex" and (root / CODEX_HOOKS_FILE).is_file():
         records.append({"path": CODEX_HOOKS_FILE, "kind": "codex-hooks", "provider": provider})
@@ -565,6 +577,11 @@ CODEX_MANAGED_EVENTS = (
 )
 # "subagent" is what earlier renders wrote (migrate must still take them over); "all" is current.
 _OPENCODE_AGENT_MODES = ("subagent", "all")
+
+#: Agents the renderer writes with `mode: primary` (ADR-0062). Mirrors
+#: `render_provider.OPENCODE_PRIMARY_AGENTS`; a test keeps the two equal. Only a file named
+#: after one of these is taken for ours with that mode, so a project's own primary agent is not.
+OPENCODE_PRIMARY_AGENTS = ("orchestrator",)
 
 #: Where `install-opencode.sh` copies the plugin that wires opencode's hooks.
 OPENCODE_PLUGIN_FILE = ".opencode/plugins/dev-team-agents.ts"

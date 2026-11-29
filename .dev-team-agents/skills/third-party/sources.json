@@ -1,15 +1,35 @@
 {
   "schema": 1,
   "skills": {
+    "animation-performance": {
+      "repo": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "path": "skills/animation-performance",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "sha256": "0e34d8eba79a2a34ba9786b6dc62e7f08b08224e0b1e138d48789940d8aaab98"
+    },
+    "break-ui": {
+      "repo": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "path": "skills/break-ui",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "sha256": "7048b2a633703cc05c0253c5c42c30b8e7aeb14d04157a63b3f581ade546788c"
+    },
     "emil-design-eng": {
       "repo": "emilkowalski/skills",
-      "commit": "2d228630ba1446365f614a108cb8252f1feda202",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
       "path": "skills/emil-design-eng",
       "license": "MIT",
       "license_files": [
         "LICENSE"
       ],
-      "sha256": "ab97dea38a29d6794b44461bb46c7f43a654741d4800462b0d1eac441f4c0ea2"
+      "sha256": "0942487031dd628f0297cb8963bd3eb55b2132461c2c8edb5c567e83d1454b02"
     },
     "impeccable": {
       "repo": "pbakaus/impeccable",
@@ -24,6 +44,49 @@
         "NOTICE.md"
       ],
       "sha256": "ee49fd5455606f49f2f162277e904da6e0eec2b661c674ed2fa0c9358badbfe7"
+    },
+    "mobile-native": {
+      "repo": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "path": "skills/mobile-native",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "sha256": "4e180ba772081ba4b00d65ac3aa50f8cf5c3e6732e6b765f9b65ebe8c2e04d94"
+    },
+    "modern-web-guidance": {
+      "repo": "GoogleChrome/modern-web-guidance",
+      "commit": "4dd968349e54ca45a05dd5c818fb035c9054b022",
+      "path": "skills/modern-web-guidance",
+      "license": "Apache-2.0",
+      "license_files": [
+        "LICENSE"
+      ],
+      "sha256": "138c8e3420be14e56b7b1e6c9330204542a7795b1b8a705da1ab1502b788ec08"
+    },
+    "review-animations": {
+      "repo": "emilkowalski/skills",
+      "commit": "64eb3deb9a5fbfa041faf783e0bc3fd635872e9c",
+      "path": "skills/review-animations",
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "sha256": "c5e5684ba99f294979d0f29b9e4972fe1b0f5263ea170dab5b0851588f3504f7"
+    },
+    "security-audit": {
+      "repo": "cloudflare/security-audit-skill",
+      "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
+      "path": "skills/security-audit",
+      "exclude": [
+        "*.test.cjs"
+      ],
+      "license": "MIT",
+      "license_files": [
+        "LICENSE"
+      ],
+      "sha256": "c713eab68698002338da193cb8f4b5b9a1a6b44190f493119358dbdfd5ffbe45"
     },
     "stop-slop": {
       "repo": "hardikpandya/stop-slop",

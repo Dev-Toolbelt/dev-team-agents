@@ -1,0 +1,1410 @@
+"""Project workflows: a definition read from data, run step by step with an event stream (ADR-0073).
+
+A workflow is ``scripts/lib/devteam/workflows/<name>.json``. This module loads and validates it, expands its
+step arguments, runs the steps in order and keeps the last run of a project as
+``workflow-run.json`` in the project's machine-local state directory (a machine-local record, see
+``paths.MACHINE_LOCAL_RECORDS``): step states, timestamps, provider, repository, the bind ``mode`` (a record
+written without it means ``auto``) and the input paths as
+copied into the project. It holds no token and no file content.
+
+Three seams belong to other modules and are reached through ``Seams``:
+
+* ``project_step`` runs the built-in ``project`` step and contributes preflight checks;
+* ``headless`` runs one provider command without a terminal and reports whether a provider can;
+* ``inputs`` validates and copies the client's files into the project.
+
+``Context`` is what the seams receive as ``ctx``: ``root`` (``Path`` of the project folder),
+``provider``, ``repository`` (``owner/name``), ``visibility`` (``private`` or ``public``),
+``mode`` (the bind mode, one of ``bind.MODES``), ``record`` (the ``RunRecord`` handle; ``record.data`` is the live dict), ``workflow`` (the loaded
+definition) and ``inputs`` (project-relative paths per input key, empty until intake).
+
+Events go to ``emit(event)`` as the ADR describes them: ``run``, ``step``, ``substep``, ``finding``,
+``activity`` and ``end``. ``should_stop()`` turns true when the run's stdin closes; a step that did not complete is then
+marked ``interrupted`` (a step that came back ``done`` stays ``done``) and the run ends with reason
+``stdin-closed`` before the next step. One run holds a per-project lock for its whole length.
+
+Placeholders in a step's ``args`` are documented in the ``_comment`` of each definition.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import secrets
+import stat
+import sys
+import threading
+import time
+import unicodedata
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+from . import bind as bind_module
+from . import jsonio, lock, paths, project
+from .errors import ConflictError, DevteamError, UsageError
+
+_LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _LIB not in sys.path:
+    sys.path.append(_LIB)
+import docs_root  # noqa: E402
+
+SCHEMA = 1
+RUN_FILE = "workflow-run.json"
+WORKFLOWS_DIR = Path(__file__).resolve().parent / "workflows"
+LOCK_TIMEOUT = 5.0
+#: A document larger than this is reported by path and kind only.
+MAX_ARTIFACT_BYTES = 256 * 1024
+IMAGE_EXTENSIONS = ("png", "jpg", "jpeg", "webp", "svg")
+LISTED_IMAGE_EXTENSIONS = ("png", "jpg", "jpeg", "webp", "svg", "gif")
+MAX_LISTED_FILES = 200
+MAX_EXPORT_BYTES = 200 * 1024 * 1024
+MAX_EXPORT_FILES = 2000
+MAX_EXPORT_DEPTH = 8
+EXPORT_FILE_BYTES = 20 * 1024 * 1024
+EXPORT_EXTENSIONS = ("png", "jpg", "jpeg", "webp", "svg", "gif", "md", "txt", "pdf", "html", "css", "json")
+ZIP_DATE = (1980, 1, 1, 0, 0, 0)
+ZIP_MODE = 0o100644
+STEP_KINDS = ("builtin", "command")
+VISIBILITIES = ("private", "public")
+DEFAULT_MODE = "auto"
+
+#: Names the operating system adds to a folder on its own; they do not make a folder non-empty.
+OS_NOISE = frozenset({".DS_Store", ".localized", "Thumbs.db", "desktop.ini"})
+
+#: What an unattended session must never change, as paths relative to the project. A directory
+#: entry (trailing slash) is hashed file by file. The snapshot is taken before each command step
+#: and compared after it; a difference fails the step and nothing is committed for it. A link (a bound
+#: project links these into the store) is recorded by its target string and never followed. The
+#: baseline is taken once per run, before the first command step, and kept in the run record: a
+#: resumed run compares against it, so a change that failed one step never becomes the next session's
+#: starting point. The settings
+#: the provider launch map passes are the first barrier; this is the check that does not depend on
+#: the provider's permission model holding.
+PROTECTED_PATHS = (
+    ".git/config",              # remotes, credential helpers, hooksPath: the next push or commit runs what it says
+    ".git/hooks/",              # scripts git runs on commit and push
+    ".husky/",                  # hook scripts a package manager installs into git
+    ".claude/settings.json",    # Claude Code hooks, permissions and MCP servers
+    ".claude/settings.local.json",  # the same, machine-local
+    ".codex/config.toml",       # Codex hooks, MCP servers and sandbox mode
+    ".opencode/opencode.json",  # opencode plugins, MCP servers and permissions
+    ".opencode/opencode.jsonc",  # the same, with comments
+    "opencode.json",            # opencode project config at the root
+    "opencode.jsonc",           # the same, with comments
+    ".claude/agents/",          # agent definitions the next Claude Code session loads (often links into the store)
+    ".claude/commands/",        # slash commands the next session runs
+    ".claude/skills/",          # skills the next session loads
+    ".codex/agents/",           # Codex custom agents; the hash list is Codex's only barrier here
+    ".codex/skills/",           # Codex skills and command skills the next session loads
+    ".opencode/agents/",        # opencode agents the next session loads
+    ".github/workflows/",       # CI that runs with the repository's secrets after the push
+    ".dev-team-agents/project.json",  # the project's identity and docs layout
+    ".dev-team-agents/scripts/",  # hook scripts a session runs; real files in copy and vendored binds
+    ".dev-team-agents/agents/",  # agent definitions the next session loads; real files in copy and vendored binds
+    ".dev-team-agents/commands/",  # command bodies the next session runs; real files in copy and vendored binds
+    ".dev-team-agents/skills/",  # skill bodies the next session loads; real files in copy and vendored binds
+    ".dev-team-agents/templates/",  # templates agents copy from; real files in copy and vendored binds
+    ".dev-team-agents/plugins/",  # plugin manifests and hooks; real files in copy and vendored binds
+    ".codex/hooks.json",        # hooks a Codex session runs; a regular project file in every bind mode
+    ".codex/rules/",            # permission rules a Codex session loads; regular project files in every bind mode
+    # Instruction files every later session loads in full as the project's own rules, attended ones
+    # included. A line a client file talked one step into writing here would stop being untrusted
+    # content for every session after it. No command a workflow runs writes any of them.
+    "CLAUDE.md",
+    "CLAUDE.local.md",
+    ".claude/CLAUDE.md",
+    ".claude/rules/",
+    "AGENTS.md",
+    "AGENTS.override.md",
+    ".agents/",
+    ".mcp.json",                # MCP servers the next attended session would be offered
+)
+
+_EXT = re.compile(r"^[a-z0-9]+$")
+_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_TOKEN = re.compile(
+    r"^\{(?P<kind>inputs|doc|inputs_dir|beside)(?::(?P<key>[a-z0-9-]+))?(?::(?P<mode>[A-Za-z0-9._/-]+))?\}$"
+)
+_BESIDE_PATH = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
+_REPOSITORY = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
+
+
+def _now():
+    """Epoch seconds, the form the task-board records and the app already use."""
+    return int(time.time())
+
+
+def default_seams():
+    from . import headless, inputs, project_step
+
+    return SimpleNamespace(project_step=project_step, headless=headless, inputs=inputs)
+
+
+# ── definitions ─────────────────────────────────────────────────────────────
+
+
+def _validate_definition(data, name):
+    def bad(why):
+        raise UsageError("workflow {!r} is malformed: {}".format(name, why))
+
+    if not isinstance(data, dict) or data.get("name") != name:
+        bad("`name` must equal the file name")
+    input_keys = set()
+    for item in data.get("inputs") or []:
+        key = item.get("key") if isinstance(item, dict) else None
+        if not isinstance(key, str) or not _ID.match(key) or key in input_keys:
+            bad("each input needs a unique `key`")
+        if not isinstance(item.get("min", 0), int) or not isinstance(item.get("extensions", []), list):
+            bad("input {!r} has a bad `min` or `extensions`".format(key))
+        input_keys.add(key)
+    steps = data.get("steps")
+    if not isinstance(steps, list) or not steps:
+        bad("`steps` must be a non-empty list")
+    docs = docs_root.layouts_map()["docs"]
+    seen = set()
+    for step in steps:
+        sid = step.get("id") if isinstance(step, dict) else None
+        if not isinstance(sid, str) or not _ID.match(sid) or sid in seen:
+            bad("each step needs a unique `id`")
+        seen.add(sid)
+        if step.get("kind") not in STEP_KINDS or not isinstance(step.get("title"), str):
+            bad("step {!r} needs a `title` and a `kind` of builtin or command".format(sid))
+        if step["kind"] == "command":
+            if not isinstance(step.get("command"), str) or not _ID.match(step["command"]) or not isinstance(step.get("args"), list):
+                bad("command step {!r} needs `command` and `args`".format(sid))
+            for arg in step["args"]:
+                match = _TOKEN.match(arg) if isinstance(arg, str) and arg.startswith("{") else None
+                if isinstance(arg, str) and arg.startswith("{") and not match:
+                    bad("step {!r} has an unknown placeholder {!r}".format(sid, arg))
+                if match and match["kind"] == "inputs" and match["key"] not in input_keys:
+                    bad("step {!r} names the unknown input {!r}".format(sid, match["key"]))
+                if match and match["kind"] in ("doc", "beside") and match["key"] not in docs:
+                    bad("step {!r} names the unknown document {!r}".format(sid, match["key"]))
+                if match and match["kind"] in ("inputs", "doc", "beside") and not match["key"]:
+                    bad("step {!r} has a placeholder without a key".format(sid))
+                if match and match["kind"] == "inputs_dir" and (match["key"] or match["mode"]):
+                    bad("step {!r}: {{inputs_dir}} takes no key or mode".format(sid))
+                if match and not _mode_ok(match):
+                    bad("step {!r} has a placeholder with a bad suffix {!r}".format(sid, arg))
+            if "profile" in step and not isinstance(step["profile"], str):
+                bad("step {!r} has a `profile` that is not a string".format(sid))
+            commit = step.get("commit")
+            if commit is not None:
+                paths = commit.get("paths") if isinstance(commit, dict) else None
+                if not isinstance(commit.get("message") if isinstance(commit, dict) else None, str) or not paths:
+                    bad("step {!r} needs a `commit` with a `message` and `paths`".format(sid))
+                extensions = commit.get("extensions")
+                if extensions is not None and (not isinstance(extensions, list) or not extensions
+                                               or not all(isinstance(e, str) and _EXT.match(e) for e in extensions)):
+                    bad("step {!r} has a commit `extensions` that is not a list of plain extensions".format(sid))
+                for option in ("max_file_bytes", "max_text_bytes", "max_files"):
+                    limit = commit.get(option)
+                    if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool) or limit < 1):
+                        bad("step {!r} has a commit `{}` that is not a positive integer".format(sid, option))
+                for path in paths:
+                    match = _TOKEN.match(path) if isinstance(path, str) else None
+                    if not match or match["kind"] not in ("doc", "beside") or match["key"] not in docs or not _mode_ok(match):
+                        bad("step {!r} commits a path that is not a {{doc:…}} or {{beside:…}} placeholder".format(sid))
+        keys = set()
+        for artifact in step.get("artifacts") or []:
+            if not isinstance(artifact, dict):
+                bad("step {!r} has a malformed artifact".format(sid))
+            if "beside" in artifact:
+                ok = (artifact["beside"] in docs and isinstance(artifact.get("key"), str)
+                      and _safe_relative(artifact.get("path")))
+            else:
+                ok = artifact.get("doc") in docs
+            if ok and "ext" in artifact and not (isinstance(artifact["ext"], str) and _EXT.match(artifact["ext"])):
+                ok = False
+            if ok and "show" in artifact and not isinstance(artifact["show"], bool):
+                ok = False
+            if not ok:
+                bad("step {!r} has an artifact naming an unknown document or an unsafe path".format(sid))
+            key = _artifact_key(artifact)
+            if key in keys:
+                bad("step {!r} has two artifacts with the key {!r}".format(sid, key))
+            keys.add(key)
+    return data
+
+
+def _safe_relative(path):
+    """A relative path of plain segments: no ``..``, no absolute path, no empty segment."""
+    return (isinstance(path, str) and bool(_BESIDE_PATH.match(path))
+            and not any(part in (".", "..") for part in path.split("/")))
+
+
+def _mode_ok(match):
+    mode = match["mode"]
+    if match["kind"] == "inputs":
+        return mode in (None, "first-image")
+    if match["kind"] == "beside":
+        return _safe_relative(mode)
+    return mode is None
+
+
+def _artifact_key(artifact):
+    if "beside" in artifact:
+        return artifact["key"]
+    return artifact["doc"] + ("." + artifact["ext"] if artifact.get("ext") else "")
+
+
+def _beside(doc_path, key, relative):
+    """``relative`` inside the directory that holds the document ``key``."""
+    path = doc_path(key)
+    if not path:
+        raise UsageError("the document {!r} has no path under this docs layout".format(key))
+    parent = Path(path).parent.as_posix()
+    return relative if parent in ("", ".") else "{}/{}".format(parent, relative)
+
+
+def load_definition(name):
+    if not isinstance(name, str) or not _NAME.match(name):
+        raise UsageError("not a workflow name: {!r}".format(name))
+    path = WORKFLOWS_DIR / "{}.json".format(name)
+    data = jsonio.read_json(path)
+    if data is None:
+        raise UsageError("no workflow named {!r}".format(name), hint="devteam workflow list")
+    return _validate_definition(data, name)
+
+
+def _summary(definition):
+    # What a client offers in its file picker: only what this machine can actually read.
+    readable = default_seams().inputs.readable_extensions
+    return {
+        "name": definition["name"],
+        "title": definition.get("title", definition["name"]),
+        "description": definition.get("description", ""),
+        "steps": [
+            {
+                "id": s["id"],
+                "title": s["title"],
+                "approx_minutes": s.get("approx_minutes"),
+                "kind": s["kind"],
+            }
+            for s in definition["steps"]
+        ],
+        "inputs": [
+            {
+                "key": i["key"],
+                "label": i.get("label", i["key"]),
+                "min": i.get("min", 0),
+                "extensions": readable(list(i.get("extensions", []))),
+            }
+            for i in definition.get("inputs", [])
+        ],
+    }
+
+
+def list_workflows():
+    names = sorted(p.stem for p in WORKFLOWS_DIR.glob("*.json")) if WORKFLOWS_DIR.is_dir() else []
+    return [_summary(load_definition(n)) for n in names]
+
+
+def doc_relative_path(root, key):
+    return docs_root.doc_path(str(root), key)
+
+
+def expand_args(args, inputs, inputs_dir, doc_path):
+    """The concrete argument list for a step.
+
+    ``inputs`` maps a key to its project-relative paths, ``inputs_dir`` is the project-relative
+    client-inputs directory and ``doc_path(key)`` resolves a document key.
+    """
+    out = []
+    for arg in args:
+        match = _TOKEN.match(arg)
+        if not match:
+            out.append(arg)
+        elif match["kind"] == "inputs_dir":
+            out.append(inputs_dir)
+        elif match["kind"] == "doc":
+            path = doc_path(match["key"])
+            if not path:
+                raise UsageError("the document {!r} has no path under this docs layout".format(match["key"]))
+            out.append(path)
+        elif match["kind"] == "beside":
+            out.append(_beside(doc_path, match["key"], match["mode"]))
+        else:
+            files = list(inputs.get(match["key"]) or [])
+            if match["mode"] == "first-image":
+                files = [f for f in files if f.rsplit(".", 1)[-1].lower() in IMAGE_EXTENSIONS][:1]
+            if not files:
+                raise UsageError("no {} among the {!r} files".format(
+                    "image" if match["mode"] else "file", match["key"]))
+            out.extend(files)
+    return out
+
+
+# ── the run record ──────────────────────────────────────────────────────────
+
+
+class RunRecord:
+    """The run record of one project. ``data`` is the live dict; ``save`` persists it once bound."""
+
+    def __init__(self, root, data=None):
+        self.root = Path(root)
+        self.data = data
+
+    def path(self):
+        try:
+            if project.load(self.root) is None:
+                return None
+            return Path(project.state_dir(self.root)) / RUN_FILE
+        except DevteamError:
+            return None
+
+    def save(self):
+        path = self.path()
+        if path is None or self.data is None:
+            return False
+        jsonio.ensure_dir(path.parent)
+        with lock.Lock(str(path)[: -len(".json")] + ".lock", timeout=LOCK_TIMEOUT, stale_after=30.0):
+            jsonio.write_json_atomic(path, self.data)
+        return True
+
+    @classmethod
+    def load(cls, root):
+        record = cls(root)
+        path = record.path()
+        data = jsonio.read_json(path) if path is not None else None
+        if isinstance(data, dict) and data.get("schema") == SCHEMA and isinstance(data.get("steps"), list):
+            record.data = data
+        return record
+
+
+class Context:
+    def __init__(self, root, provider, repository, visibility, record, workflow, inputs=None, mode=DEFAULT_MODE):
+        self.root = Path(root)
+        self.provider = provider
+        self.repository = repository
+        self.visibility = visibility
+        self.mode = mode
+        self.record = record
+        self.workflow = workflow
+        self.inputs = inputs or {}
+
+
+class StopFlag:
+    """Turns true once, with the reason; set by the stdin watcher or by a caller."""
+
+    def __init__(self):
+        self._event = threading.Event()
+        self.reason = None
+
+    def set(self, reason):
+        if self.reason is None:
+            self.reason = reason
+        self._event.set()
+
+    def __call__(self):
+        return self._event.is_set()
+
+
+def _stdin_watchable():
+    """True when closing stdin can mean "stop": a pipe or socket somebody holds, or a terminal.
+
+    Anything else (no stdin, `/dev/null`, a file) is already at end of input when the run starts.
+    Watching it would stop the run before its first step and report that as a clean end.
+    """
+    try:
+        mode = os.fstat(sys.stdin.fileno()).st_mode
+        return stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or sys.stdin.isatty()
+    except (AttributeError, OSError, ValueError):
+        return False
+
+
+def _watch_stdin(stop):
+    try:
+        while sys.stdin.read(4096):
+            pass
+    except (OSError, ValueError):
+        pass
+    stop.set("stdin-closed")
+
+
+# ── preflight ───────────────────────────────────────────────────────────────
+
+
+def _check(check_id, ok, message, fix=None):
+    return {"id": check_id, "ok": bool(ok), "message": message, "fix": fix}
+
+
+def _content_names(root):
+    return [n for n in os.listdir(str(root)) if n not in OS_NOISE and not n.startswith("._")]
+
+
+def _is_this_project(root, name):
+    """A bound project whose stored run record is of this workflow: the resume case."""
+    record = RunRecord.load(root)
+    return bool(record.data and record.data.get("workflow") == name)
+
+
+def _folder_check(root, name):
+    root = Path(root)
+    if root.exists() and not root.is_dir():
+        return _check("folder", False, "{} is not a folder".format(root), "Choose a folder, not a file.")
+    if root.is_dir():
+        if not os.access(str(root), os.W_OK):
+            return _check("folder", False, "{} is not writable".format(root), "Choose a folder you can write to.")
+        if _content_names(root) and not _is_this_project(root, name):
+            return _check("folder", False, "{} already has content".format(root),
+                          "Choose a new or empty folder for the project.")
+        return _check("folder", True, "{} exists".format(root))
+    parent = root.parent
+    if not parent.is_dir() or not os.access(str(parent), os.W_OK):
+        return _check("folder", False, "{} cannot be created".format(root),
+                      "Choose a folder inside a directory that exists and is writable.")
+    return _check("folder", True, "{} will be created".format(root))
+
+
+def preflight(root, name, provider=None, repository=None, visibility="private", inputs=None, seams=None,
+              skip_inputs=False, mode=None):
+    """The checks a run needs; writes nothing. ``ready`` is true only when every check is ok."""
+    seams = seams or default_seams()
+    definition = load_definition(name)
+    ctx = Context(root, provider, repository, visibility, RunRecord(root), definition, inputs, mode or DEFAULT_MODE)
+    checks = [_folder_check(root, name)]
+    if not skip_inputs:
+        checks.extend(seams.inputs.check(definition, inputs or {}))
+    if not provider:
+        checks.append(_check("provider", False, "No provider chosen.", "Pass --provider."))
+    else:
+        cap = seams.headless.capability(provider)
+        checks.append(_check(
+            "provider",
+            cap["headless"],
+            "{} can run workflows.".format(provider) if cap["headless"]
+            else cap.get("why") or "{} cannot run workflows yet.".format(provider),
+            None if cap["headless"] else "Choose another provider.",
+        ))
+        if cap["headless"]:
+            # Asked before anything is created: a run that finds this out at its second step has
+            # already made the repository. A tool that cannot say (`ok` is None) does not block.
+            signed = seams.headless.signin(provider)
+            check = _check("provider-auth", signed["ok"] is not False, signed["message"], signed.get("fix"))
+            check["command"] = signed.get("command")
+            checks.append(check)
+    commands = [s["command"] for s in definition["steps"] if s["kind"] == "command"]
+    if commands:
+        # The session loads its commands from the installed core, which may be older than this
+        # code: found here, before a repository exists, instead of at the first agent step.
+        core = seams.headless.unattended_support(commands, root=root)
+        check = _check("core", core["ok"], core["message"], core.get("fix"))
+        check["command"] = core.get("command")
+        checks.append(check)
+    if not repository or not _REPOSITORY.match(repository):
+        checks.append(_check("repository", False, "The repository must be written owner/name.",
+                             "Pass --repo owner/name."))
+    elif visibility not in VISIBILITIES:
+        checks.append(_check("visibility", False, "Visibility must be private or public.", "Pass --visibility."))
+    checks.extend(seams.project_step.preflight_checks(ctx))
+    return {"workflow": name, "ready": all(c["ok"] for c in checks), "checks": checks}
+
+
+# ── run ─────────────────────────────────────────────────────────────────────
+
+
+def _new_record(definition, provider, repository, visibility, mode=DEFAULT_MODE):
+    return {
+        "schema": SCHEMA,
+        "run_id": secrets.token_hex(8),
+        "workflow": definition["name"],
+        "provider": provider,
+        "repository": repository,
+        "visibility": visibility,
+        "mode": mode,
+        "inputs": {},
+        "started_at": _now(),
+        "finished_at": None,
+        "status": "running",
+        "steps": [
+            {"id": s["id"], "title": s["title"], "approx_minutes": s.get("approx_minutes"),
+             "status": "pending", "started_at": None, "finished_at": None, "message": None}
+            for s in definition["steps"]
+        ],
+    }
+
+
+def _step_view(record_step):
+    return {k: record_step[k] for k in ("id", "title", "approx_minutes", "status")}
+
+
+def _hash_file(path):
+    try:
+        if paths.is_link(path):
+            return "link:" + paths.read_link(path)
+        digest = hashlib.sha256()
+        with open(path, "rb") as stream:
+            for chunk in iter(lambda: stream.read(65536), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return "unreadable"
+
+
+def snapshot_protected(root):
+    """``{project-relative path: sha256 | None}`` over ``PROTECTED_PATHS``; None means absent."""
+    root = str(root)
+    state = {}
+    for entry in PROTECTED_PATHS:
+        full = os.path.join(root, *entry.rstrip("/").split("/"))
+        if entry.endswith("/"):
+            # `paths.is_link` also sees an NTFS junction, which `os.path.islink` does not
+            # (ADR-0069): a link-mode bind on Windows must not be walked into the store.
+            if not os.path.isdir(full) or paths.is_link(full):
+                state[entry.rstrip("/")] = None if not os.path.lexists(full) else _hash_file(full)
+                continue
+            for folder, dirs, files in os.walk(full, followlinks=False):
+                linked = [d for d in dirs if paths.is_link(os.path.join(folder, d))]
+                dirs[:] = sorted(d for d in dirs if d not in linked)
+                for name in sorted(files + linked):
+                    path = os.path.join(folder, name)
+                    state[os.path.relpath(path, root).replace(os.sep, "/")] = _hash_file(path)
+        else:
+            state[entry] = _hash_file(full) if os.path.lexists(full) else None
+    return state
+
+
+def changed_protected(before, after):
+    return sorted(path for path in set(before) | set(after) if before.get(path) != after.get(path))
+
+
+def run_lock_name(root):
+    digest = hashlib.sha256(os.path.realpath(str(root)).encode("utf-8")).hexdigest()[:24]
+    return "workflow-run-{}".format(digest)
+
+
+def run(root, name, provider, repository, visibility="private", inputs=None, resume=False, emit=None,
+        should_stop=None, watch_stdin=True, seams=None, mode=None):
+    """Run the workflow; returns ``{"reason", "failed_step", "run_id"}``.
+
+    Raises ``UsageError`` before the first event when a preflight check fails and ``ConflictError``
+    when another run of the same project holds the run lock. On ``resume`` the provider, repository
+    and bind mode come from the stored record unless the arguments give them (visibility always
+    from the record: the repository already exists with it). ``mode=None`` means not given: the stored
+    mode, else ``auto``. A given mode replaces the stored one only while the ``project`` step is not
+    done; after that the stored mode stays and one warn ``activity`` says so. A stored mode outside
+    ``bind.MODES`` is a ``UsageError`` before any step runs.
+    """
+    seams = seams or default_seams()
+    emit = emit or (lambda event: None)
+    load_definition(name)
+    root = Path(root).resolve()
+    held = lock.store_lock(run_lock_name(root), timeout=0)
+    try:
+        held.acquire()
+    except ConflictError as exc:
+        raise ConflictError(
+            "another workflow run is already in progress for {}".format(root),
+            hint="Wait for it to finish, or stop it, before starting another.",
+        ) from exc
+    try:
+        return _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop,
+                           watch_stdin, seams, mode)
+    finally:
+        held.release()
+
+
+def _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop, watch_stdin,
+                seams, mode=None):
+    definition = load_definition(name)
+    if should_stop is None:
+        stop = StopFlag()
+        should_stop = stop
+        if watch_stdin and _stdin_watchable():
+            threading.Thread(target=_watch_stdin, args=(stop,), daemon=True).start()
+
+    stored = RunRecord.load(root) if resume else RunRecord(root)
+    mode_locked = False
+    resuming = bool(
+        resume and stored.data and stored.data.get("workflow") == name and stored.data.get("status") != "completed"
+    )
+    if resuming:
+        provider = provider or stored.data.get("provider")
+        repository = repository or stored.data.get("repository")
+        visibility = stored.data.get("visibility") or visibility
+        stored_mode = stored.data.get("mode", DEFAULT_MODE)
+        if stored_mode not in bind_module.MODES:
+            raise UsageError(
+                "the earlier run recorded an unknown bind mode",
+                hint="Start a new run instead of resuming this one.",
+            )
+        recorded = [e.get("id") if isinstance(e, dict) else None for e in stored.data.get("steps") or []]
+        if recorded != [s["id"] for s in definition["steps"]]:
+            raise UsageError(
+                "the workflow's steps changed since this run started",
+                hint="Start a new run instead of resuming this one.",
+            )
+        # The bind happens early in the project step and is never redone, so the recorded mode is
+        # the one in use from that moment, whether or not the rest of the step finished.
+        mode_locked = bool(mode and mode != stored_mode and _is_bound(root))
+        mode = stored_mode if mode_locked or not mode else mode
+    mode = mode or DEFAULT_MODE
+    report = preflight(root, name, provider, repository, visibility, inputs, seams,
+                       skip_inputs=resuming and bool(stored.data.get("inputs")), mode=mode)
+    if not report["ready"]:
+        failing = [c for c in report["checks"] if not c["ok"]]
+        raise UsageError(
+            "the workflow cannot start: {}".format(failing[0]["message"]),
+            hint=failing[0].get("fix"),
+            details={"checks": report["checks"]},
+        )
+
+    if resuming:
+        record = stored
+        data = record.data
+        data["status"] = "running"
+        data["finished_at"] = None
+        data["provider"] = provider
+        data["repository"] = repository
+        data["mode"] = mode
+    else:
+        record = RunRecord(root, _new_record(definition, provider, repository, visibility, mode))
+        data = record.data
+    ctx = Context(root, data["provider"], data["repository"], data["visibility"], record, definition,
+                  data.get("inputs") or {}, data["mode"])
+    steps_by_id = {s["id"]: s for s in definition["steps"]}
+    emit({"event": "run", "workflow": name, "run_id": data["run_id"],
+          "steps": [_step_view(s) for s in data["steps"]]})
+    if mode_locked:
+        emit({"event": "activity", "level": "warn",
+              "message": "The bind type cannot change after the project was set up; keeping {}.".format(mode)})
+
+    def finish(reason, failed_step=None):
+        data["status"] = {"completed": "completed", "failed": "failed", "needs-input": "needs-input",
+                          "stdin-closed": "interrupted"}[reason]
+        data["finished_at"] = _now()
+        record.save()
+        emit({"event": "end", "reason": reason, "failed_step": failed_step})
+        return {"reason": reason, "failed_step": failed_step, "run_id": data["run_id"]}
+
+    for entry in data["steps"]:
+        if entry["status"] == "done":
+            continue
+        if should_stop():
+            return finish("stdin-closed")
+        step = steps_by_id[entry["id"]]
+        entry.update(status="running", started_at=_now(), finished_at=None, message=None)
+        record.save()
+        emit({"event": "step", "step": entry["id"], "status": "running",
+              "started_at": entry["started_at"], "finished_at": None, "message": None})
+
+        def tagged(event, step_id=entry["id"]):
+            emit(dict(event, step=step_id))
+
+        status, message = "done", None
+        try:
+            if step["kind"] == "builtin":
+                if seams.project_step.run(ctx, tagged, should_stop) == "stopped":
+                    status = "interrupted"
+            else:
+                status, message = _command_step(seams, ctx, root, definition, step, entry, inputs, tagged,
+                                                should_stop)
+        except DevteamError as exc:
+            status, message = "failed", exc.message
+        except KeyboardInterrupt:
+            # Ctrl-C in a terminal: the record must not stay `running` with no `end` event.
+            status, message = "interrupted", "The run was stopped."
+        except Exception as exc:  # noqa: BLE001 - one failed step, never a traceback on the stream
+            status, message = "failed", "unexpected {}".format(type(exc).__name__)
+
+        if status == "failed" and should_stop():
+            status, message = "interrupted", message or "The run was stopped."
+        if status == "interrupted":
+            message = message or "The run was stopped."
+        entry.update(status=status, finished_at=_now(), message=message)
+        record.save()
+        emit({"event": "step", "step": entry["id"], "status": status, "started_at": entry["started_at"],
+              "finished_at": entry["finished_at"], "message": message})
+        if status == "interrupted":
+            return finish("stdin-closed", entry["id"])
+        if status in ("failed", "needs-input"):
+            return finish(status, entry["id"])
+        if should_stop() and entry is not data["steps"][-1]:
+            return finish("stdin-closed")
+    return finish("completed")
+
+
+def _is_bound(root):
+    try:
+        data = project.load(Path(root))
+        return data is not None and bool(bind_module.read_manifest(data["project_id"]))
+    except (DevteamError, OSError, KeyError, TypeError):
+        return False
+
+
+def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, should_stop):
+    """One provider command: ``(status, message)``."""
+    data = ctx.record.data
+    if not ctx.inputs:
+        ctx.inputs = seams.inputs.intake(root, definition, inputs or {}, emit)
+        data["inputs"] = ctx.inputs
+        ctx.record.save()
+    inputs_rel = _inputs_relative(seams, root)
+    args = expand_args(step["args"], ctx.inputs, inputs_rel, lambda key: doc_relative_path(root, key))
+    options = {"profile": step["profile"]} if step.get("profile") else {}
+    baseline = data.get("protected_baseline")
+    if baseline is None:
+        baseline = data["protected_baseline"] = snapshot_protected(root)
+        # `.gitignore` is not in the baseline: a step may add a line to it. What must hold is
+        # narrower, and recorded here: the client's files were ignored when the run started.
+        data["inputs_ignored"] = seams.inputs.still_ignored(root)
+        ctx.record.save()
+    else:
+        drift = changed_protected(baseline, snapshot_protected(root))
+        if drift:
+            return "failed", _drift_message(drift, "differ from when this run started")
+    if _inputs_exposed(seams, data, root):
+        return "failed", _exposed_message(inputs_rel, "is no longer ignored by git")
+    tip = seams.project_step.head(root)
+    result = seams.headless.run_command(ctx.provider, step["command"], args, root, emit, should_stop, **options)
+    status, message = result["status"], result.get("message")
+    if seams.project_step.head(root) != tip:
+        # An unattended step never commits (the engine does, after its own checks). A branch tip
+        # that moved would have its commits pushed by the next push without any of those checks.
+        return "failed", ("The step changed the repository's history. An unattended step never commits; "
+                          "review the new commits before anything is pushed.")
+    changed = changed_protected(baseline, snapshot_protected(root))
+    if changed:
+        return "failed", _drift_message(changed, "were changed by the step")
+    if _inputs_exposed(seams, data, root):
+        return "failed", _exposed_message(inputs_rel, "stopped being ignored by git during the step")
+    if status == "needs-input" and result.get("decisions"):
+        # The one place agent text reaches the stream: the user has to read the question to
+        # answer it. The runner caps its length.
+        message = "{}\n\n{}".format(message or "The step needs a decision.", result["decisions"])
+    if status != "done":
+        return status, message
+    problems = _artifact_problems(root, step, entry["started_at"])
+    if problems:
+        return "failed", problems
+    if step.get("commit"):
+        if should_stop():
+            return "done", "The run was stopped before the files were committed."
+        return "done", _commit_step(seams, ctx, root, step, emit, inputs_rel)
+    return "done", message
+
+
+def _drift_message(paths, what):
+    shown = ", ".join(paths[:10]) + (" and {} more".format(len(paths) - 10) if len(paths) > 10 else "")
+    return ("Files an unattended run must not change {}: {}. Review them; restoring them lets the run resume."
+            .format(what, shown))
+
+
+def _inputs_exposed(seams, data, root):
+    """True when the run started with the client's files ignored and git no longer ignores them."""
+    return data.get("inputs_ignored") is True and seams.inputs.still_ignored(root) is False
+
+
+def _exposed_message(inputs_rel, what):
+    return ("The folder with the client's files ({}/) {}. Put its line back in .gitignore before any commit; "
+            "the run can then resume.".format(inputs_rel, what))
+
+
+def _inputs_relative(seams, root):
+    return os.path.relpath(str(seams.inputs.inputs_dir(root)), str(root)).replace(os.sep, "/")
+
+
+def _artifact_path(root, artifact):
+    if "beside" in artifact:
+        return _beside(lambda key: doc_relative_path(root, key), artifact["beside"], artifact["path"])
+    rel = doc_relative_path(root, artifact["doc"])
+    if not rel:
+        return None
+    if artifact.get("ext"):
+        rel = Path(rel).with_suffix("." + artifact["ext"]).as_posix()
+    return rel
+
+
+def _newest_mtime(path):
+    newest = os.lstat(path).st_mtime
+    if os.path.isdir(path) and not os.path.islink(path):
+        for folder, dirs, files in os.walk(path, followlinks=False):
+            for name in files + dirs:
+                try:
+                    newest = max(newest, os.lstat(os.path.join(folder, name)).st_mtime)
+                except OSError:
+                    continue
+    return newest
+
+
+def _artifact_problems(root, step, started_at):
+    """A sentence when a declared artifact is missing or was not written since the step started."""
+    missing, stale = [], []
+    for artifact in step.get("artifacts") or []:
+        rel = _artifact_path(root, artifact)
+        if not rel:
+            continue
+        full = Path(root) / rel
+        if not full.exists():
+            missing.append(rel)
+        elif int(_newest_mtime(str(full))) < int(started_at):
+            stale.append(rel)
+    if missing:
+        return "The step finished without writing {}.".format(", ".join(missing))
+    if stale:
+        return "{} was not written by this run.".format(", ".join(stale))
+    return None
+
+
+def _commit_step(seams, ctx, root, step, emit, inputs_rel):
+    """Commit and push what a ``commit: {...}`` step wrote; the step stays done and the message says
+    what happened.
+
+    The provider session already ran for minutes; failing the step here would make a resume pay for
+    it again over a push that can be repeated by hand.
+    """
+    commit = step["commit"]
+    try:
+        paths = expand_args(commit["paths"], {}, "", lambda key: doc_relative_path(root, key))
+        result = seams.project_step.commit_paths(
+            ctx, paths, commit["message"], emit,
+            allow_extensions=commit.get("extensions"),
+            max_file_bytes=commit.get("max_file_bytes"),
+            forbid_copies_of=inputs_rel,
+            max_files=commit.get("max_files"),
+            max_text_bytes=commit.get("max_text_bytes"),
+        )
+    except DevteamError as exc:
+        emit({"event": "activity", "level": "warn", "message": "The files were written but not committed."})
+        return "Written, but not committed: {}".format(exc.message)
+    parts = []
+    error = result.get("error")
+    if result.get("committed") and not result.get("pushed"):
+        parts.append("Committed, but not pushed: {}".format(error) if error else "Committed, but not pushed.")
+    elif not result.get("committed") and error:
+        parts.append("Written, but not committed: {}".format(error))
+    skipped = result.get("skipped") or []
+    if skipped:
+        parts.append("{} file{} left out of the commit.".format(len(skipped), "" if len(skipped) == 1 else "s"))
+    return " ".join(parts) or None
+
+
+# ── status and artifacts ────────────────────────────────────────────────────
+
+
+#: Record fields the engine keeps for itself. `--json` output is a public contract (ADR-0014), and
+#: these are bookkeeping no client should come to depend on.
+INTERNAL_RECORD_KEYS = ("protected_baseline", "inputs_ignored")
+
+
+def status(root):
+    record = RunRecord.load(root)
+    if record.data is None:
+        return {"run": None}
+    return {"run": {key: value for key, value in record.data.items() if key not in INTERNAL_RECORD_KEYS}}
+
+
+def _inside_real(root, path):
+    try:
+        Path(os.path.realpath(str(path))).relative_to(os.path.realpath(str(root)))
+        return True
+    except ValueError:
+        return False
+
+
+def _step_of_run(root, step_id):
+    record = RunRecord.load(root)
+    if record.data is None:
+        raise UsageError("no workflow run is recorded for this project", hint="devteam workflow run")
+    definition = load_definition(record.data["workflow"])
+    steps = {s["id"]: s for s in definition["steps"]}
+    if step_id not in steps:
+        raise UsageError("no step {!r} in the {} workflow".format(step_id, definition["name"]),
+                         hint="Steps: {}".format(", ".join(steps)))
+    return record, steps[step_id]
+
+
+def _shown_artifacts(root, step):
+    """``(item, relative path, full path)`` of each shown artifact that exists inside the project."""
+    from .bind import require_inside
+
+    for item in step.get("artifacts") or []:
+        if item.get("show") is False:
+            continue
+        rel = _artifact_path(root, item)
+        if not rel:
+            continue
+        full = require_inside(root / rel, root, "artifact")
+        if os.path.islink(str(full)) or not _inside_real(root, full):
+            continue
+        yield item, rel, Path(full)
+
+
+def _file_kind(name):
+    suffix = Path(name).suffix.lstrip(".").lower()
+    if suffix in LISTED_IMAGE_EXTENSIONS:
+        return "image"
+    return "markdown" if suffix == "md" else "file"
+
+
+def artifact(root, step_id):
+    """The documents a step produced: ``[{"key", "path", "kind", "content"}]``, existing files only.
+
+    A directory artifact also carries ``files`` (its regular files, not recursive) and ``truncated``
+    when the list was cut at ``MAX_LISTED_FILES``.
+    """
+    root = Path(root)
+    record, step = _step_of_run(root, step_id)
+    found = []
+    for item, rel, full in _shown_artifacts(root, step):
+        if full.is_dir():
+            entry = {"key": _artifact_key(item), "path": rel, "kind": "directory", "content": None}
+            entry["files"], truncated = _list_files(root, rel, full)
+            if truncated:
+                entry["truncated"] = True
+            found.append(entry)
+            continue
+        if not full.is_file():
+            continue
+        suffix = Path(rel).suffix.lstrip(".").lower()
+        entry = {"key": _artifact_key(item), "path": rel,
+                 "kind": {"md": "markdown", "html": "html"}.get(suffix, suffix or "file"), "content": None}
+        if suffix in ("md", "html", "txt"):
+            entry["content"] = _read_text_artifact(full)
+        found.append(entry)
+    return {"step": step_id, "status": next(
+        (s["status"] for s in record.data["steps"] if s["id"] == step_id), None), "artifacts": found}
+
+
+def _read_text_artifact(full):
+    """The text of a document, read through a descriptor of a regular single-link file, or None.
+
+    Checking the path and then reading it by path would leave room to swap a link in between.
+    """
+    directory = _open_directory(full.parent)
+    if directory is None:
+        return None
+    try:
+        opened = directory.open_file(full.name)
+        if opened is None:
+            return None
+        fd, info = opened
+        with os.fdopen(fd, "rb") as stream:
+            if info.st_size > MAX_ARTIFACT_BYTES:
+                return None
+            data = stream.read(MAX_ARTIFACT_BYTES + 1)
+        return None if len(data) > MAX_ARTIFACT_BYTES else data.decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    finally:
+        directory.close()
+
+
+_USE_FD = (hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY") and os.open in os.supports_dir_fd
+           and os.stat in os.supports_dir_fd and os.listdir in os.supports_fd)
+_WINDOWS_DEVICES = frozenset(["CON", "PRN", "AUX", "NUL"]
+                             + ["COM{}".format(n) for n in range(1, 10)]
+                             + ["LPT{}".format(n) for n in range(1, 10)])
+
+
+def _exportable_name(name):
+    """Whether a file name may be listed and exported.
+
+    Left out: a name with a separator, a backslash, a colon, a control or bidi control character
+    (any Unicode ``C*`` category), a trailing dot or space, a leading ``-``, a Windows device name
+    (with or without an extension), or one that is not UTF-8.
+    """
+    if not name or name in (".", ".."):
+        return False
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    if any(ch in "/\\:" or unicodedata.category(ch).startswith("C") for ch in name):
+        return False
+    if name[-1] in ". " or name[0] == "-":
+        return False
+    return name.split(".")[0].rstrip(" ").upper() not in _WINDOWS_DEVICES
+
+
+class _Dir:
+    """An open directory whose children are examined and opened without following links.
+
+    POSIX: one descriptor opened with ``O_NOFOLLOW | O_DIRECTORY``; every child is reached through
+    ``dir_fd``, so swapping a path component after the open cannot redirect a read.
+
+    Windows has neither ``dir_fd`` nor ``O_NOFOLLOW``. The fallback checks ``lstat`` and then
+    compares the opened file's identity (inode and device, as Python reports them) with it. It
+    cannot guarantee that a parent component was not replaced by a junction between the check and
+    the open, nor that the file kept its identity between ``lstat`` and ``open`` on a file system
+    that reports no stable file index.
+    """
+
+    def __init__(self, path, parent=None, name=None):
+        self.fd = None
+        if _USE_FD:
+            flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+            if parent is None:
+                self.fd = os.open(path, flags)
+            else:
+                self.fd = os.open(name, flags, dir_fd=parent.fd)
+            self.path = None
+        else:
+            self.path = path if parent is None else os.path.join(parent.path, name)
+            info = os.lstat(self.path)
+            if not stat.S_ISDIR(info.st_mode) or os.path.islink(self.path):
+                raise NotADirectoryError(self.path)
+
+    def names(self):
+        return sorted(os.listdir(self.fd if self.fd is not None else self.path))
+
+    def lstat(self, name):
+        if self.fd is not None:
+            return os.stat(name, dir_fd=self.fd, follow_symlinks=False)
+        return os.lstat(os.path.join(self.path, name))
+
+    def child(self, name):
+        return _Dir(None, self, name)
+
+    def open_file(self, name):
+        """``(descriptor, fstat)`` of a regular, single-link file, else ``None``. Never blocks."""
+        try:
+            before = self.lstat(name)
+            if not stat.S_ISREG(before.st_mode):
+                return None
+            if self.fd is not None:
+                flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
+                fd = os.open(name, flags, dir_fd=self.fd)
+            else:
+                fd = os.open(os.path.join(self.path, name), os.O_RDONLY | getattr(os, "O_BINARY", 0))
+        except OSError:
+            return None
+        try:
+            info = os.fstat(fd)
+            same = self.fd is not None or (info.st_ino, info.st_dev) == (before.st_ino, before.st_dev)
+            if stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and same:
+                return fd, info
+        except OSError:
+            pass
+        os.close(fd)
+        return None
+
+    def close(self):
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+
+def _open_directory(full):
+    try:
+        return _Dir(str(full))
+    except OSError:
+        return None
+
+
+def _list_files(root, rel, full):
+    """The regular, single-link files directly inside a directory artifact: ``(entries, truncated)``."""
+    entries, truncated = [], False
+    directory = _open_directory(full)
+    if directory is None:
+        return entries, truncated
+    try:
+        for name in directory.names():
+            if name.startswith(".") or not _exportable_name(name):
+                continue
+            try:
+                info = directory.lstat(name)
+            except OSError:
+                continue
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                continue
+            if len(entries) >= MAX_LISTED_FILES:
+                truncated = True
+                break
+            entries.append({"name": name, "path": "{}/{}".format(rel, name), "kind": _file_kind(name),
+                            "size": info.st_size})
+    finally:
+        directory.close()
+    return entries, truncated
+
+
+def _forbidden_roots(root):
+    roots = [(str(root), "the project")]
+    store = [paths.data_dir(), paths.core_dir(), paths.cache_dir()]
+    home = paths.devteam_home()
+    if home:
+        store.append(home)
+    elif paths.data_dir().parent.name == paths.APP_NAME:
+        store.append(paths.data_dir().parent)
+    return roots + [(str(p), "the devteam store") for p in store]
+
+
+def _refused_location(directory, roots):
+    """The name of the root that holds ``directory``, compared by device and inode, else ``None``."""
+    probe = directory
+    while True:
+        for candidate, label in roots:
+            try:
+                if os.path.samefile(probe, candidate):
+                    return label
+            except OSError:
+                continue
+        parent = os.path.dirname(probe)
+        if parent == probe:
+            return None
+        probe = parent
+
+
+def _check_destination(root, to, overwrite):
+    """Validate ``--to`` and return ``(parent real path, file name)``."""
+    if not isinstance(to, str) or not os.path.isabs(to):
+        raise UsageError("--to must be an absolute path")
+    parent, name = os.path.split(to)
+    if not name or name in (".", ".."):
+        raise UsageError("--to must name a file")
+    if not os.path.isdir(parent):
+        raise UsageError("the folder {} does not exist".format(parent))
+    real_parent = os.path.realpath(parent)
+    where = _refused_location(real_parent, _forbidden_roots(root))
+    if where:
+        raise UsageError("refusing to write inside {}".format(where),
+                         hint="Choose a folder outside the project and the devteam store.")
+    try:
+        info = os.lstat(os.path.join(real_parent, name))
+    except FileNotFoundError:
+        return real_parent, name
+    if stat.S_ISLNK(info.st_mode):
+        raise UsageError("--to must not be a symbolic link")
+    if stat.S_ISDIR(info.st_mode):
+        raise UsageError("--to is a folder; name the file to write")
+    if not overwrite:
+        raise ConflictError("{} already exists".format(to), hint="Pass --overwrite to replace it.")
+    return real_parent, name
+
+
+class _Target:
+    """The destination's parent, held open so the temporary file and the rename stay inside it."""
+
+    def __init__(self, parent_path, name):
+        self.name = name
+        self.path = parent_path
+        self.fd = None
+        if _USE_FD:
+            self.fd = os.open(parent_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
+        self.temp = None
+
+    def _kw(self):
+        return {"dir_fd": self.fd} if self.fd is not None else {}
+
+    def _full(self, name):
+        return name if self.fd is not None else os.path.join(self.path, name)
+
+    def create_temp(self):
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        self.temp = ".devteam-export-{}".format(secrets.token_hex(8))
+        return os.fdopen(os.open(self._full(self.temp), flags, 0o666, **self._kw()), "wb")
+
+    def publish(self, overwrite):
+        """Move the temporary file onto the name; without ``overwrite`` a name that appeared meanwhile wins."""
+        dst = self._full(self.name)
+        if not overwrite:
+            try:
+                kw = {"src_dir_fd": self.fd, "dst_dir_fd": self.fd} if self.fd is not None else {}
+                os.link(self._full(self.temp), dst, **kw)
+            except FileExistsError:
+                raise ConflictError("{} already exists".format(os.path.join(self.path, self.name)),
+                                    hint="Pass --overwrite to replace it.")
+            except (OSError, NotImplementedError):
+                try:
+                    os.stat(dst, follow_symlinks=False, **self._kw())
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise ConflictError("{} already exists".format(os.path.join(self.path, self.name)),
+                                        hint="Pass --overwrite to replace it.")
+            else:
+                self.discard()
+                return
+        kw = {"src_dir_fd": self.fd, "dst_dir_fd": self.fd} if self.fd is not None else {}
+        os.replace(self._full(self.temp), dst, **kw)
+        self.temp = None
+
+    def discard(self):
+        if self.temp is not None:
+            try:
+                os.unlink(self._full(self.temp), **self._kw())
+            except OSError:
+                pass
+            self.temp = None
+
+    def close(self):
+        self.discard()
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+
+class _Copy:
+    """What one export may write: the allow-list, the per-file and total caps, and what it did."""
+
+    def __init__(self, extensions, file_bytes, vet=None):
+        self.extensions = extensions
+        self.file_bytes = file_bytes
+        #: ``vet(name, bytes)`` answers why a file must stay out, or None.
+        self.vet = vet or (lambda name, data: None)
+        self.total = 0
+        self.files = 0
+        self.skipped = 0
+
+    def allows(self, name, size):
+        return Path(name).suffix.lstrip(".").lower() in self.extensions and size <= self.file_bytes
+
+    def read(self, fd, name):
+        """The bytes of a descriptor, or None when ``vet`` keeps the file out. Closes ``fd``.
+
+        The file is read whole (it is capped at ``file_bytes``) so the checks and the copy see the
+        same bytes, and counted while read so a file that grows cannot pass the caps.
+        """
+        with os.fdopen(fd, "rb") as src:
+            data = src.read(self.file_bytes + 1)
+        if len(data) > self.file_bytes:
+            raise UsageError("a file grew past {} bytes while it was copied".format(self.file_bytes))
+        if self.vet(name, data) is not None:
+            return None
+        self.total += len(data)
+        if self.total > MAX_EXPORT_BYTES:
+            raise UsageError("the files add up to more than {} MB".format(MAX_EXPORT_BYTES // (1024 * 1024)))
+        return data
+
+
+def _zip_entry(zf, arcname):
+    info = zipfile.ZipInfo(arcname, date_time=ZIP_DATE)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = ZIP_MODE << 16
+    return zf.open(info, "w")
+
+
+def _zip_walk(directory, prefix, depth, zf, copy, seen):
+    for name in directory.names():
+        if name.startswith("."):
+            continue
+        try:
+            info = directory.lstat(name)
+        except OSError:
+            continue
+        if stat.S_ISDIR(info.st_mode):
+            if depth >= MAX_EXPORT_DEPTH or not _exportable_name(name):
+                continue
+            try:
+                sub = directory.child(name)
+            except OSError:
+                continue
+            try:
+                _zip_walk(sub, "{}{}/".format(prefix, name), depth + 1, zf, copy, seen)
+            finally:
+                sub.close()
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            continue
+        if not _exportable_name(name) or not copy.allows(name, info.st_size):
+            copy.skipped += 1
+            continue
+        opened = directory.open_file(name)
+        if opened is None:
+            continue
+        fd, fstat = opened
+        if not copy.allows(name, fstat.st_size):
+            os.close(fd)
+            copy.skipped += 1
+            continue
+        rel = prefix + name
+        key = unicodedata.normalize("NFC", rel).casefold()
+        if key in seen:
+            os.close(fd)
+            raise UsageError("two files would collide on a case-insensitive or normalising file system: "
+                             "{!r} and {!r}".format(seen[key], rel))
+        if copy.files >= MAX_EXPORT_FILES:
+            os.close(fd)
+            raise UsageError("the folder holds more than {} files".format(MAX_EXPORT_FILES))
+        data = copy.read(fd, name)
+        if data is None:
+            copy.skipped += 1
+            continue
+        seen[key] = rel
+        copy.files += 1
+        with _zip_entry(zf, rel) as entry:
+            entry.write(data)
+
+
+def export(root, step_id, to, key=None, file=None, overwrite=False):
+    """Write one file of a step's directory artifact, or a zip of all of it, to ``to``.
+
+    Only files the step could commit are exported: its ``commit.extensions`` and ``max_file_bytes``
+    when it declares a ``commit``, else ``EXPORT_EXTENSIONS`` and ``EXPORT_FILE_BYTES``. Each file also
+    passes the secret scan, and an SVG must be a plain drawing (``project_step.svg_problem``); without
+    the scanner nothing is exported. The answer's
+    ``bytes`` is the uncompressed total of the exported files and ``skipped`` counts files left out.
+    """
+    root = Path(root)
+    _, step = _step_of_run(root, step_id)
+    directories = [(item, rel, full) for item, rel, full in _shown_artifacts(root, step) if full.is_dir()]
+    if key is not None:
+        chosen = [d for d in directories if _artifact_key(d[0]) == key]
+        if not chosen:
+            raise UsageError("step {!r} has no directory artifact {!r}".format(step_id, key),
+                             hint="Directories: {}".format(", ".join(_artifact_key(d[0]) for d in directories) or "none"))
+    else:
+        chosen = directories
+        if len(chosen) != 1:
+            raise UsageError(
+                "step {!r} has {} directory artifacts; pass --key".format(step_id, len(chosen)) if chosen
+                else "step {!r} has no directory artifact".format(step_id),
+                hint="Keys: {}".format(", ".join(_artifact_key(d[0]) for d in chosen)) if chosen else None)
+    item, rel, base = chosen[0]
+    if file is not None and (not isinstance(file, str) or file.startswith(".") or not _exportable_name(file)):
+        raise UsageError("--file must be the name of a file directly inside the folder")
+    commit = step.get("commit") or {}
+    parent, name = _check_destination(root, to, overwrite)
+    # What leaves the project in a download gets the checks the kit commit applies: the working
+    # files may have changed since that commit, and the user may send the zip on to a client.
+    checks = default_seams().project_step
+    scan = checks.BytesScan(root)
+
+    def vet(file_name, data):
+        if Path(file_name).suffix.lower() == ".svg" and checks.svg_problem(data):
+            return "is an SVG with {}".format(checks.svg_problem(data))
+        return "was flagged by the secret scan" if scan.flags(file_name, data) else None
+
+    copy = _Copy(frozenset(commit.get("extensions") or EXPORT_EXTENSIONS),
+                 commit.get("max_file_bytes") or EXPORT_FILE_BYTES, vet)
+    directory = _open_directory(base)
+    if directory is None:
+        scan.close()
+        raise UsageError("{} cannot be read".format(rel))
+    target = _Target(parent, name)
+    try:
+        with target.create_temp() as out:
+            if file is not None:
+                opened = directory.open_file(file)
+                if opened is None or not copy.allows(file, opened[1].st_size):
+                    if opened is not None:
+                        os.close(opened[0])
+                    raise UsageError("{!r} is not an exportable file of {}".format(file, rel))
+                data = copy.read(opened[0], file)
+                if data is None:
+                    raise UsageError("{!r} did not pass the checks an exported file must pass".format(file),
+                                     hint="An SVG must be a plain drawing, and no file may hold a secret.")
+                copy.files = 1
+                out.write(data)
+            else:
+                with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+                    _zip_walk(directory, "{}/".format(base.name), 0, zf, copy, {})
+                if not copy.files:
+                    raise UsageError("{} holds no files to export".format(rel))
+        target.publish(overwrite)
+    finally:
+        directory.close()
+        target.close()
+        scan.close()
+    return {"step": step_id, "key": _artifact_key(item), "to": os.path.join(parent, name), "files": copy.files,
+            "bytes": copy.total, "archive": file is None, "skipped": copy.skipped}
+
+
+__all__ = [
+    "Context", "RunRecord", "StopFlag", "artifact", "default_seams", "expand_args", "export", "list_workflows",
+    "load_definition", "preflight", "run", "status",
+]

@@ -834,6 +834,13 @@ _SECRET_PATTERNS = (
     (re.compile(r"(?i)\b(pass|pwd)(\s+(?:is|é|eh)\s+)(\S+)"), _bare_pass),
     (re.compile(r"\b([A-Z][A-Z0-9_]*?(?:_(?:PASS|PASSWORD|SECRET|TOKEN|PWD)|(?<![A-Z0-9])PASS|PASSWORD|SECRET|TOKEN|PWD))(=[\"']?)[^\s\"',;]+"), r"\1\2[redacted]"),
     (re.compile(r"(?i)\b(curl\b[^\n]{0,200}?\s(?:-u\s*|--user[\s=]+)[\"']?[^\s:\"']*:)[^\s\"']+"), r"\1[redacted]"),
+    # A secret given to a command as a flag's value, a `gh secret set` body, a password piped to
+    # `sudo -S`, and an env-style `…_KEY=value`: shapes that matter once a command line is shown.
+    # A flag's value needs six characters, so "pass --token to the tool" stays a sentence.
+    (re.compile(r"(?i)((?:^|\s)--?(?:password|passwd|pass|pwd|token|secret|api[-_]?key|access[-_]?key|auth[-_]?token)\s+)(?!-)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"',;]{6,})"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b(gh\s+secret\s+set\b[^\n]{0,200}?\s(?:--body|-b)[\s=]+)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)"), r"\1[redacted]"),
+    (re.compile(r"(?i)\b((?:echo|printf)\s+(?:-[neE]+\s+)?(?:[\"']%s[\"']\s+)?)(?:\"[^\"\n|]*\"|'[^'\n|]*'|[^\s\"'|]+)(\s*\|\s*(?:sudo\s+-S\b|gh\s+secret\s+set\b))"), r"\1[redacted]\2"),
+    (re.compile(r"\b([A-Z][A-Z0-9_]*_KEY=)(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"',;]+)"), r"\1[redacted]"),
     (re.compile(r"(?i)\b(sshpass\b[^\n]{0,200}?\s-p\s*)\S+"), r"\1[redacted]"),
     (re.compile(r"(?i)\b(redis-cli\b[^\n]{0,200}?\s(?:-a|--pass)\s+)\S+"), r"\1[redacted]"),
     (re.compile(r"(?i)\b(docker\s+login\b[^\n]{0,200}?\s(?:-p\s*|--password[\s=]+))\S+"), r"\1[redacted]"),
@@ -842,7 +849,12 @@ _SECRET_PATTERNS = (
     # "has a letter" re-scan the run from every start and made a run of `+a+a…` quadratic.
     (re.compile(r"(?<![\w/.+-])[A-Za-z0-9+_-]{32,}={0,2}(?![\w/.])"), _long_token),
 )
-_INVISIBLE = re.compile("[\u0000-\u001f\u007f-\u009f­؜᠎​-‏‪-‮⁠-⁤⁦-⁯﻿]")
+#: Control, format and other invisible characters: zero-width and bidi marks, the line and paragraph
+#: separators, variation selectors and Unicode tag characters (which can carry hidden text).
+_INVISIBLE = re.compile(
+    "[\u0000-\u001f\u007f-\u009f­؜᠎​-‏  ‪-‮"
+    "⁠-⁤⁦-⁯︀-️﻿\U000e0000-\U000e007f]"
+)
 
 
 def redact(text):
@@ -850,6 +862,40 @@ def redact(text):
     for pattern, replacement in _SECRET_PATTERNS:
         text = pattern.sub(replacement, text)
     return text
+
+
+def clean_line(value, limit):
+    """``value`` as one redacted line of at most ``limit`` characters (``…`` when cut), else ``None``.
+
+    Whitespace collapses to one space; every other invisible character is deleted, not spaced,
+    before redaction, so a zero-width character cannot split a secret into unmatched halves. The
+    one rule for a short excerpt of agent-written text (the trace's ``last_output``, the canvas).
+    """
+    if not isinstance(value, str):
+        return None
+    visible = _INVISIBLE.sub("", " ".join(value.split()))
+    flat = " ".join(redact(visible).split())
+    if not flat:
+        return None
+    return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "\u2026"
+
+
+def clean_block(value, limit):
+    """``value`` as redacted text of at most ``limit`` characters that keeps its line breaks, else ``None``.
+
+    The multi-line sibling of ``clean_line``, for agent-written text shown whole when a person asks
+    for it (the command behind a workflow's activity line). The same steps in the same order:
+    invisible characters deleted, then secrets redacted, then cut with an ellipsis. Blank lines and
+    the spaces around a line go; a tab becomes a space.
+    """
+    if not isinstance(value, str):
+        return None
+    lines = [_INVISIBLE.sub("", " ".join(line.split())) for line in value.splitlines()]
+    text = "\n".join(" ".join(line.split()) for line in redact("\n".join(lines)).split("\n"))
+    text = "\n".join(line for line in text.split("\n") if line)
+    if not text:
+        return None
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "\u2026"
 
 
 #: A turn's marker files are removed by the hooks that end the turn; one a crashed or killed
@@ -2249,6 +2295,14 @@ def _apply_result(rec, call, now, observed=None):
     if reports:
         # A `wait_agent` that names its agents: a report a `SubagentStop` already folded counts once.
         # Each marker is paired with its own agent, never by position: workers list no marker.
+        # Review agents are never tasks, so a report from an agent tracked as a task (a worker, or
+        # `seo-specialist`, which emits the marker without being a review agent) is not a result.
+        workers = {
+            "{}{}".format(_SUBAGENT_SLOT, ref)
+            for task in rec.get("tasks", []) if _is_agent(task)
+            for ref in (task.get("agent_id"), task.get("agent_ref")) if ref
+        }
+        reports = [(i, m) for i, m in reports if i not in workers]
         consumed = window.setdefault("consumed", [])
         fresh = [m for i, m in reports if m is not None and i not in consumed]
         if not fresh:
@@ -2521,9 +2575,9 @@ def _entry_epoch(entry):
 def _background_reports(window, path):
     """New background hand-backs in the transcript since the window's offset.
 
-    Yields ``{"id", "markers", "status"}`` per notification (``status`` is the hand-back's own
-    ``<status>``, else ``""``), and advances ``window["tx_offset"]`` past the complete lines read,
-    chunk by chunk up to ``BACKGROUND_SCAN_CAP``. The same notification appears as a queue entry
+    Yields ``{"id", "at", "markers", "status", "text"}`` per notification (``status`` is the
+    hand-back's own ``<status>``, else ``""``; ``text`` its ``<result>``), and advances
+    ``window["tx_offset"]`` past the complete lines read, chunk by chunk up to ``BACKGROUND_SCAN_CAP``. The same notification appears as a queue entry
     and as a user entry, and a resumed agent may notify twice: the caller dedupes on ``id``. A
     notification with no ``tool-use-id`` and no ``task-id`` names nothing and is dropped. A line
     longer than the read cap is skipped, not waited for: the scan resumes at the next line.
@@ -2592,6 +2646,8 @@ def _scan_chunk(window, path):
             "at": int(at),
             "markers": review_triggers.markers(_result_text(section.group(1)))[-1:] if section else [],
             "status": _notification_status(text),
+            # The agent's report as handed back; the trace keeps only a redacted excerpt of it.
+            "text": _result_text(section.group(1)) if section else "",
         })
     return reports, more
 
@@ -4221,11 +4277,15 @@ id_text = _id_text
 json_objects = _json_objects
 async_launch = _async_launch
 agent_report = _output
+invisible_chars = _INVISIBLE
 spawned_agent_id = _spawned_agent_id
 spawned_task_path = _spawned_task_path
 wait_results = _wait_results
+wait_entries = _wait_entries
 background_reports = _background_reports
 current_turn = _turn
 bound_id = _bound_id
 bound_projects = _bound
 project_records = _project_records
+view_context = _view_context
+session_status = _session_status

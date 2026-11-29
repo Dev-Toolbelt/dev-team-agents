@@ -87,26 +87,15 @@ Spawn in parallel:
 
 Both agents run independently. Do not wait for one to finish before spawning the other.
 
-**After both complete**, synthesize their findings:
-
-```
-## Post-relayout review
-
-### Frontend review findings
-[frontend-reviewer output — critical findings only, bullets]
-
-### QA findings
-[qa-specialist output — gaps, risks, per-reference fidelity verdict]
-
-### Summary
-[1-2 sentences: overall verdict and recommended next step]
-```
+**After both complete**, merge their BLOCKING and SUGGESTION findings and present them to the user in the `review-result` skill § Findings Presentation; QA's per-reference fidelity verdict (pass/fail per reference) follows the findings, then a 1–2 sentence verdict and recommended next step.
 
 If both agents report no findings, output exactly:
 
 ```
 Post-relayout review: no issues found.
 ```
+
+Then add the **Verified:** lines the agents returned (`review-result` skill § Clean Verdict Evidence).
 
 ## Session close (mandatory)
 

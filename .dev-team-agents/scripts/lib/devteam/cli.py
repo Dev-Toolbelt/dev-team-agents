@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import shlex
 import sys
@@ -18,7 +19,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, catalog, check as check_module, compat, creds, credentials_local, doctor, global_skills, integrations, migrate, notifications, paths, plugins, prefs, project, providers, registry, repairs, store, tasks, trace, insights, mining, update, upgrade, versions
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, global_skills, integrations, migrate, notifications, paths, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -238,6 +239,10 @@ def cmd_bind(args, emitter):
         pin=args.pin,
         emitter=emitter,
     )
+    # Here and not in `bind_module.bind()`, for the same reason as the refusal above: `sync`,
+    # `sync --all` and `migrate` call that function, and none of them should download
+    # anything. A project bound for the first time gets the tools its agents expect (ADR-0060).
+    result["tools"] = _bind_tools(emitter, skip=getattr(args, "no_tools", False))
     human = "\n".join(
         [
             "bound {}".format(result["path"]),
@@ -269,8 +274,39 @@ def cmd_bind(args, emitter):
             else []
         )
         + _preferences_import_lines(result.get("preferences_import"))
+        + _bind_tools_lines(result["tools"])
     )
     return result, human
+
+
+def _bind_tools(emitter, skip=False):
+    """`tools.install` for a bind: progress on stderr, and a failure never fails the bind.
+
+    ``skip`` is `--no-tools`: the desktop app binds with it and runs `tools install` as a step of
+    its own, with a deadline sized for a first download (ADR-0060).
+    """
+    if skip:
+        return {"skipped_all": "--no-tools", "tools": [], "bin_dir": None, "platform": None, "on_path": None}
+    if not tools.skip_requested():
+        emitter.stderr.write(tools.header() + "\n")
+    try:
+        return tools.install(progress=lambda entry: emitter.stderr.write(tools.format_entry(entry) + "\n"))
+    except Exception as exc:  # noqa: BLE001 - the project is bound; the tools are a bonus
+        emitter.warn("tools not installed: {}".format(exc))
+        return {"skipped_all": str(exc), "tools": [], "bin_dir": None, "platform": None, "on_path": None}
+
+
+def _bind_tools_lines(report):
+    """The bind summary's tools line: counts only — each tool already went out as progress."""
+    if report.get("skipped_all"):
+        return ["  tools     not installed ({})".format(report["skipped_all"])]
+    counts = {}
+    for entry in report["tools"]:
+        counts[entry["status"]] = counts.get(entry["status"], 0) + 1
+    order = (tools.INSTALLED, tools.PRESENT, tools.SKIPPED, tools.FAILED)
+    lines = ["  tools     " + ", ".join("{} {}".format(counts[s], s) for s in order if counts.get(s))]
+    lines += ["  " + line for line in tools.summary_lines(report)[1 + len(report["tools"]):]]
+    return lines
 
 
 def _preferences_import_lines(report):
@@ -612,7 +648,7 @@ def cmd_start(args, emitter):
     )
     bound, _human = cmd_bind(
         argparse.Namespace(
-            path=str(root), provider=chosen, mode="auto", pin=None
+            path=str(root), provider=chosen, mode="auto", pin=None, no_tools=args.no_tools
         ),
         emitter,
     )
@@ -789,6 +825,17 @@ def _watch_interval(text):
     return value
 
 
+def _since_epoch(text):
+    # `float()` takes "nan" and "inf": a nan compares false to everything and would keep every session.
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("not a number: {!r}".format(text))
+    if not math.isfinite(value) or value < 0:
+        raise argparse.ArgumentTypeError("must be a finite epoch, 0 or more: {!r}".format(text))
+    return value
+
+
 def cmd_notifications_watch(args, emitter):
     def emit(event):
         human = None
@@ -930,6 +977,23 @@ def cmd_tasks_trace(args, emitter):
         lines.append("{} @ {}  {} tokens".format(label, turn["turn_at"] if turn["turn_at"] is not None else "?", turn["tokens"]))
         for node in turn["spans"]:
             _trace_lines(node, 1, lines)
+    return result, "\n".join(lines)
+
+
+def cmd_tasks_graph(args, emitter):
+    root = graph.project_root(args.project)
+    if root is None:
+        raise EnvError(
+            "no bound project {}".format(args.project),
+            hint="`devteam list` shows the bound projects and their ids.",
+        )
+    result = graph.build(root, args.project, since=args.since)
+    spans = sum(1 for n in result["nodes"] if n["kind"] != "main")
+    sessions = sum(1 for g in result["groups"] if g["kind"] == "session")
+    lines = ["{}  {} session(s) · {} agent span(s){}".format(
+        _short(args.project), sessions, spans, " · truncated" if result["truncated"] else "",
+    )]
+    lines.extend("  notice: {}".format(n) for n in result["notices"])
     return result, "\n".join(lines)
 
 
@@ -1097,6 +1161,94 @@ def cmd_tasks_watch(args, emitter):
     return {"reason": reason}, None
 
 
+def _workflow_inputs(pairs):
+    inputs = {}
+    for key, value in pairs or []:
+        inputs.setdefault(key, []).append(value)
+    return inputs
+
+
+def _input_pair(text):
+    key, sep, value = text.partition("=")
+    if not sep or not key or not value:
+        raise argparse.ArgumentTypeError("expected key=path, got {!r}".format(text))
+    return key, value
+
+
+def cmd_workflow_list(args, emitter):
+    items = workflow.list_workflows()
+    human = "\n".join(
+        "{:<14} {}  ({})".format(w["name"], w["title"], ", ".join(s["id"] for s in w["steps"])) for w in items
+    )
+    return {"workflows": items}, human or "no workflows"
+
+
+def cmd_workflow_preflight(args, emitter):
+    report = workflow.preflight(
+        Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
+        _workflow_inputs(args.input), mode=args.mode,
+    )
+    human = "\n".join(
+        "{} {}{}".format("ok  " if c["ok"] else "FAIL", c["message"], "" if c["ok"] or not c["fix"] else " -> " + c["fix"])
+        for c in report["checks"]
+    )
+    return report, human
+
+
+def _workflow_line(event):
+    kind = event["event"]
+    if kind == "step":
+        return "{} {}{}".format(event["step"], event["status"], ": " + event["message"] if event.get("message") else "")
+    if kind == "substep":
+        return "  {} {}".format(event["id"], event["status"])
+    if kind == "activity":
+        return "  {}".format(event["message"])
+    if kind == "end":
+        return "workflow {}".format(event["reason"])
+    return None
+
+
+def cmd_workflow_run(args, emitter):
+    # The provider ask rules match `devteam workflow run` as a prefix (ADR-0032, ADR-0073 § 4).
+    if not permissions.is_canonical_workflow_run(getattr(args, "raw_argv", None) or []):
+        raise UsageError(
+            "a run must be written as `devteam workflow run <name> ...`",
+            hint="Every option goes after `workflow run`: that is the form the provider's approval "
+            "prompt recognises (ADR-0032).",
+        )
+
+    def emit(event):
+        emitter.stream(event, _workflow_line(event))
+
+    result = workflow.run(
+        Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
+        _workflow_inputs(args.input), resume=args.resume, emit=emit, mode=args.mode,
+    )
+    return {"reason": result["reason"], "failed_step": result["failed_step"]}, None
+
+
+def cmd_workflow_status(args, emitter):
+    result = workflow.status(project.resolve_root(args.path))
+    run = result["run"]
+    if run is None:
+        return result, "no workflow run recorded"
+    return result, "\n".join(
+        ["{} {}".format(run["workflow"], run["status"])]
+        + ["  {:<14} {}".format(s["id"], s["status"]) for s in run["steps"]]
+    )
+
+
+def cmd_workflow_artifact(args, emitter):
+    result = workflow.artifact(project.resolve_root(args.path), args.step)
+    return result, "\n".join("{} ({})".format(a["path"], a["kind"]) for a in result["artifacts"]) or "no documents yet"
+
+
+def cmd_workflow_export(args, emitter):
+    result = workflow.export(project.resolve_root(args.path), args.step, args.to, key=args.key,
+                             file=args.file, overwrite=args.overwrite)
+    return result, "wrote {} ({} file{})".format(result["to"], result["files"], "" if result["files"] == 1 else "s")
+
+
 def _skill_row(entry):
     flags = []
     if entry["is_symlink"]:
@@ -1182,6 +1334,29 @@ def cmd_skills_remove(args, emitter):
     else:
         human = "moved {} to quarantine: {}".format(payload["path"], payload["quarantined_to"])
     return payload, human
+
+
+def cmd_tools_list(args, emitter):
+    payload = tools.list_tools()
+    lines = ["bin dir  {}".format(payload["bin_dir"])]
+    lines += [tools.format_entry(entry) for entry in payload["tools"]]
+    return payload, "\n".join(lines)
+
+
+def cmd_tools_install(args, emitter):
+    # Progress goes to stderr as each tool finishes, so a multi-minute install is never a
+    # silent one and `--json` stdout still carries only the final document.
+    if not tools.skip_requested():
+        emitter.stderr.write(tools.header() + "\n")
+    payload = tools.install(
+        args.name or None,
+        progress=lambda entry: emitter.stderr.write(tools.format_entry(entry) + "\n"),
+    )
+    lines = tools.summary_lines(payload)
+    if not payload["skipped_all"]:
+        # The header and one line per tool already went out as progress; only the tail is new.
+        lines = lines[1 + len(payload["tools"]):]
+    return payload, "\n".join(lines)
 
 
 def cmd_prefs_list(args, emitter):
@@ -1860,6 +2035,14 @@ def cmd_upgrade(args, emitter):
             "upgraded {}".format(result["path"]),
             "  layout      {} -> {}".format(result["from_layout"], result["to_layout"]),
             "  copied      {} file(s) to {}".format(result["copied"], result["destination"]),
+        ]
+        if result["merged"]:
+            lines.append(
+                "  merged      {} — the store's previous copies are in {}".format(
+                    ", ".join(result["merged"]), result["merged_backup"]
+                )
+            )
+        lines += [
             "  quarantine  {}".format(result["quarantined"] or "(nothing to move)"),
             "  pointers    {}, {}".format(result["state_pointer"], result["memory_pointer"]),
             "  exclude     {}".format(result["git_exclude"]),
@@ -2027,6 +2210,9 @@ def build_parser():
     )
     bind_parser.add_argument("--mode", default="auto", choices=bind_module.MODES)
     bind_parser.add_argument("--pin", help="pin this project to a version")
+    bind_parser.add_argument(
+        "--no-tools", action="store_true", help="do not install the helper tools (run `devteam tools install` yourself)"
+    )
     bind_parser.set_defaults(func=cmd_bind)
 
     unbind = leaf(sub, "unbind", help="remove bind artifacts, keeping identity and memory")
@@ -2097,6 +2283,46 @@ def build_parser():
     )
     notif_watch.set_defaults(func=cmd_notifications_watch)
 
+    workflow_parser = leaf(
+        sub, "workflow", help="project workflows: list, preflight, run unattended with a JSON Lines stream, status, artifact, export"
+    ).add_subparsers(dest="workflow_cmd")
+    leaf(workflow_parser, "list", help="every workflow with its steps and inputs").set_defaults(func=cmd_workflow_list)
+
+    def workflow_run_args(parser, require_path):
+        parser.add_argument("name", help="the workflow name (see `workflow list`)")
+        parser.add_argument("--path", required=require_path, help="the project folder (created when absent)")
+        parser.add_argument("--provider", help="the provider that runs the commands")
+        parser.add_argument("--repo", metavar="OWNER/NAME", help="the GitHub repository")
+        parser.add_argument("--visibility", choices=("private", "public"), default="private")
+        parser.add_argument("--mode", choices=bind_module.MODES,
+                            help="how the project is bound (default: auto; a resumed run keeps its own)")
+        parser.add_argument("--input", action="append", type=_input_pair, metavar="KEY=PATH",
+                            help="a client file for the input KEY (repeatable)")
+
+    workflow_pre = leaf(workflow_parser, "preflight", help="whether a run can start; writes nothing")
+    workflow_run_args(workflow_pre, True)
+    workflow_pre.set_defaults(func=cmd_workflow_preflight)
+    workflow_run_cmd = leaf(
+        workflow_parser, "run", help="run a workflow; JSON Lines with --json, stops when stdin closes"
+    )
+    workflow_run_args(workflow_run_cmd, True)
+    workflow_run_cmd.add_argument("--resume", action="store_true", help="continue at the first step that is not done")
+    workflow_run_cmd.set_defaults(func=cmd_workflow_run)
+    workflow_status = leaf(workflow_parser, "status", help="the stored run record of a project")
+    workflow_status.add_argument("--path", help="the project (default: the current directory)")
+    workflow_status.set_defaults(func=cmd_workflow_status)
+    workflow_artifact = leaf(workflow_parser, "artifact", help="the documents a finished step produced")
+    workflow_artifact.add_argument("step", help="a step id")
+    workflow_artifact.add_argument("--path", help="the project (default: the current directory)")
+    workflow_artifact.set_defaults(func=cmd_workflow_artifact)
+    workflow_export = leaf(workflow_parser, "export", help="write a step's folder as a zip, or one file of it, to --to")
+    workflow_export.add_argument("step", help="a step id")
+    workflow_export.add_argument("--to", required=True, help="the absolute path of the file to write")
+    workflow_export.add_argument("--key", help="the folder artifact (needed when the step has more than one)")
+    workflow_export.add_argument("--file", help="export only this file of the folder, not a zip")
+    workflow_export.add_argument("--overwrite", action="store_true", help="replace an existing --to")
+    workflow_export.add_argument("--path", help="the project (default: the current directory)")
+    workflow_export.set_defaults(func=cmd_workflow_export)
     tasks_parser = leaf(
         sub, "tasks", help="the cross-project task board the hooks feed and the app shows"
     ).add_subparsers(dest="tasks_cmd")
@@ -2144,6 +2370,13 @@ def build_parser():
     tasks_trace.add_argument("session", help="the session id")
     tasks_trace.add_argument("--path", help="the bound project (default: the current directory)")
     tasks_trace.set_defaults(func=cmd_tasks_trace)
+    tasks_graph = leaf(
+        tasks_parser, "graph", help="one project's sessions, turns and agent spans joined for the canvas view"
+    )
+    tasks_graph.add_argument("--project", required=True, metavar="PROJECT_ID")
+    tasks_graph.add_argument(
+        "--since", type=_since_epoch, metavar="EPOCH", help="drop ended sessions idle since before this")
+    tasks_graph.set_defaults(func=cmd_tasks_graph)
     tasks_list = leaf(tasks_parser, "list", help="every bound project with tasks, with derived state")
     tasks_filters(tasks_list)
     tasks_list.set_defaults(func=cmd_tasks_list)
@@ -2314,7 +2547,7 @@ def build_parser():
     integration_config_unset.set_defaults(func=cmd_integration_config_unset)
     integration_resources = integration_leaf("resources", help="list what a field picker can offer")
     integration_resources.add_argument("name")
-    integration_resources.add_argument("kind", help="github: repos; jira: projects; cloudflare: zones, accounts")
+    integration_resources.add_argument("kind", help="github: repos, owners; jira: projects; cloudflare: zones, accounts")
     integration_resources.set_defaults(func=cmd_integration_resources)
     # allow_abbrev=False: `--allow` must not parse as `--allow-write`, so a permission rule
     # that matches the literal flag cannot be walked around with a prefix.
@@ -2403,7 +2636,7 @@ def build_parser():
         "init", help="create the file from the canonical template; refuses if it exists"
     ).set_defaults(func=cmd_cred_local_init)
     cred_local_patch = cred_local_leaf(
-        "patch", help="apply set/unset/move operations read from stdin, atomically"
+        "patch", help="apply set/unset/move/set-secret/copy/reorder operations read from stdin, atomically"
     )
     cred_local_patch.add_argument(
         "--expect-hash", dest="expect_hash", required=True,
@@ -2527,6 +2760,9 @@ def build_parser():
     start_parser.add_argument(
         "--type", choices=("new", "unfinished", "maintenance"), help="override the detected project type"
     )
+    start_parser.add_argument(
+        "--no-tools", action="store_true", help="do not install the helper tools (run `devteam tools install` yourself)"
+    )
     start_parser.set_defaults(func=cmd_start)
 
     # Unlike `store`/`prefs`/`cred`, `catalog` alone is a valid, meaningful call
@@ -2601,6 +2837,18 @@ def build_parser():
     skills_remove.add_argument("--root", help="the root id, when the name exists in more than one")
     skills_remove.set_defaults(func=cmd_skills_remove)
 
+    # The helper tools agents lean on (ADR-0060) — machine-wide, outside every project and
+    # outside the store. `bind` calls the same `tools.install`.
+    tools_parser = leaf(
+        sub, "tools", help="list and install the pinned helper tools (rg, gitleaks, semgrep, …)"
+    ).add_subparsers(dest="tools_cmd")
+    leaf(tools_parser, "list", help="each pinned tool and whether it is installed").set_defaults(
+        func=cmd_tools_list
+    )
+    tools_install = leaf(tools_parser, "install", help="install every missing pinned tool")
+    tools_install.add_argument("name", nargs="*", help="only these tools (default: all)")
+    tools_install.set_defaults(func=cmd_tools_install)
+
     # The account commands (ADR-0029): the CLI owns the session, the app and the installers
     # call these. Their handlers and parser live in `auth.py`.
     auth.register(sub, leaf)
@@ -2610,7 +2858,7 @@ def build_parser():
 
 #: Commands whose `--json` stdout is JSON Lines rather than one document. Every line,
 #: a failure included, is then one compact object (`Emitter.lines`).
-STREAMING_COMMANDS = frozenset({("notifications", "watch"), ("tasks", "watch")})
+STREAMING_COMMANDS = frozenset({("notifications", "watch"), ("tasks", "watch"), ("workflow", "run")})
 
 
 def _looks_streaming(raw):
@@ -2808,6 +3056,8 @@ def main(argv=None, stdout=None, stderr=None):
             return emitter.fail(UsageError("tasks needs a subcommand: record, mark, retitle, review-open, review-result, trace-record, trace, list, watch"))
         if getattr(args, "command", None) == "skills":
             return emitter.fail(UsageError("skills needs a subcommand: list, show, install, remove"))
+        if getattr(args, "command", None) == "tools":
+            return emitter.fail(UsageError("tools needs a subcommand: list, install"))
         if getattr(args, "command", None) == "auth":
             return emitter.fail(
                 UsageError(
@@ -2869,6 +3119,9 @@ def main(argv=None, stdout=None, stderr=None):
         if payload.get("may_write") is False:
             ok = False
             exit_code = 1
+    elif args.command == "workflow" and payload.get("reason") in ("failed", "needs-input"):
+        ok = False
+        exit_code = 1
     elif payload.get("exec_exit_code") is not None:
         # `cred local exec`: the child's exit code is the command's own.
         exit_code = payload["exec_exit_code"]

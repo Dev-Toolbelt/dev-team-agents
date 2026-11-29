@@ -265,6 +265,11 @@ case "$DT_VERSION" in v*) ;; *) DT_VERSION="v${DT_VERSION}" ;; esac
 
 DT_AUTO_UPDATE_LABEL="No"
 [ "$AUTO_UPDATE" = "true" ] && DT_AUTO_UPDATE_LABEL="Yes"
+# A bound project is never updated from a hook, whatever the preference says
+# (ADR-0071), so "Yes" would describe nothing there. commands/version.md mirrors this.
+if [ -e "$MAIN_REPO_ROOT/.dev-team-agents/project.json" ] || [ -L "$MAIN_REPO_ROOT/.dev-team-agents/project.json" ]; then
+    DT_AUTO_UPDATE_LABEL="No (devteam update)"
+fi
 DT_WORKTREE_LABEL="No"
 [ "$WORKTREE_ACTIVE" = "true" ] && DT_WORKTREE_LABEL="Yes"
 

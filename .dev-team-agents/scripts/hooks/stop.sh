@@ -61,8 +61,22 @@ EXIT_CODE=0
 # surface to the user on every Stop.
 SUBSCRIPT_RE='^[0-9]{2}[a-z]?-[a-z0-9]([a-z0-9-]*[a-z0-9])?\.sh$'
 
+# An unattended workflow session (ADR-0073, `interaction-patterns` § Unattended Run) closes with
+# its result marker as the last line of its last message. A Stop block would add a turn after it,
+# asking for a session summary that run is told not to write, and the engine would read a finished
+# step as failed. So in that run only the `00-` session bookkeeping runs and nothing blocks. The
+# variable is set by `devteam workflow run` on the provider process, which is the parent of this
+# hook: a shell the agent starts cannot set it for the dispatcher.
+UNATTENDED_RUN=0
+[ "${DEVTEAM_UNATTENDED_RUN:-}" = "1" ] && UNATTENDED_RUN=1
+
 for script in "$HOOKS_DIR"/*.sh; do
     [ -f "$script" ] || continue
+    if [ "$UNATTENDED_RUN" = "1" ] && [[ "$(basename "$script")" != 00* ]]; then
+        [ -n "${DEVTEAM_HOOK_DEBUG:-}" ] && \
+            echo "[devteam:stop] skipped (unattended run): $(basename "$script")" >&2
+        continue
+    fi
     if [[ ! "$(basename "$script")" =~ $SUBSCRIPT_RE ]]; then
         [ -n "${DEVTEAM_HOOK_DEBUG:-}" ] && \
             echo "[devteam:stop] skipped (name does not match ${SUBSCRIPT_RE}): $(basename "$script")" >&2
@@ -84,5 +98,8 @@ done
 if [ "$EXIT_CODE" -eq 2 ] && grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]*true' "$HOOK_TMP" 2>/dev/null; then
     EXIT_CODE=0
 fi
+
+# Bookkeeping never holds an unattended run open, whatever it exited with.
+[ "$UNATTENDED_RUN" = "1" ] && EXIT_CODE=0
 
 exit $EXIT_CODE

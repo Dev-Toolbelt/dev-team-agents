@@ -48,6 +48,8 @@ USER_LANG="$(grep -oE "\"language\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$PREFS_
 
 AUTO_UPDATE_LABEL="No"
 grep -qE "\"auto_update\"[[:space:]]*:[[:space:]]*true" "$PREFS_FILE" 2>/dev/null && AUTO_UPDATE_LABEL="Yes"
+# A bound project is never updated from a hook (same label as session-start.sh).
+if [ -e "$ROOT/.dev-team-agents/project.json" ] || [ -L "$ROOT/.dev-team-agents/project.json" ]; then AUTO_UPDATE_LABEL="No (devteam update)"; fi
 
 WORKTREE_LABEL="No"
 grep -qE "\"worktree_active\"[[:space:]]*:[[:space:]]*true" "$PREFS_FILE" 2>/dev/null && WORKTREE_LABEL="Yes"

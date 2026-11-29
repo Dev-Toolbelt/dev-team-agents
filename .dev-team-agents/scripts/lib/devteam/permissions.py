@@ -1,4 +1,9 @@
-"""The provider-native "ask" rules that put a write through `integration call` before the user.
+"""The provider-native "ask" rules that put an external write before the user.
+
+Two commands are covered: a write through `devteam integration call`, and `devteam workflow run`
+(ADR-0073), which creates a GitHub repository and pushes through the stored token. The other
+workflow subcommands never prompt: `list`, `preflight`, `status` and `artifact` only read, and
+`export` writes one local file where the user said, with no effect outside this machine.
 
 ADR-0031 left one gap: `--allow-write` is passed by the agent it guards. ADR-0032 closes it
 with each provider's own permission mechanism, a prompt the agent cannot answer itself:
@@ -12,7 +17,9 @@ with each provider's own permission mechanism, a prompt the agent cannot answer 
 Codex matches only a prefix, so every rule keys on the method as the fourth word. The CLI
 refuses a write in any other form (``integrations.is_canonical_call``), which is what makes
 that prefix reliable. Claude and opencode also match ``--allow-write`` anywhere, as a second
-net.
+net. `devteam workflow run` is matched by its three-word prefix on every provider, and the CLI
+refuses a run whose command line does not start with those words (``is_canonical_workflow_run``):
+a global option placed first, as in ``devteam --json workflow run``, would walk past every rule.
 
 This module is the one source of the rule text. ``hooks.py`` merges the Claude rules during
 bind; the delegated installers reach the others through ``scripts/lib/permission_rules.py``.
@@ -34,6 +41,18 @@ from .errors import EnvError
 WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 CALL_PREFIX = "devteam integration call"
 ALLOW_WRITE_FLAG = "--allow-write"
+WORKFLOW_RUN_PREFIX = "devteam workflow run"
+#: The workflow subcommands no rule matches. `export` is not read-only; see the module docstring.
+UNPROMPTED_WORKFLOW = ("list", "preflight", "status", "artifact", "export")
+
+
+def is_canonical_workflow_run(argv):
+    """True when ``argv`` (the words after ``devteam``) starts ``workflow run``.
+
+    The same reasoning as :func:`integrations.is_canonical_call`: the rules match the command
+    text, and Codex's only by prefix, so the form they match is the only one the CLI runs.
+    """
+    return list(argv[:2]) == WORKFLOW_RUN_PREFIX.split()[1:]
 
 
 def command_patterns():
@@ -41,6 +60,8 @@ def command_patterns():
     patterns = ["{} * {} *".format(CALL_PREFIX, method) for method in WRITE_METHODS]
     patterns.append("{} * {}".format(CALL_PREFIX, ALLOW_WRITE_FLAG))
     patterns.append("{} * {} *".format(CALL_PREFIX, ALLOW_WRITE_FLAG))
+    patterns.append(WORKFLOW_RUN_PREFIX)
+    patterns.append("{} *".format(WORKFLOW_RUN_PREFIX))
     return patterns
 
 
@@ -184,6 +205,7 @@ def codex_rules(callable_names):
     lines = [
         CODEX_RULES_MARKER + " Rewritten on every install and sync: edits here are lost.",
         "# A write through `devteam integration call` asks the user first. Reads are not matched.",
+        "# So does `devteam workflow run` (ADR-0073); the other workflow subcommands are not matched.",
         "",
     ]
     for name in names:
@@ -204,6 +226,18 @@ def codex_rules(callable_names):
             ")",
             "",
         ]
+    lines += [
+        "prefix_rule(",
+        "    pattern = {},".format(_starlark(WORKFLOW_RUN_PREFIX.split())),
+        '    decision = "prompt",',
+        '    justification = "Running a project workflow creates a GitHub repository and pushes through dev-team-agents, which needs your approval.",',
+        "    match = [{}],".format(_starlark(WORKFLOW_RUN_PREFIX + " static-site --json")),
+        "    not_match = [{}],".format(
+            ", ".join(_starlark("devteam workflow {} static-site".format(sub)) for sub in UNPROMPTED_WORKFLOW)
+        ),
+        ")",
+        "",
+    ]
     return "\n".join(lines)
 
 

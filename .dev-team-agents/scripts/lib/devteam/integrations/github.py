@@ -90,9 +90,27 @@ class GitHub:
                 "summary": "Signed in as {}".format(data["login"]), "facts": facts}
 
     def resources(self, kind, account, token):
+        if kind == "owners":
+            # Where a new repository can go: the token's own login first, then each organisation it
+            # belongs to. Membership is not permission to create there; the repository check of a
+            # workflow's preflight is what decides that.
+            login = self.login(account, token)
+            partial = False
+            try:
+                found = self.organizations(account, token)
+            except http.FetchError as exc:
+                # A token that may not list organisations (a fine-grained one, or one without
+                # `read:org`) still has its own account to offer; the list is marked partial.
+                if exc.http_status not in (403, 404):
+                    raise
+                found, partial = [], True
+            organisations = sorted(set(found) - {login}, key=str.lower)
+            items = [{"value": login, "label": login, "kind": "user"}]
+            items += [{"value": name, "label": name, "kind": "organization"} for name in organisations]
+            return {"items": items, "truncated": partial or len(found) >= 100}
         if kind != "repos":
             raise UsageError("unknown resource kind {!r} for github".format(kind),
-                             hint="Available: repos")
+                             hint="Available: repos, owners")
         data, headers = http.get_json(
             account["api_url"], "/user/repos", self._headers(token),
             query={"per_page": "100", "sort": "updated"},
@@ -122,9 +140,70 @@ class GitHub:
         except (KeyError, TypeError):
             raise http.FetchError("unreachable", "The server did not answer like the GitHub API") from None
 
+    def login(self, account, token):
+        """The login the token belongs to (read-only: ``GET /user``)."""
+        data, _headers = http.get_json(account["api_url"], "/user", self._headers(token))
+        if not isinstance(data, dict) or not isinstance(data.get("login"), str) or not data["login"]:
+            raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
+        return data["login"]
+
+    def organizations(self, account, token):
+        """Logins of the organisations the token's user belongs to (read-only)."""
+        data, _headers = http.get_json(
+            account["api_url"], "/user/orgs", self._headers(token), query={"per_page": "100"}
+        )
+        if not isinstance(data, list):
+            raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
+        return [org["login"] for org in data if isinstance(org, dict) and isinstance(org.get("login"), str)]
+
+    def get_repository(self, account, token, owner, name):
+        """The repository object, or ``None`` when it does not exist (read-only)."""
+        try:
+            data, _headers = http.get_json(
+                account["api_url"], _repo_path(owner, name), self._headers(token)
+            )
+        except http.FetchError as exc:
+            if exc.http_status == 404:
+                return None
+            raise
+        if not isinstance(data, dict):
+            raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
+        return data
+
+    def repository_has_commits(self, account, token, owner, name):
+        """True when the repository has at least one commit; an empty one answers HTTP 409."""
+        try:
+            data, _headers = http.get_json(
+                account["api_url"], _repo_path(owner, name) + "/commits", self._headers(token),
+                query={"per_page": "1"},
+            )
+        except http.FetchError as exc:
+            if exc.http_status == 409:
+                return False
+            raise
+        return bool(data)
+
+    def create_repository(self, account, token, owner, name, private):
+        """Create ``owner/name`` under the token's user or under the organisation ``owner``.
+
+        The user endpoint is chosen when ``owner`` is the token's own login, the organisation
+        endpoint otherwise. Returns the created repository object.
+        """
+        owner, name = self.normalize("repository", "{}/{}".format(owner, name)).split("/", 1)
+        if owner.lower() == self.login(account, token).lower():
+            path = "/user/repos"
+        else:
+            path = "/orgs/{}/repos".format(urllib.parse.quote(owner, safe=""))
+        data, _headers = http.post_json(
+            account["api_url"], path, self._headers(token),
+            {"name": name, "private": bool(private), "auto_init": False},
+        )
+        if not isinstance(data, dict) or not data.get("full_name"):
+            raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
+        return data
+
     def detect(self, project_root, account):
-        api_host = (urllib.parse.urlsplit(account["api_url"]).hostname or "").lower()
-        web_host = "github.com" if api_host == "api.github.com" else api_host
+        web_host = (urllib.parse.urlsplit(web_origin(account["api_url"])).hostname or "").lower()
         try:
             out = subprocess.run(
                 ["git", "remote", "get-url", "origin"], cwd=str(project_root),
@@ -136,6 +215,19 @@ class GitHub:
             return {}
         repo = parse_remote(out.stdout.decode("utf-8", "replace").strip(), web_host)
         return {"repository": repo} if repo else {}
+
+
+def _repo_path(owner, name):
+    return "/repos/{}/{}".format(urllib.parse.quote(owner, safe=""), urllib.parse.quote(name, safe=""))
+
+
+def web_origin(api_url):
+    """``scheme://host`` of the web site behind ``api_url`` (no path, no credentials)."""
+    parts = urllib.parse.urlsplit(api_url)
+    host = (parts.hostname or "").lower()
+    if host == "api.github.com":
+        return "https://github.com"
+    return "{}://{}".format(parts.scheme, parts.netloc.rsplit("@", 1)[-1].lower())
 
 
 _SCP_RE = re.compile(r"^(?:[^@/]+@)?(?P<host>[^:/]+):(?P<path>[^/].*)$")

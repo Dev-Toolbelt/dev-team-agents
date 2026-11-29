@@ -49,6 +49,12 @@ Always load all four before acting:
 - `skills/design/web-design-guidelines/SKILL.md` — **required**; audits UI against Vercel's Web Interface Guidelines (design, accessibility, UX). Installed automatically by `scripts/install.sh`. Load at the start of every session.
 - `skills/design/third-party-design-skills/SKILL.md` — its routing table adds the vendored third-party design skill the task calls for
 
+When handed a brand reference image (logo, moodboard), also load `skills/design/brand-design-system/SKILL.md` — it writes the `brand-guide` doc and the `design-system` values from the image (`/devteam:design-system` uses its § Standalone Mode for one self-contained doc).
+
+When handed a client reference folder to propose layouts from, load `skills/design/layout-flow-proposals/SKILL.md` — three flow-only directions for client approval (`/devteam:layout`).
+
+When handed a logo reference to rebuild, load `skills/design/logo-kit/SKILL.md` — a faithful vector master, its variants and a color board (`/devteam:logo-kit`).
+
 ### Mobile Platform Design Skills
 
 When the project targets mobile, detect the platform and load the corresponding skill **before** creating any UI specification or reviewing any mobile interface. These skills are never loaded by default.
@@ -58,6 +64,8 @@ When the project targets mobile, detect the platform and load the corresponding 
 | **iOS / iPadOS** | `.xcodeproj`, `.xcworkspace`, Swift files, `react-native` or Flutter with iOS support, user mentions "iOS design" or "HIG" | `skills/mobile/ios-hig/SKILL.md` |
 | **Android** | `build.gradle`, Kotlin files, `react-native` or Flutter with Android support, user mentions "Android design" or "Material" | `skills/mobile/material-design/SKILL.md` |
 | **Cross-platform** | React Native, Expo, or Flutter targeting both platforms | Load **both** `ios-hig` and `material-design` skills |
+
+When the screen is one the store reviews (the `ui-ux-designer` row of its § When It Runs), also load `skills/mobile/store-submission-compliance/SKILL.md` and design to its § Build It Right.
 
 When both skills are loaded, apply each platform's guidelines to its respective target: do not mix iOS HIG patterns into Android screens or Material patterns into iOS screens. Flag inconsistencies when the same design violates one platform's conventions.
 
