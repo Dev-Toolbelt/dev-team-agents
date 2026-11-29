@@ -482,6 +482,11 @@ listener), on top of `entitlement.py`. None imports telemetry.
   `install-provider.sh` sources the gate from **its own tree**, never from the downloaded one, so an
   old `--version` cannot opt out; `update.sh` tolerates a tree that predates the gate. `--dry-run`
   and `--list-targets` are never gated. `tests/test_installer_gate.py` iterates `ALL_PROVIDERS` with a per-provider map.
+  Run by hand (no `--owned`), the two delegated installers and `install-provider.sh` also exit **4**
+  before their first write in a project a workflow is running in, `--dry-run` included
+  (`po_refuse_while_workflow_runs` in `scripts/lib/provider-ownership.sh`, which asks
+  `bind.refuse_while_workflow_runs` with `python3 -I`; ADR-0073 § 3, which lists the cases that
+  cannot ask). `--list-targets` is never asked, and neither is an installer `bind` started. `tests/test_provider_ownership.py` holds the per-provider cases.
 
 ## Compatibility block in `version`
 

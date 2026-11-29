@@ -145,8 +145,28 @@ refusal names that process and the lock file to remove (`details.pid`, `details.
 are accepted. The check and the write are not one step, so a run that starts in the moment between
 them is not seen; the run would then fail its step on the protected-file comparison, which is the
 state before this amendment and not a silent one. And the provider installers run by hand
-(`install-provider.sh`, `install-codex.sh`, `install-opencode.sh`) do not go through `bind` and do
-not ask: a later change makes them refuse a v3-bound project the way `update.sh` already does.
+(`install-provider.sh`, `install-codex.sh`, `install-opencode.sh`) did not go through `bind` and
+did not ask.
+
+**Amended 2026-11-29 (installers).** They ask now. `po_refuse_while_workflow_runs` in
+`scripts/lib/provider-ownership.sh` puts the same question to `bind.refuse_while_workflow_runs` of
+the installer's own tree, and an installer run by hand in a project with a live run exits 4 before
+its first write, `--adopt` and `--dry-run` included: a dry run creates the provider's directories,
+and a directory that appears is a change the run sees. `--list-targets` writes nothing and is not
+asked. An installer that got `--owned` is not asked either: `bind` is the caller, it asked first,
+and the run's own bind has to pass. The refusal is narrow on purpose. An installer run by hand in a
+bound project with no run going stays supported, because `bind` trusts the ledger it writes
+(ADR-0022); refusing every bound project, as `update.sh` does, would end that. The question runs
+python with `-I`, so no file of the project's stands in for the CLI or the standard library, and
+on a machine the CLI never ran on it creates nothing. Whatever stops it from being
+asked lets the install go on, because the question must never be why an install fails. Three
+cases are therefore not covered, and are accepted: an installer tree with no python3 or no CLI
+package beside it, while a CLI installed elsewhere runs the workflow; `install-provider.sh` piped
+into a shell with a `--version` older than this amendment, which has no tree of its own to ask
+from (run from a file outside the project, it asks from its own tree before it hands over); and `install.sh`, which
+refuses every bound project (ADR-0071) but not a run in its first step, before that step has
+bound the folder: a hand install there makes the run's own bind refuse, and the step fails
+saying so. The check and the write are still two steps, as for `bind`.
 
 The app stops a run by closing the CLI's stdin. Stdin is watched only when that can mean "stop": a
 pipe or socket somebody holds, or a terminal. With no stdin, `/dev/null` or a file, the run goes to

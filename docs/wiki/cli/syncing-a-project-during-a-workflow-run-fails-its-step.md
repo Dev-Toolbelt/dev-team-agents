@@ -45,7 +45,7 @@ Restoring the links before the step ended was enough: the step went on and finis
 
 - Since the same day this happened, the CLI refuses it: `sync`, `bind`, `unbind`, `migrate --apply` and `upgrade --apply` exit 4 with `details.reason: "workflow_running"` while another process holds the project's run lock (`workflow.live_run`), and `sync --all` skips that project and reports it under `problems`. A project skipped that way stays on its core version until it is synced again after the run.
 - The record is not the signal. `devteam workflow status` goes on saying `running` after a run is killed, so the guard reads the lock's live holder instead. When a refusal names a process that is not a workflow, a killed run left its lock behind: the hint gives the lock file to remove.
-- The provider installers run by hand (`install-provider.sh`, `install-codex.sh`, `install-opencode.sh`) do not ask. Do not run them in a project while its workflow runs.
+- The provider installers run by hand (`install-provider.sh`, `install-codex.sh`, `install-opencode.sh`) refuse the same way, with exit 4 and nothing written, `--dry-run` included. An installer from a release older than this guard does not ask, and ADR-0073 § 3 lists the cases in which a current one cannot.
 - To test a new core without touching a running project, install it without `--activate`. Then bind a separate test project with `--pin <version>`.
 
 ## Gotchas

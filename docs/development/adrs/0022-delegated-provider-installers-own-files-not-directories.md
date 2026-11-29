@@ -129,3 +129,11 @@ under it, as Decision 2 already says.
   is not a collision. Once the delegated installs succeed the manifest records those paths and the
   ledger is quarantined (reported in `retired`): a bind runs the installers with `--owned`, so nothing
   would update it again. A refused bind leaves it in place. The content check stays `migrate`-only.
+
+## Amendment (2026-11-29) — a second reason for exit 4
+
+An installer run by hand also exits 4, writing nothing, while a workflow is running in the project
+(`po_refuse_while_workflow_runs`; the rule and its limits are ADR-0073 section 3, installers
+amendment). An installer that got `--owned` is not asked: `bind` asked before it called. Ownership
+is unchanged, and a hand install in a bound project with no run going is still the flow the
+amendment of 2026-10-02 describes.
