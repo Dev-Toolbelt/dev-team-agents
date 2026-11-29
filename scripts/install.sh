@@ -1386,7 +1386,7 @@ else
 {
   "language": "$PREFS_LANGUAGE",
   "context_window_percent_warning": 55,
-  "context_window_percent_limit": 60,
+  "context_window_percent_limit": 65,
   "suppress_notifications": false,
   "session_summary_max_days": 30,
   "session_summary_max_entries": 30,
@@ -1396,20 +1396,20 @@ else
   "model_max_tokens": 0,
   "session_no_commit_turns": 8,
   "telemetry": $TELEMETRY_VALUE,
-  "worktree_active": true,
+  "worktree_active": false,
   "worktree_base_branch": null,
   "worktree_commit_action": "ask",
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
   "qa_browser": null,
-  "review_gate_mode": "ask",
+  "review_gate_mode": "auto",
   "ci_cd_detected": null,
   "recall_active": true,
   "check_active": true,
   "repair_hints_active": true,
   "branch_overlap_active": true,
-  "orchestrator_default": false
+  "orchestrator_default": true
 }
 EOF
         echo "→ User preferences: .dev-team-agents/user-data/preferences.json"

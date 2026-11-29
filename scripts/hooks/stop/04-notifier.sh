@@ -59,7 +59,7 @@ TIPS_DIR="${SCRIPT_DIR}/tips"
 SUPPRESS="false"
 USER_LANG="en"
 WARN_PCT=55
-CRIT_PCT=60
+CRIT_PCT=65
 MODEL_MAX_TOKENS=200000
 NO_COMMIT_TURNS=8
 TRANSCRIPT_PATH=""
@@ -96,7 +96,7 @@ def s(v):
     return str(v).lower() if isinstance(v, bool) else str(v)
 values = [s(prefs.get(k, d)) for k, d in (
     ("suppress_notifications", False), ("language", "en"),
-    ("context_window_percent_warning", 55), ("context_window_percent_limit", 60))]
+    ("context_window_percent_warning", 55), ("context_window_percent_limit", 65))]
 def num(v):
     try:
         return int(v)
