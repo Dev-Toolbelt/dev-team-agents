@@ -28,8 +28,9 @@ function renderBell(feed: NotificationFeed, overrides: Parameters<typeof fakeBri
   });
   installBridge(bridge);
   const onOpenProject = vi.fn();
-  render(<NotificationBell onOpenProject={onOpenProject} />);
-  return { bridge, onOpenProject };
+  const onIntent = vi.fn();
+  render(<NotificationBell onOpenProject={onOpenProject} onIntent={onIntent} />);
+  return { bridge, onOpenProject, onIntent };
 }
 
 describe('NotificationBell', () => {
@@ -71,6 +72,30 @@ describe('NotificationBell', () => {
     await user.click(await screen.findByRole('button', { name: 'Notifications' }));
     await user.click(await screen.findByRole('button', { name: /Storefront/ }));
     expect(onOpenProject).toHaveBeenCalledWith('proj-7');
+  });
+
+  it('an update notice is shown under the app name and a click asks for the update banner', async () => {
+    const user = userEvent.setup();
+    const { onOpenProject, onIntent } = renderBell(
+      notificationFeed({ items: [appNotification({ level: 'info', code: 'update.available', projectName: 'Storefront' })] }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Notifications' }));
+    const panel = await screen.findByRole('dialog', { name: 'Notifications' });
+    expect(within(panel).queryByText('Storefront')).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: /Dev Team Agents/ }));
+    expect(onIntent).toHaveBeenCalledWith({ kind: 'update' });
+    expect(onOpenProject).not.toHaveBeenCalled();
+  });
+
+  it('a click on health_check.never asks for that project\'s health check', async () => {
+    const user = userEvent.setup();
+    const { onOpenProject, onIntent } = renderBell(
+      notificationFeed({ items: [appNotification({ code: 'health_check.never', projectId: 'proj-3' })] }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Notifications' }));
+    await user.click(await screen.findByRole('button', { name: /Storefront/ }));
+    expect(onIntent).toHaveBeenCalledWith({ kind: 'health-check', projectId: 'proj-3' });
+    expect(onOpenProject).not.toHaveBeenCalled();
   });
 
   it('shows the login item as the OS reports it, including a registration macOS refused', async () => {

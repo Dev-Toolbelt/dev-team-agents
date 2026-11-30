@@ -455,6 +455,8 @@ describe('write actions resolve project_id against list, never trust a path from
       [CHANNELS.setPin, ['unknown-id', '1.0.0']],
       [CHANNELS.planUpgrade, ['unknown-id']],
       [CHANNELS.applyUpgrade, ['unknown-id']],
+      // ADR-0078: the health check a notification click starts.
+      [CHANNELS.projectHealthCheck, ['unknown-id']],
     ];
     for (const [channel, args] of channels) {
       const handler = handlers.get(channel);
@@ -494,6 +496,12 @@ describe('write actions resolve project_id against list, never trust a path from
 
     const apply = (await handlers.get(CHANNELS.applyUpgrade)?.(TRUSTED, 'proj-1')) as { readonly command: string };
     expect(apply.command).toContain('upgrade /repo/project-1 --apply --json');
+
+    // ADR-0078: `doctor` gets the path `list` resolved, and nothing a renderer named.
+    const health = (await handlers.get(CHANNELS.projectHealthCheck)?.(TRUSTED, 'proj-1')) as { readonly command: string };
+    expect(health.command).toContain('doctor /repo/project-1 --json');
+    const notAString = (await handlers.get(CHANNELS.projectHealthCheck)?.(TRUSTED, { path: '/etc' })) as { readonly ok: boolean };
+    expect(notAString.ok).toBe(false);
   });
 
   it.skipIf(skipOnWindowsWithoutLauncher)('setPin(id, null) resolves to --release, never an empty-string version', async () => {
@@ -758,6 +766,7 @@ describe('buildInfo reports write actions honestly', () => {
         'tools install',
         'sync',
         'unbind',
+        'update',
         'upgrade',
         'workflow run',
       ].sort(),
@@ -815,6 +824,7 @@ describe('environment withholds every gated command when the declaration could n
         'tools install',
           'sync',
           'unbind',
+          'update',
           'upgrade',
           'workflow run',
         ].sort(),
@@ -1119,6 +1129,7 @@ describe('every channel refuses a sender that is not the renderer\'s main frame'
       backgroundSettings: () => Promise.reject(new Error('must not run')),
       setOpenAtLogin: () => Promise.reject(new Error('must not run')),
       takePendingProject: () => null,
+      takePendingIntent: () => null,
     });
     expect(handlers.size).toBeGreaterThan(20);
 

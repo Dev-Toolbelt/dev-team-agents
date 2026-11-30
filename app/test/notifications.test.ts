@@ -31,7 +31,7 @@ import {
   type NotificationCenterDeps,
 } from '../src/main/notifications.js';
 import { loginItemOptions, loginItemState, shouldHideOnClose, trayTitle, trayTooltip } from '../src/main/background.js';
-import type { NotificationFeed, QueuedNotification } from '../src/shared/api.js';
+import type { AppIntent, NotificationFeed, QueuedNotification } from '../src/shared/api.js';
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'fake-watch.mjs');
 
@@ -205,6 +205,8 @@ function harness(overrides: Partial<NotificationCenterDeps> = {}) {
   const acked: string[] = [];
   const feeds: NotificationFeed[] = [];
   const opened: string[] = [];
+  const intents: AppIntent[] = [];
+  let appShown = 0;
   const deps: NotificationCenterDeps = {
     startStream: (handlers) => {
       const stop = vi.fn();
@@ -219,6 +221,10 @@ function harness(overrides: Partial<NotificationCenterDeps> = {}) {
     nativeSupported: () => true,
     showNative: (notice) => shown.push(notice),
     openProject: (id) => opened.push(id),
+    openIntent: (intent) => intents.push(intent),
+    showApp: () => {
+      appShown += 1;
+    },
     onFeedChange: (feed) => feeds.push(feed),
     setTimer: (fn, ms) => {
       const timer = { fn, ms, cleared: false };
@@ -240,7 +246,7 @@ function harness(overrides: Partial<NotificationCenterDeps> = {}) {
     timer.fn();
   };
   const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-  return { center, streams, timers, shown, acked, feeds, opened, emit, end, fire, flush };
+  return { center, streams, timers, shown, acked, feeds, opened, intents, appShown: () => appShown, emit, end, fire, flush };
 }
 
 describe('NotificationCenter — show, acknowledge, and never twice', () => {
@@ -252,7 +258,7 @@ describe('NotificationCenter — show, acknowledge, and never twice', () => {
     await h.flush();
     expect(h.center.snapshot().status).toBe('live');
     expect(h.shown).toHaveLength(1);
-    expect(h.shown[0]?.title).toBe('Storefront');
+    expect(h.shown[0]?.title).toBe('Storefront | Dev Team Agents');
     expect(h.shown[0]?.persistent).toBe(true);
     expect(h.acked).toEqual(['1-1-1']);
     expect(h.center.snapshot().unread).toBe(1);
@@ -291,6 +297,33 @@ describe('NotificationCenter — show, acknowledge, and never twice', () => {
     expect(h.opened).toEqual(['proj-9']);
   });
 
+  it('an install notice is titled with the app alone and a click on update.available opens the update banner', async () => {
+    const h = harness();
+    await h.center.start();
+    h.emit({ event: 'ready', projects: 1 });
+    h.emit({ event: 'notification', notification: notification('4-4-4', { code: 'update.available', level: 'info' }) });
+    h.emit({ event: 'notification', notification: notification('5-5-5', { code: 'update.applied', level: 'info' }) });
+    await h.flush();
+    expect(h.shown.map((notice) => notice.title)).toEqual(['Dev Team Agents', 'Dev Team Agents']);
+    h.shown[0]?.onClick();
+    expect(h.intents).toEqual([{ kind: 'update' }]);
+    h.shown[1]?.onClick();
+    expect(h.appShown()).toBe(1);
+    expect(h.opened).toEqual([]);
+  });
+
+  it('a click on health_check.never asks for that project\'s health check', async () => {
+    const h = harness();
+    await h.center.start();
+    h.emit({ event: 'ready', projects: 1 });
+    h.emit({ event: 'notification', notification: notification('6-6-6', { code: 'health_check.never', projectId: 'proj-4' }) });
+    await h.flush();
+    expect(h.shown[0]?.title).toBe('Storefront | Dev Team Agents');
+    h.shown[0]?.onClick();
+    expect(h.intents).toEqual([{ kind: 'health-check', projectId: 'proj-4' }]);
+    expect(h.opened).toEqual([]);
+  });
+
   it('shows a backlog longer than the limit as one summary banner, with every record in the bell', async () => {
     const h = harness({ projectName: (id) => Promise.resolve(id === 'proj-2' ? 'Billing' : 'Storefront') });
     await h.center.start();
@@ -303,7 +336,8 @@ describe('NotificationCenter — show, acknowledge, and never twice', () => {
     await h.flush();
     await h.center.acksSettled();
     expect(h.shown).toHaveLength(1);
-    expect(h.shown[0]?.title).toBe('5 notifications');
+    expect(h.shown[0]?.title).toBe('Dev Team Agents');
+    expect(h.shown[0]?.body.startsWith('5 notifications from ')).toBe(true);
     expect(h.shown[0]?.body).toContain('Storefront');
     expect(h.shown[0]?.body).toContain('Billing');
     h.shown[0]?.onClick();
@@ -322,7 +356,7 @@ describe('NotificationCenter — show, acknowledge, and never twice', () => {
     h.emit({ event: 'ready', projects: 1 });
     await h.flush();
     expect(h.shown).toHaveLength(1);
-    expect(h.shown[0]?.title).toBe('4 notifications');
+    expect(h.shown[0]?.title).toBe('Dev Team Agents');
     expect(h.shown[0]?.body.split('\n')[0]).toBe('links are broken');
     expect(h.shown[0]?.persistent).toBe(true);
   });
@@ -333,7 +367,7 @@ describe('NotificationCenter — show, acknowledge, and never twice', () => {
     for (const n of [1, 2, 3, 4]) h.emit({ event: 'notification', notification: notification(`${n}-0-0`) });
     h.emit({ event: 'ready', projects: 1 });
     await h.flush();
-    expect(h.shown[0]?.body.startsWith('From ')).toBe(true);
+    expect(h.shown[0]?.body.startsWith('4 notifications from ')).toBe(true);
     expect(h.shown[0]?.persistent).toBe(false);
   });
 

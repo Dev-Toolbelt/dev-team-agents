@@ -71,6 +71,7 @@ const GATED_ARGV: Readonly<Record<string, readonly string[]>> = {
   'cred local secure': ['cred', 'local', 'secure', '--path', '/p', '--apply'],
   'tools install': ['tools', 'install'],
   'store gc': ['store', 'gc', '--apply'],
+  update: ['update'],
   start: ['start', '--path', '/p', '--provider', 'claude', '--type', 'new', '--no-tools'],
   'workflow run': ['workflow', 'run', 'static-site', '--path', '/p', '--provider', 'claude', '--repo', 'acme/site'],
 };

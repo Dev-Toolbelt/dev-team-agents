@@ -13,6 +13,9 @@ import { describe, expect, it } from 'vitest';
 import { ACCOUNT_COMMANDS } from '../src/cli/accountCommands.js';
 import { WORKFLOW_STORE_NEUTRAL_COMMANDS } from '../src/cli/workflowCommands.js';
 import {
+  asUpdateCheck,
+  asUpdateReport,
+  isNewerVersion,
   ALLOWED_COMMANDS,
   credentialsOpsProblem,
   secretValuesOf,
@@ -219,6 +222,8 @@ describe('what this slice is allowed to run', () => {
       'tools install',
       // ADR-0076: removes the core versions no project uses, in the background. The keep-set is the CLI's.
       'store gc',
+      // ADR-0078: the update banner's button, run only from an explicit click. `--check` reads only.
+      'update',
       // ADR-0030: `start` sets the chosen folder up for the framework. `detect` only reads and
       // is in READ_ONLY_COMMANDS.
       'start',
@@ -322,7 +327,7 @@ describe('the argv boundary refuses before it spawns', () => {
     // `bind`/`unbind`/`sync`/`pin`/`upgrade`/`migrate` are in the gated list, `prefs
     // set`/`prefs unset` came with the project settings screen; these remain refused
     // because nothing in this build spawns them.
-    for (const args of [['export'], ['store', 'use'], ['cred', 'list'], ['update'], ['uninstall']]) {
+    for (const args of [['export'], ['store', 'use'], ['cred', 'list'], ['uninstall']]) {
       const result = await run(unspawnable(), args, (body) => body);
       expect(result.ok, args.join(' ')).toBe(false);
       if (result.ok) throw new Error('unreachable');
@@ -1410,5 +1415,49 @@ describe('asToolsReport (ADR-0060)', () => {
     expect(asToolsReport({})).toMatch(/tools/);
     expect(asToolsReport({ tools: [{ status: 'present' }] })).toMatch(/name/);
     expect(asToolsReport({ tools: [{ ...tool, status: 'weird' }] })).toMatch(/status/);
+  });
+});
+
+describe('update and the project health check (ADR-0078)', () => {
+  it('lets doctor take one project path, and update only --check', () => {
+    expect(argvProblem(['doctor', '/resolved/project'])).toBeNull();
+    expect(argvProblem(['doctor', '/a', '/b'])).toContain('takes 1 operand');
+    expect(argvProblem(['doctor', '/p', '--reassign-identity'])).not.toBeNull();
+    expect(argvProblem(['update'])).toBeNull();
+    expect(argvProblem(['update', '--check'])).toBeNull();
+    expect(argvProblem(['update', '--ref', 'v2.40.0'])).not.toBeNull();
+    expect(argvProblem(['update', '--force'])).not.toBeNull();
+    expect(argvProblem(['update', 'v2.40.0'])).toContain('takes 0 operands');
+  });
+
+  it('orders versions so a release beats its own pre-releases and nothing unreadable is newer', () => {
+    expect(isNewerVersion('2.51.0', '2.50.3')).toBe(true);
+    expect(isNewerVersion('v2.51.0', '2.51.0-dev.2')).toBe(true);
+    expect(isNewerVersion('2.50.3', '2.51.0-dev.2')).toBe(false);
+    expect(isNewerVersion('2.51.0', '2.51.0')).toBe(false);
+    expect(isNewerVersion('2.51.0-dev.3', '2.51.0-dev.2')).toBe(true);
+    expect(isNewerVersion('2.51.0', null)).toBe(true);
+    expect(isNewerVersion('latest', '2.50.0')).toBe(false);
+    expect(isNewerVersion('2.51.0', 'unknown')).toBe(false);
+  });
+
+  it('reads the check and the report the CLI answers with', () => {
+    expect(asUpdateCheck({ latest_version: '2.51.0', current: '2.50.3' })).toEqual({
+      latest_version: '2.51.0',
+      current: '2.50.3',
+      available: true,
+    });
+    expect(asUpdateCheck({ latest_version: '2.51.0', current: null })).toMatchObject({ current: null, available: true });
+    expect(asUpdateCheck({})).toMatch(/latest_version/);
+    expect(
+      asUpdateReport({ version: '2.51.0', synced: 2, problems: [{ project_id: 'p', error: 'boom' }], integrity: { verified: false } }),
+    ).toEqual({
+      version: '2.51.0',
+      integrityVerified: false,
+      synced: 2,
+      problems: [{ project_id: 'p', error: 'boom' }],
+    });
+    expect(asUpdateReport({ version: '2.51.0' })).toMatchObject({ integrityVerified: null });
+    expect(asUpdateReport({})).toMatch(/version/);
   });
 });
