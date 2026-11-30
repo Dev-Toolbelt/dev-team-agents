@@ -322,6 +322,17 @@ class Client:
         )
         return self._session(data)
 
+    def provider_enabled(self, provider):
+        """Whether the server lists ``provider`` as enabled: True, False, or None when unknown."""
+        try:
+            data = self._call("GET", "/auth/v1/settings", REASON_REJECTED)
+        except DevteamError:
+            return None
+        external = data.get("external") if isinstance(data, dict) else None
+        if not isinstance(external, dict) or provider not in external:
+            return None
+        return bool(external[provider])
+
     def recover(self, email):
         self._call("POST", "/auth/v1/recover", REASON_REJECTED, body={"email": email})
 

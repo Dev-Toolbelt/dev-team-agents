@@ -37,7 +37,8 @@ from .auth_gotrue import Rejected
 from .errors import EXIT_ENVIRONMENT, EXIT_FINDINGS, DevteamError, EnvError, UsageError
 
 SENT_MESSAGE = (
-    "If this address can sign in, a code was sent to it. The code is valid for 10 minutes."
+    "If this address can sign in, a code was sent to it. The code is valid for 10 minutes. "
+    "If you asked for a code in the last minute, wait a minute before asking again."
 )
 
 
@@ -156,7 +157,7 @@ def _state_view(identity, meta, result, online=None, warnings=None):
         "secret_backend": backend,
         "secret_backend_insecure": insecure,
         "gate_mode": identity.gate_mode,
-        "environment": identity.environment,
+        "environment": "test-seam" if identity.test_seam else identity.environment,
         "test_seam": identity.test_seam,
         "warnings": notes,
     }
@@ -210,12 +211,21 @@ def _complete_login(emitter, identity, client, sess, provider, method, warnings=
 # ── sign-in flows ─────────────────────────────────────────────────────────────
 
 
+_PROVIDER_LABELS = {"google": "Google", "github": "GitHub"}
+
+
 def _oauth_session(emitter, identity, client, provider, link_access=None):
     if not oauth.can_open_browser():
         raise EnvError(
             "no display is available to open a browser on",
             hint="Sign in with `devteam auth login --email` instead.",
             details={"reason": "headless"},
+        )
+    if client.provider_enabled(provider) is False:
+        raise EnvError(
+            "{} is not enabled on the account service".format(_PROVIDER_LABELS.get(provider, provider)),
+            hint="Sign in with `devteam auth login --email` instead.",
+            details={"reason": "provider_disabled"},
         )
     verifier, challenge = oauth.new_pkce()
     with oauth.Listener(oauth.new_state()) as listener:
