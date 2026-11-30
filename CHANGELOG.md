@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A release no longer ends red on the Homebrew formula PR.** The `open-formula-pr` job of `release.yml` tried to open a pull request with the formula bump, which the organisation does not allow GitHub Actions to do, so every `vX.Y.Z` run failed there even when everything it published was fine. The job is removed: `packaging/homebrew/devteam.rb` stays a template on main, as its tests require, and the verified formula goes only to the tap. `packaging/README.md` and ADR-0028 no longer ask for that permission or for a formula PR to be merged. The `release/homebrew-formula-*` branches earlier releases pushed are left in place.
+
 ---
 
 ## [2.51.0] - 2026-11-30

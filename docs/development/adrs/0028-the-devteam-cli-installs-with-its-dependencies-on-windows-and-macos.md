@@ -90,10 +90,10 @@ The CLI imports only the standard library, so any CPython 3.9+ runs it.
      `SHA256SUMS.txt`. The arm64 installer is built and published but not run: hosted x64 runners
      cannot execute it.
    - `publish-homebrew-tap` pushes the formula to the tap **after** the macOS job installed it from
-     the real tarball and passed its test, and before the in-repo bump PR is merged. That departs
-     from ADR-0011's "a maintainer reviews the diff before it lands" on purpose: the reviewed
-     artifact would be the same bytes, and the verify job is the stronger check. The PR keeps the
-     repository's copy in step.
+     the real tarball and passed its test. That departs from ADR-0011's "a maintainer reviews the
+     diff before it lands" on purpose: the verify job is the stronger check. The repository's copy
+     stays a template and is never bumped (amended 2026-11-30: the in-repo bump PR was removed,
+     because the org forbids Actions from creating PRs and main's tests require the template).
    - A `vX.Y.Z` release must stay GitHub's "latest": `devteam update`, `install.sh` and the update
      check read `releases/latest`. The app's `app-v*` releases are therefore published as
      pre-releases not marked latest (`app/README.md`). The new code paths also pick the newest
