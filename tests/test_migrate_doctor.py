@@ -97,10 +97,11 @@ class MigrationTest(StoreTestCase):
         )
         # Two pointers, not one: layout 2 splits a project's own state into a
         # machine-local directory (`state-dir`) and a portable one (`memory-dir`),
-        # and the bind this migration performs writes both (ADR-0013).
+        # and the bind this migration performs writes both (ADR-0013), plus the credentials
+        # starter (ADR-0077).
         self.assertEqual(
             sorted(p.name for p in (root / project.PROJECT_DIR).iterdir()),
-            ["core-dir", "memory-dir", "plugins", "project.json", "resolved", "scripts", "state-dir", "templates", "user-data"],
+            ["core-dir", "credentials.local.json", "memory-dir", "plugins", "project.json", "resolved", "scripts", "state-dir", "templates", "user-data"],
         )
         moved = {item["from"] for item in result["quarantined"]}
         self.assertIn(".dev-team-agents/agents", moved)

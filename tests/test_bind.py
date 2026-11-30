@@ -26,10 +26,11 @@ class BindTest(StoreTestCase):
         # The project holds identity plus the two runtime links — no vendored tree.
         # Two pointers, not one: layout 2 splits a project's own state into a
         # machine-local directory (`state-dir`) and a portable one (`memory-dir`),
-        # and a bind writes both (ADR-0013).
+        # and a bind writes both (ADR-0013). It also writes the git-ignored credentials
+        # starter when absent (ADR-0077).
         self.assertEqual(
             sorted(p.name for p in (root / project.PROJECT_DIR).iterdir()),
-            ["core-dir", "memory-dir", "plugins", "project.json", "resolved", "scripts", "state-dir", "templates"],
+            ["core-dir", "credentials.local.json", "memory-dir", "plugins", "project.json", "resolved", "scripts", "state-dir", "templates"],
         )
         for name in ("scripts", "templates"):
             link = root / project.PROJECT_DIR / name
