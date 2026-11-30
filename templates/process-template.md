@@ -54,6 +54,7 @@ Paths are relative to the docs root (`context_paths[0]`, `docs` by default).
 | `glossary` | `glossary.md` | `product-analyst` | no |
 | `nfr` | `nfr.md` | `product-analyst` | no |
 | `client-briefing` | `briefing.md` | `product-analyst` | no |
+| `seo-guide` | `seo-guide.md` | `seo-specialist` | no |
 | `trd` | `trd.md` | `software-architect` | no |
 | `architecture` | `architecture.md` | `software-architect` | no |
 | `tech-stack` | `tech-stack.md` | `software-architect` | no |
