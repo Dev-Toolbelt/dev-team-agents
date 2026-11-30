@@ -1,8 +1,8 @@
 {
-  "_comment": "A workflow definition (ADR-0073). Step args are literals or exactly one placeholder per argument: {inputs:KEY} expands to every project-relative path copied for that input (one argument each), {inputs:KEY:first-image} to the first copied file of KEY with an image extension (png, jpg, jpeg, webp, svg), {inputs_dir} to the project-relative client-inputs directory, {doc:KEY} to the project-relative path of the document KEY in doc-layouts.json under the project's docs layout, {beside:KEY:PATH} to PATH inside the directory that holds the document KEY. An `artifacts` entry names a document key (with `ext`, the sibling of that document with that extension) or, as {beside, path, key}, a file or directory beside a document; each artifact's key is unique within its step, and `show: false` keeps an artifact out of what the app shows while the step must still have written it. `profile` names a headless-run.json profile for the step. `commit` = {message, paths, extensions?, max_file_bytes?} makes the CLI commit and push those paths when the step is done: `extensions` (plain, no dot) lists the only file types that may be committed, `max_file_bytes` is the largest single file, and a copy of any client input is never committed. A commit or push that fails leaves the step done and says so in its message.",
+  "_comment": "A workflow definition (ADR-0073). Step args are literals or exactly one placeholder per argument: {inputs:KEY} expands to every project-relative path copied for that input (one argument each), {inputs:KEY:first-image} to the first copied file of KEY with an image extension (png, jpg, jpeg, webp, svg), {inputs_dir} to the project-relative client-inputs directory, {doc:KEY} to the project-relative path of the document KEY in doc-layouts.json under the project's docs layout, {beside:KEY:PATH} to PATH inside the directory that holds the document KEY. An `artifacts` entry names a document key (with `ext`, the sibling of that document with that extension) or, as {beside, path, key}, a file or directory beside a document; each artifact's key is unique within its step, and `show: false` keeps an artifact out of what the app shows while the step must still have written it. `profile` names a headless-run.json profile for the step. `commit` = {message, paths, extensions?, max_file_bytes?} makes the CLI commit and push those paths when the step is done: `extensions` (plain, no dot) lists the only file types that may be committed, `max_file_bytes` is the largest single file, `html: \"meta-tags\"` commits an `.html` file only when every line is one og: or twitter: meta tag (https image URLs, no script, comment or other element), and a copy of any client input is never committed. A commit or push that fails leaves the step done and says so in its message.",
   "name": "static-site",
   "title": "Static site",
-  "description": "A client site project: repository, briefing, SEO guide, logo kit, design system and three layout proposals.",
+  "description": "A client site project: repository, briefing, SEO guide, logo kit, design system, social share image and three layout proposals.",
   "inputs": [
     {
       "key": "briefing",
@@ -122,6 +122,53 @@
           "doc": "design-system-full"
         }
       ]
+    },
+    {
+      "id": "og-image",
+      "title": "Social share image",
+      "approx_minutes": 5,
+      "kind": "command",
+      "command": "og-image",
+      "args": [
+        "{beside:brand-guide:kit-logomarca/logo-principal.svg}",
+        "{doc:design-system-full}",
+        "{doc:client-briefing}",
+        "{doc:seo-guide}"
+      ],
+      "profile": "max",
+      "artifacts": [
+        {
+          "beside": "brand-guide",
+          "path": "og-image/og-image.png",
+          "key": "og-image"
+        },
+        {
+          "beside": "brand-guide",
+          "path": "og-image/og-tags.html",
+          "key": "og-tags",
+          "show": false
+        },
+        {
+          "beside": "brand-guide",
+          "path": "og-image/og-image.svg",
+          "key": "og-image-source",
+          "show": false
+        }
+      ],
+      "commit": {
+        "message": "feat(brand): add the social share image",
+        "paths": [
+          "{beside:brand-guide:og-image}"
+        ],
+        "extensions": [
+          "png",
+          "svg",
+          "html"
+        ],
+        "html": "meta-tags",
+        "max_file_bytes": 1048576,
+        "max_files": 5
+      }
     },
     {
       "id": "layouts",
