@@ -9,16 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- **New preference defaults.** `orchestrator_default` `false` → `true`; `context_window_percent_limit` `60` → `65`; `worktree_active` `true` → `false`; `review_gate_mode` `"ask"` → `"auto"`. Projects that never set these keys explicitly pick them up on their next `devteam update` or `sync`, which re-resolves `resolved/preferences.json`; no user layer is rewritten.
-- **`recall_active` is no longer an opt-out.** The prompt-recall hook ignores `recall_active: false` and the desktop app hides the key. Stored values are left untouched. Default stays `true` (ADR-0048 amended).
-- **`.dev-team-agents/credentials.local.json` is created from the template when absent (ADR-0077, supersedes ADR-0024 § 3).** `devteam bind`, `sync`, `update` and `doctor` create it only when git ignores the path, after legacy relocation, and never overwrite it or fail the command. The v2 installers do not create it.
-- **Desktop app:** the project settings header shows the bind mode badge.
+---
 
-### Existing projects
-- A v3 project that never set these keys gets the new defaults on its next `devteam update` (or `devteam sync`). To keep the old behavior, pin the value in a global or project layer: `devteam prefs set <key> <value>`, for example `devteam prefs set worktree_active true`.
-- `orchestrator_default` writes `"agent": "orchestrator"` into `.claude/settings.local.json` on Claude Code only, and only when `agent` is absent there. Set it to `false` to keep the old behavior.
-- v2 `preferences.json` files already hold every key and keep their values.
+## [2.51.0] - 2026-11-30
 
 ### Added
 - **The app creates a static-site project and runs its first six steps by itself.** *New project > Static site* asks once, in five numbered cards, for the folder and the GitHub repository, the AI tool and the bind type, the client's briefing files and the logo references, checks that everything is ready (the AI tool signed in included, with the steps to sign in when it is not), and then runs project setup (bind, health check with repairs, GitHub repository, bootstrap commit), the client briefing, the SEO guide, the logo kit, the design system and three layout proposals, showing each step's progress: the log says what each call did, and a line opens to show the command behind it. The briefing is shown on screen when it is done, with buttons to reveal it in the file manager and to copy it. A generated page opens in a preview window of the app with no network access, never in the browser. The logo kit's images appear as cards with a download each, and one button saves the whole kit as a zip. A run that stops can be resumed. While a run is going, `devteam sync`, `bind`, `unbind`, `migrate` and `upgrade` leave its project alone (`sync --all` and `update` skip it and say so; an opencode or Codex installer run by hand there exits 4 and writes nothing), because moving the project to another core version under a run would fail the step in progress. The project folder has to be new or empty, so the first commit never carries files that were already there. The same workflow runs from a terminal with `devteam workflow run static-site` (ADR-0073). App version 0.2.0. The intake screen has no list of checks: each card validates itself as soon as a folder is chosen, the GitHub repository is an account or organization picked from a list plus a name, and a chosen file opens from its card, in a preview window of the app for images, audio and PDF and with the system's default program for the rest.
@@ -44,6 +37,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`/devteam:brief` is business-only.** It writes the client briefing and stops; the brand image is no longer one of its inputs. Run `/devteam:brand` for the logo, colors and tokens.
 - **`/devteam:explain` teaches the concept.** Each term now covers the expanded acronym with its translation, origin, what it is, the problem it solves, how it works, an example, what it is often confused with and when to use it. The project link is a one-line note.
 - **The React Native, Flutter, iOS and Android skills no longer carry their own store checklists.** Their store-review items moved to `store-submission-compliance`; what stays is the release build itself (signing, versions, icons, R8).
+- **New preference defaults.** `orchestrator_default` `false` → `true`; `context_window_percent_limit` `60` → `65`; `worktree_active` `true` → `false`; `review_gate_mode` `"ask"` → `"auto"`. Projects that never set these keys explicitly pick them up on their next `devteam update` or `sync`, which re-resolves `resolved/preferences.json`; no user layer is rewritten.
+- **`recall_active` is no longer an opt-out.** The prompt-recall hook ignores `recall_active: false` and the desktop app hides the key. Stored values are left untouched. Default stays `true` (ADR-0048 amended).
+- **`.dev-team-agents/credentials.local.json` is created from the template when absent (ADR-0077, supersedes ADR-0024 § 3).** `devteam bind`, `sync`, `update` and `doctor` create it only when git ignores the path, after legacy relocation, and never overwrite it or fail the command. The v2 installers do not create it.
+- **Desktop app:** the project settings header shows the bind mode badge.
+- **CI runs on the Node 24 majors of the GitHub Actions it uses.** `checkout` 7, `setup-python` 7, `setup-node` 7, `upload-artifact` 7 and `download-artifact` 8, SHA-pinned where they were before. They need runner 2.327.1 or later, which every GitHub-hosted runner has; a fork that runs these workflows on self-hosted runners has to update them first.
+
+### Existing projects
+- A v3 project that never set these keys gets the new defaults on its next `devteam update` (or `devteam sync`). To keep the old behavior, pin the value in a global or project layer: `devteam prefs set <key> <value>`, for example `devteam prefs set worktree_active true`.
+- `orchestrator_default` writes `"agent": "orchestrator"` into `.claude/settings.local.json` on Claude Code only, and only when `agent` is absent there. Set it to `false` to keep the old behavior.
+- v2 `preferences.json` files already hold every key and keep their values.
 
 ### Removed
 - **BREAKING, in a minor release: the Graphify plugin is gone, without the usual deprecation release or a major version.** The `graphify` plugin, the `graphify-setup` skill, the `graphify` tool pin, the `02-graphify-hint.sh` hook and `scripts/graphify-refresh.sh` are removed, and `/devteam:install`, setup and the health check offer CodeGraph instead. Nothing in a project is deleted: `plugin-settings/graphify.json`, `user-data/graphify.json` and `graphify-out/` stay, along with the ignore lines that cover them, and `bind`, `sync` and `doctor` report that nothing reads them any more. To switch, run `devteam plugin enable codegraph`, then remove `graphify-out/` when you no longer need it (ADR-0075).
@@ -62,7 +65,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The release now validates its winget manifests.** The winget manifests declared ManifestVersion 1.12.0, the `windows-latest` runner ships winget 1.11, and upgrading winget there failed on every release (no NuGet provider, then `0x80073CF1` registering the App Installer bundle), so the manifests were never validated. They now declare 1.10.0, which requires the same fields and which the runner's winget validates as it is; the upgrade step is gone, replaced by a check that names the fix if an image ever ships an older client.
 
 ### JSON contract
-
 Written under this fixed heading because ADR-0014 § 2 step 3 requires it whenever an output shape or an exit code moves. **Contract version: `1` → `1` (unchanged).**
 
 - **`devteam upgrade --json` gains `merges` and `bound_here` (plan) and `merged`, `merged_backup` (`--apply`).** `merges` lists the files that will be merged into the copy the store already holds, `bound_here` says whether the registry binds this `project_id` to this path, `merged` lists what was merged and `merged_backup` is the quarantine directory with the store's previous copies, or `null`. Additive. **`collisions` is narrowed:** it lists only the files that block the upgrade, no longer every file that exists at the destination. A non-empty `collisions` still means `--apply` exits 4, so no deprecation window applies (ADR-0072).
@@ -71,6 +73,8 @@ Written under this fixed heading because ADR-0014 § 2 step 3 requires it whenev
 - **`devteam bind --json`: the refusal of a second checkout gains `details.new_path`.** The exit-4 error for a `project_id` already bound to another live directory carried `{project_id, bound_path}`; it now also names the checkout that was refused. Additive.
 - **`devteam plugin list/show --json` gains `mcp_server`, `plugin enable/disable --json` gains `mcp`, and `bind`/`sync --json` gain `plugin_mcp`.** `mcp_server` is the server a plugin's manifest declares, or `null`; `mcp` and `plugin_mcp` are `{changes: [{provider, file, server, action}], problems: [{provider, file, error}]}`. Additive (ADR-0075).
 - **`devteam tools list/install --json`: `graphify` is no longer listed, and `codegraph` is.** A tool entry is not a store schema; the row set follows `tool-pins.json`.
+
+---
 
 ## [2.50.3] - 2026-11-25
 
@@ -2525,7 +2529,8 @@ Large refactor/performance release focused on reducing per-session and per-spawn
 - `templates/plan-template.md`
 - `CLAUDE.md` authoring standards
 
-[Unreleased]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.3...HEAD
+[Unreleased]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.51.0...HEAD
+[2.51.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.3...v2.51.0
 [2.50.3]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.2...v2.50.3
 [2.50.2]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.1...v2.50.2
 [2.50.1]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.0...v2.50.1
