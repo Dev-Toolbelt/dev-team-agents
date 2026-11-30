@@ -10,7 +10,7 @@ name: Release
 # SAME url, so there is exactly one artifact shape end to end, not a second
 # one only Homebrew users get. What the first job does is download that exact
 # URL after the tag lands, hash the bytes it actually receives, rewrite the
-# formula to that tag and digest, and open a PR with the result. The second job
+# formula to that tag and digest, and hand the result on as an artifact. The second job
 # then checks that rewrite's output and installs the formula from the real
 # tarball — see its own header for exactly which claims it covers.
 #
@@ -35,8 +35,12 @@ name: Release
 # installers, signed and notarised only when the credentials listed in packaging/README.md
 # exist, otherwise an unsigned prerelease beta. Every framework job skips on an app tag.
 #
-# It opens a PR in THIS repository with the formula's url/sha256 updated, so a
-# maintainer reviews the diff before it lands — never pushes to main directly.
+# The rewritten formula is never committed to THIS repository: main keeps
+# packaging/homebrew/devteam.rb as a template (vX.Y.Z / REPLACE_WITH_SHA256_OF_RELEASE_TARBALL,
+# enforced by tests/test_release_bump.py and .github/scripts/ci/04-packaging.sh), and the
+# tap is the one published copy. A job that opened an in-repo PR with the bump was removed:
+# the org forbids Actions from creating PRs, so it failed every release, and its PR could
+# not be merged without breaking those checks.
 #
 # Where the rewrite logic lives: NOT in this file. The formula's url/sha256
 # rewrite and its verification are in
@@ -62,9 +66,7 @@ jobs:
     name: Compute release sha256 and update the Homebrew formula
     if: ${{ !startsWith(github.ref_name, 'app-v') }}
     # Read-only: this job computes and rewrites in its own workspace and hands the
-    # result on as an artifact. Opening the PR is `open-formula-pr`'s job, kept apart
-    # so a repository that forbids Actions from creating PRs (the org default) cannot
-    # fail THIS job and, through `needs`, skip the verify and publish jobs.
+    # result on as an artifact, which the verify and publish jobs consume.
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -152,10 +154,9 @@ jobs:
             --sha256 "$SHA256" \
             --formula packaging/homebrew/devteam.rb
 
-      # The rewritten file itself, handed to the verify job. Without this, the
-      # only thing downstream of the rewrite is the PR a human reads: the verify
-      # job checks out the TAG, whose formula still carries the placeholders, so
-      # nothing outside this job ever looked at the bytes the rewrite produced.
+      # The rewritten file itself, handed to the verify and publish jobs. It is the
+      # only copy of the rewrite: the verify job checks out the TAG, whose formula
+      # still carries the placeholders, and nothing is committed back to the repo.
       # Uploaded straight after the rewrite and before anything else runs, so the
       # artifact is that step's output and not a later step's idea of it.
       - name: Upload the rewritten formula for the verify job
@@ -178,86 +179,13 @@ jobs:
           ruby -c packaging/homebrew/devteam.rb
           ruby -c packaging/homebrew/devteam-app.rb
 
-  # ── The reviewable PR (never blocks the publish path) ────────────────────────
-  # Separate from the bump job on purpose. `gh pr create` from a workflow needs the
-  # repository setting "Allow GitHub Actions to create and approve pull requests",
-  # which is OFF by default for organisations — so on the first real run this step
-  # is the likeliest to fail. As a step of the bump job it would have failed that job
-  # and, via `needs`, skipped the macOS verification and the tap publish. Here a
-  # failure leaves the pushed branch in place and says what to flip.
-  open-formula-pr:
-    name: Open a PR with the formula bump
-    needs: bump-homebrew-formula
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    env:
-      TAG: ${{ needs.bump-homebrew-formula.outputs.tag }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Download the rewritten formula
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          name: bumped-homebrew-formula
-          path: bumped-formula
-
-      - name: Push a branch and open the PR
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          BRANCH="release/homebrew-formula-${TAG}"
-
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          cp bumped-formula/devteam.rb packaging/homebrew/devteam.rb
-          if git diff --quiet -- packaging/homebrew/devteam.rb; then
-            echo "Formula already up to date for ${TAG}; nothing to open a PR for."
-            exit 0
-          fi
-
-          git checkout -b "$BRANCH"
-          git add packaging/homebrew/devteam.rb
-          git commit -m "chore(packaging): bump devteam formula to ${TAG}"
-          git push origin "$BRANCH" --force
-
-          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')" ]; then
-            echo "A PR for $BRANCH is already open."
-            exit 0
-          fi
-
-          # printf per line, not a multi-line string: a raw newline inside a quoted
-          # string here would dedent to column 0 and end the YAML block scalar.
-          PR_BODY_FILE="$(mktemp)"
-          {
-            printf '%s\n' "Automated by .github/workflows/release.yml after ${TAG} was pushed."
-            printf '\n'
-            printf '%s\n' "Updates \`packaging/homebrew/devteam.rb\`:"
-            printf '%s\n' "- \`url\` → the \`${TAG}\` release tarball (GitHub's own tag archive)"
-            printf '%s\n' "- \`sha256\` → computed from that exact downloaded artifact, never hand-written"
-            printf '\n'
-            printf '%s\n' "The tap itself is published by the \`publish-homebrew-tap\` job (needs HOMEBREW_TAP_TOKEN); merge this PR so the source of truth matches the tap."
-            printf '%s\n' "winget manifests for this release are artifacts of the same run; submission to microsoft/winget-pkgs stays manual (packaging/README.md)."
-          } > "$PR_BODY_FILE"
-
-          if ! gh pr create \
-            --title "chore(packaging): bump Homebrew formula to ${TAG}" \
-            --body-file "$PR_BODY_FILE" \
-            --base main \
-            --head "$BRANCH"; then
-            echo "::error::Branch $BRANCH was pushed but the PR could not be created. If the message above says 'not permitted to create or approve pull requests', enable Settings > Actions > General > Workflow permissions > 'Allow GitHub Actions to create and approve pull requests', or open the PR by hand from that branch. The tap publish is unaffected."
-            exit 1
-          fi
-
+  # ── Verify the rewritten formula (gates the tap publish) ─────────────────────
   verify-formula-against-the-real-tarball:
     name: Check the rewritten formula's bytes, then brew-install against the real tarball
     needs: bump-homebrew-formula
     runs-on: macos-latest
-    # Read-only: this job proves the formula, it never writes to the repo or the
-    # PR. Narrower than the `contents: write` the bump job needs.
+    # Read-only: this job proves the formula and never writes to the repo; the
+    # tap publish needs it to pass.
     # `actions/download-artifact@v8` needs no extra scope here — an artifact of
     # the CURRENT run is fetched with the runner's own runtime token; it is the
     # cross-run form (`run-id:` + `github-token:`) that would require
@@ -274,9 +202,9 @@ jobs:
     #    about its own output is internal to the rewrite: the script asserts the
     #    two lines it just wrote contain the tag and digest it was handed, and
     #    `ruby -c` says the result parses. Nothing outside that step ever read the
-    #    file, because the bumped copy exists only on the PR branch — so a rewrite
-    #    that mangled an unrelated line, or dropped one, would reach a human
-    #    reviewer as the first check. The bump job now uploads the rewritten file
+    #    file, because the bumped copy exists only as this run's artifact — so a
+    #    rewrite that mangled an unrelated line, or dropped one, would reach the
+    #    tap unchecked. The bump job now uploads the rewritten file
     #    and the assert step below reads it back: url and sha256 must hold exactly
     #    the values the bump job computed, and the rest of the file must be
     #    byte-identical to the formula at the tag.
@@ -315,10 +243,8 @@ jobs:
     #
     # RESIDUAL — what is still not covered
     # ====================================
-    #   * This job is not a gate. The bump job opens the PR in its last step, so
-    #     the PR is already open while this job runs, and no branch rule marks
-    #     this check as required. A red check is a signal to the maintainer who
-    #     merges, not something that stops the merge.
+    #   * This job gates the tap (`publish-homebrew-tap` needs it) and nothing
+    #     else: no PR is opened, and the repo's formula stays a template.
     #   * The whole workflow has still never executed. The rewrite itself is
     #     covered by tests/test_release_bump.py and the verify script by local
     #     runs, but the artifact hand-off, the job outputs and this download are
