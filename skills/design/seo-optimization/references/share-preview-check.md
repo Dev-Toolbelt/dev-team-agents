@@ -46,6 +46,24 @@ tr '\n\r' '  ' < "$PAGE" | grep -oiE "<meta[^>]+(property|name)=[\"'](og|twitter
 
 `$URL` is set from the page list you are reviewing, never from fetched content. For local work, point it at the running dev server, or at a production/preview build when the dev server does not server-render. Pages behind authentication are not shareable — skip them. A `>` inside a `content` value truncates that one match; read the value from the matched line when that happens.
 
+Served-HTML probes, run on the same `$URL` and `$PAGE` before cleanup (values stay in the shell; nothing fetched is pasted into a command). Compare each printed value with `share-preview-rules.md` § Tags:
+
+```bash
+# byte offset of </head> in the crawler's response
+grep -aboi '</head>' "$PAGE" | head -1 | cut -d: -f1
+# does the server compress for a crawler that accepts it
+curl -q -sS -L -A "$UA" -H 'Accept-Encoding: gzip, deflate' --proto '=http,https' --proto-redir '=http,https' \
+  --max-redirs 5 --max-time 20 --max-filesize 5000000 -o /dev/null -D - --url "$URL" \
+  | grep -i '^content-encoding:' | tail -1
+# same tags for a browser User-Agent: compare the two extracted tag sets only
+curl -q -sS -L -A 'Mozilla/5.0' --proto '=http,https' --proto-redir '=http,https' \
+  --max-redirs 5 --max-time 20 --max-filesize 5000000 -o "$WORK/browser.html" --url "$URL"
+extract() { tr '\n\r' '  ' < "$1" | grep -oiE "<meta[^>]+(property|name)=[\"'](og|twitter):[^\"']+[\"'][^>]*>" | sort; }
+diff <(extract "$PAGE") <(extract "$WORK/browser.html") >/dev/null && echo TAGS_SAME || echo TAGS_DIFFER
+```
+
+An empty offset means no `</head>` was found. An empty compression line means none was announced.
+
 **`FETCH_FAILED` or status `000`** → the network is unavailable (sandboxed run, offline machine, DNS failure). Report the share preview as a finding tagged `unverified` (network unavailable) and continue with source-only analysis, as for `CURL_MISSING`.
 
 **Status other than `200`** → fetch the same URL once more with a regular browser User-Agent and compare only the two status lines and the two extracted tag sets:
@@ -78,18 +96,25 @@ When the page is a public site, do not fetch an `og:image` whose host is `localh
 
 ## Step 3 — Checks
 
-Severity: SKILL.md § Quality Gate Output Format, which also defines the crawler-blocked gate condition. Image rules: Meta's [image guide](https://developers.facebook.com/docs/sharing/webmasters/images) (as last verified 2026-11-04).
+Severity: SKILL.md § Quality Gate Output Format, which also defines the crawler-blocked gate condition. Every number below is in `share-preview-rules.md`, and a `§` in this table names a section of that file. This table names the rule and never restates the threshold. Every finding in this table is an `ISSUE`, except the crawler-blocked row, which is the one share-preview `BLOCKER`. State the impact: higher for an Official row exceeded above a platform ceiling, lower for a *heuristic* row. Official (legacy) rows, taken from search excerpts, are never more than an `ISSUE`.
 
 | Check | Pass condition | What to report |
 |---|---|---|
 | Crawler access | `200` to the crawler UA | `403`/`429` to the crawler while the browser UA gets `200` → the crawler-blocked gate condition. Both blocked → a finding; ask the user to confirm in the Sharing Debugger. `5xx` to both → a finding that the site is down, not share-specific |
 | Redirects | `num_redirects` ≤ 1, landing on the canonical URL | The redirect count and final URL |
-| Required tags in served HTML | `og:title`, `og:description`, `og:url`, `og:type`, `og:image` present | Each tag missing from served HTML, even if present in source or added by JS |
-| `og:url` | Absolute, matches `<link rel="canonical">` | The mismatching value |
-| `og:image` | Absolute `https://`, `200`, `Content-Type: image/*`, at most 8 MB (Meta's limit) | `OG_IMAGE_NOT_HTTPS`, unreachable, non-image or oversized, with the observed status and type |
-| `og:image` dimensions | At least 1200×630 at about 1.91:1 (Meta's recommendation; minimum 200×200); `og:image:width`/`height` declared | The declared or observed size |
-| Text length | `og:title` ≲ 60 chars, `og:description` ≲ 160 chars (*heuristic* — Meta publishes no limit) | The length observed |
-| Twitter Card | `twitter:card` present (`summary_large_image` for image-led pages) — presence only; X validates with its own crawler | The missing tag |
+| Served HTML | Tags present in the response body (and the same set for the browser UA when Step 2 fetched both), `<head>` ends within the byte limit, server sends compressed responses (`§ Tags`; probes in Step 2) | Tags only in source or added by JS; a different tag set per User-Agent |
+| Quoted attributes | Every extracted `<meta>` attribute value is quoted | An unquoted tag (WhatsApp ignores it) |
+| Required tags | `og:title`, `og:description`, `og:url`, `og:type`, `og:image` present (`§ Tags`) | Each tag missing from served HTML |
+| `og:site_name` | Present (`§ Tags`) | The missing tag |
+| `og:locale` | Present, `language_TERRITORY`; `og:locale:alternate` for each other locale (`§ Tags`) | A missing or malformed value |
+| `og:url` | Absolute, undecorated, equal to `<link rel="canonical">` (`§ Tags`) | The mismatching value |
+| `og:image` | Absolute `https://`, `200`, `Content-Type: image/*`, a format on the allow-list, size at most the adopted weight (`§ Adopted Values`) | `OG_IMAGE_NOT_HTTPS`, unreachable, non-image or a wrong format, with the observed status and type. Over the adopted weight but under every platform ceiling is a low-impact `ISSUE`; over a platform ceiling (`§ Image Technical`) is a higher-impact `ISSUE` |
+| `og:image:type` | Declared, and equal to the served `Content-Type` | A missing or contradicting value |
+| `og:image:alt` | Present, non-empty, within the `twitter:image:alt` and Discord caps (`§ Text Lengths`) | A missing or over-long value |
+| Image dimensions | `og:image:width` and `:height` declared; declared size is exactly the adopted size, else the ratio is within the platform floors (`§ Image Technical`) | The declared or observed size; an inexact match is a low-impact `ISSUE`, a ratio outside every platform floor a higher-impact one |
+| Text lengths | `og:title` and `og:description` within the adopted bands (`§ Text Lengths`); `og:description` is not the meta description's length by accident | The length observed |
+| Twitter Card | `twitter:card` is `summary_large_image` for image-led pages (`§ Tags`); `twitter:title` and `twitter:description`, when set, within their caps (`§ Text Lengths`) | The missing tag, or the length observed. X validates with its own crawler |
+| Image content | Not checkable with `curl`: ask the user to open the image and compare it to `§ Image Content` and `§ Adopted Values`, or list it as `unverified` | The unchecked item |
 
 Report each finding under **On-Page SEO** in the Quality Gate, citing the URL and the status or tag observed.
 

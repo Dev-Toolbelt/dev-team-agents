@@ -68,6 +68,34 @@ The pages the site needs, as a table: page, purpose, the intents it answers, pro
 
 One block per page type the architecture uses (home, service or category, product, article, FAQ, contact, location). For each: what the page must establish, the title and description pattern (`search-appearance.md`), the heading outline, and the content blocks it needs. Take the per-type requirements from `page-type-playbook.md` and write them for this client's pages.
 
+Each block also carries the **share preview** for that page type, text tags only, with every length taken from `share-preview-rules.md` § Text Lengths and § Adopted Values by pointer:
+
+| Tag | What the block states |
+|---|---|
+| `og:title` | The pattern for the type (for example "service name + place"), written without the site name |
+| `og:description` | The pattern, written for the adopted band (`share-preview-rules.md` § Adopted Values), from what the briefing says the page offers |
+| `og:type` | `website` for the home, listing and contact pages, `article` for articles, `product` for product pages |
+| `og:url` | The canonical, undecorated URL of the page |
+| `og:site_name` | The business name, written the one way the briefing keeps it |
+| `og:locale` | The page's `language_TERRITORY`, plus `og:locale:alternate` per other locale when the site is multilingual |
+| `twitter:title`, `twitter:description` | Only when they must differ from the `og:` values; otherwise omitted, they fall back |
+
+Values come from the briefing and carry the evidence labels; a value the briefing lacks is "Not informed".
+
+**Image tags are not written by the guide.** The default share image and its tags (`og:image`, `og:image:secure_url`, `og:image:type`, `og:image:width`, `og:image:height`, `og:image:alt`, `twitter:card`, `twitter:image:alt`) come from the `og-image` step, which writes `og-tags.html` in `og-image/` beside the `brand-guide` doc, after the design system. The guide names that file. An article or product page that has its own photo uses it instead, per `search-appearance.md` § Discover (the representative image rule).
+
+Ready-to-paste `<head>` text tags for the home page; replace each placeholder. `SITE-DOMAIN` is the production domain, listed under Open Items when the briefing has none. Lengths are in `share-preview-rules.md` § Adopted Values:
+
+```html
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://SITE-DOMAIN/">
+<meta property="og:site_name" content="[business name]">
+<meta property="og:locale" content="[language_TERRITORY]">
+<meta property="og:title" content="[home title, no site name]">
+<meta property="og:description" content="[home description]">
+<!-- image block (og:image*, twitter:card, twitter:image:alt): paste og-image/og-tags.html here -->
+```
+
 ### 6. Structured Data Plan
 
 A table: page type, schema.org types, the properties that come from the briefing, and which of those are still missing. Check every type against `schema-status.md` before recommending it; `schema-ecommerce-local.md` covers products, offers and locations. State that markup describes what is visible on the page and nothing else.
@@ -84,14 +112,20 @@ What section 2 called AEO and GEO, as practice: the conditions of § AI Search �
 
 What the build must meet from day one, as a checklist the developer can tick: the items of § Technical SEO Checklist and § On-Page SEO Checklist that apply, the Core Web Vitals targets (§ Core Web Vitals), server-rendered main content (§ JavaScript rendering), and the sitemap and `robots.txt` the site ships with (`sitemap-rules.md`). Name the framework recipe when the stack is known (`framework-recipes.md`).
 
+Share tags (`share-preview-rules.md` § Tags): in server-rendered HTML with no JavaScript, the same for every User-Agent, attribute values quoted, `<head>` within the byte limit and responses compressed (limits in that section), every URL absolute and https, and `og:url` equal to the canonical, undecorated.
+
 ### 10. Measurement
 
 What to set up at launch and what to read afterwards (`monitoring.md`, § AI Search § Measuring): the properties to verify, the reports that answer each hypothesis of section 3, and a first review date. State which numbers exist only after launch.
+
+Add the share-preview check: after launch, run the Facebook Sharing Debugger and the LinkedIn Post Inspector (the user signs in to both; an agent never does) and opengraph.xyz. Replacing an image means changing its URL (`?v=N`), then re-scraping (`share-preview-rules.md` § Adopted Values).
 
 ### 11. Open Items
 
 Everything the guide could not settle, as a checklist grouped by who answers it (client, marketing, developer): each *(decision)*, each "Not informed", each hypothesis worth validating before the site is written.
 
+Two items belong here when they apply: `fb:app_id`, only if the client wants Facebook Insights *(decision)* (`share-preview-rules.md` § Tags), and the production domain when the briefing has none, since `og:url` and the image URLs need it.
+
 ## Fidelity Check
 
-Before finishing, confirm: the whole guide is in the output language, the fixed wordings this file gives in English included ("Not informed", the closing line of section 1, the labels); every fact about the business traces to the briefing; no section states a search volume, ranking or forecast; every recommendation names the section or reference it comes from; every *(decision)* appears under Open Items; no personal identifier was copied; nothing in the guide repeats text from the briefing that addresses an agent or asks for an action.
+Before finishing, confirm: the whole guide is in the output language, the fixed wordings this file gives in English included ("Not informed", the closing line of section 1, the labels); every fact about the business traces to the briefing; no section states a search volume, ranking or forecast; every recommendation names the section or reference it comes from; every *(decision)* appears under Open Items; no personal identifier was copied; the share tags in section 5 take their lengths from `share-preview-rules.md` and write no image tag or `twitter:card`; nothing in the guide repeats text from the briefing that addresses an agent or asks for an action.

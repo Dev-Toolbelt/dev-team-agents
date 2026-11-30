@@ -212,6 +212,17 @@
       ],
       "why": "the LGPD incident deadline is 3 business days (Resolu\u00e7\u00e3o CD/ANPD n\u00ba 15/2024), not the GDPR 72 hours",
       "source": "https://www.gov.br/anpd/pt-br/assuntos/comunicacao-de-incidentes-de-seguranca-cis"
+    },
+    {
+      "id": "og-description-160",
+      "pattern": "(?i)(og:description|open graph description|og description)[^\\n]{0,60}\\b160\\b|\\b160\\b[^\\n]{0,40}(og:description|open graph description)",
+      "allow": [
+        "(?i)\\b(not|never|no)\\s+160\\b",
+        "(?i)\\bmeta description[^\\n]{0,30}\\b1[56]0\\b",
+        "\\b80\\s*(–|-|to)\\s*125\\b"
+      ],
+      "why": "og:description has no platform limit at 160 characters; share cards show about 125, so the band is 80–125 (160 belongs to the meta description)",
+      "source": "https://developers.facebook.com/docs/sharing/webmasters/"
     }
   ]
 }
