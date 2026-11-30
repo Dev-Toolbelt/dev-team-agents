@@ -55,6 +55,8 @@ When handed a client reference folder to propose layouts from, load `skills/desi
 
 When handed a logo reference to rebuild, load `skills/design/logo-kit/SKILL.md` — a faithful vector master, its variants and a color board (`/devteam:logo-kit`).
 
+When handed brand material to turn into the site's share image, load `skills/design/og-image/SKILL.md` — the Open Graph image and its tags (`/devteam:og-image`).
+
 ### Mobile Platform Design Skills
 
 When the project targets mobile, detect the platform and load the corresponding skill **before** creating any UI specification or reviewing any mobile interface. These skills are never loaded by default.
