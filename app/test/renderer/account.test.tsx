@@ -461,6 +461,75 @@ describe('sign-in', () => {
     expect(screen.getByRole('button', { name: /continuar com o google/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /código por e-mail/i })).toBeInTheDocument();
   });
+
+  describe('the one-minute wait clause in the code lead', () => {
+    const EN_HINT = /wait a minute before asking again/i;
+    const PT_HINT = /espere um minuto antes de pedir outro/i;
+
+    it('tells the person to wait a minute in the sign-in lead, worded the same for any address', async () => {
+      const { user } = mount({ authOtpStart: vi.fn(() => Promise.resolve(ok({ sent: true }))) });
+      await user.type(screen.getByLabelText(/email address/i), 'ana@example.com');
+      await user.click(screen.getByRole('button', { name: /send me a code/i }));
+      expect(await screen.findByText(/if ana@example.com can sign in/i)).toBeInTheDocument();
+      expect(screen.getByText(EN_HINT).textContent).toBe(
+        'If ana@example.com can sign in, a code was sent to it. It is valid for 10 minutes; if you just asked, wait a minute before asking again.',
+      );
+    });
+
+    it('tells the person to wait a minute after the password-reset code is sent', async () => {
+      const { user } = mount({ authPasswordResetStart: vi.fn(() => Promise.resolve(ok({ sent: true }))) });
+      await user.click(screen.getByRole('tab', { name: /email and password/i }));
+      await user.click(screen.getByRole('button', { name: /forgot your password/i }));
+      await user.type(screen.getByLabelText(/email address/i), 'ana@example.com');
+      await user.click(screen.getByRole('button', { name: /send the code/i }));
+      expect(await screen.findByLabelText(/^code/i)).toBeInTheDocument();
+      expect(screen.getByText(EN_HINT)).toBeInTheDocument();
+    });
+
+    it('says it in Portuguese for both code steps', async () => {
+      vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('pt-BR');
+      const { user } = mount({
+        authOtpStart: vi.fn(() => Promise.resolve(ok({ sent: true }))),
+        authPasswordResetStart: vi.fn(() => Promise.resolve(ok({ sent: true }))),
+      });
+      await user.type(screen.getByLabelText(/endereço de e-mail/i), 'ana@example.com');
+      await user.click(screen.getByRole('button', { name: /enviar um código/i }));
+      expect(await screen.findByText(/se ana@example.com puder entrar/i)).toBeInTheDocument();
+      expect(screen.getByText(PT_HINT)).toBeInTheDocument();
+      cleanup();
+      const second = mount({ authPasswordResetStart: vi.fn(() => Promise.resolve(ok({ sent: true }))) });
+      await second.user.click(screen.getByRole('tab', { name: /e-mail e senha/i }));
+      await second.user.click(screen.getByRole('button', { name: /esqueceu a senha/i }));
+      await second.user.type(screen.getByLabelText(/endereço de e-mail/i), 'ana@example.com');
+      await second.user.click(screen.getByRole('button', { name: /enviar o código/i }));
+      expect(await screen.findByText(PT_HINT)).toBeInTheDocument();
+    });
+  });
+
+  describe('a provider switched off on the server', () => {
+    it('says it in Portuguese when signing in', async () => {
+      vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('pt-BR');
+      const { user } = mount({
+        authLoginOAuth: vi.fn(() => Promise.resolve(fail('provider disabled', { reason: 'provider_disabled', exitCode: 3 }))),
+      });
+      await user.click(screen.getByRole('button', { name: /continuar com o google/i }));
+      expect(await screen.findByText(/entrar com google não está disponível no momento/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /continuar com o google/i })).toBeEnabled();
+    });
+
+    it.each([
+      ['google', /continue with google/i, /sign-in with google is not available/i],
+      ['github', /continue with github/i, /sign-in with github is not available/i],
+    ] as const)('says %s is not available, not the generic error, and re-enables the button', async (_provider, name, message) => {
+      const { user } = mount({
+        authLoginOAuth: vi.fn(() => Promise.resolve(fail('provider disabled', { reason: 'provider_disabled', exitCode: 3 }))),
+      });
+      await user.click(screen.getByRole('button', { name }));
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name })).toBeEnabled();
+    });
+  });
 });
 
 describe('double submit', () => {
@@ -707,6 +776,31 @@ describe('profile', () => {
     await user.type(await screen.findByLabelText(/code sent to the new address/i), GOOD_CODE);
     await user.click(screen.getByRole('button', { name: /confirm the change/i }));
     expect(await screen.findByText(/waiting for the other address/i)).toBeInTheDocument();
+  });
+
+  it('says the provider is not available when linking is refused because it is switched off', async () => {
+    const authIdentityLink = vi.fn(() => Promise.resolve(fail('provider disabled', { reason: 'provider_disabled', exitCode: 3 })));
+    const { user } = await mount({ authIdentityLink });
+    await user.click(screen.getByRole('button', { name: /link github/i }));
+    expect(await screen.findByText(/linking github is not available right now/i)).toBeInTheDocument();
+    expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /link github/i })).toBeEnabled();
+  });
+
+  it('says the provider is not available in Portuguese when linking is switched off', async () => {
+    vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('pt-BR');
+    const authIdentityLink = vi.fn(() => Promise.resolve(fail('provider disabled', { reason: 'provider_disabled', exitCode: 3 })));
+    const bridge = fakeBridge({ authCheck: checkReturning(authState()), authIdentityLink });
+    installBridge(bridge);
+    render(
+      <AccountProvider enabled>
+        <Profile />
+      </AccountProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /vincular github/i }));
+    expect(await screen.findByText(/vincular o github não está disponível no momento/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /vincular github/i })).toBeEnabled();
   });
 
   it('links and unlinks providers, and reloads the profile afterwards', async () => {
