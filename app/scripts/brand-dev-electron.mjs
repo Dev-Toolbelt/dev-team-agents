@@ -11,7 +11,15 @@
  *   under its file name whenever that differs from `CFBundleName`, so a bundle still called
  *   `Electron.app` says "Electron" there whatever its plist holds.
  *
- * So the copy in `node_modules` is rewritten in place — the two plist keys, the icon from
+ * A third thing routes a click on one of its notifications: the bundle identifier. macOS hands
+ * the click to the app registered under the identifier that posted it, and every stock copy
+ * says `com.github.Electron`. With two checkouts on one Mac (a worktree runs its own copy), the
+ * click could go to the other checkout's bundle, which macOS then started bare, with no app
+ * path: Electron's own "To run a local app" window. So each copy gets an identifier of its own,
+ * derived from its checkout's path (`BUNDLE_ID`). macOS asks for notification permission once
+ * per identifier, so once per checkout.
+ *
+ * So the copy in `node_modules` is rewritten in place — the three plist keys, the icon from
  * `build/icon.icns`, then an ad-hoc re-sign, because the edit breaks the bundle's seal and
  * Apple Silicon refuses to launch an invalid one — and then renamed to `<NAME>.app`, with the
  * `electron` package's `path.txt` pointed at it (that file is how `electron .` finds its
@@ -25,6 +33,7 @@
  * that one and drops the older branded copy.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,6 +50,12 @@ const BRANDED = join(DIST, `${NAME}.app`);
 const PATH_FILE = join(ELECTRON_DIR, 'path.txt');
 const BRANDED_BINARY = `${NAME}.app/Contents/MacOS/Electron`;
 const BRAND_ICON = join(APP_DIR, 'build', 'icon.icns');
+/**
+ * One per checkout, stable across starts: the packaged app's identifier (`APP_ID` in
+ * `src/main/about.ts`) plus `.dev.` and a hash of this `app/` directory's path. Hex digits only,
+ * which a bundle identifier allows.
+ */
+const BUNDLE_ID = `com.devtoolbelt.dev-team-agents-app.dev.${createHash('sha256').update(APP_DIR).digest('hex').slice(0, 12)}`;
 
 const warn = (message) => console.warn(`brand-dev-electron: ${message} The app still starts, with Electron's name and icon.`);
 const run = (file, args) => execFileSync(file, args, { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
@@ -58,8 +73,10 @@ function brandContents(bundle) {
   const plist = join(bundle, 'Contents', 'Info.plist');
   const icon = join(bundle, 'Contents', 'Resources', 'electron.icns');
   const iconCurrent = existsSync(icon) && readFileSync(icon).equals(readFileSync(BRAND_ICON));
-  if (plistValue(bundle, 'CFBundleName') === NAME && plistValue(bundle, 'CFBundleDisplayName') === NAME && iconCurrent) return false;
-  for (const key of ['CFBundleName', 'CFBundleDisplayName']) run('/usr/bin/plutil', ['-replace', key, '-string', NAME, plist]);
+  const wanted = { CFBundleName: NAME, CFBundleDisplayName: NAME, CFBundleIdentifier: BUNDLE_ID };
+  const current = Object.entries(wanted).every(([key, value]) => plistValue(bundle, key) === value);
+  if (current && iconCurrent) return false;
+  for (const [key, value] of Object.entries(wanted)) run('/usr/bin/plutil', ['-replace', key, '-string', value, plist]);
   copyFileSync(BRAND_ICON, icon);
   run('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', bundle]);
   return true;
