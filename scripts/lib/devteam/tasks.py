@@ -2983,6 +2983,144 @@ def retitle(root, payload, now=None):
     return result
 
 
+def label(root, payload):
+    """How a notice names this payload's session. Returns ``{"label"}``. Called by :func:`waiting`
+    and by the context notices of `stop/04-notifier.sh`, inside their own python fork.
+
+    The title its record holds, else the one its provider shows (the payload's own
+    ``session_title``, Claude Code's transcript, Codex's session index), cut by
+    :func:`title_short` and quoted; else the first 8 characters of the session id, as the
+    task-board notices do. ``""`` when the payload names no session. Never raises.
+    """
+    result = {"label": ""}
+    try:
+        if not isinstance(payload, dict):
+            return result
+        session_id = _first_text(payload, "session_id", "sessionID", "sessionId")
+        if not session_id:
+            return result
+        title = ""
+        project_id = _bound_id(root)
+        path = record_path(root, project_id, session_id) if project_id else None
+        if path is not None and path.is_file():
+            title = (_load(path) or {}).get("title") or ""
+        for provider in ("claude", "codex"):
+            title = title or session_title(payload, provider)
+        short = title_short(title)
+        # The id's first characters are payload text too: cleaned like the title.
+        result["label"] = '"{}"'.format(short) if short else _TITLE_UNSAFE.sub("", session_id)[:8]
+    except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return result
+
+
+#: The tools a session asks its user a question with: Claude Code (and opencode, whose plugin
+#: names its `question` tool `AskUserQuestion`), Codex and its async variant.
+WAITING_QUESTION_TOOLS = frozenset({"AskUserQuestion", "request_user_input", "request_user_input_async"})
+#: How much of a question or a command a `session.waiting` notice shows.
+WAITING_TEXT_CHARS = 100
+
+
+def _waiting_text(value):
+    """``value`` through :func:`clean_line` (secrets redacted, invisible characters deleted), or ``""``.
+
+    A command or a question goes to a queue line, an OS banner and its history: a token in a
+    `curl -H` must not. ``clean_line`` also deletes every control character, so no field of the
+    ``tasks waiting`` line can hold the separator it is joined with.
+    """
+    return clean_line(value, WAITING_TEXT_CHARS) or ""
+
+
+def _waiting_key(*parts):
+    return hashlib.sha1("\x1f".join(p or "" for p in parts).encode("utf-8")).hexdigest()[:16]
+
+
+#: An approval prompt with no id of its own (Claude Code's `Notification`, Codex's
+#: `PermissionRequest` asked twice in one turn) is told apart from an earlier one by the size of
+#: the session's transcript, which grows between two prompts and not while one waits. Without a
+#: readable transcript, by the minute it opened in.
+WAITING_BUCKET_SECONDS = 60
+
+
+def _waiting_mark(payload, now):
+    """What tells two prompts with the same text apart: the transcript's size, else the minute."""
+    path = _first_text(payload, "transcript_path")
+    if path:
+        try:
+            return "t{}".format(os.path.getsize(path))
+        except OSError:
+            pass
+    return "m{}".format(int((time.time() if now is None else now) // WAITING_BUCKET_SECONDS))
+#: The tool in Claude Code's approval notice text ("Claude needs your permission to use Bash").
+_CLAUDE_PERMISSION_RE = re.compile(r"permission to use (\S+)")
+
+
+def waiting(root, payload, now=None):
+    """Hook-only: what a session that stopped for its user is waiting on (ADR-0080).
+
+    Returns ``{"kind", "label", "tool", "text", "more", "key"}``. ``kind`` is ``"question"``
+    (a question tool), ``"permission"`` (an approval prompt) or ``None`` for any other payload;
+    ``more`` counts the questions past the first; ``key`` is stable per prompt, for dedupe. Which
+    provider event carries which case is ADR-0080's table. Never raises.
+    """
+    result = {"kind": None, "label": "", "tool": "", "text": "", "more": 0, "key": ""}
+    try:
+        if not isinstance(payload, dict):
+            return result
+        session_id = _first_text(payload, "session_id", "sessionID", "sessionId")
+        if not session_id:
+            return result
+        event = _first_text(payload, "hook_event_name")
+        tool = _first_text(payload, "tool_name")
+        tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+        turn = _first_text(payload, "turn_id", "prompt_id")
+        mark = _waiting_mark(payload, now)
+        # opencode's plugin sends its PreToolUse payload without `hook_event_name`.
+        if event in ("", "PreToolUse") and tool in WAITING_QUESTION_TOOLS:
+            questions = tool_input.get("questions", payload.get("questions"))
+            questions = [q for q in questions if isinstance(q, dict)] if isinstance(questions, list) else []
+            if not questions:
+                return result
+            text = _waiting_text(_first_text(questions[0], "question", "title", "header"))
+            call = _first_text(payload, "tool_use_id", "call_id", "request_id")
+            result.update(kind="question", text=text, more=len(questions) - 1,
+                          key=_waiting_key(session_id, call or turn, text))
+        elif event == "Notification":
+            if _first_text(payload, "notification_type") != "permission_prompt":
+                return result
+            message = _waiting_text(_first_text(payload, "message"))
+            # A question is announced by its PreToolUse call: never a second notice for its dialog.
+            if "AskUserQuestion" in message:
+                return result
+            # "Claude needs your permission to use Bash": the tool goes into the user's own
+            # language; a message of another shape is shown as Claude wrote it.
+            used = _CLAUDE_PERMISSION_RE.search(message)
+            name, text = (_waiting_text(used.group(1)), "") if used else ("", message)
+            result.update(kind="permission", tool=name, text=text,
+                          key=_waiting_key(session_id, turn, mark, message))
+        elif event == "PermissionRequest":
+            text = _waiting_text(_first_text(tool_input, "command", "description") if tool_input else "")
+            name = _waiting_text(tool)
+            result.update(kind="permission", tool=name, text=text,
+                          key=_waiting_key(session_id, turn, mark, name, text))
+        elif event in ("permission.asked", "permission.v2.asked"):
+            patterns = payload.get("patterns")
+            patterns = [p for p in patterns if isinstance(p, str)] if isinstance(patterns, list) else []
+            name = _waiting_text(_first_text(payload, "permission"))
+            text = _waiting_text(" ".join(patterns))
+            result.update(kind="permission", tool=name, text=text,
+                          key=_waiting_key(session_id, _first_text(payload, "request_id"), name, text))
+        else:
+            return result
+        # A subagent's child session (opencode sends `parent_id`) is named after the session the
+        # user sees, as the plugin already does for an approval.
+        parent = _first_text(payload, "parent_id")
+        result["label"] = label(root, {"session_id": parent} if parent else payload)["label"]
+    except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
+        result.update(kind=None)
+    return result
+
+
 def title_short(title):
     """``title`` cut to :data:`TITLE_SHORT_CHARS` with an ellipsis; ``None`` when empty.
 

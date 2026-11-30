@@ -934,6 +934,14 @@ def cmd_tasks_retitle(args, emitter):
     return result, "retitled" if result["retitled"] else "nothing retitled"
 
 
+def cmd_tasks_waiting(args, emitter):
+    result = tasks.waiting(_hook_root(args), _hook_payload())
+    # The human line is what `session-waiting.sh` reads: fields joined by the unit separator,
+    # none of which can hold one (the CLI drops control characters from every text field).
+    fields = (result["kind"] or "", result["label"], result["tool"], result["text"], str(result["more"]), result["key"])
+    return result, "\x1f".join(fields)
+
+
 def cmd_tasks_review_open(args, emitter):
     result = tasks.review_open(_hook_root(args), _hook_payload())
     return result, "review window {}".format(result["window"]) if result["recorded"] else "no review window"
@@ -2378,6 +2386,9 @@ def build_parser():
     tasks_retitle = leaf(tasks_parser, "retitle", help="hook-only: write the payload's renamed session title into its record")
     tasks_retitle.add_argument("--project-root", metavar="DIR")
     tasks_retitle.set_defaults(func=cmd_tasks_retitle)
+    tasks_waiting = leaf(tasks_parser, "waiting", help="hook-only: what a session stopped for its user is waiting on")
+    tasks_waiting.add_argument("--project-root", metavar="DIR")
+    tasks_waiting.set_defaults(func=cmd_tasks_waiting)
     tasks_open = leaf(
         tasks_parser, "review-open", help="hook-only: open or join a review window from a review trigger on stdin"
     )
@@ -3081,7 +3092,7 @@ def main(argv=None, stdout=None, stderr=None):
         if getattr(args, "command", None) == "notifications":
             return emitter.fail(UsageError("notifications needs a subcommand: list, ack, watch"))
         if getattr(args, "command", None) == "tasks":
-            return emitter.fail(UsageError("tasks needs a subcommand: record, mark, retitle, review-open, review-result, trace-record, trace, list, watch"))
+            return emitter.fail(UsageError("tasks needs a subcommand: record, mark, retitle, waiting, review-open, review-result, trace-record, trace, list, watch"))
         if getattr(args, "command", None) == "skills":
             return emitter.fail(UsageError("skills needs a subcommand: list, show, install, remove"))
         if getattr(args, "command", None) == "tools":

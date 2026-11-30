@@ -512,6 +512,8 @@ READ_ONLY = {
     ("notifications", "watch"): "stats each project's queue and streams new records; writes "
     "nothing — acknowledging is `notifications ack`",
     ("tasks", "list"): "reads each project's session records; writes nothing",
+    ("tasks", "waiting"): "reads the hook payload and, to name the session, its record and the "
+    "provider's title file; writes nothing",
     ("tasks", "watch"): "stats each project's session records and streams snapshots; "
     "writes nothing",
     ("insights", "report"): "reads every bound project's execution traces and review windows "
