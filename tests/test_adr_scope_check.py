@@ -41,7 +41,7 @@ class AdrScopeCheckTest(StoreTestCase):
     def write_adr(self, name, **kwargs):
         (self.repo / ADR_DIR / name).write_text(adr_text("ADR: " + name, **kwargs), encoding="utf-8")
 
-    def run_hook(self, *touched):
+    def run_hook(self, *touched, cwd=None):
         env = dict(
             os.environ,
             USER_DATA_DIR=str(self.state),
@@ -50,7 +50,7 @@ class AdrScopeCheckTest(StoreTestCase):
         )
         env.pop("DEVTEAM_NO_CHANGES", None)
         # The timeout is part of the contract: a crafted pattern must never stall a Stop.
-        result = subprocess.run(["bash", str(HOOK)], cwd=str(self.repo), env=env,
+        result = subprocess.run(["bash", str(HOOK)], cwd=str(cwd or self.repo), env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
         return result.returncode, result.stderr.decode()
 
@@ -69,6 +69,48 @@ class AdrScopeCheckTest(StoreTestCase):
                 self.assertIn("- src/bind.py", err)
                 self.assertNotIn("README.md", err)
                 self.assertEqual(self.run_hook("src/bind.py", "README.md"), (0, ""))
+
+    def test_a_linked_worktree_keeps_its_own_signature(self):
+        # Two Stop hooks of one session can evaluate the main checkout and a linked
+        # worktree in turn. A shared marker would be rewritten by each and both would
+        # warn after every reply; each tree must warn once.
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.setUp()
+                tree = self.tmp / "app-wt"
+                subprocess.run(["git", "worktree", "add", "-q", "-b", "wt", str(tree)], cwd=str(self.repo),
+                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                (tree / ADR_DIR).mkdir(parents=True)
+                for root in (self.repo, tree):
+                    (root / ADR_DIR / "0001-bind.md").write_text(
+                        adr_text("ADR: bind", applies="`src/*.py`"), encoding="utf-8")
+                main_paths, tree_paths = ("src/bind.py",), ("src/docker.py",)
+                self.assertEqual(self.run_hook(*main_paths)[0], 2)
+                self.assertEqual(self.run_hook(*tree_paths, cwd=tree)[0], 2)
+                self.assertEqual(self.run_hook(*main_paths), (0, ""))
+                self.assertEqual(self.run_hook(*tree_paths, cwd=tree), (0, ""))
+                markers = sorted(p.name for p in self.state.rglob(".adr-scope-warned*"))
+                self.assertEqual(len(markers), 2, markers)
+                self.assertIn(".adr-scope-warned", markers)
+
+    def test_a_shared_marker_spans_every_worktree(self):
+        # `--shared` is for a warning that does not depend on the tree (03b's missing
+        # gitleaks): it must stay quiet in a worktree once the main checkout warned.
+        tree = self.tmp / "app-wt"
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "wt", str(tree)], cwd=str(self.repo),
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        lib = REPO_ROOT / "scripts" / "hooks" / "lib" / "warn-once.sh"
+        env = dict(os.environ, USER_DATA_DIR=str(self.state))
+
+        def warn(cwd, *extra):
+            script = '. "$1"; shift; devteam_warn_once "$@"'
+            return subprocess.run(["bash", "-c", script, "bash", str(lib), ".probe-warned", "same", *extra],
+                                  cwd=str(cwd), env=env, timeout=20).returncode
+
+        self.assertEqual(warn(self.repo, "--shared"), 0)
+        self.assertEqual(warn(tree, "--shared"), 1)
+        self.assertEqual(warn(tree), 0)
+        self.assertEqual(sorted(p.name for p in self.state.rglob(".probe-warned")), [".probe-warned"])
 
     def test_a_new_governed_path_warns_again(self):
         self.write_adr("0001-bind.md", applies="`src/bind.py`, `scripts/install-*.sh`")
