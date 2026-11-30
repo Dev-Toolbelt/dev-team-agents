@@ -257,9 +257,9 @@ if [ "$TURNS" -ge "$NO_COMMIT_TURNS" ] 2>/dev/null; then
     if [ -n "$SESSION_HEAD" ] && [ "$SESSION_HEAD" = "$(git rev-parse HEAD 2>/dev/null)" ] \
         && [ -n "$(git status --porcelain 2>/dev/null | head -1)" ]; then
         devteam_notify "info" "session.uncommitted" "$(_msg \
-            "${TURNS} turns of work this session and no commit yet. Consider committing so the progress is not lost." \
-            "${TURNS} turnos de trabalho nesta sessão e nenhum commit. Considere commitar para não perder o progresso." \
-            "${TURNS} turnos de trabajo en esta sesión y ningún commit. Considera hacer commit para no perder el progreso.")" \
+            "You ran ${TURNS} actions and have not committed them yet, consider making a commit." \
+            "Você executou ${TURNS} ações e ainda não commitou elas, considere fazer um commit." \
+            "Ejecutaste ${TURNS} acciones y aún no las has commiteado, considera hacer un commit.")" \
             "$CONTEXT_TTL" "session.uncommitted:${SESSION_ID}"
     fi
 fi
