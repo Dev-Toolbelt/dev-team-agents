@@ -11,7 +11,7 @@ import { ipcMain } from 'electron';
 
 import { trustedHandler, type RendererTarget } from './security.js';
 
-import { CHANNELS, type BackgroundSettings, type NotificationFeed, type ProjectId } from '../shared/api.js';
+import { CHANNELS, type AppIntent, type BackgroundSettings, type NotificationFeed, type ProjectId } from '../shared/api.js';
 
 export interface NotificationIpcDeps {
   /** Who may call these channels; see `trustedHandler` in `security.ts`. */
@@ -22,6 +22,7 @@ export interface NotificationIpcDeps {
   readonly backgroundSettings: () => Promise<BackgroundSettings>;
   readonly setOpenAtLogin: (enabled: boolean) => Promise<BackgroundSettings>;
   readonly takePendingProject: () => ProjectId | null;
+  readonly takePendingIntent: () => AppIntent | null;
 }
 
 export function registerNotificationIpc(deps: NotificationIpcDeps): void {
@@ -35,6 +36,7 @@ export function registerNotificationIpc(deps: NotificationIpcDeps): void {
     return deps.setPaused(paused);
   });
   handle(CHANNELS.takePendingProject, () => deps.takePendingProject());
+  handle(CHANNELS.takePendingIntent, () => deps.takePendingIntent());
   handle(CHANNELS.backgroundSettings, () => deps.backgroundSettings());
   handle(CHANNELS.setOpenAtLogin, async (_event, enabled: unknown) => {
     if (typeof enabled !== 'boolean') return deps.backgroundSettings();

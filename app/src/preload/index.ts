@@ -17,6 +17,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 import {
   CHANNELS,
+  asAppIntent,
+  type AppIntent,
   type AuthProvider,
   type BindRequest,
   type ProjectFolders,
@@ -97,6 +99,9 @@ const bridge: DevteamBridge = {
   // crosses this bridge.
   doctorMachine: () => ipcRenderer.invoke(CHANNELS.doctorMachine),
   runMachineFix: (index: number) => ipcRenderer.invoke(CHANNELS.runMachineFix, Number(index)),
+  projectHealthCheck: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.projectHealthCheck, String(projectId)),
+  checkForUpdate: () => ipcRenderer.invoke(CHANNELS.checkForUpdate),
+  applyUpdate: () => ipcRenderer.invoke(CHANNELS.applyUpdate),
   detectProject: (path: string) => ipcRenderer.invoke(CHANNELS.detectProject, String(path)),
   startProject: (request: StartRequest) =>
     ipcRenderer.invoke(CHANNELS.startProject, {
@@ -294,6 +299,17 @@ const bridge: DevteamBridge = {
     };
   },
   takePendingProject: () => ipcRenderer.invoke(CHANNELS.takePendingProject),
+  onAppIntent: (listener: (intent: AppIntent) => void) => {
+    const handler = (_event: unknown, intent: unknown): void => {
+      const parsed = asAppIntent(intent);
+      if (parsed !== null) listener(parsed);
+    };
+    ipcRenderer.on(CHANNELS.appIntent, handler);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.appIntent, handler);
+    };
+  },
+  takePendingIntent: async () => asAppIntent(await ipcRenderer.invoke(CHANNELS.takePendingIntent)),
   backgroundSettings: () => ipcRenderer.invoke(CHANNELS.backgroundSettings),
   setOpenAtLogin: (enabled: boolean) => ipcRenderer.invoke(CHANNELS.setOpenAtLogin, enabled === true),
   // Global skills. Requests are rebuilt into plain objects; the install request names a

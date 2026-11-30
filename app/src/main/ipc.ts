@@ -33,6 +33,9 @@ import {
   catalogListing,
   catalogSummary,
   doctorMachine,
+  projectDoctor,
+  checkForUpdate,
+  applyUpdate,
   installSkill,
   credentialsLocalCopyValue,
   credentialsLocalInit,
@@ -112,6 +115,8 @@ import {
   type DirectoryChoice,
   type DetectReport,
   type DoctorReport,
+  type UpdateCheck,
+  type UpdateReport,
   type EnvironmentReport,
   type FirstTaskLaunch,
   type LaunchFirstTaskAnswer,
@@ -794,6 +799,29 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       ? result.data.findings.map((finding) => ({ fix: finding.fix ?? null, autoFixable: finding.auto_fixable === true }))
       : [];
     return result;
+  });
+
+  // ── health check and update (ADR-0078) ─────────────────────────────────────
+
+  handle(CHANNELS.projectHealthCheck, async (_event, projectId: unknown): Promise<OperationResult<DoctorReport>> => {
+    if (typeof projectId !== 'string') return refusedBadArgument('doctor');
+    const resolved = await resolveProject(projectId);
+    if (!('path' in resolved)) return resolved;
+    const gated = await gatedContext('doctor');
+    if (!gated.ready) return gated.problem;
+    return projectDoctor(gated.ctx, resolved.path);
+  });
+
+  handle(CHANNELS.checkForUpdate, async (): Promise<OperationResult<UpdateCheck>> => {
+    const gated = await gatedContext('update');
+    if (!gated.ready) return gated.problem;
+    return checkForUpdate(gated.ctx);
+  });
+
+  handle(CHANNELS.applyUpdate, async (): Promise<OperationResult<UpdateReport>> => {
+    const gated = await gatedContext('update');
+    if (!gated.ready) return gated.problem;
+    return applyUpdate(gated.ctx);
   });
 
   handle(CHANNELS.runMachineFix, async (_event, index: unknown): Promise<MachineFixAnswer> => {

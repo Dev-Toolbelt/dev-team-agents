@@ -268,6 +268,44 @@ export interface DoctorReport {
   readonly actions: readonly string[];
 }
 
+/** `devteam update --check`: the newest release, and what this machine runs now. */
+export interface UpdateCheck {
+  /** The newest release's version, without the `v`. */
+  readonly latest_version: string;
+  /** The active core version, or `null` when none is active yet. */
+  readonly current: string | null;
+  /** Whether `latest_version` is newer than `current`: the update banner shows only then. */
+  readonly available: boolean;
+}
+
+/** `devteam update`: what was installed and activated, and the projects that failed to sync. */
+export interface UpdateReport {
+  readonly version: string;
+  /** Whether the archive's sha256 was checked against a published digest; `null` when the CLI did not say. */
+  readonly integrityVerified: boolean | null;
+  readonly synced: number;
+  readonly problems: readonly { readonly project_id: string; readonly error: string }[];
+}
+
+/**
+ * What a notification click asks the window to do beyond showing it (ADR-0078). Decided in
+ * the main process from the notification's `code`; the renderer never names a command.
+ */
+export type AppIntent =
+  | { readonly kind: 'update' }
+  | { readonly kind: 'health-check'; readonly projectId: ProjectId };
+
+/** An `AppIntent` read back from IPC, or `null` for anything that is not exactly one. */
+export function asAppIntent(raw: unknown): AppIntent | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const record = raw as Record<string, unknown>;
+  if (record['kind'] === 'update') return { kind: 'update' };
+  if (record['kind'] === 'health-check' && typeof record['projectId'] === 'string' && record['projectId'] !== '') {
+    return { kind: 'health-check', projectId: record['projectId'] };
+  }
+  return null;
+}
+
 // ── write actions ────────────────────────────────────────────────────────────
 
 /**
@@ -1302,6 +1340,12 @@ export interface DevteamBridge {
   readonly doctorMachine: () => Promise<OperationResult<DoctorReport>>;
   /** Runs the fix of finding `index` of the last `doctorMachine` answer, only when that finding is auto-fixable. */
   readonly runMachineFix: (index: number) => Promise<MachineFixAnswer>;
+  /** `doctor <path>` for one bound project, resolved from its id; it also stamps `last_health_check` (ADR-0078). */
+  readonly projectHealthCheck: (projectId: ProjectId) => Promise<OperationResult<DoctorReport>>;
+  /** `update --check`: whether a newer release than the active core exists. Reaches GitHub. */
+  readonly checkForUpdate: () => Promise<OperationResult<UpdateCheck>>;
+  /** `update`: installs the newest release, activates it and syncs every unpinned project. */
+  readonly applyUpdate: () => Promise<OperationResult<UpdateReport>>;
   /** What is in the folder. `path` must be one `chooseProjectDirectory` handed back. */
   readonly detectProject: (path: string) => Promise<OperationResult<DetectReport>>;
   /** Sets the folder up and says what to do first. Same path rule as `detectProject`. */
@@ -1544,6 +1588,10 @@ export interface DevteamBridge {
    * the main process pushes instead of holding.
    */
   readonly takePendingProject: () => Promise<ProjectId | null>;
+  /** A notification asked for an action: the update banner, or a project's health check. Returns the unsubscribe. */
+  readonly onAppIntent: (listener: (intent: AppIntent) => void) => () => void;
+  /** The `takePendingProject` handshake for intents: what a click asked for before the renderer listened. */
+  readonly takePendingIntent: () => Promise<AppIntent | null>;
 
   // Running in the background (phase 2). App-level, not a project preference.
   readonly backgroundSettings: () => Promise<BackgroundSettings>;
@@ -2387,6 +2435,9 @@ export const CHANNELS = {
   catalogListing: 'devteam:catalog-listing',
   catalogEntry: 'devteam:catalog-entry',
   doctorMachine: 'devteam:doctor-machine',
+  projectHealthCheck: 'devteam:project-health-check',
+  checkForUpdate: 'devteam:check-for-update',
+  applyUpdate: 'devteam:apply-update',
   runMachineFix: 'devteam:run-machine-fix',
   detectProject: 'devteam:detect-project',
   startProject: 'devteam:start-project',
@@ -2458,6 +2509,9 @@ export const CHANNELS = {
   /** Main → renderer push. */
   openProject: 'devteam:open-project',
   takePendingProject: 'devteam:take-pending-project',
+  /** Main → renderer push of an `AppIntent`. */
+  appIntent: 'devteam:app-intent',
+  takePendingIntent: 'devteam:take-pending-intent',
   backgroundSettings: 'devteam:background-settings',
   setOpenAtLogin: 'devteam:set-open-at-login',
   listSkills: 'devteam:list-skills',

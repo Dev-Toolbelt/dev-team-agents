@@ -39,7 +39,7 @@ import { WorkflowSupervisor } from './workflowSupervisor.js';
 import { StoreGcScheduler, readStoreGcLastRun, writeStoreGcLastRun } from './storeGc.js';
 import { loginItemOptions, loginItemState, shouldHideOnClose, trayTitle, trayTooltip } from './background.js';
 import { readSettings, writeBoardSettings, writeOpenAtLogin } from './settings.js';
-import { CHANNELS, CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, type BackgroundSettings, type NotificationFeed, type ProjectId } from '../shared/api.js';
+import { CHANNELS, CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, type AppIntent, type BackgroundSettings, type NotificationFeed, type ProjectId } from '../shared/api.js';
 
 /**
  * Set by `npm run dev:app` to the Vite dev server's origin. Absent — and ignored even when
@@ -167,6 +167,10 @@ let pendingProject: ProjectId | null = null;
  * listens (by taking the pending project), the project waits here instead of being sent.
  */
 let rendererListening = false;
+/** An action a notification click asked for (ADR-0078), held by the same handshake as `pendingProject`. */
+let pendingIntent: AppIntent | null = null;
+/** Whether the renderer has subscribed to `appIntent`, by taking the pending intent. */
+let intentListening = false;
 /**
  * Live notifications. Electron drops a notification's click handler when the object is
  * garbage-collected, so a click on a banner still on screen would do nothing; each is
@@ -198,6 +202,27 @@ function deliverPendingProject(): void {
   if (pendingProject === null || mainWindow === null || !rendererListening) return;
   mainWindow.webContents.send(CHANNELS.openProject, pendingProject);
   pendingProject = null;
+}
+
+/** Show the window and hand it a notification's action: the update banner, or a project's health check. */
+function openIntent(intent: AppIntent): void {
+  showWindow();
+  pendingIntent = intent;
+  deliverPendingIntent();
+}
+
+function deliverPendingIntent(): void {
+  if (pendingIntent === null || mainWindow === null || !intentListening) return;
+  mainWindow.webContents.send(CHANNELS.appIntent, pendingIntent);
+  pendingIntent = null;
+}
+
+/** The intent half of the handshake: the renderer listens now, and takes what was waiting. */
+function takePendingIntent(): AppIntent | null {
+  intentListening = true;
+  const intent = pendingIntent;
+  pendingIntent = null;
+  return intent;
 }
 
 /** The renderer's half of the handshake: it listens now, and takes what was waiting. */
@@ -331,9 +356,10 @@ function createWindow(): BrowserWindow {
     if (!startHidden) window.show();
   });
   // A (re)load drops the renderer's listeners; it says it listens again once React has
-  // subscribed, by taking the pending project.
+  // subscribed, by taking the pending project (and, for intents, the pending intent).
   window.webContents.on('did-start-loading', () => {
     rendererListening = false;
+    intentListening = false;
   });
   window.webContents.on('did-finish-load', () => {
     if (center !== null) window.webContents.send(CHANNELS.notificationFeedChanged, center.snapshot());
@@ -523,6 +549,8 @@ function onReady(): void {
     nativeSupported: () => Notification.isSupported(),
     showNative,
     openProject: (projectId) => showWindow(projectId),
+    openIntent,
+    showApp: () => showWindow(),
     onFeedChange: (feed) => {
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) window.webContents.send(CHANNELS.notificationFeedChanged, feed);
@@ -667,6 +695,7 @@ function onReady(): void {
     backgroundSettings: currentBackgroundSettings,
     setOpenAtLogin,
     takePendingProject,
+    takePendingIntent,
   });
 
   // Tray first: whether a login launch may start hidden, and whether closing may hide,

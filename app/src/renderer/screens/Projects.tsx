@@ -90,7 +90,7 @@ export function Projects({
    * A notification asked to show this project. The nonce makes a second request for the
    * same project a new request rather than an unchanged prop.
    */
-  openRequest?: { readonly projectId: string; readonly nonce: number } | null;
+  openRequest?: { readonly projectId: string; readonly nonce: number; readonly healthCheck?: boolean } | null;
   /** A project's Integrations tab asked to go to the top-level Integrations tab. */
   onOpenIntegrations?: (() => void) | undefined;
   /** Bumped when an account write made each project's Integrations tab stale. */
@@ -184,8 +184,14 @@ export function Projects({
   // Never over an open settings screen: it may hold unsaved edits, and its own "leave with
   // unsaved changes?" guard must not be bypassed by a notification. The request waits,
   // is said out loud above that screen, and is honoured when the user leaves it.
+  // A `health_check.never` click (ADR-0078): the check starts when that project's screen
+  // opens — now, or after the deferred open above — and is dropped once it has started.
+  const [healthCheck, setHealthCheck] = useState<{ readonly projectId: string; readonly nonce: number } | null>(null);
   useEffect(() => {
     if (openRequest === null) return;
+    // A later request replaces an unconsumed one, so a check asked for once never runs on a
+    // visit nobody asked it for.
+    setHealthCheck(openRequest.healthCheck === true ? { projectId: openRequest.projectId, nonce: openRequest.nonce } : null);
     if (openSettings === null) setOpenSettings(openRequest.projectId);
     else if (openSettings !== openRequest.projectId) setDeferredOpen(openRequest.projectId);
   }, [openRequest?.nonce]);
@@ -247,7 +253,11 @@ export function Projects({
             <AlertTitle>
               A notification asked to open {displayName(waiting.path, waiting.project_id, projectNames)}
             </AlertTitle>
-            <AlertDescription>It opens when you leave these settings.</AlertDescription>
+            <AlertDescription>
+              {healthCheck !== null && healthCheck.projectId === waiting.project_id
+                ? 'It opens, and runs its health check, when you leave these settings.'
+                : 'It opens when you leave these settings.'}
+            </AlertDescription>
           </Alert>
         ) : null}
         <ProjectSettings
@@ -267,6 +277,8 @@ export function Projects({
           active={active}
           onOpenIntegrations={onOpenIntegrations}
           integrationsNonce={integrationsNonce}
+          healthCheckNonce={healthCheck !== null && healthCheck.projectId === settingsFor.project_id ? healthCheck.nonce : 0}
+          onHealthCheckConsumed={() => setHealthCheck(null)}
           onBack={() => {
             if (waiting !== undefined) {
               setOpenSettings(waiting.project_id);

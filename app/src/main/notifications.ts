@@ -21,7 +21,8 @@
 
 import type { StreamEnd, StreamHandle } from '../cli/stream.js';
 import type { WatchEvent } from '../cli/operations.js';
-import type { AppNotification, NotificationFeed, ProjectId, QueuedNotification } from '../shared/api.js';
+import type { AppIntent, AppNotification, NotificationFeed, ProjectId, QueuedNotification } from '../shared/api.js';
+import { APP_TITLE, notificationClick, notificationTitle } from '../shared/notificationActions.js';
 
 /** Items kept for the bell. */
 export const FEED_LIMIT = 50;
@@ -67,6 +68,10 @@ export interface NotificationCenterDeps {
   readonly showNative: (notice: NativeNotice) => void;
   /** A notification was clicked: show the window on that project. */
   readonly openProject: (projectId: ProjectId) => void;
+  /** A notification whose click carries an action was clicked: show the window and hand it over (ADR-0078). */
+  readonly openIntent: (intent: AppIntent) => void;
+  /** A notification about the install, with no action, was clicked: show the window. */
+  readonly showApp: () => void;
   readonly onFeedChange: (feed: NotificationFeed) => void;
   readonly setTimer?: (fn: () => void, ms: number) => unknown;
   readonly clearTimer?: (handle: unknown) => void;
@@ -339,7 +344,7 @@ export class NotificationCenter {
 
     if (!this.feed.paused && this.deps.nativeSupported()) {
       if (items.length > BACKLOG_BANNER_LIMIT) this.deps.showNative(summaryNotice(items, this.deps.openProject));
-      else for (const item of items) this.deps.showNative(singleNotice(item, this.deps.openProject));
+      else for (const item of items) this.deps.showNative(singleNotice(item, this.deps));
     }
     // Acknowledged whether or not a banner was shown: it is in the bell either way, and
     // an unacknowledged record would be replayed by every future stream.
@@ -372,12 +377,19 @@ function byNewest(a: AppNotification, b: AppNotification): number {
   return b.ts - a.ts;
 }
 
-function singleNotice(item: AppNotification, openProject: (projectId: ProjectId) => void): NativeNotice {
+type ClickDeps = Pick<NotificationCenterDeps, 'openProject' | 'openIntent' | 'showApp'>;
+
+function singleNotice(item: AppNotification, deps: ClickDeps): NativeNotice {
+  const click = notificationClick(item);
   return {
-    title: item.projectName,
+    title: notificationTitle(item),
     body: item.message,
     persistent: item.level === 'critical',
-    onClick: () => openProject(item.projectId),
+    onClick: () => {
+      if (click.kind === 'intent') deps.openIntent(click.intent);
+      else if (click.kind === 'project') deps.openProject(click.projectId);
+      else deps.showApp();
+    },
   };
 }
 
@@ -390,9 +402,9 @@ function summaryNotice(items: readonly AppNotification[], openProject: (projectI
   // The title carries no level prefix, so a critical record would hide among tips:
   // its message leads the body instead.
   const critical = [...items].sort(byNewest).find((item) => item.level === 'critical');
-  const rest = `From ${where}. They are all in the bell.`;
+  const rest = `${items.length} notifications from ${where}. They are all in the bell.`;
   return {
-    title: `${items.length} notifications`,
+    title: APP_TITLE,
     body: critical ? `${critical.message}\n${rest}` : rest,
     persistent: critical !== undefined,
     onClick: () => openProject(newest.projectId),

@@ -13,6 +13,7 @@ import { Integrations } from './screens/Integrations.js';
 import { Projects } from './screens/Projects.js';
 import { NavMenu, type NavMenuItem } from './NavMenu.js';
 import { NotificationBell } from './NotificationBell.js';
+import { UpdateBanner } from './UpdateBanner.js';
 import { AccountGate, useAppUnlocked } from './account/AccountGate.js';
 import { AccountMenu } from './account/AccountMenu.js';
 import { AccountProvider } from './account/AccountContext.js';
@@ -34,6 +35,7 @@ import wordmarkDark from './logo/derived/wordmark-dark-720.png';
 import lockupLight from './logo/derived/horizontal-light-720.png';
 import lockupDark from './logo/derived/horizontal-dark-720.png';
 import type {
+  AppIntent,
   BuildInfo,
   CliResolution,
   EnvironmentReport,
@@ -70,7 +72,9 @@ export function App() {
   // Integrations tab (kept mounted) reloads its account readout.
   const [integrationsNonce, setIntegrationsNonce] = useState(0);
   const onAccountChanged = useCallback(() => setIntegrationsNonce((n) => n + 1), []);
-  const [openRequest, setOpenRequest] = useState<{ projectId: string; nonce: number } | null>(null);
+  const [openRequest, setOpenRequest] = useState<{ projectId: string; nonce: number; healthCheck?: boolean } | null>(null);
+  // Bumped by a click on `update.available` (ADR-0078): the update banner checks again and takes focus.
+  const [updateNonce, setUpdateNonce] = useState(0);
 
   async function finishOnboarding() {
     try {
@@ -96,9 +100,15 @@ export function App() {
     void window.devteam.completeOnboarding().catch(() => undefined);
   }, []);
 
-  function openProject(projectId: string) {
+  function openProject(projectId: string, healthCheck = false) {
     setTab('projects');
-    setOpenRequest((previous) => ({ projectId, nonce: (previous?.nonce ?? 0) + 1 }));
+    setOpenRequest((previous) => ({ projectId, nonce: (previous?.nonce ?? 0) + 1, ...(healthCheck ? { healthCheck } : {}) }));
+  }
+
+  /** A notification asked for an action (ADR-0078): the update banner, or a project's health check. */
+  function openIntent(intent: AppIntent) {
+    if (intent.kind === 'update') setUpdateNonce((previous) => previous + 1);
+    else openProject(intent.projectId, true);
   }
 
   // A native notification (or the tray) was clicked; the main process already showed the
@@ -110,6 +120,18 @@ export function App() {
       .takePendingProject()
       .then((projectId) => {
         if (projectId !== null) openProject(projectId);
+      })
+      .catch(() => undefined);
+    return unsubscribe;
+  }, []);
+
+  // The same handshake for a click that carries an action.
+  useEffect(() => {
+    const unsubscribe = window.devteam.onAppIntent(openIntent);
+    window.devteam
+      .takePendingIntent()
+      .then((intent) => {
+        if (intent !== null) openIntent(intent);
       })
       .catch(() => undefined);
     return unsubscribe;
@@ -206,7 +228,7 @@ export function App() {
             </h1>
             <div className="ml-auto flex items-center gap-2 self-center">
               {screen === 'tabs' ? <GatedNavMenu current={tab} onSelect={setTab} /> : null}
-              <NotificationBell onOpenProject={openProject} />
+              <NotificationBell onOpenProject={openProject} onIntent={openIntent} />
               <AccountMenu onOpen={() => setTab('account')} />
             </div>
           </div>
@@ -221,6 +243,8 @@ export function App() {
           {/* Above the no-CLI branch on purpose: a malformed settings file is one reason the
               search found nothing, and the user needs both facts on the same screen. */}
           <EnvironmentBanner environment={environment} busy={busy} />
+
+          {screen === 'tabs' ? <UpdateBanner environment={environment} checkNonce={updateNonce} /> : null}
 
           {screen === 'loading' ? (
             <Loading what="the first-run checks" />

@@ -94,7 +94,7 @@ export function validateBrowserName(text: string): string | null {
 
 export const PREFERENCE_RULES: Readonly<Record<string, PreferenceRule>> = Object.freeze({
   language: { kind: 'text', nullable: false, validate: validateLanguageTag },
-  /** No effect in a bound project (ADR-0071): the hook only notifies and names `devteam update`. */
+  /** No effect in a bound project (ADR-0071): the hook only notifies; the app's update banner runs `devteam update` (ADR-0078). */
   auto_update: { kind: 'readonly' },
   update_check_interval_hours: { kind: 'integer', min: 1, max: 720 },
   telemetry: { kind: 'boolean' },

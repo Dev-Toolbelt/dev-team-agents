@@ -230,7 +230,7 @@ export const FIELDS: readonly Field[] = [
     key: 'docs_stale_after_days',
     group: 'memory',
     label: 'Docs are stale after',
-    help: 'When project.md, the session summary and the last health check count as out of date.',
+    help: 'When project.md and the session summary count as out of date.',
     control: { type: 'integer', ...integerRange('docs_stale_after_days'), unit: 'days' },
   },
   {

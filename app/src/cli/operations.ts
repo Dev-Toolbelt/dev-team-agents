@@ -118,6 +118,8 @@ import type {
   ToolsReport,
   ToolStatus,
   UnbindReport,
+  UpdateCheck,
+  UpdateReport,
   UpgradePlan,
   UpgradeReport,
 } from '../shared/api.js';
@@ -273,6 +275,11 @@ export const GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([
   // ADR-0076: removes the core versions no project uses. Run by `main/storeGc.ts` in the
   // background with `--apply`; which versions stay is decided by the CLI's keep-set alone.
   ['store', 'gc'],
+  // ADR-0078: the update banner. `update` installs a release, moves `current` and syncs every
+  // unpinned project (`compat.MUTATING`), and runs only from the banner's button. `update
+  // --check` only reads GitHub and runs when the app starts and on an `update.available` click;
+  // the gate is per command, not per flag.
+  ['update'],
   // ADR-0030: the first-run action. It sets the chosen folder up, which is a write.
   ...ONBOARDING_GATED_COMMANDS,
   // ADR-0073: runs a workflow, which creates the repository, binds the folder and runs provider commands.
@@ -356,7 +363,10 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   'catalog show': { operands: 1, flags: { '--path': 'value' } },
   // `--no-project`: "check the store only, ignoring the cwd". Never `--reassign-identity`.
   // `--machine`: the machine prerequisites only (git, Python, providers), each with its fix.
-  doctor: { operands: 0, flags: { '--machine': 'bare' } },
+  // The one positional is a project's path `main/ipc.ts` resolved from its id (`projectHealthCheck`,
+  // ADR-0078), never a renderer string. The table cannot forbid a path beside `--machine`; only
+  // `doctorMachine` builds that argv, without one, and the CLI ignores a path there.
+  doctor: { operands: 1, flags: { '--machine': 'bare' } },
   // The one positional is the directory to bind — the path `chooseProjectDirectory`
   // offered, never one the renderer typed. See `main/ipc.ts` -> `resolveProject`.
   // `--no-tools`: always passed, so a bind never waits on downloads; `installTools` runs apart (ADR-0060).
@@ -445,6 +455,8 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   'tools list': { operands: 0, flags: {} },
   'tools install': { operands: 0, flags: {} },
   'store gc': { operands: 0, flags: { '--apply': 'bare' } },
+  // ADR-0078. No `--ref`, `--force` or `--sha256`: the app installs the newest release only.
+  update: { operands: 0, flags: { '--check': 'bare' } },
   ...ACCOUNT_SHAPES,
   ...ONBOARDING_SHAPES,
   ...WORKFLOW_SHAPES,
@@ -819,6 +831,15 @@ export function doctorMachine(context: CliContext): Promise<OperationResult<Doct
   return run(context, ['doctor', '--machine'], (body) => parseDoctor(body, true));
 }
 
+/**
+ * `devteam doctor <path>` for one bound project — the app's Health check button (ADR-0078).
+ * `path` is one `main/ipc.ts` resolved from a `project_id`. Besides the diagnosis, the CLI
+ * stamps `last_health_check`, which is what stops the `health_check.never` notification.
+ */
+export function projectDoctor(context: CliContext, path: string): Promise<OperationResult<DoctorReport>> {
+  return run(context, ['doctor', path], (body) => parseDoctor(body, false));
+}
+
 function parseDoctor(body: Record<string, unknown>, machine: boolean): DoctorReport | string {
   if (typeof body['status'] !== 'string') return 'no string `status`';
   if (!Array.isArray(body['findings'])) return 'no `findings` array';
@@ -938,6 +959,70 @@ export function asStoreGcReport(body: Record<string, unknown>): StoreGcReport | 
 /** Removes the core versions no project uses (ADR-0076). The CLI decides which ones. */
 export function collectOldVersions(context: CliContext): Promise<OperationResult<StoreGcReport>> {
   return run(context, ['store', 'gc', '--apply'], asStoreGcReport);
+}
+
+/**
+ * A version's ordering key: the numeric core, then whether it is a release (a release sorts
+ * after its own pre-releases: `2.51.0` > `2.51.0-dev.2`). `null` for anything else.
+ *
+ * Pre-releases of one core compare by their trailing number only (`-rc.1` < `-dev.2`). Only
+ * `current` can be a pre-release — `/releases/latest` never answers with one — so that limit
+ * never decides whether the banner shows.
+ */
+function versionKey(version: string): readonly number[] | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(version.trim());
+  if (match === null) return null;
+  const core = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (match[4] === undefined) return [...core, 1, 0];
+  const lastNumber = /(\d+)$/.exec(match[4]);
+  return [...core, 0, lastNumber === null ? 0 : Number(lastNumber[1])];
+}
+
+/** Whether `latest` is a newer version than `current`. Unreadable versions are never newer. */
+export function isNewerVersion(latest: string, current: string | null): boolean {
+  const next = versionKey(latest);
+  if (next === null) return false;
+  if (current === null) return true;
+  const now = versionKey(current);
+  if (now === null) return false;
+  for (let index = 0; index < next.length; index += 1) {
+    const a = next[index] as number;
+    const b = now[index] as number;
+    if (a !== b) return a > b;
+  }
+  return false;
+}
+
+export function asUpdateCheck(body: Record<string, unknown>): UpdateCheck | string {
+  if (typeof body['latest_version'] !== 'string') return 'no string `latest_version`';
+  const current = typeof body['current'] === 'string' && body['current'] !== '' ? body['current'] : null;
+  return { latest_version: body['latest_version'], current, available: isNewerVersion(body['latest_version'], current) };
+}
+
+export function asUpdateReport(body: Record<string, unknown>): UpdateReport | string {
+  if (typeof body['version'] !== 'string') return 'no string `version`';
+  const problems = Array.isArray(body['problems']) ? body['problems'] : [];
+  const integrity = isRecord(body['integrity']) ? body['integrity'] : null;
+  return {
+    version: body['version'],
+    // `null` when the CLI did not say; only a literal `true` counts as verified.
+    integrityVerified: integrity === null ? null : integrity['verified'] === true,
+    synced: typeof body['synced'] === 'number' ? body['synced'] : 0,
+    problems: problems.filter(isRecord).map((problem) => ({
+      project_id: typeof problem['project_id'] === 'string' ? problem['project_id'] : '',
+      error: typeof problem['error'] === 'string' ? problem['error'] : '',
+    })),
+  };
+}
+
+/** `update --check` (ADR-0078): the newest release against the active core. Reaches GitHub. */
+export function checkForUpdate(context: CliContext): Promise<OperationResult<UpdateCheck>> {
+  return run(context, ['update', '--check'], asUpdateCheck);
+}
+
+/** `update` (ADR-0078): installs and activates the newest release, then syncs every unpinned project. */
+export function applyUpdate(context: CliContext): Promise<OperationResult<UpdateReport>> {
+  return run(context, ['update'], asUpdateReport);
 }
 
 /** Which helper tools are present on this machine. Read-only. */

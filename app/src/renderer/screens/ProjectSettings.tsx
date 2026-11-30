@@ -23,6 +23,7 @@ import { SaveBar } from '../SaveBar.js';
 import { SELECT_CLASS } from '../formStyles.js';
 import { Loading, Problem } from '../Problem.js';
 import { PinDialog, UnbindDialog } from './ProjectDialogs.js';
+import { HealthCheckButton, HealthCheckResult, useProjectHealthCheck } from './ProjectHealthCheck.js';
 import { ProjectIntegrations } from './ProjectIntegrations.js';
 import { ProjectNameField } from './ProjectNameField.js';
 import { basename } from './ProjectRow.js';
@@ -115,6 +116,8 @@ export function ProjectSettings({
   integrationsNonce = 0,
   storedName,
   onRenamed,
+  healthCheckNonce = 0,
+  onHealthCheckConsumed,
 }: {
   project: ProjectRecord;
   name: string;
@@ -140,9 +143,14 @@ export function ProjectSettings({
   onOpenIntegrations?: (() => void) | undefined;
   /** Bumped when an account write made the account readouts in the Integrations tab stale. */
   integrationsNonce?: number;
+  /** Above zero, and new: a notification click asked to run the health check (ADR-0078). */
+  healthCheckNonce?: number;
+  /** The health check request was taken; the caller drops it so a later visit does not rerun it. */
+  onHealthCheckConsumed?: (() => void) | undefined;
 }) {
   const [dialog, setDialog] = useState<'pin' | 'unbind' | null>(null);
   const projectId = project.project_id;
+  const healthCheck = useProjectHealthCheck(projectId, healthCheckNonce, onHealthCheckConsumed ?? (() => undefined), environment);
   const { state, refreshing, reload } = useOperation(() => window.devteam.projectPreferences(projectId), [projectId]);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [resets, setResets] = useState<ReadonlySet<string>>(new Set());
@@ -401,6 +409,7 @@ export function ProjectSettings({
             </Hint>
           ) : null}
           {loaded !== null ? <Badge variant="outline">harness {loaded.version}</Badge> : null}
+          <HealthCheckButton running={healthCheck.running} environment={environment} onRun={healthCheck.run} />
           <WriteButton
             command="pin"
             environment={environment}
@@ -424,6 +433,7 @@ export function ProjectSettings({
         </div>
       </div>
       <ProjectNameField projectId={projectId} folderName={basename(project.path)} storedName={storedName} onRenamed={onRenamed ?? (() => undefined)} />
+      <HealthCheckResult running={healthCheck.running} result={healthCheck.result} />
     </header>
   );
 

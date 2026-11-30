@@ -7,12 +7,14 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import type {
+  AppIntent,
   AppNotification,
   BackgroundSettings,
   NotificationFeed,
   NotificationLevel,
   ProjectId,
 } from '../shared/api.js';
+import { APP_TITLE, MACHINE_CODES, notificationClick } from '../shared/notificationActions.js';
 
 const EMPTY: NotificationFeed = { status: 'starting', detail: null, items: [], unread: 0, paused: false };
 
@@ -69,7 +71,14 @@ function presentation(item: AppNotification): Presentation {
  * moment it lands — with this window closed, too. This component only mirrors it: it
  * subscribes, renders, and tells the main process when the list has been looked at.
  */
-export function NotificationBell({ onOpenProject }: { onOpenProject: (projectId: ProjectId) => void }) {
+export function NotificationBell({
+  onOpenProject,
+  onIntent,
+}: {
+  onOpenProject: (projectId: ProjectId) => void;
+  /** A row whose click carries an action (ADR-0078): the update banner, or a project's health check. */
+  onIntent: (intent: AppIntent) => void;
+}) {
   const [feed, setFeed] = useState<NotificationFeed>(EMPTY);
   const [background, setBackground] = useState<BackgroundSettings | null>(null);
   const [open, setOpen] = useState(false);
@@ -142,7 +151,10 @@ export function NotificationBell({ onOpenProject }: { onOpenProject: (projectId:
                 item={item}
                 onOpen={() => {
                   setOpen(false);
-                  onOpenProject(item.projectId);
+                  // The same mapping the native banner uses, so a click goes to the same place.
+                  const click = notificationClick(item);
+                  if (click.kind === 'intent') onIntent(click.intent);
+                  else if (click.kind === 'project') onOpenProject(click.projectId);
                 }}
               />
             ))}
@@ -183,7 +195,8 @@ function NotificationRow({ item, onOpen }: { item: AppNotification; onOpen: () =
         <Icon className={`mt-0.5 size-4 shrink-0 ${tone}`} aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
-            <span className="truncate text-sm font-medium">{item.projectName}</span>
+            {/* Inside the app the suffix of the banner title would only repeat its name. */}
+            <span className="truncate text-sm font-medium">{MACHINE_CODES.has(item.code) ? APP_TITLE : item.projectName}</span>
             <time className="shrink-0 text-xs text-muted-foreground" dateTime={new Date(item.ts * 1000).toISOString()}>
               {relativeTime(item.ts)}
             </time>
