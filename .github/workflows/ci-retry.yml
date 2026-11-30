@@ -1,0 +1,46 @@
+name: Retry runner loss
+
+# When a CI or Release run ends in failure, re-run its failed jobs if, and only if, every one
+# of them failed because no hosted runner picked it up ("The job was not acquired by Runner of
+# type hosted even after multiple attempts"). That loss hit the macOS jobs again and again, and
+# each one used to need a manual re-run before a release could finish. Any other failure, a
+# failing test above all, is left red. The decision is `retry-runner-loss` in
+# .github/scripts/ci/ci_runs.py, covered by tests/test_ci_runs.py; it stops at attempt 4.
+#
+# `workflow_run` runs this file as it is on the default branch, with this repository's token.
+# It therefore never checks out or runs anything from the run it reacts to: it reads that run
+# through the API and, at most, asks GitHub to re-run it. Runs from forks are not touched.
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    name: Re-run jobs that never got a runner
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github/scripts/ci
+          persist-credentials: false
+      - name: Re-run the failed jobs when none of them got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          python3 .github/scripts/ci/ci_runs.py retry-runner-loss \
+            --repo "$GITHUB_REPOSITORY" --run-id "$RUN_ID" --attempt "$RUN_ATTEMPT"
