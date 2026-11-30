@@ -1,7 +1,8 @@
 name: Release
 
-# Triggered by pushing a version tag (vX.Y.Z, same convention CI's `tag-name`
-# job validates — see .github/workflows/ci.yml). This workflow does NOT build
+# Triggered by pushing a version tag (vX.Y.Z, the convention tag-name.yml validates). It
+# builds nothing before `ci-passed` sees the CI run of main for the same commit end green:
+# the tag itself no longer runs CI. This workflow does NOT build
 # a bespoke release artifact: scripts/install.sh and scripts/lib/installer-fetch.sh
 # already install from GitHub's own auto-generated source archive for the tag
 # (`https://github.com/<owner>/<repo>/archive/refs/tags/<tag>.tar.gz`), which
@@ -62,8 +63,37 @@ permissions:
   contents: read
 
 jobs:
+  # A tag does not run CI: the commit it points at already ran it on main, and running the same
+  # suite again on the same commit was most of a release's wall time (and of its macOS runner
+  # waits). Every job below therefore waits here for that main run instead, and builds nothing
+  # unless it ended green. A tag on a commit main never ran CI for is refused, so a release is
+  # always a commit CI passed. A run waiting for the retry of jobs that never got a runner
+  # (ci-retry.yml) counts as still running. The decision is `wait-green` in
+  # .github/scripts/ci/ci_runs.py, covered by tests/test_ci_runs.py (ADR-0079).
+  ci-passed:
+    name: CI passed on main for this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts/ci
+          persist-credentials: false
+      - name: Wait for the CI run of main on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 .github/scripts/ci/ci_runs.py wait-green \
+            --repo "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --workflow ci.yml --branch main \
+            --timeout-minutes 90
+
   bump-homebrew-formula:
     name: Compute release sha256 and update the Homebrew formula
+    needs: ci-passed
     if: ${{ !startsWith(github.ref_name, 'app-v') }}
     # Read-only: this job computes and rewrites in its own workspace and hands the
     # result on as an artifact, which the verify and publish jobs consume.
@@ -87,10 +117,10 @@ jobs:
     steps:
       - name: Validate tag matches vX.Y.Z
         id: tag
-        # Mirrors ci.yml's `tag-name` job. Duplicated rather than shared
-        # because these are two independent workflow files triggered by the
-        # same push — this workflow must not act on a malformed tag even if
-        # CI's own job also rejects it.
+        # Mirrors tag-name.yml. Duplicated rather than shared because these
+        # are two independent workflow files triggered by the same push —
+        # this workflow must not act on a malformed tag even if tag-name.yml
+        # also rejects it.
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF#refs/tags/}"
@@ -361,6 +391,7 @@ jobs:
   # (without attaching), so a broken installer shows up before a tag is pushed.
   windows-cli-installer:
     name: Build, smoke-test and attach the Windows CLI installers
+    needs: ci-passed
     if: ${{ !startsWith(github.ref_name, 'app-v') }}
     permissions:
       contents: write
@@ -484,6 +515,7 @@ jobs:
   # microsoft/winget-pkgs, by hand.
   app-prepare:
     name: Validate the app tag and detect signing credentials
+    needs: ci-passed
     if: ${{ startsWith(github.ref_name, 'app-v') }}
     runs-on: ubuntu-latest
     permissions:

@@ -131,10 +131,10 @@ fi
 # So the accurate division is: this gate catches a formula that stopped being
 # parseable, for free, wherever CI runs at all. That is NOT "on every push" — an
 # earlier version of this comment claimed it and was wrong. `ci.yml`'s trigger
-# policy scopes `push` to `main` and to tags; every other branch is covered by
-# `pull_request` only, and that workflow's own header states the trade-off
-# outright ("a branch with no open PR no longer gets CI on push"). So the real
-# coverage is: every pull request, plus pushes to `main` and to tags. A packaging
+# policy scopes `push` to `main`; every other branch is covered by
+# `pull_request` only, a tag runs no CI, and that workflow's own header states
+# the trade-off outright ("a branch with no open PR no longer gets CI on push").
+# So the real coverage is: every pull request, plus pushes to `main`. A packaging
 # change sitting on a branch with no open PR is unchecked until the PR exists.
 #
 # `packaging/verify-formula-locally.sh` catches everything a real Homebrew would
