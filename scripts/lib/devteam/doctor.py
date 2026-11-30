@@ -7,6 +7,7 @@ that are missing or point at the wrong version. Nothing here deletes.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import shutil
@@ -16,7 +17,8 @@ from pathlib import Path
 from . import bind as bind_module
 from . import detect as detect_module
 from .errors import ConflictError, EnvError
-from . import creds, credentials_local, hooks, integrations, migrate, paths, permissions, plugin_mcp, plugins as plugins_module, prefs, project, registry, versions
+from . import creds, credentials_local, hooks, integrations, jsonio, migrate, paths, permissions, plugin_mcp, plugins as plugins_module, prefs, project, registry, versions
+from .lock import store_lock
 from . import providers as providers_module
 
 OK = "ok"
@@ -893,6 +895,7 @@ def run(project_root=None, reassign_identity=False):
         cred_findings, cred_actions, credentials_report = check_credentials_local(root)
         findings.extend(cred_findings)
         actions.extend(cred_actions)
+        record_health_check(root)
 
     worst = OK
     for item in findings:
@@ -907,6 +910,45 @@ def run(project_root=None, reassign_identity=False):
         "actions": actions,
         "credentials_local": credentials_report,
     }
+
+
+def record_health_check(root, today=None):
+    """Stamp `last_health_check` in a bound project's `state.json`.
+
+    The session-start hook raises `health_check.never` while the key is absent, and
+    `/devteam:health-check` writes it on every run. The desktop app's Health check
+    button runs this command, so a doctor run on a project counts as a health check
+    too (ADR-0078). A directory that is not bound has no state to stamp.
+
+    Like `/devteam:health-check`, it records that a check ran, whatever it found.
+
+    The stamp never fails the diagnosis: a malformed `state.json` is left as it is
+    (rewriting it would lose what the hooks keep there), and a held lock or an
+    unwritable file only means the notice comes back tomorrow. The lock is best
+    effort: it orders doctor runs against each other, while the hooks' `state_set`
+    writes this file without it. A hook write landing between this read and the
+    atomic replace is lost (a key the hook writes again on its next run), so the
+    window is accepted rather than closed.
+    Returns the file written, or None.
+    """
+    data = project.load(root)
+    if not data or not data.get("project_id"):
+        return None
+    state_file = project.state_dir(root, data["project_id"]) / "state.json"
+    stamp = (today or datetime.date.today()).isoformat()
+    try:
+        with store_lock("state-{}".format(data["project_id"])):
+            state = jsonio.read_json(state_file, default=None)
+            if state is None:
+                state = {}
+            if not isinstance(state, dict):
+                return None
+            if state.get("last_health_check") != stamp:
+                state["last_health_check"] = stamp
+                jsonio.write_json_atomic(state_file, state)
+    except (ConflictError, EnvError):
+        return None
+    return state_file
 
 
 # ── machine prerequisites (`doctor --machine`, ADR-0030) ──────────────────────
