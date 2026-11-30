@@ -11,6 +11,7 @@ Catálogo de todas as notificações que o Dev Team Agents dispara: código, ní
 - [Ações de Clique](#ações-de-clique)
 - [Início da Sessão](#início-da-sessão)
 - [Fim de Turno](#fim-de-turno)
+- [Esperando por Você](#esperando-por-você)
 - [Task Board](#task-board)
 - [Banner de Resumo do Backlog](#banner-de-resumo-do-backlog)
 - [Limites](#limites)
@@ -90,12 +91,24 @@ Disparadas por `scripts/hooks/stop/04-notifier.sh` ao fim de cada turno.
 
 | Código | Nível | Mensagem | Evento que dispara | Repetição |
 |---|---|---|---|---|
-| `context.warning` | warning | "A janela de contexto está se aproximando do limite (≈`<N>`%). Considere /compact ou uma nova sessão." | O uso de contexto, medido pelo transcript, chega a `context_window_percent_warning` | 1x por sessão, expira em 2h |
-| `context.critical` | critical | "Janela de contexto em ≈`<N>`%. Execute /compact agora ou inicie uma nova sessão para manter a qualidade das respostas." | O uso de contexto chega a `context_window_percent_limit` | 1x por sessão, expira em 2h |
+| `context.warning` | warning | "`<sessão>` está com a janela de contexto se aproximando do limite (≈`<N>`%). Considere /compact ou uma nova sessão." | O uso de contexto, medido pelo transcript, chega a `context_window_percent_warning` | 1x por sessão, expira em 2h |
+| `context.critical` | critical | "`<sessão>` está com a janela de contexto em ≈`<N>`%. Execute /compact agora ou inicie uma nova sessão para manter a qualidade das respostas." | O uso de contexto chega a `context_window_percent_limit` | 1x por sessão, expira em 2h |
 | `session.uncommitted` | info | "Você executou `<N>` ações e ainda não commitou elas, considere fazer um commit." | As três condições juntas: turnos ≥ `session_no_commit_turns`, `HEAD` igual ao do início da sessão e working tree com alterações | 1x por sessão |
 | `tip.daily` | info | "Dica: `<dica do dia>`" | Primeiro Stop do dia. As dicas se alternam pelo dia do mês, a partir de `scripts/hooks/stop/tips/tips.<lang>.txt` (15 por idioma) | 1x por dia |
 
-O uso de contexto é medido contra a janela do modelo em execução: `model_max_tokens` quando positivo; senão, o que o provider informa; senão, `scripts/lib/model-context.json` (ADR-0074). Quando o transcript não pode ser lido, entra uma heurística por número de turnos (100% ≈ 45 turnos).
+O uso de contexto é medido contra a janela do modelo em execução: `model_max_tokens` quando positivo; senão, o que o provider informa; senão, `scripts/lib/model-context.json` (ADR-0074). Quando o transcript não pode ser lido, entra uma heurística por número de turnos (100% ≈ 45 turnos). `<sessão>` nomeia a sessão como em [Esperando por Você](#esperando-por-você); sem id de sessão, a mensagem começa em "Janela de contexto".
+
+---
+
+## Esperando por Você
+
+Disparada por `scripts/hooks/session-waiting.sh` quando uma sessão para esperando o usuário (ADR-0080). `<sessão>` é o título da sessão cortado em 15 caracteres e entre aspas, ou os 8 primeiros caracteres do id, como nas notificações do task board.
+
+| Código | Nível | Mensagem | Evento que dispara | Repetição |
+|---|---|---|---|---|
+| `session.waiting` | info | Pergunta: "`<sessão>`: `<pergunta>`", com "(+`<N>`)" quando há mais perguntas. Aprovação: "`<sessão>` está esperando sua aprovação para rodar `<ferramenta>`: `<comando>`" (o Claude Code não informa o comando) | Uma ferramenta de pergunta roda (Claude Code `AskUserQuestion`, Codex `request_user_input`, opencode `question`), ou um pedido de aprovação abre (Claude Code `permission_prompt` após ~6 s, Codex `PermissionRequest`, opencode `permission.asked`). Nunca numa execução de workflow sem ninguém | 1x por pedido, expira em 1h |
+
+A pergunta e o comando são cortados em 100 caracteres. O Claude Code também mostra o próprio aviso para o mesmo pedido; desative-o nas configurações do Claude para receber um banner só.
 
 ---
 

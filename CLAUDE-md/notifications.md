@@ -73,6 +73,7 @@ not retried.
 | `post-tool-use/01-task-board.sh`, `stop/00b-task-board.sh` | `tasks.review_findings` (warning) — a review window recorded `findings > 0`; once per window (dedupe key `tasks.review_findings:<session>:<window>`) |
 | `stop/00b-task-board.sh` | `tasks.pr_created` (info) — a PR/MR was successfully created; once per PR/MR (dedupe key `tasks.pr_created:<session>:<kind><number>`, lowercase, e.g. `tasks.pr_created:…:pr12` or `tasks.pr_created:…:mr4`) |
 | `session-end.sh` | `tasks.session_abandoned` (warning) — the session ended with open tasks; Claude Code and Codex; opencode has no end event |
+| `session-waiting.sh` | `session.waiting` (info) — a session stopped for its user: a question tool (`AskUserQuestion`, Codex `request_user_input`, through `pre-tool-use/06-session-waiting.sh`) or an approval prompt (Claude Code `Notification` `permission_prompt`, Codex `PermissionRequest`, opencode `permission.asked`). `devteam tasks waiting` reads the payload; once per prompt (dedupe key `session.waiting:<session>:<key>`), expires after 1 h, never in an unattended run (ADR-0080) |
 
 ### Suppression
 
@@ -99,7 +100,9 @@ The order and its sources live in `scripts/lib/devteam/model_context.py` (ADR-00
 whose window is larger than its id says (a 1M beta run without the `[1m]` suffix) needs
 `model_max_tokens` pinned.
 
-Each level fires **once per session** and expires after 2 hours. The retired
+The message opens with the session's label (`tasks.label`: its title cut to 15 characters and quoted,
+else the id's first 8 characters), looked up in the same python fork and only once the context is past
+the warning level (ADR-0080). Each level fires **once per session** and expires after 2 hours. The retired
 `transcript_multiplier` key is no longer in the schema (see `RETIRED_KEYS` in
 `scripts/lib/devteam/prefs.py`).
 

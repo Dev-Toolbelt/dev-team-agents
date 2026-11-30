@@ -40,10 +40,11 @@ hook ──devteam_notify──▶ <state-dir>/notifications.jsonl ──devteam
 | `tasks.review_findings` | warning | `post-tool-use/01-task-board.sh` (agent result), `stop/00b-task-board.sh` (command/prompt review) | review window |
 | `tasks.pr_created` | info | `stop/00b-task-board.sh` | PR/MR |
 | `tasks.session_abandoned` | warning | `session-end.sh` | session |
+| `session.waiting` | info | `session-waiting.sh`: a question tool (via `pre-tool-use/06-session-waiting.sh`), Claude Code `Notification` `permission_prompt`, Codex `PermissionRequest`, opencode `permission.asked` (ADR-0080) | prompt (expires after 1 h) |
 
 A click on `update.available` opens the app's update banner, whose button runs `devteam update`; a click on `health_check.never` opens the project and runs `devteam doctor <path>`, which stamps `last_health_check`. Broken links reach the agent only, through the `[DEVTEAM:SYMLINK_BROKEN]` marker.
 
-The four `tasks.*` messages name the session by its provider title, quoted and cut to 15 characters (`Sessão "Notificações do…": …`), or by the first 8 characters of its id when it has no title. `tasks.pr_created` also names the PR/MR number (e.g. `#123` for GitHub, `!456` for GitLab). Where each provider keeps the title: `docs/providers.md`.
+The four `tasks.*` messages, `session.waiting` and the two `context.*` messages name the session by its provider title, quoted and cut to 15 characters (`Sessão "Notificações do…": …`), or by the first 8 characters of its id when it has no title. `tasks.pr_created` also names the PR/MR number (e.g. `#123` for GitHub, `!456` for GitLab). Where each provider keeps the title: `docs/providers.md`.
 
 Thresholds come from preferences: `context_window_percent_warning`, `context_window_percent_limit`, `model_max_tokens`, `session_no_commit_turns`, `docs_stale_after_days` (session summary only). `model_max_tokens` is `0` (auto) by default: the hook measures against the running model's window, reported by the provider or looked up in `scripts/lib/model-context.json`; a positive number pins it. Messages are rendered by the hook in `language`.
 

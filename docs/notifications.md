@@ -11,6 +11,7 @@ Catalog of every notification Dev Team Agents raises: its code, level, message, 
 - [Click Actions](#click-actions)
 - [Session Start](#session-start)
 - [End of Turn](#end-of-turn)
+- [Waiting for You](#waiting-for-you)
 - [Task Board](#task-board)
 - [Backlog Summary Banner](#backlog-summary-banner)
 - [Thresholds](#thresholds)
@@ -90,12 +91,24 @@ Raised by `scripts/hooks/stop/04-notifier.sh` after each turn.
 
 | Code | Level | Message | Trigger | Repeats |
 |---|---|---|---|---|
-| `context.warning` | warning | "Context window approaching its limit (≈`<N>`%). Consider /compact or a new session." | Context usage, measured from the transcript, reaches `context_window_percent_warning` | Once per session, expires after 2 h |
-| `context.critical` | critical | "Context window at ≈`<N>`%. Run /compact now or start a new session to keep answers reliable." | Context usage reaches `context_window_percent_limit` | Once per session, expires after 2 h |
+| `context.warning` | warning | "`<session>` is approaching its context window limit (≈`<N>`%). Consider /compact or a new session." | Context usage, measured from the transcript, reaches `context_window_percent_warning` | Once per session, expires after 2 h |
+| `context.critical` | critical | "`<session>` is at ≈`<N>`% of its context window. Run /compact now or start a new session to keep answers reliable." | Context usage reaches `context_window_percent_limit` | Once per session, expires after 2 h |
 | `session.uncommitted` | info | "You ran `<N>` actions and have not committed them yet, consider making a commit." | All three at once: turns ≥ `session_no_commit_turns`, `HEAD` unchanged since the session started, and a dirty working tree | Once per session |
 | `tip.daily` | info | "Tip: `<tip of the day>`" | First Stop of the day. Tips rotate by day of month from `scripts/hooks/stop/tips/tips.<lang>.txt` (15 per language) | Once per day |
 
-Context usage is measured against the running model's window: `model_max_tokens` when positive, else what the provider reports, else `scripts/lib/model-context.json` (ADR-0074). When the transcript cannot be read, a turn-count heuristic (100% ≈ 45 turns) is used instead.
+Context usage is measured against the running model's window: `model_max_tokens` when positive, else what the provider reports, else `scripts/lib/model-context.json` (ADR-0074). When the transcript cannot be read, a turn-count heuristic (100% ≈ 45 turns) is used instead. `<session>` names the session as in [Waiting for You](#waiting-for-you); without a session id the message starts at "Context window".
+
+---
+
+## Waiting for You
+
+Raised by `scripts/hooks/session-waiting.sh` when a session stops for its user (ADR-0080). `<session>` is the session's title cut to 15 characters and quoted, else the first 8 characters of its id, as in the task-board notices.
+
+| Code | Level | Message | Trigger | Repeats |
+|---|---|---|---|---|
+| `session.waiting` | info | Question: "`<session>`: `<question>`", with "(+`<N>`)" when more questions follow. Approval: "`<session>` is waiting for your approval to run `<tool>`: `<command>`" (Claude Code names no command) | A question tool runs (Claude Code `AskUserQuestion`, Codex `request_user_input`, opencode `question`), or an approval prompt opens (Claude Code `permission_prompt` after ~6 s, Codex `PermissionRequest`, opencode `permission.asked`). Never in an unattended workflow run | Once per prompt, expires after 1 h |
+
+The question and the command are cut to 100 characters. Claude Code also shows its own notice for the same prompt; turn it off in Claude's settings to get one banner.
 
 ---
 
