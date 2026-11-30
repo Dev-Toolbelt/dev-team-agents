@@ -1168,6 +1168,63 @@ class DoctorTest(StoreTestCase):
         report = doctor.run(project_root=root)
         self.assertEqual(report["status"], "ok")
 
+    def test_a_project_run_stamps_last_health_check(self):
+        # ADR-0078: the app's Health check button runs `doctor <path>`, and this stamp is what
+        # stops `health_check.never`. The stamp reads no provider: the same record, under every
+        # provider's hooks. Whatever the hooks keep in state.json stays.
+        import datetime
+
+        self.install_version("3.0.0", activate=True)
+        root = self.new_project()
+        project_id = bind.bind(root, provider_names=["claude"])["project_id"]
+        state_file = project.state_dir(root, project_id) / "state.json"
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text(json.dumps({"session_id": "s1"}), encoding="utf-8")
+        doctor.run(project_root=root)
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        self.assertEqual(state["last_health_check"], datetime.date.today().isoformat())
+        self.assertEqual(state["session_id"], "s1")
+
+    def test_a_store_only_run_stamps_no_project(self):
+        self.install_version("3.0.0", activate=True)
+        root = self.new_project()
+        project_id = bind.bind(root, provider_names=["claude"])["project_id"]
+        state_file = project.state_dir(root, project_id) / "state.json"
+        doctor.run(project_root=None)
+        state = jsonio.read_json(state_file, default={}) or {}
+        self.assertNotIn("last_health_check", state)
+
+    def test_a_malformed_state_file_is_left_alone_and_the_run_still_reports(self):
+        self.install_version("3.0.0", activate=True)
+        root = self.new_project()
+        project_id = bind.bind(root, provider_names=["claude"])["project_id"]
+        state_file = project.state_dir(root, project_id) / "state.json"
+        state_file.parent.mkdir(parents=True, exist_ok=True)
+        state_file.write_text("{not json", encoding="utf-8")
+        report = doctor.run(project_root=root)
+        self.assertIn(report["status"], ("ok", "warn"))
+        self.assertEqual(state_file.read_text(encoding="utf-8"), "{not json")
+
+    def test_a_held_lock_skips_the_stamp_and_the_run_still_reports(self):
+        self.install_version("3.0.0", activate=True)
+        root = self.new_project()
+        project_id = bind.bind(root, provider_names=["claude"])["project_id"]
+        state_file = project.state_dir(root, project_id) / "state.json"
+        with mock.patch.object(doctor, "store_lock", side_effect=ConflictError("held")):
+            report = doctor.run(project_root=root)
+        self.assertIn(report["status"], ("ok", "warn"))
+        state = jsonio.read_json(state_file, default={}) or {}
+        self.assertNotIn("last_health_check", state)
+
+    def test_a_second_run_the_same_day_does_not_rewrite_the_file(self):
+        self.install_version("3.0.0", activate=True)
+        root = self.new_project()
+        bind.bind(root, provider_names=["claude"])
+        doctor.record_health_check(root)
+        with mock.patch.object(doctor.jsonio, "write_json_atomic") as write:
+            doctor.record_health_check(root)
+        write.assert_not_called()
+
     def test_a_hostile_pin_in_the_registry_is_a_finding_not_an_abort(self):
         self.install_version("3.0.0", activate=True)
         root = self.new_project()

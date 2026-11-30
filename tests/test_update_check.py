@@ -97,9 +97,24 @@ class IsNewerTest(unittest.TestCase):
 
 @requires_bash()
 class MessageTest(unittest.TestCase):
-    def test_both_versions_are_shown_without_the_v(self):
-        out = bash('uc_message available en "$1" "$2"', "2.48.0", "v2.49.0").stdout
-        self.assertIn("2.48.0 → 2.49.0", out)
+    def test_the_available_notice_names_the_new_version_without_the_v(self):
+        expected = {
+            "en": "Version 2.49.0 available! Click here to update.",
+            "pt-BR": "Versão 2.49.0 disponível! Clique aqui para atualizar.",
+            "es": "¡Versión 2.49.0 disponible! Haz clic aquí para actualizar.",
+            "fr": "Version 2.49.0 available! Click here to update.",
+        }
+        for lang, text in expected.items():
+            with self.subTest(lang=lang):
+                out = bash('uc_message available "$1" "$2" "$3"', lang, "2.48.0", "v2.49.0").stdout
+                self.assertEqual(out, text)
+
+    def test_the_applied_notice_names_the_new_version(self):
+        expected = {"en": "App updated to 2.49.0!", "pt-BR": "App atualizado para 2.49.0!", "es": "¡App actualizada a 2.49.0!"}
+        for lang, text in expected.items():
+            with self.subTest(lang=lang):
+                out = bash('uc_message updated "$1" "$2" "$3"', lang, "2.48.0", "v2.49.0").stdout
+                self.assertEqual(out, text)
 
 
 if __name__ == "__main__":

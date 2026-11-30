@@ -329,26 +329,23 @@ class UpdateNoticeTest(StoreTestCase):
             cwd=str(cwd), capture_output=True, text=True, check=True,
         ).stdout
 
-    def test_a_bound_project_is_sent_to_the_cli_and_not_offered_auto_update(self):
-        root = self.new_project("bound-notice")
-        (root / ".dev-team-agents").mkdir()
-        (root / ".dev-team-agents" / "project.json").write_text("{}\n", encoding="utf-8")
-        for lang in ("en", "pt-BR", "es"):
-            with self.subTest(lang=lang):
-                out = self._message(root, lang)
-                self.assertIn("2.49.1 → 2.50.3", out)
-                self.assertIn(": devteam update", out)
-                self.assertNotIn("Auto-update", out)
-                self.assertNotIn("update.sh", out)
-
-    def test_a_v2_project_keeps_both_lines(self):
-        root = self.new_project("v2-notice")
-        for lang in ("en", "pt-BR", "es"):
-            with self.subTest(lang=lang):
-                out = self._message(root, lang)
-                self.assertIn(": bash .dev-team-agents/scripts/update.sh", out)
-                self.assertIn(" Auto-update: update.sh --enable-auto", out)
-                self.assertEqual(len(out.splitlines()), 3)
+    def test_the_notice_names_no_command_in_a_bound_or_a_v2_project(self):
+        # ADR-0078: a click on the notice opens the app's update banner, which runs the
+        # right command; naming `update.sh` in a bound project sent the user to a script
+        # that refuses there (ADR-0071).
+        bound = self.new_project("bound-notice")
+        (bound / ".dev-team-agents").mkdir()
+        (bound / ".dev-team-agents" / "project.json").write_text("{}\n", encoding="utf-8")
+        v2 = self.new_project("v2-notice")
+        for root in (bound, v2):
+            for lang in ("en", "pt-BR", "es"):
+                with self.subTest(root=root.name, lang=lang):
+                    out = self._message(root, lang)
+                    self.assertIn("2.50.3", out)
+                    self.assertNotIn("update.sh", out)
+                    self.assertNotIn("devteam update", out)
+                    self.assertNotIn("Auto-update", out)
+                    self.assertEqual(len(out.splitlines()), 1)
 
 
 @requires_bash()

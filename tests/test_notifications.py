@@ -359,6 +359,12 @@ class NotifyShTest(StoreTestCase):
         self.assertEqual(self.uc_notify(self.tmp / "s3", "updated", muted), [])
         self.assertEqual(self.uc_notify(self.tmp / "s4", "available", "true"), [])
 
+    def test_the_same_release_is_announced_once(self):
+        # The message carries the new version and is its own dedupe key (ADR-0078).
+        self.uc_notify(self.tmp / "s5", "available", "false")
+        rows = self.uc_notify(self.tmp / "s5", "available", "false")
+        self.assertEqual([r["code"] for r in rows], ["update.available"])
+
     def test_a_dedupe_key_already_queued_is_not_written_again(self):
         state = self.tmp / "state"
         rows = self.notify(state, ("warning", "c", "one", 0, "same"), ("warning", "c", "two", 0, "same"))
@@ -472,6 +478,7 @@ class NotifierHookTest(_NotifierHookBase):
         self.run_hook()
         rows = [r for r in self.queued() if r["code"] == "session.uncommitted"]
         self.assertEqual([r["level"] for r in rows], ["info"])
+        self.assertRegex(rows[0]["message"], r"^You ran \d+ actions and have not committed them yet, consider making a commit\.$")
 
     def test_the_tip_carries_a_localized_label(self):
         prefs = self.root / ".dev-team-agents" / "user-data" / "preferences.json"
@@ -617,11 +624,12 @@ class NotifierContextWindowTest(_NotifierHookBase):
 
 @requires_bash()
 class SessionStartTest(StoreTestCase):
+    #: Removed from the catalog (ADR-0078): none of these may be queued again.
+    REMOVED_CODES = ("symlinks.broken", "docs.project_stale", "health_check.stale")
+
     def test_no_boxed_banner_is_printed_any_more(self):
         root = self.new_project("started")
         (root / "docs" / "project.md").write_text("# p\n", encoding="utf-8")
-        old = time.time() - 90 * 86400
-        os.utime(str(root / "docs" / "project.md"), (old, old))
         result = subprocess.run(
             ["bash", str(SESSION_START)], cwd=str(root), stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=dict(os.environ), check=True,
@@ -629,37 +637,96 @@ class SessionStartTest(StoreTestCase):
         self.assertNotIn("DEV TEAM AGENTS", result.stdout.decode())
         queue = root / ".dev-team-agents" / "user-data" / notifications.QUEUE_FILE
         codes = [json.loads(l)["code"] for l in queue.read_text(encoding="utf-8").splitlines()]
-        self.assertIn("docs.project_stale", codes)
+        self.assertIn("health_check.never", codes)
 
     def test_messages_follow_the_language_preference_and_fall_back_to_english(self):
         # Opening words per code and language; `fr` has no translation and falls back.
         expected = {
-            "pt-BR": {"docs.project_stale": "docs/project.md tem 90 dias",
-                      "symlinks.broken": "1 link(s) do dev-team-agents",
+            "pt-BR": {"health_check.never": "Nunca foi executado o health check no projeto! Clique aqui para executar.",
+                      "docs.session_summary_stale": "Faz ",
                       "layout.upgrade_available": "Este projeto ainda guarda"},
-            "es": {"docs.project_stale": "docs/project.md tiene 90 días",
-                   "symlinks.broken": "1 enlace(s) de dev-team-agents",
+            "es": {"health_check.never": "¡Nunca se ejecutó el health check en el proyecto! Haz clic aquí para ejecutarlo.",
+                   "docs.session_summary_stale": "Hace ",
                    "layout.upgrade_available": "Este proyecto todavía guarda"},
-            "fr": {"docs.project_stale": "docs/project.md is 90 days old",
-                   "symlinks.broken": "1 dev-team-agents link(s)",
+            "fr": {"health_check.never": "The health check has never been run on this project! Click here to run it.",
+                   "docs.session_summary_stale": "It has been ",
                    "layout.upgrade_available": "This project still keeps"},
         }
+        endings = {"pt-BR": "atualize-o quando puder.", "es": "actualízalo cuando puedas.", "fr": "update it when you can."}
         for lang, starts in expected.items():
             rows = self.start_session_with_every_localized_trigger("lang-" + lang.lower(), lang)
             for code, start in starts.items():
                 row = rows[code]
                 self.assertTrue(row["message"].startswith(start), (lang, code, row["message"]))
+            self.assertTrue(rows["docs.session_summary_stale"]["message"].endswith(endings[lang]))
             self.assertIn("`devteam upgrade`", rows["layout.upgrade_available"]["message"])
-            self.assertTrue(rows["symlinks.broken"]["message"].endswith("devteam sync"))
 
     def test_levels_of_the_session_start_notices(self):
         rows = self.start_session_with_every_localized_trigger("levels", "en")
-        self.assertEqual(rows["symlinks.broken"]["level"], "critical")
-        self.assertEqual(rows["docs.project_stale"]["level"], "warning")
+        self.assertEqual(rows["health_check.never"]["level"], "warning")
+        self.assertEqual(rows["docs.session_summary_stale"]["level"], "warning")
         self.assertEqual(rows["layout.upgrade_available"]["level"], "info")
 
+    def test_the_removed_notices_are_never_queued(self):
+        # A stale project.md and a materialized link used to raise two of them; the link
+        # still reaches the agent through its marker on stdout.
+        root, result = self._start_with_every_trigger("removed", "en")
+        rows = self._queued(root)
+        for code in self.REMOVED_CODES:
+            self.assertNotIn(code, rows)
+        self.assertIn("[DEVTEAM:SYMLINK_BROKEN]", result.stdout.decode())
+
+    def test_an_old_health_check_raises_nothing(self):
+        root = self.new_project("checked-long-ago")
+        (root / "docs" / "project.md").write_text("# p\n", encoding="utf-8")
+        user_data = root / ".dev-team-agents" / "user-data"
+        user_data.mkdir(parents=True, exist_ok=True)
+        (user_data / "state.json").write_text(json.dumps({"last_health_check": "2020-01-01"}), encoding="utf-8")
+        subprocess.run(
+            ["bash", str(SESSION_START)], cwd=str(root), stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, env=dict(os.environ), check=True,
+        )
+        codes = self._queued(root)
+        self.assertNotIn("health_check.never", codes)
+        self.assertNotIn("health_check.stale", codes)
+
+    def test_a_doctor_run_on_a_bound_project_silences_health_check_never(self):
+        # The stamp `devteam doctor` writes must land in the file this hook reads, or the
+        # notice nags forever while every unit test stays green (ADR-0078).
+        from devteam import doctor
+
+        self.install_version("3.0.0", activate=True)
+        root = self.new_project("bound-hc")
+        project_id = bind.bind(root, provider_names=["claude"])["project_id"]
+        (root / "docs" / "project.md").write_text("# p\n", encoding="utf-8")
+        queue = project.state_dir(root, project_id) / notifications.QUEUE_FILE
+
+        def start():
+            subprocess.run(
+                ["bash", str(SESSION_START)], cwd=str(root), stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, env=dict(os.environ), check=True,
+            )
+            lines = queue.read_text(encoding="utf-8").splitlines() if queue.exists() else []
+            return [json.loads(l)["code"] for l in lines]
+
+        self.assertIn("health_check.never", start())
+        queue.unlink()
+        doctor.run(project_root=root)
+        self.assertNotIn("health_check.never", start())
+
+    def _queued(self, root):
+        queue = root / ".dev-team-agents" / "user-data" / notifications.QUEUE_FILE
+        if not queue.exists():
+            return {}
+        return {r["code"]: r for r in (json.loads(l) for l in queue.read_text(encoding="utf-8").splitlines())}
+
     def start_session_with_every_localized_trigger(self, name, lang):
-        """A bound project with a stale project.md, a materialized link and in-project memory."""
+        root, _ = self._start_with_every_trigger(name, lang)
+        return self._queued(root)
+
+    def _start_with_every_trigger(self, name, lang):
+        """A bound project with a stale project.md, a materialized link, in-project memory, a
+        stale session summary and no health check on record."""
         root = self.new_project(name)
         (root / "docs" / "project.md").write_text("# p\n", encoding="utf-8")
         old = time.time() - 90 * 86400
@@ -668,17 +735,47 @@ class SessionStartTest(StoreTestCase):
         (root / ".claude" / "agents" / "dev-team").write_text("../../x\n", encoding="utf-8")
         user_data = root / ".dev-team-agents" / "user-data"
         user_data.mkdir(parents=True, exist_ok=True)
+        (user_data / "session-summary.md").write_text("## 2020-01-01 10:00:00 | old work\n", encoding="utf-8")
         (root / ".dev-team-agents" / "project.json").write_text(
             json.dumps({"schema": 1, "project_id": "pid-" + name}), encoding="utf-8"
         )
         (user_data / "preferences.json").write_text(json.dumps({"language": lang}), encoding="utf-8")
-        subprocess.run(
+        result = subprocess.run(
             ["bash", str(SESSION_START)], cwd=str(root), stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, env=dict(os.environ), check=True,
         )
-        queue = user_data / notifications.QUEUE_FILE
-        return {r["code"]: r for r in (json.loads(l) for l in queue.read_text(encoding="utf-8").splitlines())}
+        return root, result
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CatalogTest(unittest.TestCase):
+    """`docs/notifications.md` and its pt-BR mirror list exactly the codes the hooks raise."""
+
+    CODE = r"(?:update|docs|health_check|layout|context|session|tip|tasks|symlinks)\.[a-z_]+"
+
+    def raised_codes(self):
+        import re
+
+        codes = set()
+        for script in (REPO_ROOT / "scripts" / "hooks").rglob("*.sh"):
+            if script.name.startswith("_disabled"):
+                continue
+            text = script.read_text(encoding="utf-8")
+            codes.update(re.findall(r'(?:devteam_notify|_tb_notify)\s+"?\w+"?\s+"(' + self.CODE + ')"', text))
+            codes.update(re.findall(r'code="(' + self.CODE + ')"', text))
+        return codes
+
+    def test_every_raised_code_is_cataloged_and_nothing_else(self):
+        import re
+
+        raised = self.raised_codes()
+        self.assertIn("update.available", raised)
+        self.assertIn("tasks.pr_created", raised)
+        for name in ("notifications.md", "notifications.pt-BR.md"):
+            with self.subTest(catalog=name):
+                text = (REPO_ROOT / "docs" / name).read_text(encoding="utf-8")
+                cataloged = set(re.findall(r"^\| `(" + self.CODE + r")` \|", text, flags=re.M))
+                self.assertEqual(cataloged, raised)
