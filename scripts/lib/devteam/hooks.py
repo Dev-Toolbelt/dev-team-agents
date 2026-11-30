@@ -62,6 +62,9 @@ EVENTS = (
     ("PostToolUseFailure", "post-tool-use.sh"),
     # ADR-0062: the supervision gate. Not `subagent-stop.sh`: its task-board capture is Codex-only.
     ("SubagentStop", "subagent-supervise.sh"),
+    # ADR-0080: an approval prompt left unanswered raises `session.waiting`. A single script, not a
+    # dispatcher; questions reach it through PreToolUse (`pre-tool-use/06-session-waiting.sh`).
+    ("Notification", "session-waiting.sh"),
 )
 
 #: Matchers for the events that filter by tool name. `PreToolUse` sees every tool
@@ -78,6 +81,8 @@ MATCHERS = {
     "PreToolUse": ".*",
     "PostToolUse": "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request",
     "PostToolUseFailure": "Agent|Task|Bash|mcp__.*create_pull_request",
+    # Only the approval prompt: auth, idle and MCP elicitation notices are not ours to relay.
+    "Notification": "permission_prompt",
 }
 
 

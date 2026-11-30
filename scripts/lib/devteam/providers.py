@@ -574,6 +574,7 @@ CODEX_MANAGED_EVENTS = (
     "SessionEnd",
     "SubagentStart",
     "SubagentStop",
+    "PermissionRequest",
 )
 # "subagent" is what earlier renders wrote (migrate must still take them over); "all" is current.
 _OPENCODE_AGENT_MODES = ("subagent", "all")

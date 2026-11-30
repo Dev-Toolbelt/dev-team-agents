@@ -29,6 +29,7 @@
  *                                       scripts/hooks/backlog-prime.sh (active sprint work)
  *   `session.idle` (event bus)        → scripts/hooks/stop.sh
  *   `session.updated` (a rename)      → scripts/hooks/session-retitle.sh
+ *   `permission.asked` (event bus)    → scripts/hooks/session-waiting.sh (ADR-0080)
  *     (stdin carries a synthetic transcript_path built from the SDK's
  *     per-message token usage — see buildContextPayload below — so the
  *     context-window notifier in stop/04-notifier.sh gets real numbers
@@ -405,6 +406,27 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         if (known && typeof info?.title === "string" && info.title && info.title !== before) {
           const payload = JSON.stringify({ session_id: info.id, sessionID: info.id, session_title: info.title })
           await safe("session-retitle", () => runHook(`${hooksDir()}/session-retitle.sh`, payload, TASK_BOARD_HOOK_TIMEOUT_MS))
+        }
+      }
+      // ADR-0080: an approval prompt raises `session.waiting`. opencode 1.18 publishes
+      // `permission.asked` (the `.v2` name belongs to its newer runtime, matched too). A question
+      // needs nothing here: the `question` tool reaches pre-tool-use.sh as `AskUserQuestion`.
+      if ((event as any).type === "permission.asked" || (event as any).type === "permission.v2.asked") {
+        const p: any = (event as any).properties ?? {}
+        // An ask inside a subagent's child session is named after the session the user sees.
+        const asked = typeof p.sessionID === "string" ? p.sessionID : ""
+        const sid = parentBySession.get(asked) ?? asked
+        if (sid) {
+          const payload = JSON.stringify({
+            sessionID: sid,
+            session_id: sid,
+            hook_event_name: "permission.asked",
+            session_title: await sessionTitle(sid),
+            request_id: typeof p.id === "string" ? p.id : "",
+            permission: typeof p.permission === "string" ? p.permission : "",
+            patterns: Array.isArray(p.patterns) ? p.patterns.filter((x: unknown) => typeof x === "string") : [],
+          })
+          await safe("session-waiting", () => runHook(`${hooksDir()}/session-waiting.sh`, payload, TASK_BOARD_HOOK_TIMEOUT_MS))
         }
       }
       if (event.type === "session.created") {

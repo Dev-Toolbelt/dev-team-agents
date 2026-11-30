@@ -693,6 +693,7 @@ POST_TOOL_USE_HOOK="$(_hook_cmd post-tool-use.sh)"
 SESSION_END_HOOK="$(_hook_cmd session-end.sh)"
 USER_PROMPT_HOOK="$(_hook_cmd user-prompt-submit.sh)"
 SUBAGENT_SUPERVISE_HOOK="$(_hook_cmd subagent-supervise.sh)"
+SESSION_WAITING_HOOK="$(_hook_cmd session-waiting.sh)"
 
 if [ ! -f "$SETTINGS_FILE" ]; then
     cat > "$SETTINGS_FILE" <<EOF
@@ -791,6 +792,17 @@ if [ ! -f "$SETTINGS_FILE" ]; then
           }
         ]
       }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$(_json_str "$SESSION_WAITING_HOOK")"
+          }
+        ]
+      }
     ]
   }
 }
@@ -855,6 +867,8 @@ if hook_type == "PreToolUse":
     new_entry["matcher"] = ".*"
 elif hook_type == "PostToolUse":
     new_entry["matcher"] = "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request"
+elif hook_type == "Notification":
+    new_entry["matcher"] = "permission_prompt"
 
 entries.append(new_entry)
 
@@ -906,6 +920,7 @@ PYEOF
     _inject_hook "SessionEnd"   "$SESSION_END_HOOK"    "hooks/session-end.sh"
     _inject_hook "UserPromptSubmit" "$USER_PROMPT_HOOK" "hooks/user-prompt-submit.sh"
     _inject_hook "SubagentStop" "$SUBAGENT_SUPERVISE_HOOK" "hooks/subagent-supervise.sh"
+    _inject_hook "Notification" "$SESSION_WAITING_HOOK" "hooks/session-waiting.sh"
 
     # An entry written before the command found the project root runs from whatever directory
     # the session is in, and one written before ADR-0043 runs a nested checkout's hooks. Rewrite an
@@ -915,7 +930,8 @@ PYEOF
             "pre-tool-use.sh=$PRE_TOOL_USE_HOOK" "stop.sh=$STOP_HOOK" \
             "session-start.sh=$SESSION_START_HOOK" "pre-compact.sh=$PRE_COMPACT_HOOK" \
             "post-tool-use.sh=$POST_TOOL_USE_HOOK" "session-end.sh=$SESSION_END_HOOK" \
-            "user-prompt-submit.sh=$USER_PROMPT_HOOK" "subagent-supervise.sh=$SUBAGENT_SUPERVISE_HOOK" <<'PYEOF'
+            "user-prompt-submit.sh=$USER_PROMPT_HOOK" "subagent-supervise.sh=$SUBAGENT_SUPERVISE_HOOK" \
+            "session-waiting.sh=$SESSION_WAITING_HOOK" <<'PYEOF'
 import sys, json
 
 settings_file = sys.argv[1]

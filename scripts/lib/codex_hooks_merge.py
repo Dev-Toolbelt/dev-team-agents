@@ -33,7 +33,7 @@ CONFLICT_EXIT = 4
 # no such event. Neither hook feeds the execution trace (ADR-0041): the spawn's own hooks do.
 MANAGED_EVENTS = (
     "SessionStart", "PreToolUse", "PostToolUse", "UserPromptSubmit", "PreCompact", "Stop", "SessionEnd",
-    "SubagentStart", "SubagentStop",
+    "SubagentStart", "SubagentStop", "PermissionRequest",
 )
 MANAGED_MARKER = "_dev_team_agents_managed"
 
@@ -47,6 +47,8 @@ SCRIPTS = {
     "SessionEnd": "session-end.sh",
     "SubagentStart": "subagent-start.sh",
     "SubagentStop": "subagent-stop.sh",
+    # ADR-0080: an approval prompt raises `session.waiting`; the script returns no decision.
+    "PermissionRequest": "session-waiting.sh",
 }
 
 # PostToolUse is narrowed to `spawn_agent` (its response names the agent id a later wait settles),
