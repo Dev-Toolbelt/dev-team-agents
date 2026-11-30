@@ -287,8 +287,16 @@ def is_link(path):
 
 
 def read_link(path):
-    """The target of a symlink or a junction (``os.readlink`` reads both on Windows)."""
-    return os.readlink(str(path))
+    """The target of a symlink or a junction (``os.readlink`` reads both on Windows), without the
+    ``\\\\?\\`` prefix Windows stores an absolute target with, so it reads as the path it was made from."""
+    target = os.readlink(str(path))
+    if os.name != "nt":
+        return target
+    if target.startswith(_EXTENDED_UNC_PREFIX):
+        return "\\\\" + target[len(_EXTENDED_UNC_PREFIX):]
+    if target.startswith(_EXTENDED_PREFIX):
+        return target[len(_EXTENDED_PREFIX):]
+    return target
 
 
 def remove_link(path):
