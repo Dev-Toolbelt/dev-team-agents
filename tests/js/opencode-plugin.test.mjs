@@ -236,6 +236,26 @@ test("a renamed session reaches the task board through session-retitle.sh", asyn
   assert.equal(sent.session_title, "Desafio 7D")
 })
 
+// ADR-0080: an approval prompt reaches session-waiting.sh, named after the session the user sees.
+test("a permission.asked event reaches session-waiting.sh, under the parent of a child session", async () => {
+  const dir = makeProject()
+  const hooks = join(dir, ".dev-team-agents", "scripts", "hooks")
+  writeFileSync(join(hooks, "session-waiting.sh"), ["#!/usr/bin/env bash", `cat >> "${dir}/session-waiting.stdin"`, `echo >> "${dir}/session-waiting.stdin"`].join("\n"))
+  const { plugin } = await load(dir)
+  await plugin.event({ event: { type: "session.updated", properties: { info: { id: "child", title: "sub", parentID: "parent" } } } })
+  for (const type of ["permission.asked", "permission.v2.asked"]) {
+    await plugin.event({ event: { type, properties: { id: `per_${type}`, sessionID: "child", permission: "bash", patterns: ["git push", 7] } } })
+  }
+  await plugin.event({ event: { type: "permission.replied", properties: { sessionID: "child", requestID: "per_1", reply: "once" } } })
+  const sent = readFileSync(join(dir, "session-waiting.stdin"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l))
+  assert.equal(sent.length, 2, "the asked events only, not the reply")
+  assert.equal(sent[0].session_id, "parent")
+  assert.equal(sent[0].hook_event_name, "permission.asked")
+  assert.equal(sent[0].permission, "bash")
+  assert.deepEqual(sent[0].patterns, ["git push"], "only string patterns")
+  assert.equal(sent[0].request_id, "per_permission.asked")
+})
+
 test("the prompt hook's language directive reaches that session's system prompt, and only it", async () => {
   const dir = makeProject()
   control(dir, "user-prompt-submit", { out: "[DEVTEAM:LANGUAGE] Reply to the user in pt-BR." })

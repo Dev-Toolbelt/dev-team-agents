@@ -480,6 +480,27 @@ class NotifierHookTest(_NotifierHookBase):
         self.assertEqual([r["level"] for r in rows], ["info"])
         self.assertRegex(rows[0]["message"], r"^You ran \d+ actions and have not committed them yet, consider making a commit\.$")
 
+    def test_a_context_notice_names_its_session(self):
+        # ADR-0080: the session's title cut to 15 characters, quoted, opens the message.
+        transcript = json.loads(self.payload.read_text(encoding="utf-8"))["transcript_path"]
+        self.payload.write_text(json.dumps({
+            "transcript_path": transcript, "session_id": "s1abcdef99",
+            "session_title": "[QA] 3 - Plano de desenvolvimento",
+        }), encoding="utf-8")
+        prefs = self.root / ".dev-team-agents" / "user-data" / "preferences.json"
+        for lang, text in (("en", " is at \u2248"), ("pt-BR", " está com a janela de contexto em \u2248")):
+            with self.subTest(lang=lang):
+                (self.state / notifications.QUEUE_FILE).unlink(missing_ok=True)
+                prefs.write_text(json.dumps({"language": lang}), encoding="utf-8")
+                self.run_hook()
+                (row,) = [r for r in self.queued() if r["code"] == "context.critical"]
+                self.assertTrue(row["message"].startswith('"[QA] 3 - Plano\u2026"' + text), row["message"])
+
+    def test_a_context_notice_without_a_session_id_keeps_the_bare_wording(self):
+        self.run_hook()
+        (row,) = [r for r in self.queued() if r["code"] == "context.critical"]
+        self.assertTrue(row["message"].startswith("Context window at \u2248"), row["message"])
+
     def test_the_tip_carries_a_localized_label(self):
         prefs = self.root / ".dev-team-agents" / "user-data" / "preferences.json"
         for lang, label in (("en", "Tip: "), ("pt-BR", "Dica: "), ("es", "Consejo: ")):
