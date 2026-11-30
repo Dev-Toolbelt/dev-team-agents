@@ -12,13 +12,29 @@ import { currentTranslator, type StringKey, type Translate } from './strings.js'
 
 type Failure = Extract<OperationResult<never>, { ok: false }>;
 
+/** Names the provider and the action behind a call, for the reasons whose message needs them. */
+export interface FailureContext {
+  readonly provider: string;
+  readonly action: 'signin' | 'link';
+}
+
+const AUTH_PROVIDER_LABEL: Readonly<Record<string, string>> = { google: 'Google', github: 'GitHub' };
+
+/** Brand names of the sign-in providers (the AI providers' names live in `providers/ProviderIcon`). */
+export function authProviderLabel(provider: string): string {
+  return AUTH_PROVIDER_LABEL[provider] ?? provider;
+}
+
 /**
  * A failure in the user's language, from the CLI's machine-readable `reason` (or, for a
  * request this app refused, its kind). **Never the CLI's own text**: that carries the command
  * line, and so the address. One sentence per cause, none of them says whether an address is
  * registered (ADR-0029 SR-10).
  */
-export function describeFailure(failure: Failure, t: Translate = currentTranslator()): string {
+export function describeFailure(failure: Failure, t: Translate = currentTranslator(), context?: FailureContext): string {
+  if (failure.reason === 'provider_disabled' && context !== undefined) {
+    return t(`error.provider_disabled_${context.action}`, { provider: authProviderLabel(context.provider) });
+  }
   const byReason = failure.reason === undefined ? undefined : (`error.${failure.reason}` as StringKey);
   const known: readonly StringKey[] = [
     'error.invalid_credentials', 'error.invalid_code', 'error.session_expired', 'error.not_signed_in',
@@ -60,7 +76,7 @@ export function useCall(t: Translate) {
   const inFlight = useCallback((): boolean => pending.current, []);
 
   const run = useCallback(
-    async <T,>(call: () => Promise<OperationResult<T>>): Promise<T | null> => {
+    async <T,>(call: () => Promise<OperationResult<T>>, context?: FailureContext): Promise<T | null> => {
       if (pending.current) return null;
       pending.current = true;
       setBusy(true);
@@ -76,7 +92,7 @@ export function useCall(t: Translate) {
       if (!mounted()) return null;
       setBusy(false);
       if (!result.ok) {
-        setError(describeFailure(result, t));
+        setError(describeFailure(result, t, context));
         return null;
       }
       return result.data;

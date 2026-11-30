@@ -15,13 +15,12 @@ import { EmailChange } from './EmailChange.js';
 import { PasswordChange } from './PasswordChange.js';
 import { SignIn } from './SignIn.js';
 import { currentLocale, currentTranslator, type Translate } from './strings.js';
-import { Avatar, ErrorLine, Field, Section, describeFailure, useCall } from './support.js';
+import { Avatar, ErrorLine, authProviderLabel, Field, Section, describeFailure, useCall } from './support.js';
 
-const PROVIDER_LABEL: Readonly<Record<string, string>> = { google: 'Google', github: 'GitHub' };
 const LINKABLE: readonly AuthProvider[] = ['google', 'github'];
 /** Brand names stay as they are; the email method is a word, so it is translated. */
-const providerLabel = (t: Translate, provider: string): string =>
-  provider === 'email' ? t('profile.providerEmail') : (PROVIDER_LABEL[provider] ?? provider);
+const identityLabel = (t: Translate, provider: string): string =>
+  provider === 'email' ? t('profile.providerEmail') : authProviderLabel(provider);
 
 /**
  * The Account tab. Signed out it is the sign-in screen (so the banner of `warn` mode has
@@ -201,10 +200,10 @@ function Identities({ t, identities, onChanged }: { t: Translate; identities: re
     if (call.inFlight()) return;
     setWorking(`link-${provider}`);
     setNotice(null);
-    const done = await call.run(() => window.devteam.authIdentityLink(provider));
+    const done = await call.run(() => window.devteam.authIdentityLink(provider), { provider, action: 'link' });
     setWorking(null);
     if (done !== null) {
-      setNotice(t('profile.linked', { provider: providerLabel(t, provider) }));
+      setNotice(t('profile.linked', { provider: identityLabel(t, provider) }));
       onChanged();
     }
   }
@@ -222,7 +221,7 @@ function Identities({ t, identities, onChanged }: { t: Translate; identities: re
     const done = await call.run(() => window.devteam.authIdentityUnlink(provider));
     setWorking(null);
     if (done !== null) {
-      setNotice(t('profile.unlinked', { provider: providerLabel(t, provider) }));
+      setNotice(t('profile.unlinked', { provider: identityLabel(t, provider) }));
       onChanged();
     }
   }
@@ -232,7 +231,7 @@ function Identities({ t, identities, onChanged }: { t: Translate; identities: re
       <ul className="space-y-2">
         {identities.map((identity, index) => (
           <li key={identity.id ?? `${identity.provider}-${index}`} className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-medium">{providerLabel(t, identity.provider)}</span>
+            <span className="font-medium">{identityLabel(t, identity.provider)}</span>
             {identity.email !== null ? <span className="text-muted-foreground">{identity.email}</span> : null}
             {LINKABLE.includes(identity.provider as AuthProvider) ? (
               <Button
@@ -245,8 +244,8 @@ function Identities({ t, identities, onChanged }: { t: Translate; identities: re
               >
                 {working === `unlink-${identity.provider}` ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
                 {confirming === identity.provider
-                  ? t('profile.unlinkConfirm', { provider: providerLabel(t, identity.provider) })
-                  : t('profile.unlink', { provider: providerLabel(t, identity.provider) })}
+                  ? t('profile.unlinkConfirm', { provider: identityLabel(t, identity.provider) })
+                  : t('profile.unlink', { provider: identityLabel(t, identity.provider) })}
               </Button>
             ) : null}
           </li>
@@ -256,7 +255,7 @@ function Identities({ t, identities, onChanged }: { t: Translate; identities: re
         {LINKABLE.filter((provider) => !linked.has(provider)).map((provider) => (
           <Button key={provider} variant="outline" size="sm" disabled={call.busy} onClick={() => void link(provider)}>
             {working === `link-${provider}` ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-            {t('profile.link', { provider: providerLabel(t, provider) })}
+            {t('profile.link', { provider: identityLabel(t, provider) })}
           </Button>
         ))}
       </div>

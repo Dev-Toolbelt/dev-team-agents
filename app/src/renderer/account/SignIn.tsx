@@ -152,7 +152,7 @@ function Choose({
   async function signInWith(provider: AuthProvider) {
     if (call.inFlight()) return;
     setOauth(provider);
-    const state = await call.run(() => window.devteam.authLoginOAuth(provider));
+    const state = await call.run(() => window.devteam.authLoginOAuth(provider), { provider, action: 'signin' });
     setOauth(null);
     if (state !== null) onSignedIn(state);
   }
