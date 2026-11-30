@@ -437,7 +437,7 @@ listener), on top of `entitlement.py`. None imports telemetry.
 - **`--json`.** `login`, `otp verify`, `password reset --finish`, `status` and `check` share one
   shape: `{signed_in, account: {id, email, display_name, provider, signed_in_at} | null, entitled,
   entitlement: {status, reason, token_status, features, trial_ends_at, expires_at}, online:
-  {attempted, ok}, last_online_check, secret_backend, secret_backend_insecure, environment,
+  {attempted, ok}, last_online_check, secret_backend, secret_backend_insecure, environment (`test-seam` while the test seam is active),
   gate_mode, test_seam, warnings}` (`gate_mode` is `warn` or `enforce`, from `auth-config.json`); `login` adds `method`, `status`/`check` add `offline`. A failing `check`
   returns the same body plus `error`, `exit_code`, `hint` and `details`, so the gate and the
   installers parse one schema. `entitlement.status` is one of `active`, `trial`, `trial_expired`,
