@@ -146,6 +146,12 @@ def default_seams():
 # ── definitions ─────────────────────────────────────────────────────────────
 
 
+def _html_modes():
+    from . import project_step
+
+    return project_step.HTML_MODES
+
+
 def _validate_definition(data, name):
     def bad(why):
         raise UsageError("workflow {!r} is malformed: {}".format(name, why))
@@ -204,6 +210,9 @@ def _validate_definition(data, name):
                     limit = commit.get(option)
                     if limit is not None and (not isinstance(limit, int) or isinstance(limit, bool) or limit < 1):
                         bad("step {!r} has a commit `{}` that is not a positive integer".format(sid, option))
+                html_mode = commit.get("html")
+                if html_mode is not None and html_mode not in _html_modes():
+                    bad("step {!r} has a commit `html` that is not a known mode".format(sid))
                 for path in paths:
                     match = _TOKEN.match(path) if isinstance(path, str) else None
                     if not match or match["kind"] not in ("doc", "beside") or match["key"] not in docs or not _mode_ok(match):
@@ -916,6 +925,7 @@ def _commit_step(seams, ctx, root, step, emit, inputs_rel):
             forbid_copies_of=inputs_rel,
             max_files=commit.get("max_files"),
             max_text_bytes=commit.get("max_text_bytes"),
+            html=commit.get("html"),
         )
     except DevteamError as exc:
         emit({"event": "activity", "level": "warn", "message": "The files were written but not committed."})
@@ -1416,6 +1426,8 @@ def export(root, step_id, to, key=None, file=None, overwrite=False):
     def vet(file_name, data):
         if Path(file_name).suffix.lower() == ".svg" and checks.svg_problem(data):
             return "is an SVG with {}".format(checks.svg_problem(data))
+        if commit.get("html") and Path(file_name).suffix.lower() == ".html" and checks.html_problem(data, commit["html"]):
+            return "is an HTML file with {}".format(checks.html_problem(data, commit["html"]))
         return "was flagged by the secret scan" if scan.flags(file_name, data) else None
 
     copy = _Copy(frozenset(commit.get("extensions") or EXPORT_EXTENSIONS),

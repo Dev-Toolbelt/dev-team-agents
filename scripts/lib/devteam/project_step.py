@@ -795,8 +795,43 @@ class BytesScan:
         shutil.rmtree(str(self.folder), ignore_errors=True)
 
 
+HTML_MODES = ("meta-tags",)
+_META_LINE = re.compile(
+    r'<meta (?:property|name)="(?P<key>(?:og|twitter):[a-z_:]{1,40})" content="(?P<value>[^"<>\x00-\x1f]*)"[ \t]*/?>')
+_META_URL_KEYS = frozenset(("og:url", "og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src"))
+_META_MAX_LINES = 20
+
+
+def html_problem(data, mode):
+    """Why an HTML file is not an acceptable fragment for ``mode``, or None.
+
+    ``meta-tags`` allows UTF-8 text of at most 20 non-empty lines, each exactly one
+    ``<meta property|name="og:…|twitter:…" content="…">`` tag. The file is pasted into the head of
+    the client's pages, so no script, comment or other element can ride along: the content class
+    excludes quotes, angle brackets and control characters, which leaves a value no way out of its
+    attribute. Every URL-valued property (``og:url``, the image properties) must start with
+    ``https://``.
+    """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return "an encoding other than UTF-8"
+    if "\x00" in text:
+        return "an encoding other than UTF-8"
+    lines = [line.strip() for line in text.lstrip("\ufeff").splitlines() if line.strip()]
+    if not lines or len(lines) > _META_MAX_LINES:
+        return "no meta tags or more than {} lines".format(_META_MAX_LINES)
+    for line in lines:
+        found = _META_LINE.fullmatch(line)
+        if not found:
+            return "a line that is not a single og: or twitter: meta tag"
+        if found["key"] in _META_URL_KEYS and not found["value"].startswith("https://"):
+            return "a {} value that is not an https URL".format(found["key"])
+    return None
+
+
 def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_bytes=None, forbid_copies_of=None,
-                 max_files=None, max_text_bytes=None):
+                 max_files=None, max_text_bytes=None, html=None):
     """Commit exactly the files under ``paths`` (project-relative) and push that one commit.
 
     Returns ``{"committed", "pushed", "skipped", "error"}``. A failed push does not raise: the
@@ -807,6 +842,7 @@ def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_byte
     committed. Filters, per file: symlinks, hard-linked files, extensions outside
     ``allow_extensions``, files over ``max_file_bytes`` (``max_text_bytes`` for Markdown),
     byte-for-byte copies of any file under ``forbid_copies_of``, SVGs that are not plain drawings,
+    HTML files that are not plain meta tags when ``html="meta-tags"``,
     git-ignored files and files gitleaks flags. More than ``max_files`` files, a missing gitleaks or
     changes somebody else staged commit nothing (fail closed).
     """
@@ -852,6 +888,8 @@ def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_byte
             skip(rel, "is a copy of a protected file")
         elif extension == "svg" and svg_problem(data):
             skip(rel, "is an SVG with {}".format(svg_problem(data)))
+        elif html and extension == "html" and html_problem(data, html):
+            skip(rel, "is an HTML file with {}".format(html_problem(data, html)))
         else:
             chosen.append((rel, data))
     if not chosen:
