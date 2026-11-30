@@ -1,0 +1,296 @@
+"""Coverage for `.github/scripts/ci/ci_runs.py` and the workflows that call it.
+
+The decisions are pure functions over the JSON the GitHub API returns, so they are tested here
+without the network. The workflows themselves can only run on GitHub, so `WorkflowContractTest`
+reads them as text and checks what this change relies on: a tag no longer runs CI, every job of a
+release waits for `ci-passed`, the retry reacts to the right workflows and only for this
+repository, and the provider contracts still cover every provider on both systems.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import itertools
+import json
+import re
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from devteam_support import REPO_ROOT
+
+from devteam import providers
+
+WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+SCRIPT = REPO_ROOT / ".github" / "scripts" / "ci" / "ci_runs.py"
+
+_spec = importlib.util.spec_from_file_location("ci_runs", SCRIPT)
+ci_runs = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ci_runs)
+
+LOSS = [{"annotation_level": "failure",
+         "message": "The job was not acquired by Runner of type hosted even after multiple attempts"},
+        {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners "
+                                                   "may experience longer queue times."}]
+TEST_FAILURE = [{"annotation_level": "failure", "message": "Process completed with exit code 1."}]
+
+
+def job(job_id, conclusion, ran=None):
+    """A job as the API lists it. A red job that never got a runner has no runner and no step,
+    which is how the API showed the lost macOS jobs of 2026-11-30."""
+    if ran is None:
+        ran = conclusion not in ("cancelled",)
+    return {"id": job_id, "name": "job %s" % job_id, "conclusion": conclusion,
+            "runner_id": 1000004245 if ran else 0, "steps": [{"name": "step"}] if ran else []}
+
+
+def run(run_id=1, conclusion="failure", status="completed", attempt=1):
+    return {"id": run_id, "status": status, "conclusion": conclusion, "run_attempt": attempt,
+            "html_url": "https://example.test/run/%s" % run_id, "head_sha": "abc"}
+
+
+class RunnerLossTest(unittest.TestCase):
+    def test_only_the_runner_loss_annotation_counts(self):
+        self.assertTrue(ci_runs.is_runner_loss(LOSS))
+        self.assertFalse(ci_runs.is_runner_loss(TEST_FAILURE))
+        self.assertFalse(ci_runs.is_runner_loss([]))
+        self.assertFalse(ci_runs.is_runner_loss([{"message": None}, "not a dict"]))
+
+    def test_every_red_job_must_be_a_loss_and_one_at_least(self):
+        jobs = [job(1, "cancelled"), job(2, "success"), job(3, "skipped")]
+        self.assertTrue(ci_runs.only_runner_loss(jobs, {1: LOSS}))
+        mixed = jobs + [job(4, "failure")]
+        self.assertFalse(ci_runs.only_runner_loss(mixed, {1: LOSS, 4: TEST_FAILURE}))
+        self.assertFalse(ci_runs.only_runner_loss([job(1, "success")], {}))
+        # A red job whose annotations could not be read is not a loss.
+        self.assertFalse(ci_runs.only_runner_loss([job(1, "cancelled")], {}))
+
+    def test_a_job_that_ran_is_never_a_loss_whatever_it_printed(self):
+        # Any step can print an `::error::` line with the loss text.
+        forged = [job(1, "failure", ran=True)]
+        self.assertFalse(ci_runs.only_runner_loss(forged, {1: LOSS}))
+        self.assertFalse(ci_runs.retry_decision(run(), forged, {1: LOSS})[0])
+
+
+class RetryDecisionTest(unittest.TestCase):
+    def test_retries_a_failed_run_whose_red_jobs_never_got_a_runner(self):
+        retry, reason = ci_runs.retry_decision(run(attempt=2), [job(1, "cancelled"), job(2, "success")], {1: LOSS})
+        self.assertTrue(retry)
+        self.assertIn("attempt 2", reason)
+
+    def test_leaves_a_real_failure_red(self):
+        jobs = [job(1, "cancelled"), job(2, "failure")]
+        self.assertFalse(ci_runs.retry_decision(run(), jobs, {1: LOSS, 2: TEST_FAILURE})[0])
+
+    def test_stops_at_the_last_attempt_and_on_runs_that_did_not_fail(self):
+        jobs, notes = [job(1, "cancelled")], {1: LOSS}
+        self.assertFalse(ci_runs.retry_decision(run(attempt=4), jobs, notes)[0])
+        self.assertTrue(ci_runs.retry_decision(run(attempt=3), jobs, notes)[0])
+        self.assertFalse(ci_runs.retry_decision(run(conclusion="cancelled"), jobs, notes)[0])
+        self.assertFalse(ci_runs.retry_decision(run(conclusion="success"), jobs, notes)[0])
+        self.assertFalse(ci_runs.retry_decision(run(), [job(1, "success")], {})[0])
+
+
+class CiStateTest(unittest.TestCase):
+    def test_states(self):
+        self.assertEqual(ci_runs.ci_state([])[0], "missing")
+        self.assertEqual(ci_runs.ci_state([run(conclusion=None, status="in_progress")])[0], "pending")
+        self.assertEqual(ci_runs.ci_state([run(conclusion=None, status="queued")])[0], "pending")
+        self.assertEqual(ci_runs.ci_state([run(conclusion="success")])[0], "green")
+        # Any green run of the commit is enough: a later re-run that passed counts.
+        self.assertEqual(ci_runs.ci_state([run(1, "failure"), run(2, "success")])[0], "green")
+
+    def test_a_run_waiting_for_its_runner_loss_retry_is_still_pending(self):
+        state, detail = ci_runs.ci_state([run(7, "failure", attempt=2)], {7: True})
+        self.assertEqual(state, "pending")
+        self.assertIn("retry", detail)
+        # Its last attempt gets no retry, so the failure is final.
+        self.assertEqual(ci_runs.ci_state([run(7, "failure", attempt=4)], {7: True})[0], "red")
+        # A real failure is final at once.
+        self.assertEqual(ci_runs.ci_state([run(7, "failure", attempt=1)], {7: False})[0], "red")
+
+    def test_a_cancelled_run_says_how_to_recover(self):
+        state, detail = ci_runs.ci_state([run(9, "cancelled")])
+        self.assertEqual(state, "red")
+        self.assertIn("Re-run it", detail)
+        self.assertIn("https://example.test/run/9", detail)
+
+
+class GhJsonTest(unittest.TestCase):
+    def call(self, stdout):
+        done = mock.Mock(stdout=stdout)
+        with mock.patch.object(ci_runs.subprocess, "run", return_value=done) as called:
+            result = ci_runs.gh_json("repos/x/y")
+        self.assertEqual(called.call_args[0][0][:3], ["gh", "api", "--paginate"])
+        return result
+
+    def test_merges_the_pages_of_a_paginated_answer(self):
+        self.assertEqual(self.call('{"total": 2, "jobs": [1]}\n{"total": 2, "jobs": [2]}')["jobs"], [1, 2])
+        self.assertEqual(self.call('[{"a": 1}][{"a": 2}]'), [{"a": 1}, {"a": 2}])
+        self.assertEqual(self.call('{"id": 5}'), {"id": 5})
+        self.assertIsNone(self.call(""))
+
+
+class CiRunsOfTest(unittest.TestCase):
+    def test_only_push_runs_of_main_in_this_repository_count(self):
+        mine = dict(run(1, "success"), event="push", head_branch="main", head_repository={"full_name": "o/r"})
+        others = [dict(mine, id=2, event="pull_request"), dict(mine, id=3, head_branch="feature"),
+                  dict(mine, id=4, head_repository={"full_name": "fork/r"}), dict(mine, id=5, head_sha="other")]
+        with mock.patch.object(ci_runs, "gh_json", return_value={"workflow_runs": [mine] + others}):
+            self.assertEqual([r["id"] for r in ci_runs.ci_runs_of("o/r", "ci.yml", "abc", "main")], [1])
+
+
+class WaitGreenTest(unittest.TestCase):
+    def wait(self, answers, losses=None, **options):
+        args = mock.Mock(repo="o/r", sha="abc123", workflow="ci.yml", branch="main", timeout_minutes=90,
+                         missing_minutes=5, interval=0, max_attempts=4, retry_grace_minutes=10)
+        for key, value in options.items():
+            setattr(args, key, value)
+        clock = itertools.count(0, 30)
+        with mock.patch.object(ci_runs, "ci_runs_of", side_effect=answers), \
+                mock.patch.object(ci_runs, "attempt_jobs", return_value=[job(1, "cancelled")]), \
+                mock.patch.object(ci_runs, "job_annotations", return_value={1: LOSS if losses else TEST_FAILURE}), \
+                mock.patch.object(ci_runs.time, "monotonic", side_effect=lambda: next(clock)), \
+                mock.patch.object(ci_runs.time, "sleep"), \
+                mock.patch("builtins.print"):
+            return ci_runs.cmd_wait_green(args)
+
+    def test_waits_through_a_late_start_and_a_runner_loss_then_passes(self):
+        answers = [[], [run(conclusion=None, status="queued")], [run(conclusion="failure", attempt=1)],
+                   [run(conclusion="success", attempt=2)]]
+        self.assertEqual(self.wait(answers, losses=True), 0)
+
+    def test_fails_when_the_runner_loss_retry_never_starts(self):
+        # The clock moves 30 s per call; the same lost attempt stays put well past the grace.
+        stuck = itertools.repeat([run(conclusion="failure", attempt=1)])
+        with mock.patch("builtins.print") as printed:
+            self.assertEqual(self.wait(stuck, losses=True, retry_grace_minutes=2), 1)
+
+    def test_fails_on_a_real_failure(self):
+        self.assertEqual(self.wait([[run(conclusion="failure")]], losses=False), 1)
+
+    def test_fails_when_main_never_ran_ci_for_the_commit(self):
+        self.assertEqual(self.wait(itertools.repeat([]), missing_minutes=1), 1)
+
+    def test_fails_at_the_deadline(self):
+        pending = itertools.repeat([run(conclusion=None, status="in_progress")])
+        self.assertEqual(self.wait(pending, timeout_minutes=2), 1)
+
+
+class RetryCommandTest(unittest.TestCase):
+    def retry(self, current_attempt, jobs, notes):
+        args = mock.Mock(repo="o/r", run_id="42", attempt="2", max_attempts=4)
+        with mock.patch.object(ci_runs, "gh_json", return_value=run(42, "failure", attempt=current_attempt)), \
+                mock.patch.object(ci_runs, "attempt_jobs", return_value=jobs), \
+                mock.patch.object(ci_runs, "job_annotations", return_value=notes), \
+                mock.patch.object(ci_runs.subprocess, "run") as called, \
+                mock.patch("builtins.print"):
+            self.assertEqual(ci_runs.cmd_retry_runner_loss(args), 0)
+        return called
+
+    def test_re_runs_only_the_failed_jobs_of_this_repository_s_run(self):
+        called = self.retry(2, [job(1, "cancelled")], {1: LOSS})
+        self.assertEqual(called.call_args[0][0], ["gh", "run", "rerun", "42", "--failed", "--repo", "o/r"])
+
+    def test_does_nothing_for_a_real_failure_or_a_superseded_attempt(self):
+        self.assertFalse(self.retry(2, [job(1, "failure")], {1: TEST_FAILURE}).called)
+        self.assertFalse(self.retry(3, [job(1, "cancelled")], {1: LOSS}).called)
+
+
+def _jobs(text):
+    """``{job_id: block}`` for the top-level jobs of a workflow file read as text."""
+    body = text[text.index("\njobs:\n") + len("\njobs:\n"):]
+    starts = [(m.group(1), m.start()) for m in re.finditer(r"^  ([A-Za-z0-9_-]+):\s*$", body, re.M)]
+    return {name: body[start:(starts[i + 1][1] if i + 1 < len(starts) else len(body))]
+            for i, (name, start) in enumerate(starts)}
+
+
+def _needs(block):
+    found = re.search(r"^    needs:\s*(.+)$", block, re.M)
+    if not found:
+        return set()
+    return {part.strip() for part in found.group(1).strip("[] ").split(",") if part.strip()}
+
+
+def _workflow_name(text):
+    return re.search(r"^name:\s*(.+)$", text, re.M).group(1).strip()
+
+
+class WorkflowContractTest(unittest.TestCase):
+    def setUp(self):
+        self.ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+        self.release = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+        self.retry = (WORKFLOWS / "ci-retry.yml").read_text(encoding="utf-8")
+        self.tag_name = (WORKFLOWS / "tag-name.yml").read_text(encoding="utf-8")
+
+    def test_a_tag_does_not_run_ci_and_main_runs_are_never_cancelled(self):
+        trigger = self.ci[self.ci.index("\non:\n"):self.ci.index("\nconcurrency:")]
+        self.assertNotRegex(trigger, r"(?m)^\s+tags:", "a tag push must not start CI")
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", self.ci)
+        # A push to main is grouped by its own commit, so a newer merge never supersedes it.
+        self.assertIn("group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}", self.ci)
+        self.assertNotIn("tag-name", _jobs(self.ci))
+
+    def test_every_tag_still_gets_its_name_checked(self):
+        self.assertRegex(self.tag_name, r'push:\n\s+tags: \["\*\*"\]')
+        pattern = re.search(r"grep -Eq '([^']+)'", self.tag_name).group(1)
+        for good in ("v2.51.1", "app-v0.2.0"):
+            self.assertRegex(good, pattern)
+        for bad in ("v.1.4.0", "2.51.1", "v2.51", "app-v0.2"):
+            self.assertNotRegex(bad, pattern)
+
+    def test_every_release_job_waits_for_ci_on_main(self):
+        jobs = _jobs(self.release)
+        gate = jobs["ci-passed"]
+        self.assertIn("ci_runs.py wait-green", gate)
+        self.assertIn('--sha "$GITHUB_SHA"', gate)
+        self.assertIn("--branch main", gate)
+        self.assertIn("--workflow ci.yml", gate)
+        self.assertIn("actions: read", gate)
+
+        def waits(name, seen=()):
+            needs = _needs(jobs[name])
+            return "ci-passed" in needs or any(waits(other, seen + (name,)) for other in needs if other not in seen)
+
+        for name in jobs:
+            if name != "ci-passed":
+                with self.subTest(job=name):
+                    self.assertTrue(waits(name), "%s can start before CI is known to be green" % name)
+
+    def test_the_retry_reacts_to_ci_and_release_and_only_for_this_repository(self):
+        listed = re.search(r"workflows:\s*\[([^\]]+)\]", self.retry).group(1)
+        self.assertEqual({name.strip() for name in listed.split(",")},
+                         {_workflow_name(self.ci), _workflow_name(self.release)})
+        self.assertIn("github.event.workflow_run.conclusion == 'failure'", self.retry)
+        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", self.retry)
+        self.assertIn("actions: write", self.retry)
+        self.assertIn("ref: ${{ github.event.repository.default_branch }}", self.retry)
+        self.assertIn("ci_runs.py retry-runner-loss", self.retry)
+
+    def test_provider_contracts_cover_every_provider_on_both_systems(self):
+        block = _jobs(self.ci)["provider-contracts"]
+        rows = re.findall(r"\{\s*os:\s*([\w.-]+),\s*providers:\s*\"?([^\"}]+?)\"?\s*\}", block)
+        linux = [providers_ for os_, providers_ in rows if os_.startswith("ubuntu")]
+        mac = [providers_.split() for os_, providers_ in rows if os_.startswith("macos")]
+        self.assertEqual(sorted(linux), sorted(providers.ALL_PROVIDERS), "one Linux job per provider")
+        self.assertEqual(len(mac), 1, "one macOS job")
+        self.assertEqual(sorted(mac[0]), sorted(providers.ALL_PROVIDERS))
+        # A provider that fails must turn the job red: no empty list, every step chained, the
+        # failure recorded and the job ending in exit 1.
+        self.assertIn('[ -n "$PROVIDERS" ] ||', block)
+        self.assertIn("if bash .github/scripts/ci/provider/10-render.sh", block)
+        self.assertEqual(block.count("&& bash .github/scripts/ci/provider/"), 4, "the five steps are one && chain")
+        self.assertIn('failed="${failed} ${provider}"', block)
+        self.assertRegex(block, r'if \[ -n "\$failed" \]; then\n.*\n\s+exit 1')
+        for script in re.findall(r"\.github/scripts/ci/provider/([\w.-]+\.sh)", block):
+            with self.subTest(script=script):
+                self.assertTrue((REPO_ROOT / ".github" / "scripts" / "ci" / "provider" / script).is_file())
+
+    def test_the_script_answers_help_without_the_network(self):
+        with mock.patch("sys.stdout"), self.assertRaises(SystemExit) as stop:
+            ci_runs.main(["--help"])
+        self.assertEqual(stop.exception.code, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
