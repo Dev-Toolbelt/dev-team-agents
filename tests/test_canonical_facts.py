@@ -60,6 +60,7 @@ class CanonicalFactsTest(unittest.TestCase):
             "google-ai-uses-llms-txt": "AI Overviews read llms.txt to pick sources.",
             "google-extended-ai-overviews-opt-out": "To opt out of AI Overviews, disallow Google-Extended.",
             "gptbot-controls-chatgpt-search": "Blocking GPTBot removes the site from ChatGPT search results.",
+            "og-description-160": "Keep og:description under 160 characters.",
         }
         ids = {f["id"] for f in json.loads(CONFIG.read_text(encoding="utf-8"))["facts"]}
         self.assertEqual(ids, set(wrong), "every fact needs a wrong-claim case here")
@@ -68,6 +69,11 @@ class CanonicalFactsTest(unittest.TestCase):
                 result = run_lint(self.tree(line + "\n"))
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn(f"[{fact_id}]", result.stdout)
+
+    def test_og_description_160_is_caught_even_when_the_line_says_no_elsewhere(self):
+        for line in ("og:description up to 160 characters, no exceptions.", "Keep og:description at 160 characters, like the meta description.", "No tool needed: og:description is 160 characters."):
+            result = run_lint(self.tree(line + "\n"))
+            self.assertEqual(result.returncode, 1, line)
 
     def test_rich_result_promise_caught_in_either_order(self):
         result = run_lint(self.tree("Use rich results for FAQ pages.\n"))
@@ -108,6 +114,9 @@ class CanonicalFactsTest(unittest.TestCase):
             "Sitemaps: Google ignores <priority> values.",
             "HowTo markup: no rich result since 2023.",
             "Add an FAQ section to the health insurance landing page.",
+            "The meta description is 150-160 characters.",
+            "og:description has no 160 character limit.",
+            "Keep og:description at 80-125 characters; the meta description keeps 150-160.",
         ]
         result = run_lint(self.tree("\n".join(allowed) + "\n"))
         self.assertEqual(result.returncode, 0, result.stdout)

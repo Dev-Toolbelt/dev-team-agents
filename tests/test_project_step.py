@@ -603,6 +603,44 @@ class CommitPathsTest(ProjectStepCase):
         )
         self.assertIsNone(project_step.svg_problem(plain.encode("utf-8")))
 
+    def test_meta_tags_html_is_committed_only_when_it_is_plain_og_and_twitter_meta_lines(self):
+        good = (
+            '<meta property="og:title" content="Acme">\n'
+            '<meta property="og:image" content="https://acme.test/og.png" />\n'
+            '<meta name="twitter:image" content="https://acme.test/og.png">\n'
+        )
+        hostile = {
+            "script.html": good + '<script>alert(1)</script>\n',
+            "comment.html": good + '<!-- x -->\n',
+            "js.html": good + '<meta property="og:url" content="javascript:alert(1)">\n',
+            "data.html": good + '<meta property="og:url" content="DATA:text/html,x">\n',
+            "httpurl.html": good + '<meta property="og:url" content="http://acme.test/">\n',
+            "imageurl.html": '<meta property="og:image:url" content="http://acme.test/og.png">\n',
+            "imagesrc.html": '<meta name="twitter:image:src" content="http://acme.test/og.png">\n',
+            "http.html": '<meta property="og:image" content="http://acme.test/og.png">\n',
+            "secure.html": '<meta property="og:image:secure_url" content="//acme.test/og.png">\n',
+            "element.html": good + '<link rel="canonical" href="https://acme.test/">\n',
+            "inline.html": '<meta property="og:title" content="a"><script>x</script>\n',
+            "toolong.html": "".join('<meta property="og:title" content="a">\n' for _ in range(21)),
+            "empty.html": "\n",
+        }
+        for name, text in hostile.items():
+            (self.root / name).write_text(text)
+        (self.root / "good.html").write_text(good + '<meta property="og:image:alt" content="Your data: protected, metadata: kept">\n')
+        result, _ = self.commit(sorted(hostile) + ["good.html"], allow_extensions=["html"], html="meta-tags")
+        self.assertEqual(sorted(result["skipped"]), sorted(hostile))
+        self.assertEqual(self.committed_files(), ["good.html"])
+
+    def test_html_is_not_checked_without_the_option(self):
+        (self.root / "page.html").write_text("<script>alert(1)</script>\n")
+        result, _ = self.commit(["page.html"], allow_extensions=["html"])
+        self.assertEqual(result["skipped"], [])
+        self.assertEqual(self.committed_files(), ["page.html"])
+
+    def test_html_problem_refuses_a_file_that_is_not_utf8(self):
+        self.assertIsNotNone(project_step.html_problem('<meta property="og:title" content="a">'.encode("utf-16"), "meta-tags"))
+        self.assertIsNotNone(project_step.html_problem('<meta property="og:title" content="a">'.encode("utf-16-le"), "meta-tags"))
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "needs a FIFO")
     def test_a_fifo_in_the_folder_does_not_hang_the_commit(self):
         (self.root / "kit").mkdir()

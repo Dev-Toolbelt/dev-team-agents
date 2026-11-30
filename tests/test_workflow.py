@@ -97,9 +97,9 @@ class FakeSeams:
 
             @staticmethod
             def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_bytes=None,
-                             forbid_copies_of=None, max_files=None, max_text_bytes=None):
+                             forbid_copies_of=None, max_files=None, max_text_bytes=None, html=None):
                 outer.commits.append({"paths": list(paths), "message": message, "allow_extensions": allow_extensions,
-                                      "max_file_bytes": max_file_bytes, "forbid_copies_of": forbid_copies_of})
+                                      "max_file_bytes": max_file_bytes, "forbid_copies_of": forbid_copies_of, "html": html})
                 outer.commit_limits.append({"max_files": max_files, "max_text_bytes": max_text_bytes})
                 if outer.commit_error:
                     raise outer.commit_error
@@ -174,7 +174,38 @@ class EstimatesTest(unittest.TestCase):
     def test_each_step_shows_the_time_the_request_gave_it(self):
         steps = workflow.load_definition("static-site")["steps"]
         self.assertEqual([(s["id"], s.get("approx_minutes")) for s in steps],
-                         [("project", None), ("briefing", 5), ("seo-guide", 5), ("logo-kit", 15), ("design-system", 3), ("layouts", 7)])
+                         [("project", None), ("briefing", 5), ("seo-guide", 5), ("logo-kit", 15), ("design-system", 3), ("og-image", 5), ("layouts", 7)])
+
+
+class OgImageStepTest(unittest.TestCase):
+    """The share image is drawn from the kit master and the design system, before the layouts use it."""
+
+    def setUp(self):
+        self.steps = workflow.load_definition("static-site")["steps"]
+        self.ids = [s["id"] for s in self.steps]
+        self.step = self.steps[self.ids.index("og-image")]
+
+    def test_the_step_sits_after_the_design_system_and_before_the_layouts(self):
+        self.assertEqual(self.ids.index("og-image"), self.ids.index("design-system") + 1)
+        self.assertEqual(self.ids.index("og-image") + 1, self.ids.index("layouts"))
+        self.assertEqual((self.step["kind"], self.step["command"], self.step.get("profile")), ("command", "og-image", "max"))
+
+    def test_args_are_the_kit_master_and_three_documents(self):
+        self.assertEqual(self.step["args"], ["{beside:brand-guide:kit-logomarca/logo-principal.svg}", "{doc:design-system-full}",
+                                             "{doc:client-briefing}", "{doc:seo-guide}"])
+
+    def test_the_image_is_shown_and_its_tags_and_source_are_required_but_hidden(self):
+        by_key = {a["key"]: a for a in self.step["artifacts"]}
+        self.assertEqual(list(by_key), ["og-image", "og-tags", "og-image-source"])
+        self.assertEqual({k: (a["beside"], a["path"], a.get("show", True)) for k, a in by_key.items()},
+                         {"og-image": ("brand-guide", "og-image/og-image.png", True),
+                          "og-tags": ("brand-guide", "og-image/og-tags.html", False),
+                          "og-image-source": ("brand-guide", "og-image/og-image.svg", False)})
+
+    def test_the_commit_takes_the_folder_with_png_svg_and_html_only(self):
+        self.assertEqual(self.step["commit"], {
+            "message": "feat(brand): add the social share image", "paths": ["{beside:brand-guide:og-image}"],
+            "extensions": ["png", "svg", "html"], "html": "meta-tags", "max_file_bytes": 1048576, "max_files": 5})
 
 
 class SeoGuideStepTest(unittest.TestCase):
@@ -221,7 +252,7 @@ class DefinitionTest(unittest.TestCase):
     def test_static_site_loads_with_its_steps(self):
         definition = workflow.load_definition("static-site")
         self.assertEqual([s["id"] for s in definition["steps"]],
-                         ["project", "briefing", "seo-guide", "logo-kit", "design-system", "layouts"])
+                         ["project", "briefing", "seo-guide", "logo-kit", "design-system", "og-image", "layouts"])
         self.assertEqual([i["key"] for i in definition["inputs"]], ["briefing", "logo-reference"])
 
     def test_list_workflows_exposes_the_app_menu_shape(self):
@@ -278,10 +309,10 @@ class RunTest(StoreTestCase):
         self.assertEqual(result["reason"], "completed")
         self.assertEqual(self.events[0]["event"], "run")
         self.assertEqual([s["id"] for s in self.events[0]["steps"]],
-                         ["project", "briefing", "seo-guide", "logo-kit", "design-system", "layouts"])
+                         ["project", "briefing", "seo-guide", "logo-kit", "design-system", "og-image", "layouts"])
         self.assertEqual(self.events[-1], {"event": "end", "reason": "completed", "failed_step": None})
         done = [e["step"] for e in self.events if e["event"] == "step" and e["status"] == "done"]
-        self.assertEqual(done, ["project", "briefing", "seo-guide", "logo-kit", "design-system", "layouts"])
+        self.assertEqual(done, ["project", "briefing", "seo-guide", "logo-kit", "design-system", "og-image", "layouts"])
         self.assertEqual([c for c in seams.calls if isinstance(c, tuple)][0], ("brief", INPUTS["briefing"]))
         self.assertEqual(seams.calls.count("intake"), 1)
         activity = [e for e in self.events if e["event"] == "activity"]
@@ -294,17 +325,23 @@ class RunTest(StoreTestCase):
         kit = Path(workflow.doc_relative_path(self.root, "brand-guide")).parent / "kit-logomarca"
         self.assertEqual(args, [(kit / "logo-principal.svg").as_posix()])
 
-    def test_only_the_logo_kit_asks_for_the_max_profile_and_is_committed(self):
+    def test_logo_kit_and_og_image_ask_for_the_max_profile_and_are_committed(self):
         seams = FakeSeams(self.root)
         self.run_workflow(seams)
-        self.assertEqual(seams.profiles, {"brief": None, "seo-guide": None, "logo-kit": "max", "design-system": None, "layout": None})
+        self.assertEqual(seams.profiles, {"brief": None, "seo-guide": None, "logo-kit": "max", "design-system": None, "og-image": "max", "layout": None})
         kit = (Path(workflow.doc_relative_path(self.root, "brand-guide")).parent / "kit-logomarca").as_posix()
-        self.assertEqual(len(seams.commits), 1)
+        self.assertEqual(len(seams.commits), 2)
         commit = seams.commits[0]
         self.assertEqual((commit["paths"], commit["message"]), ([kit], "feat(brand): add the logo kit"))
         self.assertEqual(commit["allow_extensions"], ["svg", "png"])
         self.assertGreater(commit["max_file_bytes"], 0)
         self.assertEqual(commit["forbid_copies_of"], "client-inputs")
+        self.assertIsNone(commit["html"])
+        og_dir = (Path(workflow.doc_relative_path(self.root, "brand-guide")).parent / "og-image").as_posix()
+        og = seams.commits[1]
+        self.assertEqual((og["paths"], og["message"]), ([og_dir], "feat(brand): add the social share image"))
+        self.assertEqual(og["allow_extensions"], ["png", "svg", "html"])
+        self.assertEqual((og["max_file_bytes"], og["html"], og["forbid_copies_of"]), (1048576, "meta-tags", "client-inputs"))
 
     def test_a_failed_commit_leaves_the_step_done_and_says_so(self):
         seams = FakeSeams(self.root)
@@ -422,7 +459,7 @@ class RunTest(StoreTestCase):
                                     inputs=INPUTS, seams=seams.namespace)
         check = next(c for c in report["checks"] if c["id"] == "core")
         self.assertEqual((check["ok"], check["command"]), (False, "devteam update"))
-        self.assertEqual(seams.asked_commands, ["brief", "seo-guide", "logo-kit", "design-system", "layout"])
+        self.assertEqual(seams.asked_commands, ["brief", "seo-guide", "logo-kit", "design-system", "og-image", "layout"])
         self.assertEqual(Path(seams.asked_root), Path(self.root), "the project's own pin decides which core is read")
         self.assertFalse(report["ready"])
         with self.assertRaises(UsageError) as caught:
@@ -546,7 +583,7 @@ class ProtectedFilesTest(StoreTestCase):
     def test_an_unchanged_run_is_not_affected(self):
         seams, result = self.run_with(lambda root: None)
         self.assertEqual(result["reason"], "completed")
-        self.assertEqual(len(seams.commits), 1)
+        self.assertEqual(len(seams.commits), 2)
 
     def test_ctrl_c_ends_the_run_as_interrupted_with_an_end_event(self):
         self.count += 1
@@ -584,7 +621,7 @@ class ProtectedFilesTest(StoreTestCase):
     def test_the_kit_commit_carries_the_limits_of_the_definition(self):
         seams, result = self.run_with(lambda root: None)
         self.assertEqual(result["reason"], "completed")
-        self.assertEqual(seams.commit_limits, [{"max_files": 40, "max_text_bytes": None}])
+        self.assertEqual(seams.commit_limits, [{"max_files": 40, "max_text_bytes": None}, {"max_files": 5, "max_text_bytes": None}])
 
     def test_a_step_may_add_to_gitignore(self):
         seams, result = self.run_with(lambda root: (root / ".gitignore").write_text("layout-proposals*.html\n"))
@@ -737,7 +774,8 @@ class DefinitionValidationTest(unittest.TestCase):
 
     def test_commit_options_are_validated(self):
         for key, value in (("extensions", ["svg", ".png"]), ("extensions", []), ("extensions", "svg"),
-                           ("max_file_bytes", 0), ("max_file_bytes", "5"), ("max_file_bytes", True)):
+                           ("max_file_bytes", 0), ("max_file_bytes", "5"), ("max_file_bytes", True),
+                           ("html", "anything"), ("html", True)):
             definition = self.definition()
             definition["steps"][3]["commit"][key] = value
             with self.subTest(key=key, value=value):
@@ -1070,7 +1108,7 @@ class ResumeAndRecordTest(StoreTestCase):
         self.assertTrue(record_path.is_file())
         self.assertTrue(paths.is_machine_local_record("workflow-run.json"))
         data = json.loads(record_path.read_text())
-        self.assertEqual([s["status"] for s in data["steps"]], ["done", "done", "done", "failed", "pending", "pending"])
+        self.assertEqual([s["status"] for s in data["steps"]], ["done", "done", "done", "failed", "pending", "pending", "pending"])
         self.assertEqual(data["inputs"], INPUTS)
         self.assertNotIn("token", json.dumps(data))
         self.assertIsInstance(data["started_at"], int)
@@ -1082,9 +1120,9 @@ class ResumeAndRecordTest(StoreTestCase):
         self.assertEqual(result["reason"], "completed")
         self.assertNotIn("project", seams2.calls)
         self.assertNotIn("intake", seams2.calls)
-        self.assertEqual([c[0] for c in seams2.calls], ["logo-kit", "design-system", "layout"])
+        self.assertEqual([c[0] for c in seams2.calls], ["logo-kit", "design-system", "og-image", "layout"])
         running = [e["step"] for e in events if e["event"] == "step" and e["status"] == "running"]
-        self.assertEqual(running, ["logo-kit", "design-system", "layouts"])
+        self.assertEqual(running, ["logo-kit", "design-system", "og-image", "layouts"])
         self.assertEqual(workflow.status(self.root)["run"]["status"], "completed")
 
     def test_resume_takes_provider_and_repository_from_the_record(self):
@@ -1264,7 +1302,7 @@ class BaselineTest(StoreTestCase):
         (self.root / ".git" / "hooks" / "pre-push").unlink()
         seams, result = self.resumed()
         self.assertEqual(result["reason"], "completed")
-        self.assertEqual([c[0] for c in seams.calls if isinstance(c, tuple)], ["logo-kit", "design-system", "layout"])
+        self.assertEqual([c[0] for c in seams.calls if isinstance(c, tuple)], ["logo-kit", "design-system", "og-image", "layout"])
 
     def test_a_failed_step_does_not_move_the_baseline(self):
         self.go(self.seams(mutate={"logo-kit": self.tamper}))
@@ -1701,6 +1739,23 @@ class ExportTest(KitFixture):
         with self.assertRaises(UsageError):
             workflow.export(self.root, "logo-kit", alone, file="logo-horizontal.svg")
         self.assertFalse(os.path.exists(alone))
+
+    def test_html_that_is_not_plain_meta_tags_stays_out_when_the_step_commits_with_html_meta_tags(self):
+        definition = workflow.load_definition("static-site")
+        commit = next(s for s in definition["steps"] if s["id"] == "logo-kit")["commit"]
+        commit["extensions"] = ["svg", "png", "html"]
+        commit["html"] = "meta-tags"
+        (self.kit_dir / "tags.html").write_text('<meta property="og:title" content="Acme">\n')
+        (self.kit_dir / "evil.html").write_text('<meta property="og:title" content="Acme">\n<script>x()</script>\n')
+        to = self.dest("html.zip")
+        with mock.patch.object(workflow, "load_definition", lambda name: definition):
+            result = workflow.export(self.root, "logo-kit", to)
+            self.assertEqual((result["files"], result["skipped"]), (4, 1))
+            with self.assertRaises(UsageError):
+                workflow.export(self.root, "logo-kit", self.dest("alone.html"), file="evil.html")
+        names = self.names_in(to)
+        self.assertIn("kit-logomarca/tags.html", names)
+        self.assertNotIn("kit-logomarca/evil.html", names)
 
     def test_a_file_the_secret_scan_flags_stays_out(self):
         self.flagged.add("cores.png")
