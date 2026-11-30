@@ -91,8 +91,8 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
 | `suppress_notifications` | bool or array | `false` | `false` = none suppressed; `true` = all suppressed; `["info"]` = suppress by type |
 | `session_summary_max_days` | number | `30` | Days before session-summary entries are trimmed |
 | `session_summary_max_entries` | number | `30` | Maximum number of entries in session-summary.md |
-| `docs_stale_after_days` | number | `30` | Days before project.md, session-summary.md, and the last health check are considered stale |
-| `auto_update` | bool | `true` | Auto-update dev-team-agents when a new version is detected; no effect in a bound project, where the hook notifies either way and names `devteam update` (consent key) |
+| `docs_stale_after_days` | number | `30` | Days before session-summary.md (session start) and project.md (the health check) are considered stale |
+| `auto_update` | bool | `true` | Auto-update dev-team-agents when a new version is detected; no effect in a bound project, where the hook notifies either way and the app's update banner runs `devteam update` (consent key) |
 | `update_check_interval_hours` | number | `24` | Hours between update checks |
 | `model_max_tokens` | number | `0` | Context window for the context percentage. `0`/`null` = auto (the running model's window); a positive number pins it |
 | `session_no_commit_turns` | number | `8` | Turns of work with a dirty tree and no commit before a one-time-per-session warning |

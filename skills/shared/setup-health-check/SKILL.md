@@ -25,7 +25,7 @@ Run a structured audit of the dev-team-agents installation in a project. Checks 
    - FIX items that touch `.gitignore` (legacy migration): ask confirmation
    - All other FIX items: apply without asking
 5. Close every finding under the Resolution Rule below — nothing leaves the run as an open remark
-6. Write today's date (`YYYY-MM-DD`) to the `last_health_check` key of `state.json` in the resolved state directory — the snippet is Step 4 of `commands/health-check.md`. In a bound project that directory is not `.dev-team-agents/user-data/` (see `references/checks-list.md` § Before Category 1), and writing there leaves `session-start.sh` warning forever. Never write the legacy `.last-health-check` file: Category 3 classifies it as a marker to migrate into `state.json`. `session-start.sh` reads that key to warn when a project has gone `docs_stale_after_days` (default `30`) without a health check — see `CLAUDE-md/notifications.md`. This step runs even when all categories pass.
+6. Write today's date (`YYYY-MM-DD`) to the `last_health_check` key of `state.json` in the resolved state directory — the snippet is Step 4 of `commands/health-check.md`. In a bound project that directory is not `.dev-team-agents/user-data/` (see `references/checks-list.md` § Before Category 1), and writing there leaves `session-start.sh` warning forever. Never write the legacy `.last-health-check` file: Category 3 classifies it as a marker to migrate into `state.json`. `session-start.sh` raises `health_check.never` while that key is absent — see `CLAUDE-md/notifications.md`. This step runs even when all categories pass.
 
 ## Resolution Rule
 

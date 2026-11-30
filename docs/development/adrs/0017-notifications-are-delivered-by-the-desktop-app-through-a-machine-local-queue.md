@@ -3,6 +3,7 @@
 **Date:** 2026-09-29
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
+**Amended by:** [ADR-0078](0078-notification-titles-and-click-actions-are-chosen-by-the-desktop-app-from-the-notification-code.md) (the banner title and what a click does)
 
 ## Context
 

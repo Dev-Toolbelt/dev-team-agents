@@ -186,7 +186,7 @@ Three keys are treated as explicit consent settings:
 | Key | Meaning |
 |-----|---------|
 | `telemetry` | Anonymous usage reporting |
-| `auto_update` | Automatic update application (v2 installs); no effect in a bound project, where the update notice names `devteam update` |
+| `auto_update` | Automatic update application (v2 installs); no effect in a bound project, where a click on the update notice opens the app's update banner (`devteam update`) |
 | `branch_overlap_active` | Periodic fetch to warn about overlapping edits on teammates' branches |
 
 They are special because missing values are treated conservatively on existing installs. In practice, absent consent is read as disabled until the user explicitly records a choice. Exception: in a v3 project (global store), `branch_overlap_active` resolves to `true` unless you set it — turn it off with `devteam prefs set branch_overlap_active false --scope project`.

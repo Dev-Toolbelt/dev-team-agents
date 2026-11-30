@@ -11,7 +11,7 @@ description: Dev Team Agents notifications — hooks queue them, the desktop app
 hook ──devteam_notify──▶ <state-dir>/notifications.jsonl ──devteam notifications watch──▶ desktop app ──▶ native notification + bell
 ```
 
-- **Hooks raise them; agents do not.** A hook appends one record through `scripts/hooks/lib/notify.sh`. The desktop app streams the queue and shows each record as an OS notification titled with the project's name (ADR-0017).
+- **Hooks raise them; agents do not.** A hook appends one record through `scripts/hooks/lib/notify.sh`. The desktop app streams the queue and shows each record as an OS notification (ADR-0017). It picks the title and the click action from the `code` (ADR-0078): `<project> | Dev Team Agents` for a project's notice, `Dev Team Agents` for `update.*`.
 - **Never print a `DEV TEAM AGENTS` box.** Hook stdout never reached the user — `SessionStart` stdout is model context, `Stop` stdout is not shown — and a box in an agent's reply is noise the hook already covers. The format is retired.
 - The `[DEVTEAM:*]` markers a hook prints (`FIRST_TIME_SETUP`, `SESSION_BANNER`, `SYMLINK_BROKEN`, `TEST_SCOPE_RULE`) are **instructions to you**, not notifications. Act on them as their own rules say.
 
@@ -20,19 +20,18 @@ hook ──devteam_notify──▶ <state-dir>/notifications.jsonl ──devteam
 | Level | Use for |
 |-------|---------|
 | `info` | Tips, suggestions, an update available or applied, a pending `devteam upgrade`, work without a commit |
-| `warning` | Context approaching its limit, stale docs or health check |
-| `critical` | Context at or past its limit, broken links (the dev-team is not loaded) |
+| `warning` | Context approaching its limit, a stale session summary, a health check never run |
+| `critical` | Context at or past its limit |
 
-`critical` stays on screen until dismissed where the OS allows it. The banner's title is the project's name alone — no level prefix; a backlog summary that holds a `critical` record leads its body with that record's message. Every message is rendered in the user's `language` (`en`, `pt-BR`, `es`; others fall back to English).
+`critical` stays on screen until dismissed where the OS allows it. The banner's title carries no level prefix; a backlog summary that holds a `critical` record leads its body with that record's message. Every message is rendered in the user's `language` (`en`, `pt-BR`, `es`; others fall back to English).
 
 ## What raises what
 
 | Code | Level | Raised by | Once per |
 |------|-------|-----------|----------|
-| `update.available` / `update.applied` | info | `session-start.sh` (update check) | version pair |
-| `symlinks.broken` | critical | `session-start.sh` | day |
-| `docs.project_stale`, `docs.session_summary_stale` | warning | `session-start.sh` | day |
-| `health_check.stale`, `health_check.never` | warning | `session-start.sh` | day |
+| `update.available` / `update.applied` | info | `session-start.sh` (update check) | new version |
+| `docs.session_summary_stale` | warning | `session-start.sh` | day |
+| `health_check.never` | warning | `session-start.sh` | day |
 | `layout.upgrade_available` | info | `session-start.sh` | day |
 | `context.warning`, `context.critical` | warning / critical | `stop/04-notifier.sh` | session (expires after 2 h) |
 | `session.uncommitted` | info | `stop/04-notifier.sh` | session |
@@ -42,9 +41,11 @@ hook ──devteam_notify──▶ <state-dir>/notifications.jsonl ──devteam
 | `tasks.pr_created` | info | `stop/00b-task-board.sh` | PR/MR |
 | `tasks.session_abandoned` | warning | `session-end.sh` | session |
 
+A click on `update.available` opens the app's update banner, whose button runs `devteam update`; a click on `health_check.never` opens the project and runs `devteam doctor <path>`, which stamps `last_health_check`. Broken links reach the agent only, through the `[DEVTEAM:SYMLINK_BROKEN]` marker.
+
 The four `tasks.*` messages name the session by its provider title, quoted and cut to 15 characters (`Sessão "Notificações do…": …`), or by the first 8 characters of its id when it has no title. `tasks.pr_created` also names the PR/MR number (e.g. `#123` for GitHub, `!456` for GitLab). Where each provider keeps the title: `docs/providers.md`.
 
-Thresholds come from preferences: `context_window_percent_warning`, `context_window_percent_limit`, `model_max_tokens`, `session_no_commit_turns`, `docs_stale_after_days`. `model_max_tokens` is `0` (auto) by default: the hook measures against the running model's window, reported by the provider or looked up in `scripts/lib/model-context.json`; a positive number pins it. Messages are rendered by the hook in `language`.
+Thresholds come from preferences: `context_window_percent_warning`, `context_window_percent_limit`, `model_max_tokens`, `session_no_commit_turns`, `docs_stale_after_days` (session summary only). `model_max_tokens` is `0` (auto) by default: the hook measures against the running model's window, reported by the provider or looked up in `scripts/lib/model-context.json`; a positive number pins it. Messages are rendered by the hook in `language`.
 
 ## Suppression
 
@@ -61,6 +62,8 @@ One exception: `update.available` ignores the level list and is skipped only by 
 The app's own **Pause** only silences banners for that app session; paused notices still land in the bell.
 
 ## Raising a new one (hook authors)
+
+Add the code to the table above and to the user-facing catalog `docs/notifications.md` (and its `.pt-BR.md` mirror) in the same change; a test fails when a raised code is missing there.
 
 ```bash
 . "${SCRIPT_DIR}/lib/notify.sh"

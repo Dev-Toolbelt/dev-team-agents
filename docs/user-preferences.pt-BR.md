@@ -186,7 +186,7 @@ Três chaves são tratadas como configurações explícitas de consentimento:
 | Chave | Significado |
 |-------|-------------|
 | `telemetry` | Relato anônimo de uso |
-| `auto_update` | Aplicação automática de updates (instalações v2); sem efeito em um projeto vinculado, onde o aviso de atualização indica `devteam update` |
+| `auto_update` | Aplicação automática de updates (instalações v2); sem efeito em um projeto vinculado, onde um clique no aviso de atualização abre a faixa de atualização do app (`devteam update`) |
 | `branch_overlap_active` | Fetch periódico para avisar sobre edições sobrepostas em branches de colegas |
 
 Elas são especiais porque valores ausentes são tratados de forma conservadora em instalações já existentes. Na prática, ausência de consentimento é lida como desativado até o usuário registrar a escolha explicitamente. Exceção: num projeto v3 (store global), `branch_overlap_active` resolve para `true` a menos que você o defina — desligue com `devteam prefs set branch_overlap_active false --scope project`.

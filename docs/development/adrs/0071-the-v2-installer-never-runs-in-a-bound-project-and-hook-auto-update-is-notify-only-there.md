@@ -3,6 +3,7 @@
 **Date:** 2026-11-27  
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
+**Amended by:** [ADR-0078](0078-notification-titles-and-click-actions-are-chosen-by-the-desktop-app-from-the-notification-code.md) (decision 3: the notice names no command; a click opens the app's update banner, which runs `devteam update`)  
 **Related:** [ADR-0008](0008-project-identity-via-committed-project-json-and-three-personal-preference-layers.md) (`auto_update` is a consent key carried into v3), [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md) (the desktop app asks consent for it)  
 **Applies to:** `scripts/install.sh`, `scripts/hooks/lib/update-check.sh`, `scripts/hooks/session-start.sh`, `scripts/lib/bound-project-guard.sh`, `scripts/lib/strip-tarball.sh`, `.gitattributes`, `.github/scripts/ci/slim-bootstrap.sh`
 

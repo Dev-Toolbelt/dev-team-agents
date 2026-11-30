@@ -9,8 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Notifications have new titles, texts and click actions (ADR-0078).** Banners read `<project> | Dev Team Agents`, or `Dev Team Agents` for `update.available`, `update.applied` and the backlog summary. A click on `update.available` opens an update banner whose **Update now** button runs `devteam update`; a click on `health_check.never` opens the project and runs `devteam doctor <path>`, and the project page has a **Health check** button. The app asks GitHub for the newest release (`devteam update --check`) when its main screen opens. `devteam doctor <path>` now records `last_health_check`. New texts for `update.available`, `update.applied`, `docs.session_summary_stale`, `health_check.never` and `session.uncommitted`, in English, Portuguese and Spanish. Catalog: `docs/notifications.md`.
+
+### Removed
+- **Three notifications are no longer raised:** `symlinks.broken` (the agent still gets the `[DEVTEAM:SYMLINK_BROKEN]` marker), `docs.project_stale` and `health_check.stale`.
+
 ### Fixed
 - **A release no longer ends red on the Homebrew formula PR.** The `open-formula-pr` job of `release.yml` tried to open a pull request with the formula bump, which the organisation does not allow GitHub Actions to do, so every `vX.Y.Z` run failed there even when everything it published was fine. The job is removed: `packaging/homebrew/devteam.rb` stays a template on main, as its tests require, and the verified formula goes only to the tap. `packaging/README.md` and ADR-0028 no longer ask for that permission or for a formula PR to be merged. The `release/homebrew-formula-*` branches earlier releases pushed are left in place.
+
+### JSON contract
+Written under this fixed heading because ADR-0014 § 2 step 3 requires it whenever an output shape or an exit code moves. **Contract version: `1` → `1` (unchanged).**
+
+- **Notification queue records (`devteam notifications list/watch --json`): the `code` values `symlinks.broken`, `docs.project_stale` and `health_check.stale` are no longer produced.** The record shape is unchanged; a client that switches on those codes never sees them again (ADR-0078).
 
 ---
 

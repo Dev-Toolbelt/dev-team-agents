@@ -50,9 +50,16 @@ CLI never rewrites the queue a hook may be appending to. Both are machine-local 
 
 The app runs one `watch` in its **main process** — so it keeps working with the window closed —
 restarts it with a doubling backoff (1 s → 60 s, reset only after a child has stayed up 30 s) and a
-90 s heartbeat watchdog, shows each record titled with the project's name, and acknowledges it on
-display, one `ack` at a time. A backlog of more than three records — what piled up while the app was
-closed — gets one summary banner instead of one each; every record still lands in the bell. A `watch`
+90 s heartbeat watchdog, shows each record, and acknowledges it on display, one `ack` at a time. A
+backlog of more than three records — what piled up while the app was closed — gets one summary banner
+titled `Dev Team Agents` instead of one each; every record still lands in the bell.
+
+**Title and click action come from the `code`** (ADR-0078, `app/src/shared/notificationActions.ts`):
+`<project> | Dev Team Agents` for a project's notice, `Dev Team Agents` for `update.available` and
+`update.applied`. A click on `update.available` opens the app's update banner (its button runs
+`devteam update`); a click on `health_check.never` opens the project and runs `devteam doctor <path>`;
+any other click opens the notice's project. The record carries no title or action field. Every code,
+message, trigger and click is cataloged for users in `docs/notifications.md` (+ `.pt-BR.md`). A `watch`
 that exits 3 (a store this app may not migrate) is reported as unavailable with the CLI's own words,
 not retried.
 
@@ -60,7 +67,7 @@ not retried.
 
 | Hook | Notifications |
 |------|--------------|
-| `session-start.sh` | Update available/applied, broken links, stale `project.md`, stale session summary, stale or never-run health check, `devteam upgrade` pending |
+| `session-start.sh` | Update available/applied, stale session summary, never-run health check, `devteam upgrade` pending. Broken links go to the agent only (`[DEVTEAM:SYMLINK_BROKEN]`) |
 | `stop/04-notifier.sh` | Context window warning/critical, uncommitted progress, tip of the day |
 | `post-tool-use/01-task-board.sh`, `pre-tool-use/04-task-board.sh` | `tasks.session_done` (info) — a session's last open task was completed; once per session; a pass that releases the last task in review raises it too |
 | `post-tool-use/01-task-board.sh`, `stop/00b-task-board.sh` | `tasks.review_findings` (warning) — a review window recorded `findings > 0`; once per window (dedupe key `tasks.review_findings:<session>:<window>`) |
@@ -96,12 +103,12 @@ Each level fires **once per session** and expires after 2 hours. The retired
 `transcript_multiplier` key is no longer in the schema (see `RETIRED_KEYS` in
 `scripts/lib/devteam/prefs.py`).
 
-### Health Check Staleness
+### Health Check Never Run
 
 `session-start.sh` reads `last_health_check` from `state.json` — written by `/devteam:health-check`
-on every run. `health_check.stale` when older than `docs_stale_after_days`;
-`health_check.never` when absent but the project is in motion (`docs/project.md` or a session
-summary exists). Both once per day.
+and by `devteam doctor <path>` (the app's Health check button). `health_check.never` when absent but
+the project is in motion (`docs/project.md` or a session summary exists), once per day. An old date
+raises nothing.
 
 ### Uncommitted-Progress Warning
 
