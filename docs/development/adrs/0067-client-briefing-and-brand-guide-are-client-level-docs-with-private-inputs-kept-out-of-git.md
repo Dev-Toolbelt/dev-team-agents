@@ -30,6 +30,11 @@ A client-kickoff routine was validated in a client-site project: a prompt turns 
 
 **Amended 2026-11-29.** A fifth client-level key: `seo-guide` (owner `seo-specialist`; `product/seo-guide.md` in `development`, `seo-guide.md` in `gated`), written by `/devteam:seo-guide` from the `client-briefing` doc and never from the client's own files. It owns the search guidance for the client's site (intents and keyword hypotheses, architecture, per-page guidance, structured data, AI answers, measurement, open items); the rules it applies stay in `seo-optimization` (ADR-0066). It is committed like the briefing, so decision 4 on personal identifiers applies to it unchanged, and an earlier guide is kept as `seo-guide-v<N>`.
 
+**Amended 2026-11-30.** `og-image/` beside the `brand-guide` doc is a committed, regenerable client output
+written by `/devteam:og-image`. Unlike `layout-proposals` (decision 9) and `kit-logomarca/` (decision 10) it is
+not archived as `-v<N>`: git history keeps the committed versions, and the step refuses to overwrite
+uncommitted changes in that directory.
+
 ## Consequences
 
 ### Positive

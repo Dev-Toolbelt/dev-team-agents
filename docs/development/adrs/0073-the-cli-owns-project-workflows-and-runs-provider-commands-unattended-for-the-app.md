@@ -4,15 +4,15 @@
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0011](0011-two-distribution-channels-and-the-desktop-app-as-a-cli-client.md), [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md), [ADR-0023](0023-integrations-are-account-level-connections-whose-network-calls-live-in-the-cli.md), [ADR-0030](0030-first-run-onboarding-detects-instead-of-asking-and-starts-with-a-read-only-task.md), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md)  
-**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
+**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `commands/og-image.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
 
 ## Context
 
 The desktop app gets a **New project** button whose first option is **Static site**. The user fills
 one screen (folder, GitHub repository, the client's briefing files, logo references) and the app then
 runs five steps on its own, showing progress: project setup, client briefing, logo kit, design system,
-three layout proposals. (Six since 2026-11-29: an SEO guide comes third; see the amendment in
-section 1.)
+three layout proposals. (Six since 2026-11-29: an SEO guide comes third; seven since 2026-11-30: the social
+share image comes after the design system; see the amendments in section 1.)
 
 Four things the app cannot do today stand between that and the code:
 
@@ -59,6 +59,20 @@ steps no longer match the definition, so `--resume` refuses it (section 3) and t
 run in the same folder: its project step repeats nothing that is done, but the briefing and the
 later steps run again, each keeping the earlier document as a numbered version where its command
 does.
+
+**Amended 2026-11-30.** `static-site` gains a step after `design-system` and before `layouts`: the social
+share image, `og-image` (`/devteam:og-image`). It writes the `og-image/` directory beside the `brand-guide`
+doc: `og-image.png` (sized per the share-preview rules, `skills/design/seo-optimization/references/share-preview-rules.md`), the editable `og-image.svg` and `og-tags.html` with the image's
+`og:image*` tags, `twitter:card` and `twitter:image:alt`. The engine commits the png, svg and html. It sits after the design
+system because it needs the logo master, the brand colours and the typeface, and those exist only then.
+The logo kit reads no briefing and only reconstructs the logo; the SEO step runs before the logo exists
+and writes documents. Its directory is overwritten on every run rather than versioned, the exception ADR-0067
+records: git history keeps the committed versions. The step replaces only its three files and leaves other
+files in `og-image/` alone. When `og-image/` has uncommitted changes it stops: an Open Decision when
+unattended, a question when attended. The commit block gained an opt-in HTML meta-tag check
+(`html: meta-tags`, in `project_step.py`), so `og-tags.html`, model output built from untrusted briefing
+text, is committed only when every non-empty line is one escaped `og:` or `twitter:` meta tag and every
+URL-valued property (`og:url`, `og:image` and its `:url`/`:secure_url`, `twitter:image`) is https.
 
 The app starts `run` through its existing stream reader and stops it the way it stops
 `notifications watch`: **closing stdin**. The CLI then terminates the provider child, marks the step

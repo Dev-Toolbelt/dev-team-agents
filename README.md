@@ -27,7 +27,7 @@ Each agent has a defined role, expertise, and workflow integration. What makes i
 
 The first task only reads your code: audit a module, or review your latest changes, in the provider's read-only mode.
 
-**New project > Static site** starts a client site from one screen: pick the folder, the GitHub repository, the client's briefing files and logo references, and the app sets the project up, creates the repository and runs the briefing, the SEO guide, the logo kit, the design system and three layout proposals, showing each step as it goes.
+**New project > Static site** starts a client site from one screen: pick the folder, the GitHub repository, the client's briefing files and logo references, and the app sets the project up, creates the repository and runs the briefing, the SEO guide, the logo kit, the design system, the social share image and three layout proposals, showing each step as it goes.
 
 ### CLI only
 
@@ -142,7 +142,7 @@ Both install for your user only, put `devteam` on your PATH and install the fram
 | See which sprint tasks are ready, blocked or claimed, and the waves their dependencies imply | `devteam backlog ready` |
 | Check a sprint file's dependency graph (cycles, unknown ids, out-of-order waves) | `devteam backlog lint` |
 | See cost and reliability per agent and command, with suggestions you decide | `devteam insights report` |
-| Create a client site project and run its first steps unattended: repository, briefing, SEO guide, logo kit, design system, layouts (the app's **New project** does the same) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
+| Create a client site project and run its first steps unattended: repository, briefing, SEO guide, logo kit, design system, social share image, layouts (the app's **New project** does the same) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Compare the branch diff with the base branch's ADRs and reuse rules before a PR (`--base <ref>`, `--json`) | `devteam check` |
 | List candidate rules from past corrections and resolved PR review threads (nothing is written) | `devteam mine sessions` · `devteam mine reviews` |
 | Update every bound project at once (it then removes the core versions nothing uses, keeping the previous one for a rollback; `--no-gc` keeps them all). A project a workflow is running in is skipped and reported | `devteam update` |
@@ -242,11 +242,12 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:brand` | Visual identity — brand guide and design system from the client's logo (ui-ux-designer) |
 | `/devteam:layout` | Three distinct flow-only layout proposals from a reference folder (briefing, references, logos) for client approval, a full mobile flow per direction, saved locally, or published as a private Artifact on Claude Code with `--publish` (ui-ux-designer) |
 | `/devteam:logo-kit` | Faithful reconstruction of the client's existing logo from one reference, with a flat finish: vector master, layout and contrast variants and a color board, written to a committed `kit-logomarca/` directory; shown as a private Artifact on Claude Code unless `--local` is passed |
+| `/devteam:og-image` | The client's default social share image, sized per the share-preview rules, with the headline and CTA line from the briefing, the logo master and the brand colours, written to `og-image/` beside the brand guide, with an editable SVG and `og-tags.html` (the image's Open Graph and Twitter tags); overwritten on every run, but uncommitted changes in that directory are never overwritten; shown as a private Artifact on Claude Code unless `--local` is passed (ui-ux-designer) |
 | `/devteam:design-system` | One self-contained design system document from the client's logo and, optionally, a briefing; from a logo kit it also reads the kit's color board and is where its colors are written down (ui-ux-designer) |
 | `/devteam:design` | UI/UX design — ui-ux-designer |
 | `/devteam:relayout` | Redesign an existing screen to match visual references — ui-ux-designer + frontend-developer, mandatory reference/target-screen gate, isolated worktree, automatic post-execution review |
 | `/devteam:seo` | SEO quality gate — seo-specialist (technical, on-page, Core Web Vitals, structured data, AI search (AEO/GEO)) |
-| `/devteam:seo-guide` | SEO guide for a site not built yet, written from the client briefing: search intents and keyword hypotheses, site architecture, guidance per page, structured data, AI answers (AEO/GEO), measurement and open items (seo-specialist) |
+| `/devteam:seo-guide` | SEO guide for a site not built yet, written from the client briefing: search intents and keyword hypotheses, site architecture, guidance per page, share (Open Graph) text tags, structured data, AI answers (AEO/GEO), measurement and open items (seo-specialist) |
 | `/devteam:fix` | Bug fix — relevant developer(s) → test-specialist |
 | `/devteam:refactor` | Refactoring — software-architect plans, then developer(s) execute |
 | `/devteam:architect` | Architecture decisions and ADRs — software-architect |

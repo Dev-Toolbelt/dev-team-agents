@@ -22,6 +22,14 @@ Sites and online stores built with the framework need to appear in AI answers: G
 
 **Amended 2026-11-29.** The skill has a second output besides the Quality Gate: the SEO guide, a planning document `seo-specialist` writes from the client briefing before a site exists (`/devteam:seo-guide`, the `seo-guide` document key, shaped by `references/seo-guide-structure.md`). Decision 1 holds for it: AEO and GEO are sections of that one guide, written by the same agent from the same skill, and the reference owns only the document's shape. It names the section or reference each recommendation comes from and repeats no rule. The guide states no search volume, ranking or forecast, since it is written without web access and before there is anything to measure, and it carries no `BLOCKER`, `ISSUE` or verdict, which belong to the gate. The AI-crawler policy of decision 6 keeps one record: when a PRD already holds it, the guide cites it and does not open it again.
 
+**Amended 2026-11-30.** Share-preview rules (Open Graph and Twitter Card text lengths, tags and image
+rules) have one home, `references/share-preview-rules.md`; `share-preview-check.md` and
+`seo-guide-structure.md` take their numbers from it. The skill's `BLOCKER` list is closed:
+share-preview findings are `ISSUE`s, and the crawler block stays the only share-preview `BLOCKER`. Official
+rows (legacy, search-excerpt) and heuristic rows, including the checks of opengraph.xyz and similar tools,
+are never more than an `ISSUE`, as decision 3 requires. The SEO guide specifies the `og:` and `twitter:` text tags per page type; the `og-image` step
+(ADR-0073) owns the image tags.
+
 ## Rationale
 
 - Google states that its AI features have no additional requirements, so a separate GEO rule set would hold a second copy of the same facts (`llms.txt`, schema, crawler tokens) and drift.
