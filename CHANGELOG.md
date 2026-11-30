@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- **A release no longer runs the whole CI a second time (ADR-0079).** Pushing a tag ran every CI job again on a commit `main` had just tested; `release.yml` now waits for that `main` run instead (`ci-passed`) and builds nothing unless it ended green, so a release can no longer publish beside a red CI either. A tag on a commit `main` never tested is refused. The tag's name is checked by its own small workflow, `tag-name.yml`. Runs of `main` are no longer cancelled by a newer merge, so every commit a release can tag gets a verdict.
+- **Jobs that never got a runner are re-run by themselves.** `ci-retry.yml` re-runs the failed jobs of a CI or Release run when every one of them failed with "not acquired by Runner", up to attempt 4. A failing test is never retried.
+- **CI asks for fewer macOS runners.** The three macOS provider-contract jobs, each under a minute of work, are one job that runs the three providers in turn and names the failed ones; Linux keeps one job per provider.
 - **Notifications have new titles, texts and click actions (ADR-0078).** Banners read `<project> | Dev Team Agents`, or `Dev Team Agents` for `update.available`, `update.applied` and the backlog summary. A click on `update.available` opens an update banner whose **Update now** button runs `devteam update`; a click on `health_check.never` opens the project and runs `devteam doctor <path>`, and the project page has a **Health check** button. The app asks GitHub for the newest release (`devteam update --check`) when its main screen opens. `devteam doctor <path>` now records `last_health_check`. New texts for `update.available`, `update.applied`, `docs.session_summary_stale`, `health_check.never` and `session.uncommitted`, in English, Portuguese and Spanish. Catalog: `docs/notifications.md`.
 
 ### Removed

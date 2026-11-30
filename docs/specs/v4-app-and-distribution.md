@@ -64,9 +64,10 @@ a recorded run, not a channel. Nothing here asserts an install from a published 
 `winget validate`, a winget acceptance, a release-workflow run, or a running app.
 
 One more boundary, because every `[MET]` below that says "in CI" inherits it: `ci.yml`'s `push`
-trigger is `branches: [main]` plus `tags: ["**"]`, and every other branch is covered by
-`pull_request` only. So the coverage of every CI-asserted criterion here is **every pull request,
-plus pushes to `main` and to tags** — never "every push"; a branch with no open PR gets no CI at all.
+trigger is `branches: [main]`, every other branch is covered by `pull_request` only, and a tag runs
+no CI (`release.yml` waits for the CI run of `main` on the tagged commit instead). So the coverage of
+every CI-asserted criterion here is **every pull request, plus pushes to `main`** — never "every
+push"; a branch with no open PR gets no CI at all.
 
 ### Acceptance Criteria
 
@@ -1007,6 +1008,10 @@ limits**: POSIX permission bits, the SIGTERM escalation, `HOMEBREW_PREFIX`, the 
 that production itself disables on win32, and the python-shebang `real-cli` suite. `PASS_THROUGH_ENV` was
 never widened to carry a test variable; that shortcut would have admitted arbitrary code into a spawned
 child, and the fixture problem was solved on the fixture's side instead.
+- 2026-11-30 | main session | **The CI-coverage boundary restated; no mark moved.** A tag no longer runs
+  `ci.yml`: `release.yml` waits (`ci-passed`) for the CI run of `main` on the tagged commit. The coverage
+  of every CI-asserted criterion is therefore "every pull request, plus pushes to `main`", without "and to
+  tags". No criterion relied on the tag run.
 
 ---
 Review the criteria above — tell me if anything needs to change before this becomes a sprint task.
