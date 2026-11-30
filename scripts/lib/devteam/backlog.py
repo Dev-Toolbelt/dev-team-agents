@@ -51,7 +51,9 @@ _TASK_ID = re.compile(r"\bTASK-\d+\b")
 _TASK_HEAD = re.compile(r"^### (?=TASK-\d+)", re.M)
 _FIELD = re.compile(r"^\*\*(?P<key>[A-Za-z ]+)\*\*:[ \t]*(?P<value>.*)$", re.M)
 # A second `**Field**:` on a field's line: `_FIELD` reads only the first, so the rest are lost.
-_PACKED_FIELD = re.compile(r"\*\*(?P<key>[A-Za-z ]+)\*\*:")
+# A field joined on another field's line: the bold key follows a `·` or `|` separator, the shape the
+# packed sprint files used. Bold labels in free prose or comments are not fields and are left alone.
+_PACKED_FIELD = re.compile(r"[·|][ \t]*\*\*(?P<key>[A-Za-z ]+)\*\*:")
 # One character class and a literal, so a row is matched in linear time; whether its cells name a
 # task is checked afterwards. `[^|]*TASK-\d+[^|]*` backtracked quadratically on a crafted line.
 _PLAN_ROW = re.compile(r"^\|[ \t]*(?P<wave>[A-Za-z0-9]{1,16})[ \t]*\|(?P<tasks>[^|\n]*)\|", re.M)
@@ -174,7 +176,7 @@ def parse(text):
             fields.setdefault(field.group("key").strip().lower(), field.group("value").strip())
             for extra in _PACKED_FIELD.finditer(field.group("value")):
                 key = extra.group("key").strip()
-                if key not in packed:
+                if key.lower() not in {k.lower() for k in packed}:
                     packed.append(key)
         depends_raw = fields.get("depends on", "")
         depends = []

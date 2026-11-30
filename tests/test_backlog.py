@@ -247,6 +247,15 @@ class LintTest(PlainProjectCase):
         found = self.messages("### TASK-001 — a\n**Type**: Spike · **Status**: [x] Done\n**Depends on**: none\n**Status**: [ ] Pending\n")
         self.assertEqual(found, [("WARN", "TASK-001", "no Wave field")])
 
+    def test_bold_labels_in_prose_or_comments_are_not_packed_fields(self):
+        """Only a key after a `·` or `|` separator is a joined field (review finding)."""
+        for text in (
+            "### TASK-001 — a\n**Description**:\n**Risk**: high. **Mitigation**: x\n**Depends on**: none\n**Status**: [ ] Pending\n",
+            "### TASK-001 — a\n**Depends on**: none\n**Status**: [ ] Pending <!-- **Note**: x -->\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.messages(text), [("WARN", "TASK-001", "no Wave field")])
+
     def test_bold_text_inside_a_field_value_is_not_a_packed_field(self):
         found = self.messages("### TASK-001 — a\n**Depends on**: none\n**Status**: [ ] Pending — see **Notes** below\n")
         self.assertEqual(found, [("WARN", "TASK-001", "no Wave field")])
