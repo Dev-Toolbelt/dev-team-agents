@@ -62,6 +62,8 @@ class FakeIdP:
         self.oauth_emails = {"google": "oauth.person@example.com", "github": "oauth.person@example.com"}
         self.refresh_delay = 0.0
         self.fixed_code = None
+        #: what ``GET /auth/v1/settings`` reports under ``external``; the three known providers are on by default.
+        self.external = {"email": True, "google": True, "github": True}
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), self._handler())
         self.server.daemon_threads = True
         self.url = "http://127.0.0.1:{}".format(self.server.server_address[1])
@@ -260,6 +262,8 @@ class FakeIdP:
 
     def _route(self, method, path, query, body, bearer):
         bad = lambda code="invalid_credentials": (400, {"error_code": code, "msg": "x"})  # noqa: E731
+        if path == "/auth/v1/settings" and method == "GET":
+            return (200, {"external": dict(self.external), "disable_signup": False})
         if path == "/auth/v1/otp" and method == "POST":
             email = body.get("email")
             user = self.users.get(email)
