@@ -520,10 +520,10 @@ class CommitPathsTest(ProjectStepCase):
         self.assertEqual(self.committed_files(), ["ok.md"])
 
     def test_the_commit_holds_the_bytes_that_were_scanned(self):
-        (self.root / "logo.md").write_text("scanned\n")
+        (self.root / "logo.md").write_bytes(b"scanned\n")
 
         def swap_after_scan(binary, path, workdir):
-            (self.root / "logo.md").write_text("swapped after the scan\n")
+            (self.root / "logo.md").write_bytes(b"swapped after the scan\n")
             return False
 
         with mock.patch.object(project_step.SEAMS, "scan", swap_after_scan):

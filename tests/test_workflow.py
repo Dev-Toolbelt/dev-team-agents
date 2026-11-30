@@ -1340,7 +1340,7 @@ class StatusArtifactTest(StoreTestCase):
         self.assertTrue(record.save())
         rel = workflow.doc_relative_path(root, "layout-proposals")
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        (root / rel).write_text("# Layouts\n")
+        (root / rel).write_bytes(b"# Layouts\n")
         (root / rel).with_suffix(".html").write_text("<p>x</p>")
         result = workflow.artifact(root, "layouts")
         self.assertEqual([(a["key"], a["kind"]) for a in result["artifacts"]],
@@ -1511,7 +1511,8 @@ class ExportTest(KitFixture):
         swapped = []
 
         def hook(path, flags, *args, **kwargs):
-            if path == "cores.png" and not swapped:
+            # POSIX opens the name through the directory descriptor; Windows opens the whole path.
+            if os.path.basename(path) == "cores.png" and not swapped:
                 swapped.append(True)
                 target.unlink()
                 target.symlink_to(secret)
@@ -1787,6 +1788,14 @@ class ExportTest(KitFixture):
         code, _, _ = self.run_cli("--json", "workflow", "export", "logo-kit", "--to", to, "--path", str(self.root))
         self.assertEqual(code, ConflictError.exit_code)
         self.assertEqual(Path(to).read_text(), "old")
+
+    def test_the_cli_overwrites_an_existing_destination_when_asked(self):
+        from devteam import project_step
+
+        if project_step._find_gitleaks() is None:
+            self.skipTest("an export that writes is refused without gitleaks (exit 3)")
+        to = self.dest("exists.zip")
+        Path(to).write_text("old")
         code, _, _ = self.run_cli("--json", "workflow", "export", "logo-kit", "--to", to, "--overwrite",
                                   "--path", str(self.root))
         self.assertEqual(code, 0)

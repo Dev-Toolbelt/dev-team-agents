@@ -261,8 +261,10 @@ class FormulaPayloadTest(unittest.TestCase):
         # of the bottle and fail at runtime for brew users only. If this fails,
         # either move the data file out of the package or widen the formula's
         # glob — do not delete this test.
-        # A subpackage is covered only by its own `Dir[".../<name>/*.py"]` line; a
-        # non-.py file at the top only by a `Dir["scripts/lib/devteam/*<suffix>"]` line.
+        # A file in a subdirectory is covered only by that directory's own
+        # `Dir[".../<name>/*<suffix>"]` line (`.py` for a subpackage, `.json` for the
+        # workflow definitions); a non-.py file at the top only by a
+        # `Dir["scripts/lib/devteam/*<suffix>"]` line.
         package = REPO_ROOT / "scripts" / "lib" / "devteam"
         formula = FORMULA.read_text(encoding="utf-8")
         strays = sorted(
@@ -272,8 +274,10 @@ class FormulaPayloadTest(unittest.TestCase):
             and (
                 (entry.is_file() and entry.parent == package
                  and '.install Dir["scripts/lib/devteam/*{}"]'.format(entry.suffix) not in formula)
-                or (entry.is_file() and entry.parent != package and entry.suffix != ".py")
-                or (entry.is_dir() and 'Dir["scripts/lib/devteam/{}/*.py"]'.format(
+                or (entry.is_file() and entry.parent != package
+                    and 'Dir["scripts/lib/devteam/{}/*{}"]'.format(
+                        entry.parent.relative_to(package).as_posix(), entry.suffix) not in formula)
+                or (entry.is_dir() and 'Dir["scripts/lib/devteam/{}/*'.format(
                     entry.relative_to(package).as_posix()) not in formula)
             )
         )
@@ -644,6 +648,13 @@ class StagedPayloadRunTest(unittest.TestCase):
         file list. The two must be equal. (They cannot be unequal in the other
         direction: the staged tree is the only thing on `sys.path`, so nothing
         outside it is importable.)
+
+        Some modules are imported on purpose only when used (the workflow seams,
+        the notifier's window lookup). After the run, the probe imports every staged
+        module by name from the staged tree: a staged module whose own imports name a
+        sibling the formula left out fails there and is reported with its traceback.
+        What this does not cover is a module missing from the staged tree itself, which
+        nothing enumerates; the glob test and the eager imports in `cli.py` cover that.
         """
         probe = (
             "import json, runpy, sys, traceback\n"
@@ -660,10 +671,22 @@ class StagedPayloadRunTest(unittest.TestCase):
             "    status = traceback.format_exc()\n"
             "else:\n"
             "    status = None\n"
+            "import importlib, pathlib\n"
+            "package = pathlib.Path(cli).resolve().parent.parent / 'lib' / 'devteam'\n"
+            "failed = {}\n"
+            "for path in sorted(package.rglob('*.py')):\n"
+            "    rel = path.relative_to(package).with_suffix('').parts\n"
+            "    if rel == ('__init__',):\n"
+            "        continue\n"
+            "    name = '.'.join(('devteam',) + rel).replace('.__init__', '')\n"
+            "    try:\n"
+            "        importlib.import_module(name)\n"
+            "    except BaseException:\n"
+            "        failed[name] = traceback.format_exc()\n"
             "names = sorted(n for n in sys.modules"
             " if n == 'devteam' or n.startswith('devteam.'))\n"
             "sys.stderr.write('PROBE:' + json.dumps({'status': status,"
-            " 'modules': names}) + '\\n')\n"
+            " 'modules': names, 'failed': failed}) + '\\n')\n"
         )
         env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -697,6 +720,13 @@ class StagedPayloadRunTest(unittest.TestCase):
             (0, None),
             "the staged CLI failed under the probe: {}".format(report),
         )
+        self.assertEqual(
+            {},
+            report["failed"],
+            "staged modules that do not import from the staged tree: {}".format(
+                "\n".join("{}:\n{}".format(k, v) for k, v in report["failed"].items())
+            ),
+        )
 
         package = self.libexec / "scripts" / "lib" / "devteam"
         staged = sorted(
@@ -711,15 +741,11 @@ class StagedPayloadRunTest(unittest.TestCase):
         self.assertEqual(
             staged,
             imported,
-            "the staged run no longer imports every module the formula stages.\n"
+            "the probe did not import every staged module.\n"
             "staged but never imported: {}\n"
-            "This is the assertion that keeps the rest of this class honest: a "
-            "single `devteam path --json` is a complete import check for the "
-            "payload only while `devteam/cli.py` imports the package eagerly. If "
-            "imports were deliberately made lazy, this test has to be replaced by "
-            "something that still reaches every module (importing each staged "
-            "module by name in the staged tree, for instance) — not deleted, or "
-            "the payload stops being verified for whatever the lazy path skips."
+            "The probe imports each staged module by name after the run, so this "
+            "differs only when that loop was bypassed or a module was skipped; "
+            "keep the loop rather than deleting this check."
             .format(sorted(set(staged) - set(imported)) or "none"),
         )
 

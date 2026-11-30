@@ -134,11 +134,23 @@ def _parse(provider, lines, cwd):
     run = headless._Run(cwd, events.append)
     parser = headless.PARSERS[headless._entry(provider)["events"]]
     for line in lines:
-        parser(line.replace("{cwd}", str(cwd)), run)
+        parser(line.replace("{cwd}", json.dumps(str(cwd))[1:-1]), run)
     return run, events
 
 
+def _rule_form(path):
+    """``path`` as the launch settings spell it: resolved, forward slashes, a Windows drive as ``/c/…``."""
+    return headless._posix_path(Path(path).resolve())
+
+
 class LaunchMapTests(unittest.TestCase):
+    def test_a_drive_path_is_spelled_the_posix_way_literally(self):
+        # A second oracle for the drive rewrite: the expectations below are written out, not
+        # computed through `_posix_path`, so a bug in that helper cannot hide in both places.
+        self.assertEqual(headless._posix_path("C:/Users/ana/AppData"), "/c/Users/ana/AppData")
+        self.assertEqual(headless._posix_path("D:/work/site"), "/d/work/site")
+        self.assertEqual(headless._posix_path("/home/ana/site"), "/home/ana/site")
+
     def setUp(self):
         self.table = headless._load()
 
@@ -260,7 +272,7 @@ class LaunchMapTests(unittest.TestCase):
         permissions, core, machines = self._claude_permissions(home)
         # The Read tool only, on the core store only: once per spelling of its path (the resolved
         # one, and the one given when a link on the way makes them differ, as a temp folder does on macOS).
-        spellings = list(dict.fromkeys([core.resolve().as_posix(), core.as_posix()]))
+        spellings = list(dict.fromkeys([headless._posix_path(core.resolve()), headless._posix_path(core)]))
         self.assertEqual(permissions["allow"], ["Read(/%s/**)" % spelling for spelling in spellings])
         # The Read tool follows a project's skill link and judges the target by the working
         # directories, so the store is one of them; every way to write there is denied by name.
@@ -269,8 +281,8 @@ class LaunchMapTests(unittest.TestCase):
             self.assertIn("Edit(/%s/**)" % spelling, permissions["deny"])
             self.assertIn(spelling, self.write_denials)
         # The store's secrets are not under the core, and their deny rule is still there.
-        self.assertFalse(machines.resolve().as_posix().startswith(core.resolve().as_posix() + "/"))
-        self.assertTrue(any(rule.startswith("Read(/%s/" % machines) and rule.endswith("/secrets/**)") for rule in permissions["deny"]))
+        self.assertFalse(headless._posix_path(machines.resolve()).startswith(headless._posix_path(core.resolve()) + "/"))
+        self.assertTrue(any(rule.startswith("Read(/%s/" % headless._posix_path(machines)) and rule.endswith("/secrets/**)") for rule in permissions["deny"]))
         for rule in permissions["allow"]:
             self.assertTrue(rule.startswith("Read("), "nothing but reading is ever allowed ahead of an approval")
 
@@ -283,7 +295,7 @@ class LaunchMapTests(unittest.TestCase):
                 self.assertNotIn("allow", permissions, "narrower, never broader: the read stays refused")
                 self.assertNotIn("additionalDirectories", permissions)
                 self.assertFalse([path for path in self.write_denials if name in path])
-                self.assertIn("/work/site/.git", self.write_denials)
+                self.assertIn(_rule_form("/work/site") + "/.git", self.write_denials)
                 self.assertFalse([rule for rule in permissions["deny"] if rule.startswith("Edit(//")])
                 self.assertIn("Edit(.git/**)", permissions["deny"])
 
@@ -296,6 +308,9 @@ class LaunchMapTests(unittest.TestCase):
             "//server/share/core": None, "/tmp/x/../core": None, "relative/core": None, "/tmp/a\nb": None,
         }
         for given, expected in cases.items():
+            if os.name == "nt" and "\\" in given:
+                # A backslash is a separator on Windows, not a character of a name: the path is a plain one there.
+                expected = given.replace("\\", "/")
             with self.subTest(path=given):
                 self.assertEqual(headless._rule_path(given), expected)
 
@@ -318,14 +333,14 @@ class LaunchMapTests(unittest.TestCase):
             self.assertIn(path, filesystem["denyRead"])
         self.assertNotIn("~/.gitconfig", filesystem["denyRead"])
         self.assertNotIn("Read(~/.gitconfig)", deny)
-        self.assertIn("/work/site/.git", filesystem["denyWrite"])
-        self.assertIn("/work/site/.dev-team-agents", filesystem["denyWrite"])
+        self.assertIn(_rule_form("/work/site") + "/.git", filesystem["denyWrite"])
+        self.assertIn(_rule_form("/work/site") + "/.dev-team-agents", filesystem["denyWrite"])
         self.assertTrue(any(path.endswith("/secrets") for path in filesystem["denyRead"]))
 
     def test_a_cwd_with_json_special_characters_still_yields_valid_settings(self):
         argv, _ = headless.build_argv("claude", "layout", ["a.png"], cwd='/work/"odd" site')
         settings = json.loads(argv[argv.index("--settings") + 1])
-        self.assertIn('/work/"odd" site/.git', settings["sandbox"]["filesystem"]["denyWrite"])
+        self.assertIn(_rule_form('/work/"odd" site') + "/.git", settings["sandbox"]["filesystem"]["denyWrite"])
 
     def test_unverified_bounds_are_recorded(self):
         for name in ("claude", "codex"):
