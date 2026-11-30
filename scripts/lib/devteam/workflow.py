@@ -42,7 +42,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import bind as bind_module
-from . import jsonio, lock, paths, project
+from . import console, jsonio, lock, paths, project
 from .errors import ConflictError, DevteamError, UsageError
 
 _LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -411,7 +411,7 @@ def _stdin_watchable():
     """
     try:
         mode = os.fstat(sys.stdin.fileno()).st_mode
-        return stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or sys.stdin.isatty()
+        return stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or console.stdin_is_console()
     except (AttributeError, OSError, ValueError):
         return False
 
