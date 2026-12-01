@@ -35,6 +35,7 @@ Key fields:
 | `actions` | array | Named operations (e.g., `detect`, `index`) that users can trigger |
 | `status` | object | Optional script that prints `{ "summary": str, "facts": [{ "label": str, "value": str, "tone"?: "positive"\|"warning"\|"neutral" }] }`. `tone` is optional; the app renders it as a badge, and any other value is dropped |
 | `hooks` | object | Optional `pre_tool_use` and `stop` hook scripts |
+| `instructions` | string | Optional Markdown file (relative path, at most 2048 bytes) written into the agents' instruction files while the plugin is enabled. See [Instructions](#instructions) |
 | `mcp` | object | Optional MCP server the plugin provides: `server`, `command`, `args`, `env`. See [MCP Server](#mcp-server) |
 
 ## Config Field Types
@@ -99,6 +100,10 @@ sub-script conventions in `CLAUDE-md/hooks.md`:
 ## MCP Server
 
 A manifest may declare one MCP server in `mcp` (`server`, `command`, `args`, optional `env`). While the plugin is enabled, `devteam` writes the entry into the MCP config of every bound provider (`.mcp.json`, `.opencode/opencode.json`, `.codex/config.toml`) and removes it on `disable` / `unbind`; an entry the user wrote under the same name is left alone. Ownership rules and the reasoning are in ADR-0075.
+
+## Instructions
+
+A manifest may name one Markdown file in `instructions`. While the plugin is enabled, `devteam` writes its text into the instruction file of every bound provider (`CLAUDE.md` for Claude, `AGENTS.md` for opencode and Codex) between `<!-- devteam:plugin <name> -->` and `<!-- /devteam:plugin <name> -->`, and removes it on `disable` / `unbind`. Only the text between those markers is rewritten; the rest of the file is the project's. Agents load it on every turn, so keep it to what they must know to use the plugin. When a plugin replaces a retired one, enabling it also drops the retired plugin's key from the `## dev-team-agents` section and moves its settings file to quarantine. See ADR-0083.
 
 ## Settings File
 

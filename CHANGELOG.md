@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **`devteam git` reads a checkout's Git state (ADR-0082).** Seven read-only subcommands, all with `--json` and `--path`: `worktrees`, `status`, `branches`, `log`, `commit`, `diff` and `prs`. They never change the repository. Unavailable Git or GitHub is not an error: the read exits 0 with `available: false` and a `reason`.
 - **The app has a Git tab per project.** It sits after **Environment** in the project settings and has five sub-tabs: Branches, Pull requests, Changes, Commits and Worktrees. The tab is read-only. Switching worktree changes only what the tab shows, and the choice lasts for the app session.
+- Plugins can declare an `instructions` Markdown file. While the plugin is enabled, `devteam` keeps its text in each bound provider's `CLAUDE.md` / `AGENTS.md`, between `<!-- devteam:plugin <name> -->` markers, written on `bind`, `sync` and `plugin enable`, removed on `plugin disable` and `unbind`, and reported by `doctor` when missing or out of date (ADR-0083). CodeGraph ships one, so agents and subagents know the index exists.
+
+### Changed
+- Enabling CodeGraph removes the retired `GRAPHIFY:` line from the `## dev-team-agents` section and moves `plugin-settings/graphify.json` to quarantine. The health check's v3→v4 routing rewrite no longer carries `GRAPHIFY` over.
 
 ---
 

@@ -108,6 +108,8 @@ the replacement covers every case the old one did. The exception is bounded:
   protect them stay too, so nothing becomes committable by accident.
 - `bind`, `sync` and `doctor` report a settings file whose plugin no longer exists, naming the
   replacement when the core knows one (`plugins.RETIRED`), and the plugin hook dispatchers skip it.
+  Amended by ADR-0083: once the replacement is enabled, the settings file is moved to quarantine
+  (still never deleted) and the retired key leaves the `## dev-team-agents` section.
 - The CHANGELOG records the removal as a breaking change.
 - **The major bump is waived too, by the same decision.** `CLAUDE-md/versioning.md` calls a release
   that removes a skill major; this one ships as a minor. Nothing a project holds is deleted or

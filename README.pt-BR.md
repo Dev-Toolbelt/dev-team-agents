@@ -433,9 +433,9 @@ devteam plugin enable codegraph         # escreve o servidor MCP em cada provedo
 devteam plugin run codegraph index      # constrói o índice agora
 ```
 
-Reinicie a sessão do agente depois, para ela carregar o servidor. Um plugin pode declarar um servidor MCP no manifest, e `bind`, `sync` e `unbind` o mantêm em dia em todos os provedores ([ADR-0075](docs/development/adrs/0075-plugins-declare-mcp-servers-and-codegraph-replaces-graphify.md)).
+Ativá-lo também grava uma seção curta do CodeGraph no `CLAUDE.md` e no `AGENTS.md`, entre marcadores `<!-- devteam:plugin codegraph -->`, para todo agente saber que o índice existe; desativar remove essa seção. Reinicie a sessão do agente depois, para ela carregar o servidor. Um plugin pode declarar um servidor MCP e um arquivo de instruções no manifest, e `bind`, `sync` e `unbind` mantêm os dois em dia em todos os provedores ([ADR-0075](docs/development/adrs/0075-plugins-declare-mcp-servers-and-codegraph-replaces-graphify.md), [ADR-0083](docs/development/adrs/0083-plugins-declare-an-instruction-block-written-into-each-provider-s-instruction-file.md)).
 
-O plugin Graphify foi removido. Um projeto que o tinha ativado mantém o `plugin-settings/graphify.json` e o `graphify-out/` intactos; `bind`, `sync` e `doctor` avisam e apontam para o CodeGraph.
+O plugin Graphify foi removido. Um projeto que o tinha ativado mantém o `plugin-settings/graphify.json` e o `graphify-out/`; `bind`, `sync` e `doctor` avisam e apontam para o CodeGraph. Quando o CodeGraph é ativado, a linha `GRAPHIFY:` sai da seção `## dev-team-agents` e o `graphify.json` vai para a quarentena; o `graphify-out/` nunca é tocado.
 
 Todos os plugins vêm no core — sem instalação remota, sem integrações de terceiros. Para detalhes de design, autoria e comandos: [plugins/README.md](plugins/README.md) e [ADR-0019](docs/development/adrs/0019-plugins-as-manifest-declared-per-project-integrations.md).
 
