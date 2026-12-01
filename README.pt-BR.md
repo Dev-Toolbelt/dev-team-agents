@@ -27,6 +27,8 @@ Cada agente tem um papel definido, expertise e integração com workflows. O que
 
 A primeira tarefa só lê o código: auditar um módulo ou revisar suas últimas mudanças, no modo somente leitura do provedor.
 
+Nas configurações de um projeto, as integrações abrem a partir de cartões em uma grade. A aba Git pode limpar branches já mescladas e worktrees paradas, mas primeiro mostra uma prévia do que será apagado e não remove nada até você confirmar. Arquivos compose em uma subpasta, como `infra/`, podem ser mapeados para a aba Docker do projeto.
+
 **New project > Static site** começa um site de cliente a partir de uma única tela: escolha a pasta, o repositório no GitHub, os arquivos de briefing do cliente e as referências de logomarca, e o app prepara o projeto, cria o repositório e roda o briefing, o guia de SEO, o kit de logomarca, o design system, a imagem de compartilhamento social e três propostas de layout, mostrando cada etapa em andamento.
 
 ### Só a linha de comando

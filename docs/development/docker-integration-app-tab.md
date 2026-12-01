@@ -201,6 +201,13 @@ card (`aria-label="Refresh disk usage"`). While it loads the card shows `Loading
 of the tab stays usable. A usage failure (including `timeout`) shows `Problem` inside the card only; it never hides the
 Stacks section.
 
+#### 4.7 Worktree groups
+
+Stacks with a `worktree` are grouped under the heading `Isolated worktree · <path relative to the project root>`, with a
+git-branch icon. The groups use the existing `worktree` and `isolated` fields, so the CLI changes nothing for them. A
+Docker icon in the Git tab's Worktrees sub-tab opens this tab focused on that group (`focusWorktree`), which scrolls to and
+highlights it. Stacks whose folder is a mapped subfolder are attributed to their checkout (ADR-0085).
+
 ### 5. Disabling and the "why" (S59)
 
 Buttons in play: **Stop**, **Clean orphans**, per-stack **Up** and **Down**, the no-stack **Up**, per-service **Logs**, **Refresh**.
@@ -327,6 +334,10 @@ text of § 5 (the person sees what exists and why it is off). No `usage` call is
 | `permission_denied` | `Docker refused access` | `This user is not allowed to talk to the Docker engine. Add your user to the docker group (Linux) or check Docker Desktop's access settings, then press Refresh.` |
 | `timeout` | `Docker did not answer in time` | `The engine took too long to respond. Check that it is healthy, then press Refresh.` |
 
+**Docker starting.** When the CLI reports exit 3 with `could not list containers`, the tab shows `DockerStarting` instead of
+this alert: the copy `Docker isn't responding yet, it may still be starting`, a retry every 5 s (up to 6 tries) and a **Retry**
+button. After the last try the card stays, with the same button.
+
 The CLI's own `hint`/message, when the status body carries one, is shown under the body in `text-muted-foreground` (it is
 sanitized by contract and written to be actionable). A `doctor` link is out of scope here: the body ends with
 `For a full check, ask your agent to run devteam docker doctor.` in `text-xs text-muted-foreground`.
@@ -337,11 +348,17 @@ Status still renders (read-only). Above it, a warning `Alert`: title `Remote Doc
 `endpoint` comes from the sanitized `engine.endpoint`. Orphans are empty on a remote engine by contract, so the Orphans
 section does not render.
 
-#### 7.4 No compose file (S59)
+#### 7.4 No Docker in the project (S59)
 
-Requires `has_compose` (Open Decision 2). Empty state (dashed box, `Container` icon): title `This project has no compose file`, body
-`devteam looked for compose.yaml, compose.yml, docker-compose.yml and docker-compose.yaml in the project folder. Add one to run this project in containers.`
-No buttons. Disk usage still renders when the engine is available (images and volumes exist regardless).
+Requires `has_compose` (Open Decision 2). When `has_compose` is false, there are no stacks and nothing is mapped, the tab shows a
+neutral info card (`Container` icon) titled `This project doesn't use Docker`, with a secondary **Map compose files** link. The
+engine-unavailable alert of § 7.2 is suppressed in this state, so an absent engine does not read as a problem here. Disk usage
+still renders when the engine is available (images and volumes exist regardless).
+
+**Map compose files.** The dialog (`MapComposeDialog`) lists the `candidates` from `devteam docker project` as checkboxes and
+offers a browse picker restricted to the project root. Candidates are suggestions only: nothing is used until the user maps
+it. Saving runs `devteam docker map --apply`, which writes the mapping to `project.json`; the user commits that file. The
+validation, resolution order and candidate folders are in [ADR-0085](adrs/0085-compose-files-outside-the-project-root-are-mapped-in-project-json-and-stacks-are-attributed-to-the-deepest-containing-checkout.md).
 
 #### 7.5 No stacks
 
