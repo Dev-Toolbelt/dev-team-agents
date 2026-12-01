@@ -183,9 +183,11 @@ describe('notices', () => {
     expect(prNotice('weird').text).toBe('Pull requests could not be read for this repository.');
   });
 
-  it('badges a pull request as draft before its state, and an unknown state as open', () => {
+  it('badges a draft only while open, lets merged and closed win, and an unknown state as open', () => {
     expect(prBadge({ state: 'OPEN', draft: true })).toBe('draft');
     expect(prBadge({ state: 'MERGED', draft: false })).toBe('merged');
+    expect(prBadge({ state: 'MERGED', draft: true })).toBe('merged');
+    expect(prBadge({ state: 'CLOSED', draft: true })).toBe('closed');
     expect(prBadge({ state: 'closed', draft: false })).toBe('closed');
     expect(prBadge({ state: 'open', draft: false })).toBe('open');
   });

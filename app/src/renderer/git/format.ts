@@ -228,9 +228,9 @@ export function prSourceLine(source: 'integration' | 'gh' | null, repository: st
 export type PrBadge = 'open' | 'draft' | 'merged' | 'closed';
 
 export function prBadge(pr: Pick<GitPr, 'state' | 'draft'>): PrBadge {
-  if (pr.draft) return 'draft';
   const state = pr.state.toLowerCase();
-  return state === 'merged' || state === 'closed' ? state : 'open';
+  if (state === 'merged' || state === 'closed') return state;
+  return pr.draft ? 'draft' : 'open';
 }
 
 // ── refs and commits ─────────────────────────────────────────────────────────────
