@@ -19,7 +19,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -2672,7 +2672,7 @@ def build_parser():
     docker_clean.set_defaults(func=docker_module.cmd_clean)
 
     git_parser = leaf(
-        sub, "git", help="read-only git views of a project: worktrees, status, branches, log, commits, diffs, pull requests"
+        sub, "git", help="git views of a project (worktrees, status, branches, log, commits, diffs, pull requests) and `cleanup`"
     ).add_subparsers(dest="git_cmd")
 
     def git_leaf(name, worktree=True, **kwargs):
@@ -2705,6 +2705,13 @@ def build_parser():
     git_prs.add_argument("--state", help="open (default), merged, closed or all")
     git_prs.add_argument("--limit", type=int, help="most pull requests to return (default 50, at most 100)")
     git_prs.set_defaults(func=git_module.cmd_prs)
+    git_cleanup = git_leaf("cleanup", worktree=False, help="remove stale branches and worktrees (preview unless --apply)")
+    git_cleanup.add_argument("--apply", action="store_true", help="remove; written as `git cleanup --apply ...`")
+    git_cleanup.add_argument("--digest", metavar="DIGEST", help="with --apply: the digest of the preview just reviewed")
+    git_cleanup.add_argument("--branch", action="append", default=[], metavar="NAME", help="a local branch from the preview; repeatable")
+    git_cleanup.add_argument("--worktree", action="append", default=[], metavar="PATH", help="a worktree from the preview; repeatable")
+    git_cleanup.add_argument("--remote", action="append", default=[], metavar="NAME", help="a remote branch from the preview; repeatable")
+    git_cleanup.set_defaults(func=git_cleanup_module.cmd_cleanup)
 
     cred_parser = leaf(
         sub, "cred", help="declare credentials as references; values go to the OS secret store"

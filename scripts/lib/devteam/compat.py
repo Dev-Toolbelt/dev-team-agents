@@ -570,6 +570,8 @@ STORE_NEUTRAL = {
     "engine; it writes no declared store shape (ADR-0081)",
     ("docker", "down"): "brings one attributed compose stack down on the local engine; it writes no "
     "declared store shape and never removes volumes or images (ADR-0081)",
+    ("git", "cleanup"): "previews, or with --apply deletes stale local branches, linked worktrees and (through the "
+    "GitHub integration) merged remote branches; it writes no declared store shape (ADR-0084)",
     ("docker", "map"): "writes only the additive `docker.compose_files` key of project.json (or removes it); "
     "every other key, the schema and the layout are untouched and the file is never committed (ADR-0085)",
     ("integration", "call"): "sends one request to the integration's API with the stored "
