@@ -28,7 +28,7 @@ stack's `working_dir` label to the directory of the first `-f` file, so a stack 
    regular file and ends in `.yml` or `.yaml`. An invalid mapping is reported, never skipped silently.
 3. **Resolution order.** `discovery_files()` uses the root compose file when there is one, then
    `docker.compose_files`, then nothing. The root override file and `docker-compose.worktree.yml`
-   behave as before.
+   behave as before: with a mapping they are appended after the mapped files when present at the root.
 4. **Candidates are suggestions.** With neither a root file nor a mapping, `devteam docker project`
    looks one level into `infra/`, `docker/`, `.docker/`, `deploy/` and `ops/`, without following
    symlinks, for `compose*.yml`, `compose*.yaml`, `docker-compose*.yml` and `docker-compose*.yaml`, and
@@ -49,6 +49,9 @@ stack's `working_dir` label to the directory of the first `-f` file, so a stack 
    bound checkout or one of its worktrees is attributed to the deepest root that contains it. An exact
    match is the deepest case, so existing stacks attribute as before. A worktree under
    `<main>/.worktrees/<x>` wins over the main checkout for anything inside it.
+   A contained stack is acted on only when its first discovery file's directory equals its
+   `working_dir`, the way Compose derives that label. Otherwise `stop` and `down` report it under
+   `skipped` with `reason: no_compose_files`, which is not a failure and does not change the exit code.
 
 ## Consequences
 
