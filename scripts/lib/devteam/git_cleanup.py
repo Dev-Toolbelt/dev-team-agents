@@ -222,6 +222,7 @@ class Evidence:
         self.prs = []
         self.target = None
         self.open_bases = set()
+        self.failed = False
 
     def match(self, branch, sha, default, *, same_repo=False):
         """The number of a merged pull request into ``default`` whose head is ``branch`` at ``sha``, else ``None``."""
@@ -279,6 +280,7 @@ def _pr_evidence(root):
         found.source, found.prs, found.truncated, found.open_bases = source, data["prs"], data["truncated"], bases
         return found
     found.reason = failure or "no_source"
+    found.failed = failure is not None
     return found
 
 
@@ -361,6 +363,7 @@ class Plan:
         self.source = None
         self.target = None
         self.open_bases = set()
+        self.open_prs_failed = False
 
 
 def _digest(plan):
@@ -397,13 +400,12 @@ def build_plan(args):
     prefix = "refs/remotes/{}/".format(REMOTE)
     remote = {ref[len(prefix):]: info for ref, info in refs.items()
               if ref.startswith(prefix) and ref[len(prefix):] not in ("HEAD", default)}
-    undecided = [n for n in local if n != default and "refs/heads/" + n not in merged]
-    undecided_remote = [n for n in remote if prefix + n not in merged]
-    evidence = _pr_evidence(ctx.root) if (undecided or undecided_remote) else Evidence()
+    evidence = _pr_evidence(ctx.root)
     plan.repository = evidence.repository
     plan.source = evidence.source
     plan.target = evidence.target
     plan.open_bases = set(evidence.open_bases)
+    plan.open_prs_failed = evidence.failed
     default_shas = {refs[ref][0] for ref in tips}
     common = git_read._common_dir(ctx.root)
 
@@ -429,10 +431,13 @@ def build_plan(args):
         if checked_out:
             _skip(body, "branch", name, "checked_out", clean(checked_out))
             continue
+        if reason == "merged" and evidence.failed:
+            _skip(body, "branch", name, "open_prs_unavailable")
+            continue
         if name in evidence.open_bases:
             _skip(body, "branch", name, "open_pr_base")
             continue
-        if sha in default_shas:
+        if reason == "merged" or sha in default_shas:
             activity = _ref_activity(common, name)
             if activity is None:
                 _skip(body, "branch", name, "activity_unknown")
@@ -576,8 +581,11 @@ def _selected(values, label):
 def _recheck_open_bases(plan):
     """The open-pull-request bases read again right before a write: a set, or ``None`` when that failed.
 
-    Only a plan that had pull-request evidence needs it; without any, nothing in the plan depends on it.
+    A plan whose preview could not read them is unknown too, never an empty set. A plan with no pull-request
+    source at all has nothing to compare against.
     """
+    if plan.open_prs_failed:
+        return None
     if plan.source is None:
         return set()
     return read_open_bases(plan.target, plan.source)
@@ -603,8 +611,8 @@ def _apply_worktrees(plan, selected, body, started):
         else:
             try:
                 ignored = _has_ignored_files(real)
-            except Unavailable:
-                _result(body, "worktree", given, "skipped", "timeout")
+            except Unavailable as exc:
+                _result(body, "worktree", given, "skipped", exc.reason or "git_failed")
                 continue
             if ignored:
                 _result(body, "worktree", given, "skipped", "has_ignored_files")

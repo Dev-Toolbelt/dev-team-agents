@@ -118,6 +118,25 @@ preview and again at apply:
   (`recent_activity`), or when its activity cannot be read (`activity_unknown`): a branch just created
   for new work looks merged.
 
+**Idle window and open pull requests (user decision, amends the skip rules above).**
+
+- The 7-day idle window applies to every local branch offered because it is merged by ancestry, not
+  only to a branch whose tip equals the default tip. It is skipped with `recent_activity`, or
+  `activity_unknown` when its activity cannot be read.
+- When a GitHub integration or source is available, the open pull requests are always read, even if
+  every branch is merged by ancestry and no other evidence is needed, and a local branch that is the
+  base of an open pull request is skipped (`open_pr_base`). When that read fails or is truncated,
+  local branches merged by ancestry are skipped with `open_prs_unavailable` (fail closed), at preview
+  and at apply; an unreadable list never counts as "no bases". With no integration or source at all
+  the behavior is unchanged: ancestry-merged local branches are offered and the remote section reports
+  `no_integration`.
+
+**Apply-time reasons.** Besides the ones above, apply reports `open_prs_unavailable` (the open pull
+requests could not be re-read), `not_absolute` (a worktree value that is not an absolute path),
+`unsafe_name` (a name with control characters or a leading dash, reported as failed), and, for the
+ignored-files re-check, the real reason the listing was unavailable (`git_failed`, `filters_present`,
+`timeout`) instead of always `timeout`.
+
 **Write runner (amends rule 7).** `git worktree remove` runs `git status` inside the worktree, so the
 runner switches off the repository's clean, smudge and process filter drivers for that call, as the
 read path does. When a driver cannot be switched off, the item is refused with `filters_present`.

@@ -98,8 +98,18 @@ class CleanupCase(base.GitCase):
     def sync_origin(self):
         sh(self.repo, "update-ref", "refs/remotes/origin/main", "refs/heads/main")
 
-    def branch(self, name, merged=False, days=0):
-        """A branch with one commit of its own, optionally merged into main, optionally committed ``days`` ago."""
+    def age_ref(self, name, days=30):
+        old = time.time() - days * 86400
+        common = self.repo / ".git"
+        for rel in (os.path.join("logs", "refs", "heads", name), os.path.join("refs", "heads", name)):
+            if (common / rel).exists():
+                os.utime(str(common / rel), (old, old))
+
+    def branch(self, name, merged=False, days=0, idle=True):
+        """A branch with one commit of its own, optionally merged into main, optionally committed ``days`` ago.
+
+        The ref is aged past the idle window unless ``idle`` is false.
+        """
         stamp = "{} +0000".format(int(time.time() - days * 86400))
         sh(self.repo, "checkout", "-q", "-b", name)
         with unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}):
@@ -108,6 +118,8 @@ class CleanupCase(base.GitCase):
         if merged:
             sh(self.repo, "merge", "-q", "--no-ff", "-m", "merge " + name, name)
             self.sync_origin()
+        if idle:
+            self.age_ref(name)
         return sha
 
     def exists(self, ref):
@@ -432,6 +444,7 @@ class DefaultBranchTest(CleanupCase):
     def test_origin_head_wins(self):
         # Arrange
         self.branch("develop")
+        self.age_ref("main")
         sh(self.repo, "checkout", "-q", "develop")
         sh(self.repo, "update-ref", "refs/remotes/origin/develop", "develop")
         sh(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
@@ -768,6 +781,55 @@ class PullRequestBaseTest(CleanupCase):
         self.assertEqual(body["branches"], [])
         self.assertEqual(body["remote"]["reason"], "open_prs_unavailable")
 
+    def test_the_open_prs_are_read_even_when_every_branch_is_merged_by_ancestry(self):
+        # Arrange
+        self.branch("done", merged=True)
+        calls = []
+        real = git_cleanup.read_open_bases
+        with unittest.mock.patch.object(git_cleanup, "read_open_bases",
+                                        side_effect=lambda *a, **k: calls.append(1) or real(*a, **k)):
+            # Act
+            self.preview()
+        # Assert
+        self.assertTrue(calls)
+
+    def test_an_ancestry_merged_branch_that_is_an_open_base_is_skipped_without_other_evidence(self):
+        # Arrange
+        self.branch("done", merged=True)
+        child = self.branch("child")
+        self.pr(9, "child", child, merged=False, base="done")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("branch", "done")], "open_pr_base")
+
+    def test_an_unreadable_open_pr_list_skips_ancestry_merged_branches_at_preview(self):
+        # Arrange
+        self.branch("done", merged=True)
+        self.gh.open_error = fetch_error(500)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["branches"], [])
+        self.assertEqual(self.skipped(body)[("branch", "done")], "open_prs_unavailable")
+
+    def test_a_failed_preview_read_makes_the_recheck_unknown(self):
+        # Arrange
+        plan = git_cleanup.Plan()
+        plan.open_prs_failed = True
+        # Act / Assert
+        self.assertIsNone(git_cleanup._recheck_open_bases(plan))
+
+    def test_without_any_integration_ancestry_merged_branches_are_still_offered(self):
+        # Arrange
+        self.branch("done", merged=True)
+        self.link = None
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.names(body["branches"]), ["done"])
+        self.assertEqual(body["remote"]["reason"], "no_integration")
+
     def test_a_remote_branch_that_is_the_base_of_an_open_pr_is_skipped(self):
         # Arrange
         sha = self.remote_ref("feat")
@@ -829,6 +891,26 @@ class WorktreeSafetyTest(CleanupCase):
             result = self.apply(digest=digest, worktree=[wt])
         # Assert
         self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "has_ignored_files"))
+        self.assertTrue(wt.exists())
+
+    def test_an_unreadable_ignored_listing_at_the_remove_reports_its_own_reason(self):
+        # Arrange
+        wt = self.idle_worktree("stale")
+        real = git_cleanup._has_ignored_files
+        calls = []
+        digest = self.preview()["digest"]
+
+        def late(path):
+            calls.append(path)
+            if len(calls) > 1:
+                raise git_cleanup.Unavailable("git_failed")
+            return real(path)
+
+        # Act
+        with unittest.mock.patch.object(git_cleanup, "_has_ignored_files", side_effect=late):
+            result = self.apply(digest=digest, worktree=[wt])
+        # Assert
+        self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "git_failed"))
         self.assertTrue(wt.exists())
 
     def test_a_relative_worktree_value_is_rejected(self):
@@ -894,13 +976,6 @@ class WorktreeSafetyTest(CleanupCase):
 
 
 class RecentBranchTest(CleanupCase):
-    def age_ref(self, name, days=30):
-        old = time.time() - days * 86400
-        common = self.repo / ".git"
-        for rel in (os.path.join("logs", "refs", "heads", name), os.path.join("refs", "heads", name)):
-            if (common / rel).exists():
-                os.utime(str(common / rel), (old, old))
-
     def test_a_branch_at_the_default_tip_is_offered_only_once_it_is_idle(self):
         # Arrange
         sh(self.repo, "branch", "fresh", "main")
@@ -911,6 +986,25 @@ class RecentBranchTest(CleanupCase):
         # Assert
         self.assertEqual(self.skipped(body)[("branch", "fresh")], "recent_activity")
         self.assertEqual(self.names(body["branches"]), ["idle"])
+
+    def test_a_branch_merged_by_ancestry_is_held_back_while_it_is_recent(self):
+        # Arrange
+        self.branch("recent", merged=True, idle=False)
+        self.branch("old", merged=True)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("branch", "recent")], "recent_activity")
+        self.assertEqual(self.names(body["branches"]), ["old"])
+
+    def test_a_branch_merged_by_ancestry_with_unreadable_activity_is_skipped(self):
+        # Arrange
+        self.branch("done", merged=True)
+        # Act
+        with unittest.mock.patch.object(git_cleanup, "_ref_activity", return_value=None):
+            body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("branch", "done")], "activity_unknown")
 
 
 class AdapterNameTest(unittest.TestCase):
