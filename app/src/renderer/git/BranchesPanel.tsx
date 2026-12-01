@@ -1,0 +1,203 @@
+import { Check, Cloud, Folder, GitBranch, TriangleAlert } from 'lucide-react';
+import { useState } from 'react';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import type { GitBranches } from '../../shared/api.js';
+import { branchMatches, formatDateTime, relativeTime, shortSha, trackText } from './format.js';
+
+function Track({ ahead, behind, upstream }: { ahead: number | null; behind: number | null; upstream: string | null }) {
+  if (upstream === null) return <span className="text-xs text-muted-foreground">No upstream</span>;
+  const track = trackText(ahead, behind);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-2">
+      <span className="font-mono text-xs">{upstream}</span>
+      {track !== null ? <span className="text-xs tabular-nums">{track}</span> : null}
+    </span>
+  );
+}
+
+/**
+ * Local and remote branches. A row opens that ref in Commits; it never checks anything out. "Current" is the
+ * viewed worktree's HEAD; "In worktree" names the checkout that holds a branch.
+ */
+export function BranchesPanel({
+  branches,
+  defaultBranch,
+  onOpenRef,
+  worktreeName,
+}: {
+  branches: GitBranches;
+  /** The default branch's name, from `default_remote_head`. */
+  defaultBranch: string | null;
+  onOpenRef: (ref: string) => void;
+  /** The label of the worktree a path belongs to, for the "In worktree" tooltip. */
+  worktreeName: (path: string) => string;
+}) {
+  const [filter, setFilter] = useState('');
+  const local = branches.local.filter((branch) => branchMatches(branch.name, branch.subject, filter));
+  const remote = branches.remote.filter((branch) => branchMatches(`${branch.remote}/${branch.name}`, branch.subject, filter));
+  const fetched = branches.fetched_at !== null ? `as of the last fetch (${relativeTime(branches.fetched_at)})` : 'as of the last fetch (never fetched)';
+
+  return (
+    <div className="space-y-5">
+      <Input
+        type="search"
+        value={filter}
+        placeholder="Filter branches"
+        aria-label="Filter branches"
+        className="w-72 max-w-full"
+        onChange={(event) => setFilter(event.target.value)}
+      />
+
+      {branches.detached ? (
+        <p className="text-sm text-muted-foreground">HEAD is detached in this worktree, so no branch is current.</p>
+      ) : null}
+
+      <section aria-labelledby="git-local-heading" className="space-y-2">
+        <div className="flex items-baseline justify-between gap-3">
+          <h3 id="git-local-heading" className="text-sm font-semibold">
+            Local branches
+          </h3>
+          <span className="text-xs text-muted-foreground">{local.length}</span>
+        </div>
+        {local.length === 0 ? (
+          <p className="rounded-xl border border-dashed py-6 text-center text-sm text-muted-foreground">
+            {branches.local.length === 0 ? 'No local branches yet.' : 'No local branch matches the filter.'}
+          </p>
+        ) : (
+          <Card className="gap-0 py-0">
+            <div className="overflow-x-auto">
+              <Table className="min-w-[44rem]">
+                <TableCaption className="sr-only">Local branches</TableCaption>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col">Branch</TableHead>
+                    <TableHead scope="col">Upstream</TableHead>
+                    <TableHead scope="col">Last commit</TableHead>
+                    <TableHead scope="col">Updated</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {local.map((branch) => (
+                    <TableRow key={branch.name}>
+                      <TableCell className="max-w-[20rem]">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="h-auto min-w-0 p-0 font-mono"
+                            aria-label={`Show commits of ${branch.name}`}
+                            onClick={() => onOpenRef(branch.name)}
+                          >
+                            <span className="truncate">{branch.name}</span>
+                          </Button>
+                          {branch.name === branches.current ? (
+                            <Badge variant="default">
+                              <Check aria-hidden="true" />
+                              Current
+                            </Badge>
+                          ) : null}
+                          {branch.name === defaultBranch ? <Badge variant="outline">Default</Badge> : null}
+                          {branch.worktree !== null ? (
+                            <Badge variant="outline" title={branch.worktree}>
+                              <Folder aria-hidden="true" />
+                              In worktree
+                              <span className="sr-only">: {worktreeName(branch.worktree)}</span>
+                            </Badge>
+                          ) : null}
+                          {branch.gone ? (
+                            <Badge variant="outline" className="border-warning text-foreground">
+                              <TriangleAlert aria-hidden="true" />
+                              Upstream gone
+                            </Badge>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      <TableCell>
+                        <Track ahead={branch.ahead} behind={branch.behind} upstream={branch.upstream} />
+                      </TableCell>
+                      <TableCell className="max-w-[22rem]">
+                        <div className="flex items-center gap-2">
+                          <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{shortSha(branch.sha)}</code>
+                          <span className="truncate text-sm" title={branch.subject}>
+                            {branch.subject}
+                          </span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground" title={formatDateTime(branch.committed_at)}>
+                        {relativeTime(branch.committed_at)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </Card>
+        )}
+      </section>
+
+      <section aria-labelledby="git-remote-heading" className="space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <h3 id="git-remote-heading" className="text-sm font-semibold">
+            Remote branches
+          </h3>
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Cloud className="size-3.5" aria-hidden="true" />
+            {fetched}
+          </span>
+        </div>
+        {remote.length === 0 ? (
+          <p className="rounded-xl border border-dashed py-6 text-center text-sm text-muted-foreground">
+            {branches.remote.length === 0 ? 'No remote branches are known to this repository.' : 'No remote branch matches the filter.'}
+          </p>
+        ) : (
+          <Card className="gap-0 py-0">
+            <div className="overflow-x-auto">
+              <Table className="min-w-[44rem]">
+                <TableCaption className="sr-only">Remote branches</TableCaption>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col">Branch</TableHead>
+                    <TableHead scope="col">Last commit</TableHead>
+                    <TableHead scope="col">Updated</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {remote.map((branch) => {
+                    const name = `${branch.remote}/${branch.name}`;
+                    return (
+                      <TableRow key={name}>
+                        <TableCell className="max-w-[20rem]">
+                          <Button variant="link" size="sm" className="h-auto min-w-0 p-0 font-mono" aria-label={`Show commits of ${name}`} onClick={() => onOpenRef(name)}>
+                            <GitBranch aria-hidden="true" />
+                            <span className="truncate">{name}</span>
+                          </Button>
+                        </TableCell>
+                        <TableCell className="max-w-[22rem]">
+                          <div className="flex items-center gap-2">
+                            <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{shortSha(branch.sha)}</code>
+                            <span className="truncate text-sm" title={branch.subject}>
+                              {branch.subject}
+                            </span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap text-sm tabular-nums text-muted-foreground" title={formatDateTime(branch.committed_at)}>
+                          {relativeTime(branch.committed_at)}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          </Card>
+        )}
+      </section>
+      {branches.truncated ? <p className="text-xs text-muted-foreground">This list is cut at 2,000 branches.</p> : null}
+    </div>
+  );
+}

@@ -29,6 +29,7 @@ import { ProjectNameField } from './ProjectNameField.js';
 import { basename } from './ProjectRow.js';
 import { ProjectPlugins } from './ProjectPlugins.js';
 import { ProjectDockerEnvironment } from './ProjectDockerEnvironment.js';
+import { ProjectGit } from './ProjectGit.js';
 import { ProjectCredentials } from '../credentials/ProjectCredentials.js';
 import { useAction, useOperation } from '../useOperation.js';
 import { isWithheld, type Withheld } from '../writeActionGating.js';
@@ -94,6 +95,13 @@ interface AwaitingReload {
   readonly before: ProjectPreferencesView;
 }
 
+const SETTINGS_TABS = ['preferences', 'plugins', 'integrations', 'credentials', 'environment', 'git'] as const;
+type SettingsTab = (typeof SETTINGS_TABS)[number];
+
+function isSettingsTab(value: string): value is SettingsTab {
+  return (SETTINGS_TABS as readonly string[]).includes(value);
+}
+
 /**
  * Every preference of one bound project, grouped and validated, written to **that
  * project's layer only** (`prefs set --scope project`).
@@ -156,7 +164,7 @@ export function ProjectSettings({
   const [drafts, setDrafts] = useState<Drafts>({});
   const [resets, setResets] = useState<ReadonlySet<string>>(new Set());
   const [confirmLeave, setConfirmLeave] = useState(false);
-  const [tab, setTab] = useState<'preferences' | 'plugins' | 'integrations' | 'credentials' | 'environment'>('preferences');
+  const [tab, setTab] = useState<SettingsTab>('preferences');
   // The Plugins tab loads (and runs each plugin's status script) on first visit, then stays
   // mounted so switching tabs never discards a half-edited config form.
   const [pluginsVisited, setPluginsVisited] = useState(false);
@@ -176,6 +184,8 @@ export function ProjectSettings({
   const onCredentialsRunning = useCallback((count: number) => setCredentialsRunning(count), []);
   // The Environment tab (Docker) holds no draft: it is kept mounted for the last result and the logs panel.
   const [environmentVisited, setEnvironmentVisited] = useState(false);
+  // The Git tab (ADR-0082) is read-only: no draft, no running action. It stays mounted for the viewed worktree and sub-tab.
+  const [gitVisited, setGitVisited] = useState(false);
   const [environmentRunning, setEnvironmentRunning] = useState(0);
   const onEnvironmentRunning = useCallback((count: number) => setEnvironmentRunning(count), []);
   const [saved, setSaved] = useState<PreferenceUpdateReport | null>(null);
@@ -462,11 +472,13 @@ export function ProjectSettings({
       <Tabs
         value={tab}
         onValueChange={(next) => {
-          setTab(next as 'preferences' | 'plugins' | 'integrations' | 'credentials' | 'environment');
+          if (!isSettingsTab(next)) return;
+          setTab(next);
           if (next === 'plugins') setPluginsVisited(true);
           if (next === 'integrations') setIntegrationsVisited(true);
           if (next === 'credentials') setCredentialsVisited(true);
           if (next === 'environment') setEnvironmentVisited(true);
+          if (next === 'git') setGitVisited(true);
         }}
       >
         <TabsList aria-label="Project settings sections">
@@ -487,6 +499,7 @@ export function ProjectSettings({
             <TabCount count={credentialsDirty} />
           </TabsTrigger>
           <TabsTrigger value="environment">Environment</TabsTrigger>
+          <TabsTrigger value="git">Git</TabsTrigger>
         </TabsList>
 
         {/* Both panels stay mounted (`forceMount`) so switching tabs keeps every draft. */}
@@ -707,6 +720,11 @@ export function ProjectSettings({
               active={active && tab === 'environment'}
               onRunningChange={onEnvironmentRunning}
             />
+          </TabsContent>
+        ) : null}
+        {gitVisited ? (
+          <TabsContent value="git" forceMount className="mt-3 data-[state=inactive]:hidden">
+            <ProjectGit project={project} active={active && tab === 'git'} />
           </TabsContent>
         ) : null}
       </Tabs>
