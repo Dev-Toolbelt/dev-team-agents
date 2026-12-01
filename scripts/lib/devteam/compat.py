@@ -486,6 +486,11 @@ READ_ONLY = {
     ("plugin", "list"): "reads manifests and settings; runs only the cheap status scripts",
     ("plugin", "show"): "reads one manifest and its settings",
     ("plugin", "config", "get"): "reads the effective config",
+    ("docker", "project"): "reads the registry, git and compose configuration; asks the engine, writes nothing",
+    ("docker", "status"): "reads the registry and the engine's container labels; writes nothing",
+    ("docker", "doctor"): "reads the engine, Compose version, disk and ports; writes nothing",
+    ("docker", "usage"): "reads the engine's disk usage by compose label; writes nothing",
+    ("docker", "logs"): "reads one service's redacted logs from the engine; writes nothing",
     ("integration", "list"): "reads integration config, bindings and the last test result; "
     "never a token",
     ("integration", "show"): "reads one integration's config, binding and last test result",
@@ -550,6 +555,10 @@ STORE_NEUTRAL = {
     ("backlog", "claim"): "writes the machine-local claims record (ADR-0044), which is not a declared "
     "store shape; the sprint files themselves are never written",
     ("backlog", "release"): "marks claims released in the machine-local claims record (ADR-0044)",
+    ("docker", "stop"): "brings a bound checkout's compose stack down on the local engine; "
+    "it writes no declared store shape and never removes volumes (ADR-0081)",
+    ("docker", "clean"): "removes orphan worktree stacks from the local engine with --apply "
+    "(a preview writes nothing); no declared store shape (ADR-0081)",
     ("integration", "call"): "sends one request to the integration's API with the stored "
     "token; with --allow-write it can change the remote account. It writes no declared "
     "store shape (only an audit line), so a client's schema declaration has nothing to "
@@ -614,6 +623,11 @@ NEEDS_MACHINE_LAYOUT = {
     "pre-split store it would report an empty board, with exit 0",
     ("tasks", "watch"): "the same registry walk as `tasks list`, repeated for as long as "
     "it runs",
+    **{
+        ("docker", leaf): "attributes stacks to the bound checkouts the registry lists — on a pre-split "
+        "store it would find none and report an empty engine, with exit 0"
+        for leaf in ("project", "status", "usage", "clean")
+    },
     ("insights", "report"): "finds each project's traces through the registry — on a "
     "pre-split store it would report no data at all, with exit 0",
 }

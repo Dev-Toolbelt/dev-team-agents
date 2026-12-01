@@ -19,7 +19,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, global_skills, integrations, migrate, notifications, paths, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, global_skills, integrations, migrate, notifications, paths, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -2610,6 +2610,45 @@ def build_parser():
     )
     integration_call.set_defaults(func=cmd_integration_call)
 
+    docker_parser = leaf(
+        sub, "docker", help="compose stacks of the bound checkouts: status, health, disk, logs, orphans"
+    ).add_subparsers(dest="docker_cmd")
+
+    # allow_abbrev=False on every leaf: a permission rule that matches the literal flag text
+    # (`--apply`) must not be walked around with a prefix such as `--app` (ADR-0032, ADR-0081).
+    def docker_leaf(name, **kwargs):
+        leafp = leaf(docker_parser, name, allow_abbrev=False, **kwargs)
+        leafp.add_argument("--path", help="project directory (default: the current one)")
+        return leafp
+
+    docker_project = docker_leaf("project", help="the compose project name and config files for this checkout")
+    docker_project.set_defaults(func=docker_module.cmd_project)
+    docker_status = docker_leaf("status", help="stacks attributed to this checkout (or every bound one)")
+    docker_status.add_argument("--all", action="store_true", help="every bound checkout")
+    docker_status.add_argument("--orphans", action="store_true", help="also list orphan worktree stacks")
+    docker_status.add_argument("--hint", action="store_true", help="session-start hint lines (text only, 2 s deadline)")
+    docker_status.set_defaults(func=docker_module.cmd_status)
+    docker_doctor = docker_leaf("doctor", help="engine, Compose, disk and port checks")
+    docker_doctor.set_defaults(func=docker_module.cmd_doctor)
+    docker_usage = docker_leaf("usage", help="disk used by images, volumes and build cache, by bound project")
+    docker_usage.add_argument("--all", action="store_true", help="every bound checkout")
+    docker_usage.set_defaults(func=docker_module.cmd_usage)
+    docker_logs = docker_leaf("logs", help="bounded, redacted logs of one service of this checkout's stack")
+    docker_logs.add_argument("service")
+    docker_logs.add_argument("--tail", type=int, help="lines to read (default 200, at most 2000)")
+    docker_logs.add_argument("--since", help="a duration such as 10m or 2h, or an RFC 3339 time")
+    docker_logs.add_argument("--errors", action="store_true", help="only error-level lines")
+    docker_logs.set_defaults(func=docker_module.cmd_logs)
+    docker_stop = docker_leaf("stop", help="bring this checkout's stack down; volumes are kept")
+    docker_stop.set_defaults(func=docker_module.cmd_stop)
+    docker_clean = docker_leaf("clean", help="remove orphan worktree stacks (preview unless --apply)")
+    docker_clean.add_argument("--apply", action="store_true", help="remove; written as `docker clean --apply ...`")
+    docker_clean.add_argument("--orphans", action="store_true", help="orphan worktree stacks (the only mode)")
+    docker_clean.add_argument("--volumes", action="store_true", help="also remove the orphans' volumes (needs --project)")
+    docker_clean.add_argument("--project", action="append", default=[], metavar="NAME", help="act only on this stack; repeatable")
+    docker_clean.add_argument("--all", action="store_true", help="every bound checkout")
+    docker_clean.set_defaults(func=docker_module.cmd_clean)
+
     cred_parser = leaf(
         sub, "cred", help="declare credentials as references; values go to the OS secret store"
     ).add_subparsers(dest="cred_cmd")
@@ -3083,6 +3122,8 @@ def main(argv=None, stdout=None, stderr=None):
                     "integration needs a subcommand: list, show, connect, test, disconnect, config, resources, call"
                 )
             )
+        if getattr(args, "command", None) == "docker":
+            return emitter.fail(UsageError("docker needs a subcommand: project, status, doctor, usage, logs, stop, clean"))
         if getattr(args, "command", None) == "cred":
             return emitter.fail(
                 UsageError("cred needs a subcommand: list, get, set, unset, import, check, backends, local")
@@ -3159,6 +3200,9 @@ def main(argv=None, stdout=None, stderr=None):
             ok = False
             exit_code = 1
     elif args.command == "workflow" and payload.get("reason") in ("failed", "needs-input"):
+        ok = False
+        exit_code = 1
+    elif args.command == "docker" and payload.get("failed"):
         ok = False
         exit_code = 1
     elif payload.get("exec_exit_code") is not None:
