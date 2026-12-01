@@ -142,6 +142,7 @@ Os dois instalam só para o seu usuário, colocam o `devteam` no PATH e instalam
 | Ver quais tarefas da sprint estão prontas, bloqueadas ou com claim, e as ondas que as dependências implicam | `devteam backlog ready` |
 | Verificar o grafo de dependências de um arquivo de sprint (ciclos, ids desconhecidos, ondas fora de ordem) | `devteam backlog lint` |
 | Ver custo e confiabilidade por agente e comando, com sugestões que você decide | `devteam insights report` |
+| Ver quais stacks Docker pertencem a cada checkout, parar a stack deste checkout e remover stacks órfãs de worktree (prévia primeiro) | `devteam docker status` · `devteam docker stop` · `devteam docker clean --orphans` (adicione `--apply` para remover; `/devteam:down orphans` roda a mesma prévia) |
 | Criar um projeto de site de cliente e rodar as primeiras etapas sem supervisão: repositório, briefing, guia de SEO, kit de logomarca, design system, imagem de compartilhamento social, layouts (o **New project** do app faz o mesmo) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Comparar o diff da branch com os ADRs e regras de reuso da base antes de um PR (`--base <ref>`, `--json`) | `devteam check` |
 | Listar regras candidatas a partir de correções antigas e threads de review resolvidas em PRs (nada é escrito) | `devteam mine sessions` · `devteam mine reviews` |
@@ -275,7 +276,7 @@ Os comandos de implementação também recebem uma tarefa de sprint (`/devteam:b
 | `/devteam:version` | Checagem de versão — imprime a versão instalada do dev-team-agents no mesmo layout do banner de início de sessão; uma única chamada bash, sem spawn de agente, custo mínimo de token |
 | `/devteam:insights` | Loop de otimização — métricas de custo, confiabilidade e review por agente, comando e versão do harness, a partir dos traces de execução de todos os projetos vinculados; pergunta sobre cada sugestão com evidência (planejar, dispensar, depois) e nunca muda o harness sozinho |
 | `/devteam:status` | Snapshot do git status — branch/worktree, mudanças unstaged e staged, últimos 5 commits e totais em tabelas markdown formatadas; uma única chamada bash, sem spawn de agente, custo mínimo de token. `/devteam:status <nome-da-branch>` inspeciona essa branch em vez da atual |
-| `/devteam:up` · `/devteam:down` | Ambiente local — `/devteam:up` sobe o ambiente exatamente como o projeto documenta (Docker, nativo, por serviço), reaproveitando o que já roda para este checkout e confirmando os comandos antes; `/devteam:down` para o ambiente sem remover volumes nem dados. `/devteam:up docker` ou `/devteam:up local` escolhe o modo quando há mais de um documentado |
+| `/devteam:up` · `/devteam:down` | Ambiente local — `/devteam:up` sobe o ambiente exatamente como o projeto documenta (Docker, nativo, por serviço), reaproveitando o que já roda para este checkout e confirmando os comandos antes; `/devteam:down` para o ambiente sem remover volumes nem dados. `/devteam:down orphans` mostra a prévia das stacks de worktree isoladas cujo checkout não existe mais e só remove depois de confirmação. `/devteam:up docker` ou `/devteam:up local` escolhe o modo quando há mais de um documentado |
 
 **Exemplos de uso:**
 

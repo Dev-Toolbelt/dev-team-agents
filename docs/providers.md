@@ -197,6 +197,8 @@ Codex confirmed: `exec_command` and `write_stdin` completion fire `PostToolUse` 
 | **Codex** | Matcher `.*(wait_agent\|spawn_agent\|close_agent\|Bash\|apply_patch\|mcp__.*(create_pull_request\|merge_pull_request))`; `apply_patch` is every Codex file edit | Immediately after the tool call. Codex honors `PostToolUse` `additionalContext`, verified against `codex-rs/hooks/src/events/post_tool_use.rs` at openai/codex commit `970111f6cb62` (`parse_post_tool_use` hands it to the model) |
 | **opencode** | Plugin `tool.execute.after` forwards every `bash` call, with `exit_code` when the metadata carries one, and the edit tools `edit`, `write`, `multiedit`, `patch` with their path arguments | At the next prompt: the plugin captures the `[DEVTEAM:RECALL]` and `[DEVTEAM:HINT]` lines and adds them through `experimental.chat.system.transform`, because `chat.message` output is not shown to the model |
 
+**Session-start hints (Docker).** The session-start hint from `devteam docker status --hint` is queued on the context-hints channel (ADR-0048). On opencode the plugin sends the session id with `session.created`, which the hook needs to queue it for that session. Docker write commands (`stop`, `clean --apply`) carry provider ask rules on all three providers (ADR-0081).
+
 Hint delivery on Codex is therefore immediate, the same as on Claude Code. The opencode `exit_code` key names are not verified against a live session: the plugin reads `exit`, `exitCode`, `exit_code` and `returncode` from the metadata, and when the metadata carries none of them, the payload has no `exit_code` field at all.
 
 opencode notes (unverified): `tool.execute.after` behavior for bash non-zero exit is not verified live.

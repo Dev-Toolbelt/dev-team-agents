@@ -142,6 +142,7 @@ Both install for your user only, put `devteam` on your PATH and install the fram
 | See which sprint tasks are ready, blocked or claimed, and the waves their dependencies imply | `devteam backlog ready` |
 | Check a sprint file's dependency graph (cycles, unknown ids, out-of-order waves) | `devteam backlog lint` |
 | See cost and reliability per agent and command, with suggestions you decide | `devteam insights report` |
+| See which Docker stacks belong to which checkout, stop this checkout's stack, and remove orphaned worktree stacks (preview first) | `devteam docker status` · `devteam docker stop` · `devteam docker clean --orphans` (add `--apply` to remove; `/devteam:down orphans` runs the same preview) |
 | Create a client site project and run its first steps unattended: repository, briefing, SEO guide, logo kit, design system, social share image, layouts (the app's **New project** does the same) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Compare the branch diff with the base branch's ADRs and reuse rules before a PR (`--base <ref>`, `--json`) | `devteam check` |
 | List candidate rules from past corrections and resolved PR review threads (nothing is written) | `devteam mine sessions` · `devteam mine reviews` |
@@ -275,7 +276,7 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:version` | Version check — prints the installed dev-team-agents version in the session-start banner layout; one bash call, no agent spawn, minimum token cost |
 | `/devteam:insights` | Optimization loop — cost, reliability and review metrics per agent, command and harness version, from the execution traces of every bound project; asks about each evidence-backed suggestion (plan it, dismiss it, later) and never changes the harness on its own |
 | `/devteam:status` | Git status snapshot — branch/worktree, unstaged and staged changes, last 5 commits, and totals as formatted markdown tables; one bash call, no agent spawn, minimum token cost. `/devteam:status <branch-name>` inspects that branch instead of the current one |
-| `/devteam:up` · `/devteam:down` | Local environment — `/devteam:up` starts it exactly as the project documents it (Docker, native, per service), reusing what already runs for this checkout and confirming the commands first; `/devteam:down` stops it without removing volumes or data. `/devteam:up docker` or `/devteam:up local` picks a mode when several are documented |
+| `/devteam:up` · `/devteam:down` | Local environment — `/devteam:up` starts it exactly as the project documents it (Docker, native, per service), reusing what already runs for this checkout and confirming the commands first; `/devteam:down` stops it without removing volumes or data. `/devteam:down orphans` previews the isolated worktree stacks whose checkout is gone and removes them only after confirmation. `/devteam:up docker` or `/devteam:up local` picks a mode when several are documented |
 
 **Usage examples:**
 
