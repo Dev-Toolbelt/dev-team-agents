@@ -153,6 +153,7 @@ def run(args, *, pin=(), timeout=DEFAULT_TIMEOUT, env=None, deadline=None, merge
     else:
         popen["start_new_session"] = True
     try:
+        # nosemgrep: dangerous-subprocess-use-tainted-env-args -- an argv list, no shell (ADR-0081 § 3); whoever sets PATH already runs code as this user
         proc = subprocess.Popen([exe, *pin, *args], **popen)
     except OSError:
         return Result(127, missing=True)
