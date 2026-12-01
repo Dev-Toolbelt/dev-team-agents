@@ -24,6 +24,7 @@ import ipaddress
 import json
 import ntpath
 import os
+import posixpath
 import re
 import shutil
 import signal
@@ -40,6 +41,8 @@ DEFAULT_TIMEOUT = 20
 HINT_DEADLINE = 2.0
 DOWN_TIMEOUT = 180
 DF_TIMEOUT = 60
+USAGE_DEADLINE = 15.0
+UP_TIMEOUT = 900
 TAIL_DEFAULT = 200
 TAIL_MAX = 2000
 LINE_LIMIT = 2000
@@ -49,8 +52,8 @@ LABEL_WORKDIR = "com.docker.compose.project.working_dir"
 LABEL_SERVICE = "com.docker.compose.service"
 LABEL_CONFIG = "com.docker.compose.project.config_files"
 
-SERVICE_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
-PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+SERVICE_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]*\Z")
+PROJECT_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*\Z")
 _GO_DURATION = re.compile(r"^(?:\d+(?:\.\d+)?(?:ns|us|µs|ms|s|m|h))+$")
 _RFC3339 = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$")
 _ERROR_LINE = re.compile(r"(?i)\b(error|err|fatal|panic|exception|traceback|critical)\b")
@@ -72,6 +75,8 @@ PS_FORMAT = "\t".join(
         '{{.Label "%s"}}' % LABEL_SERVICE, '{{.Label "%s"}}' % LABEL_CONFIG,
     ]
 )
+PS_SIZE_FORMAT = PS_FORMAT + "\t{{.Size}}"
+IMAGE_FORMAT = "{{.ID}}\t{{.Size}}"
 INSPECT_FORMAT = "{{.Id}}\t{{.State.Status}}\t{{.State.StartedAt}}\t{{if .State.Health}}{{.State.Health.Status}}{{end}}"
 NETWORK_FORMAT = '{{.ID}}\t{{.Name}}\t{{.Label "%s"}}' % LABEL_PROJECT
 VOLUME_FORMAT = '{{.Name}}\t{{.Label "%s"}}' % LABEL_PROJECT
@@ -503,26 +508,40 @@ _PORT = re.compile(r"^(?P<host>.*):(?P<hp>\d+)(?:-\d+)?->(?P<cp>\d+)(?:-\d+)?/(?
 
 
 def parse_ports(text):
-    ports = []
+    """One entry per ``(host_port, container_port, protocol)``; bindings that differ only by host IP merge."""
+    merged = {}
     for item in (text or "").split(","):
         match = _PORT.match(item.strip())
         if not match:
             continue
         host_ip = match.group("host").strip("[]")
-        proto = match.group("proto").lower()
-        host_port = int(match.group("hp"))
+        key = (int(match.group("hp")), int(match.group("cp")), match.group("proto").lower())
+        merged.setdefault(key, []).append(host_ip)
+    ports = []
+    for (host_port, container_port, proto), ips in sorted(merged.items()):
+        unique = list(dict.fromkeys(ips))
+        host_ips = [i for i in unique if ":" not in i] + [i for i in unique if ":" in i]
         ports.append({
-            "host_ip": host_ip, "host_port": host_port, "container_port": int(match.group("cp")),
-            "protocol": proto, "all_interfaces": host_ip in ("", "0.0.0.0", "::"),
+            "host_ip": host_ips[0], "host_ips": host_ips, "host_port": host_port, "container_port": container_port,
+            "protocol": proto, "all_interfaces": any(i in ("", "0.0.0.0", "::") for i in host_ips),
             "url": "http://localhost:{}".format(host_port) if proto == "tcp" else None,
         })
     return ports
 
 
-def list_containers(deadline=None, pin=()):
-    """Every compose container as a row dict. Raises ``EnvError`` when the listing fails."""
+def _first_size(text):
+    """The first number of ``docker ps --size``'s ``12.3kB (virtual 1.2GB)``: the writable layer only."""
+    return _int((text or "").split("(")[0].strip())
+
+
+def list_containers(deadline=None, pin=(), size=False):
+    """Every compose container as a row dict. Raises ``EnvError`` when the listing fails.
+
+    ``size`` adds ``--size`` and a ``size_bytes`` per row (the writable layer, never the virtual part).
+    """
     result = run(
-        ["ps", "-a", "--no-trunc", "--filter", "label=" + LABEL_PROJECT, "--format", PS_FORMAT],
+        ["ps", "-a", "--no-trunc"] + (["--size"] if size else [])
+        + ["--filter", "label=" + LABEL_PROJECT, "--format", PS_SIZE_FORMAT if size else PS_FORMAT],
         deadline=deadline, pin=pin,
     )
     if not result.ok:
@@ -533,13 +552,14 @@ def list_containers(deadline=None, pin=()):
     rows = []
     for line in result.stdout.splitlines():
         cells = line.split("\t")
-        if len(cells) != 9 or not PROJECT_RE.match(cells[5]) or not (cells[7] == "" or SERVICE_RE.match(cells[7])):
+        if len(cells) != (10 if size else 9) or not PROJECT_RE.match(cells[5]) or not (cells[7] == "" or SERVICE_RE.match(cells[7])):
             continue
         rows.append({
             "id": cells[0], "name": _safe(cells[1].split(",")[0], 200), "state": _safe(cells[2], 40),
             "status": _safe(cells[3], 200), "ports": cells[4], "project": cells[5],
             "working_dir": _safe(cells[6], 500), "service": cells[7],
             "wd_norm": norm(cells[6]),
+            "size_bytes": _first_size(cells[9]) if size else None,
         })
     return rows
 
@@ -611,8 +631,13 @@ class Stack:
         return {
             "project": self.project, "working_dir": self.working_dir, "checkout_root": self.checkout.path,
             "project_id": self.checkout.project_id, "worktree": self.worktree, "isolated": self.isolated,
-            "orphan": self.orphan, "shared_name": self.shared_name, "services": self.services,
+            "orphan": self.orphan, "shared_name": self.shared_name, "config_files": self.config_files(),
+            "services": self.services,
         }
+
+    def config_files(self):
+        """Discovery files of the normalized working directory; ``[]`` when it is missing or unreadable."""
+        return discovery_files(self.wd_norm, isolated=self.isolated) if self.wd_norm else []
 
 
 def _orphan(stack, remote):
@@ -779,19 +804,28 @@ def discovery_files(root, isolated=False):
     return files
 
 
-def compose_config(files, root):
-    """The parsed ``docker compose config --format json`` of ``files``, or ``None``. Stderr is discarded."""
-    args = ["compose"]
+def compose_config_digest(files, root, project_name=None, pin=()):
+    """``(config, digest)``: the parsed ``docker compose config --format json`` of ``files`` and the sha256 hex of its stdout.
+
+    Either is ``None`` when the call or the parse fails. Stderr is discarded.
+    """
+    args = ["compose"] + (["-p", project_name] if project_name else [])
     for f in files:
         args += ["-f", f]
-    result = run(args + ["config", "--format", "json"], env={"COMPOSE_PROJECT_NAME": None}, cwd=str(root))
+    result = run(args + ["config", "--format", "json"], env={"COMPOSE_PROJECT_NAME": None}, cwd=str(root), pin=pin)
     if not result.ok:
-        return None
+        return None, None
+    digest = hashlib.sha256(result.stdout.encode("utf-8")).hexdigest()
     try:
         data = json.loads(result.stdout)
     except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
+        return None, digest
+    return (data if isinstance(data, dict) else None), digest
+
+
+def compose_config(files, root, project_name=None, pin=()):
+    """The parsed ``docker compose config --format json`` of ``files``, or ``None``."""
+    return compose_config_digest(files, root, project_name, pin)[0]
 
 
 def _worktree_slug(root_norm, checkout):
@@ -801,8 +835,24 @@ def _worktree_slug(root_norm, checkout):
     return _slug(os.path.basename(str(root_norm)))
 
 
+def isolated_name(checkout, path_norm):
+    """The isolated project name a worktree at ``path_norm`` of ``checkout`` derives."""
+    return "{}-wt-{}".format(checkout.base, _worktree_slug(path_norm, checkout))
+
+
 def cmd_project(args, emitter):
     ctx = _open(args)
+    rows = []
+    if ctx.engine.available:
+        try:
+            rows = list_containers(pin=ctx.engine.pin)
+        except EnvError:
+            rows = []
+    return _project_body(ctx, rows)
+
+
+def _project_body(ctx, rows):
+    """The ``project`` response for ``ctx.root`` given the engine's compose containers ``rows``."""
     engine, root = ctx.engine, str(ctx.root)
     root_norm = norm(root)
     checkout = ctx.checkout
@@ -810,12 +860,6 @@ def cmd_project(args, emitter):
     if checkout is None:
         checkout = Checkout(None, main)
     in_worktree = checkout.norm is not None and root_norm is not None and root_norm != checkout.norm
-    rows = []
-    if engine.available:
-        try:
-            rows = list_containers(pin=engine.pin)
-        except EnvError:
-            rows = []
     files = discovery_files(root)
     has_compose = bool(files)
     body = {
@@ -827,7 +871,7 @@ def cmd_project(args, emitter):
         return body, "{}: no compose project".format(root)
     iso_name = None
     if in_worktree:
-        iso_name = "{}-wt-{}".format(checkout.base, _worktree_slug(root_norm, checkout))
+        iso_name = isolated_name(checkout, root_norm)
         has_stack = any(r["project"] == iso_name and r["wd_norm"] == root_norm for r in rows)
         if os.path.isfile(os.path.join(root, WORKTREE_FILE)) or has_stack:
             files = discovery_files(root, isolated=True)
@@ -1089,50 +1133,128 @@ def _int(text):
         return parse_size(text)
 
 
+def _usage_read(args, pin, deadline, timeout=DEFAULT_TIMEOUT):
+    result = run(args, pin=pin, deadline=deadline, timeout=timeout)
+    if not result.ok:
+        raise EnvError("could not read disk usage ({})".format("timeout" if result.timed_out else "docker {} failed".format(args[0])),
+                       details={"reason": _classify_failure(result)})
+    return result.stdout.splitlines()
+
+
+def _image_sizes(lines):
+    sizes = {}
+    for line in lines:
+        cells = line.split("\t")
+        if len(cells) >= 2 and cells[0].strip():
+            sizes[cells[0].strip()] = _int(cells[1])
+    return sizes
+
+
+def _usage_projects(ctx):
+    return {c.project_id: {"project_id": c.project_id, "path": c.path, "stacks": 0, "containers_bytes": 0,
+                           "images_bytes": 0, "volumes_bytes": None, "volumes_count": 0, "reclaimable_bytes": None}
+            for c in ctx.checkouts}
+
+
+def _usage_body(engine, mode):
+    measured = mode == "full"
+    unattributed = {"containers_bytes": 0, "images_bytes": 0, "volumes_bytes": 0 if measured else None,
+                    "build_cache_bytes": 0 if measured else None}
+    return {"engine": engine.body(), "mode": mode, "projects": [], "unattributed": unattributed,
+            "totals": dict(unattributed, reclaimable_bytes=0 if measured else None)}
+
+
 def cmd_usage(args, emitter):
-    ctx = _open(args, allow_all=True)
+    full = bool(args.full)
+    mode = "full" if full else "fast"
+    deadline = None if full else time.monotonic() + USAGE_DEADLINE
+    ctx = _open(args, allow_all=True, deadline=deadline)
     engine = ctx.engine
-    empty = {"images_bytes": 0, "volumes_bytes": 0, "build_cache_bytes": 0}
-    body = {"engine": engine.body(), "projects": [], "unattributed": dict(empty),
-            "totals": dict(empty, reclaimable_bytes=0)}
+    body = _usage_body(engine, mode)
     if not engine.available:
+        if engine.reason == "timeout" and not full:
+            raise EnvError("could not read disk usage (timeout)", details={"reason": "timeout"})
         return body, "Docker is unavailable: {}".format(_ENGINE_REASONS.get(engine.reason, ""))
-    stacks = build_stacks(list_containers(pin=engine.pin), ctx.checkouts, remote=engine.remote)
-    owner = {}
+    rows = list_containers(deadline=deadline, pin=engine.pin, size=True)
+    stacks = build_stacks(rows, ctx.checkouts, remote=engine.remote, pin=engine.pin)
+    owner = {s.project: s for s in stacks if not s.shared_name}
+    per = _usage_projects(ctx)
     for stack in stacks:
         if not stack.shared_name:
-            owner[stack.project] = stack
-    per = {c.project_id: {"project_id": c.project_id, "path": c.path, "stacks": 0, "images_bytes": 0,
-                          "volumes_bytes": 0, "reclaimable_bytes": 0} for c in ctx.checkouts}
-    for stack in stacks:
-        if not stack.shared_name:
-            per[stack.checkout.project_id]["stacks"] += 1
+            entry = per[stack.checkout.project_id]
+            entry["stacks"] += 1
+            entry["containers_bytes"] += sum(r["size_bytes"] for r in stack.rows)
+    containers_total = sum(r["size_bytes"] for r in rows)
+    attributed_containers = sum(p["containers_bytes"] for p in per.values())
+    unattributed, totals = body["unattributed"], body["totals"]
+    unattributed["containers_bytes"] = max(0, containers_total - attributed_containers)
+    if full:
+        _usage_full(engine, owner, per, body)
+    else:
+        _usage_fast(engine, owner, per, body, deadline)
+    totals["containers_bytes"] = containers_total
+    body["projects"] = [per[pid] for pid in sorted(per, key=lambda p: per[p]["path"])]
+    human = "\n".join(
+        ["{}  containers {}  images {}  volumes {}  reclaimable {}".format(
+            p["path"], p["containers_bytes"], p["images_bytes"],
+            p["volumes_bytes"] if p["volumes_bytes"] is not None else "not measured",
+            p["reclaimable_bytes"] if p["reclaimable_bytes"] is not None else "not measured")
+         for p in body["projects"]] + ["unattributed  {}".format(unattributed)])
+    return body, human
+
+
+def _usage_fast(engine, owner, per, body, deadline):
+    """Container, image and volume-count reads under one shared deadline; volume and cache sizes stay ``None``."""
+    pin = engine.pin
+    attributed, by_checkout = {}, {}
+    for name in sorted(owner):
+        lines = _usage_read(["image", "ls", "--filter", "label={}={}".format(LABEL_PROJECT, name),
+                             "--format", IMAGE_FORMAT], pin, deadline)
+        sizes = _image_sizes(lines)
+        by_checkout.setdefault(owner[name].checkout.project_id, {}).update(sizes)
+        attributed.update(sizes)
+    all_images = _image_sizes(_usage_read(["image", "ls", "--format", IMAGE_FORMAT], pin, deadline))
+    for pid, sizes in by_checkout.items():
+        per[pid]["images_bytes"] = sum(sizes.values())
+    total = sum(all_images.values())
+    body["totals"]["images_bytes"] = total
+    body["unattributed"]["images_bytes"] = max(0, total - sum(attributed.values()))
+    for line in _usage_read(["volume", "ls", "--filter", "label=" + LABEL_PROJECT, "--format", VOLUME_FORMAT], pin, deadline):
+        cells = line.split("\t")
+        stack = owner.get(cells[1]) if len(cells) > 1 else None
+        if stack:
+            per[stack.checkout.project_id]["volumes_count"] += 1
+
+
+def _usage_full(engine, owner, per, body):
+    """``docker system df -v``: every image, volume and build-cache size, attributed by compose label."""
     df = run(["system", "df", "-v", "--format", DF_VERBOSE_FORMAT], timeout=DF_TIMEOUT, pin=engine.pin)
     if not df.ok:
         raise EnvError("could not read disk usage ({})".format("timeout" if df.timed_out else "docker system df failed"),
                        details={"reason": _classify_failure(df)})
+    unattributed, totals = body["unattributed"], body["totals"]
+    for entry in per.values():
+        entry["volumes_bytes"] = 0
+        entry["reclaimable_bytes"] = 0
     for line in df.stdout.splitlines():
         cells = line.split("\t")
         kind = cells[0] if cells else ""
         if kind == "B" and len(cells) >= 3:
-            body["unattributed"]["build_cache_bytes"] += _int(cells[2])
+            unattributed["build_cache_bytes"] += _int(cells[2])
         elif kind in ("I", "V") and len(cells) >= 5:
             size, unused = _int(cells[2]), _int(cells[3]) == 0
             key = "images_bytes" if kind == "I" else "volumes_bytes"
             stack = owner.get(cells[4]) if cells[4] else None
-            target = per[stack.checkout.project_id] if stack else body["unattributed"]
+            target = per[stack.checkout.project_id] if stack else unattributed
             target[key] += size
+            if stack and kind == "V":
+                target["volumes_count"] += 1
             if stack and unused:
                 target["reclaimable_bytes"] += size
-    body["projects"] = [per[pid] for pid in sorted(per, key=lambda p: per[p]["path"])]
     for key in ("images_bytes", "volumes_bytes"):
-        body["totals"][key] = body["unattributed"][key] + sum(p[key] for p in body["projects"])
-    body["totals"]["build_cache_bytes"] = body["unattributed"]["build_cache_bytes"]
-    body["totals"]["reclaimable_bytes"] = sum(p["reclaimable_bytes"] for p in body["projects"])
-    human = "\n".join(
-        ["{}  images {}  volumes {}  reclaimable {}".format(p["path"], p["images_bytes"], p["volumes_bytes"], p["reclaimable_bytes"])
-         for p in body["projects"]] + ["unattributed  {}".format(body["unattributed"])])
-    return body, human
+        totals[key] = unattributed[key] + sum(p[key] for p in per.values())
+    totals["build_cache_bytes"] = unattributed["build_cache_bytes"]
+    totals["reclaimable_bytes"] = sum(p["reclaimable_bytes"] for p in per.values())
 
 
 # ── logs ─────────────────────────────────────────────────────────────────────
@@ -1294,7 +1416,7 @@ def live_isolated_names(deadline=None):
         for path, prunable in listed.items():
             if prunable or path == checkout.norm:
                 continue
-            names.add("{}-wt-{}".format(checkout.base, _worktree_slug(path, checkout)))
+            names.add(isolated_name(checkout, path))
     return names
 
 
@@ -1382,3 +1504,687 @@ def _apply_one(ctx, engine, stack, with_volumes, body):
             body["failed"] += [{"project": stack.project, "kind": kind, "name": n,
                                 "reason": _safe("timeout" if done.timed_out else "removal failed")} for n in names]
     body["removed"].append(removed)
+
+
+# ── up and down ──────────────────────────────────────────────────────────────
+
+SENSITIVE_PREFIXES = ("/etc", "/proc", "/sys", "/dev", "/root", "/boot", "/var/lib/docker")
+RUN_PREFIXES = ("/run", "/var/run")
+UNCONFINED_OPTIONS = ("seccomp:unconfined", "apparmor:unconfined", "label:disable", "systempaths:unconfined")
+WORKTREE_DOC = "skills/shared/worktree/references/docker-isolation.md"
+MAX_REF_FILES = 50
+MAX_REF_DEPTH = 5
+MAX_REF_BYTES = 1024 * 1024
+
+
+def _bind_sources(volumes):
+    """Host sources of the bind mounts in a service's ``volumes`` (long form, or ``src:dst`` strings)."""
+    sources = []
+    for entry in volumes if isinstance(volumes, list) else []:
+        if isinstance(entry, dict):
+            if entry.get("type") == "bind" and isinstance(entry.get("source"), str):
+                sources.append(entry["source"])
+        elif isinstance(entry, str) and ":" in entry:
+            sources.append(entry.split(":", 1)[0])
+    return sources
+
+
+def _named_volume_sources(volumes):
+    """Names of the top-level volumes a service mounts (long form ``type: volume``)."""
+    return [e["source"] for e in volumes if isinstance(e, dict) and e.get("type") == "volume"
+            and isinstance(e.get("source"), str)] if isinstance(volumes, list) else []
+
+
+def _under(path, prefix):
+    return path == prefix or path.startswith(prefix.rstrip("/") + "/")
+
+
+def _mount_flags(source, working_dir):
+    """``[(flag, detail)]`` for one bind source: at most one, the most specific that applies."""
+    text = source.replace("\\", "/")
+    if text.lower().startswith(("//./pipe/", "//?/pipe/")):
+        return [("npipe_mount", _safe(source, 200))]
+    if source.rstrip("/") == "":
+        return [("host_root_mount", None)]
+    if source.endswith("docker.sock"):
+        return [("docker_socket_mount", None)]
+    path = posixpath.normpath(text) if text.startswith("/") else text
+    if path.endswith(".sock") or any(_under(path, p) for p in RUN_PREFIXES):
+        return [("socket_mount", _safe(source, 200))]
+    wd = posixpath.normpath((working_dir or "").replace("\\", "/")) if working_dir else None
+    if wd and path.startswith("/") and _under(path, wd):
+        return []
+    home = os.path.expanduser("~").replace("\\", "/").rstrip("/")
+    if any(_under(path, p) for p in SENSITIVE_PREFIXES) or (home and _under(path, home)):
+        return [("sensitive_mount", _safe(source, 200))]
+    return [("bind_outside_checkout", _safe(source, 200))]
+
+
+def _driver_binds_host(options):
+    if not isinstance(options, dict) or not options.get("device"):
+        return False
+    mount_options = str(options.get("o") or "").replace(" ", "").split(",")
+    return any(o in ("bind", "rbind") for o in mount_options) or str(options.get("type") or "") in ("none", "bind")
+
+
+def _device_names(devices):
+    names = []
+    for entry in devices if isinstance(devices, list) else []:
+        value = entry.get("source") if isinstance(entry, dict) else entry
+        if isinstance(value, str) and value:
+            names.append(value)
+    return sorted(set(names))
+
+
+def _hook_privileged(service):
+    for key in ("post_start", "pre_stop"):
+        hooks = service.get(key)
+        if isinstance(hooks, list) and any(isinstance(h, dict) and h.get("privileged") is True for h in hooks):
+            return True
+    return False
+
+
+def _service_risks(label, service, working_dir, bound_volumes, found):
+    if service.get("privileged") is True:
+        found.add((label, "privileged", None))
+    for source in _bind_sources(service.get("volumes")):
+        for flag, detail in _mount_flags(source, working_dir):
+            found.add((label, flag, detail))
+    for volume in _named_volume_sources(service.get("volumes")):
+        if volume in bound_volumes:
+            found.add((label, "volume_driver_bind", _safe(volume, 100)))
+    if service.get("network_mode") == "host":
+        found.add((label, "network_mode_host", None))
+    if service.get("pid") == "host":
+        found.add((label, "pid_host", None))
+    for key, flag in (("userns_mode", "userns_host"), ("ipc", "ipc_host"), ("uts", "uts_host"), ("cgroup", "cgroup_host")):
+        if service.get(key) == "host":
+            found.add((label, flag, None))
+    shared = sorted({service[k] for k in ("network_mode", "pid", "ipc")
+                     if isinstance(service.get(k), str) and service[k].startswith(("container:", "service:"))})
+    if shared:
+        found.add((label, "shared_namespace", _safe(", ".join(shared), 200)))
+    caps = [c for c in service.get("cap_add") or [] if isinstance(c, str)]
+    if caps:
+        found.add((label, "cap_add", _safe(", ".join(sorted(caps)), 200)))
+    devices = _device_names(service.get("devices"))
+    if devices:
+        found.add((label, "devices", _safe(", ".join(devices), 200)))
+    options = sorted({str(o) for o in service.get("security_opt") or []
+                      if str(o).replace("=", ":", 1).lower() in UNCONFINED_OPTIONS})
+    if options:
+        found.add((label, "security_opt_unconfined", _safe(", ".join(options), 200)))
+    if _hook_privileged(service):
+        found.add((label, "privileged_hook", None))
+    build = service.get("build")
+    if build:
+        context = build.get("context") if isinstance(build, dict) else build
+        detail = "."
+        if isinstance(context, str) and context:
+            detail = os.path.relpath(context, working_dir) if os.path.isabs(context) else context
+        found.add((label, "build", _safe(detail, 200)))
+        if isinstance(build, dict):
+            if build.get("ssh"):
+                found.add((label, "build_ssh", None))
+            if build.get("network") == "host":
+                found.add((label, "build_network_host", None))
+            entitlements = sorted(e for e in build.get("entitlements") or [] if isinstance(e, str))
+            if entitlements:
+                found.add((label, "build_entitlements", _safe(", ".join(entitlements), 200)))
+    for entry in service.get("ports") or []:
+        if isinstance(entry, dict) and entry.get("published") not in (None, "") \
+                and str(entry.get("host_ip") or "") in ("", "0.0.0.0", "::"):
+            found.add((label, "all_interfaces_port", _safe(str(entry["published"]), 20)))
+
+
+def compose_risks(config, working_dir):
+    """The risky settings ``config`` carries, as ``[{service, flag, detail}]`` sorted by service then flag.
+
+    Only service names and the inputs of each flag are read: never ``environment``, ``env_file`` contents or labels.
+    A service name Compose would not produce is shown sanitized rather than dropped: a risk never disappears.
+    """
+    found = set()
+    top_volumes = (config or {}).get("volumes")
+    bound = {n for n, v in (top_volumes.items() if isinstance(top_volumes, dict) else [])
+             if isinstance(v, dict) and _driver_binds_host(v.get("driver_opts"))}
+    for name, service in ((config or {}).get("services") or {}).items():
+        if isinstance(service, dict):
+            _service_risks(name if SERVICE_RE.match(str(name)) else _safe(str(name), 80), service, working_dir, bound, found)
+    return [{"service": n, "flag": f, "detail": d} for n, f, d in sorted(found, key=lambda t: (t[0], t[1], t[2] or ""))]
+
+
+# ── include / extends: a text scan that executes nothing ─────────────────────
+#
+# `docker compose config` resolves `include` and `extends.file`, including remote ones (git, oci, http),
+# so a compose file can make the CLI fetch and read what the user never listed. Before any `compose config`
+# the discovery files are therefore scanned here. PyYAML is not available to the stdlib-only CLI, so this is
+# a conservative TEXT scan, not a YAML parser. What it reads: JSON-formatted files (structurally), and for
+# block-style YAML a top-level `include:` (scalar, flow list, or block list of strings or `path:` mappings)
+# and every `extends:` with a `file:` key. What it does not do, and treats as a refusal instead of a pass:
+# anchors, aliases, tags and block scalars in those positions, flow mappings, interpolation (`$`) in a
+# reference, a key that appears more often than it could be read, unreadable or non-UTF-8 files, more than
+# MAX_REF_FILES files or MAX_REF_DEPTH levels of nesting. Over-inclusion is accepted (an `env_file` entry of an
+# include is listed and scanned like a file); under-inclusion is not. Nothing is fetched or executed here.
+
+class _Unparseable(Exception):
+    pass
+
+
+def _is_remote_ref(ref):
+    if "://" in ref or ("@" in ref and ":" in ref):
+        return True
+    return re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:(?![\\/])", ref) is not None and not re.match(r"^[A-Za-z]:[\\/]", ref)
+
+
+def _unquote(value):
+    value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        return value[1:-1]
+    return value
+
+
+def _strip_comment(line):
+    quote = None
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = None
+        elif ch in "'\"":
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+            return line[:i]
+    return line
+
+
+def _flow_items(text):
+    """Items of a single-line flow list ``[a, b]``; anything nested is unparseable."""
+    text = text.strip()
+    if not (text.startswith("[") and text.endswith("]")):
+        raise _Unparseable("flow list")
+    inner = text[1:-1]
+    if any(c in inner for c in "{}[]&*!|>"):
+        raise _Unparseable("nested flow value")
+    return [_unquote(i) for i in inner.split(",") if i.strip()]
+
+
+def _scalar_ref(value):
+    value = value.strip()
+    if not value or value[0] in "&*!|>{[":
+        raise _Unparseable("unsupported scalar")
+    return _unquote(value)
+
+
+def _structure_refs(data):
+    refs = []
+    if not isinstance(data, dict):
+        raise _Unparseable("not a mapping")
+    include = data.get("include")
+    for item in ([] if include is None else include if isinstance(include, list) else [include]):
+        if isinstance(item, str):
+            refs.append(item)
+        elif isinstance(item, dict) and isinstance(item.get("path"), str):
+            refs.append(item["path"])
+        elif isinstance(item, dict) and isinstance(item.get("path"), list) and all(isinstance(p, str) for p in item["path"]):
+            refs.extend(item["path"])
+        else:
+            raise _Unparseable("include entry")
+    services = data.get("services")
+    for service in (services.values() if isinstance(services, dict) else []):
+        extends = service.get("extends") if isinstance(service, dict) else None
+        if isinstance(extends, dict) and "file" in extends:
+            if not isinstance(extends["file"], str):
+                raise _Unparseable("extends file")
+            refs.append(extends["file"])
+    return refs
+
+
+_KEY = re.compile(r"""^["']?([A-Za-z_][A-Za-z0-9_-]*)["']?\s*:(?:\s+(.*))?$""")
+
+
+_KEY_START = r"(?:^[ \t]*(?:-[ \t]+)*|[{,][ \t]*)"
+_HIDDEN_KEYS = (
+    re.compile(r"(?m)" + _KEY_START + r"\"(?:[^\"\\\n]|\\.)*\\(?:[^\"\n]|\\.)*\"[ \t]*:"),  # escaped double-quoted key
+    re.compile(r"(?m)" + _KEY_START + r"\*[^\s,:\[\]{}]+[ \t]*:(?:\s|$)"),  # alias used as a key
+    re.compile(r"(?m)" + _KEY_START + r"\?(?:\s|$)"),  # explicit `?` key
+)
+
+
+def _refuse_hidden_keys(text):
+    """YAML lets a key be spelled so that the text no longer says ``include``/``extends`` (escapes, aliases, ``?``)."""
+    flat = "\n".join(_strip_comment(raw) for raw in text.splitlines())
+    if any(pattern.search(flat) for pattern in _HIDDEN_KEYS):
+        raise _Unparseable("a mapping key is an alias, an explicit `?` key or an escaped quoted key, "
+                           "so the scan cannot tell what it names")
+
+
+def _yaml_refs(text):
+    _refuse_hidden_keys(text)
+    lines = []
+    for raw in text.splitlines():
+        content = _strip_comment(raw).rstrip()
+        if content.strip() and content.strip() not in ("---", "..."):
+            lines.append((len(content) - len(content.lstrip(" ")), content.strip()))
+    refs, handled = [], 0
+    for index, (indent, content) in enumerate(lines):
+        key = _KEY.match(content)
+        if key is None:
+            continue
+        name, value = key.group(1), (key.group(2) or "").strip()
+        if name == "include" and indent == 0:
+            handled += 1
+            if value.startswith("["):
+                refs.extend(_flow_items(value))
+            elif value:
+                refs.append(_scalar_ref(value))
+            else:
+                for _, entry in _block_after(lines, index, 0):
+                    refs.extend(_include_entry_refs(entry))
+        elif name == "extends":
+            handled += 1
+            if value.startswith("{"):
+                if not value.endswith("}"):
+                    raise _Unparseable("extends flow map")
+                match = re.search(r"""["']?\bfile\b["']?\s*:\s*([^,}]+)""", value)
+                if match:
+                    refs.append(_scalar_ref(match.group(1)))
+            elif value:
+                _scalar_ref(value)
+            else:
+                for _, entry in _block_after(lines, index, indent):
+                    sub = _KEY.match(entry)
+                    if sub and sub.group(1) == "file":
+                        refs.append(_scalar_ref(sub.group(2) or ""))
+    if len(re.findall(r"""\b(?:include|extends)\b["']?\s*:""", "\n".join(c for _, c in lines))) > handled:
+        raise _Unparseable("include/extends in a position the scan does not read")
+    return refs
+
+
+def _block_after(lines, index, indent):
+    """Lines nested under ``lines[index]``: deeper than ``indent``, or ``- `` items at the same level."""
+    out = []
+    for ind, content in lines[index + 1:]:
+        if ind > indent or (ind == indent and (content.startswith("- ") or content == "-")):
+            out.append((ind, content))
+        else:
+            break
+    return out
+
+
+def _include_entry_refs(entry):
+    while entry.startswith("- ") or entry == "-":
+        entry = entry[1:].lstrip()
+    if not entry:
+        return []
+    key = _KEY.match(entry)
+    if key:
+        if key.group(1) != "path":
+            return []
+        value = (key.group(2) or "").strip()
+        if not value:
+            return []
+        return _flow_items(value) if value.startswith("[") else [_scalar_ref(value)]
+    return [_scalar_ref(entry)]
+
+
+def _file_references(text):
+    if text.lstrip().startswith("{"):
+        try:
+            return _structure_refs(json.loads(text))
+        except ValueError:
+            raise _Unparseable("json")
+    return _yaml_refs(text)
+
+
+def scan_references(files):
+    """``(included, flagged)``: local files the discovery ``files`` pull in (absolute), and what refuses the run."""
+    included, flagged = [], []
+    seen = {os.path.normpath(f) for f in files}
+    queue = [(f, 0) for f in files]
+    while queue and not flagged:
+        path, depth = queue.pop(0)
+        if depth > MAX_REF_DEPTH:
+            flagged.append("{}: nested more than {} levels".format(os.path.basename(path), MAX_REF_DEPTH))
+            break
+        if depth and not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "rb") as fh:
+                raw = fh.read(MAX_REF_BYTES + 1)
+            if len(raw) > MAX_REF_BYTES:
+                raise _Unparseable("too large")
+            refs = _file_references(raw.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, _Unparseable) as exc:
+            flagged.append("{}: include/extends could not be read as local paths{}".format(
+                os.path.basename(path), " ({})".format(exc) if isinstance(exc, _Unparseable) and str(exc) else ""))
+            break
+        for ref in refs:
+            if not ref or "$" in ref or ref.startswith("~") or _is_remote_ref(ref):
+                flagged.append(ref or "(empty reference)")
+                continue
+            target = os.path.normpath(os.path.join(os.path.dirname(path), ref))
+            if target in seen:
+                continue
+            seen.add(target)
+            included.append(target)
+            queue.append((target, depth + 1))
+        if len(seen) > MAX_REF_FILES:
+            flagged.append("more than {} referenced files".format(MAX_REF_FILES))
+    return included, flagged
+
+
+def _guard_references(files):
+    included, flagged = scan_references(files)
+    if flagged:
+        raise EnvError(
+            "a compose file includes or extends something that is not a plain local file; nothing was read or started",
+            hint="Run `docker compose config` yourself after reviewing the reference, or replace it with a local file.",
+            details={"reason": "remote_include", "references": [_safe(r, 200) for r in flagged[:20]]},
+        )
+    return included
+
+
+def _stack_refusals(stack, rows, args_path, shared=True):
+    """Refuse an orphan or compose-less stack (3) and, for ``down``, a project name another working directory uses (4)."""
+    if stack.orphan:
+        raise EnvError("the stack's working directory is gone: it is an orphan worktree stack",
+                       hint="devteam docker clean --orphans --path {}".format(_safe(args_path or "<dir>", 200)),
+                       details={"reason": "orphan", "project": stack.project})
+    if not stack.config_files():
+        raise EnvError("no compose file found in the stack's working directory",
+                       details={"reason": "no_compose", "project": stack.project})
+    if shared:
+        _refuse_shared(stack.project, stack.wd_norm, rows)
+
+
+def _refuse_shared(project_name, wd_norm, rows):
+    other = sorted({r["working_dir"] for r in rows
+                    if r["project"] == project_name and (r["wd_norm"] is None or r["wd_norm"] != wd_norm)})
+    if other:
+        raise ConflictError(
+            "another checkout's containers use the project name {}; nothing was changed".format(_safe(project_name, 80)),
+            hint="Rename one of the projects, or act from the checkout the stack belongs to.",
+            details={"reason": "shared_project_name", "projects": [project_name], "cause": "containers"},
+        )
+
+
+def _declared_name(path):
+    """The top-level ``name:`` of the discovery files of ``path`` by text, or ``None``. Executes nothing."""
+    name = None
+    for file in discovery_files(path):
+        try:
+            with open(file, "rb") as fh:
+                text = fh.read(MAX_REF_BYTES).decode("utf-8", "replace")
+        except OSError:
+            continue
+        match = re.search(r"""(?m)^name:\s*["']?([A-Za-z0-9][A-Za-z0-9_.-]*)["']?\s*(?:#.*)?$""", text)
+        if match:
+            name = match.group(1).lower()
+    return name
+
+
+def _name_for_path(path, checkout):
+    """The project name a checkout or worktree at ``path`` would use, derived without running Compose."""
+    if not discovery_files(path):
+        return None
+    path_norm = norm(path)
+    if path_norm != checkout.norm and os.path.isfile(os.path.join(path, WORKTREE_FILE)):
+        return isolated_name(checkout, path_norm)
+    folder = _default_name(os.path.basename(str(path).rstrip("/\\")))
+    return _declared_name(path) or folder or hashlib.sha256((path_norm or str(path)).encode("utf-8")).hexdigest()[:8]
+
+
+def _checkout_clashes(project_name, wd_norm):
+    """Registered checkouts and git worktrees, other than ``wd_norm``, whose project name resolves to ``project_name``."""
+    found = set()
+    for checkout in all_checkouts():
+        paths = {checkout.norm} if checkout.norm else set()
+        paths.update(p for p, prunable in (checkout.git_worktrees() or {}).items() if not prunable)
+        for path in paths:
+            if path and path != wd_norm and os.path.isdir(path) and _name_for_path(path, checkout) == project_name:
+                found.add(path)
+    return sorted(found)
+
+
+def _labelled(kind, project_name, pin):
+    """Names of the ``kind`` ('network'|'volume') carrying the compose project label ``project_name``."""
+    result = run([kind, "ls", "--filter", "label={}={}".format(LABEL_PROJECT, project_name), "--format",
+                  NETWORK_FORMAT if kind == "network" else VOLUME_FORMAT], pin=pin)
+    if not result.ok:
+        raise EnvError("could not list the {}s that carry the project name".format(kind), details={"reason": "engine_unreadable"})
+    names = set()
+    for line in result.stdout.splitlines():
+        cells = line.split("\t")
+        if kind == "network" and len(cells) >= 3 and cells[2] == project_name:
+            names.add(cells[1])
+        elif kind == "volume" and len(cells) >= 2 and cells[1] == project_name:
+            names.add(cells[0])
+    return sorted(names)
+
+
+def _refuse_shared_up(engine, project_name, wd_norm, rows):
+    """``up``'s shared-name rule: containers, or another checkout resolving to the name.
+
+    Returns the volume and network names already carrying the project label when this working directory has no
+    container under the name: ``up`` reuses them and says so as a risk, it does not refuse (they are usually this
+    checkout's own, kept by ``stop``/``down``).
+    """
+    _refuse_shared(project_name, wd_norm, rows)
+    clashes = _checkout_clashes(project_name, wd_norm)
+    if clashes:
+        raise ConflictError(
+            "{} is also the project name of another checkout; nothing was changed".format(_safe(project_name, 80)),
+            hint="Rename one of the projects, or act from the checkout the stack belongs to.",
+            details={"reason": "shared_project_name", "projects": [project_name], "cause": "checkout",
+                     "checkouts": [_safe(c, 500) for c in clashes[:10]]})
+    if any(r["project"] == project_name and r["wd_norm"] == wd_norm for r in rows):
+        return []
+    return _labelled("volume", project_name, engine.pin) + _labelled("network", project_name, engine.pin)
+
+
+def _valid_projects(stacks, own_name=None):
+    names = {s.project for s in stacks if not s.orphan}
+    if own_name:
+        names.add(own_name)
+    return sorted(names)
+
+
+def _unknown_project(name, valid):
+    return UsageError(
+        "{} is not a stack of this checkout or its worktrees".format(_safe(name, 80)),
+        details={"reason": "unknown_project", "valid_projects": valid},
+    )
+
+
+def _named_stack(stacks, name):
+    named = [s for s in stacks if s.project == name]
+    if len(named) > 1:
+        raise ConflictError("several working directories carry the project name {}; nothing was changed".format(_safe(name, 80)),
+                            details={"reason": "shared_project_name", "projects": [name], "cause": "containers"})
+    return named[0] if named else None
+
+
+def _compose_ready(engine):
+    if not engine.compose_version:
+        raise EnvError("Docker Compose v2 is missing", hint="Install the `docker compose` plugin; the legacy `docker-compose` is not supported.",
+                       details={"reason": "compose_missing"})
+
+
+def _compose_args(project_name, files):
+    args_ = ["compose", "-p", project_name]
+    for f in files:
+        args_ += ["-f", f]
+    return args_
+
+
+def _up_target(ctx, engine, args):
+    """Resolve what ``up`` acts on from labels read now. Returns a dict; raises the contract's refusals."""
+    rows = list_containers(pin=engine.pin)
+    stacks = build_stacks(rows, ctx.checkouts, remote=engine.remote, pin=engine.pin)
+    resolution = _project_body(ctx, rows)[0]
+    own_name = resolution["project"] if resolution["has_compose"] else None
+    stack = None
+    if args.project:
+        stack = _named_stack(stacks, args.project)
+        if stack is None and own_name != args.project:
+            raise _unknown_project(args.project, _valid_projects(stacks, own_name))
+    else:
+        own = ctx.own(stacks)
+        if len(own) > 1:
+            raise UsageError("this checkout has several stacks; name one with --project",
+                             details={"reason": "project_required", "valid_projects": _valid_projects(stacks, own_name)})
+        stack = own[0] if own else None
+    if stack is not None:
+        _stack_refusals(stack, rows, args.path, shared=False)
+        reused = _refuse_shared_up(engine, stack.project, stack.wd_norm, rows)
+        return {"reused": reused, "rows": rows, "stack": stack, "project": stack.project, "new_stack": False, "name_source": "attributed",
+                "working_dir": stack.wd_norm, "worktree": stack.worktree, "files": stack.config_files()}
+    if not resolution["has_compose"] or not resolution["config_files"]:
+        raise EnvError("no compose file found in {}".format(_safe(str(ctx.root), 200)), details={"reason": "no_compose"})
+    if resolution["worktree"] is not None:
+        raise EnvError("this worktree has no containers; `devteam docker up` does not start a worktree stack",
+                       hint=WORKTREE_DOC, details={"reason": "worktree_not_started", "hint": WORKTREE_DOC})
+    wd = norm(str(ctx.root)) or str(ctx.root)
+    reused = _refuse_shared_up(engine, resolution["project"], wd, rows)
+    return {"reused": reused, "rows": rows, "stack": None, "project": resolution["project"], "new_stack": True,
+            "name_source": resolution["name_source"], "working_dir": wd, "worktree": resolution["worktree"],
+            "files": resolution["config_files"]}
+
+
+def _up_services(config, rows, project_name, wd_norm):
+    """``[{service, state, build}]`` of the compose configuration, with the state of each service's container."""
+    states = {}
+    for row in rows:
+        if row["project"] == project_name and row["wd_norm"] == wd_norm and row["service"]:
+            states[row["service"]] = row["state"]
+    services = (config or {}).get("services") or {}
+    return [{"service": name, "state": states.get(name), "build": bool(isinstance(svc, dict) and svc.get("build"))}
+            for name, svc in sorted(services.items()) if SERVICE_RE.match(str(name))]
+
+
+def _up_body(engine, path, applied):
+    return {"engine": engine.body(), "path": path, "applied": applied, "project": None, "name_source": "default",
+            "new_stack": False, "working_dir": None, "worktree": None, "config_files": [], "included_files": [],
+            "services": [], "risks": [], "config_digest": None, "started": [], "failed": []}
+
+
+def _prepare_up(ctx, engine, args):
+    """Scan, resolve the target and read its configuration: ``(target, config, digest, included)``.
+
+    The references of this checkout's own files are checked before ``_up_target`` (which runs ``compose config``
+    to resolve the name), those of the target's files before the configuration the preview describes is read.
+    """
+    own_files = discovery_files(str(ctx.root), isolated=True)
+    included = _guard_references(own_files)
+    target = _up_target(ctx, engine, args)
+    extra = [f for f in target["files"] if f not in own_files]
+    if extra:
+        included += [i for i in _guard_references(own_files + extra) if i not in included]
+    config, digest = compose_config_digest(target["files"], target["working_dir"], target["project"], engine.pin)
+    if config is None:
+        raise EnvError("the compose configuration could not be read", hint="Run `docker compose config` in the working directory to see why.",
+                       details={"reason": "config_unreadable"})
+    return target, config, digest, included
+
+
+def _reuse_risks(names):
+    """The ``reuses_volumes`` risk (no service, listed first) for leftover volumes and networks of the name."""
+    if not names:
+        return []
+    return [{"service": None, "flag": "reuses_volumes", "detail": _safe(", ".join(names[:50]), 500)}]
+
+
+def _expect_digest(args):
+    expect = getattr(args, "expect", None)
+    if not isinstance(expect, str) or re.fullmatch(r"[0-9a-f]{64}", expect) is None:
+        raise UsageError("`up --apply` needs --expect <config_digest> from the preview",
+                         hint="Run `devteam docker up --path <dir>` first and pass its config_digest.",
+                         details={"reason": "expect_required"})
+    return expect
+
+
+def _config_changed():
+    return ConflictError("the compose configuration changed since the preview; nothing was started",
+                         hint="Preview again, review the risks and pass the new config_digest.",
+                         details={"reason": "config_changed"})
+
+
+def cmd_up(args, emitter):
+    apply = bool(args.apply)
+    if apply:
+        _canonical_or_refuse(args, "up", True,
+                             "devteam docker up --apply --path {} --project <name> --expect <digest>".format(_safe(args.path or "<dir>", 200)))
+        expect = _expect_digest(args)
+    if args.project is not None and not PROJECT_RE.match(args.project):
+        raise UsageError("invalid --project name {!r}".format(_safe(args.project, 60)))
+    ctx = _open(args, need_bound=True)
+    engine = ctx.engine
+    body = _up_body(engine, str(ctx.root), apply)
+    if apply:
+        _require_writable_engine(engine)
+    elif not engine.available:
+        return body, "Docker is unavailable: {}".format(_ENGINE_REASONS.get(engine.reason, ""))
+    _compose_ready(engine)
+    target, config, digest, included = _prepare_up(ctx, engine, args)
+    if apply and digest != expect:
+        raise _config_changed()
+    wd_norm = norm(target["working_dir"])
+    body.update(project=target["project"], name_source=target["name_source"], new_stack=target["new_stack"],
+                working_dir=_safe(target["working_dir"], 500), worktree=target["worktree"],
+                config_files=[_safe(f, 500) for f in target["files"]], included_files=[_safe(f, 500) for f in included],
+                services=_up_services(config, target["rows"], target["project"], wd_norm),
+                risks=_reuse_risks(target["reused"]) + compose_risks(config, target["working_dir"]), config_digest=digest)
+    if not apply:
+        return body, "{}: would start {} service(s) from {}".format(
+            target["project"], len(body["services"]), target["working_dir"])
+    again, _, digest_again, _ = _prepare_up(ctx, engine, args)
+    if (again["project"], again["working_dir"]) != (target["project"], target["working_dir"]):
+        raise _unknown_project(target["project"], [again["project"]])
+    if digest_again != expect:
+        raise _config_changed()
+    done = run(_compose_args(target["project"], target["files"]) + ["up", "-d"], pin=engine.pin,
+               timeout=UP_TIMEOUT, cwd=target["working_dir"])
+    if not done.ok:
+        body["failed"].append({"project": target["project"], "kind": "stack", "name": target["project"],
+                               "reason": _safe("timeout" if done.timed_out else "compose up failed (exit {})".format(done.returncode))})
+    try:
+        fresh = list_containers(pin=engine.pin)
+    except EnvError:
+        if not body["failed"]:
+            raise
+        return body, "up failed; the engine could not be read afterwards"
+    body["services"] = _up_services(config, fresh, target["project"], wd_norm)
+    body["started"] = sorted({r["service"] for r in fresh if r["project"] == target["project"]
+                              and r["wd_norm"] == wd_norm and r["state"] == "running" and r["service"]})
+    return body, "started: {}".format(", ".join(body["started"]) or "nothing")
+
+
+def cmd_down(args, emitter):
+    _canonical_or_refuse(args, "down", False,
+                         "devteam docker down --path {} --project <name>".format(_safe(args.path or "<dir>", 200)))
+    if not PROJECT_RE.match(args.project):
+        raise UsageError("invalid --project name {!r}".format(_safe(args.project, 60)))
+    ctx = _open(args, need_bound=True)
+    engine = ctx.engine
+    _require_writable_engine(engine)
+    _compose_ready(engine)
+    rows = list_containers(pin=engine.pin)
+    stacks = build_stacks(rows, ctx.checkouts, remote=engine.remote, details=True, pin=engine.pin)
+    stack = _named_stack(stacks, args.project)
+    if stack is None:
+        raise _unknown_project(args.project, _valid_projects(stacks))
+    _stack_refusals(stack, rows, args.path)
+    files = stack.config_files()
+    body = {"engine": engine.body(), "path": str(ctx.root), "project": stack.project, "working_dir": _safe(stack.wd_norm, 500),
+            "worktree": stack.worktree, "config_files": [_safe(f, 500) for f in files], "stopped": [], "failed": [],
+            "volumes_kept": True}
+    fresh = _fresh_stack(ctx, engine, stack.project, stack.wd_norm)
+    if fresh is None:
+        return body, "{}: already down".format(stack.project)
+    _refuse_shared(fresh.project, fresh.wd_norm, list_containers(pin=engine.pin))
+    done = run(_compose_args(stack.project, files) + ["down"], pin=engine.pin, timeout=DOWN_TIMEOUT, cwd=stack.wd_norm)
+    if done.ok:
+        body["stopped"] = sorted({r["service"] for r in stack.rows if r["service"]})
+    else:
+        body["failed"].append({"project": stack.project, "kind": "stack", "name": stack.project,
+                               "reason": _safe("timeout" if done.timed_out else "compose down failed (exit {})".format(done.returncode))})
+    return body, "stopped: {}{}".format(", ".join(body["stopped"]) or "nothing", "; volumes kept" if body["stopped"] else "")

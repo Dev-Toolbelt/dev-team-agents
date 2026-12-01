@@ -2632,6 +2632,7 @@ def build_parser():
     docker_doctor.set_defaults(func=docker_module.cmd_doctor)
     docker_usage = docker_leaf("usage", help="disk used by images, volumes and build cache, by bound project")
     docker_usage.add_argument("--all", action="store_true", help="every bound checkout")
+    docker_usage.add_argument("--full", action="store_true", help="also size volumes, build cache and reclaimable space (slow)")
     docker_usage.set_defaults(func=docker_module.cmd_usage)
     docker_logs = docker_leaf("logs", help="bounded, redacted logs of one service of this checkout's stack")
     docker_logs.add_argument("service")
@@ -2641,6 +2642,14 @@ def build_parser():
     docker_logs.set_defaults(func=docker_module.cmd_logs)
     docker_stop = docker_leaf("stop", help="bring this checkout's stack down; volumes are kept")
     docker_stop.set_defaults(func=docker_module.cmd_stop)
+    docker_up = docker_leaf("up", help="start this checkout's compose stack (preview unless --apply)")
+    docker_up.add_argument("--apply", action="store_true", help="start; written as `docker up --apply ...`")
+    docker_up.add_argument("--project", metavar="NAME", help="the stack to start (a worktree stack, or the previewed name)")
+    docker_up.add_argument("--expect", metavar="DIGEST", help="with --apply: the config_digest of the preview just reviewed")
+    docker_up.set_defaults(func=docker_module.cmd_up)
+    docker_down = docker_leaf("down", help="bring one attributed stack down; volumes and images are kept")
+    docker_down.add_argument("--project", required=True, metavar="NAME", help="the stack to bring down")
+    docker_down.set_defaults(func=docker_module.cmd_down)
     docker_clean = docker_leaf("clean", help="remove orphan worktree stacks (preview unless --apply)")
     docker_clean.add_argument("--apply", action="store_true", help="remove; written as `docker clean --apply ...`")
     docker_clean.add_argument("--orphans", action="store_true", help="orphan worktree stacks (the only mode)")
@@ -3158,7 +3167,7 @@ def main(argv=None, stdout=None, stderr=None):
                 )
             )
         if getattr(args, "command", None) == "docker":
-            return emitter.fail(UsageError("docker needs a subcommand: project, status, doctor, usage, logs, stop, clean"))
+            return emitter.fail(UsageError("docker needs a subcommand: project, status, doctor, usage, logs, up, down, stop, clean"))
         if getattr(args, "command", None) == "cred":
             return emitter.fail(
                 UsageError("cred needs a subcommand: list, get, set, unset, import, check, backends, local")

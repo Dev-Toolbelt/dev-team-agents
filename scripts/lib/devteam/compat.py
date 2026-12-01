@@ -489,7 +489,7 @@ READ_ONLY = {
     ("docker", "project"): "reads the registry, git and compose configuration; asks the engine, writes nothing",
     ("docker", "status"): "reads the registry and the engine's container labels; writes nothing",
     ("docker", "doctor"): "reads the engine, Compose version, disk and ports; writes nothing",
-    ("docker", "usage"): "reads the engine's disk usage by compose label; writes nothing",
+    ("docker", "usage"): "reads the engine's container, image and volume sizes by compose label; writes nothing",
     ("docker", "logs"): "reads one service's redacted logs from the engine; writes nothing",
     ("git", "worktrees"): "reads the project's worktree list and each one's status through read-only git; writes nothing",
     ("git", "status"): "reads one worktree's staged, unstaged and untracked files through read-only git; writes nothing",
@@ -566,6 +566,10 @@ STORE_NEUTRAL = {
     "it writes no declared store shape and never removes volumes (ADR-0081)",
     ("docker", "clean"): "removes orphan worktree stacks from the local engine with --apply "
     "(a preview writes nothing); no declared store shape (ADR-0081)",
+    ("docker", "up"): "previews, or with --apply starts, a bound checkout's compose stack on the local "
+    "engine; it writes no declared store shape (ADR-0081)",
+    ("docker", "down"): "brings one attributed compose stack down on the local engine; it writes no "
+    "declared store shape and never removes volumes or images (ADR-0081)",
     ("integration", "call"): "sends one request to the integration's API with the stored "
     "token; with --allow-write it can change the remote account. It writes no declared "
     "store shape (only an audit line), so a client's schema declaration has nothing to "

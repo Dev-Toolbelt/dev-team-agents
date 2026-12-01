@@ -2,8 +2,9 @@
 
 Three kinds of command are covered: a write through `devteam integration call`, `devteam workflow run`
 (ADR-0073), which creates a GitHub repository and pushes through the stored token, and the two Docker
-writes (ADR-0081): `devteam docker stop` and `devteam docker clean --apply`, which stop and remove
-containers. A Docker read (`status`, `logs`, `doctor`) and a `clean` preview match no rule. The other
+writes (ADR-0081): `devteam docker stop`, `devteam docker clean --apply`, `devteam docker up --apply`
+and `devteam docker down`, which stop, remove and start containers. A Docker read (`status`, `logs`,
+`doctor`), a `clean` preview and an `up` preview match no rule. The other
 workflow subcommands never prompt: `list`, `preflight`, `status` and `artifact` only read, and
 `export` writes one local file where the user said, with no effect outside this machine.
 
@@ -44,10 +45,12 @@ WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 CALL_PREFIX = "devteam integration call"
 ALLOW_WRITE_FLAG = "--allow-write"
 WORKFLOW_RUN_PREFIX = "devteam workflow run"
-#: The Docker writes (ADR-0081). `clean` without `--apply` is a preview and matches nothing.
+#: The Docker writes (ADR-0081). `clean` and `up` without `--apply` are previews and match nothing.
 DOCKER_STOP_PREFIX = "devteam docker stop"
 DOCKER_CLEAN_APPLY_PREFIX = "devteam docker clean --apply"
-DOCKER_WRITE_PREFIXES = (DOCKER_STOP_PREFIX, DOCKER_CLEAN_APPLY_PREFIX)
+DOCKER_UP_APPLY_PREFIX = "devteam docker up --apply"
+DOCKER_DOWN_PREFIX = "devteam docker down"
+DOCKER_WRITE_PREFIXES = (DOCKER_STOP_PREFIX, DOCKER_CLEAN_APPLY_PREFIX, DOCKER_UP_APPLY_PREFIX, DOCKER_DOWN_PREFIX)
 #: The workflow subcommands no rule matches. `export` is not read-only; see the module docstring.
 UNPROMPTED_WORKFLOW = ("list", "preflight", "status", "artifact", "export")
 
@@ -215,8 +218,8 @@ def codex_rules(callable_names):
         CODEX_RULES_MARKER + " Rewritten on every install and sync: edits here are lost.",
         "# A write through `devteam integration call` asks the user first. Reads are not matched.",
         "# So does `devteam workflow run` (ADR-0073); the other workflow subcommands are not matched.",
-        "# So do `devteam docker stop` and `devteam docker clean --apply` (ADR-0081); every other docker",
-        "# subcommand, and a `clean` without `--apply`, is not matched.",
+        "# So do `devteam docker stop`, `clean --apply`, `up --apply` and `down` (ADR-0081); every other docker",
+        "# subcommand, and a `clean` or `up` without `--apply`, is not matched.",
         "",
     ]
     for name in names:
@@ -254,6 +257,10 @@ def codex_rules(callable_names):
          "devteam docker stop --json", ("devteam docker status", "devteam docker logs web")),
         (DOCKER_CLEAN_APPLY_PREFIX, "Applying a Docker clean force-removes an orphan stack's containers and networks, and with --volumes its volumes, which needs your approval.",
          "devteam docker clean --apply --json", ("devteam docker clean --orphans", "devteam docker status")),
+        (DOCKER_UP_APPLY_PREFIX, "Applying a Docker up starts this project's compose stack on the local engine, which needs your approval.",
+         "devteam docker up --apply --json", ("devteam docker up --path /example", "devteam docker status")),
+        (DOCKER_DOWN_PREFIX, "Bringing a Docker stack down stops and removes its containers, which needs your approval.",
+         "devteam docker down --project example --json", ("devteam docker status", "devteam docker logs web")),
     ):
         lines += [
             "prefix_rule(",
