@@ -742,6 +742,23 @@ class Ctx:
         self.checkouts = []
         self.engine = None
         self.scope = "checkout"
+        self.deadline = None
+        self._roots = None
+
+    def build(self, rows, **kwargs):
+        """Stacks of ``rows`` attributed over every registered root, then limited to this scope (ADR-0085 rule 8).
+
+        Attribution must see the deeper roots (a nested bound checkout) even when only one checkout is asked
+        about; the scope only filters what is shown or acted on. The registry is read once per call.
+        """
+        if self.scope == "all":
+            return build_stacks(rows, self.checkouts, **kwargs)
+        if self._roots is None:
+            mine = {c.project_id: c for c in self.checkouts}
+            self._roots = [mine.get(c.project_id, c) for c in all_checkouts(self.deadline)]
+            self._roots += [c for pid, c in mine.items() if pid not in {r.project_id for r in self._roots}]
+        wanted = {c.project_id for c in self.checkouts}
+        return [s for s in build_stacks(rows, self._roots, **kwargs) if s.checkout.project_id in wanted]
 
     def own(self, stacks):
         """Stacks attributed to this exact path (not its worktrees), including those started from a subfolder."""
@@ -774,6 +791,7 @@ def _resolve_path(path):
 
 def _open(args, *, need_bound=False, allow_all=False, probe_engine=True, hint=False, deadline=None):
     ctx = Ctx()
+    ctx.deadline = deadline
     use_all = bool(getattr(args, "all", False))
     if use_all and getattr(args, "path", None):
         raise UsageError("--all cannot be combined with --path")
@@ -1050,7 +1068,7 @@ def _hint_lines(args):
         ctx = _open(args, hint=True, deadline=deadline)
         if ctx.engine.available and ctx.checkouts:
             rows = list_containers(deadline=deadline, pin=ctx.engine.pin)
-            stacks = build_stacks(rows, ctx.checkouts, remote=ctx.engine.remote)
+            stacks = ctx.build(rows, remote=ctx.engine.remote)
             running = [s for s in stacks if s.running() and not s.orphan]
             orphans = [s for s in stacks if s.orphan]
             if running:
@@ -1092,7 +1110,7 @@ def cmd_status(args, emitter):
     if not engine.available:
         return body, "Docker is unavailable: {}".format(_ENGINE_REASONS.get(engine.reason, ""))
     rows = list_containers(pin=engine.pin)
-    stacks = build_stacks(rows, ctx.checkouts, remote=engine.remote, details=True, pin=engine.pin)
+    stacks = ctx.build(rows, remote=engine.remote, details=True, pin=engine.pin)
     orphans = [s for s in stacks if s.orphan]
     shown = [s for s in stacks if not s.orphan]
     body["stacks"] = [s.body() for s in shown]
@@ -1305,7 +1323,7 @@ def cmd_usage(args, emitter):
             raise EnvError("could not read disk usage (timeout)", details={"reason": "timeout"})
         return body, "Docker is unavailable: {}".format(_ENGINE_REASONS.get(engine.reason, ""))
     rows = list_containers(deadline=deadline, pin=engine.pin, size=True)
-    stacks = build_stacks(rows, ctx.checkouts, remote=engine.remote, pin=engine.pin)
+    stacks = ctx.build(rows, remote=engine.remote, pin=engine.pin)
     owner = {s.project: s for s in stacks if not s.shared_name}
     per = _usage_projects(ctx)
     for stack in stacks:
@@ -1422,7 +1440,7 @@ def cmd_logs(args, emitter):
     if not engine.available:
         raise EnvError("Docker is unavailable: {}".format(_ENGINE_REASONS.get(engine.reason, "unknown")),
                        details={"reason": engine.reason})
-    stacks = ctx.own(build_stacks(list_containers(pin=engine.pin), ctx.checkouts, remote=engine.remote))
+    stacks = ctx.own(ctx.build(list_containers(pin=engine.pin), remote=engine.remote))
     if not stacks:
         raise EnvError("no stack is attributed to this checkout", hint="Start it with /devteam:up first.",
                        details={"reason": "no_stack"})
@@ -1462,7 +1480,7 @@ def _canonical_or_refuse(args, leaf, apply, form):
 
 
 def _fresh_stack(ctx, engine, project_name, wd_norm):
-    stacks = build_stacks(list_containers(pin=engine.pin), ctx.checkouts, remote=engine.remote)
+    stacks = ctx.build(list_containers(pin=engine.pin), remote=engine.remote)
     return next((s for s in stacks if s.project == project_name and s.wd_norm == wd_norm), None)
 
 
@@ -1485,7 +1503,7 @@ def cmd_stop(args, emitter):
     ctx = _open(args, need_bound=True)
     engine = ctx.engine
     _require_writable_engine(engine)
-    own = ctx.own(build_stacks(list_containers(pin=engine.pin), ctx.checkouts, remote=engine.remote, details=True, pin=engine.pin))
+    own = ctx.own(ctx.build(list_containers(pin=engine.pin), remote=engine.remote, details=True, pin=engine.pin))
     body = {"engine": engine.body(), "path": str(ctx.root), "stopped": [], "failed": [], "skipped": [], "volumes_kept": True,
             "nothing_running": not own}
     shared = [s.project for s in own if s.shared_name]
@@ -1546,7 +1564,7 @@ def _in_use(kind, name, own_ids, pin=()):
 
 
 def _orphan_stacks(ctx, engine, wanted):
-    stacks = build_stacks(list_containers(pin=engine.pin), ctx.checkouts, remote=engine.remote, pin=engine.pin)
+    stacks = ctx.build(list_containers(pin=engine.pin), remote=engine.remote, pin=engine.pin)
     return [s for s in stacks if s.orphan and (not wanted or s.project in wanted)]
 
 
@@ -1595,7 +1613,7 @@ def cmd_clean(args, emitter):
         return body, "Docker is unavailable: {}".format(_ENGINE_REASONS.get(engine.reason, ""))
     wanted = set(args.project)
     rows = list_containers(pin=engine.pin)
-    stacks = build_stacks(rows, ctx.checkouts, remote=engine.remote)
+    stacks = ctx.build(rows, remote=engine.remote)
     candidates = []
     live = live_isolated_names() if any(s.orphan for s in stacks) else set()
     for stack in stacks:
@@ -2167,7 +2185,7 @@ def _compose_args(project_name, files):
 def _up_target(ctx, engine, args):
     """Resolve what ``up`` acts on from labels read now. Returns a dict; raises the contract's refusals."""
     rows = list_containers(pin=engine.pin)
-    stacks = build_stacks(rows, ctx.checkouts, remote=engine.remote, pin=engine.pin)
+    stacks = ctx.build(rows, remote=engine.remote, pin=engine.pin)
     resolution = _project_body(ctx, rows)[0]
     own_name = resolution["project"] if resolution["has_compose"] else None
     stack = None
@@ -2317,7 +2335,7 @@ def cmd_down(args, emitter):
     _require_writable_engine(engine)
     _compose_ready(engine)
     rows = list_containers(pin=engine.pin)
-    stacks = build_stacks(rows, ctx.checkouts, remote=engine.remote, details=True, pin=engine.pin)
+    stacks = ctx.build(rows, remote=engine.remote, details=True, pin=engine.pin)
     stack = _named_stack(stacks, args.project)
     if stack is None:
         raise _unknown_project(args.project, _valid_projects(stacks))

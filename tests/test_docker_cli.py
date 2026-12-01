@@ -2163,19 +2163,20 @@ class JsonKeySetTest(DockerCliCase):
     ENGINE = {"available", "reason", "product", "context", "endpoint", "remote", "server_version", "compose_version"}
     KEYS = {
         "project": {"engine", "path", "checkout_root", "project_id", "worktree", "has_compose", "project",
-                    "config_files", "working_dir", "isolated", "name_source", "conflict"},
+                    "config_files", "working_dir", "isolated", "name_source", "conflict", "files_source", "mapped_files",
+                    "mapping_error", "candidates"},
         "status": {"engine", "scope", "path", "checkouts", "stacks", "orphans", "warnings"},
         "doctor": {"engine", "checks"},
         "usage": {"engine", "mode", "projects", "unattributed", "totals"},
         "logs": {"engine", "project", "service", "tail", "tail_capped", "since", "errors_only", "lines",
                  "truncated", "redactions"},
-        "stop": {"engine", "path", "stopped", "failed", "volumes_kept", "nothing_running"},
+        "stop": {"engine", "path", "stopped", "failed", "skipped", "volumes_kept", "nothing_running"},
         "clean": {"engine", "applied", "volumes", "orphans", "removed", "skipped", "failed"},
         "up": {"engine", "path", "applied", "project", "name_source", "new_stack", "working_dir", "worktree",
                "included_files", "config_digest",
                "config_files", "services", "risks", "started", "failed"},
         "down": {"engine", "path", "project", "working_dir", "worktree", "config_files", "stopped", "failed",
-                 "volumes_kept"},
+                 "skipped", "volumes_kept"},
     }
 
     def test_every_subcommand_body_carries_exactly_the_contract_keys(self):
