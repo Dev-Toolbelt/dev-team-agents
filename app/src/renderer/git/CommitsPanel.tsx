@@ -277,10 +277,11 @@ export function CommitsPanel({
                 const detail = `${listId}-${commit.sha}`;
                 return (
                   <li key={commit.sha} className="border-b last:border-b-0">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+                    <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 transition-colors hover:bg-muted/60 has-[button:focus-visible]:bg-muted/60">
                       <Button
                         variant="ghost"
                         size="icon-xs"
+                        className="static after:absolute after:inset-0 focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
                         aria-expanded={open}
                         aria-controls={detail}
                         aria-label={`${open ? 'Hide' : 'Show'} details of ${commit.short}: ${commit.subject}`}
@@ -288,7 +289,9 @@ export function CommitsPanel({
                       >
                         <ChevronRight className={open ? 'rotate-90 transition-transform' : 'transition-transform'} aria-hidden="true" />
                       </Button>
-                      <CopyHash short={commit.short} state={copy.short === commit.short ? copy.state : 'idle'} onResult={(state) => copied(commit.short, state)} />
+                      <span className="relative z-10">
+                        <CopyHash short={commit.short} state={copy.short === commit.short ? copy.state : 'idle'} onResult={(state) => copied(commit.short, state)} />
+                      </span>
                       <span className="min-w-0 flex-1 basis-64 truncate text-sm" title={commit.subject}>
                         {commit.subject}
                       </span>

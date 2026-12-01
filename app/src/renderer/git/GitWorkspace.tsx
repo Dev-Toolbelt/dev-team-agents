@@ -14,13 +14,17 @@ import { CommitsPanel } from './CommitsPanel.js';
 import { changedFileCount, displayPath, operationText, sameJson, shortSha, unavailableNotice, viewingLabel } from './format.js';
 import { PullRequestsPanel } from './PullRequestsPanel.js';
 import { RefreshControls, RepoBar } from './RepoBar.js';
+import { FileDiffIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, FileDirectoryIcon } from './octicons.js';
 import { WorktreesPanel } from './WorktreesPanel.js';
 
 /** How often the viewed worktree's status alone is read while the tab is on show. */
 export const GIT_AUTO_REFRESH_MS = 10_000;
 
-const SUB_TABS = ['branches', 'prs', 'changes', 'commits', 'worktrees'] as const;
+const SUB_TABS = ['commits', 'prs', 'changes', 'branches', 'worktrees'] as const;
 type SubTab = (typeof SUB_TABS)[number];
+
+/** The active sub-tab: orange 2 px indicator; the icon follows the text, in the AA orange of the theme (`--tab-active`). */
+const TAB_CLASS = 'data-[state=active]:text-tab-active! group-data-[variant=line]/tabs-list:data-[state=active]:after:bg-primary!';
 
 function isSubTab(value: string): value is SubTab {
   return (SUB_TABS as readonly string[]).includes(value);
@@ -94,8 +98,8 @@ export function GitWorkspace({
   const branchesFailure = branchesOp.state.phase === 'done' && !branchesOp.state.result.ok ? branchesOp.state.result : null;
   const branchesStale = lastBranches.stale && branchesFailure === null;
 
-  const [sub, setSub] = useState<SubTab>('changes');
-  const [visited, setVisited] = useState<ReadonlySet<SubTab>>(new Set<SubTab>(['changes']));
+  const [sub, setSub] = useState<SubTab>('commits');
+  const [visited, setVisited] = useState<ReadonlySet<SubTab>>(new Set<SubTab>(['commits']));
   const [commitRef, setCommitRef] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -251,20 +255,27 @@ export function GitWorkspace({
         }}
       >
         <TabsList variant="line" aria-label="Git sections">
-          <TabsTrigger value="branches">
+          <TabsTrigger value="commits" className={TAB_CLASS}>
+            <GitCommitIcon />
+            Commits
+          </TabsTrigger>
+          <TabsTrigger value="prs" className={TAB_CLASS}>
+            <GitPullRequestIcon />
+            Pull Requests
+            <Count value={prCount} />
+          </TabsTrigger>
+          <TabsTrigger value="changes" className={TAB_CLASS}>
+            <FileDiffIcon />
+            Files Changed
+            <Count value={usable !== null ? changedFileCount(usable) : null} />
+          </TabsTrigger>
+          <TabsTrigger value="branches" className={TAB_CLASS}>
+            <GitBranchIcon />
             Branches
             <Count value={branchCount} />
           </TabsTrigger>
-          <TabsTrigger value="prs">
-            Pull requests
-            <Count value={prCount} />
-          </TabsTrigger>
-          <TabsTrigger value="changes">
-            Changes
-            <Count value={usable !== null ? changedFileCount(usable) : null} />
-          </TabsTrigger>
-          <TabsTrigger value="commits">Commits</TabsTrigger>
-          <TabsTrigger value="worktrees">
+          <TabsTrigger value="worktrees" className={TAB_CLASS}>
+            <FileDirectoryIcon />
             Worktrees
             <Count value={list.worktrees.length} />
           </TabsTrigger>

@@ -46,7 +46,6 @@ export function WorktreesPanel({
 }) {
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">Pick a worktree to see its branch, changes and commits here.</p>
       <Card className="gap-0 py-0">
         <div className="overflow-x-auto">
           <Table className="min-w-[44rem]">

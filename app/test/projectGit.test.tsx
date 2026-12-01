@@ -146,7 +146,7 @@ async function open(overrides: Overrides = {}, props: { active?: boolean } = {})
   const bridge = bridgeWith(overrides);
   installBridge(bridge);
   const view = render(<ProjectGit project={project()} active={props.active ?? true} />);
-  await screen.findByRole('tab', { name: /^Changes/ });
+  await screen.findByRole('tab', { name: /^Files Changed/ });
   return { bridge, user, view };
 }
 
@@ -160,16 +160,17 @@ describe('what is shown', () => {
     expect(await screen.findByText(/Running devteam git worktrees/)).toBeInTheDocument();
   });
 
-  it('opens on Changes with the repo bar of the project root', async () => {
+  it('opens on Commits with the repo bar of the project root', async () => {
     const { bridge } = await open();
-    expect(tab(/^Changes/)).toHaveAttribute('aria-selected', 'true');
+    expect(tab(/^Commits/)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('tab').map((element) => element.textContent?.replace(/\d+$/, ''))).toEqual(['Commits', 'Pull Requests', 'Files Changed', 'Branches', 'Worktrees']);
     expect(tab(/^Branches/)).toHaveAttribute('aria-selected', 'false');
     expect(bridge.gitWorktrees).toHaveBeenCalledWith('proj-1');
     expect(bridge.gitStatus).toHaveBeenCalledWith('proj-1', ROOT.path);
     expect(bridge.gitBranches).toHaveBeenCalledWith('proj-1', ROOT.path);
-    expect(screen.getByRole('combobox', { name: 'Worktree to view' })).toHaveValue(ROOT.path);
+    expect(screen.getByRole('combobox', { name: 'Worktree' })).toHaveValue(ROOT.path);
     expect(screen.getByText('3 changed files')).toBeInTheDocument();
-    expect(bridge.gitLog).not.toHaveBeenCalled();
+    await waitFor(() => expect(bridge.gitLog).toHaveBeenCalled());
     expect(bridge.gitPrs).not.toHaveBeenCalled();
   });
 
@@ -195,7 +196,7 @@ describe('what is shown', () => {
     const user = userEvent.setup();
     expect(await screen.findByText(/no cli/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('tab', { name: /^Changes/ })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: /^Files Changed/ })).toBeInTheDocument();
   });
 
   it('shows the empty state for a folder that is not a repository, with no sub-tabs', async () => {
@@ -232,7 +233,7 @@ describe('what is shown', () => {
     const user = userEvent.setup();
     expect(await screen.findByText(/status broke/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('tab', { name: /^Changes/ })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: /^Files Changed/ })).toBeInTheDocument();
   });
 
   it('shows a warning Alert while a rebase is in progress', async () => {
@@ -242,15 +243,15 @@ describe('what is shown', () => {
 
   it('names a detached HEAD in the repo bar', async () => {
     await open({ gitStatus: vi.fn((_id: string, path: string) => Promise.resolve(ok(statusOf(path, { head: { branch: null, sha: SHA_A, detached: true } })))) });
-    expect(screen.getByText('detached at c0ffee1')).toBeInTheDocument();
+    expect(screen.getAllByText('detached at c0ffee1').length).toBeGreaterThan(0);
   });
 
   it('disables the picker for one worktree and leaves a prunable one out of it', async () => {
     await open({ gitWorktrees: vi.fn(() => Promise.resolve(ok(list([ROOT])))) });
-    expect(screen.getByRole('combobox', { name: 'Worktree to view' })).toBeDisabled();
+    expect(screen.getByRole('combobox', { name: 'Worktree' })).toBeDisabled();
     cleanup();
     await open({ gitWorktrees: vi.fn(() => Promise.resolve(ok(list([ROOT, FEAT, GONE])))) });
-    const picker = screen.getByRole('combobox', { name: 'Worktree to view' });
+    const picker = screen.getByRole('combobox', { name: 'Worktree' });
     expect(picker).toBeEnabled();
     expect(within(picker).getAllByRole('option')).toHaveLength(2);
   });
@@ -282,7 +283,7 @@ describe('what is shown', () => {
     const gitBranches = vi.fn((_id: string, path: string) => Promise.resolve(path === FEAT.path ? fail('branches broke') : ok(branchesOf(path))));
     const { user } = await open({ gitBranches });
     await user.click(tab(/^Branches/));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Worktree to view' }), FEAT.path);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Worktree' }), FEAT.path);
     expect(await screen.findByText(/branches broke/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show commits of main' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Show commits of main' }).closest('[aria-busy="true"]')).toBeNull();
@@ -352,7 +353,7 @@ describe('pull requests', () => {
   it('reads them on first open only, lists them with state badges and marks the viewed branch', async () => {
     const { bridge, user } = await open({ gitStatus: vi.fn((_id: string, path: string) => Promise.resolve(ok(statusOf(path, { head: { branch: 'feat/x', sha: SHA_A, detached: false } })))) });
     expect(bridge.gitPrs).not.toHaveBeenCalled();
-    await user.click(tab(/^Pull requests/));
+    await user.click(tab(/^Pull Requests/));
     expect(await screen.findByRole('button', { name: 'Open pull request #7 in browser' })).toBeInTheDocument();
     expect(bridge.gitPrs).toHaveBeenCalledWith('proj-1', 'open');
     expect(screen.getByText('This worktree')).toBeInTheDocument();
@@ -362,14 +363,14 @@ describe('pull requests', () => {
 
   it('asks the bridge to open a pull request by number only', async () => {
     const { bridge, user } = await open();
-    await user.click(tab(/^Pull requests/));
+    await user.click(tab(/^Pull Requests/));
     await user.click(await screen.findByRole('button', { name: 'Open pull request #8 in browser' }));
     expect(bridge.gitOpenPr).toHaveBeenCalledWith('proj-1', 8);
   });
 
   it('reads again when the state select changes', async () => {
     const { bridge, user } = await open();
-    await user.click(tab(/^Pull requests/));
+    await user.click(tab(/^Pull Requests/));
     await screen.findByRole('button', { name: 'Open pull request #7 in browser' });
     await user.selectOptions(screen.getByRole('combobox', { name: 'Pull request state' }), 'merged');
     await waitFor(() => expect(bridge.gitPrs).toHaveBeenLastCalledWith('proj-1', 'merged'));
@@ -377,23 +378,23 @@ describe('pull requests', () => {
 
   it('names the host of a remote that is not GitHub, and offers Try again only when GitHub did not answer', async () => {
     const { user } = await open({ gitPrs: vi.fn(() => Promise.resolve(ok(prsOf({ available: false, reason: 'not_github', host: 'gitlab.com', prs: [], repository: null })))) });
-    await user.click(tab(/^Pull requests/));
+    await user.click(tab(/^Pull Requests/));
     expect(await screen.findByText(/origin points at gitlab\.com/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     cleanup();
     const second = await open({ gitPrs: vi.fn(() => Promise.resolve(ok(prsOf({ available: false, reason: 'rate_limited', prs: [], repository: null })))) });
-    await second.user.click(tab(/^Pull requests/));
+    await second.user.click(tab(/^Pull Requests/));
     expect(await screen.findByText(/GitHub did not answer \(rate limited\)/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
   it('says there are none, and shows a failure with Try again', async () => {
     const { user } = await open({ gitPrs: vi.fn(() => Promise.resolve(ok(prsOf({ prs: [] })))) });
-    await user.click(tab(/^Pull requests/));
+    await user.click(tab(/^Pull Requests/));
     expect(await screen.findByText('No open pull requests.')).toBeInTheDocument();
     cleanup();
     const second = await open({ gitPrs: vi.fn(() => Promise.resolve(fail('prs broke'))) });
-    await second.user.click(tab(/^Pull requests/));
+    await second.user.click(tab(/^Pull Requests/));
     expect(await screen.findByText(/prs broke/)).toBeInTheDocument();
   });
 });
@@ -403,14 +404,14 @@ describe('sub-tabs through a worktree switch', () => {
     const { bridge, user } = await open();
     await user.click(tab(/^Branches/));
     await user.type(screen.getByRole('searchbox', { name: 'Filter branches' }), 'feat');
-    await user.click(tab(/^Pull requests/));
+    await user.click(tab(/^Pull Requests/));
     await screen.findByRole('button', { name: 'Open pull request #7 in browser' });
     await user.selectOptions(screen.getByRole('combobox', { name: 'Pull request state' }), 'merged');
     await waitFor(() => expect(bridge.gitPrs).toHaveBeenCalledTimes(2));
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Worktree to view' }), FEAT.path);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Worktree' }), FEAT.path);
     await waitFor(() => expect(bridge.gitStatus).toHaveBeenLastCalledWith('proj-1', FEAT.path));
-    await screen.findByRole('tab', { name: /^Changes/ });
+    await screen.findByRole('tab', { name: /^Files Changed/ });
 
     expect(bridge.gitPrs).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('combobox', { name: 'Pull request state' })).toHaveValue('merged');
@@ -420,19 +421,19 @@ describe('sub-tabs through a worktree switch', () => {
 
   it('shows the open pull request count on the sub-tab and the picker label', async () => {
     const { user } = await open();
-    expect(screen.getByText('Worktree to view')).toBeInTheDocument();
-    await user.click(tab(/^Pull requests/));
-    await waitFor(() => expect(tab(/^Pull requests/)).toHaveTextContent('Pull requests3'));
+    expect(screen.getByText('Worktree', { selector: 'span' })).toBeInTheDocument();
+    await user.click(tab(/^Pull Requests/));
+    await waitFor(() => expect(tab(/^Pull Requests/)).toHaveTextContent('Pull Requests3'));
   });
 
   it('moves between the sub-tabs with the arrow keys', async () => {
     const { user } = await open();
-    tab(/^Changes/).focus();
+    tab(/^Files Changed/).focus();
     await user.keyboard('{ArrowRight}');
-    expect(tab(/^Commits/)).toHaveFocus();
-    expect(tab(/^Commits/)).toHaveAttribute('aria-selected', 'true');
+    expect(tab(/^Branches/)).toHaveFocus();
+    expect(tab(/^Branches/)).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{ArrowLeft}{ArrowLeft}');
-    expect(tab(/^Pull requests/)).toHaveFocus();
+    expect(tab(/^Pull Requests/)).toHaveFocus();
     await user.keyboard('{End}');
     expect(tab(/^Worktrees/)).toHaveFocus();
   });
@@ -446,7 +447,7 @@ describe('the viewed worktree', () => {
     expect(within(rowOf('main')).getByText('Current')).toBeInTheDocument();
     expect(within(rowOf('feat/x')).queryByText('Current')).not.toBeInTheDocument();
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Worktree to view' }), FEAT.path);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Worktree' }), FEAT.path);
 
     await waitFor(() => expect(within(rowOf('feat/x')).getByText('Current')).toBeInTheDocument());
     expect(within(rowOf('main')).queryByText('Current')).not.toBeInTheDocument();
@@ -456,11 +457,11 @@ describe('the viewed worktree', () => {
     const { bridge, user } = await open();
     await user.click(tab(/^Branches/));
 
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Worktree to view' }), FEAT.path);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Worktree' }), FEAT.path);
 
     await waitFor(() => expect(bridge.gitStatus).toHaveBeenLastCalledWith('proj-1', FEAT.path));
     expect(bridge.gitBranches).toHaveBeenLastCalledWith('proj-1', FEAT.path);
-    expect(screen.getByRole('combobox', { name: 'Worktree to view' })).toHaveValue(FEAT.path);
+    expect(screen.getByRole('combobox', { name: 'Worktree' })).toHaveValue(FEAT.path);
   });
 
   it('chooses a worktree from the Worktrees panel and opens Changes', async () => {
@@ -468,13 +469,13 @@ describe('the viewed worktree', () => {
     await user.click(tab(/^Worktrees/));
     await user.click(screen.getByRole('button', { name: 'View worktree .worktrees/feat' }));
     await waitFor(() => expect(bridge.gitStatus).toHaveBeenLastCalledWith('proj-1', FEAT.path));
-    expect(tab(/^Changes/)).toHaveAttribute('aria-selected', 'true');
+    expect(tab(/^Files Changed/)).toHaveAttribute('aria-selected', 'true');
   });
 
   it('falls back to the project root with an info Alert when the viewed worktree disappears on reload', async () => {
     const gitWorktrees = vi.fn().mockResolvedValueOnce(ok(list())).mockResolvedValue(ok(list([ROOT])));
     const { bridge, user } = await open({ gitWorktrees });
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Worktree to view' }), FEAT.path);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Worktree' }), FEAT.path);
     await waitFor(() => expect(bridge.gitStatus).toHaveBeenLastCalledWith('proj-1', FEAT.path));
 
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
@@ -482,7 +483,7 @@ describe('the viewed worktree', () => {
     expect(await screen.findByText('.worktrees/feat no longer exists')).toBeInTheDocument();
     expect(screen.getByText('Showing project-1 instead.')).toBeInTheDocument();
     await waitFor(() => expect(bridge.gitStatus).toHaveBeenLastCalledWith('proj-1', ROOT.path));
-    expect(screen.getByRole('combobox', { name: 'Worktree to view' })).toHaveValue(ROOT.path);
+    expect(screen.getByRole('combobox', { name: 'Worktree' })).toHaveValue(ROOT.path);
   });
 });
 
@@ -873,7 +874,7 @@ describe('refresh', () => {
     });
     expect(bridge.gitStatus).toHaveBeenCalledTimes(2);
     expect(screen.getByText(/status died/)).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: /^Changes/ })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^Files Changed/ })).toBeInTheDocument();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(TICK * 3);
@@ -905,7 +906,7 @@ describe('refresh', () => {
 
 describe('what the tab never offers', () => {
   const MUTATING = /check\s*out|switch|\bstage\b|unstage|discard|\bcommit\b|\bpush\b|\bpull\b|fetch|merge|delete|create|add worktree|remove|prune|\block\b|unlock/i;
-  const ALLOWED = [/^Pull requests\d*$/, /^Open pull request #\d+ in browser$/];
+  const ALLOWED = [/^Pull Requests\d*$/, /^Open pull request #\d+ in browser$/];
   const ROLES = ['button', 'link', 'menuitem', 'tab'] as const;
 
   function names(): string[] {
@@ -916,7 +917,7 @@ describe('what the tab never offers', () => {
 
   it('has no control named for a git write, in every sub-tab and with a commit and diffs open', async () => {
     const { user } = await open({ gitWorktrees: vi.fn(() => Promise.resolve(ok(list([ROOT, FEAT, GONE])))) });
-    for (const name of [/^Branches/, /^Pull requests/, /^Commits/, /^Worktrees/, /^Changes/]) await user.click(tab(name));
+    for (const name of [/^Branches/, /^Pull Requests/, /^Commits/, /^Worktrees/, /^Files Changed/]) await user.click(tab(name));
     await user.click(await screen.findByRole('button', { name: /^Show details of c0ffee1/ }));
     await user.click(await screen.findByRole('button', { name: 'View diff of src/c.ts' }));
     await user.click(screen.getByRole('button', { name: 'View diff of src/a.ts' }));
@@ -925,7 +926,7 @@ describe('what the tab never offers', () => {
     const found = names();
 
     expect(found.length).toBeGreaterThan(15);
-    expect(found).toEqual(expect.arrayContaining(['Refresh', 'Pull requests3', 'Open pull request #7 in browser', 'Copy hash c0ffee1', 'Hide diff of src/a.ts']));
+    expect(found).toEqual(expect.arrayContaining(['Refresh', 'Pull Requests3', 'Open pull request #7 in browser', 'Copy hash c0ffee1', 'Hide diff of src/a.ts']));
     const offenders = found.filter((name) => MUTATING.test(name) && !ALLOWED.some((allowed) => allowed.test(name)));
     expect(offenders).toEqual([]);
   });
@@ -941,7 +942,7 @@ describe('what the tab never offers', () => {
 
   it('calls nothing on the bridge but the git reads while the sub-tabs are browsed', async () => {
     const { bridge, user } = await open();
-    for (const name of [/^Branches/, /^Pull requests/, /^Commits/, /^Worktrees/]) await user.click(tab(name));
+    for (const name of [/^Branches/, /^Pull Requests/, /^Commits/, /^Worktrees/]) await user.click(tab(name));
     const called = Object.entries(bridge)
       .filter(([, value]) => typeof value === 'function' && vi.isMockFunction(value) && value.mock.calls.length > 0)
       .map(([key]) => key)
