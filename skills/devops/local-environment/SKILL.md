@@ -72,14 +72,14 @@ Report each failed check with the fix; do not work around it.
 1. **Confirm** with `AskUserQuestion` before running anything. First print, verbatim in the message, every command in order and where it came from (`README.md § Running locally`, or `inferred from package.json`), narrowed to the requested services. For wrappers, also print what they run, read from the files themselves — never `make -n`, which still evaluates `$(shell …)` and `+` recipe lines:
    - npm/yarn/pnpm: the script line plus its `pre<name>`/`post<name>` hooks and any script it calls by name.
    - `make`/`just`/`task`: the target's recipe, its prerequisite targets' recipes, and a flag on any `include` or top-level `$(shell …)`.
-   - compose: the services that will start, and a flag on `privileged`, host mounts of `/` or `docker.sock`, `network_mode: host`, `pid: host`, `cap_add`, and `build:` contexts (their Dockerfile `RUN` steps execute).
+   - compose: with `devteam` available, the services, `risks` and `included_files` of a `devteam docker up --path <checkout> --json` preview (a read; keep its `project` and `config_digest` for step 2; its refusals are handled as in step 2); without it, read them from the compose files. Either way flag `privileged`; a bind of `/`, `docker.sock` or any other socket or named pipe, of `$HOME`, `/etc`, `/proc`, `/sys`, `/dev`, `/root`, `/boot` or `/var/lib/docker`, or of a path outside the checkout; a volume whose `driver_opts` bind a host device; `devices`; `cap_add`; an unconfined `security_opt`; `network_mode`, `pid`, `ipc`, `uts`, `userns_mode` or `cgroup` set to `host`, or a namespace shared with a `container:`/`service:`; `build:` contexts (their Dockerfile `RUN` steps execute) and build `ssh`, `network: host` or `entitlements`; a privileged `post_start`/`pre_stop` hook; and a remote `include`/`extends` (git, `oci://`, `http(s)://`), which the preview refuses. The preview's `risks` carry exactly this list.
    - `.claude/launch.json` already present: the full entry that `preview_start` will run (executable, args, `env`, `url`, port).
 
    Flag risky shapes — piping into a shell, `sudo`, downloads, writes outside the checkout, `rm` — and any port published on all interfaces (`"5432:5432"`, `--host 0.0.0.0`). Options: run (recommended unless a row is flagged), another documented mode when there is one, Other. Everything else follows `skills/shared/interaction-patterns/SKILL.md` § Command Run Plan; this step adds the source and wrapper detail, and these options and step 4's failure handling replace that section's own.
 
    **Caller's confirmation.** A caller that already asked the user about exactly one quoted command (the Visual Check Gate) has satisfied this step only when that command is direct — not a wrapper, not compose, no risky shape, no pre-existing `launch.json` entry. Anything else gets this step in full.
 2. **Run** long-lived processes in the background, never blocking the conversation:
-   - Docker → the compose command in detached mode (`up -d`), per § Compose Project Identity.
+   - Docker → the compose command in detached mode (`up -d`), per § Compose Project Identity. When the confirmed command is a plain `compose up` (no wrapper), `devteam` is available and the user named no services, run only the apply: `devteam docker up --apply --path <checkout> --project <project> --expect <config_digest>`, both values from step 1's preview. The provider asks once more for it. Named services stay on the manual `compose -p <project> up -d <service…>`. A refusal of the preview or the apply (`shared_project_name`, `worktree_not_started`, `remote_include`, `config_unreadable`, `remote_context`) is reported, not retried another way; `config_changed` means the files changed after step 1, so show a new preview and confirm again.
    - In-app browser tools available and a native web server → `preview_start` by name. `.claude/launch.json` absent → create it with only `name`, `runtimeExecutable`, `runtimeArgs` and `port` from the confirmed command (no `env`, no `url`); tell the user it was created and never stage it. Present but its entry differs from the confirmed command → add a new entry under a distinct name; never run the project's entry unconfirmed.
    - Otherwise → the confirmed command as a background process in its own process group; record its PID.
 3. Never add host/bind flags, never expose a port beyond what the project configures, never install dependencies that the docs do not list.
@@ -107,9 +107,15 @@ One table, then one line on how to stop everything (`/devteam:down`):
 5. **Never destroy data by default** — this holds for every step: no `-v`/`--volumes`, no `--rmi`, no removal of databases, caches or `.env`. Only when the user asks for it explicitly, and then confirmed again as its own question.
 6. Report what stopped and anything left running, with why.
 
+One stack of this checkout or of a worktree → § Down one stack; every stack of this checkout → § Stop through the CLI.
+
 ### Stop through the CLI
 
 With `devteam` available, the documented stop command absent, and no services named by the user (`devteam docker stop` takes down every service of every attributed stack; a request for some services stays on step 4's `compose -p <project> stop <service…>`), after step 3's confirmation stopping this checkout's compose stacks may run `devteam docker stop --path <checkout>` — exactly that form; it runs `compose down` per attributed stack, never removes volumes, and refuses a project name shared with another checkout (`shared_project_name` → report it, do not retry another way). The provider asks once more for it. Read the result's `stopped`, `failed` and `nothing_running`. Anything else — an unbound path (`not_bound`), a remote context (`remote_context`) — is reported as the refusal it is and falls back to the manual `compose -p <project> down` only for a local engine.
+
+### Down one stack
+
+One attributed stack — a worktree's included — is taken down with `devteam docker down --path <checkout> --project <name>`, after step 3's confirmation names it: `compose down` without `-v` or `--rmi`, refused for a name another checkout shares. The provider asks once more for it. Read the result's `stopped` and `failed`; a refusal (`unknown_project`, `orphan` → § Orphans, `shared_project_name`, `remote_context`) is reported, not retried another way.
 
 ### Orphans
 
