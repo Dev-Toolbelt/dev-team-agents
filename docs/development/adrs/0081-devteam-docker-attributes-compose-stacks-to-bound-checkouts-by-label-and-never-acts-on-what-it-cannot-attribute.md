@@ -1,0 +1,98 @@
+# ADR-0081: devteam docker attributes compose stacks to bound checkouts by label and never acts on what it cannot attribute
+
+**Date:** 2026-11-30
+**Status:** Accepted
+**Deciders:** dev-team-agents maintainers
+**Applies to:** `scripts/lib/devteam/docker.py`, `skills/devops/local-environment/SKILL.md`, `skills/shared/worktree/references/docker-isolation.md`, `commands/up.md`, `commands/down.md`, `scripts/lib/devteam/permissions.py`, `app/src/main/dockerIpc.ts`, `scripts/hooks/session-start.sh`
+
+## Context
+
+Docker reached the harness piece by piece. `skills/devops/local-environment/SKILL.md` derives a
+compose project's identity from its `com.docker.compose.project.working_dir` label;
+`skills/shared/worktree/references/docker-isolation.md` derives a second name for isolated
+worktree stacks (ADR-0061); `skills/devops/docker-dev/SKILL.md` sets the command form. Each agent
+runs that derivation by hand, with `docker inspect` and `grep`, and the two naming rules can
+disagree. The desktop app (ADR-0011) sees none of it, so a user cannot tell which stack belongs to
+which checkout, which isolated stacks a dead session left behind, or what they cost on disk.
+
+The spec is `docs/specs/docker-integration.md`; the interface is
+`docs/specs/docker-integration-contract.md`.
+
+## Decision
+
+1. **One resolver.** `scripts/lib/devteam/docker.py` is the only code that decides which compose
+   project belongs to which checkout. It is exposed as `devteam docker project`, `status`, `doctor`,
+   `usage`, `logs`, `stop` and `clean`. The skills delegate to it when the CLI is on `PATH` and keep
+   their manual procedure only as a fallback.
+2. **Attribution by label, never by name.** A stack is attributed when its `working_dir` label,
+   normalized (realpath; on a Windows host, `ntpath` and case-insensitive), equals a bound checkout
+   in the registry, one of its `git worktree list` entries, or a worktree location under its
+   `worktree_path`, compared component by component. A project name alone attributes nothing, and
+   a write refuses a project name that another checkout's containers also carry
+   (`shared_project_name`), because Compose keys containers, networks and volumes by name. A
+   Windows-style label on a non-Windows host is not attributed.
+3. **The engine is reached through the `docker` binary.** Argument lists, no shell, no SDK, no direct
+   socket access, no `sudo`. Every read uses `--format` with named fields or labels; a bare
+   `docker inspect`, which dumps a container's environment, is never run. The CLI inherits the
+   user's context, `DOCKER_HOST` and socket permissions, and reports a permission denial as a
+   denial.
+4. **Local engine only.** Local is an allowlist: `unix://`, `npipe://`, or `tcp://` on a loopback
+   host. Anything else, including an endpoint that cannot be parsed, is remote: reads carry a
+   warning, writes are refused (exit 3), and a write pins the resolved context on every call.
+5. **No state is recorded.** Every command derives its answer from the engine and the registry at
+   call time, as local-environment § Stop already does. `MACHINE_LOCAL_RECORDS` does not change.
+6. **Two write commands, both preview-first and attributed-only.** `stop` is `compose down` without
+   `-v`. `clean --orphans` previews by default and acts only with `--apply`; it removes only orphan
+   stacks (isolated `-wt-` stacks whose worktree directory no longer exists). `--volumes` is allowed
+   only there, the same case ADR-0061's finalization teardown already removes volumes for, and only
+   for stacks named with `--project`, so an apply never removes more than the user confirmed. An
+   orphan is fail-closed: an unreadable or unmounted path is not missing. Containers are removed by
+   ID; a volume or network only when it carries the `<project>_` prefix and no container outside
+   the removed set uses it. Every compose call runs with `COMPOSE_REMOVE_ORPHANS=false`. Nothing
+   prunes globally, removes images, or touches a container without compose labels.
+7. **Provider-native ask rules gate the writes.** `devteam docker stop` and
+   `devteam docker clean --apply` get ask rules on every provider through `permissions.py`, as
+   ADR-0032 does for integration writes. The CLI refuses a write whose literal argv does not start
+   with `docker stop` / `docker clean --apply` (a global option placed first, `--apply` later in the
+   line), and its `docker` parsers are built with `allow_abbrev=False`, because Codex matches a
+   prefix only and an abbreviated `--app` would match no rule.
+8. **Unavailable is not an error for reads.** Docker absent, daemon down or socket denied: read
+   commands exit 0 with `available: false` and a `reason`, as `devteam mine reviews` does. Writes
+   exit 3.
+9. **Engines.** Docker-compatible CLIs with Compose v2 (Docker Desktop, OrbStack, Colima, Rancher
+   Desktop, native Linux). Podman is not supported.
+
+## Rationale
+
+- One resolver removes the drift between the two naming rules and gives the app the `--json` view
+  ADR-0011 requires.
+- Shelling out to `docker` keeps the CLI on the standard library (ADR-0009) and uses exactly the
+  access the user already granted; an SDK would need its own socket handling and its own context
+  resolution.
+- Attribution by label is what lets every write stay away from another checkout's stack with the
+  same default name.
+- Preview-first writes plus ask rules follow `store gc` (ADR-0076) and ADR-0032; the volume rule
+  adds no new destructive case beyond what ADR-0061 already performs.
+
+## Alternatives Considered
+
+- **A skill only, no CLI.** No `--json` for the app, and a fifth hand-written copy of the identity
+  rule. Rejected.
+- **Docker SDK or raw socket over HTTP.** Adds a dependency or a second implementation of context
+  resolution, and widens what the CLI can do with the socket. Rejected.
+- **A machine-local cache of stack state.** Goes stale the moment a user runs `docker compose down`
+  by hand; the engine is the source of truth and is cheap to ask. Rejected.
+- **Podman support.** Different labels and compose implementation, doubling the test matrix for no
+  requested use. Deferred.
+
+## Consequences
+
+- The skills shrink to pointers for identity, reuse and pre-flight; the manual procedure remains for
+  a machine without the CLI.
+- `devteam docker` output is part of the `--json` contract (ADR-0014): additive changes only.
+- The ask rules are a prompt in the agent's own tool, not a sandbox. A command spelled another way
+  (`bash -c`, the script by path) walks past them, as ADR-0032 already records.
+- The desktop app confirms `stop` and `clean --apply` in native main-process dialogs built from
+  a preview the main process ran, never in the renderer that also shows container logs.
+- Starting a stack stays in `/devteam:up`, whose confirmation reads wrappers and compose risks; the
+  app gets no start control.
