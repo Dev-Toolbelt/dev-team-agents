@@ -27,6 +27,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -1044,6 +1045,19 @@ class PreSplitStoreTest(ClientGateTestCase):
     # `NEEDS_MACHINE_LAYOUT` gives it, which the migration-error tests already cover.
     # `cred local copy-value` is excluded for `cred get`'s reason: it appends an audit line
     # on every run, refused or not (ADR-0046).
+    #: Live readings that change between the two runs of one command, whatever the layout:
+    #: `docker doctor` reports the engine disk's free space. Masked before the answers are
+    #: compared, so the sweep measures the layout and not the disk.
+    LIVE_READINGS = (
+        (re.compile(r'("(?:free|total)_bytes":\s*)\d+'), r"\g<1>0"),
+        (re.compile(r"\d+\.\d GiB"), "N GiB"),
+    )
+
+    def stable(self, out):
+        for pattern, replacement in self.LIVE_READINGS:
+            out = pattern.sub(replacement, out)
+        return out
+
     READ_SWEEP_EXCLUDED = {
         ("cred", "get"),
         ("cred", "local", "copy-value"),
@@ -1212,9 +1226,10 @@ class PreSplitStoreTest(ClientGateTestCase):
                     self.assertFalse(body["ok"])
                     self.assertTrue(body["details"]["machine_layout_pending"])
                     continue
+                split_code, split_out = split_answers[path][:2]
                 self.assertEqual(
-                    (code, out),
-                    split_answers[path][:2],
+                    (code, self.stable(out)),
+                    (split_code, self.stable(split_out)),
                     "{}: answers differently on a pre-split store than on the same store "
                     "after relocation. It reads a machine-local record, so it must be "
                     "listed in compat.NEEDS_MACHINE_LAYOUT and refused — a clear refusal "
