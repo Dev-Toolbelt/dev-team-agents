@@ -519,8 +519,8 @@ class SessionTitleTest(BoardCase):
         source = (REPO_ROOT / "opencode" / "plugin" / "dev-team-agents.ts").read_text(encoding="utf-8")
         self.assertIn("client.session.get({ path: { id: sessionID } })", source)
         self.assertIn('event.type === "session.updated"', source)
-        # tool.execute.before, tool.execute.after and both session.idle payload shapes.
-        self.assertEqual(source.count("session_title: await sessionTitle("), 5)
+        # tool.execute.before, tool.execute.after, both session.idle payload shapes and permission.asked.
+        self.assertEqual(source.count("session_title: await sessionTitle("), 6)
 
     def test_the_board_view_carries_the_full_title_or_none(self):
         self.rec(dict(opencode_todos("o1", [("a", "A", "pending")]), session_title="Notificações do app"))
