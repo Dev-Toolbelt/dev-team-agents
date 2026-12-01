@@ -64,6 +64,8 @@ repository's own config and hooks can run code, and a git network call can reach
    names and paths present in the last preview body it received for that project id. It logs every
    refusal. The dialog lists exactly what will be deleted and keeps the delete button disabled until the
    user ticks a confirmation.
+   Amended 2026-12-01: after those checks the main process also shows its own native dialog listing the
+   selected items, and only a confirm there runs the apply (see Amendments).
 
 ## Consequences
 
@@ -89,3 +91,43 @@ repository's own config and hooks can run code, and a git network call can reach
 | Age alone ("no commits for N days") as the stale rule | Would delete unmerged work, which the user ruled out |
 | `git remote prune origin` | A network call, and it only removes local tracking refs, not the branch on the server |
 | Ancestry-only merge check | Never offers squash-merged branches, which is most of them on GitHub |
+
+## Amendments
+
+### 2026-12-01 — review fixes: native confirmation and narrower candidates
+
+**Native confirmation (amends rule 9, user decision).** The renderer's preview, its confirmation
+checkbox and the focus check stay. In addition, `gitIpc.ts` shows a native dialog owned by the main
+process, built from the selection it has just checked against the last preview body, listing every
+branch, worktree and remote branch to delete. Only a confirm there runs
+`devteam git cleanup --apply`; dismissing it changes nothing and is logged as a refusal. Page content
+can be forged by a compromised renderer; a main-process dialog cannot.
+
+**New skip rules (amend rules 4–6).** Each is reported as a skipped item with its reason, in the
+preview and again at apply:
+
+- A pull request counts as merge evidence only when its base is the default branch. A branch merged
+  into another feature branch is not stale.
+- A branch that is the base of an open pull request is kept (`open_pr_base`), local or remote. When
+  the open pull requests cannot be listed completely, no pull request counts as evidence (fail closed),
+  and apply re-reads them before deleting.
+- A worktree holding git-ignored files is kept (`has_ignored_files`): build output, `.env` files and
+  local databases are not tracked, so "no changes" did not mean "nothing to lose". A listing that
+  cannot be read or was cut counts as having them.
+- A branch whose tip equals the default branch tip is kept when its ref changed in the last 7 days
+  (`recent_activity`), or when its activity cannot be read (`activity_unknown`): a branch just created
+  for new work looks merged.
+
+**Write runner (amends rule 7).** `git worktree remove` runs `git status` inside the worktree, so the
+runner switches off the repository's clean, smudge and process filter drivers for that call, as the
+read path does. When a driver cannot be switched off, the item is refused with `filters_present`.
+
+**Audit (amends rule 6).** Every remote delete attempt writes one line to the global audit log
+(ADR-0010, ADR-0031): repository, branch, tip sha, outcome and HTTP status. Never the token.
+
+**Known limit.** Apply re-checks each item right before deleting it, but there is no lock between
+that check and the delete: a commit pushed or a ref moved in that window, locally or on the server
+before the REST call, can still be deleted with it. The allowlisted `git branch -d` / `-D` and the
+REST `DELETE` take no expected sha. The race is accepted: the window is between two calls on an item
+the user has just confirmed, and a deleted local branch's commits stay in the repository until git's
+garbage collection removes them.

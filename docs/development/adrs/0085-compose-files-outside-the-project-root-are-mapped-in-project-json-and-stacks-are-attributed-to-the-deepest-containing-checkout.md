@@ -35,12 +35,15 @@ stack's `working_dir` label to the directory of the first `-f` file, so a stack 
    returns them as `candidates`. They are never used until the user maps them: choosing between a dev
    and a prod file is the user's decision.
 5. **New body fields.** `devteam docker project` adds `files_source` (`root`, `mapped`, `invalid` or
-   `none`), `mapped_files` and `candidates`. These are additive under ADR-0014.
+   `none`), `mapped_files`, `mapping_error` (the sanitized reason when `invalid`, else `null`) and
+   `candidates`. These are additive under ADR-0014.
 6. **One write leaf.** `devteam docker map --apply --path P --file F [--file F]…` sets the mapping and
-   `devteam docker map --apply --path P --clear` removes it. The write is locked and atomic and leaves
-   every other key in `project.json` untouched. The CLI never commits the file. The leaf is a write in
-   `compat.py`; the CLI refuses it when the literal command line does not start with
-   `docker map --apply`, and the parser uses `allow_abbrev=False`.
+   `devteam docker map --apply --path P --clear` removes it. The write is atomic and serialised against
+   other `docker map` writes by a per-project lock; that lock does not cover `project.py`'s `ensure`,
+   `set_layout` or `reassign_identity`, so those keep their own guarantees. It leaves every other key in
+   `project.json` untouched. The CLI never commits the file. The leaf is classified `MUTATING` in
+   `compat.py`, since it writes the committed `project.json`; the CLI refuses it when the literal command
+   line does not start with `docker map --apply`, and the parser uses `allow_abbrev=False`.
 7. **Ask rules on every provider (amends ADR-0032).** `devteam docker map --apply` joins the ask rules:
    Claude `permissions.ask` and opencode `permission.bash` with the `X` / `X *` pair, and a Codex
    `prefix_rule(decision = "prompt")` on `["devteam", "docker", "map", "--apply"]`. It writes a
