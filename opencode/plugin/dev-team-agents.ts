@@ -90,6 +90,10 @@ const exitCodeOf = (metadata: any): number | undefined => {
 const OUTPUT_KEPT = 200000
 // Session titles the plugin has looked up, for the task board's notifications. Bounded likewise.
 const SESSION_TITLES_KEPT = 256
+// How many parent links `rootSessionOf` follows before it settles on the session it reached.
+const ROOT_SESSION_DEPTH_MAX = 16
+// How long a failed `session.get` is remembered, so a session the SDK cannot reach is not asked about on every edit.
+const SESSION_LOOKUP_RETRY_MS = 30_000
 
 type HookResult = { code: number; stdout: string; stderr: string }
 
@@ -345,7 +349,15 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
   const rememberTitle = (sessionID: unknown, title: unknown, parentID?: unknown) => {
     if (typeof sessionID !== "string" || !sessionID) return
     // Known even when the title is not: `session.updated` carries the whole session.
-    if (typeof parentID === "string" && parentID) parentBySession.set(sessionID, parentID)
+    if (typeof parentID === "string" && parentID) {
+      parentBySession.delete(sessionID)
+      parentBySession.set(sessionID, parentID)
+      while (parentBySession.size > SESSION_TITLES_KEPT) {
+        const oldest = parentBySession.keys().next().value
+        if (oldest === undefined) break
+        parentBySession.delete(oldest)
+      }
+    }
     if (typeof title !== "string") return
     titleBySession.delete(sessionID)
     titleBySession.set(sessionID, title)
@@ -356,16 +368,52 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
       parentBySession.delete(oldest)
     }
   }
+  // Sessions whose `session.get` failed, with when: not asked again for SESSION_LOOKUP_RETRY_MS.
+  const failedLookups = new Map<string, number>()
+  const lookupFailedRecently = (sessionID: string): boolean => {
+    const at = failedLookups.get(sessionID)
+    if (at === undefined) return false
+    if (Date.now() - at < SESSION_LOOKUP_RETRY_MS) return true
+    failedLookups.delete(sessionID)
+    return false
+  }
   const sessionTitle = async (sessionID: string): Promise<string> => {
     if (titleBySession.has(sessionID)) return titleBySession.get(sessionID) ?? ""
+    if (lookupFailedRecently(sessionID)) return ""
     try {
       const res = await client.session.get({ path: { id: sessionID } })
       const title = typeof res.data?.title === "string" ? res.data.title : ""
+      failedLookups.delete(sessionID)
       rememberTitle(sessionID, title, (res.data as any)?.parentID)
       return title
     } catch {
+      failedLookups.set(sessionID, Date.now())
+      while (failedLookups.size > SESSION_TITLES_KEPT) {
+        const oldest = failedLookups.keys().next().value
+        if (oldest === undefined) break
+        failedLookups.delete(oldest)
+      }
       return ""
     }
+  }
+  // The top session of a subagent chain, sent as `root_session_id` with an edit: the Stop hook
+  // attributes a file to the session that owns the conversation, and a child session has an id
+  // of its own. Each hop goes through `sessionTitle`, whose lookup is what records a session's
+  // `parentID`, so a child's parent is known before its first edit is reported. Bounded and
+  // cycle-safe: the walk stops at a repeated id or at the depth cap, and a failed lookup ends it at
+  // the furthest session resolved so far.
+  const rootSessionOf = async (sessionID: string): Promise<string> => {
+    const seen = new Set<string>()
+    let current = sessionID
+    for (let hop = 0; hop < ROOT_SESSION_DEPTH_MAX; hop++) {
+      seen.add(current)
+      await sessionTitle(current)
+      if (lookupFailedRecently(current)) break
+      const parent = parentBySession.get(current)
+      if (!parent || seen.has(parent)) break
+      current = parent
+    }
+    return current
   }
 
   // Leads the pointer and hint lines in the system prompt: their text comes from project files and
@@ -494,7 +542,15 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
       if (EDIT_TOOL_RE.test(input.tool)) {
         const known: any = (input as any).args ?? (typeof callID === "string" ? prArgsByCall.get(callID) : undefined)
         if (typeof callID === "string") prArgsByCall.delete(callID)
-        const payload = JSON.stringify({ sessionID: input.sessionID, tool: input.tool, tool_use_id: callID, cwd: directory, args: known })
+        // `parent_id` stays off this payload on purpose: the task board reads its absence.
+        const payload = JSON.stringify({
+          sessionID: input.sessionID,
+          root_session_id: await rootSessionOf(input.sessionID),
+          tool: input.tool,
+          tool_use_id: callID,
+          cwd: directory,
+          args: known,
+        })
         await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, HOOK_TIMEOUT_MS))
         return
       }
