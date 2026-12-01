@@ -5,7 +5,7 @@
 #   state-dir  -> machine-local: state.json and the dot-markers
 #                 (.last-releases-etag, .last-releases-version, .auto-update,
 #                 .codegraph-hint-shown, .last-archive-index, .agent-usage-cache,
-#                 telemetry-queue.json)
+#                 .session-touched/ (lib/session-touched.sh), telemetry-queue.json)
 #   memory-dir -> portable: session-summary.md
 #   prefs file -> .dev-team-agents/resolved/preferences.json — "the one file
 #                 agents read" (CLAUDE-md/cli.md), written by `bind`/`sync` on

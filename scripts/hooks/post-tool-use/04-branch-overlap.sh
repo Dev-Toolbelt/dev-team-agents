@@ -23,9 +23,9 @@ compgen -G "${SENTINEL_DIR%/}/devteam-branch-overlap/*" >/dev/null || exit 0
 INPUT="$(head -c 1048577)"
 [ "${#INPUT}" -le 1048576 ] || exit 0
 
-EDIT_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Edit|MultiEdit|Write|NotebookEdit|apply_patch|edit|write|multiedit|patch)"'
-# The tool name sits in the head of every provider's payload; the body can be a large file.
-[[ "${INPUT:0:4096}" =~ $EDIT_RE ]] || exit 0
+# shellcheck source=scripts/hooks/lib/edit-payload.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)/edit-payload.sh" 2>/dev/null || exit 0
+devteam_edit_payload_is_edit "$INPUT" || exit 0
 
 LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../lib" 2>/dev/null && pwd)" || exit 0
 HOOK_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)" || exit 0
@@ -53,25 +53,9 @@ fi
 . "$LIB/python.sh" 2>/dev/null || true
 command -v python3 >/dev/null 2>&1 || exit 0
 
-# Target paths, as in 05-readonly-docs-guard.sh. A `\` (a JSON escape, or the `\n` closing a patch
-# header) ends the match: the prefix still names the file.
-PATHS=()
-for RE in '"(file_path|filePath|notebook_path)"[[:space:]]*:[[:space:]]*"([^"\\]+)' \
-          '\*\*\* (Add File|Update File|Delete File|Move to): ([^"\\]+)'; do
-    REST="$INPUT"
-    COUNT=0
-    while [ "${#PATHS[@]}" -lt 8 ] && [ "$COUNT" -lt 16 ] && [[ "$REST" =~ $RE ]]; do
-        P="${BASH_REMATCH[2]}"
-        REST="${REST#*"${BASH_REMATCH[0]}"}"
-        COUNT=$((COUNT + 1))
-        case "$P" in
-            "$CH_ROOT"/*) P="${P#"$CH_ROOT"/}" ;;
-            /*) continue ;;
-        esac
-        PATHS+=("$P")
-    done
-done
-[ "${#PATHS[@]}" -gt 0 ] || exit 0
+devteam_edit_payload_paths "$INPUT" "$CH_ROOT"
+[ "${#DEVTEAM_EDIT_PATHS[@]}" -gt 0 ] || exit 0
+PATHS=("${DEVTEAM_EDIT_PATHS[@]}")
 
 LINES=""
 for P in "${PATHS[@]}"; do
