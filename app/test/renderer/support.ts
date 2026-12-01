@@ -62,7 +62,7 @@ export function ok<T>(data: T, extra: { notice?: string; outcome?: 'success' | '
 /** A failed `OperationResult`, `hint` omitted unless given. */
 export function fail(
   message: string,
-  extra: { kind?: ProblemKind; hint?: string; exitCode?: number | null; reason?: string } = {},
+  extra: { kind?: ProblemKind; hint?: string; exitCode?: number | null; reason?: string; details?: Record<string, unknown> } = {},
 ): Extract<OperationResult<never>, { ok: false }> {
   return {
     ok: false,
@@ -73,6 +73,7 @@ export function fail(
     durationMs: 1,
     ...(extra.hint !== undefined ? { hint: extra.hint } : {}),
     ...(extra.reason !== undefined ? { reason: extra.reason } : {}),
+    ...(extra.details !== undefined ? { details: extra.details } : {}),
   };
 }
 
@@ -628,9 +629,10 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
       Promise.resolve(
         ok({
           engine: { available: true, reason: null, product: 'docker-desktop', context: 'desktop-linux', endpoint: null, remote: false, server_version: '27.3', compose_version: '2.29' },
+          mode: 'fast' as const,
           projects: [],
-          unattributed: { images_bytes: 0, volumes_bytes: 0, build_cache_bytes: 0 },
-          totals: { images_bytes: 0, volumes_bytes: 0, build_cache_bytes: 0, reclaimable_bytes: 0 },
+          unattributed: { containers_bytes: 0, images_bytes: 0, volumes_bytes: 0, build_cache_bytes: 0 },
+          totals: { containers_bytes: 0, images_bytes: 0, volumes_bytes: 0, build_cache_bytes: 0, reclaimable_bytes: 0 },
         }),
       ),
     ),
@@ -641,6 +643,8 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     ),
     dockerStop: vi.fn(() => Promise.resolve(ok({ outcome: 'cancelled' as const }))),
     dockerCleanOrphans: vi.fn(() => Promise.resolve(ok({ outcome: 'cancelled' as const }))),
+    dockerUp: vi.fn(() => Promise.resolve(ok({ outcome: 'cancelled' as const }))),
+    dockerDown: vi.fn(() => Promise.resolve(ok({ outcome: 'cancelled' as const }))),
     dockerOpenPort: vi.fn(() => Promise.resolve({ ok: true } as const)),
     gitWorktrees: vi.fn(() =>
       Promise.resolve(ok({ available: true, reason: null, common_dir: '/p/.git', worktree_root: '/p/.worktrees', worktrees: [], truncated: false })),

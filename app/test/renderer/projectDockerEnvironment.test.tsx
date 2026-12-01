@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The Environment tab (ADR-0081, S53-S60): what it shows for each engine and stack state, which
+ * The Docker tab (ADR-0081, S53-S60, S72-S78): what it shows for each engine and stack state, which
  * controls are disabled and why, that logs are plain text, and that every action is a call on the
  * bridge (the CLI door) that carries a project id and nothing else about where to act.
  */
@@ -12,12 +12,27 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectDockerEnvironment } from '../../src/renderer/screens/ProjectDockerEnvironment.js';
+import type { OperationResult } from '../../src/shared/api.js';
 import type { DockerEngine, DockerLogs, DockerStack, DockerStatus, DockerStatusAnswer } from '../../src/shared/api.js';
+import { upRefusalMessage } from '../../src/renderer/docker/format.js';
+import { toastFailure, toastInfo, toastPartialFailure, toastAnswer } from '../../src/renderer/toasts.js';
 import { fail, fakeBridge, installBridge, ok, project } from './support.js';
+
+vi.mock('../../src/renderer/toasts.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  toastFailure: vi.fn(),
+  toastInfo: vi.fn(),
+  toastAnswer: vi.fn(),
+  toastPartialFailure: vi.fn(),
+}));
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.mocked(toastFailure).mockClear();
+  vi.mocked(toastInfo).mockClear();
+  vi.mocked(toastAnswer).mockClear();
+  vi.mocked(toastPartialFailure).mockClear();
 });
 
 const ENGINE: DockerEngine = {
@@ -39,6 +54,7 @@ function stack(overrides: Partial<DockerStack> = {}): DockerStack {
     isolated: false,
     orphan: false,
     shared_name: false,
+    config_files: ['/p/compose.yaml'],
     services: [
       {
         service: 'web',
@@ -48,8 +64,8 @@ function stack(overrides: Partial<DockerStack> = {}): DockerStack {
         started_at: null,
         uptime_seconds: 125,
         ports: [
-          { host_ip: '127.0.0.1', host_port: 8080, container_port: 80, protocol: 'tcp', all_interfaces: false, url: 'http://localhost:8080' },
-          { host_ip: '0.0.0.0', host_port: 5432, container_port: 5432, protocol: 'tcp', all_interfaces: true, url: null },
+          { host_ip: '127.0.0.1', host_ips: ['127.0.0.1'], host_port: 8080, container_port: 80, protocol: 'tcp', all_interfaces: false, url: 'http://localhost:8080' },
+          { host_ip: '0.0.0.0', host_ips: ['0.0.0.0'], host_port: 5432, container_port: 5432, protocol: 'tcp', all_interfaces: true, url: null },
         ],
       },
     ],
@@ -81,6 +97,15 @@ async function open(status: DockerStatusAnswer, overrides: Parameters<typeof fak
 
 const stopButton = () => screen.getByRole('button', { name: /^Stop/ });
 const cleanButton = () => screen.getByRole('button', { name: /^Clean orphans/ });
+const upButton = (name = 'app') => screen.getByRole('button', { name: new RegExp(`^Up ${name}`) });
+const downButton = (name = 'app') => screen.getByRole('button', { name: new RegExp(`^Down ${name}`) });
+const noStackUp = () => screen.getByRole('button', { name: /^Up this project's stack/ });
+
+/** A stack whose service is not running, so Up is allowed. */
+function stopped(overrides: Partial<DockerStack> = {}): DockerStack {
+  const base = stack();
+  return stack({ services: [{ ...base.services[0]!, state: 'exited', ports: [], uptime_seconds: null }], ...overrides });
+}
 
 describe('what is shown', () => {
   it('[spec:docker-integration#S53] loads the status of the registered project id and lists the stack and its services', async () => {
@@ -106,15 +131,15 @@ describe('what is shown', () => {
   it('[spec:docker-integration#S53] says there is no compose file when has_compose is false', async () => {
     await open(answer({ stacks: [] }, false));
     expect(screen.getByText('This project has no compose file')).toBeInTheDocument();
-    expect(screen.queryByText('No stacks are running for this project')).not.toBeInTheDocument();
+    expect(screen.queryByText('No stack exists for this project')).not.toBeInTheDocument();
   });
 
-  it('[spec:docker-integration#S53] says no stacks are running when there is a compose file, or when it is unknown', async () => {
+  it('[spec:docker-integration#S53] says no stack exists, with an Up button, when there is a compose file or when it is unknown', async () => {
     await open(answer({ stacks: [] }, true));
-    expect(screen.getByText('No stacks are running for this project')).toBeInTheDocument();
+    expect(screen.getByText('No stack exists for this project')).toBeInTheDocument();
     cleanup();
     await open(answer({ stacks: [] }, null));
-    expect(screen.getByText('No stacks are running for this project')).toBeInTheDocument();
+    expect(screen.getByText('No stack exists for this project')).toBeInTheDocument();
   });
 
   it('[spec:docker-integration#S53] explains an unavailable engine with its reason and shows no stacks', async () => {
@@ -128,9 +153,10 @@ describe('what is shown', () => {
   it('[spec:docker-integration#S53] shows the usage card with sizes, and keeps a usage failure inside the card', async () => {
     const usage = {
       engine: ENGINE,
-      projects: [{ images_bytes: 1024 ** 3, volumes_bytes: 0, reclaimable_bytes: null }],
-      unattributed: { images_bytes: null, volumes_bytes: null, build_cache_bytes: null },
-      totals: { images_bytes: null, volumes_bytes: null, build_cache_bytes: null, reclaimable_bytes: null },
+      mode: 'fast' as const,
+      projects: [{ containers_bytes: 2048, images_bytes: 1024 ** 3, volumes_bytes: null, volumes_count: 3, reclaimable_bytes: null }],
+      unattributed: { containers_bytes: null, images_bytes: null, volumes_bytes: null, build_cache_bytes: null },
+      totals: { containers_bytes: null, images_bytes: null, volumes_bytes: null, build_cache_bytes: null, reclaimable_bytes: null },
     };
     await open(answer(), { dockerUsage: vi.fn(() => Promise.resolve(ok(usage))) });
     expect(await screen.findByText('1.0 GB')).toBeInTheDocument();
@@ -151,15 +177,261 @@ describe('what is shown', () => {
   });
 });
 
-describe('what the tab never offers', () => {
-  it('[spec:docker-integration#S58] has no Start, Up, Restart or Build control and points to the agent session instead', async () => {
-    await open(answer({ orphans: [orphan()] }));
-    for (const name of [/start/i, /^up$/i, /restart/i, /build/i, /run/i]) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
-    expect(screen.getByText(/Starting a stack is done in your agent session/)).toBeInTheDocument();
+describe('disk usage that is not measured', () => {
+  const usage = {
+    engine: ENGINE,
+    mode: 'fast' as const,
+    projects: [{ containers_bytes: 2048, images_bytes: 1024 ** 3, volumes_bytes: null, volumes_count: 3, reclaimable_bytes: null }],
+    unattributed: { containers_bytes: 0, images_bytes: null, volumes_bytes: null, build_cache_bytes: null },
+    totals: { containers_bytes: null, images_bytes: 5, volumes_bytes: null, build_cache_bytes: null, reclaimable_bytes: null },
+  };
+
+  it('[spec:docker-integration#S73] renders a null size as Not measured, never as zero, and counts the volumes', async () => {
+    await open(answer(), { dockerUsage: vi.fn(() => Promise.resolve(ok(usage))) });
+    expect(await screen.findByText('1.0 GB')).toBeInTheDocument();
+    expect(screen.getByText('2.0 KB')).toBeInTheDocument();
+    expect(screen.getByText(/3 volumes,/)).toBeInTheDocument();
+    expect(screen.getByText('size not measured')).toBeInTheDocument();
+    expect(screen.getAllByText('Not measured').length).toBeGreaterThanOrEqual(6);
+    expect(screen.getByText('0 B')).toBeInTheDocument();
+    expect(screen.getByText('Images built by Compose')).toBeInTheDocument();
+  });
+
+  it('[spec:docker-integration#S73] explains the fast mode and points to --full in the agent session; the app never asks for it', async () => {
+    const { bridge } = await open(answer(), { dockerUsage: vi.fn(() => Promise.resolve(ok(usage))) });
+    expect(await screen.findByText(/are not measured here/)).toBeInTheDocument();
+    expect(screen.getByText(/devteam docker usage --full/)).toBeInTheDocument();
+    expect(vi.mocked(bridge.dockerUsage).mock.calls.every((call) => call.length === 1)).toBe(true);
+  });
+
+  it('[spec:docker-integration#S73] shows no fast-mode note when the CLI measured everything', async () => {
+    await open(answer(), { dockerUsage: vi.fn(() => Promise.resolve(ok({ ...usage, mode: 'full' as const }))) });
+    await screen.findByText('1.0 GB');
+    expect(screen.queryByText(/are not measured here/)).not.toBeInTheDocument();
+  });
+});
+
+describe('Up and Down', () => {
+  it('[spec:docker-integration#S76] shows Up and Down on every card, worktree stacks included, and sends only the stack name', async () => {
+    const wt = stopped({ project: 'wt_stack', worktree: '/wt' });
+    const { bridge, user } = await open(answer({ stacks: [stopped(), wt] }));
+    expect(upButton('wt_stack')).toBeEnabled();
+    expect(downButton('wt_stack')).toBeEnabled();
+    await user.click(upButton('wt_stack'));
+    await waitFor(() => expect(bridge.dockerUp).toHaveBeenCalledWith('proj-1', 'wt_stack'));
+    await user.click(downButton());
+    await waitFor(() => expect(bridge.dockerDown).toHaveBeenCalledWith('proj-1', 'app'));
+    expect(JSON.stringify([...vi.mocked(bridge.dockerUp).mock.calls, ...vi.mocked(bridge.dockerDown).mock.calls])).not.toMatch(/\/wt|compose\.yaml|working/);
+  });
+
+  it('[spec:docker-integration#S76] a cancelled dialog changes nothing: no toast, no reload', async () => {
+    const { bridge, user } = await open(answer({ stacks: [stopped()] }));
+    await user.click(upButton());
+    await waitFor(() => expect(bridge.dockerUp).toHaveBeenCalled());
+    await user.click(downButton());
+    await waitFor(() => expect(bridge.dockerDown).toHaveBeenCalled());
+    expect(bridge.dockerStatus).toHaveBeenCalledTimes(1);
+    for (const toast of [toastAnswer, toastInfo, toastFailure, toastPartialFailure]) expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('[spec:docker-integration#S76] Up reports the started services and reloads the status and usage', async () => {
+    const body = { engine: ENGINE, applied: true, project: 'app', new_stack: false, working_dir: '/p', worktree: null, config_files: ['/p/compose.yaml'], services: [], risks: [], config_digest: 'a'.repeat(64), included_files: [], started: ['web'], failed: [] };
+    const { bridge, user } = await open(answer({ stacks: [stopped()] }), { dockerUp: vi.fn(() => Promise.resolve(ok({ outcome: 'done' as const, body }))) });
+    await user.click(upButton());
+    await waitFor(() => expect(bridge.dockerStatus).toHaveBeenCalledTimes(2));
+    expect(toastAnswer).toHaveBeenCalledWith({ ok: true }, 'Started app: 1 service running.', '', 'docker-up');
+    await waitFor(() => expect(bridge.dockerUsage).toHaveBeenCalledTimes(2));
+  });
+
+  it('[spec:docker-integration#S76] Down reports that volumes were kept', async () => {
+    const body = { engine: ENGINE, project: 'app', working_dir: '/p', worktree: null, config_files: ['/p/compose.yaml'], stopped: ['web'], failed: [], volumes_kept: true };
+    const { bridge, user } = await open(answer(), { dockerDown: vi.fn(() => Promise.resolve(ok({ outcome: 'done' as const, body }))) });
+    await user.click(downButton());
+    await waitFor(() => expect(bridge.dockerStatus).toHaveBeenCalledTimes(2));
+    expect(toastAnswer).toHaveBeenCalledWith({ ok: true }, 'Brought app down. Volumes were kept.', '', 'docker-down');
+  });
+
+  it('[spec:docker-integration#S76] a partial failure and a refusal show their toasts and reload so the tab reflects the new state', async () => {
+    const failedBody = { engine: ENGINE, applied: true, project: 'app', new_stack: false, working_dir: '/p', worktree: null, config_files: [], services: [], risks: [], config_digest: 'a'.repeat(64), included_files: [], started: [], failed: [{ project: 'app', kind: 'stack', name: 'app', reason: 'timeout' }] };
+    const first = await open(answer({ stacks: [stopped()] }), { dockerUp: vi.fn(() => Promise.resolve(ok({ outcome: 'done' as const, body: failedBody }))) });
+    await first.user.click(upButton());
+    await waitFor(() => expect(toastPartialFailure).toHaveBeenCalledWith('app did not start', 'app: timeout'));
     cleanup();
-    await open(answer({ stacks: [] }));
-    expect(screen.queryByRole('button', { name: /start/i })).not.toBeInTheDocument();
+    const second = await open(answer(), { dockerDown: vi.fn(() => Promise.resolve(fail('remote context'))) });
+    await second.user.click(downButton());
+    await waitFor(() => expect(toastFailure).toHaveBeenCalled());
+    expect(vi.mocked(toastFailure).mock.calls[0]![1]).toBe('docker-down');
+    await waitFor(() => expect(second.bridge.dockerStatus).toHaveBeenCalledTimes(2));
+  });
+
+  it('[spec:docker-integration#S80] [spec:docker-integration#S81] [spec:docker-integration#S83] tells the user why an Up was refused', async () => {
+    const cases: readonly { readonly reason: string; readonly details: Record<string, unknown>; readonly text: RegExp }[] = [
+      { reason: 'shared_project_name', details: { cause: 'checkout' }, text: /Another checkout resolves to the same/ },
+      { reason: 'shared_project_name', details: { cause: 'containers' }, text: /Another checkout has containers/ },
+      { reason: 'worktree_not_started', details: {}, text: /no stack yet/ },
+      { reason: 'remote_include', details: { references: ['oci://x'] }, text: /remote file/ },
+    ];
+    for (const { reason, details, text } of cases) {
+      vi.mocked(toastFailure).mockClear();
+      const { user } = await open(answer({ stacks: [stopped()] }), { dockerUp: vi.fn(() => Promise.resolve(fail('cli words', { kind: 'conflict', exitCode: 3, reason, details }))) });
+      await user.click(upButton());
+      await waitFor(() => expect(toastFailure).toHaveBeenCalled());
+      const shown = vi.mocked(toastFailure).mock.calls[0]![0].message;
+      expect(shown).toMatch(text);
+      cleanup();
+    }
+  });
+
+  it('[spec:docker-integration#S82] tells the user the configuration changed after the preview', async () => {
+    const { user } = await open(answer({ stacks: [stopped()] }), { dockerUp: vi.fn(() => Promise.resolve(fail('cli words', { kind: 'conflict', exitCode: 4, reason: 'config_changed' }))) });
+    await user.click(upButton());
+    await waitFor(() => expect(toastFailure).toHaveBeenCalled());
+    expect(vi.mocked(toastFailure).mock.calls[0]![0]).toMatchObject({ message: 'The configuration changed after the preview, so nothing was started. Try again.' });
+    expect(upRefusalMessage('expect_required', undefined, 'x')).toMatch(/Update devteam/);
+    expect(upRefusalMessage('other', undefined, 'kept')).toBe('kept');
+    expect(upRefusalMessage('shared_project_name', undefined, 'main words')).toBe('main words');
+  });
+
+  it('[spec:docker-integration#S76] gives the buttons names that contain their visible text', async () => {
+    await open(answer({ stacks: [stopped()] }));
+    expect(upButton()).toHaveAccessibleName('Up app');
+    expect(downButton()).toHaveAccessibleName('Down app');
+  });
+
+  it('[spec:docker-integration#S76] places focus on the stack\'s Down only once the reload has landed, not while it is pending', async () => {
+    const body = { engine: ENGINE, applied: true, project: 'app', new_stack: false, working_dir: '/p', worktree: null, config_files: ['/p/compose.yaml'], services: [], risks: [], config_digest: 'a'.repeat(64), included_files: [], started: ['web'], failed: [] };
+    let release: (value: OperationResult<DockerStatusAnswer>) => void = () => undefined;
+    let calls = 0;
+    const { bridge, user } = await open(answer({ stacks: [stopped()] }), {
+      dockerStatus: vi.fn(() => {
+        calls += 1;
+        if (calls === 1) return Promise.resolve(ok(answer({ stacks: [stopped()] })));
+        return new Promise<OperationResult<DockerStatusAnswer>>((resolve) => {
+          release = resolve;
+        });
+      }),
+      dockerUp: vi.fn(() => Promise.resolve(ok({ outcome: 'done' as const, body }))),
+    });
+    await user.click(upButton());
+    await waitFor(() => expect(bridge.dockerStatus).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => window.setTimeout(resolve, 30));
+    expect(downButton()).not.toHaveFocus();
+    await act(async () => {
+      release(ok(answer()));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(upButton()).toBeDisabled());
+    await waitFor(() => expect(downButton()).toHaveFocus());
+  });
+
+  it('[spec:docker-integration#S76] places focus on the tab heading after the last Down, once the reload has landed', async () => {
+    const body = { engine: ENGINE, project: 'app', working_dir: '/p', worktree: null, config_files: ['/p/compose.yaml'], stopped: ['web'], failed: [], volumes_kept: true };
+    let release: (value: OperationResult<DockerStatusAnswer>) => void = () => undefined;
+    let calls = 0;
+    const { bridge, user } = await open(answer(), {
+      dockerStatus: vi.fn(() => {
+        calls += 1;
+        if (calls === 1) return Promise.resolve(ok(answer()));
+        return new Promise<OperationResult<DockerStatusAnswer>>((resolve) => {
+          release = resolve;
+        });
+      }),
+      dockerDown: vi.fn(() => Promise.resolve(ok({ outcome: 'done' as const, body }))),
+    });
+    await user.click(downButton());
+    await waitFor(() => expect(bridge.dockerStatus).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => window.setTimeout(resolve, 30));
+    expect(screen.getByRole('heading', { name: 'Stacks' })).not.toHaveFocus();
+    await act(async () => {
+      release(ok(answer({ stacks: [] }, false)));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Stacks' })).toHaveFocus());
+  });
+
+  it('[spec:docker-integration#S76] returns focus to the button that opened a dialog that was cancelled', async () => {
+    const { bridge, user } = await open(answer({ stacks: [stopped()] }));
+    await user.click(upButton());
+    await waitFor(() => expect(bridge.dockerUp).toHaveBeenCalled());
+    await waitFor(() => expect(upButton()).toHaveFocus());
+    expect(bridge.dockerStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('[spec:docker-integration#S77] offers an Up button, not the agent-session text alone, when there is no stack', async () => {
+    const { bridge, user } = await open(answer({ stacks: [] }, true));
+    expect(screen.getByText('No stack exists for this project')).toBeInTheDocument();
     expect(screen.getByText('/devteam:up')).toBeInTheDocument();
+    expect(noStackUp()).toBeEnabled();
+    await user.click(noStackUp());
+    await waitFor(() => expect(bridge.dockerUp).toHaveBeenCalledWith('proj-1', null));
+  });
+
+  it('[spec:docker-integration#S77] offers no Up when the project has no compose file', async () => {
+    await open(answer({ stacks: [] }, false));
+    expect(screen.queryByRole('button', { name: /^Up this project's stack/ })).not.toBeInTheDocument();
+  });
+
+  it('[spec:docker-integration#S78] disables Up when every service runs and says so, but leaves Down enabled', async () => {
+    await open(answer());
+    expect(upButton()).toBeDisabled();
+    expect(upButton()).toHaveAccessibleName('Up app — disabled: All services are running.');
+    expect(screen.getByText('All services are running.')).toBeInTheDocument();
+    expect(downButton()).toBeEnabled();
+  });
+
+  it('[spec:docker-integration#S78] disables both for a shared name and for a stack folder with no compose file, with the reason as text', async () => {
+    await open(answer({ stacks: [stopped({ shared_name: true })] }));
+    expect(upButton()).toBeDisabled();
+    expect(downButton()).toBeDisabled();
+    expect(screen.getByText('Disabled: another checkout uses this compose project name.')).toBeInTheDocument();
+    cleanup();
+    await open(answer({ stacks: [stopped({ config_files: [] })] }));
+    expect(upButton()).toBeDisabled();
+    expect(downButton()).toBeDisabled();
+    expect(screen.getByText("Disabled: no compose file was found in this stack's folder.")).toBeInTheDocument();
+  });
+
+  it('[spec:docker-integration#S78] disables Up and Down for a remote context and a missing Compose, never calling the bridge', async () => {
+    const { bridge, user } = await open(answer({ engine: { ...ENGINE, remote: true }, stacks: [stopped()] }));
+    expect(upButton()).toBeDisabled();
+    expect(downButton()).toBeDisabled();
+    expect(screen.getAllByText('Disabled: this project uses a remote Docker context.').length).toBeGreaterThan(0);
+    await user.click(upButton());
+    await user.click(downButton());
+    expect(bridge.dockerUp).not.toHaveBeenCalled();
+    expect(bridge.dockerDown).not.toHaveBeenCalled();
+    cleanup();
+    await open(answer({ engine: { ...ENGINE, compose_version: null }, stacks: [stopped()] }));
+    expect(upButton()).toBeDisabled();
+    expect(screen.getAllByText('Disabled: Docker Compose v2 was not found.').length).toBeGreaterThan(0);
+    cleanup();
+    await open(answer({ engine: { ...ENGINE, remote: true }, stacks: [] }, true));
+    expect(noStackUp()).toBeDisabled();
+  });
+
+  it('[spec:docker-integration#S78] disables every action while one runs, and only the running button shows its label', async () => {
+    let release: () => void = () => undefined;
+    const pending = new Promise<ReturnType<typeof ok<{ outcome: 'cancelled' }>>>((resolve) => {
+      release = () => resolve(ok({ outcome: 'cancelled' as const }));
+    });
+    const onRunningChange = vi.fn();
+    installBridge(fakeBridge({ dockerStatus: vi.fn(() => Promise.resolve(ok(answer({ stacks: [stopped(), stopped({ project: 'wt_stack', worktree: '/wt' })], orphans: [orphan()] })))), dockerUp: vi.fn(() => pending) }));
+    render(<ProjectDockerEnvironment project={project()} active onRunningChange={onRunningChange} />);
+    const user = userEvent.setup();
+    await screen.findByRole('heading', { name: 'Stacks' });
+    await user.click(upButton());
+    expect((await screen.findByText('Starting…')).closest('button')).toBeDisabled();
+    expect(screen.getAllByText('Starting…')).toHaveLength(1);
+    for (const button of [stopButton(), cleanButton(), downButton(), downButton('wt_stack'), upButton('wt_stack')]) expect(button).toBeDisabled();
+    expect(onRunningChange).toHaveBeenLastCalledWith(1);
+    release();
+    await waitFor(() => expect(upButton()).toBeEnabled());
+    expect(onRunningChange).toHaveBeenLastCalledWith(0);
+  });
+
+  it('[spec:docker-integration#S76] names no build, restart or run control: Up and Down are the only lifecycle buttons', async () => {
+    await open(answer({ stacks: [stopped()] }));
+    for (const name of [/restart/i, /^build/i, /^run/i, /recreate/i, /pull/i]) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
 });
 
@@ -171,7 +443,7 @@ describe('disabled controls', () => {
     cleanup();
     await open(answer({ stacks: [stack({ shared_name: true })] }));
     expect(stopButton()).toBeDisabled();
-    expect(screen.getByText(/another checkout uses this compose project name/)).toBeInTheDocument();
+    expect(screen.getAllByText(/another checkout uses this compose project name/).length).toBeGreaterThan(0);
     cleanup();
     await open(answer({ stacks: [] }));
     expect(stopButton()).toBeDisabled();
@@ -265,7 +537,7 @@ describe('ports', () => {
 
   it('[spec:docker-integration#S54] shows a non-TCP port as plain text even when it carries a url', async () => {
     const base = stack();
-    const udp = stack({ services: [{ ...base.services[0]!, ports: [{ host_ip: null, host_port: 53, container_port: 53, protocol: 'udp', all_interfaces: false, url: 'http://localhost:53' }] }] });
+    const udp = stack({ services: [{ ...base.services[0]!, ports: [{ host_ip: null, host_ips: [], host_port: 53, container_port: 53, protocol: 'udp', all_interfaces: false, url: 'http://localhost:53' }] }] });
     await open(answer({ stacks: [udp] }));
     expect(screen.getByText('53/udp')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /53/ })).not.toBeInTheDocument();
@@ -273,7 +545,7 @@ describe('ports', () => {
 
   it('[spec:docker-integration#S54] keeps the link of a web port bound on all interfaces and flags it', async () => {
     const base = stack();
-    const wide = stack({ services: [{ ...base.services[0]!, ports: [{ host_ip: '0.0.0.0', host_port: 8080, container_port: 80, protocol: 'tcp', all_interfaces: true, url: 'http://localhost:8080' }] }] });
+    const wide = stack({ services: [{ ...base.services[0]!, ports: [{ host_ip: '0.0.0.0', host_ips: ['0.0.0.0'], host_port: 8080, container_port: 80, protocol: 'tcp', all_interfaces: true, url: 'http://localhost:8080' }] }] });
     await open(answer({ stacks: [wide] }));
     expect(screen.getByRole('button', { name: /Open localhost:8080/ })).toBeInTheDocument();
     expect(screen.getByText('All interfaces')).toBeInTheDocument();
@@ -281,7 +553,7 @@ describe('ports', () => {
 
   it('[spec:docker-integration#S2] [spec:docker-integration#S54] flags a non-web port bound on all interfaces without making it a link', async () => {
     const base = stack();
-    const wide = stack({ services: [{ ...base.services[0]!, ports: [{ host_ip: '0.0.0.0', host_port: 5432, container_port: 5432, protocol: 'tcp', all_interfaces: true, url: null }] }] });
+    const wide = stack({ services: [{ ...base.services[0]!, ports: [{ host_ip: '0.0.0.0', host_ips: ['0.0.0.0'], host_port: 5432, container_port: 5432, protocol: 'tcp', all_interfaces: true, url: null }] }] });
     await open(answer({ stacks: [wide] }));
     expect(screen.getByText('5432/tcp')).toBeInTheDocument();
     expect(screen.getByText('All interfaces')).toBeInTheDocument();
@@ -290,11 +562,24 @@ describe('ports', () => {
 
   it('[spec:docker-integration#S54] builds the link text from host_port and never from the url the CLI gave', async () => {
     const base = stack();
-    const hostile = stack({ services: [{ ...base.services[0]!, ports: [{ host_ip: null, host_port: 8080, container_port: 80, protocol: 'tcp', all_interfaces: false, url: 'http://evil.example/phish' }] }] });
+    const hostile = stack({ services: [{ ...base.services[0]!, ports: [{ host_ip: null, host_ips: [], host_port: 8080, container_port: 80, protocol: 'tcp', all_interfaces: false, url: 'http://evil.example/phish' }] }] });
     const { bridge, user } = await open(answer({ stacks: [hostile] }));
     expect(screen.queryByText(/evil\.example/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Open localhost:8080/ }));
     expect(JSON.stringify(vi.mocked(bridge.dockerOpenPort).mock.calls)).not.toMatch(/evil/);
+  });
+});
+
+describe('merged ports', () => {
+  it('[spec:docker-integration#S72] renders one row per published port even when it is bound on both address families', async () => {
+    const base = stack();
+    const merged = stack({
+      services: [{ ...base.services[0]!, ports: [{ host_ip: '0.0.0.0', host_ips: ['0.0.0.0', '::'], host_port: 8080, container_port: 80, protocol: 'tcp', all_interfaces: true, url: 'http://localhost:8080' }] }],
+    });
+    await open(answer({ stacks: [merged] }));
+    expect(screen.getAllByRole('button', { name: /Open localhost:8080/ })).toHaveLength(1);
+    expect(screen.getAllByText('All interfaces')).toHaveLength(1);
+    expect(screen.getByTitle('Bound on 0.0.0.0, ::')).toBeInTheDocument();
   });
 });
 

@@ -1,5 +1,5 @@
 /**
- * The Docker Environment channels' logic (ADR-0081): what main refuses before it spawns anything,
+ * The Docker channels' logic (ADR-0081): what main refuses before it spawns anything,
  * the argv it builds, and the native confirmations that gate a write. The CLI is
  * `fixtures/fake-devteam-docker.mjs`, spawned for real, and its argv log is what is asserted.
  */
@@ -12,14 +12,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clampTail,
+  DOCKER_UP_APPLY_TIMEOUT_MS,
   dockerCleanApply,
+  dockerDown,
   dockerLogs,
   dockerStop,
+  dockerUpApply,
+  dockerUpPreview,
   parseDockerClean,
+  parseDockerDown,
   parseDockerLogs,
   parseDockerProject,
   parseDockerStatus,
   parseDockerStop,
+  parseDockerUp,
   parseDockerUsage,
 } from '../src/cli/dockerOperations.js';
 import { argvProblem, type CliContext } from '../src/cli/operations.js';
@@ -29,14 +35,19 @@ import {
   cleanProjects,
   createDockerHandlers,
   dockerServiceName,
+  downDialog,
+  knownStack,
   logsProblem,
   openablePortUrl,
+  riskLine,
+  startStopProblem,
   stopDialog,
   stopPlan,
+  upDialog,
   volumesDialog,
   type MessageBoxSpec,
 } from '../src/main/dockerIpc.js';
-import type { DockerCleanBody, DockerEngine, DockerStack, DockerStatus } from '../src/shared/api.js';
+import type { DockerCleanBody, DockerEngine, DockerStack, DockerStatus, DockerUpBody } from '../src/shared/api.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-devteam-docker.mjs', import.meta.url));
 const skip = process.platform === 'win32';
@@ -60,6 +71,7 @@ function stack(overrides: Partial<DockerStack> = {}): DockerStack {
     isolated: false,
     orphan: false,
     shared_name: false,
+    config_files: ['/p/compose.yaml'],
     services: [
       {
         service: 'web',
@@ -69,9 +81,9 @@ function stack(overrides: Partial<DockerStack> = {}): DockerStack {
         started_at: null,
         uptime_seconds: 5,
         ports: [
-          { host_ip: '127.0.0.1', host_port: 8080, container_port: 80, protocol: 'tcp', all_interfaces: false, url: 'http://localhost:8080' },
-          { host_ip: '127.0.0.1', host_port: 5353, container_port: 53, protocol: 'udp', all_interfaces: false, url: null },
-          { host_ip: '127.0.0.1', host_port: 9999, container_port: 99, protocol: 'tcp', all_interfaces: false, url: 'http://evil.example:9999' },
+          { host_ip: '127.0.0.1', host_ips: ['127.0.0.1'], host_port: 8080, container_port: 80, protocol: 'tcp', all_interfaces: false, url: 'http://localhost:8080' },
+          { host_ip: '127.0.0.1', host_ips: ['127.0.0.1'], host_port: 5353, container_port: 53, protocol: 'udp', all_interfaces: false, url: null },
+          { host_ip: '127.0.0.1', host_ips: ['127.0.0.1'], host_port: 9999, container_port: 99, protocol: 'tcp', all_interfaces: false, url: 'http://evil.example:9999' },
         ],
       },
     ],
@@ -92,6 +104,30 @@ function cleanBody(projects: readonly string[], volumes: readonly string[] = ['d
     removed: [],
     skipped: [],
     failed: [],
+  };
+}
+
+const DIGEST = 'a'.repeat(64);
+
+function upBody(overrides: Partial<DockerUpBody> = {}): DockerUpBody {
+  return {
+    engine: ENGINE,
+    applied: false,
+    project: 'app',
+    new_stack: false,
+    working_dir: '/p',
+    worktree: null,
+    config_files: ['/p/compose.yaml', '/p/compose.dev.yaml'],
+    services: [
+      { service: 'web', state: 'running' },
+      { service: 'db', state: null },
+    ],
+    risks: [],
+    config_digest: DIGEST,
+    included_files: [],
+    started: [],
+    failed: [],
+    ...overrides,
   };
 }
 
@@ -185,7 +221,7 @@ describe('pure rules', () => {
   it('[spec:docker-integration#S54] refuses a port whose url is not exactly http://localhost:<port>', () => {
     for (const url of ['https://localhost:8080', 'http://localhost:8080/x', 'javascript:alert(1)', 'file:///etc/passwd', 'http://127.0.0.1:8080']) {
       const base = stack();
-      const own = stack({ services: [{ ...base.services[0]!, ports: [{ host_ip: null, host_port: 8080, container_port: 80, protocol: 'tcp', all_interfaces: false, url }] }] });
+      const own = stack({ services: [{ ...base.services[0]!, ports: [{ host_ip: null, host_ips: [], host_port: 8080, container_port: 80, protocol: 'tcp', all_interfaces: false, url }] }] });
       expect(openablePortUrl(status({ stacks: [own] }), 'web', 8080)).toBeNull();
     }
   });
@@ -227,7 +263,11 @@ describe('the argv', () => {
     expect(argvProblem(['docker', 'clean', '--all', '--path', '/p'])).not.toBeNull();
     expect(argvProblem(['docker', 'status', '--all'])).not.toBeNull();
     expect(argvProblem(['docker', 'start', '--path', '/p'])).not.toBeNull();
-    expect(argvProblem(['docker', 'up', '--path', '/p'])).not.toBeNull();
+    expect(argvProblem(['docker', 'up', '--path', '/p'])).toBeNull();
+    expect(argvProblem(['docker', 'up', '--apply', '--path', '/p', '--project', 'app'])).toBeNull();
+    expect(argvProblem(['docker', 'down', '--path', '/p', '--project', 'app'])).toBeNull();
+    expect(argvProblem(['docker', 'up', '--apply', '--path', '/p', '--all'])).not.toBeNull();
+    expect(argvProblem(['docker', 'down', '--path', '/p', '--volumes'])).not.toBeNull();
   });
 
   it.skipIf(skip)('[spec:docker-integration#S56] builds `docker stop --path <root> --json`', async () => {
@@ -469,5 +509,351 @@ describe.skipIf(skip)('clean orphans', () => {
     const { handlers } = rig({ FAKE_DOCKER_CLEAN: cleanBody(['o1']) }, [0]);
     expect((await handlers.cleanOrphans('proj-1', 'yes')).ok).toBe(false);
     expect((await joined()).some((line) => line.includes('--apply'))).toBe(false);
+  });
+});
+
+describe('the up and down documents', () => {
+  it('[spec:docker-integration#S76] read the preview and the result, keeping only the fields the dialog needs', () => {
+    const parsed = parseDockerUp({ ...upBody({ risks: [{ service: 'web', flag: 'privileged', detail: null }] }), env: { SECRET: 'x' } });
+    expect(parsed).toMatchObject({ applied: false, project: 'app', config_files: ['/p/compose.yaml', '/p/compose.dev.yaml'], risks: [{ service: 'web', flag: 'privileged' }] });
+    expect(parsed).not.toHaveProperty('env');
+    expect(typeof parseDockerUp({ engine: ENGINE })).toBe('string');
+    expect(parseDockerDown({ engine: ENGINE, project: 'app', stopped: ['web'], failed: [], volumes_kept: true })).toMatchObject({ project: 'app', stopped: ['web'] });
+    expect(typeof parseDockerDown({ engine: ENGINE })).toBe('string');
+  });
+
+  it('[spec:docker-integration#S72] reads host_ips, falling back to the one host_ip', () => {
+    const service = { service: 'web', ports: [{ host_ip: '0.0.0.0', host_ips: ['0.0.0.0', '::'], host_port: 80, container_port: 80, protocol: 'tcp', all_interfaces: true, url: 'http://localhost:80' }, { host_ip: '127.0.0.1', host_port: 81, container_port: 81, protocol: 'tcp' }] };
+    const parsed = parseDockerStatus({ engine: ENGINE, stacks: [{ project: 'a', config_files: ['/p/compose.yaml'], services: [service] }] });
+    expect(typeof parsed).not.toBe('string');
+    if (typeof parsed === 'string') return;
+    expect(parsed.stacks[0]!.config_files).toEqual(['/p/compose.yaml']);
+    expect(parsed.stacks[0]!.services[0]!.ports.map((port) => port.host_ips)).toEqual([['0.0.0.0', '::'], ['127.0.0.1']]);
+  });
+
+  it('[spec:docker-integration#S73] keeps an unmeasured size as null and defaults the mode to fast', () => {
+    const parsed = parseDockerUsage({ engine: ENGINE, mode: 'fast', projects: [{ containers_bytes: 5, images_bytes: 7, volumes_bytes: null, volumes_count: 2, reclaimable_bytes: null }], unattributed: {}, totals: {} });
+    expect(parsed).toMatchObject({ mode: 'fast', projects: [{ containers_bytes: 5, volumes_bytes: null, volumes_count: 2 }], totals: { volumes_bytes: null, containers_bytes: null } });
+    expect(parseDockerUsage({ engine: ENGINE, projects: [], unattributed: {}, totals: {} })).toMatchObject({ mode: 'fast' });
+  });
+});
+
+describe('the up and down dialogs', () => {
+  it('[spec:docker-integration#S76] lists the folder, compose files relative to it, services and the risks, and defaults to Cancel', () => {
+    const risks = [
+      { service: 'web', flag: 'privileged', detail: null },
+      { service: 'web', flag: 'docker_socket_mount', detail: null },
+      { service: 'db', flag: 'cap_add', detail: 'NET_ADMIN' },
+      { service: 'db', flag: 'build', detail: './db' },
+      { service: 'web', flag: 'all_interfaces_port', detail: '8080' },
+    ];
+    const risky = upDialog(upBody({ risks }), 'app');
+    expect(risky.type).toBe('warning');
+    expect(risky.message).toBe('Start app?');
+    expect(risky.detail).toContain('Folder: /p');
+    expect(risky.detail).toContain('compose.yaml\ncompose.dev.yaml');
+    expect(risky.detail).not.toContain('/p/compose.yaml');
+    expect(risky.detail).toContain('Services:\nweb\ndb');
+    for (const line of ['web: runs privileged', "web: mounts the Docker socket", 'db: adds capabilities NET_ADMIN', 'db: builds an image from ./db (its Dockerfile steps run)', 'web: publishes port 8080 on every network interface']) {
+      expect(risky.detail).toContain(line);
+    }
+    expect(risky.detail).toContain('Runs docker compose up -d. Missing images are pulled or built; volumes are kept.');
+    expect([risky.defaultId, risky.cancelId, risky.buttons[1]]).toEqual([1, 1, 'Cancel']);
+    const calm = upDialog(upBody(), 'app');
+    expect(calm.type).toBe('question');
+    expect(calm.detail).not.toContain('Check before starting');
+    expect(riskLine({ service: 's', flag: 'host_root_mount', detail: null })).toBe("s: mounts the host's root folder");
+  });
+
+  it('[spec:docker-integration#S84] renders any risk flag generically, with or without a detail, and strips control characters', () => {
+    const risks = [
+      { service: 'web', flag: 'socket_mount', detail: '/run/x.sock' },
+      { service: 'web', flag: 'userns_host', detail: null },
+      { service: 'db', flag: 'security_opt_unconfined', detail: 'seccomp:unconfined' },
+      { service: 'db', flag: 'sensitive_mount', detail: '/etc\u202e\n' },
+    ];
+    const spec = upDialog(upBody({ risks }), 'app');
+    for (const line of ['web: socket_mount /run/x.sock', 'web: userns_host', 'db: security_opt_unconfined seccomp:unconfined', 'db: sensitive_mount /etc']) {
+      expect(spec.detail).toContain(line);
+    }
+    expect(spec.detail).not.toContain('\u202e');
+    expect(spec.type).toBe('warning');
+  });
+
+  it('[spec:docker-integration#S83] lists the included files and strips control characters from every path', () => {
+    const spec = upDialog(upBody({ working_dir: '/p\u001b[2J', included_files: ['/p/base/compose.yaml', '/etc/extra\u202e.yaml'] }), 'app');
+    expect(spec.detail).toContain('Also included:\n/p/base/compose.yaml\n/etc/extra.yaml');
+    expect(upDialog(upBody({ included_files: ['/p/ba\u001bse/compose.yaml'] }), 'app').detail).toContain('Also included:\nbase/compose.yaml');
+    expect(spec.detail).toContain('Folder: /p[2J');
+    expect(spec.detail).not.toContain('\u001b');
+    expect(spec.detail).not.toContain('\u202e');
+    expect(upDialog(upBody(), 'app').detail).not.toContain('Also included');
+  });
+
+  it('[spec:docker-integration#S76] names the stack, its folder and what is kept in the Down dialog', () => {
+    const spec = downDialog(stack({ config_files: ['/p/compose.yaml'] }));
+    expect(spec.message).toBe('Bring app down?');
+    expect(spec.detail).toContain('Folder: /p');
+    expect(spec.detail).toContain('Volumes and images are kept.');
+    expect([spec.defaultId, spec.cancelId, spec.buttons[0]]).toEqual([1, 1, 'Down']);
+  });
+
+  it('[spec:docker-integration#S78] knows a stack only by a compose-shaped name of the last status, and refuses an unusable engine', () => {
+    expect(knownStack(status(), 'app')?.project).toBe('app');
+    for (const name of ['other', '--all', '', 5, null, undefined]) expect(knownStack(status(), name)).toBeNull();
+    expect(knownStack(undefined, 'app')).toBeNull();
+    expect(startStopProblem('docker up', ENGINE)).toBeNull();
+    expect(startStopProblem('docker up', { ...ENGINE, available: false, reason: 'daemon_down' })).not.toBeNull();
+    expect(startStopProblem('docker up', { ...ENGINE, remote: true })).not.toBeNull();
+    expect(startStopProblem('docker down', { ...ENGINE, compose_version: null })).not.toBeNull();
+  });
+});
+
+describe.skipIf(skip)('the up and down argv', () => {
+  it('[spec:docker-integration#S76] builds the preview, the canonical apply and down, with the contract deadlines', async () => {
+    const ctx: CliContext = { binary: FAKE, cwd: root, env: { FAKE_DOCKER_LOG: logFile, FAKE_DOCKER_UP: JSON.stringify(upBody()), FAKE_DOCKER_UP_APPLY: JSON.stringify(upBody({ applied: true })), FAKE_DOCKER_DOWN: JSON.stringify({ engine: ENGINE, project: 'app', stopped: [], failed: [], volumes_kept: true }) } };
+    await dockerUpPreview(ctx, '/r', null);
+    await dockerUpPreview(ctx, '/r', 'app');
+    await dockerUpApply(ctx, '/r', 'app', DIGEST);
+    await dockerDown(ctx, '/r', 'app');
+    expect(await argvLog()).toEqual([
+      ['docker', 'up', '--path', '/r', '--json'],
+      ['docker', 'up', '--path', '/r', '--project', 'app', '--json'],
+      ['docker', 'up', '--apply', '--path', '/r', '--project', 'app', '--expect', DIGEST, '--json'],
+      ['docker', 'down', '--path', '/r', '--project', 'app', '--json'],
+    ]);
+    expect(DOCKER_UP_APPLY_TIMEOUT_MS).toBe(16 * 60_000);
+    expect(DOCKER_UP_APPLY_TIMEOUT_MS).toBeGreaterThan(900_000);
+  });
+
+  it('[spec:docker-integration#S76] refuses a malformed project name without spawning', async () => {
+    const ctx: CliContext = { binary: FAKE, cwd: root, env: { FAKE_DOCKER_LOG: logFile } };
+    for (const name of ['--all', 'Bad Name', '']) {
+      expect((await dockerUpApply(ctx, '/r', name, DIGEST)).ok).toBe(false);
+      expect((await dockerDown(ctx, '/r', name)).ok).toBe(false);
+    }
+    expect((await dockerUpApply(ctx, '/r', 'app', 'not-a-digest')).ok).toBe(false);
+    expect((await dockerUpPreview(ctx, '/r', '--all')).ok).toBe(false);
+    expect(await argvLog()).toEqual([]);
+  });
+});
+
+describe.skipIf(skip)('up', () => {
+  const started = upBody({ applied: true, started: ['web', 'db'] });
+
+  it('[spec:docker-integration#S77] previews, asks once, and applies the previewed name for a checkout with no stack', async () => {
+    const { handlers, boxes } = rig({ FAKE_DOCKER_UP: upBody({ project: 'fresh_app', new_stack: true }), FAKE_DOCKER_UP_APPLY: started }, [0]);
+    const result = await handlers.up('proj-1', null);
+    expect(result.ok && result.data.outcome).toBe('done');
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0]!.message).toBe('Start fresh_app?');
+    expect(await joined()).toEqual(['docker up --path /work/proj one --json', `docker up --apply --path /work/proj one --project fresh_app --expect ${DIGEST} --json`]);
+  });
+
+  it('[spec:docker-integration#S76] applies the previewed project and digest for a known stack', async () => {
+    const { handlers } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_UP: upBody(), FAKE_DOCKER_UP_APPLY: started }, [0]);
+    await handlers.status('proj-1');
+    await handlers.up('proj-1', 'app');
+    expect((await joined()).slice(-2)).toEqual(['docker up --path /work/proj one --project app --json', `docker up --apply --path /work/proj one --project app --expect ${DIGEST} --json`]);
+  });
+
+  it('[spec:docker-integration#S80] refuses, in main, a stack whose last status says shared_name, before any spawn', async () => {
+    const { handlers, boxes } = rig({ FAKE_DOCKER_STATUS: status({ stacks: [stack({ shared_name: true })] }), FAKE_DOCKER_UP: upBody() }, [0]);
+    await handlers.status('proj-1');
+    const refused = await handlers.up('proj-1', 'app');
+    expect(!refused.ok && refused.reason).toBe('shared_project_name');
+    expect(boxes).toEqual([]);
+    expect((await joined()).some((line) => line.startsWith('docker up'))).toBe(false);
+  });
+
+  it('[spec:docker-integration#S80] refuses a preview that resolved another stack than the one named', async () => {
+    const { handlers, boxes } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_UP: upBody({ project: 'app_renamed' }), FAKE_DOCKER_UP_APPLY: started }, [0]);
+    await handlers.status('proj-1');
+    expect((await handlers.up('proj-1', 'app')).ok).toBe(false);
+    expect(boxes).toEqual([]);
+    expect((await joined()).some((line) => line.includes('--apply'))).toBe(false);
+  });
+
+  it('[spec:docker-integration#S81] [spec:docker-integration#S83] hands the CLI refusals, with their details, to the page', async () => {
+    const cases: readonly { readonly reason: string; readonly details: Record<string, unknown> }[] = [
+      { reason: 'shared_project_name', details: { reason: 'shared_project_name', cause: 'checkout' } },
+      { reason: 'worktree_not_started', details: { reason: 'worktree_not_started', hint: 'skills/shared/worktree/references/docker-isolation.md' } },
+      { reason: 'remote_include', details: { reason: 'remote_include', references: ['git+https://x/y'] } },
+    ];
+    for (const { reason, details } of cases) {
+      const { handlers, boxes } = rig({ FAKE_DOCKER_UP_ERROR: { error: 'refused', exit_code: 3, details } }, [0]);
+      const refused = await handlers.up('proj-1', null);
+      expect(!refused.ok && refused.reason, reason).toBe(reason);
+      const kept = Object.fromEntries(Object.entries(details).filter(([key]) => key !== 'reason'));
+      expect(!refused.ok && refused.details, reason).toEqual(kept);
+      expect(boxes).toEqual([]);
+    }
+  });
+
+  it('[spec:docker-integration#S79] shows leftover volumes as a project-level risk at the top of the dialog and still starts on confirm', async () => {
+    const risks = [
+      { service: 'web', flag: 'privileged', detail: null },
+      { service: null, flag: 'reuses_volumes', detail: 'app_data, app_net\u202e' },
+    ];
+    const { handlers, boxes } = rig({ FAKE_DOCKER_UP: upBody({ risks }), FAKE_DOCKER_UP_APPLY: started }, [0]);
+    const result = await handlers.up('proj-1', null);
+    expect(result.ok && result.data.outcome).toBe('done');
+    expect(boxes[0]!.type).toBe('warning');
+    expect(boxes[0]!.detail).toContain('Check before starting:\nReuses existing volumes or networks under this project name (app_data, app_net); they may hold another checkout\'s data\nweb: runs privileged');
+    expect(parseDockerUp({ ...upBody(), risks })).toMatchObject({ risks: [{ service: 'web' }, { service: null, flag: 'reuses_volumes' }] });
+  });
+
+  it('[spec:docker-integration#S83] keeps only the docker refusal keys the page words, never other details', async () => {
+    const { handlers } = rig({ FAKE_DOCKER_UP_ERROR: { error: 'refused', exit_code: 3, details: { reason: 'shared_project_name', cause: 'checkout', response: { secret: 'x' }, checkouts: ['/a'] } } }, [0]);
+    const refused = await handlers.up('proj-1', null);
+    expect(!refused.ok && refused.details).toEqual({ cause: 'checkout', checkouts: ['/a'] });
+  });
+
+  it('[spec:docker-integration#S82] reports config_changed (exit 4) from the apply after the dialog was confirmed', async () => {
+    const { handlers, boxes } = rig({ FAKE_DOCKER_UP: upBody(), FAKE_DOCKER_UP_APPLY_ERROR: { error: 'changed', exit_code: 4, details: { reason: 'config_changed' } } }, [0]);
+    const refused = await handlers.up('proj-1', null);
+    expect(!refused.ok && refused.reason).toBe('config_changed');
+    expect(boxes).toHaveLength(1);
+  });
+
+  it('[spec:docker-integration#S83] parses the digest and the included files of a preview, and drops a malformed digest', () => {
+    expect(parseDockerUp({ ...upBody(), included_files: ['/p/a.yaml', 3] })).toMatchObject({ config_digest: DIGEST, included_files: ['/p/a.yaml'] });
+    expect(parseDockerUp({ ...upBody(), config_digest: 'xyz' })).toMatchObject({ config_digest: null });
+    expect(parseDockerUp({ ...upBody(), config_digest: undefined, included_files: undefined })).toMatchObject({ config_digest: null, included_files: [] });
+  });
+
+  it('[spec:docker-integration#S82] refuses to apply a preview that carries no digest', async () => {
+    const { handlers, boxes } = rig({ FAKE_DOCKER_UP: upBody({ config_digest: null }), FAKE_DOCKER_UP_APPLY: started }, [0]);
+    const refused = await handlers.up('proj-1', null);
+    expect(!refused.ok && refused.reason).toBe('expect_required');
+    expect(boxes).toEqual([]);
+  });
+
+  it('[spec:docker-integration#S76] starts nothing when the dialog is cancelled', async () => {
+    const { handlers, boxes } = rig({ FAKE_DOCKER_UP: upBody(), FAKE_DOCKER_UP_APPLY: started }, [1]);
+    const result = await handlers.up('proj-1', null);
+    expect(result.ok && result.data).toEqual({ outcome: 'cancelled' });
+    expect(boxes).toHaveLength(1);
+    expect((await joined()).some((line) => line.includes('--apply'))).toBe(false);
+  });
+
+  it('[spec:docker-integration#S78] refuses a stack name that the last status does not list, before any spawn', async () => {
+    const { handlers, boxes } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_UP: upBody() }, [0]);
+    expect((await handlers.up('proj-1', 'app')).ok).toBe(false);
+    await handlers.status('proj-1');
+    for (const name of ['other', '--all', 'Bad Name', 5, undefined]) expect((await handlers.up('proj-1', name)).ok, String(name)).toBe(false);
+    expect((await handlers.up('nope', null)).ok).toBe(false);
+    expect(boxes).toEqual([]);
+    expect((await joined()).some((line) => line.startsWith('docker up'))).toBe(false);
+  });
+
+  it('[spec:docker-integration#S78] refuses an unavailable or remote engine and a missing Compose, with no dialog and no apply', async () => {
+    for (const engine of [{ ...ENGINE, available: false, reason: 'daemon_down' as const }, { ...ENGINE, remote: true }, { ...ENGINE, compose_version: null }]) {
+      const { handlers, boxes } = rig({ FAKE_DOCKER_UP: upBody({ engine }), FAKE_DOCKER_UP_APPLY: started }, [0]);
+      expect((await handlers.up('proj-1', null)).ok).toBe(false);
+      expect(boxes).toEqual([]);
+    }
+    expect((await joined()).some((line) => line.includes('--apply'))).toBe(false);
+  });
+
+  it('[spec:docker-integration#S76] refuses a preview with no project or a malformed one', async () => {
+    for (const project of [null, '--all']) {
+      const { handlers, boxes } = rig({ FAKE_DOCKER_UP: upBody({ project }), FAKE_DOCKER_UP_APPLY: started }, [0]);
+      expect((await handlers.up('proj-1', null)).ok).toBe(false);
+      expect(boxes).toEqual([]);
+    }
+  });
+
+  it('[spec:docker-integration#S76] runs one write per project at a time', async () => {
+    let release: (value: { response: number }) => void = () => undefined;
+    let shown: () => void = () => undefined;
+    const dialogShown = new Promise<void>((resolve) => {
+      shown = resolve;
+    });
+    const ctx: CliContext = { binary: FAKE, cwd: root, env: { FAKE_DOCKER_LOG: logFile, FAKE_DOCKER_UP: JSON.stringify(upBody()), FAKE_DOCKER_UP_APPLY: JSON.stringify(started) } };
+    const handlers = createDockerHandlers({
+      context: () => Promise.resolve(ctx),
+      resolveProject: () => Promise.resolve({ path: '/work/proj one' }),
+      showMessageBox: () =>
+        new Promise((resolve) => {
+          release = resolve;
+          shown();
+        }),
+      openExternal: () => Promise.resolve(),
+    });
+    const first = handlers.up('proj-1', null);
+    await dialogShown;
+    expect((await handlers.up('proj-1', null)).ok).toBe(false);
+    expect((await handlers.stop('proj-1')).ok).toBe(false);
+    release({ response: 1 });
+    expect((await first).ok).toBe(true);
+  });
+});
+
+describe.skipIf(skip)('down', () => {
+  const downed = { engine: ENGINE, project: 'app', working_dir: '/p', worktree: null, config_files: ['/p/compose.yaml'], stopped: ['web'], failed: [], volumes_kept: true };
+
+  it('[spec:docker-integration#S76] reads the status again, asks about that stack, and brings it down once confirmed', async () => {
+    const { handlers, boxes } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_DOWN: downed }, [0]);
+    await handlers.status('proj-1');
+    const result = await handlers.down('proj-1', 'app');
+    expect(result.ok && result.data.outcome).toBe('done');
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0]!.message).toBe('Bring app down?');
+    expect((await joined()).slice(-2)).toEqual(['docker status --path /work/proj one --orphans --json', 'docker down --path /work/proj one --project app --json']);
+  });
+
+  it('[spec:docker-integration#S76] brings down a worktree stack too', async () => {
+    const wt = stack({ project: 'wt_stack', worktree: '/wt' });
+    const { handlers } = rig({ FAKE_DOCKER_STATUS: status({ stacks: [stack(), wt] }), FAKE_DOCKER_DOWN: { ...downed, project: 'wt_stack' } }, [0]);
+    await handlers.status('proj-1');
+    expect((await handlers.down('proj-1', 'wt_stack')).ok).toBe(true);
+    expect((await joined()).at(-1)).toBe('docker down --path /work/proj one --project wt_stack --json');
+  });
+
+  it('[spec:docker-integration#S76] runs no write when the dialog is cancelled', async () => {
+    const { handlers } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_DOWN: downed }, [1]);
+    await handlers.status('proj-1');
+    const result = await handlers.down('proj-1', 'app');
+    expect(result.ok && result.data).toEqual({ outcome: 'cancelled' });
+    expect((await joined()).some((line) => line.startsWith('docker down'))).toBe(false);
+  });
+
+  it('[spec:docker-integration#S78] refuses a name the last status does not list, and shows no dialog', async () => {
+    const { handlers, boxes } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_DOWN: downed }, [0]);
+    expect((await handlers.down('proj-1', 'app')).ok).toBe(false);
+    await handlers.status('proj-1');
+    for (const name of ['other', '--all', null, 5]) expect((await handlers.down('proj-1', name)).ok, String(name)).toBe(false);
+    expect(boxes).toEqual([]);
+    expect((await joined()).some((line) => line.startsWith('docker down'))).toBe(false);
+  });
+
+  it('[spec:docker-integration#S78] refuses when the stack vanished since the last status', async () => {
+    let current: DockerStatus = status();
+    const boxes: MessageBoxSpec[] = [];
+    const handlers = createDockerHandlers({
+      context: () => Promise.resolve({ binary: FAKE, cwd: root, env: { FAKE_DOCKER_LOG: logFile, FAKE_DOCKER_STATUS: JSON.stringify(current), FAKE_DOCKER_DOWN: JSON.stringify(downed) } }),
+      resolveProject: () => Promise.resolve({ path: '/work/proj one' }),
+      showMessageBox: (spec) => {
+        boxes.push(spec);
+        return Promise.resolve({ response: 0 });
+      },
+      openExternal: () => Promise.resolve(),
+    });
+    await handlers.status('proj-1');
+    current = status({ stacks: [] });
+    expect((await handlers.down('proj-1', 'app')).ok).toBe(false);
+    expect(boxes).toEqual([]);
+    expect((await joined()).some((line) => line.startsWith('docker down'))).toBe(false);
+  });
+
+  it('[spec:docker-integration#S78] refuses a shared name, a remote context and an unavailable engine, with no dialog', async () => {
+    for (const current of [status({ stacks: [stack({ shared_name: true })] }), status({ engine: { ...ENGINE, remote: true } }), status({ engine: { ...ENGINE, available: false, reason: 'daemon_down' } })]) {
+      const { handlers, boxes } = rig({ FAKE_DOCKER_STATUS: current, FAKE_DOCKER_DOWN: downed }, [0]);
+      await handlers.status('proj-1');
+      expect((await handlers.down('proj-1', 'app')).ok).toBe(false);
+      expect(boxes).toEqual([]);
+    }
+    expect((await joined()).some((line) => line.startsWith('docker down'))).toBe(false);
   });
 });

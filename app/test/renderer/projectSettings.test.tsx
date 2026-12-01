@@ -48,6 +48,18 @@ function prefsWith(values: Record<string, unknown>, origin: Record<string, strin
   );
 }
 
+describe('ProjectSettings — Docker tab', () => {
+  it('[spec:docker-integration#S75] names the fifth tab Docker, after Credentials, and has no Environment tab', async () => {
+    installBridge(fakeBridge());
+    render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
+    await screen.findByRole('heading', { name: /project-1 · Settings/ });
+    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
+    expect(tabs.at(-1)).toBe('Docker');
+    expect(tabs.findIndex((name) => name.startsWith('Credentials'))).toBe(tabs.length - 2);
+    expect(screen.queryByRole('tab', { name: /Environment/ })).not.toBeInTheDocument();
+  });
+});
+
 describe('ProjectSettings — header', () => {
   it('no longer carries the inheritance notice', async () => {
     installBridge(fakeBridge());

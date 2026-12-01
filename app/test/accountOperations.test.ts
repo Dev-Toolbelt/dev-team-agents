@@ -185,6 +185,7 @@ describe.skipIf(skipOnWindows)('secrets travel on stdin only', () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('unreachable');
     expect(result.reason).toBe('invalid_credentials');
+    expect('details' in result).toBe(false);
     expect(JSON.stringify(result)).not.toContain('wrong-password-here');
   });
 

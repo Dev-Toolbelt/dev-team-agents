@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * A fake `devteam` for the Docker Environment tests (ADR-0081): `docker project|status|usage|logs|
- * stop|clean` answer the JSON document named by an environment variable.
+ * A fake `devteam` for the Docker tab tests (ADR-0081): `docker project|status|usage|logs|
+ * stop|clean|up|down` answer the JSON document named by an environment variable.
  *
  * Every call appends its argv, as one JSON line, to the file named by `FAKE_DOCKER_LOG`, with
  * `--client-schemas <file>` taken off and `--json` kept, so a test asserts the canonical form.
@@ -41,6 +41,19 @@ switch (args[1]) {
     break;
   case 'clean':
     out({ ok: true, ...env(args.includes('--apply') ? 'FAKE_DOCKER_APPLY' : 'FAKE_DOCKER_CLEAN', {}) });
+    break;
+  case 'up':
+    // `FAKE_DOCKER_UP_ERROR` / `FAKE_DOCKER_UP_APPLY_ERROR`: an error document with its exit code, e.g. a refusal's `details`.
+    // A preview with leftover volumes is an ordinary body whose `risks` carry `{ service: null, flag: 'reuses_volumes', detail }`.
+    if (env(args.includes('--apply') ? 'FAKE_DOCKER_UP_APPLY_ERROR' : 'FAKE_DOCKER_UP_ERROR', null) !== null) {
+      const failure = env(args.includes('--apply') ? 'FAKE_DOCKER_UP_APPLY_ERROR' : 'FAKE_DOCKER_UP_ERROR', null);
+      out({ ok: false, error: failure.error, exit_code: failure.exit_code, ...(failure.details ? { details: failure.details } : {}) });
+      process.exit(failure.exit_code);
+    }
+    out({ ok: true, ...env(args.includes('--apply') ? 'FAKE_DOCKER_UP_APPLY' : 'FAKE_DOCKER_UP', {}) });
+    break;
+  case 'down':
+    out({ ok: true, ...env('FAKE_DOCKER_DOWN', {}) });
     break;
   default:
     process.stderr.write('devteam: error: unknown docker command\n');

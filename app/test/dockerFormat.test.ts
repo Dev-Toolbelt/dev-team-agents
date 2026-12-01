@@ -1,6 +1,6 @@
 /**
- * The Environment tab's pure presentation rules (ADR-0081): sizes, uptimes, the disabled reasons of
- * Stop and Clean, and what each settled action tells the user.
+ * The Docker tab's pure presentation rules (ADR-0081): sizes, uptimes, the disabled reasons of
+ * Stop, Clean, Up and Down, and what each settled action tells the user.
  */
 import { describe, expect, it } from 'vitest';
 
@@ -8,6 +8,8 @@ import {
   cleanDisabledReason,
   cleanFeedback,
   COPY,
+  downDisabledReason,
+  downFeedback,
   engineLine,
   formatBytes,
   formatUptime,
@@ -16,8 +18,10 @@ import {
   orderStacks,
   stopDisabledReason,
   stopFeedback,
+  upDisabledReason,
+  upFeedback,
 } from '../src/renderer/docker/format.js';
-import type { DockerCleanBody, DockerEngine, DockerStack, DockerStatus, DockerStopBody } from '../src/shared/api.js';
+import type { DockerCleanBody, DockerDownBody, DockerEngine, DockerStack, DockerStatus, DockerStopBody, DockerUpBody } from '../src/shared/api.js';
 
 const ENGINE: DockerEngine = {
   available: true,
@@ -36,6 +40,7 @@ const stack = (overrides: Partial<DockerStack> = {}): DockerStack => ({
   isolated: false,
   orphan: false,
   shared_name: false,
+  config_files: ['/p/compose.yaml'],
   services: [{ service: 'web', container: 'c', state: 'running', health: null, ports: [], started_at: null, uptime_seconds: 1 }],
   ...overrides,
 });
@@ -43,12 +48,13 @@ const status = (overrides: Partial<DockerStatus> = {}): DockerStatus => ({ engin
 const okResult = <T>(data: T) => ({ ok: true as const, outcome: 'success' as const, data, command: 'devteam docker', durationMs: 1 });
 
 describe('sizes and times', () => {
-  it('[spec:docker-integration#S53] formats bytes in base 1024 and an absent value as a dash', () => {
+  it('[spec:docker-integration#S73] formats bytes in base 1024 and an unmeasured value as Not measured, never zero or a dash', () => {
     expect(formatBytes(0)).toBe('0 B');
     expect(formatBytes(512)).toBe('512 B');
     expect(formatBytes(1536)).toBe('1.5 KB');
     expect(formatBytes(1.5 * 1024 ** 3)).toBe('1.5 GB');
-    for (const bad of [null, undefined, -1, NaN, Infinity]) expect(formatBytes(bad)).toBe('—');
+    for (const bad of [null, undefined, -1, NaN, Infinity]) expect(formatBytes(bad)).toBe('Not measured');
+    expect(formatBytes(null)).not.toBe(formatBytes(0));
   });
 
   it('[spec:docker-integration#S53] formats uptime with two units at most', () => {
@@ -85,8 +91,77 @@ describe('what is disabled and why', () => {
     expect(cleanDisabledReason(status({ orphans: [stack({ shared_name: true }), stack({ project: 'b' })] }))).toBeNull();
   });
 
-  it('[spec:docker-integration#S58] never offers to start a stack: the copy points to the agent session', () => {
-    expect(COPY.noStart).toMatch(/agent session/);
+  it('[spec:docker-integration#S78] disables Up with a reason for each cause, in the design order', () => {
+    const own = stack({ services: [{ service: 'web', container: 'c', state: 'exited', health: null, ports: [], started_at: null, uptime_seconds: null }] });
+    expect(upDisabledReason(status({ stacks: [own] }), own)).toBeNull();
+    expect(upDisabledReason(status(), null)).toBeNull();
+    expect(upDisabledReason(status({ engine: { ...ENGINE, available: false, reason: 'daemon_down' } }), null)).toMatch(/not running/);
+    expect(upDisabledReason(status({ engine: { ...ENGINE, remote: true } }), own)).toBe(COPY.disabledRemote);
+    expect(upDisabledReason(status({ engine: { ...ENGINE, compose_version: null } }), null)).toBe(COPY.disabledNoCompose);
+    expect(upDisabledReason(status(), stack({ shared_name: true }))).toBe(COPY.disabledCardShared);
+    expect(upDisabledReason(status(), stack({ config_files: [] }))).toBe(COPY.disabledNoComposeFile);
+    expect(upDisabledReason(status(), stack())).toBe(COPY.upAllRunning);
+    expect(COPY.upAllRunning).toBe('All services are running.');
+  });
+
+  it('[spec:docker-integration#S78] disables Down for the same causes except that all services running does not', () => {
+    expect(downDisabledReason(status(), stack())).toBeNull();
+    expect(downDisabledReason(status({ engine: { ...ENGINE, remote: true } }), stack())).toBe(COPY.disabledRemote);
+    expect(downDisabledReason(status({ engine: { ...ENGINE, compose_version: null } }), stack())).toBe(COPY.disabledNoCompose);
+    expect(downDisabledReason(status(), stack({ shared_name: true }))).toBe(COPY.disabledCardShared);
+    expect(downDisabledReason(status(), stack({ config_files: [] }))).toBe(COPY.disabledNoComposeFile);
+    expect(downDisabledReason(status({ engine: { ...ENGINE, available: false, reason: 'not_installed' } }), stack())).toMatch(/not installed/);
+  });
+});
+
+describe('what Up and Down tell the user', () => {
+  const up = (overrides: Partial<DockerUpBody> = {}): DockerUpBody => ({
+    engine: ENGINE,
+    applied: true,
+    project: 'app',
+    new_stack: false,
+    working_dir: '/p',
+    worktree: null,
+    config_files: ['/p/compose.yaml'],
+    services: [],
+    risks: [],
+    config_digest: 'a'.repeat(64),
+    included_files: [],
+    started: ['web', 'db'],
+    failed: [],
+    ...overrides,
+  });
+  const down = (overrides: Partial<DockerDownBody> = {}): DockerDownBody => ({
+    engine: ENGINE,
+    project: 'app',
+    working_dir: '/p',
+    worktree: null,
+    config_files: [],
+    stopped: ['web'],
+    failed: [],
+    volumes_kept: true,
+    ...overrides,
+  });
+
+  it('[spec:docker-integration#S76] says nothing for a dismissed dialog and reports a CLI failure', () => {
+    expect(upFeedback(okResult({ outcome: 'cancelled' as const }), 'app')).toEqual({ kind: 'none' });
+    expect(downFeedback(okResult({ outcome: 'cancelled' as const }), 'app')).toEqual({ kind: 'none' });
+    const failure = { ok: false as const, kind: 'refused' as const, message: 'no', exitCode: 3, command: 'devteam docker up', durationMs: 1 };
+    expect(upFeedback(failure, null)).toEqual({ kind: 'failure', result: failure });
+    expect(downFeedback(failure, 'app')).toEqual({ kind: 'failure', result: failure });
+  });
+
+  it('[spec:docker-integration#S76] reports a start, a partial failure and a timeout for Up', () => {
+    expect(upFeedback(okResult({ outcome: 'done' as const, body: up() }), 'app')).toEqual({ kind: 'success', message: 'Started app: 2 services running.' });
+    expect(upFeedback(okResult({ outcome: 'done' as const, body: up({ started: ['web'] }) }), null)).toEqual({ kind: 'success', message: 'Started app: 1 service running.' });
+    const failed = up({ failed: [{ project: 'app', kind: 'stack', name: 'app', reason: 'timeout' }] });
+    expect(upFeedback(okResult({ outcome: 'done' as const, body: failed }), 'app')).toEqual({ kind: 'partial', title: 'app did not start', notice: 'app: timeout' });
+  });
+
+  it('[spec:docker-integration#S76] reports a Down and a partial failure for Down', () => {
+    expect(downFeedback(okResult({ outcome: 'done' as const, body: down() }), 'app')).toEqual({ kind: 'success', message: 'Brought app down. Volumes were kept.' });
+    const failed = down({ failed: [{ project: 'app', kind: 'stack', name: 'app', reason: 'busy' }] });
+    expect(downFeedback(okResult({ outcome: 'done' as const, body: failed }), 'app')).toEqual({ kind: 'partial', title: 'app could not be brought down', notice: 'app: busy' });
   });
 });
 
