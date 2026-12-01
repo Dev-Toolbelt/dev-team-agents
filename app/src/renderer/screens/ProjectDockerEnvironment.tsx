@@ -1,4 +1,4 @@
-import { Container, Loader2, RefreshCw, Square, TriangleAlert } from 'lucide-react';
+import { Container, Loader2, Play, RefreshCw, Square, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -9,13 +9,16 @@ import { DiskUsageCard } from '../docker/DiskUsageCard.js';
 import {
   cleanDisabledReason,
   cleanFeedback,
-  COPY,
+  downDisabledReason,
+  downFeedback,
   ENGINE_ALERTS,
   engineLine,
   logServices,
   orderStacks,
   stopDisabledReason,
   stopFeedback,
+  upDisabledReason,
+  upFeedback,
   type Feedback,
 } from '../docker/format.js';
 import { LogsPanel } from '../docker/LogsPanel.js';
@@ -62,9 +65,9 @@ function useDocumentVisible(): boolean {
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 /**
- * The Environment tab of one project's screen (ADR-0081, S53-S60): what runs in Docker for this
- * checkout, its logs and disk use, and Stop / Clean orphans. It reads through `devteam docker`
- * and never starts a stack; confirmations are native dialogs opened by the main process.
+ * The Docker tab of one project's screen (ADR-0081, S53-S60, S75-S78): what runs in Docker for this
+ * checkout, its logs and disk use, and Stop, Clean orphans, Up and Down. It acts only through
+ * `devteam docker`; every confirmation is a native dialog opened by the main process.
  */
 export function ProjectDockerEnvironment({
   project,
@@ -80,6 +83,10 @@ export function ProjectDockerEnvironment({
   const { state, refreshing, reload } = useOperation(() => window.devteam.dockerStatus(projectId), [projectId]);
   const stop = useAction(() => window.devteam.dockerStop(projectId));
   const clean = useAction((wantVolumes: boolean) => window.devteam.dockerCleanOrphans(projectId, wantVolumes));
+  const up = useAction((name: string | null) => window.devteam.dockerUp(projectId, name));
+  const down = useAction((name: string) => window.devteam.dockerDown(projectId, name));
+  /** Which Up or Down is running, so only that button shows its pending label. */
+  const [busy, setBusy] = useState<{ readonly kind: 'up' | 'down'; readonly project: string | null } | null>(null);
   const [wantVolumes, setWantVolumes] = useState(false);
   const [logsFor, setLogsFor] = useState<string | null>(null);
   const [focusToken, setFocusToken] = useState(0);
@@ -89,6 +96,7 @@ export function ProjectDockerEnvironment({
   const [announce, setAnnounce] = useState('');
   const stopButton = useRef<HTMLButtonElement>(null);
   const cleanButton = useRef<HTMLButtonElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const visible = useDocumentVisible();
 
   const lastGood = useRef<DockerStatusAnswer | null>(null);
@@ -96,7 +104,7 @@ export function ProjectDockerEnvironment({
   const answer = lastGood.current;
   const failure = state.phase === 'done' && !state.result.ok ? state.result : null;
 
-  const pending = stop.state.phase === 'pending' || clean.state.phase === 'pending';
+  const pending = [stop, clean, up, down].some((action) => action.state.phase === 'pending');
   useEffect(() => {
     onRunningChange(pending ? 1 : 0);
   }, [pending, onRunningChange]);
@@ -157,6 +165,74 @@ export function ProjectDockerEnvironment({
     cleanButton.current?.focus();
   }
 
+  /** The button a settled action should hand focus back to, applied once the reload that follows it has landed. */
+  const focusAfter = useRef<string | null>(null);
+
+  /** Focuses the action's own button, else the card's enabled Down button, else the tab heading. */
+  function placeFocus(action: string) {
+    const scope = root.current;
+    if (scope === null) return;
+    const usable = (selector: string): HTMLElement | null => {
+      const found = scope.querySelector<HTMLElement>(selector);
+      return found !== null && !(found as HTMLButtonElement).disabled ? found : null;
+    };
+    const stack = action.slice(action.indexOf(':') + 1);
+    const target =
+      usable(`[data-docker-action="${action}"]`) ??
+      usable(stack !== '' ? `[data-docker-action="down:${stack}"]` : '[data-docker-action^="down:"]') ??
+      usable('[data-docker-heading]');
+    target?.focus();
+  }
+
+  /** Set once the reload an action started has been seen in flight, so a settled render before it cannot place focus. */
+  const sawRefreshing = useRef(false);
+  const focusTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(focusTimer.current), []);
+
+  function refocus(action: string, reloading: boolean) {
+    if (reloading) {
+      sawRefreshing.current = false;
+      focusAfter.current = action;
+    } else {
+      window.clearTimeout(focusTimer.current);
+      focusTimer.current = window.setTimeout(() => placeFocus(action), 0);
+    }
+  }
+
+  // Focus waits for the refresh to start and then to land; the DOM is committed when this runs.
+  useEffect(() => {
+    const action = focusAfter.current;
+    if (action === null) return;
+    if (refreshing) {
+      sawRefreshing.current = true;
+      return;
+    }
+    if (!sawRefreshing.current || state.phase !== 'done') return;
+    focusAfter.current = null;
+    sawRefreshing.current = false;
+    placeFocus(action);
+  }, [refreshing, state]);
+
+  async function runUp(name: string | null) {
+    setBusy({ kind: 'up', project: name });
+    const result = await up.run(name);
+    setBusy(null);
+    applyFeedback(upFeedback(result, name), 'docker-up');
+    const reloading = !(result.ok && result.data.outcome === 'cancelled');
+    if (reloading) reloadAll();
+    refocus(`up:${name ?? ''}`, reloading);
+  }
+
+  async function runDown(name: string) {
+    setBusy({ kind: 'down', project: name });
+    const result = await down.run(name);
+    setBusy(null);
+    applyFeedback(downFeedback(result, name), 'docker-down');
+    const reloading = !(result.ok && result.data.outcome === 'cancelled');
+    if (reloading) reloadAll();
+    refocus(`down:${name}`, reloading);
+  }
+
   async function openPort(service: string, hostPort: number) {
     const opened = await window.devteam.dockerOpenPort(projectId, service, hostPort).catch(() => null);
     if (opened === null) toastRefusal('The link was not opened', 'The app could not reach its main process.', 'docker-port');
@@ -186,14 +262,10 @@ export function ProjectDockerEnvironment({
   const services = logServices(status);
   // Close the panel when a refresh leaves nothing to show, so a later tick cannot remount it and take focus.
   if (logsFor !== null && (!engine.available || services.length === 0)) setLogsFor(null);
-  const noStart = (
-    <>
-      {COPY.noStart} <code className={CODE}>/devteam:up</code>.
-    </>
-  );
+  const noStackUpReason = upDisabledReason(status, null);
 
   return (
-    <div className="space-y-5">
+    <div ref={root} className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <p className="text-sm text-muted-foreground">{engine.available ? engineLine(engine) : 'Docker engine'}</p>
         <div className="flex items-center gap-3">
@@ -236,8 +308,8 @@ export function ProjectDockerEnvironment({
             {engine.remote ? (
               <p>
                 This project uses the Docker context &quot;{engine.context ?? 'unknown'}&quot;
-                {engine.endpoint !== null ? ` (${engine.endpoint})` : ''}, which is not on this computer. devteam only reads from it. Stop
-                and Clean orphans are disabled.
+                {engine.endpoint !== null ? ` (${engine.endpoint})` : ''}, which is not on this computer. devteam only reads from it. Stop,
+                Clean orphans, Up and Down are disabled.
               </p>
             ) : null}
             {status.warnings.length > 0 ? (
@@ -254,7 +326,7 @@ export function ProjectDockerEnvironment({
       <section aria-labelledby="docker-stacks-heading" className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
-            <h3 id="docker-stacks-heading" className="text-sm font-semibold">
+            <h3 id="docker-stacks-heading" data-docker-heading="" tabIndex={-1} className="text-sm font-semibold outline-none">
               Stacks
             </h3>
             <p className="text-xs text-muted-foreground">
@@ -288,6 +360,11 @@ export function ProjectDockerEnvironment({
                 key={`${stack.project}:${stack.working_dir}`}
                 stack={stack}
                 disabled={pending}
+                upReason={upDisabledReason(status, stack)}
+                downReason={downDisabledReason(status, stack)}
+                pendingAction={busy !== null && busy.project === stack.project ? busy.kind : null}
+                onUp={() => void runUp(stack.project)}
+                onDown={() => void runDown(stack.project)}
                 logsEnabled={stack.worktree === null}
                 onLogs={(service) => {
                   setLogsFor(service);
@@ -296,7 +373,6 @@ export function ProjectDockerEnvironment({
                 onOpenPort={(service, port) => void openPort(service, port)}
               />
             ))}
-            <p className="text-xs text-muted-foreground">{noStart}</p>
           </>
         ) : null}
 
@@ -310,10 +386,28 @@ export function ProjectDockerEnvironment({
                 run this project in containers.
               </p>
             ) : (
-              <p className="max-w-md text-sm text-muted-foreground">
-                <span className="block font-medium text-foreground">No stacks are running for this project</span>
-                Start it in your agent session with <code className={CODE}>/devteam:up</code>. This tab shows it here once it is running.
-              </p>
+              <>
+                <p className="max-w-md text-sm text-muted-foreground">
+                  <span className="block font-medium text-foreground">No stack exists for this project</span>
+                  Start it here with Up, or in your agent session with <code className={CODE}>/devteam:up</code> when the project starts
+                  through a script.
+                </p>
+                <Hint content={noStackUpReason ?? 'Start this project’s stack (docker compose up -d)'}>
+                  <span className="inline-flex">
+                    <Button
+                      size="sm"
+                      data-docker-action="up:"
+                      disabled={pending || noStackUpReason !== null}
+                      aria-label={noStackUpReason !== null ? `Up this project's stack — disabled: ${noStackUpReason}` : "Up this project's stack"}
+                      onClick={() => void runUp(null)}
+                    >
+                      {busy?.kind === 'up' && busy.project === null ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
+                      {busy?.kind === 'up' && busy.project === null ? 'Starting…' : 'Up'}
+                    </Button>
+                  </span>
+                </Hint>
+                {noStackUpReason !== null ? <p className="text-xs text-muted-foreground">{noStackUpReason}</p> : null}
+              </>
             )}
           </div>
         ) : null}

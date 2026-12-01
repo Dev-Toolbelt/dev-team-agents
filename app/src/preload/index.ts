@@ -417,6 +417,9 @@ const bridge: DevteamBridge = {
   dockerStop: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.dockerStop, String(projectId)),
   dockerCleanOrphans: (projectId: ProjectId, wantVolumes: boolean) =>
     ipcRenderer.invoke(CHANNELS.dockerCleanOrphans, String(projectId), wantVolumes === true),
+  dockerUp: (projectId: ProjectId, stackProject: string | null) =>
+    ipcRenderer.invoke(CHANNELS.dockerUp, String(projectId), stackProject === null ? null : String(stackProject)),
+  dockerDown: (projectId: ProjectId, stackProject: string) => ipcRenderer.invoke(CHANNELS.dockerDown, String(projectId), String(stackProject)),
   dockerOpenPort: (projectId: ProjectId, service: string, hostPort: number) =>
     ipcRenderer.invoke(CHANNELS.dockerOpenPort, String(projectId), String(service), Number(hostPort)),
   // Per-project Git tab (read-only). Arguments are coerced here; `main/gitIpc.ts` re-validates every one.

@@ -44,7 +44,7 @@ export function PortLink({
   }
   const label = `localhost:${port.host_port}`;
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1" title={port.host_ips.length > 1 ? `Bound on ${port.host_ips.join(', ')}` : undefined}>
       <Hint content={`Opens ${port.url} in your browser`}>
         <button
           type="button"

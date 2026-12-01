@@ -1,11 +1,12 @@
 /**
- * The IPC channels for the per-project Docker "Environment" tab (ADR-0081).
+ * The IPC channels for the per-project Docker tab (ADR-0081).
  *
  * The renderer names a registered project id and nothing else about where to act: the folder is
  * resolved here from the registry (`resolveProject`), never taken from the renderer. A service name
  * must match the CLI's pattern *and* appear in this process's last `status` body for that project.
- * Stop and clean are confirmed in native dialogs built from a status or preview this process ran
- * itself, and the apply names exactly the projects the user confirmed. No channel starts a stack.
+ * Stop, clean, up and down are confirmed in native dialogs built from a status or preview this process
+ * ran itself, and the apply names exactly what the user confirmed (for `up`, the previewed project
+ * name). Only `docker:up`, after its dialog, starts a stack.
  *
  * `createDockerHandlers` holds the logic with every side effect injected, so the tests drive it
  * without Electron; `registerDockerIpc` only binds it to the channels.
@@ -17,10 +18,13 @@ import {
   clampTail,
   dockerCleanApply,
   dockerCleanPreview,
+  dockerDown,
   dockerLogs,
   dockerProject,
   dockerStatus,
   dockerStop,
+  dockerUpApply,
+  dockerUpPreview,
   dockerUsage,
   DOCKER_PROJECT_NAME,
   DOCKER_SERVICE_NAME,
@@ -30,12 +34,14 @@ import {
   CHANNELS,
   type DockerActionAnswer,
   type DockerCleanBody,
+  type DockerDownBody,
   type DockerLogs,
   type DockerOpenPortAnswer,
   type DockerStack,
   type DockerStatus,
   type DockerStatusAnswer,
   type DockerStopBody,
+  type DockerUpBody,
   type DockerUsage,
   type OperationResult,
 } from '../shared/api.js';
@@ -78,7 +84,7 @@ export function dockerServiceName(raw: unknown): string | null {
 
 /** Why `service` may not be read, against the project's last status; `null` when it may. */
 export function logsProblem(status: DockerStatus | undefined, service: string): string | null {
-  if (status === undefined) return 'Refresh the Environment tab first: no status of this project has been read yet.';
+  if (status === undefined) return 'Refresh the Docker tab first: no status of this project has been read yet.';
   if (!checkoutServices(status).includes(service)) return 'That is not a service of this checkout. Refresh the tab.';
   return null;
 }
@@ -128,6 +134,26 @@ export function cleanProjects(preview: DockerCleanBody): readonly string[] {
   return preview.orphans.map((orphan) => orphan.project).filter((project) => DOCKER_PROJECT_NAME.test(project));
 }
 
+/** The name `docker:up` / `docker:down` may name: a stack of the project's last status. */
+export function knownStack(status: DockerStatus | undefined, name: unknown): DockerStack | null {
+  if (status === undefined || typeof name !== 'string' || !DOCKER_PROJECT_NAME.test(name)) return null;
+  return status.stacks.find((stack) => stack.project === name) ?? null;
+}
+
+/** Why `docker:up` or `docker:down` may not run against this engine, or `null`. */
+export function startStopProblem(command: string, engine: DockerStatus['engine']): Failure | null {
+  if (!engine.available) {
+    return refusal(command, 'Docker is not available here.', 'environment', engine.reason ?? 'daemon_down');
+  }
+  if (engine.remote) {
+    return refusal(command, 'This project uses a remote Docker context. devteam only reads from it.', 'environment', 'remote_context');
+  }
+  if (engine.compose_version === null) {
+    return refusal(command, 'Docker Compose v2 was not found.', 'environment', 'compose_missing');
+  }
+  return null;
+}
+
 export interface MessageBoxSpec {
   readonly type: 'question' | 'warning';
   readonly title: string;
@@ -139,14 +165,25 @@ export interface MessageBoxSpec {
 }
 
 const MAX_LISTED = 5;
-const MAX_NAME = 100;
+const MAX_NAME = 200;
+
+/** Control and bidirectional-override characters, which a path or name from a compose file must not carry into a dialog. */
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+export function plain(text: string): string {
+  return text.replace(CONTROL_CHARS, '');
+}
 
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
 function listed(lines: readonly string[], max = MAX_LISTED): string {
-  const shown = lines.slice(0, max).map((line) => (line.length > MAX_NAME ? `${line.slice(0, MAX_NAME)}…` : line));
+  const shown = lines.slice(0, max).map((raw) => {
+    const line = plain(raw);
+    return line.length > MAX_NAME ? `${line.slice(0, MAX_NAME)}…` : line;
+  });
   if (lines.length > max) shown.push(`and ${lines.length - max} more`);
   return shown.join('\n');
 }
@@ -190,6 +227,91 @@ export function volumesDialog(volumes: readonly string[]): MessageBoxSpec {
   };
 }
 
+const MAX_FILES = 10;
+const MAX_SERVICES = 10;
+
+/** Compose files shown relative to the stack's folder when they sit under it. */
+function relativeTo(folder: string | null, file: string): string {
+  if (folder === null || folder === '') return file;
+  const base = folder.endsWith('/') ? folder : `${folder}/`;
+  return file.startsWith(base) ? file.slice(base.length) : file;
+}
+
+function stackFacts(rawFolder: string | null, files: readonly string[], services: readonly string[], included: readonly string[] = []): string {
+  const folder = rawFolder === null ? null : plain(rawFolder);
+  return [
+    `Folder: ${folder ?? 'unknown'}`,
+    files.length > 0 ? `Compose files:\n${listed(files.map((file) => relativeTo(folder, file)), MAX_FILES)}` : 'Compose files: none found',
+    included.length > 0 ? `Also included:\n${listed(included.map((file) => relativeTo(folder, file)), MAX_FILES)}` : '',
+    services.length > 0 ? `Services:\n${listed(services, MAX_SERVICES)}` : 'Services: none listed',
+  ]
+    .filter((part) => part !== '')
+    .join('\n\n');
+}
+
+/** One line of the "Check before starting" list, in the words of the design (§ 6). */
+export function riskLine(risk: DockerUpBody['risks'][number]): string {
+  const detail = risk.detail ?? '';
+  if (risk.service === null) {
+    return risk.flag === 'reuses_volumes'
+      ? `Reuses existing volumes or networks under this project name (${plain(detail)}); they may hold another checkout's data`
+      : `${plain(risk.flag)}${detail !== '' ? `: ${plain(detail)}` : ''}`;
+  }
+  const service = plain(risk.service);
+  switch (risk.flag) {
+    case 'privileged':
+      return `${service}: runs privileged`;
+    case 'docker_socket_mount':
+      return `${service}: mounts the Docker socket`;
+    case 'host_root_mount':
+      return `${service}: mounts the host's root folder`;
+    case 'network_mode_host':
+      return `${service}: uses the host network`;
+    case 'pid_host':
+      return `${service}: shares the host's process list`;
+    case 'cap_add':
+      return `${service}: adds capabilities ${plain(detail)}`.trimEnd();
+    case 'build':
+      return `${service}: builds an image from ${plain(detail) || 'its context'} (its Dockerfile steps run)`;
+    case 'all_interfaces_port':
+      return `${service}: publishes port ${plain(detail)} on every network interface`;
+    default:
+      return `${service}: ${plain(risk.flag)}${detail !== '' ? ` ${plain(detail)}` : ''}`;
+  }
+}
+
+/** The Up dialog: what the preview says will start, and every risky setting it found. */
+export function upDialog(preview: DockerUpBody, project: string): MessageBoxSpec {
+  const risky = preview.risks.length > 0;
+  const projectRisks = preview.risks.filter((risk) => risk.service === null);
+  const risks = [...projectRisks, ...preview.risks.filter((risk) => risk.service !== null)];
+  const parts = [stackFacts(preview.working_dir, preview.config_files, preview.services.map((service) => service.service), preview.included_files)];
+  if (risky) parts.push(`Check before starting:\n${listed(risks.map(riskLine), 50)}`);
+  parts.push('Runs docker compose up -d. Missing images are pulled or built; volumes are kept.');
+  return {
+    type: risky ? 'warning' : 'question',
+    title: 'Start stack',
+    message: `Start ${project}?`,
+    detail: parts.join('\n\n'),
+    buttons: ['Start', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+  };
+}
+
+/** The Down dialog, built from the fresh status entry of the stack. */
+export function downDialog(stack: DockerStack): MessageBoxSpec {
+  return {
+    type: 'question',
+    title: 'Bring stack down',
+    message: `Bring ${stack.project} down?`,
+    detail: `${stackFacts(stack.working_dir, stack.config_files, stack.services.map((service) => service.service))}\n\nContainers and networks are removed. Volumes and images are kept.`,
+    buttons: ['Down', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+  };
+}
+
 // ── handlers ──────────────────────────────────────────────────────────────────
 
 export interface DockerIpcDeps {
@@ -207,13 +329,15 @@ export interface DockerHandlers {
   readonly logs: (projectId: unknown, service: unknown, tail: unknown, errorsOnly: unknown) => Promise<OperationResult<DockerLogs>>;
   readonly stop: (projectId: unknown) => Promise<OperationResult<DockerActionAnswer<DockerStopBody>>>;
   readonly cleanOrphans: (projectId: unknown, wantVolumes: unknown) => Promise<OperationResult<DockerActionAnswer<DockerCleanBody>>>;
+  readonly up: (projectId: unknown, stackProject: unknown) => Promise<OperationResult<DockerActionAnswer<DockerUpBody>>>;
+  readonly down: (projectId: unknown, stackProject: unknown) => Promise<OperationResult<DockerActionAnswer<DockerDownBody>>>;
   readonly openPort: (projectId: unknown, service: unknown, hostPort: unknown) => Promise<DockerOpenPortAnswer>;
 }
 
 export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
   /** The last `status` body per project: what service names and port links are checked against. */
   const lastStatus = new Map<string, DockerStatus>();
-  /** Projects with a stop or clean in flight, so a second click cannot open a second dialog. */
+  /** Projects with a stop, clean, up or down in flight, so a second click cannot open a second dialog. */
   const busy = new Set<string>();
 
   async function target(projectId: unknown, command: string): Promise<{ id: string; ctx: CliContext; root: string } | Failure> {
@@ -337,6 +461,64 @@ export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
       });
     },
 
+    async up(projectId, stackProject) {
+      const found = await target(projectId, 'docker up');
+      if ('ok' in found) return found;
+      if (stackProject !== null && knownStack(lastStatus.get(found.id), stackProject) === null) {
+        return refusal('docker up', 'That is not a stack of this project in the last status. Refresh the Docker tab.', 'refused', 'unknown_project');
+      }
+      const named = stackProject as string | null;
+      const known = named === null ? null : knownStack(lastStatus.get(found.id), named);
+      if (known?.shared_name === true) {
+        return refusal('docker up', 'Another checkout uses this compose project name, so devteam refuses to start it.', 'conflict', 'shared_project_name');
+      }
+      return exclusive(found.id, 'docker up', async () => {
+        const preview = await dockerUpPreview(found.ctx, found.root, named);
+        if (!preview.ok) return preview;
+        const problem = startStopProblem('docker up', preview.data.engine);
+        if (problem !== null) return problem;
+        // Everything after this point names the project the preview resolved, never the renderer's value.
+        const previewed = preview.data.project;
+        if (previewed === null || !DOCKER_PROJECT_NAME.test(previewed)) {
+          return refusal('docker up', 'devteam found no stack to start in this folder.', 'refused', 'no_compose');
+        }
+        if (named !== null && previewed !== named) {
+          return refusal('docker up', 'The preview resolved a different stack than the one you chose. Refresh the Docker tab.', 'refused', 'unknown_project');
+        }
+        const digest = preview.data.config_digest;
+        if (digest === null) {
+          return refusal('docker up', 'The installed devteam did not return a configuration digest. Update devteam, then try again.', 'refused', 'expect_required');
+        }
+        if ((await deps.showMessageBox(upDialog(preview.data, previewed))).response !== 0) return cancelled('docker up');
+        const started = await dockerUpApply(found.ctx, found.root, previewed, digest);
+        return started.ok ? done(started, started.data) : started;
+      });
+    },
+
+    async down(projectId, stackProject) {
+      const found = await target(projectId, 'docker down');
+      if ('ok' in found) return found;
+      if (knownStack(lastStatus.get(found.id), stackProject) === null) {
+        return refusal('docker down', 'That is not a stack of this project in the last status. Refresh the Docker tab.', 'refused', 'unknown_project');
+      }
+      const name = stackProject as string;
+      return exclusive(found.id, 'docker down', async () => {
+        const status = await dockerStatus(found.ctx, found.root);
+        if (!status.ok) return status;
+        lastStatus.set(found.id, status.data);
+        const problem = startStopProblem('docker down', status.data.engine);
+        if (problem !== null) return problem;
+        const stack = knownStack(status.data, name);
+        if (stack === null) return refusal('docker down', 'That stack no longer exists. Refresh the Docker tab.', 'refused', 'unknown_project');
+        if (stack.shared_name) {
+          return refusal('docker down', 'Another checkout uses this compose project name, so devteam refuses to bring it down.', 'conflict', 'shared_project_name');
+        }
+        if ((await deps.showMessageBox(downDialog(stack))).response !== 0) return cancelled('docker down');
+        const stopped = await dockerDown(found.ctx, found.root, stack.project);
+        return stopped.ok ? done(stopped, stopped.data) : stopped;
+      });
+    },
+
     async openPort(projectId, service, hostPort) {
       const found = await target(projectId, 'docker status');
       if ('ok' in found) return { ok: false, message: found.message };
@@ -386,6 +568,8 @@ export function registerDockerIpc(deps: DockerRegistration): DockerHandlers {
   deps.handle(CHANNELS.dockerLogs, (_event, projectId, service, tail, errorsOnly) => handlers.logs(projectId, service, tail, errorsOnly));
   deps.handle(CHANNELS.dockerStop, (_event, projectId) => handlers.stop(projectId));
   deps.handle(CHANNELS.dockerCleanOrphans, (_event, projectId, wantVolumes) => handlers.cleanOrphans(projectId, wantVolumes));
+  deps.handle(CHANNELS.dockerUp, (_event, projectId, stackProject) => handlers.up(projectId, stackProject));
+  deps.handle(CHANNELS.dockerDown, (_event, projectId, stackProject) => handlers.down(projectId, stackProject));
   deps.handle(CHANNELS.dockerOpenPort, (_event, projectId, service, hostPort) => handlers.openPort(projectId, service, hostPort));
   return handlers;
 }

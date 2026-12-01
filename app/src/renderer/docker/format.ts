@@ -1,21 +1,25 @@
 import type {
   DockerActionAnswer,
   DockerCleanBody,
+  DockerDownBody,
   DockerEngine,
   DockerEngineReason,
   DockerStack,
   DockerStatus,
   DockerStopBody,
+  DockerUpBody,
   OperationResult,
 } from '../../shared/api.js';
 
-/** Pure presentation rules of the Environment tab (ADR-0081), kept apart from the components so they can be tested alone. */
+/** Pure presentation rules of the Docker tab (ADR-0081), kept apart from the components so they can be tested alone. */
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 
-/** Base 1024, one decimal above 1 KB (`1.4 GB`), `0 B` for zero, `—` for an absent value. */
+export const NOT_MEASURED = 'Not measured';
+
+/** Base 1024, one decimal above 1 KB (`1.4 GB`), `0 B` for zero, `Not measured` for an absent value (S73): never `0 B`, never a dash. */
 export function formatBytes(bytes: number | null | undefined): string {
-  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return '—';
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return NOT_MEASURED;
   if (bytes === 0) return '0 B';
   let value = bytes;
   let unit = 0;
@@ -86,7 +90,11 @@ export const COPY = {
   disabledNothing: 'Nothing to stop: no stack of this checkout exists.',
   disabledShared: 'Disabled: another checkout uses this compose project name, so devteam refuses to stop it.',
   disabledCleanShared: 'Every orphan shares its project name with another checkout, so devteam will not clean it.',
-  noStart: 'Starting a stack is done in your agent session: run',
+  disabledNoComposeFile: "Disabled: no compose file was found in this stack's folder.",
+  disabledCardShared: 'Disabled: another checkout uses this compose project name.',
+  upAllRunning: 'All services are running.',
+  usageFastNote:
+    'Volume sizes, build cache and reclaimable space are not measured here. Ask your agent to run devteam docker usage --full.',
 } as const;
 
 function unavailableReason(engine: DockerEngine): string {
@@ -115,6 +123,31 @@ export function cleanDisabledReason(status: DockerStatus): string | null {
   if (!status.engine.available) return unavailableReason(status.engine);
   if (status.engine.remote) return COPY.disabledRemote;
   if (status.orphans.length > 0 && status.orphans.every((stack) => stack.shared_name)) return COPY.disabledCleanShared;
+  return null;
+}
+
+/**
+ * Why Up is disabled for one card (`stack`) or for the checkout's no-stack state (`null`), in the order of the
+ * design's table (S78); `null` when it may be used. A running action is not a reason: the buttons show it themselves.
+ */
+export function upDisabledReason(status: DockerStatus, stack: DockerStack | null): string | null {
+  if (!status.engine.available) return unavailableReason(status.engine);
+  if (status.engine.remote) return COPY.disabledRemote;
+  if (status.engine.compose_version === null) return COPY.disabledNoCompose;
+  if (stack === null) return null;
+  if (stack.shared_name) return COPY.disabledCardShared;
+  if (stack.config_files.length === 0) return COPY.disabledNoComposeFile;
+  if (stack.services.length > 0 && stack.services.every((service) => service.state === 'running')) return COPY.upAllRunning;
+  return null;
+}
+
+/** Why Down is disabled for one card; `null` when it may be used. Down stays enabled when every service runs. */
+export function downDisabledReason(status: DockerStatus, stack: DockerStack): string | null {
+  if (!status.engine.available) return unavailableReason(status.engine);
+  if (status.engine.remote) return COPY.disabledRemote;
+  if (status.engine.compose_version === null) return COPY.disabledNoCompose;
+  if (stack.shared_name) return COPY.disabledCardShared;
+  if (stack.config_files.length === 0) return COPY.disabledNoComposeFile;
   return null;
 }
 
@@ -169,6 +202,51 @@ export function cleanFeedback(result: OperationResult<DockerActionAnswer<DockerC
     return { kind: 'partial', title: sentence, notice: body.skipped.map((entry) => `${entry.project}: ${entry.reason}`).join('\n') };
   }
   return { kind: 'success', message: sentence };
+}
+
+function failedLines(failed: readonly { readonly project: string; readonly name: string; readonly reason: string }[]): string {
+  return failed.map((entry) => `${entry.project || entry.name}: ${entry.reason}`).join('\n');
+}
+
+/** The words for the refusals `docker up` can answer with; any other failure keeps the CLI's own message. */
+export function upRefusalMessage(reason: string | undefined, details: Readonly<Record<string, unknown>> | undefined, fallback: string): string {
+  switch (reason) {
+    case 'shared_project_name': {
+      const cause = details?.['cause'];
+      if (cause === 'checkout') return 'Another checkout resolves to the same compose project name, so devteam will not start it.';
+      if (cause === 'containers') return 'Another checkout has containers under this compose project name, so devteam will not start it.';
+      return fallback;
+    }
+    case 'worktree_not_started':
+      return 'This worktree has no stack yet, and devteam does not start one from here. Start it in its isolated environment.';
+    case 'remote_include':
+      return 'The compose files include a remote file (git, oci or http), so devteam will not start the stack.';
+    case 'config_changed':
+      return 'The configuration changed after the preview, so nothing was started. Try again.';
+    case 'expect_required':
+      return 'devteam needs the previewed configuration to start a stack. Update devteam, then try again.';
+    default:
+      return fallback;
+  }
+}
+
+/** What the page tells the user once an Up settles; `name` is the card's stack, `null` for the no-stack Up. */
+export function upFeedback(result: OperationResult<DockerActionAnswer<DockerUpBody>>, name: string | null): Feedback {
+  if (!result.ok) return { kind: 'failure', result: { ...result, message: upRefusalMessage(result.reason, result.details, result.message) } };
+  if (result.data.outcome === 'cancelled') return { kind: 'none' };
+  const body = result.data.body;
+  const project = body.project ?? name ?? 'the stack';
+  if (body.failed.length > 0) return { kind: 'partial', title: `${project} did not start`, notice: failedLines(body.failed) };
+  return { kind: 'success', message: `Started ${project}: ${stacksWord(body.started.length, 'service')} running.` };
+}
+
+export function downFeedback(result: OperationResult<DockerActionAnswer<DockerDownBody>>, name: string): Feedback {
+  if (!result.ok) return { kind: 'failure', result };
+  if (result.data.outcome === 'cancelled') return { kind: 'none' };
+  const body = result.data.body;
+  const project = body.project || name;
+  if (body.failed.length > 0) return { kind: 'partial', title: `${project} could not be brought down`, notice: failedLines(body.failed) };
+  return { kind: 'success', message: `Brought ${project} down. Volumes were kept.` };
 }
 
 /** The text a Logs failure shows, replacing the CLI's message for the two causes the page can explain. */

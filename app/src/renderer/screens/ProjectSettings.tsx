@@ -95,7 +95,7 @@ interface AwaitingReload {
   readonly before: ProjectPreferencesView;
 }
 
-const SETTINGS_TABS = ['preferences', 'plugins', 'integrations', 'credentials', 'environment', 'git'] as const;
+const SETTINGS_TABS = ['preferences', 'plugins', 'integrations', 'credentials', 'docker', 'git'] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 function isSettingsTab(value: string): value is SettingsTab {
@@ -182,12 +182,12 @@ export function ProjectSettings({
   const onCredentialsDirty = useCallback((count: number) => setCredentialsDirty(count), []);
   const [credentialsRunning, setCredentialsRunning] = useState(0);
   const onCredentialsRunning = useCallback((count: number) => setCredentialsRunning(count), []);
-  // The Environment tab (Docker) holds no draft: it is kept mounted for the last result and the logs panel.
-  const [environmentVisited, setEnvironmentVisited] = useState(false);
+  // The Docker tab holds no draft: it is kept mounted for the last result and the logs panel.
+  const [dockerVisited, setDockerVisited] = useState(false);
   // The Git tab (ADR-0082) is read-only: no draft, no running action. It stays mounted for the viewed worktree and sub-tab.
   const [gitVisited, setGitVisited] = useState(false);
-  const [environmentRunning, setEnvironmentRunning] = useState(0);
-  const onEnvironmentRunning = useCallback((count: number) => setEnvironmentRunning(count), []);
+  const [dockerRunning, setDockerRunning] = useState(0);
+  const onDockerRunning = useCallback((count: number) => setDockerRunning(count), []);
   const [saved, setSaved] = useState<PreferenceUpdateReport | null>(null);
   const [awaiting, setAwaiting] = useState<AwaitingReload | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -381,7 +381,7 @@ export function ProjectSettings({
   }, []);
 
   const unsavedTotal = dirtyCount + pluginDirty + integrationDirty + credentialsDirty;
-  const runningTotal = pluginRunning + integrationRunning + credentialsRunning + environmentRunning;
+  const runningTotal = pluginRunning + integrationRunning + credentialsRunning + dockerRunning;
 
   // Same rule as the back button: what would make it ask keeps the screen open instead.
   useOnDeactivate(active, () => {
@@ -477,7 +477,7 @@ export function ProjectSettings({
           if (next === 'plugins') setPluginsVisited(true);
           if (next === 'integrations') setIntegrationsVisited(true);
           if (next === 'credentials') setCredentialsVisited(true);
-          if (next === 'environment') setEnvironmentVisited(true);
+          if (next === 'docker') setDockerVisited(true);
           if (next === 'git') setGitVisited(true);
         }}
       >
@@ -498,7 +498,7 @@ export function ProjectSettings({
             Credentials
             <TabCount count={credentialsDirty} />
           </TabsTrigger>
-          <TabsTrigger value="environment">Environment</TabsTrigger>
+          <TabsTrigger value="docker">Docker</TabsTrigger>
           <TabsTrigger value="git">Git</TabsTrigger>
         </TabsList>
 
@@ -713,12 +713,12 @@ export function ProjectSettings({
             />
           </TabsContent>
         ) : null}
-        {environmentVisited ? (
-          <TabsContent value="environment" forceMount className="mt-3 data-[state=inactive]:hidden">
+        {dockerVisited ? (
+          <TabsContent value="docker" forceMount className="mt-3 data-[state=inactive]:hidden">
             <ProjectDockerEnvironment
               project={project}
-              active={active && tab === 'environment'}
-              onRunningChange={onEnvironmentRunning}
+              active={active && tab === 'docker'}
+              onRunningChange={onDockerRunning}
             />
           </TabsContent>
         ) : null}

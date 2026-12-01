@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Clock, Loader2, Pause, ScrollText, Square } from 'lucide-react';
+import { CircleAlert, CircleCheck, Clock, Loader2, Pause, Play, PowerOff, ScrollText, Square } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -83,17 +83,29 @@ function HealthCell({ health }: { health: DockerService['health'] }): ReactNode 
   );
 }
 
-/** One attributed stack (S53): its badges and a table of its services. */
+/** One attributed stack (S53): its badges, its Up and Down buttons (S76) and a table of its services. */
 export function StackCard({
   stack,
   disabled,
+  upReason,
+  downReason,
+  pendingAction,
   logsEnabled,
+  onUp,
+  onDown,
   onLogs,
   onOpenPort,
 }: {
   stack: DockerStack;
   /** Actions are off: one is pending. */
   disabled: boolean;
+  /** Why Up / Down may not be used for this stack (S78), or `null`. Shown as text and in the `aria-label`. */
+  upReason: string | null;
+  downReason: string | null;
+  /** Which of this card's buttons is running, if any. */
+  pendingAction: 'up' | 'down' | null;
+  onUp: () => void;
+  onDown: () => void;
   /** Logs resolve only against this checkout's own stack. */
   logsEnabled: boolean;
   onLogs: (service: string) => void;
@@ -126,6 +138,45 @@ export function StackCard({
             {stack.working_dir || stack.worktree}
           </p>
         ) : null}
+      </div>
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <Hint content={upReason ?? `Start ${stack.project} (docker compose up -d)`}>
+            <span className="inline-flex">
+              <Button
+                variant="outline"
+                size="sm"
+                data-docker-action={`up:${stack.project}`}
+                disabled={disabled || upReason !== null}
+                aria-label={upReason !== null ? `Up ${stack.project} — disabled: ${upReason}` : `Up ${stack.project}`}
+                onClick={onUp}
+              >
+                {pendingAction === 'up' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
+                {pendingAction === 'up' ? 'Starting…' : 'Up'}
+              </Button>
+            </span>
+          </Hint>
+          <Hint content={downReason ?? `Bring ${stack.project} down; volumes and images are kept`}>
+            <span className="inline-flex">
+              <Button
+                variant="outline"
+                size="sm"
+                data-docker-action={`down:${stack.project}`}
+                disabled={disabled || downReason !== null}
+                aria-label={downReason !== null ? `Down ${stack.project} — disabled: ${downReason}` : `Down ${stack.project}`}
+                onClick={onDown}
+              >
+                {pendingAction === 'down' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <PowerOff aria-hidden="true" />}
+                {pendingAction === 'down' ? 'Bringing down…' : 'Down'}
+              </Button>
+            </span>
+          </Hint>
+        </div>
+        {[...new Set([upReason, downReason].filter((reason): reason is string => reason !== null))].map((reason) => (
+          <p key={reason} className="text-xs text-muted-foreground">
+            {reason}
+          </p>
+        ))}
       </div>
       <div className="overflow-x-auto">
         <Table className="min-w-[44rem]">
@@ -164,7 +215,7 @@ export function StackCard({
                     <div className="flex flex-wrap gap-x-3 gap-y-1">
                       {service.ports.map((port) => (
                         <PortLink
-                          key={`${port.host_ip ?? ''}:${port.host_port}/${port.protocol}`}
+                          key={`${port.host_port}:${port.container_port}/${port.protocol}`}
                           port={port}
                           service={service.service}
                           disabled={disabled}

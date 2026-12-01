@@ -1,5 +1,5 @@
 /**
- * The local-Docker operations (ADR-0081): `devteam docker project|status|usage|logs|stop|clean`
+ * The local-Docker operations (ADR-0081): `devteam docker project|status|usage|logs|stop|clean|up|down`
  * through `run()`.
  *
  * Same discipline as `workflowOperations.ts`: every argument vector is built here from validated
@@ -8,12 +8,13 @@
  * `main/dockerIpc.ts` resolved from a registered project id, never a renderer string. A reader
  * ignores unknown keys (additive by contract); a known key of the wrong type is reported.
  *
- * `stop` and `clean --apply` can outlast the default read deadline (a graceful `compose down`
+ * `stop`, `down` and `clean --apply` can outlast the default read deadline (a graceful `compose down`
  * waits on each container), so they run with the long write deadline.
  */
 
 import type {
   DockerCleanBody,
+  DockerDownBody,
   DockerEngine,
   DockerEngineReason,
   DockerFailure,
@@ -25,6 +26,7 @@ import type {
   DockerStack,
   DockerStatus,
   DockerStopBody,
+  DockerUpBody,
   DockerUsage,
   DockerUsageProject,
   OperationResult,
@@ -35,8 +37,15 @@ import { GATED_TIMEOUT_MS, run, type CliContext } from './operations.js';
 export const DOCKER_SERVICE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 /** A compose project name as a stack is attributed under; the CLI prints only these. */
 export const DOCKER_PROJECT_NAME = /^[a-z0-9][a-z0-9_-]*$/;
+/** The sha256 hex `docker up` previews and `--expect` takes back. */
+export const CONFIG_DIGEST = /^[0-9a-f]{64}$/;
 export const DOCKER_TAIL_DEFAULT = 200;
 export const DOCKER_TAIL_MAX = 2000;
+/**
+ * The deadline of `docker up --apply`: above the CLI's own 900 s compose timeout, so the CLI reports
+ * a timeout (`failed[].reason: "timeout"`) before the app kills the process. The `up` preview uses the read deadline.
+ */
+export const DOCKER_UP_APPLY_TIMEOUT_MS = 16 * 60_000;
 
 const ENGINE_REASONS: readonly DockerEngineReason[] = ['not_installed', 'daemon_down', 'permission_denied', 'timeout'];
 const HEALTH: readonly DockerHealth[] = ['healthy', 'unhealthy', 'starting'];
@@ -87,8 +96,12 @@ function parsePort(raw: unknown): DockerPort | string {
   if (!isRecord(raw)) return 'a port is not an object';
   const hostPort = count(raw['host_port']);
   if (hostPort === null || typeof raw['protocol'] !== 'string') return 'a port has no numeric `host_port` and string `protocol`';
+  const hostIp = text(raw['host_ip']);
+  const hostIps = names(raw['host_ips']);
   return {
-    host_ip: text(raw['host_ip']),
+    host_ip: hostIp,
+    // An older CLI that sends no `host_ips` still has the one `host_ip`.
+    host_ips: hostIps.length > 0 ? hostIps : hostIp !== null ? [hostIp] : [],
     host_port: hostPort,
     container_port: count(raw['container_port']) ?? 0,
     protocol: raw['protocol'].slice(0, 16),
@@ -135,6 +148,7 @@ function parseStack(raw: unknown): DockerStack | string {
     orphan: raw['orphan'] === true,
     // A key this build cannot read is treated as shared: the cautious reading disables Stop.
     shared_name: raw['shared_name'] !== false,
+    config_files: names(raw['config_files']),
     services,
   };
 }
@@ -169,7 +183,13 @@ export function parseDockerProject(body: Record<string, unknown>): DockerProject
 
 function usageProject(raw: unknown): DockerUsageProject {
   const entry = isRecord(raw) ? raw : {};
-  return { images_bytes: count(entry['images_bytes']), volumes_bytes: count(entry['volumes_bytes']), reclaimable_bytes: count(entry['reclaimable_bytes']) };
+  return {
+    containers_bytes: count(entry['containers_bytes']),
+    images_bytes: count(entry['images_bytes']),
+    volumes_bytes: count(entry['volumes_bytes']),
+    volumes_count: count(entry['volumes_count']),
+    reclaimable_bytes: count(entry['reclaimable_bytes']),
+  };
 }
 
 export function parseDockerUsage(body: Record<string, unknown>): DockerUsage | string {
@@ -179,13 +199,16 @@ export function parseDockerUsage(body: Record<string, unknown>): DockerUsage | s
   const totals = isRecord(body['totals']) ? body['totals'] : {};
   return {
     engine,
+    mode: body['mode'] === 'full' ? 'full' : 'fast',
     projects: (Array.isArray(body['projects']) ? body['projects'] : []).slice(0, MAX_STACKS).map(usageProject),
     unattributed: {
+      containers_bytes: count(unattributed['containers_bytes']),
       images_bytes: count(unattributed['images_bytes']),
       volumes_bytes: count(unattributed['volumes_bytes']),
       build_cache_bytes: count(unattributed['build_cache_bytes']),
     },
     totals: {
+      containers_bytes: count(totals['containers_bytes']),
       images_bytes: count(totals['images_bytes']),
       volumes_bytes: count(totals['volumes_bytes']),
       build_cache_bytes: count(totals['build_cache_bytes']),
@@ -239,6 +262,50 @@ export function parseDockerStop(body: Record<string, unknown>): DockerStopBody |
     failed: parseFailures(body['failed']),
     volumes_kept: body['volumes_kept'] !== false,
     nothing_running: body['nothing_running'] === true,
+  };
+}
+
+export function parseDockerUp(body: Record<string, unknown>): DockerUpBody | string {
+  const engine = parseEngine(body['engine']);
+  if (typeof engine === 'string') return engine;
+  if (typeof body['applied'] !== 'boolean') return 'no boolean `applied`';
+  const entries = (raw: unknown): Record<string, unknown>[] => (Array.isArray(raw) ? (raw as unknown[]).slice(0, MAX_SERVICES).filter(isRecord) : []);
+  return {
+    engine,
+    applied: body['applied'],
+    project: text(body['project']),
+    new_stack: body['new_stack'] === true,
+    working_dir: text(body['working_dir']),
+    worktree: text(body['worktree']),
+    config_files: names(body['config_files']),
+    services: entries(body['services']).flatMap((entry) =>
+      typeof entry['service'] === 'string' && entry['service'] !== '' ? [{ service: entry['service'].slice(0, 200), state: text(entry['state']) }] : [],
+    ),
+    config_digest: typeof body['config_digest'] === 'string' && CONFIG_DIGEST.test(body['config_digest']) ? body['config_digest'] : null,
+    included_files: names(body['included_files']),
+    risks: entries(body['risks']).flatMap((entry) =>
+      typeof entry['flag'] === 'string' && (typeof entry['service'] === 'string' || entry['service'] === null || entry['service'] === undefined)
+        ? [{ service: typeof entry['service'] === 'string' ? entry['service'].slice(0, 200) : null, flag: entry['flag'].slice(0, 100), detail: text(entry['detail']) }]
+        : [],
+    ),
+    started: names(body['started']),
+    failed: parseFailures(body['failed']),
+  };
+}
+
+export function parseDockerDown(body: Record<string, unknown>): DockerDownBody | string {
+  const engine = parseEngine(body['engine']);
+  if (typeof engine === 'string') return engine;
+  if (typeof body['project'] !== 'string') return 'no string `project`';
+  return {
+    engine,
+    project: body['project'].slice(0, 200),
+    working_dir: text(body['working_dir']),
+    worktree: text(body['worktree']),
+    config_files: names(body['config_files']),
+    stopped: names(body['stopped']),
+    failed: parseFailures(body['failed']),
+    volumes_kept: body['volumes_kept'] !== false,
   };
 }
 
@@ -347,4 +414,36 @@ export function dockerCleanApply(
     ],
     parseDockerClean,
   );
+}
+
+/**
+ * `devteam docker up --path <root> [--project <name>]`: the preview, which starts nothing. It
+ * reads with the default deadline.
+ */
+export function dockerUpPreview(context: CliContext, root: string, project: string | null): Promise<OperationResult<DockerUpBody>> {
+  if (project !== null && !DOCKER_PROJECT_NAME.test(project)) {
+    return refused('docker up', 'a project name is lowercase letters, digits, underscores and hyphens');
+  }
+  return run(context, ['docker', 'up', '--path', root, ...(project !== null ? ['--project', project] : [])], parseDockerUp);
+}
+
+/**
+ * `devteam docker up --apply --path <root> --project <name> --expect <digest>`: the canonical form, `--apply`
+ * first. The name and the digest are the ones the preview returned and the user confirmed, so an apply never
+ * starts a stack, or a configuration, the dialog did not show.
+ */
+export function dockerUpApply(context: CliContext, root: string, project: string, digest: string): Promise<OperationResult<DockerUpBody>> {
+  if (!DOCKER_PROJECT_NAME.test(project)) return refused('docker up', 'a project name is lowercase letters, digits, underscores and hyphens');
+  if (!CONFIG_DIGEST.test(digest)) return refused('docker up', 'the configuration digest is 64 hex characters');
+  return run(
+    { ...context, timeoutMs: DOCKER_UP_APPLY_TIMEOUT_MS },
+    ['docker', 'up', '--apply', '--path', root, '--project', project, '--expect', digest],
+    parseDockerUp,
+  );
+}
+
+/** `devteam docker down --path <root> --project <name>`: one stack, with the write deadline, like `stop`. */
+export function dockerDown(context: CliContext, root: string, project: string): Promise<OperationResult<DockerDownBody>> {
+  if (!DOCKER_PROJECT_NAME.test(project)) return refused('docker down', 'a project name is lowercase letters, digits, underscores and hyphens');
+  return run({ ...context, timeoutMs: GATED_TIMEOUT_MS }, ['docker', 'down', '--path', root, '--project', project], parseDockerDown);
 }

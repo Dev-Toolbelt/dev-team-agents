@@ -74,6 +74,8 @@ export type OperationResult<T> =
        * and for "that skill is managed by dev-team-agents" (`managed`, which nothing does).
        */
       readonly reason?: string;
+      /** The rest of the error document's `details`, when it had any (e.g. `cause`, `volumes`). */
+      readonly details?: Readonly<Record<string, unknown>>;
       readonly exitCode: number | null;
       readonly command: string;
       readonly durationMs: number;
@@ -1344,6 +1346,8 @@ export interface DockerEngine {
 
 export interface DockerPort {
   readonly host_ip: string | null;
+  /** Every host IP merged into this entry, IPv4 first; `host_ip` is the first. One entry per published port. */
+  readonly host_ips: readonly string[];
   readonly host_port: number;
   readonly container_port: number;
   readonly protocol: string;
@@ -1370,6 +1374,8 @@ export interface DockerStack {
   readonly isolated: boolean;
   readonly orphan: boolean;
   readonly shared_name: boolean;
+  /** The compose files the stack was started from; empty when none is known (Up and Down are then disabled). */
+  readonly config_files: readonly string[];
   readonly services: readonly DockerService[];
 }
 
@@ -1393,17 +1399,28 @@ export interface DockerStatusAnswer {
   readonly project: DockerProject | null;
 }
 
+/** A byte field is `null` when the mode did not measure it: shown as "Not measured", never as zero. */
 export interface DockerUsageProject {
+  readonly containers_bytes: number | null;
   readonly images_bytes: number | null;
   readonly volumes_bytes: number | null;
+  readonly volumes_count: number | null;
   readonly reclaimable_bytes: number | null;
 }
 
 export interface DockerUsage {
   readonly engine: DockerEngine;
+  /** The app never asks for `full`; `fast` leaves volume sizes, build cache and reclaimable unmeasured. */
+  readonly mode: 'fast' | 'full';
   readonly projects: readonly DockerUsageProject[];
-  readonly unattributed: { readonly images_bytes: number | null; readonly volumes_bytes: number | null; readonly build_cache_bytes: number | null };
+  readonly unattributed: {
+    readonly containers_bytes: number | null;
+    readonly images_bytes: number | null;
+    readonly volumes_bytes: number | null;
+    readonly build_cache_bytes: number | null;
+  };
   readonly totals: {
+    readonly containers_bytes: number | null;
     readonly images_bytes: number | null;
     readonly volumes_bytes: number | null;
     readonly build_cache_bytes: number | null;
@@ -1460,7 +1477,46 @@ export interface DockerCleanBody {
   readonly failed: readonly DockerFailure[];
 }
 
-/** What `docker:stop` and `docker:cleanOrphans` resolve to inside an `OperationResult`: a dismissed native dialog is not a failure. */
+/** One risky setting the `up` preview found, as the CLI names it. */
+export interface DockerUpRisk {
+  /** `null` for a risk of the whole project (e.g. `reuses_volumes`). */
+  readonly service: string | null;
+  readonly flag: string;
+  readonly detail: string | null;
+}
+
+/** `docker up [--apply] --json`: the preview (`applied: false`) the native dialog is built from, and the result after apply. */
+export interface DockerUpBody {
+  readonly engine: DockerEngine;
+  readonly applied: boolean;
+  readonly project: string | null;
+  readonly new_stack: boolean;
+  readonly working_dir: string | null;
+  readonly worktree: string | null;
+  readonly config_files: readonly string[];
+  readonly services: readonly { readonly service: string; readonly state: string | null }[];
+  readonly risks: readonly DockerUpRisk[];
+  /** The preview's digest of the resolved compose configuration; the apply must send it back. `null` on an older CLI. */
+  readonly config_digest: string | null;
+  /** Local files the compose files include or extend, absolute paths. */
+  readonly included_files: readonly string[];
+  readonly started: readonly string[];
+  readonly failed: readonly DockerFailure[];
+}
+
+/** `docker down --json`. */
+export interface DockerDownBody {
+  readonly engine: DockerEngine;
+  readonly project: string;
+  readonly working_dir: string | null;
+  readonly worktree: string | null;
+  readonly config_files: readonly string[];
+  readonly stopped: readonly string[];
+  readonly failed: readonly DockerFailure[];
+  readonly volumes_kept: boolean;
+}
+
+/** What `docker:stop`, `docker:cleanOrphans`, `docker:up` and `docker:down` resolve to inside an `OperationResult`: a dismissed native dialog is not a failure. */
 export type DockerActionAnswer<T> = { readonly outcome: 'cancelled' } | { readonly outcome: 'done'; readonly body: T };
 
 /** `docker:openPort`: `ok: false` carries the main process's reason for refusing. */
@@ -2023,7 +2079,7 @@ export interface DevteamBridge {
   readonly onWorkflowEvent: (listener: (message: WorkflowEventMessage) => void) => () => void;
 
   // Local Docker (ADR-0081). The renderer names a registered project id; the main process resolves its
-  // folder, runs the `devteam docker` leaf, asks for confirmation in native dialogs, and never starts a stack.
+  // folder, runs the `devteam docker` leaf, asks for confirmation in native dialogs, and starts a stack only through `dockerUp` after one.
   /** `docker status --orphans`, plus `docker project` when no stack runs. Read-only. */
   readonly dockerStatus: (projectId: ProjectId) => Promise<OperationResult<DockerStatusAnswer>>;
   /** `docker usage`. Read-only. */
@@ -2034,6 +2090,13 @@ export interface DevteamBridge {
   readonly dockerStop: (projectId: ProjectId) => Promise<OperationResult<DockerActionAnswer<DockerStopBody>>>;
   /** Removes orphan stacks after native confirmations; `wantVolumes` only adds a second confirmation. */
   readonly dockerCleanOrphans: (projectId: ProjectId, wantVolumes: boolean) => Promise<OperationResult<DockerActionAnswer<DockerCleanBody>>>;
+  /**
+   * `docker up`: `stackProject` is `null` (this checkout's own stack, or a new one) or a stack of the last status. Main runs the
+   * preview, asks in a native dialog listing the folder, compose files, services and risks, then applies the previewed name.
+   */
+  readonly dockerUp: (projectId: ProjectId, stackProject: string | null) => Promise<OperationResult<DockerActionAnswer<DockerUpBody>>>;
+  /** `docker down` for one stack of the last status, after a native dialog naming it. Volumes and images are kept. */
+  readonly dockerDown: (projectId: ProjectId, stackProject: string) => Promise<OperationResult<DockerActionAnswer<DockerDownBody>>>;
   /** Opens `http://localhost:<hostPort>` of a port in the last status, in the OS browser; anything else is refused. */
   readonly dockerOpenPort: (projectId: ProjectId, service: string, hostPort: number) => Promise<DockerOpenPortAnswer>;
 
@@ -2930,6 +2993,8 @@ export const CHANNELS = {
   dockerLogs: 'devteam:docker-logs',
   dockerStop: 'devteam:docker-stop',
   dockerCleanOrphans: 'devteam:docker-clean-orphans',
+  dockerUp: 'devteam:docker-up',
+  dockerDown: 'devteam:docker-down',
   dockerOpenPort: 'devteam:docker-open-port',
   gitWorktrees: 'git:worktrees',
   gitStatus: 'git:status',

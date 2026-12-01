@@ -190,7 +190,7 @@ export const READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.freeze(
   ...WORKFLOW_READ_ONLY_COMMANDS,
   // `workflow export` is `compat.STORE_NEUTRAL`: it writes only the file the user chose.
   ...WORKFLOW_STORE_NEUTRAL_COMMANDS,
-  // ADR-0081. Four reads of the engine's compose labels; `docker stop` and `docker clean` are `compat.STORE_NEUTRAL`.
+  // ADR-0081. Four reads of the engine's compose labels; `docker stop`, `clean`, `up` and `down` are `compat.STORE_NEUTRAL`.
   ...DOCKER_READ_ONLY_COMMANDS,
   ...DOCKER_STORE_NEUTRAL_COMMANDS,
   // The per-project Git tab: seven reads of a repository, none of which writes.
@@ -537,6 +537,13 @@ export function argvProblem(args: readonly string[]): string | null {
  * The `kind` an error document gets, per exit code. Exhaustive over the four non-zero
  * outcomes, so adding one is a compile error rather than a silent fall-through.
  */
+/** The keys of a `devteam docker` refusal the renderer words; anything else a command put in `details` stays in the CLI process. */
+const DOCKER_REFUSAL_KEYS = ['cause', 'volumes', 'checkouts', 'references', 'hint'] as const;
+
+function dockerRefusalDetails(details: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  return Object.fromEntries(DOCKER_REFUSAL_KEYS.filter((key) => key in details).map((key) => [key, details[key]]));
+}
+
 const PROBLEM_KIND_BY_OUTCOME: Readonly<Record<'findings' | 'usage' | 'environment' | 'conflict', ProblemKind>> =
   Object.freeze({
     findings: 'findings',
@@ -593,6 +600,7 @@ export function toOperationResult<T>(result: CliResult, validate: (body: Record<
       ...(typeof result.document.details?.['reason'] === 'string'
         ? { reason: result.document.details['reason'] }
         : {}),
+      ...(result.document.details !== undefined && result.command.args[0] === 'docker' ? { details: dockerRefusalDetails(result.document.details) } : {}),
       exitCode: result.exitCode,
       command: result.command.display,
       durationMs: result.durationMs,
