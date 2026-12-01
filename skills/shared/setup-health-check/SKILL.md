@@ -5,7 +5,7 @@ description: Setup health check — categories, commands, auto-fix actions.
 
 # Setup Health Check
 
-Run a structured audit of the dev-team-agents installation in a project. Checks 14 categories in order, applies safe fixes automatically, and asks for confirmation before modifying `settings.json` or migrating `.gitignore`. It never deletes — see the No-Destruction Rule below.
+Run a structured audit of the dev-team-agents installation in a project. Checks 15 categories in order, applies safe fixes automatically, and asks for confirmation before modifying `settings.json` or migrating `.gitignore`. It never deletes — see the No-Destruction Rule below.
 
 ## When to Run
 
@@ -108,6 +108,7 @@ Report every quarantined path in the audit output. Nothing empties this director
 | 12 | Python Prerequisite | `python3` on PATH — WARN only, with OS-specific install hint; not auto-installable |
 | 13 | Helper Tools | every tool in `devteam tools list` (search, JSON, diff, secret scanning, static analysis) — a missing one is installed by `devteam tools install`, no question asked (ADR-0060) |
 | 14 | Docs Layout | `docs_layout` via `doc-path.sh --layout`: `development` → OK plus one INFO line offering the opt-in migration; `gated` → skeleton present (missing docs created from templates), read-only folders unedited, gate artifacts for each stage reached — gaps handed to the owner agent |
+| 15 | Docker | report only — when the project has a compose file and `devteam` and `docker` are present: `devteam docker doctor` summary and the orphan count; nothing is stopped or cleaned |
 
 ## Load on Demand
 
