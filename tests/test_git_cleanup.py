@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -98,11 +99,21 @@ class CleanupCase(base.GitCase):
     def sync_origin(self):
         sh(self.repo, "update-ref", "refs/remotes/origin/main", "refs/heads/main")
 
+    @staticmethod
+    def rewrite_reflog(file, stamp):
+        """Set the committer time of every entry of a reflog file, as if the entries were written then."""
+        text = open(file, encoding="utf-8").read()
+        text = re.sub(r"(> )\d+( [+-]\d{4})", lambda m: "{}{}{}".format(m.group(1), int(stamp), m.group(2)), text)
+        with open(file, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
     def age_ref(self, name, days=30):
         old = time.time() - days * 86400
         common = self.repo / ".git"
         for rel in (os.path.join("logs", "refs", "heads", name), os.path.join("refs", "heads", name)):
             if (common / rel).exists():
+                if rel.startswith("logs"):
+                    self.rewrite_reflog(str(common / rel), old)
                 os.utime(str(common / rel), (old, old))
 
     def branch(self, name, merged=False, days=0, idle=True):
@@ -148,6 +159,8 @@ class CleanupCase(base.GitCase):
         for name in ("index", "HEAD", os.path.join("logs", "HEAD")):
             path = os.path.join(admin, name)
             if os.path.exists(path):
+                if name != "index":
+                    self.rewrite_reflog(path, old) if name.endswith("HEAD") and "logs" in path else None
                 os.utime(path, (old, old))
 
     def idle_worktree(self, name, days=30):
@@ -291,6 +304,104 @@ class OfferedTest(CleanupCase):
         self.assertFalse(wt.exists())
 
 
+class ActivityTest(CleanupCase):
+    def test_a_reflog_file_touched_by_another_tool_does_not_count_as_activity(self):
+        # Arrange
+        self.branch("old", merged=True)
+        wt = self.idle_worktree("stale")
+        now = time.time()
+        admin = sh(wt, "rev-parse", "--absolute-git-dir").stdout.decode().strip()
+        for file in (self.repo / ".git" / "logs" / "refs" / "heads" / "old", os.path.join(admin, "logs", "HEAD"),
+                     os.path.join(admin, "index")):
+            os.utime(str(file), (now, now))
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.names(body["branches"]), ["old"])
+        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
+
+    def test_a_recent_last_reflog_entry_still_holds_the_branch_back(self):
+        # Arrange
+        self.branch("busy", merged=True, idle=False)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("branch", "busy")], "recent_activity")
+
+    def test_without_a_reflog_the_tip_commit_date_decides(self):
+        # Arrange
+        self.branch("ancient", merged=True, days=30)
+        self.branch("fresh", merged=True, days=1)
+        for name in ("ancient", "fresh"):
+            os.remove(str(self.repo / ".git" / "logs" / "refs" / "heads" / name))
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.names(body["branches"]), ["ancient"])
+        self.assertEqual(self.skipped(body)[("branch", "fresh")], "recent_activity")
+
+    def test_activity_is_unknown_when_neither_reflog_nor_tip_date_can_be_read(self):
+        # Arrange
+        self.branch("done", merged=True)
+        # Act
+        with unittest.mock.patch.object(git_cleanup, "_last_reflog_time", return_value=None), \
+                unittest.mock.patch.object(git_cleanup, "_tip_time", return_value=None):
+            body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("branch", "done")], "activity_unknown")
+
+    def test_a_truncated_or_malformed_last_line_is_unreadable(self):
+        # Arrange
+        garbage = self.tmp / "reflog"
+        garbage.write_bytes(b"x" * 200000)
+        broken = self.tmp / "reflog2"
+        broken.write_bytes(b"not a reflog line\n")
+        good = self.tmp / "reflog3"
+        good.write_bytes(b"a b Name <n@e> 1700000000 +0100\tcommit: x\n" * 3)
+        # Act / Assert
+        self.assertIsNone(git_cleanup._last_reflog_time(str(garbage)))
+        self.assertIsNone(git_cleanup._last_reflog_time(str(broken)))
+        self.assertEqual(git_cleanup._last_reflog_time(str(good)), 1700000000)
+        self.assertIsNone(git_cleanup._last_reflog_time(str(self.tmp / "missing")))
+
+    def test_a_worktree_without_a_reflog_falls_back_to_the_tip_date(self):
+        # Arrange
+        wt = self.add_worktree("nolog")
+        admin = sh(wt, "rev-parse", "--absolute-git-dir").stdout.decode().strip()
+        if os.path.exists(os.path.join(admin, "logs", "HEAD")):
+            os.remove(os.path.join(admin, "logs", "HEAD"))
+        # Act
+        body = self.preview()
+        # Assert (the base commit was made just now)
+        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "recent_activity")
+
+
+class UnmergedWorktreeTest(CleanupCase):
+    def test_a_clean_idle_worktree_with_unmerged_work_is_offered_and_its_branch_kept(self):
+        # Arrange
+        wt = self.add_worktree("work", branch="unmerged-work")
+        self.commit(wt, "u.txt", "u", "unmerged work")
+        self.age(wt)
+        # Act
+        body = self.preview()
+        result = self.apply(worktree=[wt])
+        # Assert
+        item = body["worktrees"][0]
+        self.assertEqual((item["path"], item["reason"], item["keeps_branch"]), (str(wt), "stale", True))
+        self.assertEqual(self.results(result)[("worktree", str(wt))], ("done", None))
+        self.assertFalse(wt.exists())
+        self.assertTrue(self.exists("refs/heads/unmerged-work"))
+        self.assertEqual(body["branches"], [])
+
+    def test_a_worktree_on_a_merged_branch_does_not_keep_the_branch_flag(self):
+        # Arrange
+        self.idle_worktree("stale")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertFalse(body["worktrees"][0]["keeps_branch"])
+
+
 class NeverOfferedTest(CleanupCase):
     def test_unmerged_branches_of_any_age_are_never_offered(self):
         # Arrange
@@ -328,7 +439,7 @@ class NeverOfferedTest(CleanupCase):
         self.assertEqual(self.results(self.apply(branch=["main"]))[("branch", "main")], ("skipped", "not_in_preview"))
         self.assertTrue(self.exists("refs/heads/main"))
 
-    def test_dirty_untracked_locked_recent_and_unmerged_worktrees_are_skipped(self):
+    def test_dirty_untracked_locked_and_recent_worktrees_are_skipped(self):
         # Arrange
         unstaged, staged = self.idle_worktree("unstaged"), self.idle_worktree("staged")
         untracked, locked = self.idle_worktree("untracked"), self.idle_worktree("locked")
@@ -351,8 +462,7 @@ class NeverOfferedTest(CleanupCase):
         self.assertEqual(skipped[("worktree", str(untracked))], "dirty")
         self.assertEqual(skipped[("worktree", str(locked))], "locked")
         self.assertEqual(skipped[("worktree", str(recent))], "recent_activity")
-        self.assertEqual(skipped[("worktree", str(unmerged))], "branch_not_stale")
-        self.assertEqual([w["path"] for w in body["worktrees"]], [str(offered)])
+        self.assertEqual(sorted(w["path"] for w in body["worktrees"]), sorted([str(offered), str(unmerged)]))
 
     def test_the_activity_guard_is_seven_days(self):
         # Arrange
@@ -874,6 +984,43 @@ class WorktreeSafetyTest(CleanupCase):
         self.assertEqual(body["worktrees"], [])
         self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "not_in_preview"))
         self.assertTrue((wt / "local.env").exists())
+
+    def test_only_regenerable_ignored_directories_do_not_block_the_removal(self):
+        # Arrange
+        wt = self.add_worktree("deps")
+        (self.repo / ".git" / "info" / "exclude").write_text("node_modules/\n__pycache__/\n", encoding="utf-8")
+        (wt / "node_modules" / "pkg").mkdir(parents=True)
+        (wt / "node_modules" / "pkg" / "index.js").write_text("x\n", encoding="utf-8")
+        (wt / "src").mkdir()
+        (wt / "src" / "__pycache__").mkdir()
+        (wt / "src" / "__pycache__" / "a.pyc").write_text("x\n", encoding="utf-8")
+        self.age(wt)
+        # Act
+        body = self.preview()
+        result = self.apply(worktree=[wt])
+        # Assert
+        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
+        self.assertEqual(self.results(result)[("worktree", str(wt))], ("done", None))
+
+    def test_an_ignored_secret_beside_regenerable_content_blocks_and_is_listed(self):
+        # Arrange
+        wt = self.add_worktree("mixed")
+        (self.repo / ".git" / "info" / "exclude").write_text("node_modules/\n.env\n*.sqlite\n", encoding="utf-8")
+        (wt / "node_modules").mkdir()
+        (wt / "node_modules" / "x.js").write_text("x\n", encoding="utf-8")
+        (wt / ".env").write_text("SECRET=1\n", encoding="utf-8")
+        (wt / "app.sqlite").write_text("db\n", encoding="utf-8")
+        self.age(wt)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["worktrees"], [])
+        entry = [s for s in body["skipped"] if s["name"] == str(wt)][0]
+        self.assertEqual(entry["reason"], "has_ignored_files")
+        self.assertIn(".env", entry["detail"])
+        self.assertIn("app.sqlite", entry["detail"])
+        self.assertNotIn("node_modules", entry["detail"])
+        self.assertTrue((wt / ".env").exists())
 
     def test_ignored_files_are_checked_again_before_the_remove(self):
         # Arrange

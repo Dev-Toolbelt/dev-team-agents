@@ -29,8 +29,8 @@ from .integrations import http as integration_http
 from . import git_read
 from .git_read import Unavailable, clean, run_git
 
-#: A worktree whose admin files changed more recently than this is never offered (a fresh agent worktree's
-#: tip equals its base, so it looks merged).
+#: A worktree or branch whose last recorded move (reflog entry, else tip commit date) is more recent than this
+#: is never offered (a fresh agent worktree's tip equals its base, so it looks merged).
 IDLE_DAYS = 7
 #: Unmerged branches whose last commit is older than this are counted on the banner, never offered.
 OLD_DAYS = 90
@@ -284,46 +284,94 @@ def _pr_evidence(root):
     return found
 
 
-def _admin_activity(path):
-    """Newest mtime of the worktree's ``index``, ``HEAD`` and ``logs/HEAD``; ``None`` when none can be read."""
+_REFLOG_WINDOW = 65536
+_TZ_RE = re.compile(r"^[+-]\d{4}$")
+#: Directory names whose ignored content is rebuilt by a tool, so it never blocks removing a worktree.
+REGENERABLE = frozenset({
+    "node_modules", "vendor", ".pnpm-store", "dist", "build", ".venv", "venv", "__pycache__", ".cache", ".next",
+    ".nuxt", ".turbo", "coverage", "target", ".gradle", ".parcel-cache", "tmp",
+})
+MAX_BLOCKERS = 10
+
+
+def _last_reflog_time(file):
+    """Committer time (unix seconds) of the last entry of the reflog ``file``; ``None`` when it cannot be read.
+
+    Only the tail of the file is read. The file's own mtime is never used: other tools touch reflog files
+    without recording an entry.
+    """
+    try:
+        with open(file, "rb") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            start = max(0, size - _REFLOG_WINDOW)
+            handle.seek(start)
+            data = handle.read(_REFLOG_WINDOW)
+    except (OSError, ValueError):
+        return None
+    data = data.rstrip(b"\n")
+    if b"\n" not in data and start > 0:
+        return None
+    line = data.rsplit(b"\n", 1)[-1]
+    head = line.split(b"\t", 1)[0].decode("utf-8", "replace")
+    parts = head.rsplit(" ", 2)
+    if len(parts) != 3 or not _TZ_RE.match(parts[2]) or not parts[1].isdigit():
+        return None
+    stamp = int(parts[1])
+    return stamp if stamp > 0 else None
+
+
+def _tip_time(workdir, sha):
+    """Committer time of ``sha`` through the guarded read runner; ``None`` when it cannot be read."""
+    if not git_read.SHA_RE.fullmatch(sha or ""):
+        return None
+    result = run_git(["log", "-1", "--format=%ct", "--end-of-options", sha, "--"], workdir)
+    if result.timed_out:
+        raise Unavailable("timeout")
+    text = result.out.strip()
+    return int(text) if result.rc == 0 and text.isdigit() else None
+
+
+def _admin_activity(path, head):
+    """When the worktree's HEAD last moved: its last reflog entry, else the tip commit's date; ``None`` if neither.
+
+    The ``index`` file is not consulted: git rewrites it on a plain status.
+    """
     result = run_git(["rev-parse", "--git-dir"], path)
     if result.timed_out:
         raise Unavailable("timeout")
     if result.rc != 0:
         return None
     admin = os.path.join(path, result.out.strip())
-    newest = None
-    for name in ("index", "HEAD", os.path.join("logs", "HEAD")):
-        try:
-            stamp = os.stat(os.path.join(admin, name)).st_mtime
-        except OSError:
-            continue
-        newest = stamp if newest is None else max(newest, stamp)
-    return newest
+    stamp = _last_reflog_time(os.path.join(admin, "logs", "HEAD"))
+    return stamp if stamp is not None else _tip_time(path, head)
 
 
-def _ref_activity(common, name):
-    """Newest mtime of a local branch's reflog or loose ref file; ``None`` when neither exists."""
-    newest = None
-    for rel in (os.path.join("logs", "refs", "heads", name), os.path.join("refs", "heads", name)):
-        try:
-            stamp = os.stat(os.path.join(common, rel)).st_mtime if common else None
-        except (OSError, ValueError):
-            stamp = None
-        if stamp is not None:
-            newest = stamp if newest is None else max(newest, stamp)
-    return newest
+def _ref_activity(common, name, root=None, sha=None):
+    """When a local branch last moved: its last reflog entry, else its tip commit's date; ``None`` if neither."""
+    stamp = None
+    if common:
+        stamp = _last_reflog_time(os.path.join(common, "logs", "refs", "heads", name))
+    return stamp if stamp is not None else _tip_time(root, sha) if root else None
+
+
+def _regenerable(rec):
+    parts = rec.rstrip("/").split("/")
+    return any(part in REGENERABLE for part in (parts if rec.endswith("/") else parts[:-1]))
 
 
 def _has_ignored_files(path):
-    """Whether the worktree holds git-ignored files (a listing that cannot be read or was cut counts as yes)."""
+    """The git-ignored paths that block removing the worktree, a falsy list when none do.
+
+    Content made only of regenerable directories does not block. A listing that cannot be read or was cut
+    counts as blocking and returns ``True``.
+    """
     result = run_git(["status", "--porcelain=v2", "-z", "--ignored=matching", "--untracked-files=normal"], path,
                      timeout=git_read.STATUS_TIMEOUT, worktree=True)
     if result.timed_out:
         raise Unavailable("timeout")
     if not result.ok or result.truncated:
         return True
-    return any(rec.startswith("! ") for rec in result.out.split("\0"))
+    return [rec[2:] for rec in result.out.split("\0") if rec.startswith("! ") and not _regenerable(rec[2:])]
 
 
 def _running_stacks(deadline):
@@ -438,7 +486,7 @@ def build_plan(args):
             _skip(body, "branch", name, "open_pr_base")
             continue
         if reason == "merged" or sha in default_shas:
-            activity = _ref_activity(common, name)
+            activity = _ref_activity(common, name, ctx.root, sha)
             if activity is None:
                 _skip(body, "branch", name, "activity_unknown")
                 continue
@@ -499,7 +547,8 @@ def _plan_worktrees(plan, ctx, stale_names, now):
         if entry["prunable"]:
             plan.worktrees[real] = {"reason": "prunable", "branch": entry["branch"], "head": entry["head"]}
             body["worktrees"].append({"path": clean(path), "display_path": clean(git_read._display(path, ctx.root)),
-                                      "branch": clean(entry["branch"]), "reason": "prunable", "pr": None})
+                                      "branch": clean(entry["branch"]), "reason": "prunable", "pr": None,
+                                      "keeps_branch": bool(entry["branch"]) and entry["branch"] not in stale_names})
             continue
         pending.append((entry, path, real))
     for entry, path, real in pending:
@@ -509,9 +558,6 @@ def _plan_worktrees(plan, ctx, stale_names, now):
             continue
         if not branch or entry["detached"]:
             _skip(body, "worktree", path, "no_branch")
-            continue
-        if branch not in stale_names:
-            _skip(body, "worktree", path, "branch_not_stale")
             continue
         try:
             status = git_read._status_raw(path)
@@ -523,10 +569,14 @@ def _plan_worktrees(plan, ctx, stale_names, now):
         if any(status[k] for k in ("staged", "unstaged", "untracked", "conflicted")):
             _skip(body, "worktree", path, "dirty")
             continue
-        if _has_ignored_files(path):
-            _skip(body, "worktree", path, "has_ignored_files")
+        blockers = _has_ignored_files(path)
+        if blockers:
+            listed = None if blockers is True else ", ".join(
+                clean(p) for p in blockers[:MAX_BLOCKERS]) + (
+                " (+{} more)".format(len(blockers) - MAX_BLOCKERS) if len(blockers) > MAX_BLOCKERS else "")
+            _skip(body, "worktree", path, "has_ignored_files", listed)
             continue
-        activity = _admin_activity(path)
+        activity = _admin_activity(path, entry["head"])
         if activity is None:
             _skip(body, "worktree", path, "activity_unknown")
             continue
@@ -545,10 +595,11 @@ def _plan_worktrees(plan, ctx, stale_names, now):
         if names:
             _skip(body, "worktree", path, "docker_stack_running", ", ".join(names))
             continue
-        reason, number = stale_names[branch]
+        reason, number = stale_names.get(branch, (None, None))
         plan.worktrees[real] = {"reason": "stale", "branch": branch, "head": entry["head"]}
         body["worktrees"].append({"path": clean(path), "display_path": clean(git_read._display(path, ctx.root)),
-                                  "branch": clean(branch), "reason": "stale", "pr": number})
+                                  "branch": clean(branch), "reason": "stale", "pr": number,
+                                  "keeps_branch": branch not in stale_names})
 
 
 # ── apply ────────────────────────────────────────────────────────────────────
