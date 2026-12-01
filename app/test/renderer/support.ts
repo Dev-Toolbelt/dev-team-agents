@@ -623,7 +623,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     saveWorkflowArtifactZip: vi.fn(() => Promise.resolve({ saved: true } as const)),
     onWorkflowEvent: vi.fn(() => () => undefined),
     dockerStatus: vi.fn(() =>
-      Promise.resolve(ok({ status: { engine: { available: true, reason: null, product: 'docker-desktop', context: 'desktop-linux', endpoint: null, remote: false, server_version: '27.3', compose_version: '2.29' }, stacks: [], orphans: [], warnings: [] }, project: { has_compose: true } })),
+      Promise.resolve(ok({ status: { engine: { available: true, reason: null, product: 'docker-desktop', context: 'desktop-linux', endpoint: null, remote: false, server_version: '27.3', compose_version: '2.29' }, stacks: [], orphans: [], warnings: [] }, project: { has_compose: true, files_source: 'root' as const, mapped_files: [], mapping_error: null, candidates: [] } })),
     ),
     dockerUsage: vi.fn(() =>
       Promise.resolve(
@@ -692,6 +692,9 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     gitDiff: vi.fn(() => Promise.resolve(ok({ available: true, reason: null, path: '', orig_path: null, binary: false, untracked: false, text: '', lines: 0, truncated: false }))),
     gitPrs: vi.fn(() => Promise.resolve(ok({ available: true, source: null, reason: null, repository: null, host: null, prs: [], truncated: false }))),
     gitOpenPr: vi.fn(() => Promise.resolve({ ok: true } as const)),
+    gitCleanupPreview: vi.fn(() => Promise.resolve(ok({ supported: false } as const))),
+    gitCleanupApply: vi.fn(() => Promise.resolve({ ok: false, kind: 'refused', message: 'not stubbed', exitCode: null, command: 'devteam git cleanup', durationMs: 0 } as const)),
+    dockerMap: vi.fn(() => Promise.resolve({ ok: false, kind: 'refused', message: 'not stubbed', exitCode: null, command: 'devteam docker map', durationMs: 0 } as const)),
     ...overrides,
   };
 }

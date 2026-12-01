@@ -20,6 +20,8 @@ import {
   dockerCleanPreview,
   dockerDown,
   dockerLogs,
+  dockerMap,
+  mappablePath,
   dockerProject,
   dockerStatus,
   dockerStop,
@@ -36,6 +38,7 @@ import {
   type DockerCleanBody,
   type DockerDownBody,
   type DockerLogs,
+  type DockerMapBody,
   type DockerOpenPortAnswer,
   type DockerStack,
   type DockerStatus,
@@ -332,6 +335,7 @@ export interface DockerHandlers {
   readonly up: (projectId: unknown, stackProject: unknown) => Promise<OperationResult<DockerActionAnswer<DockerUpBody>>>;
   readonly down: (projectId: unknown, stackProject: unknown) => Promise<OperationResult<DockerActionAnswer<DockerDownBody>>>;
   readonly openPort: (projectId: unknown, service: unknown, hostPort: unknown) => Promise<DockerOpenPortAnswer>;
+  readonly map: (projectId: unknown, request: unknown) => Promise<OperationResult<DockerMapBody>>;
 }
 
 export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
@@ -519,6 +523,28 @@ export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
       });
     },
 
+    async map(projectId, request) {
+      const found = await target(projectId, 'docker map');
+      if ('ok' in found) return found;
+      if (request === null || typeof request !== 'object' || Array.isArray(request)) {
+        return refusal('docker map', '`devteam docker map` was not given an argument this app recognises.');
+      }
+      const raw = request as { files?: unknown; clear?: unknown };
+      if (raw.clear === true && raw.files === undefined) {
+        return exclusive(found.id, 'docker map', () => dockerMap(found.ctx, found.root, { clear: true }));
+      }
+      const files = raw.files;
+      if (raw.clear !== undefined || !Array.isArray(files) || files.length === 0 || files.length > 50) {
+        return refusal('docker map', 'Choose compose files to map, or clear the mapping.');
+      }
+      // The CLI is the validator; an absolute path or `..` is refused here so it never reaches it.
+      const relative = files.map(mappablePath);
+      if (!relative.every((file): file is string => file !== null) || new Set(relative).size !== relative.length) {
+        return refusal('docker map', 'A compose file is a relative path inside the project, without ..');
+      }
+      return exclusive(found.id, 'docker map', () => dockerMap(found.ctx, found.root, { files: relative }));
+    },
+
     async openPort(projectId, service, hostPort) {
       const found = await target(projectId, 'docker status');
       if ('ok' in found) return { ok: false, message: found.message };
@@ -571,5 +597,6 @@ export function registerDockerIpc(deps: DockerRegistration): DockerHandlers {
   deps.handle(CHANNELS.dockerUp, (_event, projectId, stackProject) => handlers.up(projectId, stackProject));
   deps.handle(CHANNELS.dockerDown, (_event, projectId, stackProject) => handlers.down(projectId, stackProject));
   deps.handle(CHANNELS.dockerOpenPort, (_event, projectId, service, hostPort) => handlers.openPort(projectId, service, hostPort));
+  deps.handle(CHANNELS.dockerMap, (_event, projectId, request) => handlers.map(projectId, request));
   return handlers;
 }

@@ -12,6 +12,14 @@
 
 import type {
   GitBranches,
+  GitCleanup,
+  GitCleanupBranch,
+  GitCleanupPreviewAnswer,
+  GitCleanupRemoteBranch,
+  GitCleanupResult,
+  GitCleanupSelection,
+  GitCleanupSkipped,
+  GitCleanupWorktree,
   GitCommitDetail,
   GitCommitSummary,
   GitDiff,
@@ -30,7 +38,7 @@ import type {
   GitWorktrees,
   OperationResult,
 } from '../shared/api.js';
-import { run, type CliContext } from './operations.js';
+import { GATED_TIMEOUT_MS, run, type CliContext } from './operations.js';
 
 /** `^[0-9a-f]{40}$` or `^[0-9a-f]{64}$`: a full object name, as the CLI accepts one. */
 export const GIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -50,6 +58,10 @@ const MAX_WORKTREES = 100;
 export const GIT_WORKTREES_TIMEOUT_MS = 120_000;
 export const GIT_PRS_TIMEOUT_MS = 120_000;
 export const GIT_LOG_TIMEOUT_MS = 45_000;
+export const GIT_CLEANUP_PREVIEW_TIMEOUT_MS = 120_000;
+/** A 64-character lowercase hex digest, as the CLI prints one. */
+export const GIT_CLEANUP_DIGEST = /^[0-9a-f]{64}$/;
+const MAX_PR_BODY = 20_000;
 const MAX_TEXT = 4_000;
 const MAX_DIFF_TEXT = 600_000;
 
@@ -311,6 +323,7 @@ function parsePr(raw: unknown): GitPr | string {
     created_at: text(raw['created_at'], 80),
     updated_at: text(raw['updated_at'], 80),
     url: str(raw['url'], 2_000),
+    body: str(raw['body'], MAX_PR_BODY),
   };
 }
 
@@ -328,6 +341,89 @@ export function parseGitPrs(body: Record<string, unknown>): GitPrs | string {
     prs,
     truncated: body['truncated'] === true,
   };
+}
+
+function isCleanupKind<T extends string>(value: unknown, allowed: readonly T[]): value is T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value);
+}
+
+function parseCleanupBranch(raw: unknown): GitCleanupBranch | string {
+  if (!isRecord(raw) || typeof raw['name'] !== 'string' || raw['name'] === '') return 'a cleanup branch has no string `name`';
+  if (!isCleanupKind(raw['reason'], ['merged', 'pr_merged'] as const)) return 'a cleanup branch has an unknown `reason`';
+  return { name: raw['name'].slice(0, 500), sha: str(raw['sha'], 80), committed_at: text(raw['committed_at'], 80), reason: raw['reason'], pr: count(raw['pr']) };
+}
+
+function parseCleanupWorktree(raw: unknown): GitCleanupWorktree | string {
+  if (!isRecord(raw) || typeof raw['path'] !== 'string' || raw['path'] === '') return 'a cleanup worktree has no string `path`';
+  if (!isCleanupKind(raw['reason'], ['prunable', 'stale'] as const)) return 'a cleanup worktree has an unknown `reason`';
+  return { path: raw['path'], display_path: str(raw['display_path']) || raw['path'], branch: text(raw['branch'], 500), reason: raw['reason'], pr: count(raw['pr']) };
+}
+
+function parseCleanupRemoteBranch(raw: unknown): GitCleanupRemoteBranch | string {
+  if (!isRecord(raw) || typeof raw['name'] !== 'string' || raw['name'] === '') return 'a remote cleanup branch has no string `name`';
+  return { name: raw['name'].slice(0, 500), sha: str(raw['sha'], 80), pr: count(raw['pr']), deletable: raw['deletable'] === true, reason: text(raw['reason'], 200) };
+}
+
+function parseCleanupSkipped(raw: unknown): GitCleanupSkipped | string {
+  if (!isRecord(raw) || typeof raw['name'] !== 'string') return 'a skipped item has no string `name`';
+  if (!isCleanupKind(raw['kind'], ['branch', 'worktree'] as const)) return 'a skipped item has an unknown `kind`';
+  return { kind: raw['kind'], name: raw['name'].slice(0, 500), reason: str(raw['reason'], 200), detail: text(raw['detail']) };
+}
+
+function parseCleanupResult(raw: unknown): GitCleanupResult | string {
+  if (!isRecord(raw) || typeof raw['name'] !== 'string') return 'a cleanup result has no string `name`';
+  if (!isCleanupKind(raw['kind'], ['branch', 'worktree', 'remote'] as const)) return 'a cleanup result has an unknown `kind`';
+  if (!isCleanupKind(raw['status'], ['done', 'skipped', 'failed'] as const)) return 'a cleanup result has an unknown `status`';
+  return { kind: raw['kind'], name: raw['name'].slice(0, 500), status: raw['status'], reason: text(raw['reason'], 200), detail: text(raw['detail']) };
+}
+
+export function parseGitCleanup(body: Record<string, unknown>): GitCleanup | string {
+  const base = availability(body);
+  if (typeof base === 'string') return base;
+  const branches = rows(body['branches'], 'branches', MAX_ROWS, parseCleanupBranch);
+  if (typeof branches === 'string') return branches;
+  const worktrees = rows(body['worktrees'], 'worktrees', MAX_WORKTREES, parseCleanupWorktree);
+  if (typeof worktrees === 'string') return worktrees;
+  const skipped = rows(body['skipped'], 'skipped', MAX_ROWS, parseCleanupSkipped);
+  if (typeof skipped === 'string') return skipped;
+  const results = rows(body['results'], 'results', MAX_ROWS, parseCleanupResult);
+  if (typeof results === 'string') return results;
+  const remoteRaw = isRecord(body['remote']) ? body['remote'] : {};
+  const remoteBranches = rows(remoteRaw['branches'], 'remote.branches', MAX_ROWS, parseCleanupRemoteBranch);
+  if (typeof remoteBranches === 'string') return remoteBranches;
+  const digest = body['digest'];
+  if (base.available && (typeof digest !== 'string' || !GIT_CLEANUP_DIGEST.test(digest))) return 'no 64-character `digest`';
+  const docker = isRecord(body['docker']) ? body['docker'] : {};
+  const counts = isRecord(body['counts']) ? body['counts'] : {};
+  return {
+    ...base,
+    applied: body['applied'] === true,
+    default_branch: text(body['default_branch'], 500),
+    digest: typeof digest === 'string' ? digest : '',
+    branches,
+    worktrees,
+    remote: {
+      integration: remoteRaw['integration'] === true,
+      reason: text(remoteRaw['reason'], 200),
+      repository: text(remoteRaw['repository'], 500),
+      branches: remoteBranches,
+    },
+    skipped,
+    unmerged_old: count(body['unmerged_old']) ?? 0,
+    docker: { checked: docker['checked'] === true, reason: text(docker['reason'], 200) },
+    idle_days: count(body['idle_days']) ?? 7,
+    old_days: count(body['old_days']) ?? 90,
+    results,
+    counts: { done: count(counts['done']) ?? 0, skipped: count(counts['skipped']) ?? 0, failed: count(counts['failed']) ?? 0 },
+  };
+}
+
+/**
+ * Whether `result` is an older CLI answering "no such `git` subcommand" (argparse `invalid choice`, exit 2, no
+ * `reason`): the capability test for the cleanup controls. Any other failure is a real failure, not a missing feature.
+ */
+export function isUnknownSubcommand(result: OperationResult<unknown>): boolean {
+  return !result.ok && result.kind === 'usage' && result.reason === undefined && /invalid choice/i.test(result.message);
 }
 
 // ── operations ────────────────────────────────────────────────────────────────
@@ -382,4 +478,39 @@ export function gitDiff(
 /** `devteam git prs --path <root> --state <state>`. */
 export function gitPrs(context: CliContext, root: string, state: GitPrState): Promise<OperationResult<GitPrs>> {
   return run({ ...context, timeoutMs: GIT_PRS_TIMEOUT_MS }, ['git', 'prs', '--path', root, '--state', state], parseGitPrs);
+}
+
+/** `devteam git cleanup --path <root>`: the preview. Deletes nothing; `supported: false` is a CLI without the leaf. */
+export async function gitCleanupPreview(context: CliContext, root: string): Promise<OperationResult<GitCleanupPreviewAnswer>> {
+  const result = await run({ ...context, timeoutMs: GIT_CLEANUP_PREVIEW_TIMEOUT_MS }, ['git', 'cleanup', '--path', root], parseGitCleanup);
+  if (result.ok) return { ...result, data: { supported: true, cleanup: result.data } };
+  if (isUnknownSubcommand(result)) {
+    return { ok: true, outcome: 'success', data: { supported: false }, command: result.command, durationMs: result.durationMs };
+  }
+  return result;
+}
+
+/**
+ * `devteam git cleanup --apply --path <root> --digest <d> [--branch b]… [--worktree w]… [--remote r]…`. `--apply` is the
+ * third word, as the CLI's literal-line check requires. The values were checked against the last preview in `main/gitIpc.ts`.
+ */
+export function gitCleanupApply(context: CliContext, root: string, selection: GitCleanupSelection): Promise<OperationResult<GitCleanup>> {
+  if (!GIT_CLEANUP_DIGEST.test(selection.digest)) return refused('cleanup', 'a cleanup is applied with the digest of its preview');
+  if (selection.branches.length + selection.worktrees.length + selection.remote.length === 0) return refused('cleanup', 'nothing is selected');
+  return run(
+    { ...context, timeoutMs: GATED_TIMEOUT_MS },
+    [
+      'git',
+      'cleanup',
+      '--apply',
+      '--path',
+      root,
+      '--digest',
+      selection.digest,
+      ...selection.branches.flatMap((name) => ['--branch', name]),
+      ...selection.worktrees.flatMap((path) => ['--worktree', path]),
+      ...selection.remote.flatMap((name) => ['--remote', name]),
+    ],
+    parseGitCleanup,
+  );
 }

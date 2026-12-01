@@ -122,7 +122,7 @@ function diffOf(text: string, overrides: Partial<GitDiff> = {}): GitDiff {
 }
 
 function prsOf(overrides: Partial<GitPrs> = {}): GitPrs {
-  const pr = (number: number, state: string, draft = false) => ({ number, title: `PR ${number}`, author: 'ada', state, draft, head: number === 7 ? 'feat/x' : 'other', base: 'main', created_at: '', updated_at: '2026-11-30T12:00:00Z', url: `https://github.com/acme/widgets/pull/${number}` });
+  const pr = (number: number, state: string, draft = false) => ({ number, title: `PR ${number}`, author: 'ada', state, draft, head: number === 7 ? 'feat/x' : 'other', base: 'main', created_at: '', updated_at: '2026-11-30T12:00:00Z', url: `https://github.com/acme/widgets/pull/${number}`, body: `Body of ${number}` });
   return { available: true, source: 'gh', reason: null, repository: 'acme/widgets', host: 'github.com', prs: [pr(7, 'OPEN'), pr(8, 'MERGED'), pr(9, 'OPEN', true)], truncated: false, ...overrides };
 }
 

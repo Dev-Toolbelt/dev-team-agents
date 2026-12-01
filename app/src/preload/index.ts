@@ -29,6 +29,8 @@ import {
   type CredentialsPatchOp,
   type MigrateRequest,
   type DevteamBridge,
+  type DockerMapRequest,
+  type GitCleanupSelection,
   type GitDiffTarget,
   type GitLogRequest,
   type GitPrState,
@@ -422,6 +424,8 @@ const bridge: DevteamBridge = {
   dockerDown: (projectId: ProjectId, stackProject: string) => ipcRenderer.invoke(CHANNELS.dockerDown, String(projectId), String(stackProject)),
   dockerOpenPort: (projectId: ProjectId, service: string, hostPort: number) =>
     ipcRenderer.invoke(CHANNELS.dockerOpenPort, String(projectId), String(service), Number(hostPort)),
+  dockerMap: (projectId: ProjectId, request: DockerMapRequest) =>
+    ipcRenderer.invoke(CHANNELS.dockerMap, String(projectId), 'clear' in request ? { clear: true } : { files: request.files.map(String) }),
   // Per-project Git tab (read-only). Arguments are coerced here; `main/gitIpc.ts` re-validates every one.
   gitWorktrees: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.gitWorktrees, String(projectId)),
   gitStatus: (projectId: ProjectId, worktree: string) => ipcRenderer.invoke(CHANNELS.gitStatus, String(projectId), String(worktree)),
@@ -444,6 +448,14 @@ const bridge: DevteamBridge = {
     ),
   gitPrs: (projectId: ProjectId, state: GitPrState) => ipcRenderer.invoke(CHANNELS.gitPrs, String(projectId), String(state)),
   gitOpenPr: (projectId: ProjectId, number: number) => ipcRenderer.invoke(CHANNELS.gitOpenPr, String(projectId), Number(number)),
+  gitCleanupPreview: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.gitCleanupPreview, String(projectId)),
+  gitCleanupApply: (projectId: ProjectId, selection: GitCleanupSelection) =>
+    ipcRenderer.invoke(CHANNELS.gitCleanupApply, String(projectId), {
+      digest: String(selection.digest),
+      branches: selection.branches.map(String),
+      worktrees: selection.worktrees.map(String),
+      remote: selection.remote.map(String),
+    }),
   onWorkflowEvent: (listener: (message: WorkflowEventMessage) => void) => {
     const handler = (_event: unknown, message: WorkflowEventMessage): void => listener(message);
     ipcRenderer.on(CHANNELS.workflowEvent, handler);

@@ -308,7 +308,7 @@ describe('the parsers', () => {
     expect(parseDockerStatus({ engine: ENGINE, stacks: [stack()], orphans: [] })).toMatchObject({ stacks: [{ project: 'app' }], orphans: [], warnings: [] });
     expect(typeof parseDockerStatus({ stacks: [] })).toBe('string');
     expect(typeof parseDockerStatus({ engine: ENGINE })).toBe('string');
-    expect(parseDockerProject({ has_compose: false })).toEqual({ has_compose: false });
+    expect(parseDockerProject({ has_compose: false })).toEqual({ has_compose: false, files_source: null, mapped_files: [], mapping_error: null, candidates: [] });
     expect(typeof parseDockerProject({})).toBe('string');
     expect(parseDockerUsage({ engine: ENGINE, projects: [{ images_bytes: 1 }] })).toMatchObject({ projects: [{ images_bytes: 1, volumes_bytes: null }] });
     expect(typeof parseDockerLogs({ engine: ENGINE, lines: [] })).toBe('string');
@@ -344,7 +344,7 @@ describe.skipIf(skip)('the status, usage and logs handlers', () => {
   it('[spec:docker-integration#S53] asks the project only when nothing runs, to tell "no compose file" apart', async () => {
     const empty = rig({ FAKE_DOCKER_STATUS: status({ stacks: [] }), FAKE_DOCKER_PROJECT: { has_compose: false } });
     const answer = await empty.handlers.status('proj-1');
-    expect(answer.ok && answer.data.project).toEqual({ has_compose: false });
+    expect(answer.ok && answer.data.project).toEqual({ has_compose: false, files_source: null, mapped_files: [], mapping_error: null, candidates: [] });
     expect(await joined()).toEqual(['docker status --path /work/proj one --orphans --json', 'docker project --path /work/proj one --json']);
   });
 

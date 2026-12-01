@@ -27,6 +27,8 @@ export const DOCKER_STORE_NEUTRAL_COMMANDS: readonly (readonly string[])[] = Obj
   // `up` previews without `--apply` and starts with it; `down` removes one stack's containers and networks.
   ['docker', 'up'],
   ['docker', 'down'],
+  // ADR-0085: edits the additive `docker.compose_files` key of `project.json`, a file the user commits.
+  ['docker', 'map'],
 ]);
 
 type Shape = {
@@ -51,4 +53,6 @@ export const DOCKER_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
   // `--expect` is the config digest the preview returned (64 hex characters).
   'docker up': { operands: 0, flags: { '--apply': 'bare', '--path': 'value', '--project': 'value', '--expect': 'value' } },
   'docker down': { operands: 0, flags: { '--path': 'value', '--project': 'value' } },
+  // `--file` is a relative path main checked; `--apply` is always present and `--file` or `--clear`, never both.
+  'docker map': { operands: 0, flags: { '--apply': 'bare', '--path': 'value', '--file': 'repeatable', '--clear': 'bare' } },
 });

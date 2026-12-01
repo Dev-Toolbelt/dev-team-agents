@@ -2,7 +2,9 @@
  * The `devteam git` commands this app may run (per-project Git tab), kept apart from
  * `operations.ts` for the reason `dockerCommands.ts` is.
  *
- * All seven are reads (`compat.READ_ONLY`): nothing here can change a repository. `--path` is always a
+ * Seven are reads (`compat.READ_ONLY`): nothing in them can change a repository. `cleanup` is the eighth and is
+ * `compat.STORE_NEUTRAL` (ADR-0084): its preview reads, and `--apply` deletes stale branches and worktrees, so it
+ * is run only from `main/gitIpc.ts` after its checks. `--path` is always a
  * folder main resolved from a project id; `--worktree` is a path main took from the last `git worktrees`
  * body. `--json` is appended by `invoke.ts`.
  *
@@ -19,6 +21,9 @@ export const GIT_READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.fre
   ['git', 'diff'],
   ['git', 'prs'],
 ]);
+
+/** `compat.STORE_NEUTRAL`: it writes to the repository only, never to a declared store shape. */
+export const GIT_STORE_NEUTRAL_COMMANDS: readonly (readonly string[])[] = Object.freeze([['git', 'cleanup']]);
 
 type Shape = {
   readonly operands: 0 | 1 | 2 | 3;
@@ -48,4 +53,9 @@ export const GIT_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
     flags: { '--path': 'value', '--worktree': 'value', '--sha': 'value', '--file': 'inline', '--staged': 'bare', '--unstaged': 'bare' },
   },
   'git prs': { operands: 0, flags: { '--path': 'value', '--state': 'value' } },
+  // `--digest` is the preview's own (64 hex characters); `--branch`, `--worktree` and `--remote` are names and paths of that preview.
+  'git cleanup': {
+    operands: 0,
+    flags: { '--path': 'value', '--apply': 'bare', '--digest': 'value', '--branch': 'repeatable', '--worktree': 'repeatable', '--remote': 'repeatable' },
+  },
 });

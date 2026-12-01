@@ -105,7 +105,7 @@ function branches(): GitBranches {
 }
 
 function pr(number: number, url: string) {
-  return { number, title: 't', author: 'a', state: 'open', draft: false, head: 'h', base: 'b', created_at: '', updated_at: '', url };
+  return { number, title: 't', author: 'a', state: 'open', draft: false, head: 'h', base: 'b', created_at: '', updated_at: '', url, body: '' };
 }
 
 function prs(overrides: Partial<GitPrs> = {}): GitPrs {

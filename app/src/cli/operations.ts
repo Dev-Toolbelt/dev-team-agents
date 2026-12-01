@@ -26,7 +26,7 @@ import { invokeDevteam, type InvokeOptions } from './invoke.js';
 import { ACCOUNT_COMMANDS, ACCOUNT_SHAPES } from './accountCommands.js';
 import { ONBOARDING_GATED_COMMANDS, ONBOARDING_READ_ONLY_COMMANDS, ONBOARDING_SHAPES } from './onboardingCommands.js';
 import { DOCKER_READ_ONLY_COMMANDS, DOCKER_SHAPES, DOCKER_STORE_NEUTRAL_COMMANDS } from './dockerCommands.js';
-import { GIT_READ_ONLY_COMMANDS, GIT_SHAPES } from './gitCommands.js';
+import { GIT_READ_ONLY_COMMANDS, GIT_SHAPES, GIT_STORE_NEUTRAL_COMMANDS } from './gitCommands.js';
 import { WORKFLOW_GATED_COMMANDS, WORKFLOW_READ_ONLY_COMMANDS, WORKFLOW_SHAPES, WORKFLOW_STORE_NEUTRAL_COMMANDS } from './workflowCommands.js';
 import { streamDevteam, type StreamEnd, type StreamHandle } from './stream.js';
 import { explain, ranAndAnswered, type CliResult } from './contract.js';
@@ -195,6 +195,7 @@ export const READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.freeze(
   ...DOCKER_STORE_NEUTRAL_COMMANDS,
   // The per-project Git tab: seven reads of a repository, none of which writes.
   ...GIT_READ_ONLY_COMMANDS,
+  ...GIT_STORE_NEUTRAL_COMMANDS,
 ]);
 
 /**
