@@ -3,7 +3,7 @@
 **Date:** 2026-11-30
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
-**Applies to:** `scripts/lib/devteam/docker.py`, `skills/devops/local-environment/SKILL.md`, `skills/shared/worktree/references/docker-isolation.md`, `commands/up.md`, `commands/down.md`, `scripts/lib/devteam/permissions.py`, `app/src/main/dockerIpc.ts`, `scripts/hooks/session-start.sh`
+**Applies to:** `scripts/lib/devteam/docker.py`, `skills/devops/local-environment/SKILL.md`, `skills/shared/worktree/references/docker-isolation.md`, `commands/up.md`, `commands/down.md`, `scripts/lib/devteam/permissions.py`, `app/src/main/dockerIpc.ts`, `app/src/cli/dockerOperations.ts`, `app/src/renderer/screens/ProjectDockerEnvironment.tsx`, `app/src/renderer/docker/*`, `scripts/hooks/session-start.sh`
 
 ## Context
 
@@ -41,7 +41,7 @@ The spec is `docs/specs/docker-integration.md`; the interface is
    warning, writes are refused (exit 3), and a write pins the resolved context on every call.
 5. **No state is recorded.** Every command derives its answer from the engine and the registry at
    call time, as local-environment § Stop already does. `MACHINE_LOCAL_RECORDS` does not change.
-6. **Two write commands, both preview-first and attributed-only.** `stop` is `compose down` without
+6. **Two write commands, both preview-first and attributed-only** (four since the 2026-11-30 amendment below). `stop` is `compose down` without
    `-v`. `clean --orphans` previews by default and acts only with `--apply`; it removes only orphan
    stacks (isolated `-wt-` stacks whose worktree directory no longer exists). `--volumes` is allowed
    only there, the same case ADR-0061's finalization teardown already removes volumes for, and only
@@ -95,4 +95,62 @@ The spec is `docs/specs/docker-integration.md`; the interface is
 - The desktop app confirms `stop` and `clean --apply` in native main-process dialogs built from
   a preview the main process ran, never in the renderer that also shows container logs.
 - Starting a stack stays in `/devteam:up`, whose confirmation reads wrappers and compose risks; the
-  app gets no start control.
+  app gets no start control. Reversed by the 2026-11-30 amendment below.
+
+## Amendments
+
+### 2026-11-30 — `up` and `down` from the CLI and the app
+
+**What changed.** The scope cut in the last Consequence ("the app gets no start control") is reversed
+at the user's request: the user decided that starting and bringing down a single stack belongs in the
+desktop app and the CLI, not only in a chat flow. Two write commands join `stop` and `clean --apply`;
+`stop` is unchanged.
+
+- `devteam docker up --path <checkout> [--project <name>]` previews: the compose files, the project
+  name, the services that would start and the compose risk flags. `devteam docker up --apply …` runs
+  `docker --context <ctx> compose -p <project> -f <files…> up -d`, nothing else: no `--build`,
+  `--pull`, `--force-recreate`, `--remove-orphans`. Its target is a stack attributed to the checkout
+  or one of its worktrees, or the checkout itself when it has a compose file and no stack yet.
+- `devteam docker down --path <checkout> --project <name>` runs `compose -p <project> -f <files…> down`
+  for one attributed stack, a worktree stack included. Never `-v`, never `--rmi`.
+
+**Why reversing it is safe enough.** The chat flow's confirmation (`/devteam:up`, local-environment
+§ Start) did three things: it showed what would run, it flagged risky compose shapes, and the user
+answered it in the agent's own tool. Each is replaced by a guard that does not depend on the agent:
+
+| Chat-only guard it replaces | Guard now |
+|---|---|
+| The agent prints the commands before running them | `up` is preview-first; the confirmation (a native main-process dialog in the app, the provider prompt plus the agent's question in chat) is built from the preview the CLI ran, never from renderer or model text |
+| The agent flags `privileged`, host mounts of `/` or `docker.sock`, `network_mode`/`pid: host`, `cap_add`, `build:` contexts and all-interfaces ports | The `up` preview carries the same flags as `risks`, read from `docker compose config --format json` (the evaluation `project` step 2 already runs), and the app dialog lists them |
+| The agent decides which files and name to use | Compose files come only from local-environment § Discovery Order in the stack's attributed working directory, never from a container's `config_files` label; the name is the attributed project or the checkout's `project` resolution |
+| The user answers in the agent's tool | `up --apply` and `down` get provider-native ask rules on every provider (ADR-0032 amendment of the same date); the canonical forms are `devteam docker up --apply …` (`--apply` is argv[2], as `clean --apply`) and `devteam docker down …`, with `allow_abbrev=False` |
+
+The guards of this ADR apply unchanged: attribution by label, local engine only with the context
+pinned, labels re-read right before the call, `COMPOSE_REMOVE_ORPHANS=false`, and a refusal
+(`shared_project_name`) when any container in any state carrying the project name has another
+`working_dir`, because `compose up` with that name would adopt or recreate another checkout's
+containers. An `up --apply` acts on the project the preview named (the app always passes it as
+`--project`), so it never starts more than was confirmed.
+
+**What it does not cover.** `devteam docker up` runs plain compose. A project whose documented start is
+a wrapper (a `make up` that exports variables first, a script that seeds a database) still starts the
+way its docs say only through `/devteam:up`; the app dialog states that it runs `docker compose up -d`.
+A worktree whose isolated stack has no containers left is not started from the app or `up`: creating
+its override file is docker-isolation's job, in the agent session. Missing images are still pulled or
+built by Compose's own default (`pull_policy: missing`); the preview flags every service with a
+`build:` context so the user sees that Dockerfile steps may run.
+
+**Rejected alternative.** Leaving start in chat and only adding `down`: the user asked for start in
+the app explicitly, and the guards above reproduce what the chat confirmation checked.
+
+The contract is `docs/specs/docker-integration-contract.md` (Amendment Log, 2026-11-30); the scenarios
+are S62–S78 of `docs/specs/docker-integration.md`.
+
+### 2026-11-30 — `up` guards widened after review
+
+The `up` guards now also include a configuration digest (the preview's `config_digest`, required as
+`--expect` on `up --apply`, refused as `config_changed` when it differs), a shared-name refusal for
+leftover labelled volumes or networks and for another checkout or worktree resolving to the same name,
+a `worktree_not_started` refusal that enforces "what it does not cover" above, a `remote_include`
+refusal that keeps Compose from fetching a remote `include` or `extends`, and a larger `risks` list
+(contract Amendment Log; scenarios S79–S84).
