@@ -38,11 +38,11 @@ const control = (dir, name, { code = 0, out = "", err = "" }) =>
   writeFileSync(join(dir, `${name}.ctl`), `CODE=${code}\nOUT='${out}'\nERR='${err}'\n`)
 const stdinOf = (dir, name) => JSON.parse(readFileSync(join(dir, `${name}.stdin`), "utf8"))
 
-const load = async (dir, messages = async () => ({ data: [] })) => {
+const load = async (dir, messages = async () => ({ data: [] }), get = async () => ({ data: { title: "t" } })) => {
   const logs = []
   const client = {
     app: { log: async ({ body }) => void logs.push(body) },
-    session: { messages, get: async () => ({ data: { title: "t" } }) },
+    session: { messages, get },
   }
   return { logs, plugin: await DevTeamAgents({ client, directory: dir }) }
 }
@@ -385,6 +385,60 @@ test("the edit tools reach the post-tool hook with their path arguments [spec:br
     assert.deepEqual(sent.args, args)
     assert.equal(sent.sessionID, "ses_top")
   }
+})
+
+const editRoot = async (dir, plugin, sessionID) => {
+  await plugin["tool.execute.after"]({ tool: "edit", sessionID, callID: "e1" }, { output: "ok" })
+  return stdinOf(dir, "post-tool-use")
+}
+const parents = (map) => async ({ path }) => ({ data: { title: "t", ...(map[path.id] ? { parentID: map[path.id] } : {}) } })
+
+test("an edit reports the root of its session chain without a parent_id", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir, undefined, parents({ child: "mid", mid: "top" }))
+  const sent = await editRoot(dir, plugin, "child")
+  assert.equal(sent.sessionID, "child")
+  assert.equal(sent.root_session_id, "top")
+  assert.equal("parent_id" in sent, false)
+  const top = makeProject()
+  const direct = await editRoot(top, (await load(top, undefined, parents({}))).plugin, "top")
+  assert.equal(direct.root_session_id, "top")
+})
+
+test("the root walk is capped in depth and safe against a cycle", async () => {
+  const chain = {}
+  for (let i = 0; i < 40; i++) chain[`s${i}`] = `s${i + 1}`
+  const deep = makeProject()
+  const capped = await editRoot(deep, (await load(deep, undefined, parents(chain))).plugin, "s0")
+  assert.equal(capped.root_session_id, "s16")
+  const loop = makeProject()
+  const cyclic = await editRoot(loop, (await load(loop, undefined, parents({ a: "b", b: "c", c: "a" }))).plugin, "a")
+  assert.equal(cyclic.root_session_id, "c")
+})
+
+test("a failed session lookup is remembered, so two edits ask the SDK once", async () => {
+  const dir = makeProject()
+  let calls = 0
+  const { plugin } = await load(dir, undefined, async () => { calls++; throw new Error("offline") })
+  assert.equal((await editRoot(dir, plugin, "child")).root_session_id, "child")
+  assert.equal((await editRoot(dir, plugin, "child")).root_session_id, "child")
+  assert.equal(calls, 1)
+})
+
+test("the parent map is capped on its own, oldest first, even when no title is a string", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir, undefined, parents({}))
+  for (let i = 0; i < 300; i++) {
+    await plugin.event({ event: { type: "session.updated", properties: { info: { id: `c${i}`, parentID: `p${i}` } } } })
+  }
+  assert.equal((await editRoot(dir, plugin, "c299")).root_session_id, "p299")
+  assert.equal((await editRoot(dir, plugin, "c0")).root_session_id, "c0")
+})
+
+test("a failed session lookup falls back to the session itself", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir, undefined, async () => { throw new Error("offline") })
+  assert.equal((await editRoot(dir, plugin, "child")).root_session_id, "child")
 })
 
 test("a tool that is neither shell, edit, task nor PR stays free", async () => {
