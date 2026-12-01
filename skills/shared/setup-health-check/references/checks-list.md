@@ -458,8 +458,9 @@ devteam plugin show codegraph --json
 | `status` | Whether `.codegraph/codegraph.db` exists and when it last changed |
 
 Also look for a `plugin-settings/graphify.json` left by the retired Graphify plugin: `devteam doctor`
-reports it and names CodeGraph as the replacement. Report it as `WARN` and leave the file where it is
-(No-Destruction Rule); `graphify-out/` is a stale output the project may delete itself.
+reports it and names CodeGraph as the replacement. Report it as `WARN` and leave the file where it is:
+once CodeGraph is enabled, `devteam sync` moves it to quarantine and drops the `GRAPHIFY:` line from the
+`## dev-team-agents` section (ADR-0083). `graphify-out/` is a stale output the project may delete itself.
 
 The index is kept current by the MCP server while an agent session runs, so a stale index is not a
 finding. A missing one is:
@@ -469,6 +470,7 @@ finding. A missing one is:
 | `ready: false` | Category 13 installs the missing binary; WARN only when it is still `skipped` or `failed`, with its reason and `install_hint` |
 | Settings file is not valid JSON (the CLI exits 3) | FIX blocked — report the parse error; never rewrite user config content automatically |
 | MCP entry missing from a bound provider's config | FIX — `devteam sync` (it reconciles every provider through `plugin_mcp`); a same-named entry with another command is the user's, reported and left alone |
+| `<!-- devteam:plugin codegraph -->` block missing from `CLAUDE.md` / `AGENTS.md` (`devteam doctor` reports it) | FIX — `devteam sync` (it writes every enabled plugin's block through `plugin_instructions`, ADR-0083); a block without its end marker is reported and left for the user |
 | `.codegraph/codegraph.db` missing | FIX — `devteam plugin run codegraph index --json` (can take minutes on a large repository; start it in the background and collect the result before the summary); on `ok: false` surface `log_tail` instead of reporting success |
 | `.codegraph/` not in `.gitignore` | `bind`/`sync` write it; re-run `devteam sync` |
 

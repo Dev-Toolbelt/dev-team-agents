@@ -48,6 +48,11 @@ Enabling writes the committed `.dev-team-agents/plugin-settings/codegraph.json` 
 each file it changed. An entry under `problems` means a provider config already defines a
 `codegraph` server of its own, or is not plain JSON. Show it to the user and leave the file as it is.
 
+The same command writes the CodeGraph block, fenced by `<!-- devteam:plugin codegraph -->` markers,
+into `CLAUDE.md` and `AGENTS.md` for the bound providers; the `instructions` field of the result lists
+the files. If the project had Graphify, it also removes the `GRAPHIFY:` line from the
+`## dev-team-agents` section and moves `plugin-settings/graphify.json` to quarantine (ADR-0083).
+
 ---
 
 ## Step 3 — Build the Index
