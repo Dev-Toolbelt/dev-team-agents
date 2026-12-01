@@ -642,6 +642,52 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     dockerStop: vi.fn(() => Promise.resolve(ok({ outcome: 'cancelled' as const }))),
     dockerCleanOrphans: vi.fn(() => Promise.resolve(ok({ outcome: 'cancelled' as const }))),
     dockerOpenPort: vi.fn(() => Promise.resolve({ ok: true } as const)),
+    gitWorktrees: vi.fn(() =>
+      Promise.resolve(ok({ available: true, reason: null, common_dir: '/p/.git', worktree_root: '/p/.worktrees', worktrees: [], truncated: false })),
+    ),
+    gitStatus: vi.fn(() =>
+      Promise.resolve(
+        ok({
+          available: true,
+          reason: null,
+          worktree: '/p',
+          head: { branch: 'main', sha: '0'.repeat(40), detached: false },
+          upstream: null,
+          operation: null,
+          staged: [],
+          unstaged: [],
+          untracked: [],
+          conflicted: [],
+          truncated: false,
+        }),
+      ),
+    ),
+    gitBranches: vi.fn(() =>
+      Promise.resolve(ok({ available: true, reason: null, current: 'main', detached: false, default_remote_head: null, local: [], remote: [], fetched_at: null, truncated: false })),
+    ),
+    gitLog: vi.fn(() => Promise.resolve(ok({ available: true, reason: null, ref: null, tip: '0'.repeat(40), query: null, commits: [], next_skip: null, scanned: 0, has_more: false }))),
+    gitCommit: vi.fn(() =>
+      Promise.resolve(
+        ok({
+          available: true,
+          reason: null,
+          sha: '0'.repeat(40),
+          short: '0000000',
+          parents: [],
+          author_name: 'Test',
+          authored_at: '2026-01-01T00:00:00Z',
+          committer_name: 'Test',
+          committed_at: '2026-01-01T00:00:00Z',
+          message: '',
+          compared_to: 'root' as const,
+          files: [],
+          truncated: false,
+        }),
+      ),
+    ),
+    gitDiff: vi.fn(() => Promise.resolve(ok({ available: true, reason: null, path: '', orig_path: null, binary: false, untracked: false, text: '', lines: 0, truncated: false }))),
+    gitPrs: vi.fn(() => Promise.resolve(ok({ available: true, source: null, reason: null, repository: null, host: null, prs: [], truncated: false }))),
+    gitOpenPr: vi.fn(() => Promise.resolve({ ok: true } as const)),
     ...overrides,
   };
 }
