@@ -26,7 +26,7 @@ Read every documentation source (rows 1–3) and compare them; read manifests (r
 | 1 | `CLAUDE.md` / `AGENTS.md` | A run/dev/start command in the devteam section or project rules. `DOCKER_COMPOSE:` alone is the compose form, not a run procedure |
 | 2 | `docs/project.md`, `docs/development/*` | Sections on local setup, running, environment |
 | 3 | `README*` | "Getting started", "Running locally", "Development", "Setup" (and translated headings) |
-| 4 | Manifests — **inferred** when rows 1–3 are silent | Compose file (`compose.yaml`, `docker-compose.yml`, …), `Makefile` targets (`up`, `dev`, `start`, `run`, `serve`), `package.json` scripts (`dev`, `start`, `serve`), `Procfile`, `.devcontainer/`, `justfile`/`Taskfile.yml` |
+| 4 | Manifests — **inferred** when rows 1–3 are silent | Compose file (`compose.yaml`, `docker-compose.yml`, …; the compose files are the `config_files` of `devteam docker project --json`, which include a `project.json` mapping), `Makefile` targets (`up`, `dev`, `start`, `run`, `serve`), `package.json` scripts (`dev`, `start`, `serve`), `Procfile`, `.devcontainer/`, `justfile`/`Taskfile.yml` |
 
 - A documented sequence is kept whole and in order (e.g. `cp .env.example .env` → `docker compose up -d` → `make migrate`).
 - **Modes**: `docker` is any containerised mode; `local` is any other (native, bare metal, per-language runner). Several modes documented → ask which with `AskUserQuestion`, unless the caller already names it.
