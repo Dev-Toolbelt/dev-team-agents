@@ -186,6 +186,13 @@ export function ProjectSettings({
   const [dockerVisited, setDockerVisited] = useState(false);
   // The Git tab (ADR-0082) is read-only: no draft, no running action. It stays mounted for the viewed worktree and sub-tab.
   const [gitVisited, setGitVisited] = useState(false);
+  /** Set by a worktree's Docker icon in the Git tab; the Docker tab scrolls to that group. A new `token` asks again for the same path. */
+  const [focusWorktree, setFocusWorktree] = useState<{ readonly path: string; readonly token: number } | null>(null);
+  const openDockerFor = useCallback((path: string) => {
+    setDockerVisited(true);
+    setTab('docker');
+    setFocusWorktree((previous) => ({ path, token: (previous?.token ?? 0) + 1 }));
+  }, []);
   const [dockerRunning, setDockerRunning] = useState(0);
   const onDockerRunning = useCallback((count: number) => setDockerRunning(count), []);
   const [saved, setSaved] = useState<PreferenceUpdateReport | null>(null);
@@ -719,12 +726,13 @@ export function ProjectSettings({
               project={project}
               active={active && tab === 'docker'}
               onRunningChange={onDockerRunning}
+              focusWorktree={focusWorktree}
             />
           </TabsContent>
         ) : null}
         {gitVisited ? (
           <TabsContent value="git" forceMount className="mt-3 data-[state=inactive]:hidden">
-            <ProjectGit project={project} active={active && tab === 'git'} />
+            <ProjectGit project={project} active={active && tab === 'git'} onOpenDocker={openDockerFor} />
           </TabsContent>
         ) : null}
       </Tabs>

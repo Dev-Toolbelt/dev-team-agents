@@ -8,10 +8,13 @@ import type { GitBranches, GitStatus, GitWorktree, GitWorktrees } from '../../sh
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 import { BranchesPanel } from './BranchesPanel.js';
+import type { CleanupOffer } from './CleanupBanner.js';
+import { CleanupDialog } from './CleanupDialog.js';
+import { useDockerWorktrees } from './useDockerWorktrees.js';
 import { ChangesPanel } from './ChangesPanel.js';
 import { newGitCache } from './CommitFiles.js';
 import { CommitsPanel } from './CommitsPanel.js';
-import { changedFileCount, displayPath, operationText, sameJson, shortSha, unavailableNotice, viewingLabel } from './format.js';
+import { changedFileCount, cleanupBannerText, cleanupReasonText, displayPath, operationText, sameJson, shortSha, unavailableNotice, viewingLabel } from './format.js';
 import { PullRequestsPanel } from './PullRequestsPanel.js';
 import { RefreshControls, RepoBar } from './RepoBar.js';
 import { FileDiffIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, FileDirectoryIcon } from './octicons.js';
@@ -75,6 +78,7 @@ export function GitWorkspace({
   onReloadWorktrees,
   active,
   paused,
+  onOpenDocker,
 }: {
   projectId: string;
   projectName: string;
@@ -85,10 +89,17 @@ export function GitWorkspace({
   active: boolean;
   /** The worktree list itself failed: no timer reads until the person presses Refresh. */
   paused: boolean;
+  /** Switches the project screen to the Docker tab, focused on this worktree's group. */
+  onOpenDocker?: ((worktreePath: string) => void) | undefined;
 }) {
   const path = viewed.path;
   const statusOp = useOperation(() => window.devteam.gitStatus(projectId, path), [projectId, path]);
   const branchesOp = useOperation(() => window.devteam.gitBranches(projectId, path), [projectId, path]);
+  // The cleanup preview: `supported: false` is a CLI without the command, which draws no control. Read with the branches.
+  const cleanupOp = useOperation(() => window.devteam.gitCleanupPreview(projectId), [projectId]);
+  const cleanupAnswer = cleanupOp.state.phase === 'done' && cleanupOp.state.result.ok ? cleanupOp.state.result.data : null;
+  const cleanup = cleanupAnswer !== null && cleanupAnswer.supported && cleanupAnswer.cleanup.available ? cleanupAnswer.cleanup : null;
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const lastStatus = useLastGood<GitStatus>(path, statusOp.state.phase === 'done' && statusOp.state.result.ok ? statusOp.state.result.data : null);
   const lastBranches = useLastGood<GitBranches>(path, branchesOp.state.phase === 'done' && branchesOp.state.result.ok ? branchesOp.state.result.data : null);
   // Status is this worktree's alone; the branch list is the repository's, so it stays on show (dimmed) while the next one is read.
@@ -113,16 +124,19 @@ export function GitWorkspace({
   const statusReload = useRef(statusOp.reload);
   const branchesReload = useRef(branchesOp.reload);
   const worktreesReload = useRef(onReloadWorktrees);
+  const cleanupReload = useRef(cleanupOp.reload);
   useEffect(() => {
     statusReload.current = statusOp.reload;
     branchesReload.current = branchesOp.reload;
     worktreesReload.current = onReloadWorktrees;
+    cleanupReload.current = cleanupOp.reload;
   });
 
   const reloadAll = useCallback(() => {
     worktreesReload.current();
     statusReload.current();
     branchesReload.current();
+    cleanupReload.current();
   }, []);
 
   // Every time the tab becomes the active one again: worktrees, status and branches.
@@ -182,6 +196,19 @@ export function GitWorkspace({
     if (openChanges) show('changes');
   }
 
+  const dockerPaths = useDockerWorktrees(projectId, active && visited.has('worktrees'), refreshToken);
+  const note = (kind: 'branches' | 'worktrees'): readonly string[] => {
+    if (cleanup === null || kind === 'worktrees') return [];
+    const lines: string[] = [];
+    if (cleanup.unmerged_old > 0) lines.push(`${cleanup.unmerged_old} more ${cleanup.unmerged_old === 1 ? 'branch is' : 'branches are'} older than ${cleanup.old_days} days and still hold unmerged work. They are never offered.`);
+    if (!cleanup.remote.integration && cleanup.remote.reason !== null) lines.push(`Remote branches are read-only here: ${cleanupReasonText(cleanup.remote.reason)}.`);
+    return lines;
+  };
+  const offer = (kind: 'branches' | 'worktrees'): CleanupOffer | undefined => {
+    if (cleanup === null) return undefined;
+    const title = cleanupBannerText(kind, kind === 'branches' ? cleanup.branches.length : cleanup.worktrees.length);
+    return title === null ? undefined : { kind, title, notes: note(kind), onOpen: () => setCleanupOpen(true) };
+  };
   const controls = <RefreshControls updatedAt={updatedAt} busy={manual && statusOp.refreshing} announce={announce} onRefresh={refreshNow} />;
   const bar = (
     <RepoBar worktrees={list.worktrees} viewedPath={path} projectName={projectName} status={status} onView={(worktree) => view(worktree, false)} controls={controls} />
@@ -311,6 +338,7 @@ export function GitWorkspace({
                 branches={branches}
                 defaultBranch={defaultBranch}
                 worktreeName={nameOf}
+                cleanup={offer('branches')}
                 onOpenRef={(ref) => {
                   setCommitRef(ref);
                   show('commits');
@@ -355,9 +383,22 @@ export function GitWorkspace({
         ) : null}
 
         <TabsContent value="worktrees" forceMount className="mt-3 data-[state=inactive]:hidden">
-          <WorktreesPanel worktrees={list.worktrees} viewedPath={path} projectName={projectName} truncated={list.truncated} onView={(worktree) => view(worktree, true)} />
+          <WorktreesPanel worktrees={list.worktrees} viewedPath={path} projectName={projectName} truncated={list.truncated}
+            onView={(worktree) => view(worktree, true)}
+            cleanup={offer('worktrees')}
+            dockerPaths={dockerPaths}
+            onOpenDocker={onOpenDocker}
+          />
         </TabsContent>
       </Tabs>
+
+      <CleanupDialog
+        open={cleanupOpen}
+        cleanup={cleanup}
+        projectId={projectId}
+        onApplied={reloadAll}
+        onClose={() => setCleanupOpen(false)}
+      />
     </div>
   );
 }

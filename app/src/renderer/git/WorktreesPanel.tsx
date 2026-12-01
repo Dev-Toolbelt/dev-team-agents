@@ -5,7 +5,9 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { GitWorktree } from '../../shared/api.js';
-import { displayPath, shortSha, trackText, workingTreeState } from './format.js';
+import { CleanupBanner, type CleanupOffer } from './CleanupBanner.js';
+import { displayPath, normalizeWorktreePath, shortSha, trackText, workingTreeState } from './format.js';
+import { DockerIcon } from './brandIcons.js';
 
 function WorkingTree({ worktree }: { worktree: GitWorktree }) {
   if (worktree.prunable) return <span className="text-sm text-muted-foreground">Directory missing</span>;
@@ -37,15 +39,24 @@ export function WorktreesPanel({
   projectName,
   truncated,
   onView,
+  cleanup,
+  dockerPaths,
+  onOpenDocker,
 }: {
   worktrees: readonly GitWorktree[];
   viewedPath: string;
   projectName: string;
   truncated: boolean;
   onView: (worktree: GitWorktree) => void;
+  /** The cleanup offer; absent when the CLI has no cleanup or nothing can be cleaned up. */
+  cleanup?: CleanupOffer | undefined;
+  /** Normalized paths of the worktrees with a Docker stack. */
+  dockerPaths?: ReadonlySet<string>;
+  onOpenDocker?: ((path: string) => void) | undefined;
 }) {
   return (
     <div className="space-y-3">
+      {cleanup !== undefined ? <CleanupBanner offer={cleanup} /> : null}
       <Card className="gap-0 py-0">
         <div className="overflow-x-auto">
           <Table className="min-w-[44rem]">
@@ -97,6 +108,18 @@ export function WorktreesPanel({
                           </Badge>
                         ) : null}
                         {worktree.devteam_task ? <Badge variant="outline">devteam task</Badge> : null}
+                        {onOpenDocker !== undefined && dockerPaths?.has(normalizeWorktreePath(worktree.path)) === true ? (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-6"
+                            title="This worktree has a Docker stack. Show it in the Docker tab."
+                            aria-label={`Show the Docker stack of ${name}`}
+                            onClick={() => onOpenDocker(worktree.path)}
+                          >
+                            <DockerIcon className="size-4 text-info" />
+                          </Button>
+                        ) : null}
                         {worktree.locked ? (
                           <Badge variant="outline" className="border-warning text-foreground" title={worktree.locked_reason ?? 'Locked'}>
                             <TriangleAlert aria-hidden="true" />

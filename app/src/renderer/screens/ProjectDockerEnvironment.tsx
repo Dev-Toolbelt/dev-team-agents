@@ -22,6 +22,7 @@ import {
   type Feedback,
 } from '../docker/format.js';
 import { LogsPanel } from '../docker/LogsPanel.js';
+import { MapComposeDialog } from '../docker/MapComposeDialog.js';
 import { OrphansSection } from '../docker/OrphansSection.js';
 import { DockerStarting, isStartingFailure, STARTING_RETRIES, STARTING_RETRY_MS } from '../docker/DockerStarting.js';
 import { StackCard } from '../docker/StackCard.js';
@@ -85,7 +86,7 @@ export function ProjectDockerEnvironment({
   onRunningChange: (count: number) => void;
   /** Scrolls to and highlights the group of this worktree; a new `token` asks again for the same path. */
   focusWorktree?: { readonly path: string; readonly token: number } | null;
-  /** Opens the compose mapping; the "Map compose files" link is not drawn without it. */
+  /** Called when the mapping dialog opens, for a host that wants to know; the dialog itself is drawn here. */
   onMapCompose?: (() => void) | undefined;
 }) {
   const projectId = project.project_id;
@@ -97,6 +98,7 @@ export function ProjectDockerEnvironment({
   /** Which Up or Down is running, so only that button shows its pending label. */
   const [busy, setBusy] = useState<{ readonly kind: 'up' | 'down'; readonly project: string | null } | null>(null);
   const [wantVolumes, setWantVolumes] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
   const [logsFor, setLogsFor] = useState<string | null>(null);
   const [focusToken, setFocusToken] = useState(0);
   const [usageKey, setUsageKey] = useState(0);
@@ -314,7 +316,16 @@ export function ProjectDockerEnvironment({
   const noStackUpReason = upDisabledReason(status, null);
   const ownStacks = stacks.filter((stack) => stack.worktree === null);
   const worktreePaths = [...new Set(stacks.flatMap((stack) => (stack.worktree === null ? [] : [stack.worktree])))];
-  const noDocker = stacks.length === 0 && status.orphans.length === 0 && compose !== null && !compose.has_compose;
+  const idle = stacks.length === 0 && status.orphans.length === 0 && compose !== null;
+  // A CLI that predates the mapping reports no `files_source`: it cannot map, and keeps the plain "no Docker" card.
+  const canMap = compose !== null && compose.files_source !== null;
+  const invalidMapping = idle && canMap && compose.files_source === 'invalid';
+  const foundElsewhere = idle && canMap && compose.files_source === 'none' && compose.candidates.length > 0;
+  const noDocker = idle && !compose.has_compose && !invalidMapping && !foundElsewhere && (!canMap || compose.files_source === 'none');
+  const openMap = () => {
+    onMapCompose?.();
+    setMapOpen(true);
+  };
 
 
   const renderStack = (stack: DockerStack) => (
@@ -372,11 +383,28 @@ export function ProjectDockerEnvironment({
           <p className="max-w-md text-sm text-muted-foreground">
             devteam looked for compose.yaml, compose.yml, docker-compose.yml and docker-compose.yaml in the project folder and found none.
           </p>
-          {onMapCompose !== undefined ? (
-            <Button variant="link" size="sm" onClick={onMapCompose}>
+          {canMap ? (
+            <Button variant="link" size="sm" onClick={openMap}>
               Map compose files
             </Button>
           ) : null}
+        </div>
+      ) : null}
+
+      {foundElsewhere || invalidMapping ? (
+        <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
+          <Container className="size-6 text-muted-foreground" aria-hidden="true" />
+          <h3 data-docker-heading="" tabIndex={-1} className="font-medium outline-none">
+            {invalidMapping ? 'The compose mapping does not work' : 'Found compose files in subfolders'}
+          </h3>
+          <p className="max-w-md text-sm text-muted-foreground">
+            {invalidMapping
+              ? (compose?.mapping_error ?? 'A mapped file is missing or not allowed.')
+              : `devteam found ${compose?.candidates.length ?? 0} in subfolders (${(compose?.candidates ?? []).slice(0, 3).join(', ')}${(compose?.candidates.length ?? 0) > 3 ? ', …' : ''}). Map them so Up and the stack view use them?`}
+          </p>
+          <Button variant="outline" size="sm" onClick={openMap}>
+            {invalidMapping ? 'Fix or clear the mapping' : 'Map compose files'}
+          </Button>
         </div>
       ) : null}
 
@@ -538,6 +566,19 @@ export function ProjectDockerEnvironment({
       ) : (
         <DiskUsageCard projectId={projectId} reloadKey={usageKey} />
       )}
+
+      <MapComposeDialog
+        open={mapOpen}
+        projectId={projectId}
+        compose={compose}
+        onClose={() => setMapOpen(false)}
+        onSaved={(result) => {
+          setMapOpen(false);
+          const cleared = result.ok && result.data.cleared;
+          toastAnswer({ ok: true }, `${cleared ? 'Compose mapping cleared' : 'Compose files mapped'}. Commit .dev-team-agents/project.json to share it.`, '', 'docker-map');
+          reloadAll();
+        }}
+      />
     </div>
   );
 }

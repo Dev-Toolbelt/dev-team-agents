@@ -947,6 +947,7 @@ describe('what the tab never offers', () => {
       .filter(([, value]) => typeof value === 'function' && vi.isMockFunction(value) && value.mock.calls.length > 0)
       .map(([key]) => key)
       .sort();
-    expect(called).toEqual(['gitBranches', 'gitLog', 'gitPrs', 'gitStatus', 'gitWorktrees']);
+    // The two additions are reads too: the cleanup preview (deletes nothing) and `docker status` for the worktree icons.
+    expect(called).toEqual(['dockerStatus', 'gitBranches', 'gitCleanupPreview', 'gitLog', 'gitPrs', 'gitStatus', 'gitWorktrees']);
   });
 });
