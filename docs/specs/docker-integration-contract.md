@@ -20,7 +20,13 @@ additive-only from the first release (ADR-0014).
 - Docker or Compose stderr never reaches `error`, `hint`, `details` or `warnings` raw: it goes through the
   endpoint sanitizer (userinfo, query and fragment dropped) and `tasks.clean_line`; a fixed reason is preferred.
 - Every `docker` leaf parser is built with `allow_abbrev=False` (as `integration call` is).
-- Service names accepted from the user or the app match `^[a-zA-Z0-9][a-zA-Z0-9._-]*$`; anything else → 2.
+- Service names accepted from the user or the app match `^[a-zA-Z0-9][a-zA-Z0-9._-]*$`; anything else → 2. Service names
+  read from `compose config` are kept only when they match the same pattern.
+- Project names accepted from the user or the app (`--project` of `clean`, `up`, `down`) match `^[a-z0-9][a-z0-9_-]*$` over the
+  whole string (`re.fullmatch`, so a trailing newline does not pass); anything else → 2.
+- Every `docker compose` write (`stop`, `up --apply`, `down`) runs with `cwd` set to the stack's normalized working directory
+  and takes its `-f` files only from local-environment § Discovery Order in that directory — never from a container's
+  `config_files` label.
 
 #### Shared objects
 
@@ -42,8 +48,14 @@ additive-only from the first release (ADR-0014).
 `tcp://` whose host is a loopback literal (`127.0.0.0/8`, `::1`) or `localhost`. Anything else, including an empty or
 unparsable endpoint, is `remote: true`.
 
-**`port`** — `{host_ip, host_port, container_port, protocol, all_interfaces, url}`. `all_interfaces` is `true` for
-`0.0.0.0` / `::` / empty host IP. `url` is `http://localhost:<host_port>` only for a TCP port; never a non-loopback host.
+**`port`** — `{host_ip, host_ips, host_port, container_port, protocol, all_interfaces, url}`. One entry per
+`(host_port, container_port, protocol)` of a service: bindings that differ only by host IP (the engine reports `0.0.0.0` and
+`[::]` separately for one published port) are merged into it. `host_ips` lists every merged host IP, IPv4 first, then
+IPv6, each group in the engine's order; `host_ip` is `host_ips[0]`. `all_interfaces` is `true` when any merged binding is
+on `0.0.0.0` / `::` / an empty host IP. `url` is `http://localhost:<host_port>` only for a TCP port; never a non-loopback
+host. Shape note: each element keeps every earlier field and gains `host_ips`; the list itself gets fewer elements (one
+per published port instead of one per address family). Entries are sorted by `host_port`, then `container_port`, then
+`protocol`.
 
 **`stack`** — one attributed compose project.
 
@@ -57,6 +69,7 @@ unparsable endpoint, is `remote: true`.
 | `isolated` | bool | Name equals `<base>-wt-<slug>` with `<base>` derived from `checkout_root` (docker-isolation § Step 2) |
 | `orphan` | bool | See *Orphan* below |
 | `shared_name` | bool | A container carrying this `project` label has a `working_dir` other than this stack's |
+| `config_files` | string[] | Absolute paths from local-environment § Discovery Order in the normalized `working_dir` (plus `docker-compose.worktree.yml` when `isolated`); `[]` when that directory is missing or unreadable. Never the container's `config_files` label. Used by `down` and the app's Down dialog |
 | `services` | `service[]` | Sorted by `service` |
 
 **`service`** — `{service, container, state, health, ports: port[], started_at, uptime_seconds}`. `state` is the engine's
@@ -102,14 +115,14 @@ unparsable endpoint, is `remote: true`.
 - **Errors**: unreadable path → 3. Docker unavailable is not an error: `engine.available: false`, exit 0, steps 2–3
   skipped, `name_source: default`.
 
-#### `devteam docker status [--path <dir> | --all] [--orphans] [--hint]` — covers S1–S9, S20–S22, S30–S32, S50, S53 — new
+#### `devteam docker status [--path <dir> | --all] [--orphans] [--hint]` — covers S1–S9, S20–S22, S30–S32, S50, S53, S72 — new
 
 - **Response**: `{engine, scope, path, checkouts, stacks: stack[], orphans, warnings}`
   - `checkouts`: `[{project_id, path, stacks: [project]}]`, one per checkout in scope, sorted by `path`, including a
     checkout with no stack (`stacks: []`, S4).
   - `scope`: `checkout` (default; the checkout of `--path`, default cwd, with its worktrees) or `all` (every registry checkout).
   - `orphans`: `null` without `--orphans`; with it, `stack[]` of `orphan: true` entries, never repeated in `stacks` (S5).
-  - `warnings`: sanitized strings — a remote-context line (S9) and one line per port with `all_interfaces` (S2).
+  - `warnings`: sanitized strings — a remote-context line (S9) and one line per merged port with `all_interfaces` (S2, S72).
 - **`--hint`** (hook-facing, text only; with `--json` → 2): resolves the endpoint first and makes **no engine call** when
   remote. Otherwise at most 2 lines, empty when there is nothing to report or Docker is unavailable; one overall deadline
   of **2 s** shared by every child it starts (`docker` and `git worktree list`), after which the running child's process
@@ -133,12 +146,34 @@ unparsable endpoint, is `remote: true`.
     step 2, keeping only ports) that is held: `{port, holder: {kind: "container" | "process" | "unknown", name, pid, project}}` (S18).
     A port held by this checkout's own stack is not a conflict.
 
-#### `devteam docker usage [--path <dir> | --all]` — covers S23–S25, S55 — new
+#### `devteam docker usage [--path <dir> | --all] [--full]` — covers S23–S25, S55, S73, S74 — new
 
-- **Response**: `{engine, projects: [{project_id, path, stacks, images_bytes, volumes_bytes, reclaimable_bytes}], unattributed: {images_bytes, volumes_bytes, build_cache_bytes}, totals: {images_bytes, volumes_bytes, build_cache_bytes, reclaimable_bytes}}`
-- Source: `docker system df -v` with named-field `--format`. Images and volumes are attributed by their
-  `com.docker.compose.project` label to an attributed, non-`shared_name` stack; the rest and all build cache go to
-  `unattributed` (S24). `reclaimable_bytes` = attributed volumes and images no container uses. Read-only (S25).
+- **Response**: `{engine, mode, projects: [{project_id, path, stacks, containers_bytes, images_bytes, volumes_bytes, volumes_count, reclaimable_bytes}], unattributed: {containers_bytes, images_bytes, volumes_bytes, build_cache_bytes}, totals: {containers_bytes, images_bytes, volumes_bytes, build_cache_bytes, reclaimable_bytes}}`
+  - Added by the 2026-11-30 amendment: `mode`, every `containers_bytes`, `volumes_count`. A byte field is an integer when
+    its mode measures it and `null` when it does not. The feature is in no release yet, so the int → int-or-null widening
+    needs no deprecation; ADR-0014 applies from the first release.
+- **`mode: "fast"`** (default). One overall deadline of **15 s** shared by every engine call, under the app's 20 s read
+  deadline; past it → 3, `details.reason: "timeout"`. Reads, all with named-field `--format`:
+  1. `docker ps -a --size --filter label=com.docker.compose.project --format` with `{{.ID}}`, `{{.Size}}` and the
+     `project` and `working_dir` labels → `containers_bytes`: the writable layer, the first number of `{{.Size}}`; its
+     `virtual` part is never added. Attributed per stack as in `status`; a `shared_name` stack's containers and unattributed
+     compose containers go to `unattributed`.
+  2. `docker image ls --filter label=com.docker.compose.project=<project> --format '{{.ID}}\t{{.Size}}'`, one call per
+     attributed, non-`shared_name` project → that project's `images_bytes`, deduplicated by image ID. Compose labels the
+     images it builds; a pulled image (`postgres:16`) carries no label and counts as `unattributed`.
+  3. `docker image ls --format '{{.ID}}\t{{.Size}}'` once → `totals.images_bytes`, deduplicated by ID;
+     `unattributed.images_bytes` = total − attributed. An image's size includes layers it shares with other images, so
+     these sums can exceed what the disk holds.
+  4. `docker volume ls --filter label=com.docker.compose.project --format '{{.Name}}\t{{.Label "com.docker.compose.project"}}'`
+     → `volumes_count` per project.
+  Not measured in this mode (`null`): every `volumes_bytes`, `build_cache_bytes` and `reclaimable_bytes`. The engine
+  sizes volumes only by walking each of them (`docker system df`), which is what took the first version past the app's
+  deadline, and build cache and "unused" come only from that same call.
+- **`mode: "full"`** (`--full`). `docker system df -v` with named-field `--format` and a 60 s timeout, plus step 1 for
+  containers. Images and volumes are attributed by their `com.docker.compose.project` label to an attributed,
+  non-`shared_name` stack; the rest and all build cache go to `unattributed` (S24). `reclaimable_bytes` = attributed
+  volumes and images no container uses. `volumes_count` as in step 4. The app never passes `--full`.
+- Read-only in both modes (S25).
 
 #### `devteam docker logs <service> [--path <dir>] [--tail N] [--since <d>] [--errors]` — covers S26–S29, S49, S55 — new
 
@@ -187,22 +222,124 @@ unparsable endpoint, is `remote: true`.
 - **Errors**: `--apply` on remote or unavailable → 3 as `stop`. Preview with Docker unavailable → exit 0,
   `engine.available: false`, `orphans: []`. `--path` on an unbound path → 3, `not_bound`; `--all` needs none.
 
-#### Provider ask rules — covers S41 — `permissions.py` (ADR-0032 amendment 2026-11-30)
+#### `devteam docker up [--apply] --path <dir> [--project <name>] [--expect <digest>]` — covers S62–S67, S70, S71, S79–S84 — new, write with `--apply`
+
+- **Canonical form**: literal argv begins `["docker", "up"]`, and when `--apply` is parsed it is argv[2]:
+  `devteam docker up --apply --path <dir> --project <name> --expect <digest>`. A parsed `apply` with any other argv → 2,
+  `non_canonical`, the canonical form in `hint` (S70). The same rule as `clean --apply`, so the Codex prefix
+  `devteam docker up --apply` is reliable; the ask-rule prefixes do not change. `--apply` without `--expect` → 2,
+  `expect_required`, before anything is read (S82).
+- **Target**, re-derived on every call (with `--apply`, from labels re-read right before compose runs):
+  1. With `--project <name>`: the attributed stack of this checkout or one of its worktrees whose `project` is `<name>`;
+     else this checkout's own `project` resolution (as `devteam docker project --path <dir>`) when its `project` is `<name>`
+     and `has_compose`; else 2, `details.reason: "unknown_project"`, `details.valid_projects` (sorted). So an apply that
+     names the previewed project fails rather than start a different one when the name changed in between (S65).
+  2. Without `--project`: the attributed stack whose working directory is the `--path` folder itself (`Ctx.own`) when there
+     is exactly one; more than one → 2, `project_required`, `details.valid_projects`; none → this checkout's `project`
+     resolution (`new_stack: true`).
+  The working directory is the stack's normalized `working_dir`, or the checkout root for a new stack.
+- **Refusals**, in both modes, before `compose config` runs and before any compose write:
+  - the working directory is an orphan's → 3, `orphan`, `hint` `devteam docker clean --orphans --path <dir>`;
+  - Discovery finds no compose file there → 3, `no_compose`;
+  - a new stack (no attributed stack matched) whose `project` resolution has `worktree` set, so the `--path` folder is a
+    worktree with no containers under its name → 3, `worktree_not_started`, `details.hint`
+    `skills/shared/worktree/references/docker-isolation.md` (creating its override is that file's job, in the agent session) (S81);
+  - a remote `include` or `extends` reference (below) → 3, `remote_include`, `details.references` (sanitized); `compose config`
+    is **not** run, since Compose would fetch the reference to evaluate it (S83);
+  - the project name is shared → 4, `shared_project_name`, `details.projects`, and `details.cause` naming which check fired.
+    Compose keys containers, volumes and networks by project name, so `up` with that name would adopt or recreate another
+    checkout's resources:
+    - `containers` — a container **in any state** carrying the project label has another `working_dir` (S66);
+    - `checkout` — another registered checkout or worktree (registry `all_checkouts` plus `git worktree list`) resolves to
+      the same project name (S80).
+  - leftover volumes or networks labelled `com.docker.compose.project=<name>` while no container of this working directory
+    carries the name are **not** a refusal: Compose does not label a volume with the folder that created it, so this
+    checkout's own volumes (kept by `stop` and `down`) cannot be told from another checkout's. They are reported as the
+    risk `{service: null, flag: "reuses_volumes", detail: <volume names, then networks>}`, listed first, and the user
+    confirms knowingly (S79, user decision 2026-12-01).
+- **`include` / `extends` scan**: before `compose config`, `up` reads the Discovery files as YAML for a top-level `include`
+  and each service's `extends.file`. Only the Discovery files themselves are scanned (one level): an included file's own
+  `include` or `extends` is not read by the scan. A reference is remote when it is a git reference, starts with `oci://`,
+  `http://` or `https://`, or contains `://` anywhere; any remote reference refuses the call (`remote_include`). Local
+  references, resolved against the file that names them, are listed as absolute paths in `included_files`.
+- **Preview reads**: the Discovery files, the stack's containers (from `status`), the project's labelled volumes and
+  networks, and `docker compose -p <project> -f <files…> config --format json` (timeout, stderr discarded,
+  `COMPOSE_PROJECT_NAME` unset). `config_digest` is the sha256 hex of that command's stdout, the bytes as returned. Only
+  service names and the risk inputs below are kept; `environment`, `env_file` contents, labels and every other key are
+  never kept or printed (S49 holds).
+- **`risks`**: `[{service, flag, detail}]`, the shapes local-environment § Start flags for `/devteam:up`. `detail` is `null`
+  for a flag with nothing to add. Sorted by `service`, then `flag` (S84):
+  - `privileged`; `host_root_mount` (a bind source of `/`); `docker_socket_mount` (a bind source ending in `docker.sock`);
+    `network_mode_host`; `pid_host`; `cap_add` (`detail`: the capabilities); `build` (`detail`: the context relative to the
+    working directory, since Dockerfile steps run when the image is missing); `all_interfaces_port` (`detail`: the
+    published port, when its host IP is empty, `0.0.0.0` or `::`);
+  - `socket_mount` (`detail`: the source) — a bind source ending in `.sock` other than `docker.sock`, or under `/run` or `/var/run`;
+  - `npipe_mount` (`detail`: the source) — a Windows named pipe as a mount source;
+  - `sensitive_mount` (`detail`: the source) — a bind source equal to or under `$HOME` itself (a subfolder of the working
+    directory is not), `/etc`, `/proc`, `/sys`, `/dev`, `/root`, `/boot` or `/var/lib/docker`;
+  - `bind_outside_checkout` (`detail`: the source) — a bind source outside the working directory not already flagged above;
+  - `volume_driver_bind` (`detail`: the volume) — a top-level volume whose `driver_opts` bind a host `device`;
+  - `devices` (`detail`: the devices);
+  - `security_opt_unconfined` (`detail`: the option) — `seccomp:unconfined`, `apparmor:unconfined`, `label:disable` or
+    `systempaths=unconfined`;
+  - `userns_host`, `ipc_host`, `uts_host`, `cgroup_host`;
+  - `shared_namespace` (`detail`: the value) — a `container:` or `service:` value of `network_mode`, `pid` or `ipc`;
+  - `build_ssh`, `build_network_host`, `build_entitlements` (`detail`: the entitlements);
+  - `privileged_hook` — a `post_start` or `pre_stop` hook with `privileged: true`.
+- **Apply**: the target and the refusals above run again on labels re-read now; then `compose config` runs again, and a
+  digest other than `--expect` → 4, `config_changed`, and nothing starts (S82). Then
+  `docker --context <ctx> compose -p <project> -f <files…> up -d`, `cwd` the working directory,
+  `COMPOSE_REMOVE_ORPHANS=false`, timeout **900 s** (a missing image may be pulled or built under Compose's default
+  `pull_policy: missing`). Never `--build`, `--pull`, `--force-recreate`, `--remove-orphans`, `--renew-anon-volumes`. On
+  timeout the compose process group is killed and the project is listed in `failed` with `reason: "timeout"`. When the
+  re-read after a failed or timed-out `compose up` itself fails (Docker unavailable), the response keeps `failed` and
+  reports `started: []` instead of raising.
+- **Response**: `{engine, path, applied, project, name_source, new_stack, working_dir, worktree, config_files, included_files, config_digest, services: [{service, state, build}], risks, started: [service], failed: [{project, kind, name, reason}]}`.
+  `name_source` is `attributed` for an existing stack, else the `project` resolution's value. `state` is the engine state
+  of the service's container, `null` when none exists. `working_dir`, `config_files` and `included_files` pass through the
+  sanitizer. Preview: `applied: false`, `started: []`. After apply, `started` lists the services whose container runs,
+  re-read from labels. Exit 1 when `failed` is not empty.
+- **Errors**: path not a bound checkout → 3, `not_bound`. `--apply` on a remote context → 3, `remote_context`,
+  `details.endpoint` (sanitized); a preview there runs as a read and changes nothing. Docker unavailable: `--apply` → 3,
+  `details.reason` = `engine.reason`; a preview → exit 0, `engine.available: false`, `project: null`, `services: []`,
+  `risks: []`, `included_files: []`, `config_digest: null`. `compose_version` null → 3, `compose_missing`, in both modes (the
+  preview needs `compose config`). `compose config` failing (unreadable or invalid compose files) → 3, `config_unreadable`,
+  in both modes: nothing starts from a configuration the preview could not show.
+
+#### `devteam docker down --path <dir> --project <name>` — covers S68–S71 — new, write
+
+- **Canonical form**: literal argv begins `["docker", "down"]`; otherwise 2, `non_canonical`, `hint`
+  `devteam docker down --path <dir> --project <name>`. `--project` is required.
+- **Target**: the attributed stack of this checkout or one of its worktrees whose `project` is `<name>`, from labels re-read
+  right before the call; else 2, `unknown_project`, `details.valid_projects`. Refusals as `up`: `orphan` → 3 (use `clean`),
+  `no_compose` → 3, `shared_name` → 4, `shared_project_name` — the `containers` cause only; `down` does not run `up`'s
+  volume, checkout, worktree, `include` or digest checks.
+- **Behaviour**: `docker --context <ctx> compose -p <project> -f <files…> down`, `cwd` the working directory,
+  `COMPOSE_REMOVE_ORPHANS=false`, the same timeout as `stop` — never `-v`, `--rmi`, `--remove-orphans`. Other stacks of the
+  checkout, its worktrees included, are not touched. `stop` is unchanged and still brings down every stack of the checkout
+  itself.
+- **Response**: `{engine, path, project, working_dir, worktree, config_files, stopped: [service], failed: [{project, kind, name, reason}], volumes_kept: true}`.
+  Exit 1 when `failed` is not empty.
+- **Errors**: `not_bound`, `remote_context`, Docker unavailable and `compose_missing` as `up --apply`.
+
+#### Provider ask rules — covers S41, S71 — `permissions.py` (ADR-0032 amendments 2026-11-30)
 
 | Provider | Rule text |
 |---|---|
-| claude | `Bash(devteam docker stop)`, `Bash(devteam docker stop *)`, `Bash(devteam docker clean --apply)`, `Bash(devteam docker clean --apply *)` in `permissions.ask` |
-| opencode | the same four patterns, each `"ask"`, in `permission.bash` |
-| codex | `prefix_rule(pattern = ["devteam", "docker", "stop"], decision = "prompt")`, `prefix_rule(pattern = ["devteam", "docker", "clean", "--apply"], decision = "prompt")` |
+| claude | `Bash(devteam docker stop)`, `Bash(devteam docker stop *)`, `Bash(devteam docker clean --apply)`, `Bash(devteam docker clean --apply *)`, `Bash(devteam docker up --apply)`, `Bash(devteam docker up --apply *)`, `Bash(devteam docker down)`, `Bash(devteam docker down *)` in `permissions.ask` |
+| opencode | the same eight patterns, each `"ask"`, in `permission.bash` |
+| codex | `prefix_rule(decision = "prompt")` with `pattern` `["devteam", "docker", "stop"]`, `["devteam", "docker", "clean", "--apply"]`, `["devteam", "docker", "up", "--apply"]` and `["devteam", "docker", "down"]` |
 
 `permissions.py` stays the one source of rule text; merged on bind/sync and by the delegated installers via
 `scripts/lib/permission_rules.py`, removed on unbind, exactly as the existing integration rules. A preview
-(`clean` without `--apply`) and every read match no rule.
+(`clean` or `up` without `--apply`) and every read match no rule.
 
 #### Client classification — `compat.py`
 
 `("docker", "project" | "status" | "doctor" | "usage" | "logs")` → `READ_ONLY`; `("docker", "stop")`,
-`("docker", "clean")` → `STORE_NEUTRAL` (they change the engine, no declared store shape). Account gate: not exempt.
+`("docker", "clean")`, `("docker", "up")`, `("docker", "down")` → `STORE_NEUTRAL` (they change the engine, no declared
+store shape; `up` is classified per command, its preview included, as `clean` is). `up` and `down` follow `stop` for
+`NEEDS_MACHINE_LAYOUT`. Account gate: not exempt.
 
 #### Session-start hint — covers S30–S33
 
@@ -210,7 +347,7 @@ unparsable endpoint, is `remote: true`.
 `docker` are on `PATH` and the project root holds a compose file; each output line is enqueued through
 `scripts/hooks/lib/context-hints.sh` (ADR-0048 caps apply). The hook waits no longer than the command's 2 s deadline.
 
-#### Desktop app IPC — covers S53–S60
+#### Desktop app IPC — covers S53–S57, S59, S60, S75–S78, S82, S84
 
 Handlers in `app/src/main/dockerIpc.ts`. Each runs the CLI with an argv array (no shell) and `--json`. `<root>` is
 resolved in the main process from a registered project id — never a renderer path. `<service>` must match the service
@@ -223,11 +360,17 @@ pattern and appear in the main process's last `status` body for that project; `<
 | `docker:logs` | project id, service, n, errorsOnly | `docker logs <service> --path <root> --tail <n> [--errors] --json` |
 | `docker:stop` | project id | runs `status`, shows a **native** `dialog.showMessageBox` naming the stacks and that volumes are kept; on confirm `docker stop --path <root> --json` |
 | `docker:cleanOrphans` | project id, wantVolumes | runs the preview `docker clean --orphans --path <root> --json`, shows a native dialog listing the stacks; when `wantVolumes`, a **second** native dialog listing the volumes; on confirm `docker clean --apply --orphans --path <root> --project <each confirmed> [--volumes] --json` |
+| `docker:up` | project id, stack project name or `null` | the name must be `null` (the checkout's own stack or a new one) or a `stacks[].project` of the main process's last `status` body for that project; runs the preview `docker up --path <root> [--project <name>] --json`; shows a **native** dialog built from the preview body (working directory, `config_files`, `included_files`, services, `risks`; type `warning` when `risks` is not empty); on confirm `docker up --apply --path <root> --project <preview.project> --expect <preview.config_digest> --json`, the digest of the preview the dialog showed, never one the renderer sends |
+| `docker:down` | project id, stack project name | the name must be a `stacks[].project` of the main process's last `status` body for that project; runs `status` again and shows a **native** dialog built from that stack's entry (working directory, `config_files`, services, volumes and images kept); on confirm `docker down --path <root> --project <name> --json` |
 | `docker:openPort` | project id, service, host port | checks the port against the main process's last `status` body for that project (TCP, `url` exactly `http://localhost:<port>`), then `shell.openExternal(url)`; anything else is refused |
 
-`docker:stop` and `docker:cleanOrphans` resolve to `{outcome: "cancelled"}` when a native dialog is dismissed and `{outcome: "done", body}` after the CLI ran (the body may carry `failed`); a CLI failure resolves as the app's `OperationResult` failure (`ok: false` with the envelope's `error`), like every other channel. Logs list only this checkout's own services. The confirmations follow the existing `confirmConsent` pattern in `app/src/main/ipc.ts`. The renderer renders log
+`docker:stop`, `docker:cleanOrphans`, `docker:up` and `docker:down` resolve to `{outcome: "cancelled"}` when a native dialog is dismissed and `{outcome: "done", body}` after the CLI ran (the body may carry `failed`); a CLI failure resolves as the app's `OperationResult` failure (`ok: false` with the envelope's `error`), like every other channel. Logs list only this checkout's own services. The confirmations follow the existing `confirmConsent` pattern in `app/src/main/ipc.ts`. The renderer renders log
 lines as plain text only (no HTML, no ANSI-to-HTML). Port links open only loopback `url` values. Stop and clean are
-disabled when `engine.available` is false or `engine.remote` is true (S59). No channel starts a stack (S58).
+disabled when `engine.available` is false or `engine.remote` is true (S59); Up and Down follow S78. Only `docker:up` starts
+a stack, and only after its native dialog (S76, S77). One action per project runs at a time (the main process's `busy`
+set covers all four writes). Deadlines: the `up` preview uses the read deadline; `docker up --apply` uses **16 min**, above
+the CLI's 900 s compose timeout so the CLI reports a timeout before the app kills it; `down` uses the write deadline, as
+`stop` does.
 
 ### Schema
 none — no store record is added; `MACHINE_LOCAL_RECORDS` is unchanged (ADR-0081 § 5).
@@ -235,7 +378,9 @@ none — no store record is added; `MACHINE_LOCAL_RECORDS` is unchanged (ADR-008
 ### Error Format
 The CLI envelope in `CLAUDE-md/cli.md` § The `--json` contract and its exit-code table (1 findings, 2 usage,
 3 environment, 4 conflict). Refusals carry `details.reason` from: `not_bound`, `remote_context`, `not_installed`,
-`daemon_down`, `permission_denied`, `timeout`, `non_canonical`, `shared_project_name`, `no_stack`. A `failed` entry's
+`daemon_down`, `permission_denied`, `timeout`, `non_canonical` (2), `shared_project_name` (4; on `up` with `details.cause`), `no_stack`, and since the
+2026-11-30 amendments `unknown_project` (2), `project_required` (2), `expect_required` (2), `no_compose` (3), `orphan` (3),
+`compose_missing` (3), `config_unreadable` (3), `worktree_not_started` (3), `remote_include` (3), `config_changed` (4). A `failed` entry's
 `reason` is free text from that same sanitizer (for example a network still attached to a container outside the set).
 
 ### Dependency Order
@@ -245,6 +390,12 @@ The CLI envelope in `CLAUDE-md/cli.md` § The `--json` contract and its exit-cod
    the same change (the client-gate test fails on an unclassified command).
 3. Skill and command delegation, the session-start hint, the ask rules — need the CLI surface fixed.
 4. The app tab last — it consumes the frozen JSON shapes.
+5. Amendment 2026-11-30: the `port` merge, `stack.config_files`, the fast `usage`, `up`, `down`, their `compat.py` rows,
+   ask rules and `test_json_contract.py` fixtures in one CLI change, every provider in `ALL_PROVIDERS` covered; then the
+   app's IPC channels and the renamed tab.
+6. Amendment 2026-11-30 (`up` review fixes): the `include` scan, `config_digest` and `--expect`, the shared-name causes,
+   `worktree_not_started` and the larger risk list in `docker.py` with their `test_json_contract.py` fixtures first; the
+   app's `docker:up` digest pass-through and dialog after, since they consume `config_digest` and `included_files`.
 
 ### Open Points
 - none
@@ -255,3 +406,5 @@ The CLI envelope in `CLAUDE-md/cli.md` § The `--json` contract and its exit-cod
 - 2026-11-30 | software-architect | App IPC: `docker:status` also returns the `project` body when no stack runs; new `docker:openPort` (main-validated loopback open); stop/clean resolve `{outcome}`; logs stay checkout-only | ui-ux-designer step 9a questions
 - 2026-11-30 | software-architect | App IPC failures resolve as `OperationResult` (`ok: false`) instead of rejecting | consistency with the app's existing channels and toast flow (frontend-developer step 9b)
 - 2026-11-30 | backend-developer | `clean` also skips (`shared_project_name`) an orphan whose isolated name a live worktree of any registry checkout derives; `usage` size cells accept human sizes; `_bind_probe` counts only `EADDRINUSE` (and `EADDRNOTAVAIL` for a non-local host IP); `docker clean` joins `NEEDS_MACHINE_LAYOUT`; no `--json` shape change | approved review fixes
+- 2026-11-30 | software-architect | New writes `up` (preview-first, canonical `docker up --apply`, target attributed or the checkout's own resolution, `risks`, 900 s compose timeout) and `down` (one attributed stack, worktree stacks included); reasons `unknown_project`, `project_required`, `no_compose`, `orphan`, `compose_missing`; ask rules for both on every provider; `port` entries merged per `(host_port, container_port, protocol)` with `host_ips`; `stack.config_files`; `usage` fast mode by default (`ps --size`, label-filtered `image ls`, `volume ls`, 15 s deadline) with `--full` keeping `system df -v`, new `mode`, `containers_bytes`, `volumes_count`, unmeasured bytes `null`; IPC `docker:up` and `docker:down` with native dialogs | User decision reversing ADR-0081's start-stays-in-chat scope cut (ADR-0081 amendment 2026-11-30); `usage` exceeded the app's 20 s read deadline; duplicate IPv4/IPv6 port rows
+- 2026-11-30 | software-architect | `up` review fixes: `shared_project_name` on `up` gains `details.cause` (`containers`, `checkout`; leftover volumes became the `reuses_volumes` risk on 2026-12-01); new refusals `worktree_not_started` (3, `details.hint`), `remote_include` (3, `details.references`, `compose config` not run), `config_changed` (4) and `expect_required` (2); preview fields `config_digest` (sha256 of `compose config --format json` stdout) and `included_files`; `up --apply` requires `--expect <digest>`; fifteen new `risks` flags; `Ctx.own` wording for the no-`--project` target; a failed re-read after `compose up` keeps `failed`; project names fully matched, `compose config` service names filtered, `working_dir`/`config_files`/`included_files` sanitized; Error Format lists every reason with its exit code; IPC `docker:up` passes the previewed digest and lists `included_files` | security-specialist findings 1–6, software-architect finding 1 (ADR-0081 "what it does not cover"), backend-reviewer finding 1 and the user's approval of the digest, risk-list and `include` decisions

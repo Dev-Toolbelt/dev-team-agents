@@ -10,7 +10,7 @@ depends_on: [prompt-recall.md, v4-app-and-distribution.md]
 As a developer whose projects and worktrees run compose stacks on my machine, I want one command, read by me, my agents and the desktop app, that says which stacks belong to which checkout, whether they are healthy, what they cost on disk and which are left over, so that nobody guesses, starts a duplicate stack, or stops another checkout's stack by mistake.
 
 ### Context
-`skills/devops/local-environment/SKILL.md` (compose project identity, start, stop), `skills/shared/worktree/references/docker-isolation.md` (isolated `-wt-` stacks per worktree, ADR-0061) and `skills/devops/docker-dev/SKILL.md` describe how agents work with Docker today, but each agent re-derives the stack identity and state by hand. This spec adds a `devteam docker` subcommand that is the single answer to those questions, for the terminal, the chat flows (`/devteam:up`, `/devteam:down`), the session-start hint and a new Environment tab in the desktop app.
+`skills/devops/local-environment/SKILL.md` (compose project identity, start, stop), `skills/shared/worktree/references/docker-isolation.md` (isolated `-wt-` stacks per worktree, ADR-0061) and `skills/devops/docker-dev/SKILL.md` describe how agents work with Docker today, but each agent re-derives the stack identity and state by hand. This spec adds a `devteam docker` subcommand that is the single answer to those questions, for the terminal, the chat flows (`/devteam:up`, `/devteam:down`), the session-start hint and a new Docker tab in the desktop app.
 
 #### Terms
 
@@ -19,7 +19,7 @@ As a developer whose projects and worktrees run compose stacks on my machine, I 
 - **Worktree location** — a path, compared component by component, under `<checkout>/<worktree_path>` (the `worktree_path` preference, default `.worktrees`) of a bound checkout.
 - **Orphan stack** — an isolated stack, named from that checkout, whose worktree directory is known to be gone: it does not exist (an unreadable or unmounted path is not "gone"), the checkout itself is readable, and git no longer lists the worktree or lists it as prunable.
 - **Local engine** — an engine reached through a local socket or named pipe, or a `tcp://` endpoint on a loopback address. An `ssh://` endpoint or a non-loopback `tcp://` endpoint is a **remote context**.
-- **Write command** — `stop` and `clean --apply`. Every other `devteam docker` command is a read command.
+- **Write command** — `stop`, `clean --apply`, `up --apply` and `down`. Every other `devteam docker` command, `up` without `--apply` included, is a read command.
 
 #### Engines
 
@@ -30,12 +30,13 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - No command acts on a container, network or volume that is not part of an attributed stack.
 - No command prints a container's full environment, and no output carries an environment value.
 - No command runs `sudo`, mounts the Docker socket, prunes globally, or removes images.
-- `stop` never removes volumes.
+- `stop` and `down` never remove volumes or images.
+- `up` never forces a build, a pull or a recreate (no `--build`, `--pull`, `--force-recreate`).
 
 ### Links
 - **PRD rules**: none — no PRD (development layout)
 - **Contract**: `docs/specs/docker-integration-contract.md` (software-architect; the spec-gate Gate Rule fires: two layers and a new CLI surface)
-- **Flow**: none — one tab in the existing per-project app view; its confirmations are stated in S56–S57
+- **Flow**: none — one tab in the existing per-project app view; its confirmations are stated in S56–S57 and S76–S77
 
 ### Acceptance Criteria
 
@@ -85,6 +86,11 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - Given the active engine endpoint is a remote context
 - When a read command runs
 - Then it runs and its output carries a warning naming the remote endpoint
+
+**Scenario S72: one port row per published port**
+- Given a service whose port 8080 is published on both `0.0.0.0` and `[::]` to container port 80/tcp
+- When `status` runs
+- Then the service lists one port 8080 → 80/tcp, flagged as reachable from other machines, and the warnings carry one line for it, not two
 
 #### F2 — project
 
@@ -162,8 +168,8 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 
 **Scenario S23: disk by bound project**
 - Given images, volumes and build cache created by the stacks of two bound projects
-- When `devteam docker usage` runs
-- Then it reports, per bound project, the disk used by images, volumes and build cache, attributed through compose labels, and a reclaimable estimate
+- When `devteam docker usage --full` runs
+- Then it reports, per bound project, the disk used by containers, images and volumes, attributed through compose labels, the build cache, and a reclaimable estimate
 
 **Scenario S24: usage that belongs to no bound project**
 - Given disk used by images and volumes that carry no label attributing them to a bound checkout
@@ -174,6 +180,16 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - Given any engine state
 - When `usage` runs
 - Then nothing is removed, stopped or pruned
+
+**Scenario S73: usage answers quickly by default**
+- Given an engine with large volumes, on which reading every volume's size takes longer than the app waits for a read
+- When `devteam docker usage` runs without `--full`
+- Then it answers within its own deadline with, per bound project, the size of its containers and of the images it built and how many volumes it has, and it reports volume sizes, build cache and the reclaimable estimate as not measured, never as zero
+
+**Scenario S74: usage past its deadline**
+- Given an engine that does not answer the quick reads within the deadline the contract sets
+- When `usage` runs without `--full`
+- Then it reports a timeout as the reason and returns before the app gives up on it
 
 #### F6 — logs
 
@@ -281,6 +297,88 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - When `stop` or `clean --apply` runs
 - Then it reports the reason and changes nothing
 
+#### F10 — up and down
+
+**Scenario S62: up previews by default**
+- Given a bound checkout with a compose file and no stack
+- When the user runs `devteam docker up --path <checkout>`
+- Then it lists the compose files it found in the checkout, the local files they include or extend, the project name, a digest of the evaluated configuration, the services that would start and every risky setting of S84, and nothing starts
+
+**Scenario S63: up starts the checkout's stack**
+- Given the same checkout
+- When `devteam docker up --apply --path <checkout> --project <the previewed name> --expect <the previewed digest>` runs
+- Then the stack starts detached with the files and name the preview showed, on the local engine, without forcing a build, a pull or a recreate, and the output lists the services that run
+
+**Scenario S64: up restarts a worktree stack from its own folder**
+- Given an isolated worktree stack of this checkout whose containers exist but are stopped
+- When `up --apply --path <checkout> --project <that stack>` runs
+- Then the compose files are the ones found in that worktree's folder (its worktree override included), never a path read from a container label, and only that stack starts
+
+**Scenario S65: up acts only on what was previewed**
+- Given a project name that is neither a stack of this checkout or its worktrees nor this checkout's own project name, or one that changed after the preview
+- When `up --apply --path <checkout> --project <name>` runs
+- Then it is refused with the valid project names listed, and nothing starts
+
+**Scenario S66: up refuses a name another checkout uses**
+- Given another checkout's containers, running or stopped, carry the project name this checkout would start
+- When `up` runs, with or without `--apply`
+- Then it is refused as sharing its project name with another checkout, and nothing of either stack changes
+
+**Scenario S67: up without a folder or a compose file**
+- Given a stack whose worktree folder is gone, or a working folder with no compose file
+- When `up` runs for it
+- Then it is refused with that reason (an orphan points to `clean --orphans`), and nothing starts
+
+**Scenario S79: up shows leftover volumes under the name as a risk**
+- Given volumes or networks labelled with the project name this checkout would start, and no container of this checkout carrying that name (this checkout's own stack was taken down, or another checkout's stack is down)
+- When `up` runs, with or without `--apply`
+- Then the preview lists a `reuses_volumes` risk naming them, first in the risk list, and the stack starts only on the user's confirmation; it is not refused
+
+**Scenario S80: up refuses a name another checkout or worktree resolves to**
+- Given another registered checkout, or a worktree git lists, whose project name resolves to the same name as this checkout's
+- When `up` runs, with or without `--apply`
+- Then it is refused as sharing its project name with that checkout, and nothing starts
+
+**Scenario S81: up does not start a worktree that has no containers**
+- Given `--path` is a worktree whose isolated stack has no containers left
+- When `up` runs, with or without `--apply`
+- Then it is refused as a worktree not started yet, pointing to the worktree Docker isolation guide, and nothing starts
+
+**Scenario S82: up starts only the configuration that was previewed**
+- Given a preview that returned a configuration digest, and a compose file, an included file or an `.env` value that changed after it
+- When `up --apply` runs with that digest, or without `--expect`
+- Then the first is refused as a changed configuration and the second as a missing digest, and nothing starts in either
+
+**Scenario S83: up refuses a remote include or extends**
+- Given a compose file whose `include` or a service's `extends` names a git, `oci://`, `http(s)://` or other `://` reference
+- When `up` runs, with or without `--apply`
+- Then it is refused naming the references, Compose never evaluates the configuration, and nothing is fetched or starts
+
+**Scenario S84: up flags every risky setting it can read**
+- Given services with any of: privileged mode; a bind of `/`, the Docker socket, another socket, a named pipe, `$HOME`, `/etc`, `/proc`, `/sys`, `/dev`, `/root`, `/boot` or `/var/lib/docker`, or any other path outside the working folder; a volume whose driver binds a host device; devices; added capabilities; an unconfined security option; host network, PID, IPC, UTS, user or cgroup namespace, or one shared with another container or service; a build context, build SSH, host build network or build entitlements; a privileged lifecycle hook; a port on all interfaces
+- When `up` previews
+- Then each one appears as a risk with its service and the value that triggered it, in a stable order
+
+**Scenario S68: down brings one stack down and keeps its data**
+- Given this checkout's stack and one of its worktree stacks both running
+- When `devteam docker down --path <checkout> --project <the worktree stack>` runs
+- Then only that stack is brought down, with the files found in its own folder; its volumes and images are kept, and the other stack keeps running
+
+**Scenario S69: down refuses what it cannot attribute**
+- Given a project name that is not a stack of this checkout or its worktrees, a stack whose name another checkout also uses, or an orphan stack
+- When `down --path <checkout> --project <name>` runs
+- Then it is refused with the reason (the valid names, the shared name, or `clean --orphans` for the orphan), and nothing changes
+
+**Scenario S70: canonical form, remote context and unavailable engine on up and down**
+- Given `devteam docker up --path . --apply`, or a remote context, or Docker absent, down or denied
+- When `up --apply` or `down` runs
+- Then the first is refused naming `devteam docker up --apply --path .`, the second names the remote endpoint, the third reports the reason, and nothing changes in any of them
+
+**Scenario S71: provider ask rules gate up and down**
+- Given a project bound for each provider in `ALL_PROVIDERS`
+- When an agent runs `devteam docker up --apply …` or `devteam docker down …`
+- Then the provider asks the user before the command runs; `devteam docker up` without `--apply` runs without asking
+
 #### Attribution edge cases
 
 **Scenario S45: Windows-style working_dir**
@@ -325,11 +423,11 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - When this feature ships
 - Then no new `/devteam:*` command exists; the chat surface is `/devteam:up` and `/devteam:down`
 
-#### F9 — desktop app Environment tab
+#### F9 — desktop app Docker tab
 
 **Scenario S53: status table**
 - Given a bound project with a running stack
-- When the user opens the project's Environment tab
+- When the user opens the project's Docker tab
 - Then it shows a table of stacks and services with state, health, ports and uptime, taken from `devteam docker status`
 
 **Scenario S54: loopback port links only**
@@ -352,23 +450,47 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - When the user clicks Clean orphans
 - Then the dialog shows the `clean --orphans` preview; a confirm runs `clean --apply --orphans` for exactly the confirmed stacks; the confirmation dialogs are the app's own native dialogs, not page content; volume removal is a separate, unchecked-by-default choice with its own confirmation
 
-**Scenario S58: no start from the app**
+**Scenario S58 [retired 2026-11-30]: no start from the app**
+- Retired by the user's decision recorded in ADR-0081's 2026-11-30 amendment; S76 and S77 replace it
 - Given any stack state
-- When the Environment tab renders
-- Then it offers no control to start a stack
+- When the Docker tab renders
+- Then (no longer required) it offers no control to start a stack
 
 **Scenario S59: unavailable engine or remote context in the app**
 - Given Docker absent, down, denied, or a remote context
 - When the tab renders
-- Then it shows the reason from the CLI, and on a remote context the Stop and Clean orphans buttons are disabled with that reason
+- Then it shows the reason from the CLI, and on a remote context the Stop, Clean orphans, Up and Down buttons are disabled with that reason
 
 **Scenario S60: every action goes through the CLI**
 - Given any read or action in the tab
 - When it runs
 - Then it is a `devteam docker` call; the app never calls the Docker engine directly
 
+**Scenario S75: the tab is named Docker**
+- Given a bound project
+- When the user opens its settings
+- Then the Docker section is a tab labelled "Docker"
+
+**Scenario S76: Up and Down per stack, each confirmed natively**
+- Given a stack card in the Docker tab, of this checkout or of one of its worktrees
+- When the user clicks its Up or Down button
+- Then the app's own native dialog, not page content, lists the stack's working folder, compose files and services (and, for Up, every risky setting from S62); only a confirm runs `devteam docker up --apply` or `devteam docker down` for exactly that stack, and Cancel changes nothing
+
+**Scenario S77: Up for a checkout with no stack**
+- Given a bound project with a compose file and no stack
+- When the Docker tab renders
+- Then it shows an Up button where it used to point to `/devteam:up`, and a confirmed Up starts the checkout's stack as in S63
+
+**Scenario S78: Up and Down disabled with a visible reason**
+- Given Docker unavailable, a remote context, Compose v2 missing, a stack whose name another checkout uses, a stack folder with no compose file, a stack whose services all run (Up only), or another action in flight
+- When the Docker tab renders
+- Then the affected Up and Down buttons are disabled and the reason is shown as text beside them
+
 ### Out of Scope
-- Starting a stack from the app or from `devteam docker` (stays in `/devteam:up`)
+- Forcing a build, a pull or a recreate on `up` (`--build`, `--pull`, `--force-recreate`)
+- Running a project's start wrapper (a `make up`, a script) from the app or `devteam docker up`; that stays in `/devteam:up`
+- Starting a worktree stack that has no containers left (its override file is created in the agent session, docker-isolation; `up` refuses it, S81)
+- Removing volumes or images on `down`
 - Podman and any engine without a Docker-compatible CLI
 - Acting on a remote engine
 - Removing images, global prune, or any cleanup of resources not attributed to a bound checkout
@@ -381,3 +503,6 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - **Blocks**: none
 
 ### Amendment Log
+- 2026-11-30 | software-architect | Added F10 (S62–S71: `up` preview and apply, `down` per stack, refusals, canonical form, ask rules), S72 (one port row per published port), S73–S74 (fast `usage`), S75–S78 (tab renamed Docker, Up/Down per stack, Up for a checkout with no stack, disabled reasons); S23 now names `usage --full`; S53 and S59 reworded for the Docker tab and its Up/Down buttons; S58 retired; Terms, safety invariants, Links and Out of Scope follow | User decision reversing ADR-0081's start-stays-in-chat scope cut (ADR-0081 amendment 2026-11-30); `usage` exceeded the app's 20 s read deadline; duplicate IPv4/IPv6 port rows
+- 2026-11-30 | software-architect | Added S79 (leftover volumes or networks under the name), S80 (another checkout or worktree resolves to the name), S81 (worktree with no containers not started), S82 (configuration digest required and checked), S83 (remote `include`/`extends` refused), S84 (larger risk list); S62 now lists included files, the digest and S84's risks; S63 passes the previewed name and digest | `up` review fixes: security-specialist findings 1–4, software-architect finding 1, user approval of the digest, risk-list and `include` decisions
+- 2026-12-01 | main conversation | S79 reworded: leftover volumes or networks under the name are the `reuses_volumes` risk, not a refusal | A refusal blocked Down followed by Up on the same stack, since Compose volumes carry no working-directory label; user decision
