@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The code-sent message tells the user to wait a minute before asking again** (`auth otp start`, `auth password reset --send-code`). It stays identical for known and unknown addresses.
+- **`auth login --google/--github` and `auth profile link` refuse a provider the account service has disabled** before opening the browser: exit 3, `details.reason: "provider_disabled"`, with a hint to use `devteam auth login --email`. One `GET /auth/v1/settings` per sign-in; any failure of that call proceeds as before.
+- **`devteam auth status` reports `environment: "test-seam"` while the test seam is active**, instead of the configured environment. Key and shape are unchanged; outside the seam the value is the configured environment as before.
+
 ---
 
 ## [2.52.0] - 2026-11-30
@@ -29,9 +34,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Three notifications are no longer raised:** `symlinks.broken` (the agent still gets the `[DEVTEAM:SYMLINK_BROKEN]` marker), `docs.project_stale` and `health_check.stale`.
 
 ### Fixed
-- **The code-sent message tells the user to wait a minute before asking again** (`auth otp start`, `auth password reset --send-code`). It stays identical for known and unknown addresses.
-- **`auth login --google/--github` and `auth profile link` refuse a provider the account service has disabled** before opening the browser: exit 3, `details.reason: "provider_disabled"`, with a hint to use `devteam auth login --email`. One `GET /auth/v1/settings` per sign-in; any failure of that call proceeds as before.
-- **`devteam auth status` reports `environment: "test-seam"` while the test seam is active**, instead of the configured environment. Key and shape are unchanged; outside the seam the value is the configured environment as before.
 - **A release no longer ends red on the Homebrew formula PR.** The `open-formula-pr` job of `release.yml` tried to open a pull request with the formula bump, which the organisation does not allow GitHub Actions to do, so every `vX.Y.Z` run failed there even when everything it published was fine. The job is removed: `packaging/homebrew/devteam.rb` stays a template on main, as its tests require, and the verified formula goes only to the tap. `packaging/README.md` and ADR-0028 no longer ask for that permission or for a formula PR to be merged. The `release/homebrew-formula-*` branches earlier releases pushed are left in place.
 
 ### JSON contract
