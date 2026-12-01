@@ -349,7 +349,22 @@ describe.skipIf(skip)('the status, usage and logs handlers', () => {
     expect(await joined()).toEqual(['docker status --path /work/proj one --orphans --json', 'docker project --path /work/proj one --json']);
   });
 
-  it('[spec:docker-integration#S53] skips the project read when stacks exist', async () => {
+  it('[spec:docker-integration#S53] reads the project when an own stack has no compose files, so the mapping control can show', async () => {
+    const running = rig({ FAKE_DOCKER_STATUS: status({ stacks: [stack({ config_files: [] })] }), FAKE_DOCKER_PROJECT: { has_compose: false, files_source: 'none', candidates: ['infra/compose.yml'] } });
+    const answer = await running.handlers.status('proj-1');
+    expect(answer.ok && answer.data.status.stacks).toHaveLength(1);
+    expect(answer.ok && answer.data.project?.files_source).toBe('none');
+    expect(await joined()).toEqual(['docker status --path /work/proj one --orphans --json', 'docker project --path /work/proj one --json']);
+  });
+
+  it('[spec:docker-integration#S53] does not read the project for a worktree stack without compose files', async () => {
+    const running = rig({ FAKE_DOCKER_STATUS: status({ stacks: [stack({ worktree: '/wt', config_files: [] })] }) });
+    const answer = await running.handlers.status('proj-1');
+    expect(answer.ok && answer.data.project).toBeNull();
+    expect(await argvLog()).toHaveLength(1);
+  });
+
+  it('[spec:docker-integration#S53] skips the project read when every own stack has compose files', async () => {
     const running = rig({ FAKE_DOCKER_STATUS: status() });
     const answer = await running.handlers.status('proj-1');
     expect(answer.ok && answer.data.project).toBeNull();

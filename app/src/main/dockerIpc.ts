@@ -392,8 +392,12 @@ export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
       if (!status.ok) return status;
       lastStatus.set(found.id, status.data);
       let project: DockerStatusAnswer['project'] = null;
-      if (status.data.stacks.length === 0 && status.data.engine.available) {
-        // Only to tell "no compose file" from "nothing running"; a failure here leaves it unknown.
+      // Read when nothing runs (to tell "no compose file" from "nothing running"), or when one of this
+      // checkout's own stacks has no compose files recorded (so the mapping control can be offered).
+      // Not on every poll: a checkout whose own stacks all carry compose files never needs it.
+      const ownUnmapped = status.data.stacks.some((stack) => stack.worktree === null && stack.config_files.length === 0);
+      if (status.data.engine.available && (status.data.stacks.length === 0 || ownUnmapped)) {
+        // A failure here leaves it unknown.
         const read = await dockerProject(found.ctx, found.root);
         if (read.ok) project = read.data;
       }
