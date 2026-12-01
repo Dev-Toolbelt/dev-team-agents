@@ -474,6 +474,18 @@ def _worktree_pref(project_id):
     return value if isinstance(value, str) and value else ".worktrees"
 
 
+def worktree_path_for_root(root):
+    """The ``worktree_path`` preference of the project bound at ``root`` (``.worktrees`` when it has none)."""
+    project_id, _entry = registry.find_by_path(root)
+    if project_id is None:
+        try:
+            identity = project.load(root)
+        except (DevteamError, OSError):
+            identity = None
+        project_id = identity["project_id"] if isinstance(identity, dict) else None
+    return _worktree_pref(project_id) if project_id else ".worktrees"
+
+
 def checkout_for(project_id, deadline=None):
     entry = registry.get(project_id)
     if not entry or not entry.get("path"):

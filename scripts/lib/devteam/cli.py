@@ -19,7 +19,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, global_skills, integrations, migrate, notifications, paths, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, global_skills, integrations, migrate, notifications, paths, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -2648,6 +2648,41 @@ def build_parser():
     docker_clean.add_argument("--project", action="append", default=[], metavar="NAME", help="act only on this stack; repeatable")
     docker_clean.add_argument("--all", action="store_true", help="every bound checkout")
     docker_clean.set_defaults(func=docker_module.cmd_clean)
+
+    git_parser = leaf(
+        sub, "git", help="read-only git views of a project: worktrees, status, branches, log, commits, diffs, pull requests"
+    ).add_subparsers(dest="git_cmd")
+
+    def git_leaf(name, worktree=True, **kwargs):
+        leafp = leaf(git_parser, name, allow_abbrev=False, **kwargs)
+        leafp.add_argument("--path", help="project directory (default: the current one)")
+        if worktree:
+            leafp.add_argument("--worktree", help="a worktree of this project, as listed by `git worktrees`")
+        return leafp
+
+    git_leaf("worktrees", worktree=False, help="worktrees of this project with their state").set_defaults(func=git_module.cmd_worktrees)
+    git_leaf("status", help="staged, unstaged, untracked and conflicted files of a worktree").set_defaults(func=git_module.cmd_status)
+    git_leaf("branches", help="local and remote branches").set_defaults(func=git_module.cmd_branches)
+    git_log = git_leaf("log", help="a page of commits, optionally filtered by a literal search")
+    git_log.add_argument("--ref", help="a local or remote branch name (default: HEAD)")
+    git_log.add_argument("--tip", help="the full commit id a paged listing is anchored to")
+    git_log.add_argument("--skip", type=int, help="commits to skip from the tip")
+    git_log.add_argument("--limit", type=int, help="commits per page (default 50, at most 200)")
+    git_log.add_argument("--query", help="literal, case-insensitive text matched against subject, body, author or a hash prefix")
+    git_log.set_defaults(func=git_module.cmd_log)
+    git_commit = git_leaf("commit", help="one commit with its changed files")
+    git_commit.add_argument("--sha", required=True, help="the full commit id")
+    git_commit.set_defaults(func=git_module.cmd_commit)
+    git_diff = git_leaf("diff", help="the diff of one file of a commit, the index or the working tree")
+    git_diff.add_argument("--sha", help="a commit")
+    git_diff.add_argument("--staged", action="store_true", help="the staged change")
+    git_diff.add_argument("--unstaged", action="store_true", help="the unstaged change")
+    git_diff.add_argument("--file", help="a path from that change's file list")
+    git_diff.set_defaults(func=git_module.cmd_diff)
+    git_prs = git_leaf("prs", worktree=False, help="pull requests of the origin remote")
+    git_prs.add_argument("--state", help="open (default), merged, closed or all")
+    git_prs.add_argument("--limit", type=int, help="most pull requests to return (default 50, at most 100)")
+    git_prs.set_defaults(func=git_module.cmd_prs)
 
     cred_parser = leaf(
         sub, "cred", help="declare credentials as references; values go to the OS secret store"
