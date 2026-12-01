@@ -1,0 +1,778 @@
+"""`devteam git cleanup` (ADR-0084): what is offered, what is never offered, and how an apply is bounded.
+
+Real temporary repositories drive every case. Nothing reaches the network: the GitHub adapter is a fake
+object handed back by a patched `integrations.ready`, `gh` is made unfindable, and the docker engine probe
+and container listing are replaced, so no real engine is touched. `origin` is a URL that is never contacted;
+its remote-tracking refs are created with `update-ref`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import time
+import unittest
+import unittest.mock
+
+from devteam_support import requires_shebangs
+
+import test_git_cli as base
+from devteam import docker, git_cleanup, git_read, integrations
+from devteam.errors import DevteamError, EnvError, UsageError
+from devteam.integrations import github as github_module
+from devteam.integrations import http as integration_http
+
+LINK = {"account": {"api_url": "https://api.github.com"}, "project": {}}
+sh = base.sh
+
+
+class FakeEngine:
+    def __init__(self, available, reason=None):
+        self.available, self.reason, self.pin, self.remote = available, reason, [], False
+
+
+class FakeGitHub:
+    """Stands in for the GitHub adapter: pull requests, branch lookups and deletions are all in memory."""
+
+    def __init__(self):
+        self.prs, self.branches, self.deleted = [], {}, []
+        self.get_errors, self.delete_errors = {}, {}
+
+    def pull_requests(self, values, token, owner, name, state):
+        return list(self.prs), False
+
+    def get_branch(self, values, token, owner, name, branch):
+        if branch in self.get_errors:
+            raise self.get_errors[branch]
+        return self.branches[branch]
+
+    def delete_branch(self, values, token, owner, name, branch):
+        if branch in self.delete_errors:
+            raise self.delete_errors[branch]
+        self.deleted.append(branch)
+
+
+def fetch_error(status):
+    return integration_http.FetchError("unreachable", "refused", http_status=status)
+
+
+class CleanupCase(base.GitCase):
+    def setUp(self):
+        super().setUp()
+        sh(self.repo, "remote", "add", "origin", "https://github.com/acme/widgets.git")
+        self.sync_origin()
+        sh(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        self.gh = FakeGitHub()
+        self.link = LINK
+        self.ready_error = None
+        self.engine = (False, "not_installed")
+        self.containers = []
+        self.containers_error = None
+        real_which = git_read._which
+        for target in (
+            unittest.mock.patch.object(integrations, "link_config", side_effect=lambda *a, **k: self.link),
+            unittest.mock.patch.object(integrations, "ready", side_effect=self._ready),
+            unittest.mock.patch.object(git_read, "_which", side_effect=lambda n: None if n == "gh" else real_which(n)),
+            unittest.mock.patch.object(docker, "probe", side_effect=lambda **k: FakeEngine(*self.engine)),
+            unittest.mock.patch.object(docker, "list_containers", side_effect=self._list),
+        ):
+            target.start()
+            self.addCleanup(target.stop)
+
+    def _ready(self, *a, **k):
+        if self.ready_error:
+            raise self.ready_error
+        return self.gh, {"api_url": "https://api.github.com"}, "tok"
+
+    def _list(self, **k):
+        if self.containers_error:
+            raise self.containers_error
+        return self.containers
+
+    # ── repository helpers ──
+    def sync_origin(self):
+        sh(self.repo, "update-ref", "refs/remotes/origin/main", "refs/heads/main")
+
+    def branch(self, name, merged=False, days=0):
+        """A branch with one commit of its own, optionally merged into main, optionally committed ``days`` ago."""
+        stamp = "{} +0000".format(int(time.time() - days * 86400))
+        sh(self.repo, "checkout", "-q", "-b", name)
+        with unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}):
+            sha = self.commit(self.repo, name.replace("/", "_") + ".txt", name, "work on " + name)
+        sh(self.repo, "checkout", "-q", "main")
+        if merged:
+            sh(self.repo, "merge", "-q", "--no-ff", "-m", "merge " + name, name)
+            self.sync_origin()
+        return sha
+
+    def exists(self, ref):
+        return sh(self.repo, "rev-parse", "--verify", "--quiet", ref, check=False).returncode == 0
+
+    def dangling(self):
+        return sh(self.repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "x").stdout.decode().strip()
+
+    def remote_ref(self, name, sha=None):
+        sha = sha or self.dangling()
+        sh(self.repo, "update-ref", "refs/remotes/origin/" + name, sha)
+        return sha
+
+    def pr(self, number, head, sha, merged=True, same_repo=True):
+        self.gh.prs.append({
+            "number": number, "title": "PR {}".format(number), "state": "closed" if merged else "open",
+            "merged_at": "2026-01-01T00:00:00Z" if merged else None,
+            "head": {"ref": head, "sha": sha, "repo": {"full_name": "acme/widgets" if same_repo else "fork/widgets"}},
+            "base": {"ref": "main"}, "user": {"login": "bob"},
+            "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z",
+        })
+
+    def age(self, worktree, days=30):
+        admin = sh(worktree, "rev-parse", "--absolute-git-dir").stdout.decode().strip()
+        old = time.time() - days * 86400
+        for name in ("index", "HEAD", os.path.join("logs", "HEAD")):
+            path = os.path.join(admin, name)
+            if os.path.exists(path):
+                os.utime(path, (old, old))
+
+    def idle_worktree(self, name, days=30):
+        wt = self.add_worktree(name)
+        self.age(wt, days)
+        return wt
+
+    # ── command helpers ──
+    def ns(self, **kw):
+        values = dict(path=str(self.repo), apply=False, digest=None, branch=[], worktree=[], remote=[],
+                      raw_argv=None)
+        values.update(kw)
+        return argparse.Namespace(**values)
+
+    def preview(self):
+        body, _text = git_cleanup.cmd_cleanup(self.ns(), None)
+        return body
+
+    def apply(self, digest=None, branch=(), worktree=(), remote=(), raw=None, **kw):
+        namespace = self.ns(apply=True, digest=digest or self.preview()["digest"], branch=list(branch),
+                            worktree=[str(w) for w in worktree], remote=list(remote),
+                            raw_argv=raw or ["git", "cleanup", "--apply"], **kw)
+        body, _text = git_cleanup.cmd_cleanup(namespace, None)
+        return body
+
+    def refused_with(self, reason, **kw):
+        with self.assertRaises(DevteamError) as caught:
+            self.apply(**kw)
+        self.assertEqual(caught.exception.details.get("reason"), reason)
+        return caught.exception
+
+    @staticmethod
+    def names(rows):
+        return sorted(r["name"] for r in rows)
+
+    @staticmethod
+    def results(body):
+        return {(r["kind"], r["name"]): (r["status"], r["reason"]) for r in body["results"]}
+
+    @staticmethod
+    def skipped(body):
+        return {(s["kind"], s["name"]): s["reason"] for s in body["skipped"]}
+
+
+class OfferedTest(CleanupCase):
+    def test_ancestry_merged_branch_is_offered_and_deleted_with_a_safe_delete(self):
+        # Arrange
+        self.branch("done", merged=True)
+        # Act
+        body = self.preview()
+        result = self.apply(branch=["done"])
+        # Assert
+        self.assertEqual([(b["name"], b["reason"], b["pr"]) for b in body["branches"]], [("done", "merged", None)])
+        self.assertEqual(self.results(result), {("branch", "done"): ("done", None)})
+        self.assertFalse(self.exists("refs/heads/done"))
+        self.assertIn(["branch", "-d", "--", "done"], [a[-4:] for a in self.record])
+
+    def test_pr_merged_branch_with_a_matching_tip_is_offered(self):
+        # Arrange
+        sha = self.branch("squashed")
+        self.pr(12, "squashed", sha)
+        # Act
+        body = self.preview()
+        result = self.apply(branch=["squashed"])
+        # Assert
+        self.assertEqual([(b["name"], b["reason"], b["pr"]) for b in body["branches"]], [("squashed", "pr_merged", 12)])
+        self.assertEqual(self.results(result)[("branch", "squashed")], ("done", None))
+        self.assertFalse(self.exists("refs/heads/squashed"))
+        self.assertIn(["branch", "-D", "--", "squashed"], [a[-4:] for a in self.record])
+
+    def test_pr_merged_branch_whose_tip_moved_is_not_offered(self):
+        # Arrange
+        old = self.branch("squashed")
+        self.pr(12, "squashed", old)
+        sh(self.repo, "checkout", "-q", "squashed")
+        self.commit(self.repo, "more.txt", "more", "later work")
+        sh(self.repo, "checkout", "-q", "main")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["branches"], [])
+
+    def test_a_tip_that_moves_after_the_preview_changes_the_digest(self):
+        # Arrange
+        sha = self.branch("squashed")
+        self.pr(12, "squashed", sha)
+        digest = self.preview()["digest"]
+        sh(self.repo, "checkout", "-q", "squashed")
+        self.commit(self.repo, "more.txt", "more", "later work")
+        sh(self.repo, "checkout", "-q", "main")
+        # Act
+        # Assert
+        self.refused_with("preview_stale", digest=digest, branch=["squashed"])
+        self.assertTrue(self.exists("refs/heads/squashed"))
+
+    def test_a_tip_that_moves_during_the_apply_is_skipped(self):
+        # Arrange
+        sha = self.branch("squashed")
+        self.pr(12, "squashed", sha)
+        digest = self.preview()["digest"]
+        with unittest.mock.patch.object(git_cleanup, "_tip", return_value="f" * 40):
+            # Act
+            body = self.apply(digest=digest, branch=["squashed"])
+        # Assert
+        self.assertEqual(self.results(body)[("branch", "squashed")], ("skipped", "branch_moved"))
+        self.assertTrue(self.exists("refs/heads/squashed"))
+
+    def test_prunable_worktree_is_offered_and_pruned(self):
+        # Arrange
+        wt = self.add_worktree("gone")
+        shutil.rmtree(wt)
+        # Act
+        body = self.preview()
+        result = self.apply(worktree=[wt])
+        # Assert
+        self.assertEqual([(w["path"], w["reason"]) for w in body["worktrees"]], [(str(wt), "prunable")])
+        self.assertEqual(self.results(result)[("worktree", str(wt))], ("done", "pruned"))
+        self.assertNotIn(str(wt), sh(self.repo, "worktree", "list", "--porcelain").stdout.decode())
+
+    def test_prune_is_all_or_nothing(self):
+        # Arrange
+        first, second = self.add_worktree("one"), self.add_worktree("two")
+        shutil.rmtree(first)
+        shutil.rmtree(second)
+        # Act
+        body = self.apply(worktree=[first])
+        # Assert
+        self.assertEqual(self.results(body), {("worktree", str(first)): ("skipped", "prune_is_all_or_nothing")})
+        self.assertIn(str(second), sh(self.repo, "worktree", "list", "--porcelain").stdout.decode())
+        self.assertNotIn(["worktree", "prune"], [a[-2:] for a in self.record])
+
+    def test_idle_clean_worktree_on_a_merged_branch_is_offered_and_removed(self):
+        # Arrange
+        wt = self.idle_worktree("stale")
+        # Act
+        body = self.preview()
+        result = self.apply(worktree=[wt])
+        # Assert
+        self.assertEqual([(w["path"], w["reason"]) for w in body["worktrees"]], [(str(wt), "stale")])
+        self.assertEqual(self.results(result)[("worktree", str(wt))], ("done", None))
+        self.assertFalse(wt.exists())
+
+
+class NeverOfferedTest(CleanupCase):
+    def test_unmerged_branches_of_any_age_are_never_offered(self):
+        # Arrange
+        self.branch("young", days=1)
+        self.branch("ancient", days=200)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["branches"], [])
+        self.assertEqual(body["unmerged_old"], 1)
+
+    def test_a_branch_checked_out_somewhere_is_skipped(self):
+        # Arrange
+        self.branch("here", merged=True)
+        sh(self.repo, "checkout", "-q", "here")
+        wt = self.add_worktree("wt", branch="elsewhere")
+        # Act
+        body = self.preview()
+        # Assert
+        skipped = self.skipped(body)
+        self.assertEqual(skipped[("branch", "here")], "checked_out")
+        self.assertEqual(skipped[("branch", "elsewhere")], "checked_out")
+        self.assertNotIn("here", self.names(body["branches"]))
+        self.assertNotIn("elsewhere", self.names(body["branches"]))
+        self.assertTrue(wt.exists())
+
+    def test_the_default_branch_is_never_offered(self):
+        # Arrange
+        self.branch("done", merged=True)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["default_branch"], "main")
+        self.assertEqual(self.names(body["branches"]), ["done"])
+        self.assertEqual(self.results(self.apply(branch=["main"]))[("branch", "main")], ("skipped", "not_in_preview"))
+        self.assertTrue(self.exists("refs/heads/main"))
+
+    def test_dirty_untracked_locked_recent_and_unmerged_worktrees_are_skipped(self):
+        # Arrange
+        unstaged, staged = self.idle_worktree("unstaged"), self.idle_worktree("staged")
+        untracked, locked = self.idle_worktree("untracked"), self.idle_worktree("locked")
+        recent, unmerged = self.add_worktree("recent"), self.add_worktree("unmerged")
+        offered = self.idle_worktree("offered")
+        (unstaged / "README.md").write_text("changed\n", encoding="utf-8")
+        (staged / "new.txt").write_text("x\n", encoding="utf-8")
+        sh(staged, "add", "new.txt")
+        (untracked / "scratch.txt").write_text("x\n", encoding="utf-8")
+        sh(self.repo, "worktree", "lock", "--reason", "in use", str(locked))
+        sh(unmerged, "checkout", "-q", "-b", "unmerged-work")
+        self.commit(unmerged, "u.txt", "u", "unmerged work")
+        self.age(unmerged)
+        # Act
+        body = self.preview()
+        # Assert
+        skipped = self.skipped(body)
+        self.assertEqual(skipped[("worktree", str(unstaged))], "dirty")
+        self.assertEqual(skipped[("worktree", str(staged))], "dirty")
+        self.assertEqual(skipped[("worktree", str(untracked))], "dirty")
+        self.assertEqual(skipped[("worktree", str(locked))], "locked")
+        self.assertEqual(skipped[("worktree", str(recent))], "recent_activity")
+        self.assertEqual(skipped[("worktree", str(unmerged))], "branch_not_stale")
+        self.assertEqual([w["path"] for w in body["worktrees"]], [str(offered)])
+
+    def test_the_activity_guard_is_seven_days(self):
+        # Arrange
+        young, old = self.idle_worktree("young", days=6), self.idle_worktree("old", days=8)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("worktree", str(young))], "recent_activity")
+        self.assertEqual([w["path"] for w in body["worktrees"]], [str(old)])
+
+    def test_an_unselectable_item_is_skipped_and_left_alone_on_apply(self):
+        # Arrange
+        dirty = self.idle_worktree("dirty")
+        (dirty / "scratch.txt").write_text("x\n", encoding="utf-8")
+        self.branch("work", days=3)
+        # Act
+        body = self.apply(branch=["work", "ghost"], worktree=[dirty])
+        # Assert
+        self.assertEqual(self.results(body), {
+            ("worktree", str(dirty)): ("skipped", "not_in_preview"),
+            ("branch", "work"): ("skipped", "not_in_preview"),
+            ("branch", "ghost"): ("skipped", "not_in_preview"),
+        })
+        self.assertTrue(dirty.exists())
+        self.assertTrue(self.exists("refs/heads/work"))
+
+
+class DockerGuardTest(CleanupCase):
+    def stack(self, where, state="running"):
+        self.containers = [{"state": state, "wd_norm": docker.norm(str(where)), "project": "app-wt-x"}]
+
+    def test_a_running_isolated_stack_skips_the_worktree(self):
+        # Arrange
+        wt = self.idle_worktree("busy")
+        self.engine = (True, None)
+        self.stack(wt)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "docker_stack_running")
+        self.assertEqual(body["worktrees"], [])
+        self.assertEqual(body["docker"], {"checked": True, "reason": None})
+
+    def test_a_stack_started_below_the_worktree_root_counts(self):
+        # Arrange
+        wt = self.idle_worktree("busy")
+        self.engine = (True, None)
+        self.stack(wt / "infra")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "docker_stack_running")
+
+    def test_a_stopped_stack_does_not_block(self):
+        # Arrange
+        wt = self.idle_worktree("quiet")
+        self.engine = (True, None)
+        self.stack(wt, state="exited")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
+
+    def test_no_engine_means_unchecked_but_offered(self):
+        # Arrange
+        wt = self.idle_worktree("quiet")
+        self.engine = (False, "not_installed")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["docker"], {"checked": False, "reason": "not_installed"})
+        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
+
+    def test_an_engine_that_times_out_or_cannot_list_skips_the_worktree(self):
+        # Arrange
+        wt = self.idle_worktree("unknown")
+        for engine, error, reason in (((False, "timeout"), None, "timeout"),
+                                      ((True, None), EnvError("boom"), "list_failed")):
+            with self.subTest(reason=reason):
+                self.engine, self.containers_error = engine, error
+                # Act
+                body = self.preview()
+                # Assert
+                self.assertEqual(self.skipped(body)[("worktree", str(wt))], "docker_unchecked")
+                self.assertEqual(body["docker"], {"checked": False, "reason": reason})
+
+
+class DefaultBranchTest(CleanupCase):
+    def test_origin_head_wins(self):
+        # Arrange
+        self.branch("develop")
+        sh(self.repo, "checkout", "-q", "develop")
+        sh(self.repo, "update-ref", "refs/remotes/origin/develop", "develop")
+        sh(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["default_branch"], "develop")
+        self.assertEqual(self.names(body["branches"]), ["main"])
+
+    def test_master_is_the_fallback(self):
+        # Arrange
+        sh(self.repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        sh(self.repo, "update-ref", "-d", "refs/remotes/origin/main")
+        sh(self.repo, "branch", "-m", "main", "master")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual((body["available"], body["default_branch"]), (True, "master"))
+
+    def test_no_default_branch_makes_the_view_unavailable(self):
+        # Arrange
+        sh(self.repo, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        sh(self.repo, "update-ref", "-d", "refs/remotes/origin/main")
+        sh(self.repo, "branch", "-m", "main", "trunk")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual((body["available"], body["reason"], body["digest"]), (False, "no_default_branch", None))
+        with self.assertRaises(EnvError) as caught:
+            self.apply(digest="0" * 64, branch=["x"])
+        self.assertEqual(caught.exception.details["reason"], "no_default_branch")
+
+
+class RefusalTest(CleanupCase):
+    def test_a_stale_digest_is_refused_and_nothing_is_removed(self):
+        # Arrange
+        self.branch("done", merged=True)
+        # Act
+        # Assert
+        self.refused_with("preview_stale", digest="0" * 64, branch=["done"])
+        self.assertTrue(self.exists("refs/heads/done"))
+
+    def test_the_write_form_must_be_literal(self):
+        # Arrange
+        self.branch("done", merged=True)
+        for raw in (["git", "cleanup", "--path", "x", "--apply"], ["--json", "git", "cleanup", "--apply"], [], None):
+            with self.subTest(raw=raw):
+                # Act
+                # Assert
+                self.refused_with("non_canonical", digest="0" * 64, branch=["done"], raw=raw or ["x"])
+        self.assertTrue(self.exists("refs/heads/done"))
+
+    def test_the_digest_is_required_and_must_look_like_one(self):
+        for digest in (None, "", "abc", "Z" * 64):
+            with self.subTest(digest=digest):
+                namespace = self.ns(apply=True, digest=digest, branch=["x"], raw_argv=["git", "cleanup", "--apply"])
+                with self.assertRaises(UsageError) as caught:
+                    git_cleanup.cmd_cleanup(namespace, None)
+                self.assertEqual(caught.exception.details["reason"], "digest_required")
+
+    def test_something_must_be_selected(self):
+        namespace = self.ns(apply=True, digest="0" * 64, raw_argv=["git", "cleanup", "--apply"])
+        with self.assertRaises(UsageError) as caught:
+            git_cleanup.cmd_cleanup(namespace, None)
+        self.assertEqual(caught.exception.details["reason"], "nothing_selected")
+
+    def test_selection_flags_are_for_apply_only(self):
+        with self.assertRaises(UsageError):
+            git_cleanup.cmd_cleanup(self.ns(branch=["x"]), None)
+
+    def test_the_preview_changes_nothing(self):
+        # Arrange
+        self.branch("done", merged=True)
+        before = sh(self.repo, "for-each-ref").stdout
+        # Act
+        self.preview()
+        # Assert
+        self.assertEqual(sh(self.repo, "for-each-ref").stdout, before)
+
+
+class WriteSafetyTest(CleanupCase):
+    def test_no_argv_forces_or_reaches_the_network(self):
+        # Arrange
+        sha = self.branch("squashed")
+        self.pr(1, "squashed", sha)
+        self.branch("done", merged=True)
+        wt = self.idle_worktree("stale")
+        gone = self.add_worktree("gone")
+        shutil.rmtree(gone)
+        # Act
+        self.apply(branch=["squashed", "done"], worktree=[wt, gone])
+        # Assert
+        self.assertTrue(self.record)
+        for argv in self.record:
+            self.assertFalse({"--force", "-f", "--force-with-lease", "-ff"} & set(argv), argv)
+            tail = argv[argv.index("-C") + 2:]
+            self.assertNotIn(tail[0], {"fetch", "push", "pull", "ls-remote", "clone", "remote", "update", "submodule"})
+        for argv in self.record:
+            self.assertEqual(tuple(argv[1:1 + len(git_read.GUARD_ARGV)]), git_read.GUARD_ARGV)
+
+    @requires_shebangs
+    def test_a_reference_transaction_hook_never_runs(self):
+        # Arrange
+        marker = self.tmp / "hook-ran"
+        hook = self.repo / ".git" / "hooks" / "reference-transaction"
+        hook.write_text("#!/bin/sh\ntouch '{}'\n".format(marker), encoding="utf-8")
+        hook.chmod(0o755)
+        self.branch("control", merged=True)
+        sh(self.repo, "branch", "-d", "control")
+        if not marker.exists():
+            self.skipTest("this git does not run reference-transaction hooks")
+        marker.unlink()
+        self.branch("done", merged=True)
+        wt = self.idle_worktree("stale")
+        gone = self.add_worktree("gone")
+        shutil.rmtree(gone)
+        marker.unlink(missing_ok=True)
+        # Act
+        result = self.apply(branch=["done"], worktree=[wt, gone])
+        # Assert
+        self.assertEqual(result["counts"]["failed"], 0, result["results"])
+        self.assertEqual(result["counts"]["done"], 3)
+        self.assertFalse(marker.exists())
+
+    def test_only_the_five_write_forms_are_allowed(self):
+        for good in (["branch", "-d", "--", "x"], ["branch", "-D", "--", "x"], ["branch", "-d", "-r", "--", "origin/x"],
+                     ["worktree", "remove", "--", "/a/b"], ["worktree", "prune"]):
+            with self.subTest(good=good):
+                git_cleanup.check_write_argv(good)
+        for bad in (["push", "origin", "x"], ["worktree", "remove", "--force", "--", "/a"], ["worktree", "remove", "/a"],
+                    ["branch", "-d", "x"], ["branch", "-d", "--", "-x"], ["branch", "-d", "-r", "--", "other/x"],
+                    ["branch", "-M", "--", "x"], ["branch", "-d", "--", "a\nb"], ["worktree", "prune", "--expire=now"],
+                    ["fetch"], []):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                git_cleanup.check_write_argv(bad)
+
+    def test_the_canonical_check_matches_only_the_literal_form(self):
+        self.assertTrue(git_cleanup.is_canonical_git_cleanup(["git", "cleanup", "--apply", "--digest", "d"]))
+        for argv in (["git", "cleanup", "--digest", "d", "--apply"], ["--json", "git", "cleanup", "--apply"],
+                     ["git", "cleanup"], []):
+            self.assertFalse(git_cleanup.is_canonical_git_cleanup(argv))
+
+
+class RemoteTest(CleanupCase):
+    def setUp(self):
+        super().setUp()
+        self.sha = self.remote_ref("feat")
+        self.pr(7, "feat", self.sha)
+        self.gh.branches["feat"] = {"protected": False, "commit": {"sha": self.sha}}
+
+    def rows(self, body):
+        return {r["name"]: (r["deletable"], r["reason"], r["pr"]) for r in body["remote"]["branches"]}
+
+    def test_only_a_merged_same_repository_pr_with_the_same_tip_is_deletable(self):
+        # Arrange
+        self.remote_ref("moved")
+        self.pr(8, "moved", "a" * 40)
+        self.remote_ref("open")
+        self.pr(9, "open", self.sha, merged=False)
+        forked = self.remote_ref("forked")
+        self.pr(10, "forked", forked, same_repo=False)
+        sh(self.repo, "branch", "merged-remote", "main")
+        sh(self.repo, "update-ref", "refs/remotes/origin/merged-remote", "main")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.rows(body), {"feat": (True, None, 7), "merged-remote": (False, "no_merged_pr", None)})
+        self.assertTrue(body["remote"]["integration"])
+        self.assertEqual(body["remote"]["repository"], "acme/widgets")
+
+    def test_delete_goes_through_the_adapter_and_removes_the_tracking_ref(self):
+        # Act
+        result = self.apply(remote=["feat"])
+        # Assert
+        self.assertEqual(self.results(result), {("remote", "feat"): ("done", None)})
+        self.assertEqual(self.gh.deleted, ["feat"])
+        self.assertFalse(self.exists("refs/remotes/origin/feat"))
+
+    def test_a_protected_or_unknown_protection_branch_is_refused(self):
+        for info, reason in (({"protected": True, "commit": {"sha": self.sha}}, "protected"),
+                             ({"commit": {"sha": self.sha}}, "protection_unknown"),
+                             ({"protected": None, "commit": {"sha": self.sha}}, "protection_unknown")):
+            with self.subTest(reason=reason):
+                self.gh.branches["feat"] = info
+                # Act
+                result = self.apply(remote=["feat"])
+                # Assert
+                self.assertEqual(self.results(result)[("remote", "feat")], ("skipped", reason))
+        self.assertEqual(self.gh.deleted, [])
+        self.assertTrue(self.exists("refs/remotes/origin/feat"))
+
+    def test_a_remote_tip_that_moved_is_refused(self):
+        # Arrange
+        self.gh.branches["feat"] = {"protected": False, "commit": {"sha": "b" * 40}}
+        # Act
+        result = self.apply(remote=["feat"])
+        # Assert
+        self.assertEqual(self.results(result)[("remote", "feat")], ("skipped", "remote_tip_moved"))
+        self.assertEqual(self.gh.deleted, [])
+
+    def test_the_default_branch_is_never_a_remote_candidate(self):
+        # Arrange
+        self.pr(1, "main", self.sha)
+        self.gh.branches["main"] = {"protected": False, "commit": {"sha": self.sha}}
+        # Act
+        body = self.apply(remote=["main"])
+        # Assert
+        self.assertEqual(self.results(body)[("remote", "main")], ("skipped", "not_in_preview"))
+        self.assertEqual(self.gh.deleted, [])
+
+    def test_a_403_is_reported_per_item_and_the_rest_continues(self):
+        # Arrange
+        other = self.remote_ref("other")
+        self.pr(11, "other", other)
+        self.gh.branches["other"] = {"protected": False, "commit": {"sha": other}}
+        self.gh.delete_errors["feat"] = fetch_error(403)
+        # Act
+        result = self.apply(remote=["feat", "other"])
+        # Assert
+        self.assertEqual(self.results(result), {("remote", "feat"): ("failed", "forbidden"),
+                                                ("remote", "other"): ("done", None)})
+        self.assertEqual(result["counts"], {"done": 1, "skipped": 0, "failed": 1})
+        self.assertTrue(self.exists("refs/remotes/origin/feat"))
+
+    def test_a_branch_already_gone_is_skipped_and_its_tracking_ref_dropped(self):
+        # Arrange
+        self.gh.get_errors["feat"] = fetch_error(404)
+        # Act
+        result = self.apply(remote=["feat"])
+        # Assert
+        self.assertEqual(self.results(result)[("remote", "feat")], ("skipped", "already_gone"))
+        self.assertFalse(self.exists("refs/remotes/origin/feat"))
+
+    def test_an_unsafe_name_refused_by_the_adapter_is_skipped(self):
+        # Arrange
+        self.gh.get_errors["feat"] = UsageError("not a branch name this adapter will send")
+        # Act
+        result = self.apply(remote=["feat"])
+        # Assert
+        self.assertEqual(self.results(result)[("remote", "feat")], ("skipped", "unsafe_name"))
+
+    def test_an_integration_that_is_not_ready_fails_the_item(self):
+        # Arrange
+        digest = self.preview()["digest"]
+        ok = (self.gh, {"api_url": "https://api.github.com"}, "tok")
+        integrations.ready.side_effect = [ok, EnvError("no token")]  # the plan rebuild works, the delete cannot
+        # Act
+        result = self.apply(digest=digest, remote=["feat"])
+        # Assert
+        self.assertEqual(self.results(result)[("remote", "feat")], ("failed", "integration_not_ready"))
+
+    def test_without_the_integration_the_section_is_read_only(self):
+        # Arrange
+        self.link = None
+        sh(self.repo, "update-ref", "refs/remotes/origin/feat", "main")
+        # Act
+        body = self.preview()
+        result = self.apply(remote=["feat"])
+        # Assert
+        self.assertFalse(body["remote"]["integration"])
+        self.assertEqual(body["remote"]["reason"], "no_integration")
+        self.assertEqual(self.rows(body), {"feat": (False, "no_integration", None)})
+        self.assertEqual(self.results(result)[("remote", "feat")], ("skipped", "not_in_preview"))
+        self.assertEqual(self.gh.deleted, [])
+
+
+class AdapterNameTest(unittest.TestCase):
+    ACCOUNT = {"api_url": "https://api.github.com"}
+
+    def setUp(self):
+        self.adapter = github_module.GitHub()
+        self.get = unittest.mock.patch.object(github_module.http, "get_json", return_value=({"protected": False}, {}))
+        self.send = unittest.mock.patch.object(github_module.http, "request_json", return_value=({}, {}))
+        self.get_mock, self.send_mock = self.get.start(), self.send.start()
+        self.addCleanup(self.get.stop)
+        self.addCleanup(self.send.stop)
+
+    def test_good_names_build_an_encoded_path(self):
+        # Act
+        self.adapter.get_branch(self.ACCOUNT, "t", "acme", "widgets", "feat/x-1")
+        self.adapter.get_branch(self.ACCOUNT, "t", "acme", "widgets", "c#1")
+        self.adapter.delete_branch(self.ACCOUNT, "t", "acme", "widgets", "feat/x")
+        # Assert
+        self.assertEqual(self.get_mock.call_args_list[0].args[1], "/repos/acme/widgets/branches/feat/x-1")
+        self.assertEqual(self.get_mock.call_args_list[1].args[1], "/repos/acme/widgets/branches/c%231")
+        self.assertEqual(self.send_mock.call_args.args[0], "DELETE")
+        self.assertEqual(self.send_mock.call_args.args[2], "/repos/acme/widgets/git/refs/heads/feat/x")
+
+    def test_bad_names_are_refused_before_any_request(self):
+        for name in ("../x", "a/../b", "-x", "a b", "a//b", "a/", "x.lock", "x.", "a@{1}", "", None, "a/.hidden",
+                     "?x=1", "x%2e%2e", "a\\b", 7):
+            with self.subTest(name=name):
+                with self.assertRaises(UsageError):
+                    self.adapter.get_branch(self.ACCOUNT, "t", "acme", "widgets", name)
+                with self.assertRaises(UsageError):
+                    self.adapter.delete_branch(self.ACCOUNT, "t", "acme", "widgets", name)
+        self.get_mock.assert_not_called()
+        self.send_mock.assert_not_called()
+
+    def test_a_trailing_newline_is_refused(self):
+        """`$` in the name pattern matches before a final newline, so this slips through (reported as a bug)."""
+        for call in (self.adapter.get_branch, self.adapter.delete_branch):
+            with self.subTest(call=call.__name__), self.assertRaises(UsageError):
+                call(self.ACCOUNT, "t", "acme", "widgets", "a\n")
+        self.get_mock.assert_not_called()
+        self.send_mock.assert_not_called()
+
+
+@requires_shebangs
+class CleanupEntryPointTest(CleanupCase):
+    """The real entry point: a refusal exits 2 with `details.reason`."""
+
+    def setUp(self):
+        super().setUp()
+        self.install_version("3.0.0", activate=True)
+
+    def cli(self, *argv):
+        import json
+
+        code, out, err = self.run_cli(*argv)
+        try:
+            return code, json.loads(out) if out.strip() else None
+        except ValueError:
+            self.fail("stdout is not JSON: {!r} (stderr {!r})".format(out, err))
+
+    def test_late_apply_is_non_canonical(self):
+        code, body = self.cli("git", "cleanup", "--path", str(self.repo), "--apply", "--digest", "0" * 64,
+                              "--branch", "x", "--json")
+        self.assertEqual((code, body["details"]["reason"]), (2, "non_canonical"))
+
+    def test_global_flag_before_the_command_is_non_canonical(self):
+        code, body = self.cli("--json", "git", "cleanup", "--apply", "--path", str(self.repo), "--digest", "0" * 64,
+                              "--branch", "x")
+        self.assertEqual((code, body["details"]["reason"]), (2, "non_canonical"))
+
+    def test_abbreviated_apply_is_rejected_by_the_parser(self):
+        code, _out, _err = self.run_cli("git", "cleanup", "--app", "--path", str(self.repo), "--json")
+        self.assertEqual(code, 2)
+
+    def test_the_canonical_form_reaches_the_digest_check(self):
+        code, body = self.cli("git", "cleanup", "--apply", "--path", str(self.repo), "--digest", "0" * 64,
+                              "--branch", "x", "--json")
+        self.assertEqual((code, body["details"]["reason"]), (2, "preview_stale"))
+
+
+if __name__ == "__main__":
+    unittest.main()
