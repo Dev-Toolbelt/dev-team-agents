@@ -127,10 +127,10 @@ Mandatory account sign-in was introduced in [ADR-0029](docs/development/adrs/002
 
 ### Data Controller and Protection Officer
 
-**Data Controller:** [YOUR LEGAL ENTITY NAME]  
-**Data Protection Officer (encarregado de dados):** [NAME]  
-**Contact:** [CONTACT EMAIL/PHONE]  
-**Effective from:** [DATE]
+**Data Controller:** Astrotech Software House LTDA (CNPJ 17.992.560/0001-72)  
+**Data Protection Officer (encarregado de dados):** reachable at contato@astrotech.solutions  
+**Contact:** contato@astrotech.solutions  
+**Effective from:** 2026-11-30
 
 ### What We Collect
 
@@ -152,7 +152,7 @@ When you create an account and sign in:
 Your data is processed by:
 
 - **Supabase Auth** (GoTrue) — hosted in region `sa-east-1` (São Paulo, Brazil) — manages account identity, sign-in methods and the refreshable entitlement token.
-- **SMTP Email Provider** [PLACEHOLDER] — sends transactional emails only (sign-in codes, security notices, license state changes).
+- **SMTP Email Provider** (FABWEB SERVICOS DE INTERNET LTDA, Brazil) — sends transactional emails only (sign-in codes, security notices, license state changes).
 - **Google and GitHub** — process OAuth sign-in when you choose those methods; see their privacy policies for their data handling.
 
 ### Data Storage and Retention
