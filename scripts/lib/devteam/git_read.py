@@ -152,6 +152,10 @@ def _kill(proc):
             pass
 
 
+#: Fixed argv between the executable and the repository on every git call, read or write (ADR-0082 section 2).
+GUARD_ARGV = ("--no-pager", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false",
+              "-c", "log.showSignature=false", "-c", "protocol.allow=never")
+
 FILTER_LIST = ["config", "--show-scope", "--name-only", "--get-regexp", "^filter\\."]
 
 
@@ -221,8 +225,7 @@ def run_git(args, cwd, *, timeout=GIT_TIMEOUT, max_bytes=MAX_OUTPUT, worktree=Fa
     if worktree:
         args[1:1] = ["--ignore-submodules=all"]
     extra = _filter_flags(cwd) if worktree else []
-    argv = [exe, "--no-pager", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false",
-            "-c", "log.showSignature=false", "-c", "protocol.allow=never", *extra, "-C", str(cwd), *args]
+    argv = [exe, *GUARD_ARGV, *extra, "-C", str(cwd), *args]
     if RECORD_ARGV is not None:
         RECORD_ARGV.append(list(argv))
     popen = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL, "env": _env()}
@@ -1081,6 +1084,35 @@ def _prs_via_gh(host, repo, state, limit, evidence=False):
     return {"prs": prs[:limit], "truncated": len(prs) > limit}
 
 
+def pr_target(root):
+    """Where the origin remote's pull requests live: ``{"reason", "host_label", "link", "host", "repo"}``.
+
+    ``reason`` is ``"no_remote"``, ``"not_github"`` or ``None``; ``link`` is the connected GitHub
+    integration's project link or ``None``. Raises :class:`Unavailable` on a timeout.
+    """
+    url = run_git(["config", "--get", "remote.origin.url"], root)
+    if url.timed_out:
+        raise Unavailable("timeout")
+    origin = url.out.strip() if url.rc == 0 else ""
+    if not origin:
+        return {"reason": "no_remote", "host_label": None, "link": None, "host": None, "repo": None}
+    remote = pr_refs.parse_remote_url(origin)
+    label = clean(remote[0]) if remote else None
+    try:
+        link = integrations.link_config(root, "github")
+    except Exception:  # noqa: BLE001 - an unreadable integration file only removes one source
+        link = None
+    hosts = ["github.com"]
+    if link is not None:
+        web_host = (urllib.parse.urlsplit(github_integration.web_origin(link["account"].get("api_url", ""))).hostname or "").lower()
+        if web_host and web_host not in hosts:
+            hosts.append(web_host)
+    host, repo = _origin_repo(origin, hosts)
+    if repo is None:
+        return {"reason": "not_github", "host_label": label, "link": link, "host": None, "repo": None}
+    return {"reason": None, "host_label": label, "link": link, "host": host, "repo": repo}
+
+
 @_guard("prs")
 def cmd_prs(args, emitter):
     state = args.state or "open"
@@ -1091,28 +1123,15 @@ def cmd_prs(args, emitter):
         raise UsageError("--limit must be between 1 and {}".format(MAX_PR_LIMIT))
     ctx = _open(args, with_worktree=False)
     body = dict(_EMPTY["prs"], available=False, reason=None, prs=[])
-    url = run_git(["config", "--get", "remote.origin.url"], ctx.root)
-    if url.timed_out:
-        raise Unavailable("timeout")
-    origin = url.out.strip() if url.rc == 0 else ""
-    if not origin:
+    target = pr_target(ctx.root)
+    body["host"] = target["host_label"]
+    if target["reason"] == "no_remote":
         body["reason"] = "no_remote"
         return body, "no origin remote"
-    remote = pr_refs.parse_remote_url(origin)
-    body["host"] = clean(remote[0]) if remote else None
-    try:
-        link = integrations.link_config(ctx.root, "github")
-    except Exception:  # noqa: BLE001 - an unreadable integration file only removes one source
-        link = None
-    hosts = ["github.com"]
-    if link is not None:
-        web_host = (urllib.parse.urlsplit(github_integration.web_origin(link["account"].get("api_url", ""))).hostname or "").lower()
-        if web_host and web_host not in hosts:
-            hosts.append(web_host)
-    host, repo = _origin_repo(origin, hosts)
-    if repo is None:
+    if target["reason"] == "not_github":
         body["reason"] = "not_github"
         return body, "origin is not a GitHub repository"
+    link, host, repo = target["link"], target["host"], target["repo"]
     body["host"] = clean(host)
     body["repository"] = repo
     failure = None

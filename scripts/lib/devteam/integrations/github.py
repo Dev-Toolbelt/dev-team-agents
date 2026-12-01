@@ -180,14 +180,14 @@ class GitHub:
             raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
         return data, 'rel="next"' in (headers.get("Link") or "")
 
-    def branch_protected(self, account, token, owner, name, branch):
-        """True when the repository protects ``branch``, False when it does not, ``None`` when the answer is unusable (read-only)."""
+    def get_branch(self, account, token, owner, name, branch):
+        """``GET /repos/{owner}/{name}/branches/{branch}``: the payload with ``protected`` and ``commit.sha`` (read-only)."""
         data, _headers = http.get_json(
             account["api_url"], _repo_path(owner, name) + "/branches/" + _branch_path(branch), self._headers(token)
         )
-        if not isinstance(data, dict) or not isinstance(data.get("protected"), bool):
-            return None
-        return data["protected"]
+        if not isinstance(data, dict):
+            raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
+        return data
 
     def delete_branch(self, account, token, owner, name, branch):
         """``DELETE /repos/{owner}/{name}/git/refs/heads/{branch}`` (a write; ADR-0084).
