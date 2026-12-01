@@ -1,0 +1,152 @@
+# ADR-0084: devteam git cleanup removes stale branches and worktrees after a preview and an explicit confirmation
+
+**Date:** 2026-12-01  
+**Status:** Accepted  
+**Deciders:** dev-team-agents maintainers  
+**Applies to:** `scripts/lib/devteam/git_cleanup.py`, `scripts/lib/devteam/integrations/github.py`, `scripts/lib/devteam/permissions.py`, `app/src/main/gitIpc.ts`, `app/src/cli/gitOperations.ts`, `app/src/cli/gitCommands.ts`, `app/src/renderer/git/**`
+
+Amends [ADR-0082](0082-devteam-git-is-a-read-only-cli-surface-for-the-desktop-app-s-git-tab.md) and [ADR-0032](0032-bind-writes-provider-native-ask-rules-for-integration-writes.md).
+
+## Context
+
+Agent sessions leave merged branches and linked worktrees behind under `worktree_path`, and the Git tab
+(ADR-0082) shows them but cannot remove them. The user asked for a batch cleanup on the Branches and
+Worktrees sub-tabs, local and remote, and set three limits: the user sees exactly what will be deleted,
+confirms it explicitly, and a branch with unmerged work or a dirty worktree is never deleted.
+
+ADR-0082 keeps every `devteam git` read leaf read-only, and its threats still apply to a write: a
+repository's own config and hooks can run code, and a git network call can reach a remote.
+
+## Decision
+
+1. **One write leaf.** `devteam git cleanup --path P [--json]` only previews. The apply form is
+   `devteam git cleanup --apply --path P --digest D [--branch B]… [--worktree W]… [--remote B]…`, and
+   the CLI refuses an apply whose literal command line does not start with `git cleanup --apply`. The
+   parser uses `allow_abbrev=False`. In `compat.py` the leaf is a write; the other `git` leaves stay in
+   `READ_ONLY`.
+2. **Preview and digest.** A preview returns the candidates, the skipped items with a reason, the
+   default branch and a `digest` over the candidate set. Apply recomputes the preview, refuses with
+   exit 2 and `details.reason: preview_stale` when the digest differs, and acts only on listed items
+   that are still in the recomputed set. Each item is reported as `done`, `skipped` or `failed` with a
+   reason.
+3. **Default branch.** `symbolic-ref refs/remotes/origin/HEAD`, else a local `main`, else `master`.
+   When none exists the body says `available: false, reason: no_default_branch`.
+4. **Stale local branch.** All of these hold: it is not the default branch; it is not checked out in
+   any worktree; and either it is an ancestor of the default branch tip (`for-each-ref --merged`) or
+   its pull request is `merged` and the PR head sha equals the branch tip (squash merge). Apply checks
+   the PR condition again. A branch with unmerged work is never a candidate, whatever its age. Branches
+   whose last commit is older than 90 days and are not merged are counted as information only.
+5. **Stale worktree.** Never the main worktree. A `prunable` entry (directory gone) is removed with
+   `git worktree prune`. Any other linked worktree is a candidate only when all of these hold: no
+   staged, unstaged or untracked changes; not locked; its branch is stale under rule 4; its last
+   activity (newest mtime of `index`, `HEAD` and `logs/HEAD` in its admin directory) is at least 7 days
+   old; and no isolated Docker stack of it is running. A worktree that fails only the last check is
+   listed as skipped, so the user can stop the stack from the Docker tab. The 7-day guard protects a
+   fresh agent worktree, whose tip equals its base and so looks merged.
+6. **Remote branches go through the GitHub integration, never git.** A remote branch is a candidate
+   only when the GitHub integration is connected, its pull request is `merged`, and the PR head sha
+   equals the branch tip. The default branch and protected branches are never candidates. Deletion
+   uses the adapter's `delete_branch` (`DELETE /repos/{owner}/{repo}/git/refs/heads/{branch}`) with the
+   token from ADR-0053's integration path. After a success, the local remote-tracking ref is removed
+   with `git branch -d -r`. Without the integration, remote branches are listed read-only with a reason.
+   No `git push` and no git network call.
+7. **A separate write runner.** `git_cleanup.py` calls git through its own runner with its own
+   allowlist: `branch -d`, `branch -D` (only for the PR-evidence case, re-verified at apply),
+   `branch -d -r`, `worktree remove` (never `--force`) and `worktree prune`. The runner keeps ADR-0082's
+   environment allowlist, its fixed `-c` guards and `protocol.allow=never`, and adds
+   `-c core.hooksPath=<empty temporary directory>`, so `reference-transaction` and every other
+   repository hook cannot run.
+8. **Ask rules on every provider (amends ADR-0032).** `devteam git cleanup --apply` joins the ask rules:
+   Claude `permissions.ask` and opencode `permission.bash` with the `X` / `X *` pair, and a Codex
+   `prefix_rule(decision = "prompt")` on `["devteam", "git", "cleanup", "--apply"]`. A single rule covers
+   the remote deletion, which only runs inside that apply form. The preview matches no rule.
+9. **App guards.** `gitIpc.ts` accepts `git:cleanupApply` only with an app window focused, and only for
+   names and paths present in the last preview body it received for that project id. It logs every
+   refusal. The dialog lists exactly what will be deleted and keeps the delete button disabled until the
+   user ticks a confirmation.
+   Amended 2026-12-01: after those checks the main process also shows its own native dialog listing the
+   selected items, and only a confirm there runs the apply (see Amendments).
+
+## Consequences
+
+### Positive
+- Merged leftovers can be removed in one step, and every deletion is shown before it happens.
+- Squash-merged branches, the common GitHub case, can be cleaned without weakening the unmerged-work
+  rule, because the evidence is the merged PR at the same commit.
+
+### Negative
+- The Git surface is no longer read-only as a whole. ADR-0082's threat model now has a write path to
+  keep guarded.
+- Remote cleanup needs the GitHub integration and a token allowed to delete refs. A 403 is reported
+  per item.
+
+### Neutral
+- The 7-day and 90-day thresholds are constants. They become settings only if someone asks.
+
+## Alternatives Considered
+
+| Alternative | Why rejected |
+|-------------|-------------|
+| `git push origin --delete` for remote branches | Needs git network access and credentials helpers from repository config; ADR-0082 forbids both |
+| Age alone ("no commits for N days") as the stale rule | Would delete unmerged work, which the user ruled out |
+| `git remote prune origin` | A network call, and it only removes local tracking refs, not the branch on the server |
+| Ancestry-only merge check | Never offers squash-merged branches, which is most of them on GitHub |
+
+## Amendments
+
+### 2026-12-01 — review fixes: native confirmation and narrower candidates
+
+**Native confirmation (amends rule 9, user decision).** The renderer's preview, its confirmation
+checkbox and the focus check stay. In addition, `gitIpc.ts` shows a native dialog owned by the main
+process, built from the selection it has just checked against the last preview body, listing every
+branch, worktree and remote branch to delete. Only a confirm there runs
+`devteam git cleanup --apply`; dismissing it changes nothing and is logged as a refusal. Page content
+can be forged by a compromised renderer; a main-process dialog cannot.
+
+**New skip rules (amend rules 4–6).** Each is reported as a skipped item with its reason, in the
+preview and again at apply:
+
+- A pull request counts as merge evidence only when its base is the default branch. A branch merged
+  into another feature branch is not stale.
+- A branch that is the base of an open pull request is kept (`open_pr_base`), local or remote. When
+  the open pull requests cannot be listed completely, no pull request counts as evidence (fail closed),
+  and apply re-reads them before deleting.
+- A worktree holding git-ignored files is kept (`has_ignored_files`): build output, `.env` files and
+  local databases are not tracked, so "no changes" did not mean "nothing to lose". A listing that
+  cannot be read or was cut counts as having them.
+- A branch whose tip equals the default branch tip is kept when its ref changed in the last 7 days
+  (`recent_activity`), or when its activity cannot be read (`activity_unknown`): a branch just created
+  for new work looks merged.
+
+**Idle window and open pull requests (user decision, amends the skip rules above).**
+
+- The 7-day idle window applies to every local branch offered because it is merged by ancestry, not
+  only to a branch whose tip equals the default tip. It is skipped with `recent_activity`, or
+  `activity_unknown` when its activity cannot be read.
+- When a GitHub integration or source is available, the open pull requests are always read, even if
+  every branch is merged by ancestry and no other evidence is needed, and a local branch that is the
+  base of an open pull request is skipped (`open_pr_base`). When that read fails or is truncated,
+  local branches merged by ancestry are skipped with `open_prs_unavailable` (fail closed), at preview
+  and at apply; an unreadable list never counts as "no bases". With no integration or source at all
+  the behavior is unchanged: ancestry-merged local branches are offered and the remote section reports
+  `no_integration`.
+
+**Apply-time reasons.** Besides the ones above, apply reports `open_prs_unavailable` (the open pull
+requests could not be re-read), `not_absolute` (a worktree value that is not an absolute path),
+`unsafe_name` (a name with control characters or a leading dash, reported as failed), and, for the
+ignored-files re-check, the real reason the listing was unavailable (`git_failed`, `filters_present`,
+`timeout`) instead of always `timeout`.
+
+**Write runner (amends rule 7).** `git worktree remove` runs `git status` inside the worktree, so the
+runner switches off the repository's clean, smudge and process filter drivers for that call, as the
+read path does. When a driver cannot be switched off, the item is refused with `filters_present`.
+
+**Audit (amends rule 6).** Every remote delete attempt writes one line to the global audit log
+(ADR-0010, ADR-0031): repository, branch, tip sha, outcome and HTTP status. Never the token.
+
+**Known limit.** Apply re-checks each item right before deleting it, but there is no lock between
+that check and the delete: a commit pushed or a ref moved in that window, locally or on the server
+before the REST call, can still be deleted with it. The allowlisted `git branch -d` / `-D` and the
+REST `DELETE` take no expected sha. The race is accepted: the window is between two calls on an item
+the user has just confirmed, and a deleted local branch's commits stay in the repository until git's
+garbage collection removes them.

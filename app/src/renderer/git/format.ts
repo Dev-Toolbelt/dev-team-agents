@@ -314,3 +314,54 @@ export function diffLines(text: string): readonly DiffLine[] {
   }
   return lines;
 }
+
+// ── pull request search, worktree matching and cleanup wording ────────────────────
+
+/** Case-insensitive literal match of `query` in a pull request's title and body; an empty query matches all. */
+export function prMatches(pr: Pick<GitPr, 'title' | 'body'>, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  return needle === '' || pr.title.toLowerCase().includes(needle) || pr.body.toLowerCase().includes(needle);
+}
+
+/** A path in the form both sides of a comparison use: forward slashes, no trailing slash, case kept (paths may be case-sensitive). */
+export function normalizeWorktreePath(path: string): string {
+  const slashed = path.replace(/\\/g, '/');
+  return slashed.length > 1 ? slashed.replace(/\/+$/, '') : slashed;
+}
+
+export function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+const CLEANUP_REASONS: Readonly<Record<string, string>> = {
+  merged: 'merged into the default branch',
+  pr_merged: 'its pull request was merged',
+  prunable: 'its folder is gone',
+  stale: 'merged and idle',
+  no_integration: 'connect GitHub in Integrations to delete remote branches',
+  prs_unavailable: 'pull requests could not be read, so remote branches are not offered',
+  integration_unavailable: 'the GitHub connection could not be used',
+  pr_list_truncated: 'there are too many pull requests to check every remote branch',
+  open_pr_base: 'an open pull request targets it',
+  has_ignored_files: 'its worktree holds ignored files',
+  recent_activity: 'it has recent activity',
+  filters_present: 'its worktree has a partial-clone or sparse-checkout filter',
+  unsafe_name: 'its name is not safe to delete from here',
+  activity_unknown: 'its recent activity could not be read',
+  open_prs_unavailable: 'open pull requests could not be read, so it is kept',
+  not_absolute: 'the worktree path is not absolute',
+  git_failed: 'git could not complete the check',
+  timeout: 'the check timed out',
+};
+
+/** The reason the CLI gave, in words; an unknown code is shown as it came. */
+export function cleanupReasonText(reason: string | null): string {
+  return reason === null ? '' : (CLEANUP_REASONS[reason] ?? reason.replace(/_/g, ' '));
+}
+
+/** `3 branches can be cleaned up`, or `null` when there is nothing to offer. */
+export function cleanupBannerText(kind: 'branches' | 'worktrees', count: number): string | null {
+  if (count === 0) return null;
+  const noun = kind === 'branches' ? plural(count, 'branch', 'branches') : plural(count, 'worktree', 'worktrees');
+  return `${noun} can be cleaned up`;
+}

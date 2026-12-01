@@ -52,6 +52,15 @@ switch (args[1]) {
     }
     out({ ok: true, ...env(args.includes('--apply') ? 'FAKE_DOCKER_UP_APPLY' : 'FAKE_DOCKER_UP', {}) });
     break;
+  case 'map':
+    // `FAKE_DOCKER_MAP_ERROR`: an error document with its exit code and `details.reason`, as the CLI's refusals answer.
+    if (env('FAKE_DOCKER_MAP_ERROR', null) !== null) {
+      const failure = env('FAKE_DOCKER_MAP_ERROR', null);
+      out({ ok: false, error: failure.error, exit_code: failure.exit_code, ...(failure.details ? { details: failure.details } : {}) });
+      process.exit(failure.exit_code);
+    }
+    out({ ok: true, ...env('FAKE_DOCKER_MAP', {}) });
+    break;
   case 'down':
     out({ ok: true, ...env('FAKE_DOCKER_DOWN', {}) });
     break;

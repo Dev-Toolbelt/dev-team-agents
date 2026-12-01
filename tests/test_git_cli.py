@@ -298,7 +298,7 @@ class BodyShapeTest(PrsCase):
         self.assertTrue(body["available"])
         self.assertEqual((body["host"], body["repository"], body["source"]), ("github.com", "acme/widgets", "gh"))
         self.assertEqual(set(body["prs"][0]), {"number", "title", "author", "state", "draft", "head", "base",
-                                               "created_at", "updated_at", "url"})
+                                               "created_at", "updated_at", "url", "body"})
 
 
 class RepoStateTest(GitCase):
@@ -1471,6 +1471,55 @@ class PrsTest(PrsCase):
         # Assert
         self.assertEqual([(p["number"], p["state"], p["url"]) for p in found["prs"]],
                          [(2, "merged", "https://github.com/acme/widgets/pull/2")])
+
+    HOSTILE_BODY = "Fixes #1\n\ttabbed\x1b[31m red\x07 \x85 ‮evil⁦ end\x00"
+
+    @requires_shebangs
+    def test_gh_source_carries_a_sanitized_body(self):
+        """The `gh` source returns `body` with C0, C1 and bidi controls stripped and newline and tab kept."""
+        # Arrange
+        row = dict(self.gh_row(5), body=self.HOSTILE_BODY)
+        self.install_gh(self, [row])
+        self.origin("https://github.com/acme/widgets.git")
+        # Act
+        body = self.call("prs")
+        # Assert
+        self.assertEqual(body["source"], "gh")
+        self.assertEqual(body["prs"][0]["body"], "Fixes #1\n\ttabbed[31m red  evil end")
+        self.assertIn("body", self.gh_calls()[0][self.gh_calls()[0].index("--json") + 1].split(","))
+
+    def test_integration_source_carries_a_sanitized_body(self):
+        """The integration source returns `body` sanitized the same way."""
+        # Arrange
+        self.origin("https://github.com/acme/widgets.git")
+        link = {"account": {"api_url": "https://api.github.com"}, "project": {}}
+        rows = [{"number": 4, "title": "t", "state": "open", "head": {"ref": "a"}, "base": {"ref": "main"},
+                 "user": {"login": "u"}, "body": self.HOSTILE_BODY}]
+        adapter = unittest.mock.Mock()
+        adapter.pull_requests.return_value = (rows, False)
+        with unittest.mock.patch.object(git_read.integrations, "link_config", return_value=link), \
+                unittest.mock.patch.object(git_read.integrations, "ready",
+                                           return_value=(adapter, {"api_url": "https://api.github.com"}, "t")):
+            # Act
+            body = self.call("prs")
+        # Assert
+        self.assertEqual(body["source"], "integration")
+        self.assertEqual(body["prs"][0]["body"], "Fixes #1\n\ttabbed[31m red  evil end")
+
+    @requires_shebangs
+    def test_body_is_capped_and_empty_when_absent(self):
+        """A body longer than the cap is cut to 20,000 characters; a missing or non-string one is `""`."""
+        # Arrange
+        self.assertEqual(git_read.MAX_PR_BODY, 20000)
+        rows = [dict(self.gh_row(1), body="x" * 25000), self.gh_row(2), dict(self.gh_row(3), body=None),
+                dict(self.gh_row(4), body=12)]
+        self.install_gh(self, rows)
+        self.origin("https://github.com/acme/widgets.git")
+        # Act
+        body = self.call("prs")
+        # Assert
+        self.assertEqual([len(p["body"]) for p in body["prs"]], [20000, 0, 0, 0])
+        self.assertEqual({p["body"] for p in body["prs"][1:]}, {""})
 
 
 class CliEntryPointTest(GitCase):

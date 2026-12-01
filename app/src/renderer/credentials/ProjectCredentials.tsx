@@ -22,6 +22,7 @@ import { Loading, Problem } from '../Problem.js';
 import { SaveBar } from '../SaveBar.js';
 import { toastFailure, toastPartialFailure, toastResult } from '../toasts.js';
 import { useOnActivate } from '../useOnDeactivate.js';
+import { pathUnderRoot } from '../pathDisplay.js';
 import { unreachable } from '../useOperation.js';
 import { WriteButton } from '../WriteButton.js';
 import { CREDENTIALS_COMMANDS, isWithheld } from '../writeActionGating.js';
@@ -377,7 +378,7 @@ export function ProjectCredentials({
         <p className="text-sm text-muted-foreground">
           Settings, tokens and secrets the agents use, organised any way you like. Values marked secret are write-only.
         </p>
-        {view !== null ? <p className="break-all font-mono text-xs text-muted-foreground">{view.path}</p> : null}
+        {view !== null ? <p className="break-all font-mono text-xs text-muted-foreground">{pathUnderRoot(view.path, project.path, '.dev-team-agents/credentials.local.json')}</p> : null}
       </div>
       <Button
         variant="outline"

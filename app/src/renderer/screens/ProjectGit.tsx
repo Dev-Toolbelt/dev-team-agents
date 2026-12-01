@@ -19,10 +19,13 @@ import { basename } from './ProjectRow.js';
 export function ProjectGit({
   project,
   active,
+  onOpenDocker,
 }: {
   project: ProjectRecord;
   /** This tab is shown and so is the project screen. */
   active: boolean;
+  /** Switches to the Docker tab, focused on this worktree's stack group. */
+  onOpenDocker?: ((worktreePath: string) => void) | undefined;
 }) {
   const projectId = project.project_id;
   const projectName = basename(project.path);
@@ -182,6 +185,7 @@ export function ProjectGit({
         onReloadWorktrees={reloadWorktrees}
         active={active}
         paused={failure !== null}
+        onOpenDocker={onOpenDocker}
       />
     </div>
   );

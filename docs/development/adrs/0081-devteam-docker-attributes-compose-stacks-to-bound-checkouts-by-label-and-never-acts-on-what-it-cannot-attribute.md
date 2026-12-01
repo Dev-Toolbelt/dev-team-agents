@@ -154,3 +154,7 @@ leftover labelled volumes or networks and for another checkout or worktree resol
 a `worktree_not_started` refusal that enforces "what it does not cover" above, a `remote_include`
 refusal that keeps Compose from fetching a remote `include` or `extends`, and a larger `risks` list
 (contract Amendment Log; scenarios S79–S84).
+
+### 2026-12-01 — compose files outside the root and subfolder attribution
+
+[ADR-0085](0085-compose-files-outside-the-project-root-are-mapped-in-project-json-and-stacks-are-attributed-to-the-deepest-containing-checkout.md) adds a committed `docker.compose_files` mapping in `project.json`, subfolder candidates on `devteam docker project`, the `devteam docker map --apply` write, and attribution of a stack to the deepest bound checkout or worktree that contains its `working_dir`. An exact match is the deepest case, so existing attribution is unchanged.

@@ -25,8 +25,8 @@ additive-only from the first release (ADR-0014).
 - Project names accepted from the user or the app (`--project` of `clean`, `up`, `down`) match `^[a-z0-9][a-z0-9_-]*$` over the
   whole string (`re.fullmatch`, so a trailing newline does not pass); anything else → 2.
 - Every `docker compose` write (`stop`, `up --apply`, `down`) runs with `cwd` set to the stack's normalized working directory
-  and takes its `-f` files only from local-environment § Discovery Order in that directory — never from a container's
-  `config_files` label.
+  and takes its `-f` files only from local-environment § Discovery Order of the root the stack is attributed to (a root
+  compose file, else the `docker.compose_files` mapping, ADR-0085) — never from a container's `config_files` label.
 
 #### Shared objects
 
@@ -69,14 +69,14 @@ per published port instead of one per address family). Entries are sorted by `ho
 | `isolated` | bool | Name equals `<base>-wt-<slug>` with `<base>` derived from `checkout_root` (docker-isolation § Step 2) |
 | `orphan` | bool | See *Orphan* below |
 | `shared_name` | bool | A container carrying this `project` label has a `working_dir` other than this stack's |
-| `config_files` | string[] | Absolute paths from local-environment § Discovery Order in the normalized `working_dir` (plus `docker-compose.worktree.yml` when `isolated`); `[]` when that directory is missing or unreadable. Never the container's `config_files` label. Used by `down` and the app's Down dialog |
+| `config_files` | string[] | Absolute paths from local-environment § Discovery Order of the stack's attributed root (plus `docker-compose.worktree.yml` when `isolated`); `[]` when that root is missing or unreadable, or when `working_dir` lies below the root and is not the directory of the first discovery file (ADR-0085 rule 8). Never the container's `config_files` label. Used by `down` and the app's Down dialog |
 | `services` | `service[]` | Sorted by `service` |
 
 **`service`** — `{service, container, state, health, ports: port[], started_at, uptime_seconds}`. `state` is the engine's
 (`running`, `exited`, `restarting`, `paused`, `created`, `dead`); `health` is `healthy`, `unhealthy`, `starting` or `null`.
 `started_at` is ISO-8601 UTC; `uptime_seconds` is `null` unless running.
 
-#### Attribution (all commands)
+#### Attribution (all commands) — covers S45–S48, S85, S86
 
 - **Reads use named fields only.** `docker ps -a --filter label=com.docker.compose.project --format` with
   `{{.ID}}`, `{{.Names}}`, `{{.State}}`, `{{.Status}}`, `{{.Ports}}` and the four labels
@@ -87,22 +87,37 @@ per published port instead of one per address family). Entries are sorted by `ho
   still resolves); on a Windows host then `ntpath.normcase`. Paths compare **component by component**, never as string
   prefixes (`/a/app` never matches `/a/app2`). On a non-Windows host a label matching `^[A-Za-z]:[\\/]` or starting
   with `\\` never matches (S45–S47).
-- **Attributed** when the normalized `working_dir` equals a registry checkout path, a path in that checkout's
-  `git worktree list --porcelain`, or lies under `<checkout>/<worktree_path>` (the resolved `worktree_path` preference,
-  default `.worktrees`) — a *worktree location*.
+- **Attributed** to the **deepest containing root** (ADR-0085 rule 8, amends ADR-0081): the candidate roots are every
+  registry checkout path, every path in that checkout's `git worktree list --porcelain`, and every path under
+  `<checkout>/<worktree_path>` (the resolved `worktree_path` preference, default `.worktrees`) — a *worktree location*.
+  A normalized `working_dir` equal to a root or lying below one belongs to the deepest root that contains it, compared
+  over every registered checkout, so a worktree under `<main>/.worktrees/<x>` wins over the main checkout for anything
+  inside it. An exact match is the deepest case, so a stack started at a root attributes as before.
+- **Contained stack** — attributed with `working_dir` below its root. It is acted on only when the directory of its root's
+  first discovery file equals its `working_dir` (the way Compose derives that label); otherwise its `config_files` is `[]`
+  and `stop` and `down` list it under `skipped` with `reason: "no_compose_files"`.
 - **Orphan** when all hold: `isolated`; `working_dir` is a worktree location; the engine is local; the checkout root
   and `<checkout>/<worktree_path>` both resolve to existing, readable directories (an unmounted symlink target fails
   this); `os.lstat(working_dir)` raises `FileNotFoundError` (any other error → not an orphan); the path is absent from
   `git worktree list --porcelain` or listed `prunable`.
 - A container without compose labels is never listed nor acted on (S48).
 
-#### `devteam docker project [--path <dir>]` — covers S10–S14 — new
+#### `devteam docker project [--path <dir>]` — covers S10–S14, S88, S90 — new
 
-- **Response**: `{engine, path, checkout_root, project_id, worktree, has_compose, project, config_files, working_dir, isolated, name_source, conflict}`
+- **Response**: `{engine, path, checkout_root, project_id, worktree, has_compose, project, config_files, working_dir, isolated, name_source, conflict, files_source, mapped_files, mapping_error, candidates}`
   - `has_compose` false → `project`, `config_files` are `null` (S13).
-  - `config_files`: absolute paths from local-environment § Discovery Order (`compose.yaml`, `compose.yml`,
-    `docker-compose.yml`, `docker-compose.yaml`, plus `docker-compose.override.yml` when present, plus
-    `docker-compose.worktree.yml` when isolated). Never taken from a container's `config_files` label.
+  - `config_files`: absolute paths from local-environment § Discovery Order: the root file (`compose.yaml`,
+    `compose.yml`, `docker-compose.yml`, `docker-compose.yaml`), else the `docker.compose_files` mapping in
+    `project.json` (ADR-0085), then `docker-compose.override.yml` when present at the root, then
+    `docker-compose.worktree.yml` when isolated. Never taken from a container's `config_files` label.
+  - Added by the 2026-12-01 amendment (ADR-0085 rule 5), additive under ADR-0014:
+
+    | Field | Type | Meaning |
+    |---|---|---|
+    | `files_source` | string | `root` (a root compose file wins), `mapped` (the mapping is used), `invalid` (a mapping exists and fails ADR-0085 rule 2; nothing is used) or `none` |
+    | `mapped_files` | string[] | The mapping as relative paths when `mapped`; the raw string entries (at most 20, sanitized) when `invalid` so the screen can show them; else `[]` |
+    | `mapping_error` | string \| null | Sanitized reason the mapping is invalid (S90); `null` unless `files_source` is `invalid` |
+    | `candidates` | string[] | Only when `files_source` is `none` or `invalid`: compose files one level inside `infra/`, `docker/`, `.docker/`, `deploy/`, `ops/` (no symlink followed, at most 50), relative to the root; suggestions never used until mapped (S88); else `[]` |
   - `name_source`: `isolated` | `declared` | `default` | `unique`. First match wins:
     1. Inside a linked worktree whose `docker-compose.worktree.yml` exists, or whose isolated name already has a stack
        → `<base>-wt-<slug>` per docker-isolation § Step 2 (`isolated`).
@@ -190,7 +205,7 @@ per published port instead of one per address family). Entries are sorted by `ho
 - **Errors**: `<service>` not a service of this checkout's attributed stack → 2 with `details.valid_services` (S29);
   no attributed stack → 3, `details.reason: "no_stack"`; Docker unavailable → 3.
 
-#### `devteam docker stop [--path <dir>]` — covers S34–S36, S41–S44, S56 — new, write
+#### `devteam docker stop [--path <dir>]` — covers S34–S36, S41–S44, S56, S87 — new, write
 
 - **Canonical form**: literal argv begins `["docker", "stop"]`; otherwise 2, `details.reason: "non_canonical"`, `hint`
   `devteam docker stop --path <dir>` (S42).
@@ -198,8 +213,10 @@ per published port instead of one per address family). Entries are sorted by `ho
   `details.reason: "shared_project_name"`, when `shared_name` is true; else
   `docker --context <ctx> compose -p <project> -f <Discovery config files…> down` — never `-v`, `--rmi`, `--remove-orphans`.
   Labels are re-read immediately before each call.
-- **Response**: `{engine, path, stopped: [{project, services}], failed: [{project, kind, name, reason}], volumes_kept: true, nothing_running}`;
+- **Response**: `{engine, path, stopped: [{project, services}], failed: [{project, kind, name, reason}], skipped: [{project, kind, name, reason, message}], volumes_kept: true, nothing_running}`;
   `nothing_running: true` with `stopped: []` when no stack is attributed (S35). Exit 1 when `failed` is not empty.
+  A contained stack whose files cannot be matched is listed in `skipped` with `kind: "stack"`, `reason: "no_compose_files"`
+  and a fixed `message`; nothing runs for it, and a skip is not a failure (exit code unchanged, S87).
 - **Errors**: path not a bound checkout → 3, `not_bound` (S36); remote → 3, `remote_context`, `details.endpoint` (sanitized)
   (S43); Docker unavailable → 3, `details.reason` = `engine.reason` (S44).
 
@@ -306,7 +323,7 @@ per published port instead of one per address family). Entries are sorted by `ho
   preview needs `compose config`). `compose config` failing (unreadable or invalid compose files) → 3, `config_unreadable`,
   in both modes: nothing starts from a configuration the preview could not show.
 
-#### `devteam docker down --path <dir> --project <name>` — covers S68–S71 — new, write
+#### `devteam docker down --path <dir> --project <name>` — covers S68–S71, S87 — new, write
 
 - **Canonical form**: literal argv begins `["docker", "down"]`; otherwise 2, `non_canonical`, `hint`
   `devteam docker down --path <dir> --project <name>`. `--project` is required.
@@ -318,28 +335,51 @@ per published port instead of one per address family). Entries are sorted by `ho
   `COMPOSE_REMOVE_ORPHANS=false`, the same timeout as `stop` — never `-v`, `--rmi`, `--remove-orphans`. Other stacks of the
   checkout, its worktrees included, are not touched. `stop` is unchanged and still brings down every stack of the checkout
   itself.
-- **Response**: `{engine, path, project, working_dir, worktree, config_files, stopped: [service], failed: [{project, kind, name, reason}], volumes_kept: true}`.
-  Exit 1 when `failed` is not empty.
+- **Response**: `{engine, path, project, working_dir, worktree, config_files, stopped: [service], failed: [{project, kind, name, reason}], skipped: [{project, kind, name, reason, message}], volumes_kept: true}`.
+  Exit 1 when `failed` is not empty. The named stack, when contained and unmatched, is returned in `skipped` with
+  `reason: "no_compose_files"` as in `stop`, before the stack refusals run; nothing is brought down (S87).
+
+#### `devteam docker map --apply --path <dir> (--file <f>… | --clear)` — covers S89 — new, write (ADR-0085)
+
+- **Write-only leaf.** There is no preview form: without `--apply` → 2, `details.reason: "apply_required"`, `hint` naming
+  the apply form; the mapping is read through `devteam docker project` (`files_source`, `mapped_files`, `mapping_error`).
+- **Canonical form**: literal argv begins `["docker", "map", "--apply"]`; otherwise 2, `non_canonical`, `hint`
+  `devteam docker map --apply --path <dir> --file <relative path> [--file ...] | --clear`. `allow_abbrev=False`.
+  Exactly one of `--file` (repeatable) or `--clear` → else 2, `file_or_clear`.
+- **Validation** (ADR-0085 rule 2, before the lock): each `--file` is relative on every platform, has no `..`, and after
+  realpath is a regular `.yml` / `.yaml` file inside the checkout; at most 20 entries. Any failure → 2,
+  `details.reason: "invalid_mapping"`, and nothing is written.
+- **Write**: `project.json`'s `docker.compose_files` set to the relative list (or removed with `--clear`, dropping an empty
+  `docker` block). Every other key is kept, the schema number is unchanged, the write is atomic and serialised against
+  other `docker map` writes by a per-project lock. The file is never committed. No engine call.
+- **Response**: `{path, project_file, applied: true, cleared, committed: false, files_source, mapped_files, config_files}`,
+  re-read from the file just written.
+- **Errors**: path not a bound checkout → 3, `not_bound`.
 - **Errors**: `not_bound`, `remote_context`, Docker unavailable and `compose_missing` as `up --apply`.
 
-#### Provider ask rules — covers S41, S71 — `permissions.py` (ADR-0032 amendments 2026-11-30)
+#### Provider ask rules — covers S41, S71, S89 — `permissions.py` (ADR-0032 amendments 2026-11-30, ADR-0085)
 
 | Provider | Rule text |
 |---|---|
 | claude | `Bash(devteam docker stop)`, `Bash(devteam docker stop *)`, `Bash(devteam docker clean --apply)`, `Bash(devteam docker clean --apply *)`, `Bash(devteam docker up --apply)`, `Bash(devteam docker up --apply *)`, `Bash(devteam docker down)`, `Bash(devteam docker down *)` in `permissions.ask` |
 | opencode | the same eight patterns, each `"ask"`, in `permission.bash` |
 | codex | `prefix_rule(decision = "prompt")` with `pattern` `["devteam", "docker", "stop"]`, `["devteam", "docker", "clean", "--apply"]`, `["devteam", "docker", "up", "--apply"]` and `["devteam", "docker", "down"]` |
+| claude (2026-12-01, ADR-0085 rule 7) | adds `Bash(devteam docker map --apply)`, `Bash(devteam docker map --apply *)` in `permissions.ask` |
+| opencode (2026-12-01) | the same two patterns, each `"ask"`, in `permission.bash` |
+| codex (2026-12-01) | adds `prefix_rule(decision = "prompt")` with `pattern` `["devteam", "docker", "map", "--apply"]` |
 
 `permissions.py` stays the one source of rule text; merged on bind/sync and by the delegated installers via
 `scripts/lib/permission_rules.py`, removed on unbind, exactly as the existing integration rules. A preview
-(`clean` or `up` without `--apply`) and every read match no rule.
+(`clean` or `up` without `--apply`) and every read match no rule. This table covers `devteam docker` only;
+the `devteam git cleanup --apply` rule is recorded in ADR-0084 rule 8.
 
 #### Client classification — `compat.py`
 
 `("docker", "project" | "status" | "doctor" | "usage" | "logs")` → `READ_ONLY`; `("docker", "stop")`,
 `("docker", "clean")`, `("docker", "up")`, `("docker", "down")` → `STORE_NEUTRAL` (they change the engine, no declared
 store shape; `up` is classified per command, its preview included, as `clean` is). `up` and `down` follow `stop` for
-`NEEDS_MACHINE_LAYOUT`. Account gate: not exempt.
+`NEEDS_MACHINE_LAYOUT`. `("docker", "map")` → `MUTATING` (2026-12-01): it writes the committed `project.json`, a declared
+store shape, so a client's schema declaration applies to it. Account gate: not exempt.
 
 #### Session-start hint — covers S30–S33
 
@@ -347,7 +387,7 @@ store shape; `up` is classified per command, its preview included, as `clean` is
 `docker` are on `PATH` and the project root holds a compose file; each output line is enqueued through
 `scripts/hooks/lib/context-hints.sh` (ADR-0048 caps apply). The hook waits no longer than the command's 2 s deadline.
 
-#### Desktop app IPC — covers S53–S57, S59, S60, S75–S78, S82, S84
+#### Desktop app IPC — covers S53–S57, S59, S60, S75–S78, S82, S84, S89
 
 Handlers in `app/src/main/dockerIpc.ts`. Each runs the CLI with an argv array (no shell) and `--json`. `<root>` is
 resolved in the main process from a registered project id — never a renderer path. `<service>` must match the service
@@ -362,13 +402,14 @@ pattern and appear in the main process's last `status` body for that project; `<
 | `docker:cleanOrphans` | project id, wantVolumes | runs the preview `docker clean --orphans --path <root> --json`, shows a native dialog listing the stacks; when `wantVolumes`, a **second** native dialog listing the volumes; on confirm `docker clean --apply --orphans --path <root> --project <each confirmed> [--volumes] --json` |
 | `docker:up` | project id, stack project name or `null` | the name must be `null` (the checkout's own stack or a new one) or a `stacks[].project` of the main process's last `status` body for that project; runs the preview `docker up --path <root> [--project <name>] --json`; shows a **native** dialog built from the preview body (working directory, `config_files`, `included_files`, services, `risks`; type `warning` when `risks` is not empty); on confirm `docker up --apply --path <root> --project <preview.project> --expect <preview.config_digest> --json`, the digest of the preview the dialog showed, never one the renderer sends |
 | `docker:down` | project id, stack project name | the name must be a `stacks[].project` of the main process's last `status` body for that project; runs `status` again and shows a **native** dialog built from that stack's entry (working directory, `config_files`, services, volumes and images kept); on confirm `docker down --path <root> --project <name> --json` |
+| `devteam:docker-map` | project id, `{files: string[]}` or `{clear: true}` | refused unless an app window has focus (logged); each file must be a relative path without `..`, `\`, a drive letter or a leading `-`, no duplicates, 1–50 entries; then `docker map --apply --path <root> (--file <f>… \| --clear) --json`. No native dialog: the renderer's mapping form is the gesture, and the CLI re-validates (ADR-0085) |
 | `docker:openPort` | project id, service, host port | checks the port against the main process's last `status` body for that project (TCP, `url` exactly `http://localhost:<port>`), then `shell.openExternal(url)`; anything else is refused |
 
 `docker:stop`, `docker:cleanOrphans`, `docker:up` and `docker:down` resolve to `{outcome: "cancelled"}` when a native dialog is dismissed and `{outcome: "done", body}` after the CLI ran (the body may carry `failed`); a CLI failure resolves as the app's `OperationResult` failure (`ok: false` with the envelope's `error`), like every other channel. Logs list only this checkout's own services. The confirmations follow the existing `confirmConsent` pattern in `app/src/main/ipc.ts`. The renderer renders log
 lines as plain text only (no HTML, no ANSI-to-HTML). Port links open only loopback `url` values. Stop and clean are
 disabled when `engine.available` is false or `engine.remote` is true (S59); Up and Down follow S78. Only `docker:up` starts
 a stack, and only after its native dialog (S76, S77). One action per project runs at a time (the main process's `busy`
-set covers all four writes). Deadlines: the `up` preview uses the read deadline; `docker up --apply` uses **16 min**, above
+set covers every write, `devteam:docker-map` included). Deadlines: the `up` preview uses the read deadline; `docker up --apply` uses **16 min**, above
 the CLI's 900 s compose timeout so the CLI reports a timeout before the app kills it; `down` uses the write deadline, as
 `stop` does.
 
@@ -380,7 +421,9 @@ The CLI envelope in `CLAUDE-md/cli.md` § The `--json` contract and its exit-cod
 3 environment, 4 conflict). Refusals carry `details.reason` from: `not_bound`, `remote_context`, `not_installed`,
 `daemon_down`, `permission_denied`, `timeout`, `non_canonical` (2), `shared_project_name` (4; on `up` with `details.cause`), `no_stack`, and since the
 2026-11-30 amendments `unknown_project` (2), `project_required` (2), `expect_required` (2), `no_compose` (3), `orphan` (3),
-`compose_missing` (3), `config_unreadable` (3), `worktree_not_started` (3), `remote_include` (3), `config_changed` (4). A `failed` entry's
+`compose_missing` (3), `config_unreadable` (3), `worktree_not_started` (3), `remote_include` (3), `config_changed` (4), and since
+the 2026-12-01 amendment `apply_required` (2), `file_or_clear` (2), `invalid_mapping` (2). `no_compose_files` is a
+`skipped` reason, never a refusal. A `failed` entry's
 `reason` is free text from that same sanitizer (for example a network still attached to a container outside the set).
 
 ### Dependency Order
@@ -397,6 +440,11 @@ The CLI envelope in `CLAUDE-md/cli.md` § The `--json` contract and its exit-cod
    `worktree_not_started` and the larger risk list in `docker.py` with their `test_json_contract.py` fixtures first; the
    app's `docker:up` digest pass-through and dialog after, since they consume `config_digest` and `included_files`.
 
+7. Amendment 2026-12-01 (ADR-0085): `project.py` mapping read, validation and locked write first; then `discovery_files()`
+   with the mapping, the deepest-root attribution and the `no_compose_files` skip in `docker.py`; `docker map`, its
+   `compat.py` row, ask rules on every provider in `ALL_PROVIDERS` and `test_json_contract.py` fixtures in the same CLI
+   change; the app's mapping UI last, since it consumes `files_source`, `candidates` and the `map` body.
+
 ### Open Points
 - none
 
@@ -408,3 +456,4 @@ The CLI envelope in `CLAUDE-md/cli.md` § The `--json` contract and its exit-cod
 - 2026-11-30 | backend-developer | `clean` also skips (`shared_project_name`) an orphan whose isolated name a live worktree of any registry checkout derives; `usage` size cells accept human sizes; `_bind_probe` counts only `EADDRINUSE` (and `EADDRNOTAVAIL` for a non-local host IP); `docker clean` joins `NEEDS_MACHINE_LAYOUT`; no `--json` shape change | approved review fixes
 - 2026-11-30 | software-architect | New writes `up` (preview-first, canonical `docker up --apply`, target attributed or the checkout's own resolution, `risks`, 900 s compose timeout) and `down` (one attributed stack, worktree stacks included); reasons `unknown_project`, `project_required`, `no_compose`, `orphan`, `compose_missing`; ask rules for both on every provider; `port` entries merged per `(host_port, container_port, protocol)` with `host_ips`; `stack.config_files`; `usage` fast mode by default (`ps --size`, label-filtered `image ls`, `volume ls`, 15 s deadline) with `--full` keeping `system df -v`, new `mode`, `containers_bytes`, `volumes_count`, unmeasured bytes `null`; IPC `docker:up` and `docker:down` with native dialogs | User decision reversing ADR-0081's start-stays-in-chat scope cut (ADR-0081 amendment 2026-11-30); `usage` exceeded the app's 20 s read deadline; duplicate IPv4/IPv6 port rows
 - 2026-11-30 | software-architect | `up` review fixes: `shared_project_name` on `up` gains `details.cause` (`containers`, `checkout`; leftover volumes became the `reuses_volumes` risk on 2026-12-01); new refusals `worktree_not_started` (3, `details.hint`), `remote_include` (3, `details.references`, `compose config` not run), `config_changed` (4) and `expect_required` (2); preview fields `config_digest` (sha256 of `compose config --format json` stdout) and `included_files`; `up --apply` requires `--expect <digest>`; fifteen new `risks` flags; `Ctx.own` wording for the no-`--project` target; a failed re-read after `compose up` keeps `failed`; project names fully matched, `compose config` service names filtered, `working_dir`/`config_files`/`included_files` sanitized; Error Format lists every reason with its exit code; IPC `docker:up` passes the previewed digest and lists `included_files` | security-specialist findings 1–6, software-architect finding 1 (ADR-0081 "what it does not cover"), backend-reviewer finding 1 and the user's approval of the digest, risk-list and `include` decisions
+- 2026-12-01 | software-architect | Attribution goes to the deepest containing root over every registered checkout and worktree (amends ADR-0081); a contained stack whose first discovery file's directory is not its `working_dir` gets `config_files: []` and is listed by `stop` and `down` under the new `skipped` array (`reason: no_compose_files`, not a failure); Discovery uses the `docker.compose_files` mapping when no root file exists; `project` adds `files_source`, `mapped_files`, `mapping_error`, `candidates`; new write-only leaf `docker map --apply` (`apply_required`, `file_or_clear`, `invalid_mapping`), its ask rules on every provider and its `MUTATING` classification; IPC `devteam:docker-map` (focus check, relative paths only); dependency step 7 | ADR-0085; scoped-review `[SPEC-DRIFT]` finding on the implemented CLI

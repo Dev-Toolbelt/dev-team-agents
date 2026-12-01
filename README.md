@@ -27,6 +27,8 @@ Each agent has a defined role, expertise, and workflow integration. What makes i
 
 The first task only reads your code: audit a module, or review your latest changes, in the provider's read-only mode.
 
+In a project's settings, integrations open from cards in a grid. The Git tab can clean up merged branches and stale worktrees, but it first shows a preview of what will be deleted and removes nothing until you confirm. Compose files in a subfolder, such as `infra/`, can be mapped to the project's Docker tab.
+
 **New project > Static site** starts a client site from one screen: pick the folder, the GitHub repository, the client's briefing files and logo references, and the app sets the project up, creates the repository and runs the briefing, the SEO guide, the logo kit, the design system, the social share image and three layout proposals, showing each step as it goes.
 
 ### CLI only

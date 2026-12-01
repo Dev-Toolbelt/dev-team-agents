@@ -19,7 +19,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -2631,6 +2631,11 @@ def build_parser():
 
     docker_project = docker_leaf("project", help="the compose project name and config files for this checkout")
     docker_project.set_defaults(func=docker_module.cmd_project)
+    docker_map = docker_leaf("map", help="map compose files kept outside the root in the committed project.json; the CLI does not commit it")
+    docker_map.add_argument("--apply", action="store_true", help="write; written as `docker map --apply ...`")
+    docker_map.add_argument("--file", action="append", default=[], metavar="PATH", help="compose file relative to the checkout; repeatable")
+    docker_map.add_argument("--clear", action="store_true", help="remove the mapping")
+    docker_map.set_defaults(func=docker_module.cmd_map)
     docker_status = docker_leaf("status", help="stacks attributed to this checkout (or every bound one)")
     docker_status.add_argument("--all", action="store_true", help="every bound checkout")
     docker_status.add_argument("--orphans", action="store_true", help="also list orphan worktree stacks")
@@ -2667,7 +2672,7 @@ def build_parser():
     docker_clean.set_defaults(func=docker_module.cmd_clean)
 
     git_parser = leaf(
-        sub, "git", help="read-only git views of a project: worktrees, status, branches, log, commits, diffs, pull requests"
+        sub, "git", help="git views of a project (worktrees, status, branches, log, commits, diffs, pull requests) and `cleanup`"
     ).add_subparsers(dest="git_cmd")
 
     def git_leaf(name, worktree=True, **kwargs):
@@ -2700,6 +2705,13 @@ def build_parser():
     git_prs.add_argument("--state", help="open (default), merged, closed or all")
     git_prs.add_argument("--limit", type=int, help="most pull requests to return (default 50, at most 100)")
     git_prs.set_defaults(func=git_module.cmd_prs)
+    git_cleanup = git_leaf("cleanup", worktree=False, help="remove stale branches and worktrees (preview unless --apply)")
+    git_cleanup.add_argument("--apply", action="store_true", help="remove; written as `git cleanup --apply ...`")
+    git_cleanup.add_argument("--digest", metavar="DIGEST", help="with --apply: the digest of the preview just reviewed")
+    git_cleanup.add_argument("--branch", action="append", default=[], metavar="NAME", help="a local branch from the preview; repeatable")
+    git_cleanup.add_argument("--worktree", action="append", default=[], metavar="PATH", help="a worktree from the preview; repeatable")
+    git_cleanup.add_argument("--remote", action="append", default=[], metavar="NAME", help="a remote branch from the preview; repeatable")
+    git_cleanup.set_defaults(func=git_cleanup_module.cmd_cleanup)
 
     cred_parser = leaf(
         sub, "cred", help="declare credentials as references; values go to the OS secret store"
@@ -3175,7 +3187,7 @@ def main(argv=None, stdout=None, stderr=None):
                 )
             )
         if getattr(args, "command", None) == "docker":
-            return emitter.fail(UsageError("docker needs a subcommand: project, status, doctor, usage, logs, up, down, stop, clean"))
+            return emitter.fail(UsageError("docker needs a subcommand: project, status, doctor, usage, logs, up, down, stop, clean, map"))
         if getattr(args, "command", None) == "cred":
             return emitter.fail(
                 UsageError("cred needs a subcommand: list, get, set, unset, import, check, backends, local")

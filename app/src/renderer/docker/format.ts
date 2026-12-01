@@ -255,3 +255,15 @@ export function logsFailureMessage(reason: string | undefined, fallback: string)
   if (reason === 'unknown_service') return 'This service is no longer in the stack. Refresh the tab.';
   return fallback;
 }
+
+/** Why `raw` cannot be a mapped compose file, or `null`. The CLI is the real validator; this keeps an obvious mistake from a round trip. */
+export function composePathProblem(raw: string): string | null {
+  const path = raw.trim();
+  if (path === '') return 'Enter a path.';
+  if (path.startsWith('/') || path.startsWith('\\') || /^[a-zA-Z]:/.test(path)) return 'Use a path relative to the project folder.';
+  if (path.includes('\\')) return 'Use / between folders.';
+  if (path.split('/').some((part) => part === '..' || part === '')) return 'A path cannot contain .. or empty folders.';
+  if (path.startsWith('-')) return 'A path cannot start with a dash.';
+  if (!/\.ya?ml$/i.test(path)) return 'A compose file ends in .yml or .yaml.';
+  return null;
+}

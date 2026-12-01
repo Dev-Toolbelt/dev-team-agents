@@ -110,6 +110,43 @@ WORKFLOW_RULE_MATCHERS = {
 }
 
 
+LOCAL_WRITES = [
+    "devteam git cleanup --apply",
+    "devteam git cleanup --apply --path /tmp/x --digest " + "a" * 64 + " --branch old --json",
+    "devteam git cleanup --apply --worktree /tmp/x/.worktrees/old --remote old",
+    "devteam docker map --apply",
+    "devteam docker map --apply --path /tmp/x --file infra/compose.yaml --json",
+    "devteam docker map --apply --path /tmp/x --clear",
+]
+LOCAL_READS = [
+    "devteam git cleanup",
+    "devteam git cleanup --path /tmp/x --json",
+    "devteam git branches --path /tmp/x",
+    "devteam git prs --state merged",
+    "devteam docker map",
+    "devteam docker map --path /tmp/x --json",
+    "devteam docker project --json",
+]
+LOCAL_CLAUDE_RULES = {
+    "Bash(devteam git cleanup --apply)", "Bash(devteam git cleanup --apply *)",
+    "Bash(devteam docker map --apply)", "Bash(devteam docker map --apply *)",
+}
+LOCAL_CODEX_PATTERNS = (
+    'pattern = ["devteam", "git", "cleanup", "--apply"]',
+    'pattern = ["devteam", "docker", "map", "--apply"]',
+)
+
+#: How each provider's rule decides whether a command line is one of the two local writes. A provider added
+#: to ALL_PROVIDERS with no entry fails the test.
+LOCAL_RULE_MATCHERS = {
+    "claude": lambda command: any(glob_matches(p, command) for p in permissions.command_patterns()),
+    "opencode": lambda command: any(glob_matches(p, command) for p in permissions.command_patterns()),
+    "codex": lambda command: any(
+        shlex.split(command)[:len(prefix.split())] == prefix.split() for prefix in permissions.LOCAL_WRITE_PREFIXES
+    ),
+}
+
+
 def glob_matches(pattern, command):
     """Claude and opencode `*` matches any run of characters, spaces included."""
     return fnmatch.fnmatchcase(command, pattern)
@@ -160,6 +197,18 @@ def docker_rule_in(provider, root):
     return all(bash.get(rule[len("Bash("):-1]) == "ask" for rule in DOCKER_CLAUDE_RULES)
 
 
+def local_rule_in(provider, root):
+    """True when the provider's rule file carries the `git cleanup --apply` and `docker map --apply` ask rules."""
+    text = (root / RULE_FILES[provider]).read_text(encoding="utf-8")
+    if provider == "codex":
+        return all(pattern in text for pattern in LOCAL_CODEX_PATTERNS)
+    data = json.loads(text)
+    if provider == "claude":
+        return LOCAL_CLAUDE_RULES <= set(data["permissions"]["ask"])
+    bash = data["permission"]["bash"]
+    return all(bash.get(rule[len("Bash("):-1]) == "ask" for rule in LOCAL_CLAUDE_RULES)
+
+
 def workflow_rule_in(provider, root):
     """True when the provider's rule file carries the `devteam workflow run` ask rule."""
     text = (root / RULE_FILES[provider]).read_text(encoding="utf-8")
@@ -205,7 +254,7 @@ class RuleTextTest(unittest.TestCase):
     def test_codex_workflow_run_rule_is_a_prefix_prompt_and_leaves_reads_out(self):
         text = permissions.codex_rules([])
         self.assertIn('pattern = ["devteam", "workflow", "run"]', text)
-        self.assertEqual(text.count("prefix_rule("), 5)  # workflow run + the four docker writes
+        self.assertEqual(text.count("prefix_rule("), 7)  # workflow run + the four docker writes + git cleanup + docker map
         self.assertEqual(text, permissions.codex_rules([]))
         for sub in permissions.UNPROMPTED_WORKFLOW:
             self.assertRegex(text, r'not_match = \[[^\]]*"devteam workflow {} static-site"'.format(sub))
@@ -220,6 +269,47 @@ class RuleTextTest(unittest.TestCase):
             for command in DOCKER_READS:
                 with self.subTest(provider=provider, command=command):
                     self.assertFalse(matches(command))
+
+    def test_every_provider_rule_matches_the_local_writes_and_no_preview_or_read(self):  # ADR-0084, ADR-0085
+        self.assertEqual(set(LOCAL_RULE_MATCHERS), set(providers.ALL_PROVIDERS))
+        for provider in providers.ALL_PROVIDERS:
+            matches = LOCAL_RULE_MATCHERS[provider]
+            for command in LOCAL_WRITES:
+                with self.subTest(provider=provider, command=command):
+                    self.assertTrue(matches(command))
+            for command in LOCAL_READS:
+                with self.subTest(provider=provider, command=command):
+                    self.assertFalse(matches(command))
+
+    def test_an_abbreviated_or_late_apply_matches_no_rule_which_is_why_the_cli_refuses_it(self):
+        for command in ("devteam git cleanup --app --digest x", "devteam git cleanup --path /x --apply",
+                        "devteam --json git cleanup --apply", "devteam docker map --path /x --apply --file a.yml",
+                        "devteam docker map --appl --file a.yml"):
+            for provider in providers.ALL_PROVIDERS:
+                with self.subTest(provider=provider, command=command):
+                    self.assertFalse(LOCAL_RULE_MATCHERS[provider](command))
+
+    def test_the_local_write_rule_text_is_exactly_the_contract(self):
+        self.assertEqual(permissions.LOCAL_WRITE_PREFIXES,
+                         ("devteam git cleanup --apply", "devteam docker map --apply"))
+        self.assertTrue(LOCAL_CLAUDE_RULES <= set(permissions.CLAUDE_ASK_RULES))
+        self.assertTrue({rule[len("Bash("):-1] for rule in LOCAL_CLAUDE_RULES} <= set(permissions.OPENCODE_ASK_RULES))
+        text = permissions.codex_rules([])
+        for pattern in LOCAL_CODEX_PATTERNS:
+            self.assertIn(pattern, text)
+        self.assertRegex(text, r'not_match = \[[^\]]*"devteam git cleanup --path /example"')
+        self.assertRegex(text, r'not_match = \[[^\]]*"devteam docker map --path /example"')
+
+    def test_opencode_keeps_the_local_write_rules_last_and_unmerge_removes_them(self):
+        data = {"permission": {"bash": {"devteam *": "allow"}}}
+        permissions.merge_opencode(data)
+        keys = list(data["permission"]["bash"])
+        for rule in ("devteam git cleanup --apply", "devteam git cleanup --apply *",
+                     "devteam docker map --apply", "devteam docker map --apply *"):
+            self.assertEqual(data["permission"]["bash"][rule], "ask")
+            self.assertGreater(keys.index(rule), keys.index("devteam *"))
+        permissions.unmerge_opencode(data)
+        self.assertEqual(data, {"permission": {"bash": {"devteam *": "allow"}}})
 
     def test_the_docker_rule_text_is_exactly_the_contract(self):  # [spec:docker-integration#S41] [spec:docker-integration#S71]
         self.assertTrue(DOCKER_CLAUDE_RULES <= set(permissions.CLAUDE_ASK_RULES))
@@ -293,7 +383,7 @@ class RuleTextTest(unittest.TestCase):
     def test_codex_rules_name_every_callable_integration_and_carry_examples(self):
         text = permissions.codex_rules(["cloudflare", "zeta"])
         self.assertTrue(text.startswith(permissions.CODEX_RULES_MARKER))
-        self.assertEqual(text.count("prefix_rule("), 7)  # two integrations + workflow run + four docker writes
+        self.assertEqual(text.count("prefix_rule("), 9)  # two integrations + workflow run + four docker writes + git cleanup + docker map
         self.assertIn('decision = "prompt"', text)
         for method in permissions.WRITE_METHODS:
             self.assertIn("devteam integration call zeta {} /example --allow-write".format(method), text)
@@ -450,7 +540,7 @@ class ProviderAskRulesTest(StoreTestCase):
             yield provider
 
     def test_every_provider_has_a_case(self):
-        for table in (RULE_FILES, TOOLS, USER_RULE):
+        for table in (RULE_FILES, TOOLS, USER_RULE, LOCAL_RULE_MATCHERS):
             self.assertEqual(set(table), set(providers.ALL_PROVIDERS))
 
     def test_bind_writes_the_rules_sync_is_idempotent_and_unbind_removes_only_ours(self):
@@ -467,6 +557,7 @@ class ProviderAskRulesTest(StoreTestCase):
                 self.assertTrue(rules_in(provider, root), provider)
                 self.assertTrue(workflow_rule_in(provider, root), "no workflow run rule for {}".format(provider))
                 self.assertTrue(docker_rule_in(provider, root), "no docker write rules for {}".format(provider))
+                self.assertTrue(local_rule_in(provider, root), "no git cleanup / docker map rules for {}".format(provider))
                 first = rule_file.read_text(encoding="utf-8")
 
                 bind.bind(root, provider_names=[provider])

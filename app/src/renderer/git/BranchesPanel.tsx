@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { GitBranches } from '../../shared/api.js';
+import { CleanupBanner, type CleanupOffer } from './CleanupBanner.js';
 import { branchMatches, formatDateTime, relativeTime, shortSha, trackText } from './format.js';
 
 function Track({ ahead, behind, upstream }: { ahead: number | null; behind: number | null; upstream: string | null }) {
@@ -29,6 +30,7 @@ export function BranchesPanel({
   defaultBranch,
   onOpenRef,
   worktreeName,
+  cleanup,
 }: {
   branches: GitBranches;
   /** The default branch's name, from `default_remote_head`. */
@@ -36,6 +38,8 @@ export function BranchesPanel({
   onOpenRef: (ref: string) => void;
   /** The label of the worktree a path belongs to, for the "In worktree" tooltip. */
   worktreeName: (path: string) => string;
+  /** The cleanup offer; absent when the CLI has no cleanup or nothing can be cleaned up. */
+  cleanup?: CleanupOffer | undefined;
 }) {
   const [filter, setFilter] = useState('');
   const local = branches.local.filter((branch) => branchMatches(branch.name, branch.subject, filter));
@@ -44,6 +48,7 @@ export function BranchesPanel({
 
   return (
     <div className="space-y-5">
+      {cleanup !== undefined ? <CleanupBanner offer={cleanup} /> : null}
       <Input
         type="search"
         value={filter}

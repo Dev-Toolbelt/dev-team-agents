@@ -74,6 +74,9 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-tab-active: var(--tab-active);
+  --color-branch-head: var(--branch-head);
+  --color-branch-base: var(--branch-base);
 }
 
 :root {
@@ -133,6 +136,11 @@
   --border: oklch(0.905 0 0);
   --input: oklch(0.905 0 0);
   --ring: var(--brand-orange);
+  /* Text and icon colour of an active sub-tab: the dark orange, because the base orange is 4.17:1 on white. */
+  --tab-active: var(--brand-orange-dark);
+  /* Branch badges (head blue, base warm grey), AA as text on their own 12 % tint over the card. */
+  --branch-head: oklch(0.45 0.15 255);
+  --branch-base: oklch(0.45 0.02 74);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -168,6 +176,10 @@
     --border: oklch(0.32 0 0);
     --input: oklch(0.32 0 0);
     --ring: oklch(0.72 0.149 45.5);
+    /* The lifted orange (7.14:1 here); the base orange reaches only 4.35:1 on this background. */
+    --tab-active: var(--primary);
+    --branch-head: oklch(0.8 0.1 250);
+    --branch-base: oklch(0.8 0.02 74);
   }
 }
 

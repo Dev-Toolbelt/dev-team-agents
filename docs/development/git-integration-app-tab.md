@@ -18,6 +18,8 @@ in placement, wiring and states, and adds no design language.
 Nothing on this tab changes the repository, its refs, its index, its worktrees, its config or any remote. "Switching
 worktree" changes only which checkout the tab **views**; it never runs `checkout`, `switch`, or `worktree add/remove/prune/lock`.
 
+> **Amended by [ADR-0084](adrs/0084-devteam-git-cleanup-removes-stale-branches-and-worktrees-after-a-preview-and-an-explicit-confirmation.md):** the tab is no longer read-only as a whole. Branch and worktree cleanup (§ 7) is the one write, behind a preview and an explicit confirmation. The rules above still hold for every read path and for the rest of the tab.
+
 | Rule | How it is enforced |
 |---|---|
 | No mutating control in the UI | No checkout, switch, stage, unstage, discard, commit, push, pull, fetch, merge, delete, create-branch, create-PR, add/remove/prune/lock-worktree control. A render test fails on any button whose accessible name carries one of those verbs |
@@ -61,8 +63,8 @@ back into scope if an agent-facing use is added later.
   which keeps the viewed worktree, the sub-tab, loaded pages and the expanded commit.
 - **No dirty count, no running guard.** Nothing is a draft or an action; it never reports `onRunningChange`.
 - **Active prop.** `active={active && tab === 'git'}` drives loading and auto-refresh (§ 8).
-- **Sub-tabs.** A second `Tabs` with `variant="line"`: **Branches · Pull requests · Changes · Commits · Worktrees**. Opens on
-  **Changes**.
+- **Sub-tabs.** A second `Tabs` with `variant="line"`: **Commits · Pull requests · Changes · Branches · Worktrees**. Opens on
+  **Commits**. The active tab shows an orange indicator and icon (Octicons, bundled in `octicons.tsx`).
 - **Code identifiers.** `ProjectGit` in `app/src/renderer/screens/ProjectGit.tsx`; pieces under `app/src/renderer/git/`:
   `RepoBar.tsx` (with `WorktreePicker`), `BranchesPanel.tsx`, `PullRequestsPanel.tsx`, `ChangesPanel.tsx`, `CommitsPanel.tsx`,
   `CommitFiles.tsx`, `WorktreesPanel.tsx`, `DiffView.tsx`, `format.ts`.
@@ -72,17 +74,17 @@ back into scope if an agent-facing use is added later.
 ```
 [Repo bar   ]  Worktree [.worktrees/feat/invoice-export ▾] · branch feat/invoice-export · ↑2 ↓0 · 5 changed   [Refresh] Updated 14:32:05
 [Notice     ]  (Alert: detached HEAD, operation in progress, viewed worktree gone, not a repo, git missing)
-[Sub-tabs   ]  Branches · Pull requests · Changes (5) · Commits · Worktrees (4)
+[Sub-tabs   ]  Commits · Pull requests · Changes (5) · Branches · Worktrees (4)
 [Panel      ]  one of the five panels below
 ```
 
 | Panel | Content |
 |---|---|
 | Branches | Local and Remote sections. Row: name (mono), Current badge (HEAD of the **viewed** worktree), Default badge, "In worktree" badge with the path in a tooltip, upstream + ahead/behind, Upstream gone badge, last commit short hash and subject, relative date. Filter input. Selecting a row opens Commits for that ref (no checkout). Remote heading: "origin, as of the last fetch (<time>)" |
-| Pull requests | State select (Open · Merged · Closed · All). Row: `#number` (opens in browser through main), title, head → base, author, state/draft badge, updated. A PR whose head is the viewed worktree's branch is marked. Source line: "via the GitHub integration" or "via the GitHub CLI" |
-| Changes | Staged, Unstaged, Untracked (Conflicted first when present) of the **viewed** worktree. Row: change-letter badge (A, M, D, R, C, T, U, ?), path (`old → new` for renames), `+a −d`, "View diff" toggling the shared `DiffView`. Untracked rows show "No earlier version to compare". Empty: "Working tree clean" |
-| Commits | Filter input ("Filter by message, hash or author") left of the Branch select (default: the viewed worktree's HEAD; any local or remote branch). Row: 7-char hash + copy button, subject, author name, date and time. Expanded row: full message, parents, file list with per-file diff toggle. "Load 50 more" at the end |
-| Worktrees | One row per worktree: path (relative to the project for paths inside it, `~`-abbreviated otherwise), branch (or `detached at <short>`), Main checkout badge, Viewing badge, devteam task badge for paths under the `worktree_path` preference, clean / `n changed`, ahead/behind, Locked (with reason) and Prunable badges. Selecting a row views that worktree and opens Changes. Prunable rows cannot be selected |
+| Pull requests | State select (Open · Merged · Closed · All) and an always-visible search over title and body (client-side, case-insensitive literal, over the PRs already loaded). Row: `#number`, title, head → base, author, state/draft badge, updated. A row click or Enter opens `PrDialog` (number, state, author, dates, badges and the body as text, no raw HTML, images not loaded); "Open on GitHub" opens the PR through main. A PR whose head is the viewed worktree's branch is marked. Source line: "via the GitHub integration" or "via the GitHub CLI". The body comes from the `body` field of `devteam git prs` ([CLI reference](../../CLAUDE-md/cli.md)) |
+| Changes | Staged, Unstaged, Untracked (Conflicted first when present) of the **viewed** worktree. Row: change-letter badge (A, M, D, R, C, T, U, ?), path (`old → new` for renames), `+a −d`. The whole row is the toggle (`aria-expanded`) for the shared `DiffView`, with no separate "View diff" control. Untracked rows show "No earlier version to compare". Empty: "Working tree clean" |
+| Commits | Filter input ("Filter by message, hash or author") left of the Branch select (default: the viewed worktree's HEAD; any local or remote branch). Row: 7-char hash + copy button, subject, author name, date and time. The whole row toggles the expansion (same pattern as Changes): full message, parents, file list with per-file diff toggle. "Load 50 more" at the end |
+| Worktrees | One row per worktree: path (relative to the project for paths inside it, `~`-abbreviated otherwise), branch (or `detached at <short>`), Main checkout badge, Viewing badge, devteam task badge for paths under the `worktree_path` preference, clean / `n changed`, ahead/behind, Locked (with reason) and Prunable badges. Selecting a row views that worktree and opens Changes. Prunable rows cannot be selected. A Docker icon on a row whose path holds a Docker stack (matched by the stack's `worktree`, read through the existing `docker status` IPC) switches to the Docker tab focused on that group. The repo bar's picker is labelled "Worktree" |
 
 ### 5. CLI contract (`devteam git`)
 
@@ -206,7 +208,11 @@ the exact `/<repository>/pull/<number>` path, applies `createLinkRateLimiter`, l
     (`.worktrees/<context>/<title>`). It never decides what is listed.
   - `.dev-team-agents/.worktree-session` is **not read**. It records an agent session's worktree yes/no decision and base branch,
     not which worktree is in use or by whom, and it is transient; using it would show a guess as a fact.
-  - Docker stacks of worktrees stay in the Environment tab; this tab does not cross-link them (YAGNI).
+  - Docker stacks of worktrees stay in the Environment tab. The Docker icon in the table above is the only link between the two tabs.
+- **Cleanup (ADR-0084).** The Branches and Worktrees sub-tabs show a banner with the count of stale branches or worktrees and a
+  **Clean up…** button. It opens a preview dialog that lists exactly what will be deleted and what is skipped, with a reason for
+  each. Apply stays disabled until the user ticks a confirmation. Remote branches are offered only when the GitHub integration
+  is connected. The candidate rules, the write path and the ask rules are in ADR-0084; this tab only shows them.
 
 ### 8. Refresh strategy
 

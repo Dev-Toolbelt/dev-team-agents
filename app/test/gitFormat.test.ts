@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  cleanupReasonText,
   branchMatches,
   changeSections,
   changeWord,
@@ -264,5 +265,19 @@ describe('sameJson', () => {
     expect(sameJson({ a: 1 }, { a: 1, b: undefined })).toBe(false);
     expect(sameJson([], {})).toBe(false);
     expect(sameJson(null, {})).toBe(false);
+  });
+});
+
+describe('cleanupReasonText', () => {
+  it('words the known skip reasons and shows a new code readably', () => {
+    expect(cleanupReasonText('open_pr_base')).toBe('an open pull request targets it');
+    expect(cleanupReasonText('recent_activity')).toBe('it has recent activity');
+    expect(cleanupReasonText('activity_unknown')).toBe('its recent activity could not be read');
+    expect(cleanupReasonText('open_prs_unavailable')).toBe('open pull requests could not be read, so it is kept');
+    expect(cleanupReasonText('not_absolute')).toBe('the worktree path is not absolute');
+    expect(cleanupReasonText('git_failed')).toBe('git could not complete the check');
+    expect(cleanupReasonText('timeout')).toBe('the check timed out');
+    expect(cleanupReasonText('some_new_code')).toBe('some new code');
+    expect(cleanupReasonText(null)).toBe('');
   });
 });

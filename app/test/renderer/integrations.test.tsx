@@ -54,7 +54,7 @@ const testOf = (overrides: Partial<{ ok: boolean; summary: string }> = {}) => ({
 
 const card = () => screen.getByRole('region', { name: 'GitHub' });
 async function expand() {
-  await userEvent.setup().click(await screen.findByRole('button', { name: 'Show GitHub details' }));
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Open GitHub settings' }));
 }
 
 async function openAccount(overrides: Parameters<typeof fakeBridge>[0] = {}, env = environment()) {
@@ -206,7 +206,7 @@ describe('account mode', () => {
 
   it('formats the last check in the reader\'s locale and keeps the ISO value in the element', async () => {
     await openAccount();
-    const time = card().querySelector('time');
+    const time = screen.getByRole('dialog', { name: 'GitHub' }).querySelector('time');
     expect(time).not.toBeNull();
     expect(time?.getAttribute('datetime')).toBe('2026-09-30T12:00:00Z');
     expect(time?.getAttribute('title')).toBe('2026-09-30T12:00:00Z');
@@ -447,7 +447,7 @@ describe('project mode', () => {
 });
 
 describe('the project screen', () => {
-  it('loads integrations only when the tab is opened and warns about unsaved edits when leaving', async () => {
+  it('loads integrations only when the tab is opened and asks before the editor closes over unsaved edits', async () => {
     const bridge = fakeBridge({ integrationList: vi.fn(() => Promise.resolve(listOf([view()], 'proj-1'))) });
     installBridge(bridge);
     const onBack = vi.fn();
@@ -460,8 +460,14 @@ describe('the project screen', () => {
     await screen.findByRole('heading', { name: 'GitHub' });
     await expand();
     await user.click(screen.getByRole('button', { name: 'Clear Repository' }));
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    expect(within(await screen.findByRole('dialog')).getByText(/1 change to project-1 will be lost/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    const ask = await screen.findByRole('dialog', { name: 'Discard unsaved changes?' });
+    expect(within(ask).getByText(/1 unsaved change to GitHub will be lost/)).toBeInTheDocument();
+    await user.click(within(ask).getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByRole('dialog', { name: 'GitHub' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Discard changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(onBack).not.toHaveBeenCalled();
   });
 });

@@ -12,7 +12,7 @@
  * without Electron; `registerDockerIpc` only binds it to the channels.
  */
 
-import { dialog, shell, type NativeImage } from 'electron';
+import { BrowserWindow, dialog, shell, type NativeImage } from 'electron';
 
 import {
   clampTail,
@@ -20,6 +20,8 @@ import {
   dockerCleanPreview,
   dockerDown,
   dockerLogs,
+  dockerMap,
+  mappablePath,
   dockerProject,
   dockerStatus,
   dockerStop,
@@ -36,6 +38,7 @@ import {
   type DockerCleanBody,
   type DockerDownBody,
   type DockerLogs,
+  type DockerMapBody,
   type DockerOpenPortAnswer,
   type DockerStack,
   type DockerStatus,
@@ -179,7 +182,7 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function listed(lines: readonly string[], max = MAX_LISTED): string {
+export function listed(lines: readonly string[], max = MAX_LISTED): string {
   const shown = lines.slice(0, max).map((raw) => {
     const line = plain(raw);
     return line.length > MAX_NAME ? `${line.slice(0, MAX_NAME)}…` : line;
@@ -321,6 +324,9 @@ export interface DockerIpcDeps {
   /** A native message box; resolves to the index of the button pressed. */
   readonly showMessageBox: (spec: MessageBoxSpec) => Promise<{ readonly response: number }>;
   readonly openExternal: (url: string) => Promise<void>;
+  /** Whether one of this app's windows has focus: `devteam:docker-map` edits a committed file only on a user gesture in the app. */
+  readonly appWindowFocused: () => boolean;
+  readonly log?: (message: string) => void;
 }
 
 export interface DockerHandlers {
@@ -332,6 +338,7 @@ export interface DockerHandlers {
   readonly up: (projectId: unknown, stackProject: unknown) => Promise<OperationResult<DockerActionAnswer<DockerUpBody>>>;
   readonly down: (projectId: unknown, stackProject: unknown) => Promise<OperationResult<DockerActionAnswer<DockerDownBody>>>;
   readonly openPort: (projectId: unknown, service: unknown, hostPort: unknown) => Promise<DockerOpenPortAnswer>;
+  readonly map: (projectId: unknown, request: unknown) => Promise<OperationResult<DockerMapBody>>;
 }
 
 export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
@@ -519,6 +526,32 @@ export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
       });
     },
 
+    async map(projectId, request) {
+      if (!deps.appWindowFocused()) {
+        deps.log?.('docker map refused: app window not focused');
+        return refusal('docker map', 'That mapping was not saved. Try again from the app window.');
+      }
+      const found = await target(projectId, 'docker map');
+      if ('ok' in found) return found;
+      if (request === null || typeof request !== 'object' || Array.isArray(request)) {
+        return refusal('docker map', '`devteam docker map` was not given an argument this app recognises.');
+      }
+      const raw = request as { files?: unknown; clear?: unknown };
+      if (raw.clear === true && raw.files === undefined) {
+        return exclusive(found.id, 'docker map', () => dockerMap(found.ctx, found.root, { clear: true }));
+      }
+      const files = raw.files;
+      if (raw.clear !== undefined || !Array.isArray(files) || files.length === 0 || files.length > 50) {
+        return refusal('docker map', 'Choose compose files to map, or clear the mapping.');
+      }
+      // The CLI is the validator; an absolute path or `..` is refused here so it never reaches it.
+      const relative = files.map(mappablePath);
+      if (!relative.every((file): file is string => file !== null) || new Set(relative).size !== relative.length) {
+        return refusal('docker map', 'A compose file is a relative path inside the project, without ..');
+      }
+      return exclusive(found.id, 'docker map', () => dockerMap(found.ctx, found.root, { files: relative }));
+    },
+
     async openPort(projectId, service, hostPort) {
       const found = await target(projectId, 'docker status');
       if ('ok' in found) return { ok: false, message: found.message };
@@ -543,6 +576,9 @@ export interface DockerRegistration {
   readonly context: () => Promise<CliContext | null>;
   readonly resolveProject: DockerIpcDeps['resolveProject'];
   readonly dialogIcon?: NativeImage | null | undefined;
+  /** Test seams; the defaults are the real Electron window check and stderr. */
+  readonly appWindowFocused?: DockerIpcDeps['appWindowFocused'];
+  readonly log?: DockerIpcDeps['log'];
 }
 
 export function registerDockerIpc(deps: DockerRegistration): DockerHandlers {
@@ -562,6 +598,13 @@ export function registerDockerIpc(deps: DockerRegistration): DockerHandlers {
         noLink: true,
       }),
     openExternal: (url) => shell.openExternal(url, { activate: true }),
+    appWindowFocused:
+      deps.appWindowFocused ??
+      (() => {
+        const focused = BrowserWindow.getFocusedWindow();
+        return focused !== null && !focused.isDestroyed() && BrowserWindow.getAllWindows().includes(focused);
+      }),
+    log: deps.log ?? ((message) => process.stderr.write(`dev-team-agents: ${message}\n`)),
   });
   deps.handle(CHANNELS.dockerStatus, (_event, projectId) => handlers.status(projectId));
   deps.handle(CHANNELS.dockerUsage, (_event, projectId) => handlers.usage(projectId));
@@ -571,5 +614,6 @@ export function registerDockerIpc(deps: DockerRegistration): DockerHandlers {
   deps.handle(CHANNELS.dockerUp, (_event, projectId, stackProject) => handlers.up(projectId, stackProject));
   deps.handle(CHANNELS.dockerDown, (_event, projectId, stackProject) => handlers.down(projectId, stackProject));
   deps.handle(CHANNELS.dockerOpenPort, (_event, projectId, service, hostPort) => handlers.openPort(projectId, service, hostPort));
+  deps.handle(CHANNELS.dockerMap, (_event, projectId, request) => handlers.map(projectId, request));
   return handlers;
 }

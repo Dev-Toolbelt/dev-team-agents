@@ -14,12 +14,13 @@ As a developer whose projects and worktrees run compose stacks on my machine, I 
 
 #### Terms
 
-- **Attributed stack** — a compose project whose `com.docker.compose.project.working_dir` label resolves to a bound checkout, or to a worktree location of a bound checkout. Attribution is by that label, never by the project name alone.
+- **Attributed stack** — a compose project whose `com.docker.compose.project.working_dir` label resolves to a bound checkout or a worktree location of one, or lies inside one; it belongs to the deepest of those roots that contains it (ADR-0085). Attribution is by that label, never by the project name alone.
 - **Isolated stack** — a stack named `<base-project>-wt-<context>-<brief-title>` per docker-isolation.
 - **Worktree location** — a path, compared component by component, under `<checkout>/<worktree_path>` (the `worktree_path` preference, default `.worktrees`) of a bound checkout.
 - **Orphan stack** — an isolated stack, named from that checkout, whose worktree directory is known to be gone: it does not exist (an unreadable or unmounted path is not "gone"), the checkout itself is readable, and git no longer lists the worktree or lists it as prunable.
 - **Local engine** — an engine reached through a local socket or named pipe, or a `tcp://` endpoint on a loopback address. An `ssh://` endpoint or a non-loopback `tcp://` endpoint is a **remote context**.
-- **Write command** — `stop`, `clean --apply`, `up --apply` and `down`. Every other `devteam docker` command, `up` without `--apply` included, is a read command.
+- **Compose file mapping** — the `docker.compose_files` list in the committed `project.json`: compose files inside the checkout, used when the checkout root holds no compose file (ADR-0085).
+- **Write command** — `stop`, `clean --apply`, `up --apply`, `down` and `map --apply`. Every other `devteam docker` command, `up` without `--apply` included, is a read command.
 
 #### Engines
 
@@ -406,6 +407,38 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - When `status`, `project`, `doctor`, `usage` or `logs` runs
 - Then no output contains any environment value of that container
 
+#### F11 — compose files outside the root
+
+**Scenario S85: stack started from a mapped subfolder**
+- Given a bound checkout with no compose file at its root, a mapping to `infra/compose.dev.yml`, and a stack started from that file, so its working_dir label reads `<checkout>/infra`
+- When `status` runs, or the user stops or brings down that stack
+- Then the stack is listed under that checkout with the mapped file in its compose files, and `stop`, `down` and the app's Up and Down act on it
+
+**Scenario S86: the deepest worktree wins**
+- Given a bound main checkout and a worktree of it under `<main>/.worktrees/<x>`, and a stack whose working_dir lies inside that worktree
+- When any command attributes stacks
+- Then the stack belongs to the worktree, not to the main checkout, and a stack started at the main checkout root still belongs to the main checkout
+
+**Scenario S87: a contained stack with no matching compose file is skipped**
+- Given a stack whose working_dir lies inside a bound checkout but is not the folder of that checkout's first compose file (for example started by hand from `tools/`)
+- When the user runs `stop` for the checkout or `down` for that stack
+- Then the stack is reported as skipped with reason `no_compose_files` and a message, no compose command runs for it, and the skip alone does not make the command fail
+
+**Scenario S88: compose files in a subfolder are suggested, not used**
+- Given a bound checkout with no root compose file, no mapping, and `infra/compose.dev.yml` and `infra/compose.prod.yml`
+- When `devteam docker project` runs
+- Then it reports no compose project, `files_source: none`, and both files as candidates; no command uses a candidate until the user maps it
+
+**Scenario S89: mapping the compose files**
+- Given a bound checkout
+- When the user or the app runs `devteam docker map --apply --path <checkout> --file infra/compose.dev.yml`
+- Then `project.json` gains `docker.compose_files: ["infra/compose.dev.yml"]`, every other key is unchanged, and the file is not committed; `--clear` removes the mapping; an absolute path, a `..`, a file outside the checkout or a non-YAML file writes nothing; a non-canonical command line is refused; on every provider the apply form asks before it runs, and the app sends it only with its window focused
+
+**Scenario S90: an invalid mapping is reported**
+- Given a `project.json` whose mapping names a file that no longer exists or lies outside the checkout
+- When `devteam docker project` runs
+- Then it reports `files_source: invalid` with the entries and the reason, uses no compose file, and offers the subfolder candidates
+
 #### Chat surface
 
 **Scenario S50: `/devteam:up` reuses a running stack**
@@ -506,3 +539,4 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - 2026-11-30 | software-architect | Added F10 (S62–S71: `up` preview and apply, `down` per stack, refusals, canonical form, ask rules), S72 (one port row per published port), S73–S74 (fast `usage`), S75–S78 (tab renamed Docker, Up/Down per stack, Up for a checkout with no stack, disabled reasons); S23 now names `usage --full`; S53 and S59 reworded for the Docker tab and its Up/Down buttons; S58 retired; Terms, safety invariants, Links and Out of Scope follow | User decision reversing ADR-0081's start-stays-in-chat scope cut (ADR-0081 amendment 2026-11-30); `usage` exceeded the app's 20 s read deadline; duplicate IPv4/IPv6 port rows
 - 2026-11-30 | software-architect | Added S79 (leftover volumes or networks under the name), S80 (another checkout or worktree resolves to the name), S81 (worktree with no containers not started), S82 (configuration digest required and checked), S83 (remote `include`/`extends` refused), S84 (larger risk list); S62 now lists included files, the digest and S84's risks; S63 passes the previewed name and digest | `up` review fixes: security-specialist findings 1–4, software-architect finding 1, user approval of the digest, risk-list and `include` decisions
 - 2026-12-01 | main conversation | S79 reworded: leftover volumes or networks under the name are the `reuses_volumes` risk, not a refusal | A refusal blocked Down followed by Up on the same stack, since Compose volumes carry no working-directory label; user decision
+- 2026-12-01 | software-architect | Added F11 (S85 subfolder attribution through the mapping, S86 deepest worktree wins, S87 `no_compose_files` skip on `stop` and `down`, S88 subfolder candidates, S89 `docker map --apply`, S90 invalid mapping reported); Terms gain the compose file mapping, the deepest-root attribution and `map --apply` as a write command | ADR-0085; scoped-review `[SPEC-DRIFT]` finding on the implemented CLI

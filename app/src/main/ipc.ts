@@ -1649,8 +1649,8 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
 
   // ADR-0081: the per-project Docker tab. Folders come from `resolveProject`, confirmations are native dialogs.
   registerDockerIpc({ handle, context, resolveProject, dialogIcon: deps.dialogIcon });
-  // The per-project Git tab: read-only. Folders come from `resolveProject`; every other argument is re-checked against the last bodies.
-  registerGitIpc({ handle, context, resolveProject });
+  // The per-project Git tab: reads, plus the cleanup apply behind a native dialog. Folders come from `resolveProject`; every other argument is re-checked against the last bodies.
+  registerGitIpc({ handle, context, resolveProject, dialogIcon: deps.dialogIcon });
 
   return {
     context,

@@ -417,6 +417,8 @@ MUTATING = {
     ("plugin", "config", "unset"): "drops a key from plugin-settings/<name>.json",
     ("plugin", "run"): "runs a script the manifest declares, and most actions write "
     "(graph output, caches). Classified per command, not per action",
+    ("docker", "map"): "writes the additive `docker.compose_files` key of project.json, a declared schema (or removes it); "
+    "every other key and the layout are untouched and the file is never committed (ADR-0085)",
     ("integration", "connect"): "writes data/integrations/<name>.json, a credential reference and "
     "its value, and the machine-local test result; then calls the integration's API",
     ("integration", "disconnect"): "removes the token's reference and value, and the test result",
@@ -570,6 +572,8 @@ STORE_NEUTRAL = {
     "engine; it writes no declared store shape (ADR-0081)",
     ("docker", "down"): "brings one attributed compose stack down on the local engine; it writes no "
     "declared store shape and never removes volumes or images (ADR-0081)",
+    ("git", "cleanup"): "previews, or with --apply deletes stale local branches, linked worktrees and (through the "
+    "GitHub integration) merged remote branches; it writes no declared store shape (ADR-0084)",
     ("integration", "call"): "sends one request to the integration's API with the stored "
     "token; with --allow-write it can change the remote account. It writes no declared "
     "store shape (only an audit line), so a client's schema declaration has nothing to "

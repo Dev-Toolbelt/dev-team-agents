@@ -60,10 +60,11 @@ COMMAND_BUDGET = {"worktrees": 100, "prs": 100, "log": 40}
 DEFAULT_BUDGET = 16
 MAX_OUTPUT = 64 * 1024 * 1024
 MAX_PR_LIMIT = 100
+MAX_PR_BODY = 20000
 DEFAULT_PR_LIMIT = 50
 
 EMPTY_TREE = {40: "4b825dc642cb6eb9a060e54bf8d69288fbee4904", 64: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"}
-SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+SHA_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 HEX_QUERY_RE = re.compile(r"^[0-9a-fA-F]{4,40}$")
 _CONTROL_RE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)")
@@ -151,6 +152,10 @@ def _kill(proc):
             pass
 
 
+#: Fixed argv between the executable and the repository on every git call, read or write (ADR-0082 section 2).
+GUARD_ARGV = ("--no-pager", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false",
+              "-c", "log.showSignature=false", "-c", "protocol.allow=never")
+
 FILTER_LIST = ["config", "--show-scope", "--name-only", "--get-regexp", "^filter\\."]
 
 
@@ -220,8 +225,7 @@ def run_git(args, cwd, *, timeout=GIT_TIMEOUT, max_bytes=MAX_OUTPUT, worktree=Fa
     if worktree:
         args[1:1] = ["--ignore-submodules=all"]
     extra = _filter_flags(cwd) if worktree else []
-    argv = [exe, "--no-pager", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false",
-            "-c", "log.showSignature=false", "-c", "protocol.allow=never", *extra, "-C", str(cwd), *args]
+    argv = [exe, *GUARD_ARGV, *extra, "-C", str(cwd), *args]
     if RECORD_ARGV is not None:
         RECORD_ARGV.append(list(argv))
     popen = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL, "env": _env()}
@@ -707,7 +711,7 @@ _COMMIT_FIELDS = "%H%x1f%P%x1f%an%x1f%aI%x1f%cn%x1f%cI%x1f%B"
 
 def _parse_commit(record, with_body):
     parts = record.split("\x1f", 6 if with_body else 5)
-    if len(parts) < 6 or not SHA_RE.match(parts[0]):
+    if len(parts) < 6 or not SHA_RE.fullmatch(parts[0]):
         return None
     commit = {
         "sha": parts[0], "short": parts[0][:7], "parents": [p for p in parts[1].split(" ") if p],
@@ -718,7 +722,7 @@ def _parse_commit(record, with_body):
 
 
 def _validate_sha(ctx, sha):
-    if not isinstance(sha, str) or not SHA_RE.match(sha):
+    if not isinstance(sha, str) or not SHA_RE.fullmatch(sha):
         raise _refuse("a full 40 or 64 character lowercase commit id is required", "sha_invalid")
     result = run_git(["rev-parse", "--verify", "--quiet", "--end-of-options", sha + "^{commit}"], ctx.workdir)
     if result.timed_out:
@@ -741,7 +745,7 @@ def _resolve_ref(ctx, ref):
     if result.timed_out:
         raise Unavailable("timeout")
     text = result.out.strip()
-    return text if result.rc == 0 and SHA_RE.match(text) else None
+    return text if result.rc == 0 and SHA_RE.fullmatch(text) else None
 
 
 def _validate_query(query):
@@ -961,7 +965,12 @@ def _origin_repo(origin, hosts):
     return None, None
 
 
-def _norm_pr(number, title, author, state, draft, head, base, created, updated):
+def _pr_body(text):
+    """A pull request description as plain text: sanitized and cut to :data:`MAX_PR_BODY` characters."""
+    return clean(text)[:MAX_PR_BODY] if isinstance(text, str) else ""
+
+
+def _norm_pr(number, title, author, state, draft, head, base, created, updated, body=None):
     if not isinstance(number, int) or isinstance(number, bool) or number < 1 or not isinstance(title, str):
         return None
     return {
@@ -969,7 +978,7 @@ def _norm_pr(number, title, author, state, draft, head, base, created, updated):
         "state": state, "draft": bool(draft), "head": clean(head) if isinstance(head, str) else None,
         "base": clean(base) if isinstance(base, str) else None,
         "created_at": created if isinstance(created, str) else None,
-        "updated_at": updated if isinstance(updated, str) else None, "url": None,
+        "updated_at": updated if isinstance(updated, str) else None, "url": None, "body": _pr_body(body),
     }
 
 
@@ -979,7 +988,14 @@ def _with_url(pr, host, repo):
     return pr if pr["url"] else None
 
 
-def _prs_via_integration(link, host, repo, state, limit):
+def _evidence(pr, head_sha, same_repo):
+    """Adds what a cleanup needs (the head commit and whether the branch lives in this repository)."""
+    pr["head_sha"] = head_sha if isinstance(head_sha, str) and SHA_RE.fullmatch(head_sha) else None
+    pr["same_repo"] = same_repo is True
+    return pr
+
+
+def _prs_via_integration(link, host, repo, state, limit, evidence=False):
     web = github_integration.web_origin(link["account"].get("api_url", ""))
     if (urllib.parse.urlsplit(web).hostname or "").lower() != host:
         return None
@@ -1005,13 +1021,19 @@ def _prs_via_integration(link, host, repo, state, limit):
         head, base, user = row.get("head"), row.get("base"), row.get("user")
         pr = _norm_pr(row.get("number"), row.get("title"), user.get("login") if isinstance(user, dict) else None,
                       current, row.get("draft"), head.get("ref") if isinstance(head, dict) else None,
-                      base.get("ref") if isinstance(base, dict) else None, row.get("created_at"), row.get("updated_at"))
+                      base.get("ref") if isinstance(base, dict) else None, row.get("created_at"), row.get("updated_at"),
+                      row.get("body"))
+        if pr and evidence:
+            head_repo = head.get("repo") if isinstance(head, dict) else None
+            _evidence(pr, head.get("sha") if isinstance(head, dict) else None,
+                      isinstance(head_repo, dict) and isinstance(head_repo.get("full_name"), str)
+                      and head_repo["full_name"].lower() == repo.lower())
         if pr and _with_url(pr, host, repo):
             prs.append(pr)
     return {"prs": prs[:limit], "truncated": len(prs) > limit or more}
 
 
-def _prs_via_gh(host, repo, state, limit):
+def _prs_via_gh(host, repo, state, limit, evidence=False):
     exe = _which("gh")
     if exe is None:
         return None
@@ -1019,7 +1041,8 @@ def _prs_via_gh(host, repo, state, limit):
     env = dict(os.environ)
     env.update({"GH_PROMPT_DISABLED": "1", "NO_COLOR": "1", "GH_NO_UPDATE_NOTIFIER": "1", "GH_SPINNER_DISABLED": "1"})
     argv = [exe, "pr", "list", "-R", target, "--state", state, "--limit", str(limit + 1), "--json",
-            "number,title,author,state,isDraft,headRefName,baseRefName,createdAt,updatedAt,url"]
+            "number,title,author,state,isDraft,headRefName,baseRefName,createdAt,updatedAt,url,body"
+            + (",headRefOid,isCrossRepository" if evidence else "")]
     timeout = GH_TIMEOUT if _DEADLINE[0] is None else max(1, min(GH_TIMEOUT, _DEADLINE[0] - time.monotonic()))
     try:
         # An empty directory: `-R` names the repository, so gh needs none of the project's files or git config.
@@ -1050,12 +1073,44 @@ def _prs_via_gh(host, repo, state, limit):
         raw_state = row.get("state")
         pr = _norm_pr(row.get("number"), row.get("title"), author.get("login") if isinstance(author, dict) else None,
                       raw_state.lower() if isinstance(raw_state, str) else None, row.get("isDraft"),
-                      row.get("headRefName"), row.get("baseRefName"), row.get("createdAt"), row.get("updatedAt"))
+                      row.get("headRefName"), row.get("baseRefName"), row.get("createdAt"), row.get("updatedAt"),
+                      row.get("body"))
         if pr is None or pr["state"] not in ("open", "merged", "closed"):
             return {"error": "unreachable"}
+        if evidence:
+            _evidence(pr, row.get("headRefOid"), row.get("isCrossRepository") is False)
         if _with_url(pr, host, repo):
             prs.append(pr)
     return {"prs": prs[:limit], "truncated": len(prs) > limit}
+
+
+def pr_target(root):
+    """Where the origin remote's pull requests live: ``{"reason", "host_label", "link", "host", "repo"}``.
+
+    ``reason`` is ``"no_remote"``, ``"not_github"`` or ``None``; ``link`` is the connected GitHub
+    integration's project link or ``None``. Raises :class:`Unavailable` on a timeout.
+    """
+    url = run_git(["config", "--get", "remote.origin.url"], root)
+    if url.timed_out:
+        raise Unavailable("timeout")
+    origin = url.out.strip() if url.rc == 0 else ""
+    if not origin:
+        return {"reason": "no_remote", "host_label": None, "link": None, "host": None, "repo": None}
+    remote = pr_refs.parse_remote_url(origin)
+    label = clean(remote[0]) if remote else None
+    try:
+        link = integrations.link_config(root, "github")
+    except Exception:  # noqa: BLE001 - an unreadable integration file only removes one source
+        link = None
+    hosts = ["github.com"]
+    if link is not None:
+        web_host = (urllib.parse.urlsplit(github_integration.web_origin(link["account"].get("api_url", ""))).hostname or "").lower()
+        if web_host and web_host not in hosts:
+            hosts.append(web_host)
+    host, repo = _origin_repo(origin, hosts)
+    if repo is None:
+        return {"reason": "not_github", "host_label": label, "link": link, "host": None, "repo": None}
+    return {"reason": None, "host_label": label, "link": link, "host": host, "repo": repo}
 
 
 @_guard("prs")
@@ -1068,28 +1123,15 @@ def cmd_prs(args, emitter):
         raise UsageError("--limit must be between 1 and {}".format(MAX_PR_LIMIT))
     ctx = _open(args, with_worktree=False)
     body = dict(_EMPTY["prs"], available=False, reason=None, prs=[])
-    url = run_git(["config", "--get", "remote.origin.url"], ctx.root)
-    if url.timed_out:
-        raise Unavailable("timeout")
-    origin = url.out.strip() if url.rc == 0 else ""
-    if not origin:
+    target = pr_target(ctx.root)
+    body["host"] = target["host_label"]
+    if target["reason"] == "no_remote":
         body["reason"] = "no_remote"
         return body, "no origin remote"
-    remote = pr_refs.parse_remote_url(origin)
-    body["host"] = clean(remote[0]) if remote else None
-    try:
-        link = integrations.link_config(ctx.root, "github")
-    except Exception:  # noqa: BLE001 - an unreadable integration file only removes one source
-        link = None
-    hosts = ["github.com"]
-    if link is not None:
-        web_host = (urllib.parse.urlsplit(github_integration.web_origin(link["account"].get("api_url", ""))).hostname or "").lower()
-        if web_host and web_host not in hosts:
-            hosts.append(web_host)
-    host, repo = _origin_repo(origin, hosts)
-    if repo is None:
+    if target["reason"] == "not_github":
         body["reason"] = "not_github"
         return body, "origin is not a GitHub repository"
+    link, host, repo = target["link"], target["host"], target["repo"]
     body["host"] = clean(host)
     body["repository"] = repo
     failure = None

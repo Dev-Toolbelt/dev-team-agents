@@ -1,0 +1,249 @@
+import { Loader2, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import type { GitCleanup, OperationResult } from '../../shared/api.js';
+import { Problem } from '../Problem.js';
+import { useAction } from '../useOperation.js';
+import { cleanupReasonText, plural, relativeTime } from './format.js';
+
+type Applied = OperationResult<GitCleanup>;
+
+function Row({ id, checked, onChange, label, detail }: { id: string; checked: boolean; onChange: (next: boolean) => void; label: string; detail: string }) {
+  return (
+    <li className="flex items-start gap-2">
+      <Checkbox id={id} checked={checked} onCheckedChange={(next) => onChange(next === true)} className="mt-0.5" />
+      <label htmlFor={id} className="min-w-0 text-sm">
+        <span className="break-all font-mono">{label}</span>
+        <span className="block text-xs text-muted-foreground">{detail}</span>
+      </label>
+    </li>
+  );
+}
+
+function toggled(set: ReadonlySet<string>, key: string, on: boolean): ReadonlySet<string> {
+  const next = new Set(set);
+  if (on) next.add(key);
+  else next.delete(key);
+  return next;
+}
+
+function Results({ applied }: { applied: GitCleanup }) {
+  return (
+    <section aria-label="Cleanup results" className="space-y-2">
+      <p role="status" className="text-sm font-medium">
+        {applied.counts.done} done, {applied.counts.skipped} skipped, {applied.counts.failed} failed
+      </p>
+      <ul className="space-y-1 text-sm">
+        {applied.results.map((result) => (
+          <li key={`${result.kind}:${result.name}`} className="flex flex-wrap gap-x-2">
+            <span className="font-medium">{result.status === 'done' ? 'Deleted' : result.status === 'skipped' ? 'Skipped' : 'Failed'}</span>
+            <span className="text-muted-foreground">{result.kind}</span>
+            <span className="break-all font-mono">{result.name}</span>
+            {result.status !== 'done' && (result.reason !== null || result.detail !== null) ? (
+              <span className="text-xs text-muted-foreground">{result.detail ?? cleanupReasonText(result.reason)}</span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Done({ applied, onClose }: { applied: Applied; onClose: () => void }) {
+  return (
+    <>
+      <DialogBody className="space-y-3">
+        {applied.ok ? <Results applied={applied.data} /> : <Problem problem={applied} />}
+        <p className="text-xs text-muted-foreground">The lists were read again. A worktree&apos;s branch is offered in the next preview, after the worktree is gone.</p>
+      </DialogBody>
+      <DialogFooter>
+        <Button onClick={onClose}>Close</Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: GitCleanup; projectId: string; onApplied: (result: Applied) => void; onClose: () => void; onBusy: (busy: boolean) => void }) {
+  const prunable = cleanup.worktrees.filter((worktree) => worktree.reason === 'prunable');
+  const stale = cleanup.worktrees.filter((worktree) => worktree.reason === 'stale');
+  const deletable = cleanup.remote.integration ? cleanup.remote.branches.filter((branch) => branch.deletable) : [];
+  const [branches, setBranches] = useState<ReadonlySet<string>>(() => new Set(cleanup.branches.map((branch) => branch.name)));
+  const [worktrees, setWorktrees] = useState<ReadonlySet<string>>(() => new Set(stale.map((worktree) => worktree.path)));
+  const [pruneAll, setPruneAll] = useState(prunable.length > 0);
+  const [remote, setRemote] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const [confirmed, setConfirmed] = useState(false);
+  const apply = useAction(() =>
+    window.devteam.gitCleanupApply(projectId, {
+      digest: cleanup.digest,
+      branches: [...branches],
+      worktrees: [...worktrees, ...(pruneAll ? prunable.map((worktree) => worktree.path) : [])],
+      remote: [...remote],
+    }),
+  );
+  const total = branches.size + worktrees.size + (pruneAll ? prunable.length : 0) + remote.size;
+  const pending = apply.state.phase === 'pending';
+  // Escape, the backdrop and the X must not close the dialog over a running apply, or its per-item results are lost.
+  useEffect(() => {
+    onBusy(pending);
+    return () => onBusy(false);
+  }, [pending, onBusy]);
+
+  async function run() {
+    const result = await apply.run();
+    onApplied(result);
+  }
+
+  const remoteNote = cleanup.remote.integration ? null : cleanupReasonText(cleanup.remote.reason);
+  return (
+    <>
+      <DialogBody className="space-y-4">
+        {cleanup.branches.length > 0 ? (
+          <section aria-labelledby="cleanup-branches" className="space-y-2">
+            <h3 id="cleanup-branches" className="text-sm font-semibold">
+              Local branches ({plural(branches.size, 'selected', 'selected')})
+            </h3>
+            <ul className="space-y-2">
+              {cleanup.branches.map((branch) => (
+                <Row
+                  key={branch.name}
+                  id={`cleanup-b-${branch.name}`}
+                  checked={branches.has(branch.name)}
+                  onChange={(on) => setBranches((current) => toggled(current, branch.name, on))}
+                  label={branch.name}
+                  detail={`${cleanupReasonText(branch.reason)}${branch.pr !== null ? ` (#${branch.pr})` : ''} · last commit ${relativeTime(branch.committed_at)}`}
+                />
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        {cleanup.worktrees.length > 0 ? (
+          <section aria-labelledby="cleanup-worktrees" className="space-y-2">
+            <h3 id="cleanup-worktrees" className="text-sm font-semibold">
+              Worktrees
+            </h3>
+            <ul className="space-y-2">
+              {prunable.length > 0 ? (
+                <Row
+                  id="cleanup-w-prune"
+                  checked={pruneAll}
+                  onChange={setPruneAll}
+                  label={`${plural(prunable.length, 'worktree record', 'worktree records')} whose folder is gone`}
+                  detail={`Removed together with git worktree prune: ${prunable.map((worktree) => worktree.display_path).join(', ')}`}
+                />
+              ) : null}
+              {stale.map((worktree) => (
+                <Row
+                  key={worktree.path}
+                  id={`cleanup-w-${worktree.path}`}
+                  checked={worktrees.has(worktree.path)}
+                  onChange={(on) => setWorktrees((current) => toggled(current, worktree.path, on))}
+                  label={worktree.display_path}
+                  detail={`${worktree.branch ?? 'detached'} · clean, merged and idle for ${cleanup.idle_days} days or more`}
+                />
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        <section aria-labelledby="cleanup-remote" className="space-y-2">
+          <h3 id="cleanup-remote" className="text-sm font-semibold">
+            Remote branches
+          </h3>
+          {deletable.length > 0 ? (
+            <ul className="space-y-2">
+              {deletable.map((branch) => (
+                <Row
+                  key={branch.name}
+                  id={`cleanup-r-${branch.name}`}
+                  checked={remote.has(branch.name)}
+                  onChange={(on) => setRemote((current) => toggled(current, branch.name, on))}
+                  label={`origin/${branch.name}`}
+                  detail={`Deleted on GitHub through your connection${branch.pr !== null ? `; pull request #${branch.pr} is merged` : ''}`}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-muted-foreground">{remoteNote !== null && remoteNote !== '' ? `Read-only: ${remoteNote}.` : 'No remote branch can be deleted.'}</p>
+          )}
+        </section>
+
+        {cleanup.skipped.length > 0 || cleanup.unmerged_old > 0 ? (
+          <section aria-labelledby="cleanup-skipped" className="space-y-1">
+            <h3 id="cleanup-skipped" className="text-sm font-semibold">
+              Left alone
+            </h3>
+            <ul className="space-y-0.5 text-xs text-muted-foreground">
+              {cleanup.skipped.map((item) => (
+                <li key={`${item.kind}:${item.name}`}>
+                  <span className="break-all font-mono">{item.name}</span>: {item.detail ?? cleanupReasonText(item.reason)}
+                </li>
+              ))}
+              {cleanup.unmerged_old > 0 ? (
+                <li>
+                  {plural(cleanup.unmerged_old, 'branch', 'branches')} older than {cleanup.old_days} days still hold unmerged work and are never offered.
+                </li>
+              ) : null}
+            </ul>
+          </section>
+        ) : null}
+      </DialogBody>
+      <DialogFooter className="items-center sm:justify-between">
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox checked={confirmed} onCheckedChange={(next) => setConfirmed(next === true)} />
+          I understand that {total === 1 ? 'this item' : `these ${total} items`} will be deleted
+        </label>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button variant="destructive" disabled={!confirmed || total === 0 || pending} onClick={() => void run()}>
+            {pending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
+            {pending ? 'Deleting…' : `Delete ${total}`}
+          </Button>
+        </div>
+      </DialogFooter>
+    </>
+  );
+}
+
+/**
+ * The cleanup preview and its apply (ADR-0084). It lists exactly what a delete will remove, keeps the destructive
+ * button disabled until the confirmation box is ticked, and shows each item's result before the lists are read again.
+ */
+export function CleanupDialog({ open, cleanup, projectId, onApplied, onClose }: { open: boolean; cleanup: GitCleanup | null; projectId: string; onApplied: () => void; onClose: () => void }) {
+  const [applied, setApplied] = useState<Applied | null>(null);
+  const [busy, setBusy] = useState(false);
+  const close = () => {
+    setApplied(null);
+    onClose();
+  };
+  return (
+    <Dialog open={open} onOpenChange={(next) => (next || busy ? undefined : close())}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Clean up branches and worktrees</DialogTitle>
+          <DialogDescription>Only work that is merged is offered. Nothing is deleted until you confirm here and in the system dialog that follows.</DialogDescription>
+        </DialogHeader>
+        {applied !== null ? (
+          <Done applied={applied} onClose={close} />
+        ) : cleanup !== null ? (
+          <Body
+            key={cleanup.digest}
+            cleanup={cleanup}
+            projectId={projectId}
+            onApplied={(result) => {
+              setApplied(result);
+              onApplied();
+            }}
+            onClose={close}
+            onBusy={setBusy}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}

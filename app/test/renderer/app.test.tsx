@@ -129,7 +129,7 @@ describe('App — a failing screen', () => {
 });
 
 describe('App — the Integrations tab', () => {
-  it('keeps a typed token while another tab is shown', async () => {
+  it('keeps a typed token when closing the editor is declined', async () => {
     const user = userEvent.setup();
     const notConnected = {
       name: 'github', title: 'GitHub', description: '', homepage: null,
@@ -141,10 +141,10 @@ describe('App — the Integrations tab', () => {
     installBridge(fakeBridge({ integrationList } as never));
     render(<App />);
     await user.click(await screen.findByRole('tab', { name: 'Integrations' }));
-    await user.click(await screen.findByRole('button', { name: 'Show GitHub details' }));
+    await user.click(await screen.findByRole('button', { name: 'Open GitHub settings' }));
     await user.type(await screen.findByLabelText('Personal access token'), 'ghp_draft');
-    await user.click(screen.getByRole('tab', { name: 'Board' }));
-    await user.click(screen.getByRole('tab', { name: 'Integrations' }));
+    await user.keyboard('{Escape}');
+    await user.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved changes?' })).getByRole('button', { name: 'Keep editing' }));
     expect(screen.getByLabelText('Personal access token')).toHaveValue('ghp_draft');
   });
 });

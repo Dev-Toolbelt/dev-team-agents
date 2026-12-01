@@ -50,10 +50,10 @@ export function WorktreePicker({
   return (
     <label className="inline-flex min-w-0 max-w-full items-center gap-2 text-muted-foreground">
       <Folder className="size-4 shrink-0" aria-hidden="true" />
-      <span className="text-xs">Worktree to view</span>
+      <span className="text-xs">Worktree</span>
       <select
         className={`${SELECT_CLASS} h-8 w-auto min-w-0 max-w-full font-mono text-[13px]`}
-        aria-label="Worktree to view"
+        aria-label="Worktree"
         value={viewedPath}
         disabled={choices.length <= 1}
         onChange={(event) => {

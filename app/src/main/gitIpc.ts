@@ -1,5 +1,8 @@
 /**
- * The IPC channels for the per-project "Git" tab. Everything here is a read: no channel can cause a git write.
+ * The IPC channels for the per-project "Git" tab. Everything here is a read except `git:cleanupApply` (ADR-0084), which
+ * deletes stale branches and worktrees and runs only from a focused window, with the digest, names and paths of the last
+ * `git:cleanupPreview` body of that project, and only after the user answers a native dialog that main owns and
+ * lists the selection in; every refusal is logged.
  *
  * The renderer names a registered project id and nothing else about where to act: the folder is resolved
  * here from the registry (`resolveProject`), never taken from the renderer. Every other value is checked
@@ -13,13 +16,16 @@
  * Electron; `registerGitIpc` only binds it to the channels.
  */
 
-import { BrowserWindow, shell } from 'electron';
+import { BrowserWindow, dialog, shell, type NativeImage } from 'electron';
 
 import {
   GIT_PR_STATES,
   GIT_QUERY_MAX,
   GIT_SHA,
   gitBranches,
+  gitCleanupApply,
+  gitCleanupPreview,
+  GIT_CLEANUP_DIGEST,
   gitCommit,
   gitDiff,
   gitLog,
@@ -28,10 +34,14 @@ import {
   gitWorktrees,
 } from '../cli/gitOperations.js';
 import type { CliContext } from '../cli/operations.js';
+import { listed, plain, type MessageBoxSpec } from './dockerIpc.js';
 import { createLinkRateLimiter, validateTrackerLink } from './security.js';
 import {
   CHANNELS,
   type GitBranches,
+  type GitCleanup,
+  type GitCleanupPreviewAnswer,
+  type GitCleanupSelection,
   type GitCommitDetail,
   type GitDiff,
   type GitDiffTarget,
@@ -121,6 +131,67 @@ export function prLinkFor(prs: GitPrs | undefined, number: unknown): { url: stri
   return { url: entry.url, number, host: prs.host, repository: prs.repository };
 }
 
+const MAX_SELECTED = 2_000;
+
+/** A list of distinct bounded strings, or `null`. */
+function stringList(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || raw.length > MAX_SELECTED) return null;
+  const out: string[] = [];
+  for (const entry of raw as unknown[]) {
+    const value = plainString(entry, MAX_PATH);
+    if (value === null || out.includes(value)) return null;
+    out.push(value);
+  }
+  return out;
+}
+
+/**
+ * The selection `git:cleanupApply` may run, or the reason it may not: the digest is the last preview's, every name and
+ * path is one that preview listed (a remote branch only when it was deletable), something is selected, and the
+ * prunable worktrees are all in or all out because `git worktree prune` cannot take one of them alone.
+ */
+export function cleanupSelectionProblem(preview: GitCleanup | undefined, raw: unknown): { selection: GitCleanupSelection } | { problem: string } {
+  if (preview === undefined || !preview.available) return { problem: 'no preview of this project' };
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { problem: 'selection is not an object' };
+  const given = raw as Partial<Record<keyof GitCleanupSelection, unknown>>;
+  if (typeof given.digest !== 'string' || !GIT_CLEANUP_DIGEST.test(given.digest)) return { problem: 'digest is not a 64-character digest' };
+  if (given.digest !== preview.digest) return { problem: 'digest is not the last preview\'s' };
+  const branches = stringList(given.branches);
+  const worktrees = stringList(given.worktrees);
+  const remote = stringList(given.remote);
+  if (branches === null || worktrees === null || remote === null) return { problem: 'a selection list is malformed' };
+  if (branches.length + worktrees.length + remote.length === 0) return { problem: 'nothing selected' };
+  const listedBranches = new Set(preview.branches.map((branch) => branch.name));
+  if (!branches.every((name) => listedBranches.has(name))) return { problem: 'a branch is not in the last preview' };
+  const listedWorktrees = new Set(preview.worktrees.map((worktree) => worktree.path));
+  if (!worktrees.every((path) => listedWorktrees.has(path))) return { problem: 'a worktree is not in the last preview' };
+  const deletable = new Set(preview.remote.branches.filter((branch) => branch.deletable).map((branch) => branch.name));
+  if (preview.remote.integration !== true && remote.length > 0) return { problem: 'remote branches are read-only for this project' };
+  if (!remote.every((name) => deletable.has(name))) return { problem: 'a remote branch is not deletable in the last preview' };
+  const prunable = preview.worktrees.filter((worktree) => worktree.reason === 'prunable').map((worktree) => worktree.path);
+  const pickedPrunable = prunable.filter((path) => worktrees.includes(path));
+  if (pickedPrunable.length > 0 && pickedPrunable.length !== prunable.length) return { problem: 'prunable worktrees are removed together' };
+  return { selection: { digest: given.digest, branches, worktrees, remote } };
+}
+
+/** The cleanup dialog: exactly the local branches, remote branches and worktrees the confirmed selection will remove. */
+export function cleanupDialog(selection: GitCleanupSelection): MessageBoxSpec {
+  const total = selection.branches.length + selection.remote.length + selection.worktrees.length;
+  const parts: string[] = [];
+  if (selection.branches.length > 0) parts.push(`Local branches (${selection.branches.length}):\n${listed(selection.branches, 10)}`);
+  if (selection.remote.length > 0) parts.push(`Remote branches (${selection.remote.length}), deleted on the remote:\n${listed(selection.remote, 10)}`);
+  if (selection.worktrees.length > 0) parts.push(`Worktrees (${selection.worktrees.length}):\n${listed(selection.worktrees.map(plain), 10)}`);
+  return {
+    type: 'warning',
+    title: 'Clean up Git',
+    message: `Delete ${total} ${total === 1 ? 'item' : 'items'}?`,
+    detail: `${parts.join('\n\n')}\n\nThis cannot be undone from the app.`,
+    buttons: ['Delete', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+  };
+}
+
 // ── handlers ──────────────────────────────────────────────────────────────────
 
 export interface GitIpcDeps {
@@ -130,6 +201,8 @@ export interface GitIpcDeps {
   readonly openExternal: (url: string) => Promise<void>;
   /** Whether one of this app's windows has focus: a link opens only on a user gesture in the app. */
   readonly appWindowFocused: () => boolean;
+  /** A native message box; resolves to the index of the button pressed. */
+  readonly showMessageBox: (spec: MessageBoxSpec) => Promise<{ readonly response: number }>;
   readonly now?: () => number;
   readonly log?: (message: string) => void;
 }
@@ -143,6 +216,8 @@ export interface GitHandlers {
   readonly diff: (projectId: unknown, worktree: unknown, target: unknown, path: unknown) => Promise<OperationResult<GitDiff>>;
   readonly prs: (projectId: unknown, state: unknown) => Promise<OperationResult<GitPrs>>;
   readonly openPr: (projectId: unknown, number: unknown) => Promise<GitOpenPrAnswer>;
+  readonly cleanupPreview: (projectId: unknown) => Promise<OperationResult<GitCleanupPreviewAnswer>>;
+  readonly cleanupApply: (projectId: unknown, selection: unknown) => Promise<OperationResult<GitCleanup>>;
 }
 
 interface ProjectMemory {
@@ -154,6 +229,8 @@ interface ProjectMemory {
   /** Keyed by sha: the paths of that commit's last file list. Insertion order is the eviction order. */
   readonly commits: Map<string, ReadonlySet<string>>;
   prs?: GitPrs;
+  /** The last cleanup preview body: what `git:cleanupApply` is checked against. Cleared by an apply. */
+  cleanup?: GitCleanup | undefined;
 }
 
 function remember<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
@@ -169,6 +246,8 @@ function remember<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
 export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
   const memory = new Map<string, ProjectMemory>();
   const mayOpen = createLinkRateLimiter(deps.now ?? Date.now);
+  /** Projects with a cleanup apply in flight. */
+  const cleaning = new Set<string>();
 
   function of(id: string): ProjectMemory {
     let found = memory.get(id);
@@ -326,6 +405,40 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
       return result;
     },
 
+    async cleanupPreview(projectId) {
+      const found = await target(projectId, 'cleanup');
+      if ('ok' in found) return found;
+      const result = await gitCleanupPreview(found.ctx, found.root);
+      if (result.ok && result.data.supported && result.data.cleanup.available) of(found.id).cleanup = result.data.cleanup;
+      else if (result.ok) of(found.id).cleanup = undefined;
+      return result;
+    },
+
+    async cleanupApply(projectId, selection) {
+      const refuse = (why: string): Failure => {
+        deps.log?.(`git cleanup refused: ${why}`);
+        return refusal('cleanup', 'That cleanup was not run. Review the preview again.', 'cleanup_refused');
+      };
+      if (!deps.appWindowFocused()) return refuse('app window not focused');
+      const found = await target(projectId, 'cleanup');
+      if ('ok' in found) return refuse('unknown project');
+      const checked = cleanupSelectionProblem(memory.get(found.id)?.cleanup, selection);
+      if ('problem' in checked) return refuse(checked.problem);
+      if (cleaning.has(found.id)) return refuse('a cleanup is already running');
+      cleaning.add(found.id);
+      try {
+        // Main owns the question: only the affirmative button of this dialog runs the cleanup.
+        if ((await deps.showMessageBox(cleanupDialog(checked.selection))).response !== 0) return refuse('declined in the confirmation dialog');
+        const result = await gitCleanupApply(found.ctx, found.root, checked.selection);
+        // The digest names a preview that no longer holds, whatever the answer was.
+        of(found.id).cleanup = undefined;
+        deps.log?.(`git cleanup applied: ${result.ok ? `${result.data.counts.done} done, ${result.data.counts.failed} failed` : 'refused by the CLI'}`);
+        return result;
+      } finally {
+        cleaning.delete(found.id);
+      }
+    },
+
     async openPr(projectId, number) {
       const refuse = (why: string): GitOpenPrAnswer => {
         deps.log?.(`git pr link refused: ${why}`);
@@ -370,6 +483,7 @@ export interface GitRegistration {
   readonly resolveProject: GitIpcDeps['resolveProject'];
   /** Test seams; the defaults are the real Electron window check and stderr. */
   readonly appWindowFocused?: GitIpcDeps['appWindowFocused'];
+  readonly dialogIcon?: NativeImage | null | undefined;
   readonly log?: GitIpcDeps['log'];
 }
 
@@ -378,6 +492,18 @@ export function registerGitIpc(deps: GitRegistration): GitHandlers {
     context: deps.context,
     resolveProject: deps.resolveProject,
     openExternal: (url) => shell.openExternal(url, { activate: true }),
+    showMessageBox: (spec) =>
+      dialog.showMessageBox({
+        ...(deps.dialogIcon != null ? { icon: deps.dialogIcon } : {}),
+        type: spec.type,
+        title: spec.title,
+        message: spec.message,
+        detail: spec.detail,
+        buttons: [...spec.buttons],
+        defaultId: spec.defaultId,
+        cancelId: spec.cancelId,
+        noLink: true,
+      }),
     appWindowFocused:
       deps.appWindowFocused ??
       (() => {
@@ -394,5 +520,7 @@ export function registerGitIpc(deps: GitRegistration): GitHandlers {
   deps.handle(CHANNELS.gitDiff, (_event, projectId, worktree, diffTarget, path) => handlers.diff(projectId, worktree, diffTarget, path));
   deps.handle(CHANNELS.gitPrs, (_event, projectId, state) => handlers.prs(projectId, state));
   deps.handle(CHANNELS.gitOpenPr, (_event, projectId, number) => handlers.openPr(projectId, number));
+  deps.handle(CHANNELS.gitCleanupPreview, (_event, projectId) => handlers.cleanupPreview(projectId));
+  deps.handle(CHANNELS.gitCleanupApply, (_event, projectId, selection) => handlers.cleanupApply(projectId, selection));
   return handlers;
 }

@@ -4,23 +4,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type { GitBranches, GitStatus, GitWorktree, GitWorktrees } from '../../shared/api.js';
+import type { GitBranches, GitCleanupPreviewAnswer, GitStatus, GitWorktree, GitWorktrees, OperationResult } from '../../shared/api.js';
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 import { BranchesPanel } from './BranchesPanel.js';
+import type { CleanupOffer } from './CleanupBanner.js';
+import { CleanupDialog } from './CleanupDialog.js';
+import { useDockerWorktrees } from './useDockerWorktrees.js';
 import { ChangesPanel } from './ChangesPanel.js';
 import { newGitCache } from './CommitFiles.js';
 import { CommitsPanel } from './CommitsPanel.js';
-import { changedFileCount, displayPath, operationText, sameJson, shortSha, unavailableNotice, viewingLabel } from './format.js';
+import { changedFileCount, cleanupBannerText, cleanupReasonText, displayPath, operationText, sameJson, shortSha, unavailableNotice, viewingLabel } from './format.js';
 import { PullRequestsPanel } from './PullRequestsPanel.js';
 import { RefreshControls, RepoBar } from './RepoBar.js';
+import { FileDiffIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, FileDirectoryIcon } from './octicons.js';
 import { WorktreesPanel } from './WorktreesPanel.js';
 
 /** How often the viewed worktree's status alone is read while the tab is on show. */
 export const GIT_AUTO_REFRESH_MS = 10_000;
 
-const SUB_TABS = ['branches', 'prs', 'changes', 'commits', 'worktrees'] as const;
+const SUB_TABS = ['commits', 'prs', 'changes', 'branches', 'worktrees'] as const;
 type SubTab = (typeof SUB_TABS)[number];
+
+/** The active sub-tab: orange 2 px indicator; the icon follows the text, in the AA orange of the theme (`--tab-active`). */
+const TAB_CLASS = 'data-[state=active]:text-tab-active! group-data-[variant=line]/tabs-list:data-[state=active]:after:bg-primary!';
 
 function isSubTab(value: string): value is SubTab {
   return (SUB_TABS as readonly string[]).includes(value);
@@ -71,6 +78,7 @@ export function GitWorkspace({
   onReloadWorktrees,
   active,
   paused,
+  onOpenDocker,
 }: {
   projectId: string;
   projectName: string;
@@ -81,10 +89,26 @@ export function GitWorkspace({
   active: boolean;
   /** The worktree list itself failed: no timer reads until the person presses Refresh. */
   paused: boolean;
+  /** Switches the project screen to the Docker tab, focused on this worktree's group. */
+  onOpenDocker?: ((worktreePath: string) => void) | undefined;
 }) {
   const path = viewed.path;
   const statusOp = useOperation(() => window.devteam.gitStatus(projectId, path), [projectId, path]);
   const branchesOp = useOperation(() => window.devteam.gitBranches(projectId, path), [projectId, path]);
+  const [visited, setVisited] = useState<ReadonlySet<SubTab>>(new Set<SubTab>(['commits']));
+  // The cleanup preview is slow (it asks GitHub, up to 120 s), so it is read when Branches or Worktrees is first visited and
+  // on Refresh, never with the first load. `supported: false` is also what the not-yet-read placeholder says: no control.
+  const cleanupWanted = visited.has('branches') || visited.has('worktrees');
+  const cleanupOp = useOperation(
+    (): Promise<OperationResult<GitCleanupPreviewAnswer>> =>
+      cleanupWanted
+        ? window.devteam.gitCleanupPreview(projectId)
+        : Promise.resolve({ ok: true, outcome: 'success', data: { supported: false }, command: 'git cleanup', durationMs: 0 }),
+    [projectId, cleanupWanted],
+  );
+  const cleanupAnswer = cleanupOp.state.phase === 'done' && cleanupOp.state.result.ok ? cleanupOp.state.result.data : null;
+  const cleanup = cleanupAnswer !== null && cleanupAnswer.supported && cleanupAnswer.cleanup.available ? cleanupAnswer.cleanup : null;
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const lastStatus = useLastGood<GitStatus>(path, statusOp.state.phase === 'done' && statusOp.state.result.ok ? statusOp.state.result.data : null);
   const lastBranches = useLastGood<GitBranches>(path, branchesOp.state.phase === 'done' && branchesOp.state.result.ok ? branchesOp.state.result.data : null);
   // Status is this worktree's alone; the branch list is the repository's, so it stays on show (dimmed) while the next one is read.
@@ -94,8 +118,7 @@ export function GitWorkspace({
   const branchesFailure = branchesOp.state.phase === 'done' && !branchesOp.state.result.ok ? branchesOp.state.result : null;
   const branchesStale = lastBranches.stale && branchesFailure === null;
 
-  const [sub, setSub] = useState<SubTab>('changes');
-  const [visited, setVisited] = useState<ReadonlySet<SubTab>>(new Set<SubTab>(['changes']));
+  const [sub, setSub] = useState<SubTab>('commits');
   const [commitRef, setCommitRef] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -109,10 +132,12 @@ export function GitWorkspace({
   const statusReload = useRef(statusOp.reload);
   const branchesReload = useRef(branchesOp.reload);
   const worktreesReload = useRef(onReloadWorktrees);
+  const cleanupReload = useRef(cleanupOp.reload);
   useEffect(() => {
     statusReload.current = statusOp.reload;
     branchesReload.current = branchesOp.reload;
     worktreesReload.current = onReloadWorktrees;
+    cleanupReload.current = cleanupOp.reload;
   });
 
   const reloadAll = useCallback(() => {
@@ -120,6 +145,7 @@ export function GitWorkspace({
     statusReload.current();
     branchesReload.current();
   }, []);
+  const reloadCleanup = useCallback(() => cleanupReload.current(), []);
 
   // Every time the tab becomes the active one again: worktrees, status and branches.
   const wasActive = useRef(active);
@@ -164,6 +190,7 @@ export function GitWorkspace({
     setManual(true);
     setRefreshToken((token) => token + 1);
     reloadAll();
+    reloadCleanup();
   }
 
   function show(next: SubTab) {
@@ -178,6 +205,19 @@ export function GitWorkspace({
     if (openChanges) show('changes');
   }
 
+  const dockerPaths = useDockerWorktrees(projectId, active && visited.has('worktrees'), refreshToken);
+  const note = (kind: 'branches' | 'worktrees'): readonly string[] => {
+    if (cleanup === null || kind === 'worktrees') return [];
+    const lines: string[] = [];
+    if (cleanup.unmerged_old > 0) lines.push(`${cleanup.unmerged_old} more ${cleanup.unmerged_old === 1 ? 'branch is' : 'branches are'} older than ${cleanup.old_days} days and still hold unmerged work. They are never offered.`);
+    if (!cleanup.remote.integration && cleanup.remote.reason !== null) lines.push(`Remote branches are read-only here: ${cleanupReasonText(cleanup.remote.reason)}.`);
+    return lines;
+  };
+  const offer = (kind: 'branches' | 'worktrees'): CleanupOffer | undefined => {
+    if (cleanup === null) return undefined;
+    const title = cleanupBannerText(kind, kind === 'branches' ? cleanup.branches.length + (cleanup.remote.integration ? cleanup.remote.branches.filter((branch) => branch.deletable).length : 0) : cleanup.worktrees.length);
+    return title === null ? undefined : { kind, title, notes: note(kind), onOpen: () => setCleanupOpen(true) };
+  };
   const controls = <RefreshControls updatedAt={updatedAt} busy={manual && statusOp.refreshing} announce={announce} onRefresh={refreshNow} />;
   const bar = (
     <RepoBar worktrees={list.worktrees} viewedPath={path} projectName={projectName} status={status} onView={(worktree) => view(worktree, false)} controls={controls} />
@@ -251,20 +291,27 @@ export function GitWorkspace({
         }}
       >
         <TabsList variant="line" aria-label="Git sections">
-          <TabsTrigger value="branches">
+          <TabsTrigger value="commits" className={TAB_CLASS}>
+            <GitCommitIcon />
+            Commits
+          </TabsTrigger>
+          <TabsTrigger value="prs" className={TAB_CLASS}>
+            <GitPullRequestIcon />
+            Pull Requests
+            <Count value={prCount} />
+          </TabsTrigger>
+          <TabsTrigger value="changes" className={TAB_CLASS}>
+            <FileDiffIcon />
+            Files Changed
+            <Count value={usable !== null ? changedFileCount(usable) : null} />
+          </TabsTrigger>
+          <TabsTrigger value="branches" className={TAB_CLASS}>
+            <GitBranchIcon />
             Branches
             <Count value={branchCount} />
           </TabsTrigger>
-          <TabsTrigger value="prs">
-            Pull requests
-            <Count value={prCount} />
-          </TabsTrigger>
-          <TabsTrigger value="changes">
-            Changes
-            <Count value={usable !== null ? changedFileCount(usable) : null} />
-          </TabsTrigger>
-          <TabsTrigger value="commits">Commits</TabsTrigger>
-          <TabsTrigger value="worktrees">
+          <TabsTrigger value="worktrees" className={TAB_CLASS}>
+            <FileDirectoryIcon />
             Worktrees
             <Count value={list.worktrees.length} />
           </TabsTrigger>
@@ -300,6 +347,7 @@ export function GitWorkspace({
                 branches={branches}
                 defaultBranch={defaultBranch}
                 worktreeName={nameOf}
+                cleanup={offer('branches')}
                 onOpenRef={(ref) => {
                   setCommitRef(ref);
                   show('commits');
@@ -344,9 +392,25 @@ export function GitWorkspace({
         ) : null}
 
         <TabsContent value="worktrees" forceMount className="mt-3 data-[state=inactive]:hidden">
-          <WorktreesPanel worktrees={list.worktrees} viewedPath={path} projectName={projectName} truncated={list.truncated} onView={(worktree) => view(worktree, true)} />
+          <WorktreesPanel worktrees={list.worktrees} viewedPath={path} projectName={projectName} truncated={list.truncated}
+            onView={(worktree) => view(worktree, true)}
+            cleanup={offer('worktrees')}
+            dockerPaths={dockerPaths}
+            onOpenDocker={onOpenDocker}
+          />
         </TabsContent>
       </Tabs>
+
+      <CleanupDialog
+        open={cleanupOpen}
+        cleanup={cleanup}
+        projectId={projectId}
+        onApplied={() => {
+          reloadAll();
+          reloadCleanup();
+        }}
+        onClose={() => setCleanupOpen(false)}
+      />
     </div>
   );
 }

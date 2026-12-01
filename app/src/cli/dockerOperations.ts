@@ -20,6 +20,8 @@ import type {
   DockerFailure,
   DockerHealth,
   DockerLogs,
+  DockerMapBody,
+  DockerMapRequest,
   DockerPort,
   DockerProject,
   DockerService,
@@ -176,9 +178,32 @@ export function parseDockerStatus(body: Record<string, unknown>): DockerStatus |
   return { engine, stacks, orphans, warnings: names(body['warnings']) };
 }
 
+function relativeFiles(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((entry): entry is string => typeof entry === 'string' && entry !== '').slice(0, 100).map((entry) => entry.slice(0, 500)) : [];
+}
+
+export function parseDockerMap(body: Record<string, unknown>): DockerMapBody | string {
+  if (body['ok'] !== true || body['applied'] !== true) return 'the mapping was not applied';
+  const source = body['files_source'];
+  return {
+    project_file: typeof body['project_file'] === 'string' ? body['project_file'].slice(0, 500) : '.dev-team-agents/project.json',
+    cleared: body['cleared'] === true,
+    files_source: source === 'root' || source === 'mapped' || source === 'invalid' || source === 'none' ? source : null,
+    mapped_files: relativeFiles(body['mapped_files']),
+    config_files: relativeFiles(body['config_files']),
+  };
+}
+
 export function parseDockerProject(body: Record<string, unknown>): DockerProject | string {
   if (typeof body['has_compose'] !== 'boolean') return 'no boolean `has_compose`';
-  return { has_compose: body['has_compose'] };
+  const source = body['files_source'];
+  return {
+    has_compose: body['has_compose'],
+    files_source: source === 'root' || source === 'mapped' || source === 'invalid' || source === 'none' ? source : null,
+    mapped_files: relativeFiles(body['mapped_files']),
+    mapping_error: typeof body['mapping_error'] === 'string' ? body['mapping_error'].slice(0, 500) : null,
+    candidates: relativeFiles(body['candidates']),
+  };
 }
 
 function usageProject(raw: unknown): DockerUsageProject {
@@ -346,6 +371,23 @@ export function dockerStatus(context: CliContext, root: string): Promise<Operati
 /** `devteam docker project --path <root>`. */
 export function dockerProject(context: CliContext, root: string): Promise<OperationResult<DockerProject>> {
   return run(context, ['docker', 'project', '--path', root], parseDockerProject);
+}
+
+/** A path `docker map` may be given: relative, POSIX, no `..`, no NUL, not empty. The CLI is the real validator. */
+export function mappablePath(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw === '' || raw.length > 500 || raw.includes('\0') || raw.includes('\\')) return null;
+  if (raw.startsWith('/') || raw.startsWith('-') || /^[a-zA-Z]:/.test(raw)) return null;
+  if (raw.split('/').some((part) => part === '..' || part === '')) return null;
+  return raw;
+}
+
+/** `devteam docker map --apply --path <root> (--file <f>… | --clear)`. */
+export function dockerMap(context: CliContext, root: string, request: DockerMapRequest): Promise<OperationResult<DockerMapBody>> {
+  const tail = 'clear' in request ? ['--clear'] : request.files.flatMap((file) => ['--file', file]);
+  if (!('clear' in request) && (request.files.length === 0 || !request.files.every((file) => mappablePath(file) !== null))) {
+    return refused('docker map', 'a compose file is a relative path inside the project, without ..');
+  }
+  return run({ ...context, timeoutMs: GATED_TIMEOUT_MS }, ['docker', 'map', '--apply', '--path', root, ...tail], parseDockerMap);
 }
 
 /** `devteam docker usage --path <root>`. */

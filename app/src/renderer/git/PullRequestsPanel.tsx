@@ -1,16 +1,19 @@
-import { CircleCheck, CircleX, ExternalLink, GitMerge, GitPullRequest, GitPullRequestDraft, Loader2 } from 'lucide-react';
+import { CircleCheck, ExternalLink, GitPullRequest, Loader2, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import type { GitPr, GitPrState } from '../../shared/api.js';
 import { SELECT_CLASS } from '../formStyles.js';
 import { Loading, Problem } from '../Problem.js';
 import { toastRefusal } from '../toasts.js';
 import { useOperation } from '../useOperation.js';
-import { formatClock, formatDateTime, prBadge, prNotice, prSourceLine, relativeTime, type PrBadge } from './format.js';
+import { formatClock, formatDateTime, prBadge, prMatches, prNotice, prSourceLine, relativeTime } from './format.js';
+import { PrDialog } from './PrDialog.js';
+import { BranchBadges, StateBadge } from './PrBadges.js';
 
 const STATES: readonly { value: GitPrState; label: string }[] = [
   { value: 'open', label: 'Open' },
@@ -18,39 +21,6 @@ const STATES: readonly { value: GitPrState; label: string }[] = [
   { value: 'closed', label: 'Closed' },
   { value: 'all', label: 'All' },
 ];
-
-function StateBadge({ kind }: { kind: PrBadge }) {
-  switch (kind) {
-    case 'open':
-      return (
-        <Badge variant="outline">
-          <GitPullRequest className="text-success" aria-hidden="true" />
-          Open
-        </Badge>
-      );
-    case 'draft':
-      return (
-        <Badge variant="outline">
-          <GitPullRequestDraft aria-hidden="true" />
-          Draft
-        </Badge>
-      );
-    case 'merged':
-      return (
-        <Badge variant="outline">
-          <GitMerge aria-hidden="true" />
-          Merged
-        </Badge>
-      );
-    case 'closed':
-      return (
-        <Badge variant="outline">
-          <CircleX aria-hidden="true" />
-          Closed
-        </Badge>
-      );
-  }
-}
 
 /** `feat/x` or `owner:feat/x` (a fork's head) belongs to the viewed worktree's branch `feat/x`. */
 function isHeadOf(pr: GitPr, branch: string | null): boolean {
@@ -82,6 +52,8 @@ export function PullRequestsPanel({
   const [prState, setPrState] = useState<GitPrState>('open');
   const { state, refreshing, reload } = useOperation(() => window.devteam.gitPrs(projectId, prState), [projectId, prState]);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [query, setQuery] = useState('');
+  const [openNumber, setOpenNumber] = useState<number | null>(null);
 
   const seenToken = useRef(refreshToken);
   useEffect(() => {
@@ -96,6 +68,11 @@ export function PullRequestsPanel({
     if (seenState.current === state) return;
     seenState.current = state;
     if (state.phase === 'done' && state.result.ok) setUpdatedAt(new Date());
+    // A reload that no longer lists the open pull request closes its dialog instead of leaving a stale number behind.
+    if (state.phase === 'done' && state.result.ok && state.result.data.available) {
+      const listed = state.result.data.prs;
+      setOpenNumber((current) => (current !== null && !listed.some((pr) => pr.number === current) ? null : current));
+    }
   }, [state]);
 
   // The badge counts open pull requests: it follows the open list, and keeps its last value under another state.
@@ -156,12 +133,15 @@ export function PullRequestsPanel({
     );
   } else {
     const data = state.result.data;
+    const shown = data.prs.filter((pr) => prMatches(pr, query));
     body =
       data.prs.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
           <CircleCheck className="size-6 text-muted-foreground" aria-hidden="true" />
           <p className="text-sm text-muted-foreground">No {prState === 'all' ? '' : `${prState} `}pull requests.</p>
         </div>
+      ) : shown.length === 0 ? (
+        <p className="rounded-xl border border-dashed py-6 text-center text-sm text-muted-foreground">No pull request matches the search.</p>
       ) : (
         <>
           <Card className="gap-0 py-0">
@@ -178,8 +158,21 @@ export function PullRequestsPanel({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {data.prs.map((pr) => (
-                    <TableRow key={pr.number}>
+                  {shown.map((pr) => (
+                    <TableRow
+                      key={pr.number}
+                      className="cursor-pointer"
+                      tabIndex={0}
+                      aria-haspopup="dialog"
+                      aria-label={`Pull request #${pr.number}: ${pr.title}. Show details`}
+                      onClick={() => setOpenNumber(pr.number)}
+                      onKeyDown={(event) => {
+                        if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
+                          event.preventDefault();
+                          setOpenNumber(pr.number);
+                        }
+                      }}
+                    >
                       <TableCell className="max-w-[24rem]">
                         <div className="flex items-center gap-2">
                           <Button
@@ -187,7 +180,10 @@ export function PullRequestsPanel({
                             size="sm"
                             className="h-auto shrink-0 p-0"
                             aria-label={`Open pull request #${pr.number} in browser`}
-                            onClick={() => void openPr(pr.number)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void openPr(pr.number);
+                            }}
                           >
                             #{pr.number}
                             <ExternalLink aria-hidden="true" />
@@ -198,8 +194,8 @@ export function PullRequestsPanel({
                           {isHeadOf(pr, viewedBranch) ? <Badge variant="default">This worktree</Badge> : null}
                         </div>
                       </TableCell>
-                      <TableCell className="font-mono text-xs">
-                        {pr.head !== null && pr.base !== null ? `${pr.head} → ${pr.base}` : '—'}
+                      <TableCell>
+                        <BranchBadges head={pr.head} base={pr.base} />
                       </TableCell>
                       <TableCell className="text-sm">{pr.author ?? '—'}</TableCell>
                       <TableCell>
@@ -223,7 +219,14 @@ export function PullRequestsPanel({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        {select}
+        <div className="flex flex-wrap items-center gap-3">
+          {select}
+          <label className="relative">
+            <span className="sr-only">Search pull requests</span>
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+            <Input type="search" value={query} placeholder="Search title and description" className="w-72 max-w-full pl-8" onChange={(event) => setQuery(event.target.value)} />
+          </label>
+        </div>
         <span className="flex items-center gap-2 text-xs text-muted-foreground">
           {refreshing && state.phase === 'done' ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" /> : null}
           {answer !== null ? prSourceLine(answer.source, answer.repository) : null}
@@ -231,6 +234,11 @@ export function PullRequestsPanel({
         </span>
       </div>
       {body}
+      <PrDialog
+        pr={answer?.prs.find((pr) => pr.number === openNumber) ?? null}
+        onClose={() => setOpenNumber(null)}
+        onOpenOnGitHub={(number) => void openPr(number)}
+      />
     </div>
   );
 }

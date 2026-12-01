@@ -1391,6 +1391,31 @@ export interface DockerStatus {
 /** The slice of `docker project --json` the tab reads. */
 export interface DockerProject {
   readonly has_compose: boolean;
+  /**
+   * Where the compose files come from (ADR-0085); `null` when the CLI predates the mapping, which is also how the app
+   * knows it cannot offer one.
+   */
+  readonly files_source: DockerFilesSource | null;
+  /** Relative paths of the mapped files (`project.json`). */
+  readonly mapped_files: readonly string[];
+  /** Why a mapping is unusable (`files_source === 'invalid'`); sanitized by the CLI. */
+  readonly mapping_error: string | null;
+  /** Relative paths of compose files found in subfolders; filled when nothing is used yet or the mapping is invalid. */
+  readonly candidates: readonly string[];
+}
+
+export type DockerFilesSource = 'root' | 'mapped' | 'invalid' | 'none';
+
+/** What `devteam:docker-map` asks for: these relative files, or no mapping at all. */
+export type DockerMapRequest = { readonly files: readonly string[] } | { readonly clear: true };
+
+/** `docker map --apply --json`. `committed` is always false: the user commits `project.json`. */
+export interface DockerMapBody {
+  readonly project_file: string;
+  readonly cleared: boolean;
+  readonly files_source: DockerFilesSource | null;
+  readonly mapped_files: readonly string[];
+  readonly config_files: readonly string[];
 }
 
 /** `docker:status`: `project` is read only when no stack runs, and is `null` otherwise or when it could not be read. */
@@ -1703,6 +1728,8 @@ export interface GitPr {
   readonly created_at: string | null;
   readonly updated_at: string | null;
   readonly url: string;
+  /** The description, sanitized and capped by the CLI; `''` when absent or when the CLI predates it. Plain text or Markdown, never HTML to trust. */
+  readonly body: string;
 }
 
 /** `git prs --json`. `source` is `null` when no source could answer; `reason` then says why. */
@@ -1720,6 +1747,88 @@ export interface GitPrs {
 
 /** `git:openPr`: `ok: false` carries the main process's reason for refusing. */
 export type GitOpenPrAnswer = { readonly ok: true } | { readonly ok: false; readonly message: string };
+
+// ── branch and worktree cleanup (ADR-0084) ────────────────────────────────────
+
+export interface GitCleanupBranch {
+  readonly name: string;
+  readonly sha: string;
+  readonly committed_at: string | null;
+  readonly reason: 'merged' | 'pr_merged';
+  readonly pr: number | null;
+}
+
+export interface GitCleanupWorktree {
+  readonly path: string;
+  readonly display_path: string;
+  readonly branch: string | null;
+  readonly reason: 'prunable' | 'stale';
+  readonly pr: number | null;
+}
+
+export interface GitCleanupRemoteBranch {
+  readonly name: string;
+  readonly sha: string;
+  readonly pr: number | null;
+  readonly deletable: boolean;
+  readonly reason: string | null;
+}
+
+/** `integration` is false when the remote section is read-only; `reason` then says why. */
+export interface GitCleanupRemote {
+  readonly integration: boolean;
+  readonly reason: string | null;
+  readonly repository: string | null;
+  readonly branches: readonly GitCleanupRemoteBranch[];
+}
+
+/** Something the preview found and will not touch, with the CLI's reason. */
+export interface GitCleanupSkipped {
+  readonly kind: 'branch' | 'worktree';
+  readonly name: string;
+  readonly reason: string;
+  readonly detail: string | null;
+}
+
+export interface GitCleanupResult {
+  readonly kind: 'branch' | 'worktree' | 'remote';
+  readonly name: string;
+  readonly status: 'done' | 'skipped' | 'failed';
+  readonly reason: string | null;
+  readonly detail: string | null;
+}
+
+/** `git cleanup --json` (the preview, `applied: false`) and `git cleanup --apply --json` (`applied: true`, with `results`). */
+export interface GitCleanup {
+  readonly available: boolean;
+  readonly reason: string | null;
+  readonly applied: boolean;
+  readonly default_branch: string | null;
+  /** Names exactly this preview; the apply must send it back. */
+  readonly digest: string;
+  readonly branches: readonly GitCleanupBranch[];
+  readonly worktrees: readonly GitCleanupWorktree[];
+  readonly remote: GitCleanupRemote;
+  readonly skipped: readonly GitCleanupSkipped[];
+  /** Branches older than `old_days` with unmerged work: counted for information, never offered. */
+  readonly unmerged_old: number;
+  readonly docker: { readonly checked: boolean; readonly reason: string | null };
+  readonly idle_days: number;
+  readonly old_days: number;
+  readonly results: readonly GitCleanupResult[];
+  readonly counts: { readonly done: number; readonly skipped: number; readonly failed: number };
+}
+
+/** `git:cleanupPreview`: `supported: false` is a CLI that does not know the command, so the app draws no cleanup control. */
+export type GitCleanupPreviewAnswer = { readonly supported: false } | { readonly supported: true; readonly cleanup: GitCleanup };
+
+/** What the dialog selected; main re-checks every entry against the last preview of the project. */
+export interface GitCleanupSelection {
+  readonly digest: string;
+  readonly branches: readonly string[];
+  readonly worktrees: readonly string[];
+  readonly remote: readonly string[];
+}
 
 export interface DevteamBridge {
   readonly buildInfo: () => Promise<BuildInfo>;
@@ -2099,6 +2208,8 @@ export interface DevteamBridge {
   readonly dockerDown: (projectId: ProjectId, stackProject: string) => Promise<OperationResult<DockerActionAnswer<DockerDownBody>>>;
   /** Opens `http://localhost:<hostPort>` of a port in the last status, in the OS browser; anything else is refused. */
   readonly dockerOpenPort: (projectId: ProjectId, service: string, hostPort: number) => Promise<DockerOpenPortAnswer>;
+  /** `docker map --apply`: relative compose paths (ADR-0085) or `{ clear: true }`. Edits `.dev-team-agents/project.json`, which the user commits. */
+  readonly dockerMap: (projectId: ProjectId, request: DockerMapRequest) => Promise<OperationResult<DockerMapBody>>;
 
   // Per-project Git tab. Every call is a read: no channel can cause a git write. The renderer names a project id
   // and values the main process re-validates against the last bodies it returned (worktree, ref, sha, path, query).
@@ -2118,6 +2229,13 @@ export interface DevteamBridge {
   readonly gitPrs: (projectId: ProjectId, state: GitPrState) => Promise<OperationResult<GitPrs>>;
   /** Opens the pull request with this number from the last `gitPrs`, in the OS browser; anything else is refused. */
   readonly gitOpenPr: (projectId: ProjectId, number: number) => Promise<GitOpenPrAnswer>;
+  /** `git cleanup` (preview, deletes nothing). Its body is what `gitCleanupApply` is checked against. */
+  readonly gitCleanupPreview: (projectId: ProjectId) => Promise<OperationResult<GitCleanupPreviewAnswer>>;
+  /**
+   * `git cleanup --apply`: only the digest and the names and paths of this project's last preview, from a focused window.
+   * Deletes local branches, linked worktrees and, through the GitHub integration, merged remote branches.
+   */
+  readonly gitCleanupApply: (projectId: ProjectId, selection: GitCleanupSelection) => Promise<OperationResult<GitCleanup>>;
 }
 
 export type NotificationLevel = 'info' | 'warning' | 'critical';
@@ -2996,6 +3114,7 @@ export const CHANNELS = {
   dockerUp: 'devteam:docker-up',
   dockerDown: 'devteam:docker-down',
   dockerOpenPort: 'devteam:docker-open-port',
+  dockerMap: 'devteam:docker-map',
   gitWorktrees: 'git:worktrees',
   gitStatus: 'git:status',
   gitBranches: 'git:branches',
@@ -3004,4 +3123,6 @@ export const CHANNELS = {
   gitDiff: 'git:diff',
   gitPrs: 'git:prs',
   gitOpenPr: 'git:openPr',
+  gitCleanupPreview: 'git:cleanupPreview',
+  gitCleanupApply: 'git:cleanupApply',
 } as const;
