@@ -161,6 +161,10 @@ with no data, and saying so is the whole of its behaviour.
   identifies itself, so declaring is how the app buys the framework's refusal. Declaring on read-only
   calls too means a corrupt declaration file is reported on the app's first call rather than on its
   first write.
+
+  *Update 2026-12-01:* the app now declares through `DEVTEAM_CLIENT_SCHEMAS` for every CLI call, set per child
+  process and never inherited, because ADR-0032's literal-form checks refuse a leading global option such as
+  `--client-schemas`. See the ADR-0014 amendment.
 - **The declared schema numbers are the app's own constant, compiled into its source.** The app never
   derives them from the store, from `devteam version --json`, or from a `compat` response. Copying the
   store's numbers into the declaration and sending them back makes the comparison compare a value with
@@ -282,6 +286,7 @@ This is a sequencing decision, not a scope cut:
 >   `cred`, so `cred get` cannot be reached even by a typo.
 >
 > **And one place where § 6's "declares on every invocation" is literally narrower than it reads.**
+> *(Update 2026-12-01: "carries `--client-schemas`" below now reads "carries `DEVTEAM_CLIENT_SCHEMAS`"; the app sets the variable per child for all CLI calls, see the ADR-0014 amendment.)*
 > Every *operation* — every call behind a screen — carries `--client-schemas`, because the main
 > process attaches the declaration file in one place (`app/src/main/ipc.ts` → `context()`), so no
 > operation can forget it and the gate binds all of them. Two calls do not carry the file: the

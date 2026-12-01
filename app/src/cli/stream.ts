@@ -18,7 +18,7 @@
 import { spawn } from 'node:child_process';
 
 import { launchCommand } from './launch.js';
-import { childEnvironment, KILL_GRACE_MS, PIPE_GRACE_MS, type InvokeOptions } from './invoke.js';
+import { childEnvironment, CLIENT_SCHEMAS_ENV, KILL_GRACE_MS, PIPE_GRACE_MS, type InvokeOptions } from './invoke.js';
 
 /** A single event line longer than this is a runaway; the child is killed. */
 export const MAX_LINE_BYTES = 1024 * 1024;
@@ -50,11 +50,10 @@ export interface StreamHandle {
 }
 
 export function streamDevteam(options: StreamOptions): StreamHandle {
-  // The declaration goes after the subcommand, never before it. The CLI refuses a `workflow run`
-  // whose command line does not start with those two words (ADR-0073 section 4), because the
-  // providers' approval rules match that prefix; every streamed command accepts the flag here.
+  // The declaration travels in the child's environment, never in argv: the CLI refuses a command line
+  // whose first words are not the subcommand (ADR-0032, ADR-0073 section 4), and the providers' approval
+  // rules match that prefix. `childEnvironment` does not inherit the parent's variable.
   const args = [...options.args, '--json'];
-  if (options.declarationFile !== undefined) args.push('--client-schemas', options.declarationFile);
   const killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
   const protocolGraceMs = options.protocolGraceMs ?? PROTOCOL_GRACE_MS;
   const pipeGraceMs = options.pipeGraceMs ?? PIPE_GRACE_MS;
@@ -68,7 +67,10 @@ export function streamDevteam(options: StreamOptions): StreamHandle {
 
   let child: ReturnType<typeof spawn>;
   try {
-    const env = childEnvironment(process.env, options.env ?? {});
+    const env = childEnvironment(process.env, {
+      ...(options.env ?? {}),
+      ...(options.declarationFile !== undefined ? { [CLIENT_SCHEMAS_ENV]: options.declarationFile } : {}),
+    });
     const launch = launchCommand(options.binary, args, env);
     child = spawn(launch.command, [...launch.args], {
       shell: false,

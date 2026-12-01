@@ -364,12 +364,24 @@ function parseCleanupRemoteBranch(raw: unknown): GitCleanupRemoteBranch | string
   return { name: raw['name'].slice(0, 500), sha: str(raw['sha'], 80), pr: count(raw['pr']), deletable: raw['deletable'] === true, reason: text(raw['reason'], 200) };
 }
 
+function splitIgnoredFiles(detail: string): { paths: string[]; note: string | null } {
+  const match = /\s*(\(\+\d+ more\))\s*$/.exec(detail);
+  const note = match?.[1] ?? null;
+  const list = match === null ? detail : detail.slice(0, match.index);
+  return { paths: list.split(', ').map((path) => path.trim()).filter((path) => path !== '').slice(0, 50), note };
+}
+
 function parseCleanupSkipped(raw: unknown): GitCleanupSkipped | string {
   if (!isRecord(raw) || typeof raw['name'] !== 'string') return 'a skipped item has no string `name`';
   if (!isCleanupKind(raw['kind'], ['branch', 'worktree'] as const)) return 'a skipped item has an unknown `kind`';
-  const detail = raw['detail'];
-  const detailPaths = Array.isArray(detail) ? detail.filter((entry): entry is string => typeof entry === 'string').slice(0, 50).map((entry) => entry.slice(0, 500)) : [];
-  return { kind: raw['kind'], name: raw['name'].slice(0, 500), reason: str(raw['reason'], 200), detail: text(detail), detail_paths: detailPaths };
+  const reason = str(raw['reason'], 200);
+  const detail = text(raw['detail']);
+  // For `has_ignored_files` the CLI sends one string: up to 10 relative paths joined by `, `, then an optional ` (+N more)`.
+  if (reason === 'has_ignored_files' && detail !== null) {
+    const { paths, note } = splitIgnoredFiles(detail);
+    return { kind: raw['kind'], name: raw['name'].slice(0, 500), reason, detail: null, detail_paths: paths, detail_note: note };
+  }
+  return { kind: raw['kind'], name: raw['name'].slice(0, 500), reason, detail, detail_paths: [], detail_note: null };
 }
 
 function parseCleanupResult(raw: unknown): GitCleanupResult | string {

@@ -67,17 +67,18 @@ async function until(check: () => boolean, ms = 8000): Promise<void> {
 describe.skipIf(skip)('a run to completion', () => {
   it('starts the CLI with `workflow run` first, the form the CLI accepts, even with a schema declaration', async () => {
     const rawLog = join(dir, 'raw.log');
+    const envLog = join(dir, 'env.log');
     const supervisor = new WorkflowSupervisor({ emit: () => undefined, notify: () => undefined, showWindow: () => undefined });
     // What the app really passes: a gated context always carries its declaration file.
-    const ctx: CliContext = { binary: FAKE, cwd: dir, declarationFile: join(dir, 'client-schemas.json'), env: { FAKE_WORKFLOW_MODE: 'complete', FAKE_WORKFLOW_RAW_LOG: rawLog } };
+    const ctx: CliContext = { binary: FAKE, cwd: dir, declarationFile: join(dir, 'client-schemas.json'), env: { FAKE_WORKFLOW_MODE: 'complete', FAKE_WORKFLOW_RAW_LOG: rawLog, FAKE_WORKFLOW_ENV_LOG: envLog } };
     const started = await supervisor.start('/work/site', (handlers) => Promise.resolve(startWorkflowRun(ctx, invocation('/work/site'), handlers)));
     expect(started.ok).toBe(true);
     await until(() => supervisor.snapshot('/work/site')?.state === 'ended');
     const argv = JSON.parse((await readFile(rawLog, 'utf8')).trim().split('\n')[0] ?? '[]') as string[];
     // A global option placed first is refused by `devteam workflow run` (ADR-0073 section 4).
     expect(argv.slice(0, 2)).toEqual(['workflow', 'run']);
-    expect(argv).toContain('--client-schemas');
-    expect(argv[argv.indexOf('--client-schemas') + 1]).toBe(join(dir, 'client-schemas.json'));
+    expect(argv).not.toContain('--client-schemas');
+    expect((await readFile(envLog, 'utf8')).trim()).toBe(join(dir, 'client-schemas.json'));
   });
 
   it('forwards every event in order, keeps the snapshot and notifies once', async () => {

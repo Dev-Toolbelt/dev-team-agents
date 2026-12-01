@@ -181,7 +181,7 @@ export function StackCard({
           </p>
         ))}
         {onMapCompose !== undefined && stack.config_files.length === 0 ? (
-          <Button variant="link" size="sm" className="h-auto px-0" onClick={onMapCompose} disabled={disabled}>
+          <Button variant="link" size="sm" className="h-auto px-0" onClick={onMapCompose} disabled={disabled} aria-label={`Map compose files for ${stack.project}`}>
             Map compose files
           </Button>
         ) : null}

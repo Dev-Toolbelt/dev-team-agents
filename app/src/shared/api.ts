@@ -1057,7 +1057,7 @@ export interface BuildInfo {
 // ── the app's own preconditions ───────────────────────────────────────────────
 
 /**
- * Whether the schema declaration `--client-schemas` needs could be written.
+ * Whether the schema declaration file behind `DEVTEAM_CLIENT_SCHEMAS` could be written.
  *
  * ADR-0014's gate binds a client that declares; a client that declares nothing runs
  * **ungated**. So a failed write is not a cosmetic problem — it silently removes the
@@ -1790,8 +1790,10 @@ export interface GitCleanupSkipped {
   readonly name: string;
   readonly reason: string;
   readonly detail: string | null;
-  /** Paths the CLI listed as detail (non-regenerable ignored files); empty when it listed none. */
+  /** Paths listed in the detail of a `has_ignored_files` item (non-regenerable ignored files); empty otherwise. */
   readonly detail_paths: readonly string[];
+  /** The ` (+N more)` suffix the CLI appended to that list, without the parentheses' leading space; null when absent. */
+  readonly detail_note: string | null;
 }
 
 export interface GitCleanupResult {

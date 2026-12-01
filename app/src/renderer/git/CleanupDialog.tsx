@@ -71,7 +71,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
   const stale = cleanup.worktrees.filter((worktree) => worktree.reason === 'stale');
   const deletable = cleanup.remote.integration ? cleanup.remote.branches.filter((branch) => branch.deletable) : [];
   const [branches, setBranches] = useState<ReadonlySet<string>>(() => new Set(cleanup.branches.map((branch) => branch.name)));
-  const [worktrees, setWorktrees] = useState<ReadonlySet<string>>(() => new Set(stale.map((worktree) => worktree.path)));
+  const [worktrees, setWorktrees] = useState<ReadonlySet<string>>(() => new Set(stale.filter((worktree) => !worktree.keeps_branch).map((worktree) => worktree.path)));
   const [pruneAll, setPruneAll] = useState(prunable.length > 0);
   const [remote, setRemote] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [confirmed, setConfirmed] = useState(false);
@@ -142,7 +142,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
                   checked={worktrees.has(worktree.path)}
                   onChange={(on) => setWorktrees((current) => toggled(current, worktree.path, on))}
                   label={worktree.display_path}
-                  detail={`${worktree.branch ?? 'detached'} · clean, merged and idle for ${cleanup.idle_days} days or more${worktree.keeps_branch ? ' · the branch stays' : ''}`}
+                  detail={`${worktree.branch ?? 'detached'} · ${worktree.keeps_branch ? `clean and idle for ${cleanup.idle_days} days or more · branch has unmerged work and is kept; removing the worktree also drops its own reflog` : `clean, merged and idle for ${cleanup.idle_days} days or more`}`}
                 />
               ))}
             </ul>
@@ -179,7 +179,8 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
             <ul className="space-y-0.5 text-xs text-muted-foreground">
               {cleanup.skipped.map((item) => (
                 <li key={`${item.kind}:${item.name}`}>
-                  <span className="break-all font-mono">{item.name}</span>: {item.detail ?? cleanupReasonText(item.reason)}
+                  <span className="break-all font-mono">{item.name}</span>: {cleanupReasonText(item.reason)}
+                  {item.detail !== null ? <> {item.detail}</> : null}
                   {item.detail_paths.length > 0 ? (
                     <ul className="ml-4 list-disc break-all font-mono">
                       {item.detail_paths.map((path) => (
@@ -187,6 +188,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
                       ))}
                     </ul>
                   ) : null}
+                  {item.detail_note !== null ? <span className="block">{item.detail_note}</span> : null}
                 </li>
               ))}
               {cleanup.unmerged_old > 0 ? (

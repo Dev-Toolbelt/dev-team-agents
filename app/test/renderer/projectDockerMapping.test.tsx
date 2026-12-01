@@ -70,7 +70,7 @@ describe('the project that does not use Docker', () => {
     expect(screen.queryByRole('heading', { name: "This project doesn't use Docker" })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Found compose files in subfolders' })).toBeInTheDocument();
     expect(screen.getByText(/devteam found 2 in subfolders \(infra\/compose\.yml, docker\/compose\.dev\.yml\)/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Map compose files' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Map compose files/ })).toBeInTheDocument();
   });
 
   it('is not shown when a stack exists, even without a compose file in the root', async () => {
@@ -99,7 +99,7 @@ describe('the project that does not use Docker', () => {
 
   it('offers the mapping from the plain card when the CLI can map', async () => {
     await open(answer());
-    expect(screen.getByRole('button', { name: 'Map compose files' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Map compose files/ })).toBeInTheDocument();
   });
 });
 
@@ -108,10 +108,10 @@ describe('a running stack whose compose files are not mapped', () => {
 
   it('offers the mapping in the header and in the stack card, and reloads after saving', async () => {
     const made = await open(running, { dockerMap: vi.fn(() => Promise.resolve(ok(MAPPED))) });
-    const buttons = screen.getAllByRole('button', { name: 'Map compose files' });
+    const buttons = screen.getAllByRole('button', { name: /^Map compose files/ });
     expect(buttons).toHaveLength(2);
     await made.user.click(buttons[1]!);
-    const dialog = await screen.findByRole('dialog', { name: 'Map compose files' });
+    const dialog = await screen.findByRole('dialog', { name: /^Map compose files/ });
     await made.user.click(within(dialog).getAllByRole('checkbox')[0]!);
     const before = vi.mocked(made.bridge.dockerStatus).mock.calls.length;
     await made.user.click(within(dialog).getByRole('button', { name: 'Save mapping' }));
@@ -120,7 +120,7 @@ describe('a running stack whose compose files are not mapped', () => {
 
   it('draws no mapping control for a CLI that cannot map', async () => {
     await open(answer({ stacks: [stack({ config_files: [] })], project: compose({ files_source: null }) }));
-    expect(screen.queryByRole('button', { name: 'Map compose files' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Map compose files/ })).not.toBeInTheDocument();
   });
 });
 
@@ -128,7 +128,7 @@ describe('the mapping dialog', () => {
   async function openDialog(status: DockerStatusAnswer, overrides: Parameters<typeof fakeBridge>[0] = {}) {
     const made = await open(status, { dockerMap: vi.fn(() => Promise.resolve(ok(MAPPED))), ...overrides });
     await made.user.click(screen.getByRole('button', { name: /^(Map compose files|Fix or clear the mapping)$/ }));
-    const dialog = await screen.findByRole('dialog', { name: 'Map compose files' });
+    const dialog = await screen.findByRole('dialog', { name: /^Map compose files/ });
     return { ...made, dialog };
   }
   const found = answer({ project: compose({ candidates: ['infra/compose.yml', 'docker/compose.dev.yml'] }) });
@@ -184,7 +184,7 @@ describe('the mapping dialog', () => {
     await user.click(within(dialog).getByRole('checkbox', { name: 'infra/compose.yml' }));
     await user.click(within(dialog).getByRole('button', { name: 'Save mapping' }));
     expect(await within(dialog).findByText('infra/compose.yml is outside the project')).toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'Map compose files' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: /^Map compose files/ })).toBeInTheDocument();
     expect(toastAnswer).not.toHaveBeenCalled();
   });
 

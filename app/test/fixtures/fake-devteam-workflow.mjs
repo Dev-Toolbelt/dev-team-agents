@@ -21,6 +21,7 @@ import { join } from 'node:path';
 const args = process.argv.slice(2);
 // The command line as it arrived, before the global flags are taken off below.
 if (process.env.FAKE_WORKFLOW_RAW_LOG) appendFileSync(process.env.FAKE_WORKFLOW_RAW_LOG, `${JSON.stringify(args)}\n`);
+if (process.env.FAKE_WORKFLOW_ENV_LOG) appendFileSync(process.env.FAKE_WORKFLOW_ENV_LOG, `${process.env.DEVTEAM_CLIENT_SCHEMAS ?? ''}\n`);
 const schemas = args.indexOf('--client-schemas');
 if (schemas !== -1) args.splice(schemas, 2);
 const json = args.indexOf('--json');

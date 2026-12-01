@@ -38,12 +38,11 @@ export const APP_STORE_SCHEMAS: Readonly<Record<string, number>> = Object.freeze
 export const DECLARATION_FILE_NAME = 'client-schemas.json';
 
 /**
- * Write the declaration where `--client-schemas` can read it, and return the path.
+ * Write the declaration file the app points `DEVTEAM_CLIENT_SCHEMAS` at, and return the path.
  *
- * A file rather than the `DEVTEAM_CLIENT_SCHEMAS` variable: the variable is ambient and
- * inherited, and `compat.client_declaration` documents the flag as winning precisely
- * because an inherited variable is the thing most likely to be stale. A flag on each
- * invocation says what *that* call believes.
+ * The app sets the variable per child process and never inherits it (`childEnvironment`
+ * drops the parent's), so it cannot be a stale ambient one. It is not a leading
+ * `--client-schemas` because ADR-0032's literal-form check refuses a leading global option.
  *
  * Written through `replaceFile` (a fresh temp file renamed into place), never through
  * `writeFile(path, …)`, so a pre-planted symlink or world-writable file is replaced
@@ -129,7 +128,7 @@ export async function performHandshakeCall(
   const result = await invokeDevteam({
     ...options,
     // `--client` takes the declaration inline, so the handshake needs no file on disk
-    // and cannot ask about a stale one. The `--client-schemas` file is for the gate on
+    // and cannot ask about a stale one. The `DEVTEAM_CLIENT_SCHEMAS` file is for the gate on
     // every *other* call; here the question is about this build, right now.
     args: ['compat', '--client', JSON.stringify(APP_STORE_SCHEMAS)],
   });
