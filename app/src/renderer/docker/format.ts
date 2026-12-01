@@ -1,0 +1,179 @@
+import type {
+  DockerActionAnswer,
+  DockerCleanBody,
+  DockerEngine,
+  DockerEngineReason,
+  DockerStack,
+  DockerStatus,
+  DockerStopBody,
+  OperationResult,
+} from '../../shared/api.js';
+
+/** Pure presentation rules of the Environment tab (ADR-0081), kept apart from the components so they can be tested alone. */
+
+const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
+
+/** Base 1024, one decimal above 1 KB (`1.4 GB`), `0 B` for zero, `—` for an absent value. */
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return '—';
+  if (bytes === 0) return '0 B';
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < UNITS.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return unit === 0 ? `${Math.round(value)} B` : `${value.toFixed(1)} ${UNITS[unit]}`;
+}
+
+/** Two units at most: `45s`, `12m`, `3h 20m`, `2d 4h`; `—` when the service is not running. */
+export function formatUptime(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return '—';
+  const total = Math.floor(seconds);
+  const days = Math.floor(total / 86_400);
+  const hours = Math.floor((total % 86_400) / 3_600);
+  const minutes = Math.floor((total % 3_600) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m`;
+  return `${total % 60}s`;
+}
+
+const PRODUCTS: Readonly<Record<string, string>> = {
+  'docker-desktop': 'Docker Desktop',
+  orbstack: 'OrbStack',
+  colima: 'Colima',
+  'rancher-desktop': 'Rancher Desktop',
+  native: 'Docker Engine',
+  unknown: 'Docker',
+};
+
+export function productLabel(product: string | null): string {
+  return (product !== null ? PRODUCTS[product] : undefined) ?? 'Docker';
+}
+
+/** The pieces of the engine line; a `null` field is left out with its separator. */
+export function engineLine(engine: DockerEngine): string {
+  const parts = [productLabel(engine.product)];
+  if (engine.context !== null) parts.push(`context "${engine.context}"`);
+  if (engine.server_version !== null) parts.push(`Docker ${engine.server_version}`);
+  if (engine.compose_version !== null) parts.push(`Compose ${engine.compose_version}`);
+  return parts.join(' · ');
+}
+
+export const ENGINE_ALERTS: Readonly<Record<DockerEngineReason, { readonly title: string; readonly body: string }>> = {
+  not_installed: {
+    title: 'Docker is not installed',
+    body: 'devteam could not find the docker command. Install Docker Desktop, OrbStack or Colima, then press Refresh.',
+  },
+  daemon_down: {
+    title: 'Docker is not running',
+    body: 'Docker is installed but its engine did not answer. Start Docker, then press Refresh.',
+  },
+  permission_denied: {
+    title: 'Docker refused access',
+    body: "This user is not allowed to talk to the Docker engine. Add your user to the docker group (Linux) or check Docker Desktop's access settings, then press Refresh.",
+  },
+  timeout: {
+    title: 'Docker did not answer in time',
+    body: 'The engine took too long to respond. Check that it is healthy, then press Refresh.',
+  },
+};
+
+export const COPY = {
+  disabledRemote: 'Disabled: this project uses a remote Docker context.',
+  disabledNoCompose: 'Disabled: Docker Compose v2 was not found.',
+  disabledNothing: 'Nothing to stop: no stack of this checkout exists.',
+  disabledShared: 'Disabled: another checkout uses this compose project name, so devteam refuses to stop it.',
+  disabledCleanShared: 'Every orphan shares its project name with another checkout, so devteam will not clean it.',
+  noStart: 'Starting a stack is done in your agent session: run',
+} as const;
+
+function unavailableReason(engine: DockerEngine): string {
+  return (engine.reason !== null ? ENGINE_ALERTS[engine.reason].title : 'Docker is not available') + '.';
+}
+
+/** The checkout's own stacks first, then worktree stacks sorted by worktree path. */
+export function orderStacks(stacks: readonly DockerStack[]): readonly DockerStack[] {
+  const own = stacks.filter((stack) => stack.worktree === null);
+  const others = stacks.filter((stack) => stack.worktree !== null).sort((a, b) => (a.worktree ?? '').localeCompare(b.worktree ?? ''));
+  return [...own, ...others];
+}
+
+/** Why Stop is disabled, in the order of the design's table; `null` when it may be used. */
+export function stopDisabledReason(status: DockerStatus): string | null {
+  if (!status.engine.available) return unavailableReason(status.engine);
+  if (status.engine.remote) return COPY.disabledRemote;
+  if (status.engine.compose_version === null) return COPY.disabledNoCompose;
+  const own = status.stacks.filter((stack) => stack.worktree === null);
+  if (own.length === 0) return COPY.disabledNothing;
+  if (own.some((stack) => stack.shared_name)) return COPY.disabledShared;
+  return null;
+}
+
+export function cleanDisabledReason(status: DockerStatus): string | null {
+  if (!status.engine.available) return unavailableReason(status.engine);
+  if (status.engine.remote) return COPY.disabledRemote;
+  if (status.orphans.length > 0 && status.orphans.every((stack) => stack.shared_name)) return COPY.disabledCleanShared;
+  return null;
+}
+
+/** The services Logs can target: this checkout's own. */
+export function logServices(status: DockerStatus): readonly string[] {
+  return status.stacks.filter((stack) => stack.worktree === null).flatMap((stack) => stack.services.map((service) => service.service));
+}
+
+export type Feedback =
+  | { readonly kind: 'none' }
+  | { readonly kind: 'info'; readonly message: string }
+  | { readonly kind: 'success'; readonly message: string }
+  | { readonly kind: 'partial'; readonly title: string; readonly notice: string }
+  | { readonly kind: 'failure'; readonly result: Extract<OperationResult<unknown>, { ok: false }> };
+
+const stacksWord = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+/** What the page tells the user once a Stop settles. A dismissed dialog says nothing. */
+export function stopFeedback(result: OperationResult<DockerActionAnswer<DockerStopBody>>): Feedback {
+  if (!result.ok) return { kind: 'failure', result };
+  if (result.data.outcome === 'cancelled') return { kind: 'none' };
+  const body = result.data.body;
+  if (body.failed.length > 0) {
+    return {
+      kind: 'partial',
+      title: `${stacksWord(body.failed.length, 'stack')} could not be stopped`,
+      notice: body.failed.map((entry) => `${entry.project || entry.name}: ${entry.reason}`).join('\n'),
+    };
+  }
+  if (body.nothing_running) return { kind: 'info', message: 'Nothing was running.' };
+  return { kind: 'success', message: `Stopped ${stacksWord(body.stopped.length, 'stack')}. Volumes were kept.` };
+}
+
+export function cleanFeedback(result: OperationResult<DockerActionAnswer<DockerCleanBody>>): Feedback {
+  if (!result.ok) return { kind: 'failure', result };
+  if (result.data.outcome === 'cancelled') return { kind: 'none' };
+  const body = result.data.body;
+  if (body.failed.length > 0) {
+    return {
+      kind: 'partial',
+      title: `${stacksWord(body.failed.length, 'orphan stack')} could not be removed`,
+      notice: body.failed.map((entry) => `${entry.project || entry.name}: ${entry.reason}`).join('\n'),
+    };
+  }
+  if (!body.applied) return { kind: 'info', message: 'No orphan stacks to remove.' };
+  const volumes = body.removed.reduce((sum, entry) => sum + entry.volumes.length, 0);
+  const sentence =
+    `Removed ${stacksWord(body.removed.length, 'orphan stack')}.` +
+    (body.volumes ? ` Volumes removed: ${volumes}.` : '') +
+    (body.skipped.length > 0 ? ` ${body.skipped.length} skipped.` : '');
+  if (body.skipped.length > 0) {
+    return { kind: 'partial', title: sentence, notice: body.skipped.map((entry) => `${entry.project}: ${entry.reason}`).join('\n') };
+  }
+  return { kind: 'success', message: sentence };
+}
+
+/** The text a Logs failure shows, replacing the CLI's message for the two causes the page can explain. */
+export function logsFailureMessage(reason: string | undefined, fallback: string): string {
+  if (reason === 'no_stack') return 'This service no longer has a running stack. Refresh the tab.';
+  if (reason === 'unknown_service') return 'This service is no longer in the stack. Refresh the tab.';
+  return fallback;
+}

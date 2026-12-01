@@ -28,6 +28,7 @@ import { ProjectIntegrations } from './ProjectIntegrations.js';
 import { ProjectNameField } from './ProjectNameField.js';
 import { basename } from './ProjectRow.js';
 import { ProjectPlugins } from './ProjectPlugins.js';
+import { ProjectDockerEnvironment } from './ProjectDockerEnvironment.js';
 import { ProjectCredentials } from '../credentials/ProjectCredentials.js';
 import { useAction, useOperation } from '../useOperation.js';
 import { isWithheld, type Withheld } from '../writeActionGating.js';
@@ -155,7 +156,7 @@ export function ProjectSettings({
   const [drafts, setDrafts] = useState<Drafts>({});
   const [resets, setResets] = useState<ReadonlySet<string>>(new Set());
   const [confirmLeave, setConfirmLeave] = useState(false);
-  const [tab, setTab] = useState<'preferences' | 'plugins' | 'integrations' | 'credentials'>('preferences');
+  const [tab, setTab] = useState<'preferences' | 'plugins' | 'integrations' | 'credentials' | 'environment'>('preferences');
   // The Plugins tab loads (and runs each plugin's status script) on first visit, then stays
   // mounted so switching tabs never discards a half-edited config form.
   const [pluginsVisited, setPluginsVisited] = useState(false);
@@ -173,6 +174,10 @@ export function ProjectSettings({
   const onCredentialsDirty = useCallback((count: number) => setCredentialsDirty(count), []);
   const [credentialsRunning, setCredentialsRunning] = useState(0);
   const onCredentialsRunning = useCallback((count: number) => setCredentialsRunning(count), []);
+  // The Environment tab (Docker) holds no draft: it is kept mounted for the last result and the logs panel.
+  const [environmentVisited, setEnvironmentVisited] = useState(false);
+  const [environmentRunning, setEnvironmentRunning] = useState(0);
+  const onEnvironmentRunning = useCallback((count: number) => setEnvironmentRunning(count), []);
   const [saved, setSaved] = useState<PreferenceUpdateReport | null>(null);
   const [awaiting, setAwaiting] = useState<AwaitingReload | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -366,7 +371,7 @@ export function ProjectSettings({
   }, []);
 
   const unsavedTotal = dirtyCount + pluginDirty + integrationDirty + credentialsDirty;
-  const runningTotal = pluginRunning + integrationRunning + credentialsRunning;
+  const runningTotal = pluginRunning + integrationRunning + credentialsRunning + environmentRunning;
 
   // Same rule as the back button: what would make it ask keeps the screen open instead.
   useOnDeactivate(active, () => {
@@ -457,10 +462,11 @@ export function ProjectSettings({
       <Tabs
         value={tab}
         onValueChange={(next) => {
-          setTab(next as 'preferences' | 'plugins' | 'integrations' | 'credentials');
+          setTab(next as 'preferences' | 'plugins' | 'integrations' | 'credentials' | 'environment');
           if (next === 'plugins') setPluginsVisited(true);
           if (next === 'integrations') setIntegrationsVisited(true);
           if (next === 'credentials') setCredentialsVisited(true);
+          if (next === 'environment') setEnvironmentVisited(true);
         }}
       >
         <TabsList aria-label="Project settings sections">
@@ -480,6 +486,7 @@ export function ProjectSettings({
             Credentials
             <TabCount count={credentialsDirty} />
           </TabsTrigger>
+          <TabsTrigger value="environment">Environment</TabsTrigger>
         </TabsList>
 
         {/* Both panels stay mounted (`forceMount`) so switching tabs keeps every draft. */}
@@ -690,6 +697,15 @@ export function ProjectSettings({
               onDirtyChange={onCredentialsDirty}
               onRunningChange={onCredentialsRunning}
               active={active && tab === 'credentials'}
+            />
+          </TabsContent>
+        ) : null}
+        {environmentVisited ? (
+          <TabsContent value="environment" forceMount className="mt-3 data-[state=inactive]:hidden">
+            <ProjectDockerEnvironment
+              project={project}
+              active={active && tab === 'environment'}
+              onRunningChange={onEnvironmentRunning}
             />
           </TabsContent>
         ) : null}

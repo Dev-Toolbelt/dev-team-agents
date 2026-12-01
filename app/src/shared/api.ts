@@ -1325,6 +1325,147 @@ export interface OnboardingState {
   readonly completed: boolean;
 }
 
+// ── local Docker (ADR-0081) ───────────────────────────────────────────────────
+
+export type DockerEngineReason = 'not_installed' | 'daemon_down' | 'permission_denied' | 'timeout';
+export type DockerHealth = 'healthy' | 'unhealthy' | 'starting';
+
+/** `engine` of every `devteam docker` body. */
+export interface DockerEngine {
+  readonly available: boolean;
+  readonly reason: DockerEngineReason | null;
+  readonly product: string | null;
+  readonly context: string | null;
+  readonly endpoint: string | null;
+  readonly remote: boolean;
+  readonly server_version: string | null;
+  readonly compose_version: string | null;
+}
+
+export interface DockerPort {
+  readonly host_ip: string | null;
+  readonly host_port: number;
+  readonly container_port: number;
+  readonly protocol: string;
+  readonly all_interfaces: boolean;
+  /** `http://localhost:<host_port>` for a TCP port, else `null`. Never a non-loopback host. */
+  readonly url: string | null;
+}
+
+export interface DockerService {
+  readonly service: string;
+  readonly container: string;
+  readonly state: string;
+  readonly health: DockerHealth | null;
+  readonly ports: readonly DockerPort[];
+  readonly started_at: string | null;
+  readonly uptime_seconds: number | null;
+}
+
+export interface DockerStack {
+  readonly project: string;
+  readonly working_dir: string;
+  /** The worktree path, or `null` for this checkout's own stack. */
+  readonly worktree: string | null;
+  readonly isolated: boolean;
+  readonly orphan: boolean;
+  readonly shared_name: boolean;
+  readonly services: readonly DockerService[];
+}
+
+/** `docker status --orphans --json`. */
+export interface DockerStatus {
+  readonly engine: DockerEngine;
+  readonly stacks: readonly DockerStack[];
+  readonly orphans: readonly DockerStack[];
+  /** Sanitized by the CLI; shown as given. */
+  readonly warnings: readonly string[];
+}
+
+/** The slice of `docker project --json` the tab reads. */
+export interface DockerProject {
+  readonly has_compose: boolean;
+}
+
+/** `docker:status`: `project` is read only when no stack runs, and is `null` otherwise or when it could not be read. */
+export interface DockerStatusAnswer {
+  readonly status: DockerStatus;
+  readonly project: DockerProject | null;
+}
+
+export interface DockerUsageProject {
+  readonly images_bytes: number | null;
+  readonly volumes_bytes: number | null;
+  readonly reclaimable_bytes: number | null;
+}
+
+export interface DockerUsage {
+  readonly engine: DockerEngine;
+  readonly projects: readonly DockerUsageProject[];
+  readonly unattributed: { readonly images_bytes: number | null; readonly volumes_bytes: number | null; readonly build_cache_bytes: number | null };
+  readonly totals: {
+    readonly images_bytes: number | null;
+    readonly volumes_bytes: number | null;
+    readonly build_cache_bytes: number | null;
+    readonly reclaimable_bytes: number | null;
+  };
+}
+
+/** `docker logs --json`. `lines` are untrusted text: render them as plain text only. */
+export interface DockerLogs {
+  readonly engine: DockerEngine;
+  readonly project: string | null;
+  readonly service: string;
+  readonly tail: number;
+  readonly tail_capped: boolean;
+  readonly errors_only: boolean;
+  readonly lines: readonly string[];
+  readonly truncated: boolean;
+  readonly redactions: number;
+}
+
+export interface DockerFailure {
+  readonly project: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly reason: string;
+}
+
+export interface DockerStopBody {
+  readonly engine: DockerEngine;
+  readonly stopped: readonly { readonly project: string; readonly services: number }[];
+  readonly failed: readonly DockerFailure[];
+  readonly volumes_kept: boolean;
+  readonly nothing_running: boolean;
+}
+
+export interface DockerCleanBody {
+  readonly engine: DockerEngine;
+  readonly applied: boolean;
+  readonly volumes: boolean;
+  readonly orphans: readonly {
+    readonly project: string;
+    readonly worktree: string | null;
+    readonly containers: readonly string[];
+    readonly networks: readonly string[];
+    readonly volumes: readonly string[];
+  }[];
+  readonly removed: readonly {
+    readonly project: string;
+    readonly containers: readonly string[];
+    readonly networks: readonly string[];
+    readonly volumes: readonly string[];
+  }[];
+  readonly skipped: readonly { readonly project: string; readonly reason: string }[];
+  readonly failed: readonly DockerFailure[];
+}
+
+/** What `docker:stop` and `docker:cleanOrphans` resolve to inside an `OperationResult`: a dismissed native dialog is not a failure. */
+export type DockerActionAnswer<T> = { readonly outcome: 'cancelled' } | { readonly outcome: 'done'; readonly body: T };
+
+/** `docker:openPort`: `ok: false` carries the main process's reason for refusing. */
+export type DockerOpenPortAnswer = { readonly ok: true } | { readonly ok: false; readonly message: string };
+
 export interface DevteamBridge {
   readonly buildInfo: () => Promise<BuildInfo>;
   readonly environment: () => Promise<EnvironmentReport>;
@@ -1681,6 +1822,21 @@ export interface DevteamBridge {
   readonly saveWorkflowArtifactZip: (projectPath: string, step: string, key: string) => Promise<WorkflowSaveAnswer>;
   /** Called with every event of every run, in order, until unsubscribed. */
   readonly onWorkflowEvent: (listener: (message: WorkflowEventMessage) => void) => () => void;
+
+  // Local Docker (ADR-0081). The renderer names a registered project id; the main process resolves its
+  // folder, runs the `devteam docker` leaf, asks for confirmation in native dialogs, and never starts a stack.
+  /** `docker status --orphans`, plus `docker project` when no stack runs. Read-only. */
+  readonly dockerStatus: (projectId: ProjectId) => Promise<OperationResult<DockerStatusAnswer>>;
+  /** `docker usage`. Read-only. */
+  readonly dockerUsage: (projectId: ProjectId) => Promise<OperationResult<DockerUsage>>;
+  /** `docker logs <service>`; `service` must be one of this checkout's services from the last status, `tail` is clamped to 1-2000. */
+  readonly dockerLogs: (projectId: ProjectId, service: string, tail: number, errorsOnly: boolean) => Promise<OperationResult<DockerLogs>>;
+  /** Stops this checkout's stacks after a native confirmation; volumes are kept. */
+  readonly dockerStop: (projectId: ProjectId) => Promise<OperationResult<DockerActionAnswer<DockerStopBody>>>;
+  /** Removes orphan stacks after native confirmations; `wantVolumes` only adds a second confirmation. */
+  readonly dockerCleanOrphans: (projectId: ProjectId, wantVolumes: boolean) => Promise<OperationResult<DockerActionAnswer<DockerCleanBody>>>;
+  /** Opens `http://localhost:<hostPort>` of a port in the last status, in the OS browser; anything else is refused. */
+  readonly dockerOpenPort: (projectId: ProjectId, service: string, hostPort: number) => Promise<DockerOpenPortAnswer>;
 }
 
 export type NotificationLevel = 'info' | 'warning' | 'critical';
@@ -2551,4 +2707,10 @@ export const CHANNELS = {
   saveWorkflowArtifactZip: 'devteam:save-workflow-artifact-zip',
   /** Main → renderer push of a `WorkflowEventMessage`. */
   workflowEvent: 'devteam:workflow-event',
+  dockerStatus: 'devteam:docker-status',
+  dockerUsage: 'devteam:docker-usage',
+  dockerLogs: 'devteam:docker-logs',
+  dockerStop: 'devteam:docker-stop',
+  dockerCleanOrphans: 'devteam:docker-clean-orphans',
+  dockerOpenPort: 'devteam:docker-open-port',
 } as const;

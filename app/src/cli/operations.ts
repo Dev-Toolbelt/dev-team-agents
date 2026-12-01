@@ -25,6 +25,7 @@
 import { invokeDevteam, type InvokeOptions } from './invoke.js';
 import { ACCOUNT_COMMANDS, ACCOUNT_SHAPES } from './accountCommands.js';
 import { ONBOARDING_GATED_COMMANDS, ONBOARDING_READ_ONLY_COMMANDS, ONBOARDING_SHAPES } from './onboardingCommands.js';
+import { DOCKER_READ_ONLY_COMMANDS, DOCKER_SHAPES, DOCKER_STORE_NEUTRAL_COMMANDS } from './dockerCommands.js';
 import { WORKFLOW_GATED_COMMANDS, WORKFLOW_READ_ONLY_COMMANDS, WORKFLOW_SHAPES, WORKFLOW_STORE_NEUTRAL_COMMANDS } from './workflowCommands.js';
 import { streamDevteam, type StreamEnd, type StreamHandle } from './stream.js';
 import { explain, ranAndAnswered, type CliResult } from './contract.js';
@@ -188,6 +189,9 @@ export const READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.freeze(
   ...WORKFLOW_READ_ONLY_COMMANDS,
   // `workflow export` is `compat.STORE_NEUTRAL`: it writes only the file the user chose.
   ...WORKFLOW_STORE_NEUTRAL_COMMANDS,
+  // ADR-0081. Four reads of the engine's compose labels; `docker stop` and `docker clean` are `compat.STORE_NEUTRAL`.
+  ...DOCKER_READ_ONLY_COMMANDS,
+  ...DOCKER_STORE_NEUTRAL_COMMANDS,
 ]);
 
 /**
@@ -460,6 +464,7 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   ...ACCOUNT_SHAPES,
   ...ONBOARDING_SHAPES,
   ...WORKFLOW_SHAPES,
+  ...DOCKER_SHAPES,
 });
 
 const MAX_COMMAND_WORDS = 3;

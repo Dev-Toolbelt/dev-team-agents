@@ -406,6 +406,16 @@ const bridge: DevteamBridge = {
     ipcRenderer.invoke(CHANNELS.saveWorkflowArtifactFile, text(projectPath), text(step), text(key), text(file)),
   saveWorkflowArtifactZip: (projectPath: string, step: string, key: string) =>
     ipcRenderer.invoke(CHANNELS.saveWorkflowArtifactZip, text(projectPath), text(step), text(key)),
+  // Local Docker (ADR-0081). Ids and names are coerced here; `main/dockerIpc.ts` re-checks all of them.
+  dockerStatus: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.dockerStatus, String(projectId)),
+  dockerUsage: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.dockerUsage, String(projectId)),
+  dockerLogs: (projectId: ProjectId, service: string, tail: number, errorsOnly: boolean) =>
+    ipcRenderer.invoke(CHANNELS.dockerLogs, String(projectId), String(service), Number(tail), errorsOnly === true),
+  dockerStop: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.dockerStop, String(projectId)),
+  dockerCleanOrphans: (projectId: ProjectId, wantVolumes: boolean) =>
+    ipcRenderer.invoke(CHANNELS.dockerCleanOrphans, String(projectId), wantVolumes === true),
+  dockerOpenPort: (projectId: ProjectId, service: string, hostPort: number) =>
+    ipcRenderer.invoke(CHANNELS.dockerOpenPort, String(projectId), String(service), Number(hostPort)),
   onWorkflowEvent: (listener: (message: WorkflowEventMessage) => void) => {
     const handler = (_event: unknown, message: WorkflowEventMessage): void => listener(message);
     ipcRenderer.on(CHANNELS.workflowEvent, handler);

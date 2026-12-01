@@ -1,0 +1,359 @@
+import { Container, Loader2, RefreshCw, Square, TriangleAlert } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Hint } from '@/components/ui/tooltip';
+import type { DockerStatusAnswer, ProjectRecord } from '../../shared/api.js';
+import { DiskUsageCard } from '../docker/DiskUsageCard.js';
+import {
+  cleanDisabledReason,
+  cleanFeedback,
+  COPY,
+  ENGINE_ALERTS,
+  engineLine,
+  logServices,
+  orderStacks,
+  stopDisabledReason,
+  stopFeedback,
+  type Feedback,
+} from '../docker/format.js';
+import { LogsPanel } from '../docker/LogsPanel.js';
+import { OrphansSection } from '../docker/OrphansSection.js';
+import { StackCard } from '../docker/StackCard.js';
+import { Loading, Problem } from '../Problem.js';
+import { toastAnswer, toastFailure, toastInfo, toastPartialFailure, toastRefusal } from '../toasts.js';
+import { useAction, useOperation } from '../useOperation.js';
+
+/** How often the status alone is read while the tab is on show. */
+export const DOCKER_AUTO_REFRESH_MS = 10_000;
+
+const CODE = 'rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground';
+
+function applyFeedback(feedback: Feedback, id: string): void {
+  switch (feedback.kind) {
+    case 'none':
+      return;
+    case 'info':
+      toastInfo(feedback.message, id);
+      return;
+    case 'success':
+      toastAnswer({ ok: true }, feedback.message, '', id);
+      return;
+    case 'partial':
+      toastPartialFailure(feedback.title, feedback.notice);
+      return;
+    case 'failure':
+      toastFailure(feedback.result, id);
+      return;
+  }
+}
+
+function useDocumentVisible(): boolean {
+  const [visible, setVisible] = useState(() => typeof document === 'undefined' || document.visibilityState !== 'hidden');
+  useEffect(() => {
+    const update = () => setVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  return visible;
+}
+
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+/**
+ * The Environment tab of one project's screen (ADR-0081, S53-S60): what runs in Docker for this
+ * checkout, its logs and disk use, and Stop / Clean orphans. It reads through `devteam docker`
+ * and never starts a stack; confirmations are native dialogs opened by the main process.
+ */
+export function ProjectDockerEnvironment({
+  project,
+  active,
+  onRunningChange,
+}: {
+  project: ProjectRecord;
+  /** This tab is shown and so is the project screen. */
+  active: boolean;
+  onRunningChange: (count: number) => void;
+}) {
+  const projectId = project.project_id;
+  const { state, refreshing, reload } = useOperation(() => window.devteam.dockerStatus(projectId), [projectId]);
+  const stop = useAction(() => window.devteam.dockerStop(projectId));
+  const clean = useAction((wantVolumes: boolean) => window.devteam.dockerCleanOrphans(projectId, wantVolumes));
+  const [wantVolumes, setWantVolumes] = useState(false);
+  const [logsFor, setLogsFor] = useState<string | null>(null);
+  const [focusToken, setFocusToken] = useState(0);
+  const [usageKey, setUsageKey] = useState(0);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [manual, setManual] = useState(false);
+  const [announce, setAnnounce] = useState('');
+  const stopButton = useRef<HTMLButtonElement>(null);
+  const cleanButton = useRef<HTMLButtonElement>(null);
+  const visible = useDocumentVisible();
+
+  const lastGood = useRef<DockerStatusAnswer | null>(null);
+  if (state.phase === 'done' && state.result.ok) lastGood.current = state.result.data;
+  const answer = lastGood.current;
+  const failure = state.phase === 'done' && !state.result.ok ? state.result : null;
+
+  const pending = stop.state.phase === 'pending' || clean.state.phase === 'pending';
+  useEffect(() => {
+    onRunningChange(pending ? 1 : 0);
+  }, [pending, onRunningChange]);
+
+  // `reload` is a new closure every render; the effects below hold it here so their deps stay stable.
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  const reloadAll = useCallback(() => {
+    reloadRef.current();
+    setUsageKey((key) => key + 1);
+  }, []);
+
+  // Every time the tab becomes the active one again: status and usage.
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && !wasActive.current) reloadAll();
+    wasActive.current = active;
+  }, [active, reloadAll]);
+
+  // "Updated HH:MM:SS" and the manual-refresh announcement, once a reload settles with data.
+  const seenState = useRef(state);
+  useEffect(() => {
+    if (seenState.current === state) return;
+    seenState.current = state;
+    if (state.phase === 'done' && state.result.ok) {
+      setUpdatedAt(new Date());
+      if (manual) setAnnounce('Status updated');
+    }
+    if (state.phase === 'done') setManual(false);
+  }, [state, manual]);
+
+  // Auto-refresh: status only, while shown and visible, never over an action or an earlier failure.
+  const autoRefresh = active && visible && !pending && !refreshing && failure === null && answer !== null;
+  useEffect(() => {
+    if (!autoRefresh) return undefined;
+    const timer = window.setInterval(() => reloadRef.current(), DOCKER_AUTO_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [autoRefresh]);
+
+  function refreshNow() {
+    setAnnounce('');
+    setManual(true);
+    reloadAll();
+  }
+
+  async function runStop() {
+    const result = await stop.run();
+    applyFeedback(stopFeedback(result), 'docker-stop');
+    if (!(result.ok && result.data.outcome === 'cancelled')) reloadAll();
+    stopButton.current?.focus();
+  }
+
+  async function runClean() {
+    const result = await clean.run(wantVolumes);
+    applyFeedback(cleanFeedback(result), 'docker-clean');
+    setWantVolumes(false);
+    if (!(result.ok && result.data.outcome === 'cancelled')) reloadAll();
+    cleanButton.current?.focus();
+  }
+
+  async function openPort(service: string, hostPort: number) {
+    const opened = await window.devteam.dockerOpenPort(projectId, service, hostPort).catch(() => null);
+    if (opened === null) toastRefusal('The link was not opened', 'The app could not reach its main process.', 'docker-port');
+    else if (!opened.ok) toastRefusal('The link was not opened', opened.message, 'docker-port');
+  }
+
+  if (answer === null) {
+    if (state.phase === 'loading') return <Loading what="devteam docker status" />;
+    if (failure !== null) {
+      return (
+        <div className="space-y-4">
+          <Problem problem={failure} />
+          <Button variant="outline" size="sm" onClick={reload}>
+            Try again
+          </Button>
+        </div>
+      );
+    }
+    return null;
+  }
+
+  const { status, project: compose } = answer;
+  const engine = status.engine;
+  const stopReason = stopDisabledReason(status);
+  const cleanReason = cleanDisabledReason(status);
+  const stacks = orderStacks(status.stacks);
+  const services = logServices(status);
+  // Close the panel when a refresh leaves nothing to show, so a later tick cannot remount it and take focus.
+  if (logsFor !== null && (!engine.available || services.length === 0)) setLogsFor(null);
+  const noStart = (
+    <>
+      {COPY.noStart} <code className={CODE}>/devteam:up</code>.
+    </>
+  );
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <p className="text-sm text-muted-foreground">{engine.available ? engineLine(engine) : 'Docker engine'}</p>
+        <div className="flex items-center gap-3">
+          {updatedAt !== null ? <span className="text-xs tabular-nums text-muted-foreground">Updated {timeFormat.format(updatedAt)}</span> : null}
+          <Button variant="outline" size="sm" aria-busy={manual && refreshing} onClick={refreshNow}>
+            <RefreshCw className={manual && refreshing ? 'animate-spin' : undefined} aria-hidden="true" />
+            Refresh
+          </Button>
+        </div>
+      </div>
+      <span role="status" className="sr-only">
+        {announce}
+      </span>
+
+      {failure !== null ? (
+        <div className="space-y-2">
+          <Problem problem={failure} />
+          <Button variant="outline" size="sm" onClick={refreshNow}>
+            Try again
+          </Button>
+        </div>
+      ) : null}
+
+      {!engine.available ? (
+        <Alert className="border-warning text-foreground">
+          <TriangleAlert />
+          <AlertTitle>{engine.reason !== null ? ENGINE_ALERTS[engine.reason].title : 'Docker is not available'}</AlertTitle>
+          <AlertDescription>
+            <p>{engine.reason !== null ? ENGINE_ALERTS[engine.reason].body : 'devteam could not talk to Docker. Press Refresh to try again.'}</p>
+            <p className="text-xs text-muted-foreground">For a full check, ask your agent to run devteam docker doctor.</p>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {engine.available && (engine.remote || status.warnings.length > 0) ? (
+        <Alert className="border-warning text-foreground" role="status">
+          <TriangleAlert />
+          <AlertTitle>{engine.remote ? 'Remote Docker context' : 'Docker warnings'}</AlertTitle>
+          <AlertDescription>
+            {engine.remote ? (
+              <p>
+                This project uses the Docker context &quot;{engine.context ?? 'unknown'}&quot;
+                {engine.endpoint !== null ? ` (${engine.endpoint})` : ''}, which is not on this computer. devteam only reads from it. Stop
+                and Clean orphans are disabled.
+              </p>
+            ) : null}
+            {status.warnings.length > 0 ? (
+              <ul className="list-disc pl-5">
+                {status.warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <section aria-labelledby="docker-stacks-heading" className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h3 id="docker-stacks-heading" className="text-sm font-semibold">
+              Stacks
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Stop stops this checkout&apos;s stacks and keeps their volumes. Worktree stacks are not touched.
+            </p>
+          </div>
+          <div className="space-y-1 text-right">
+            <Hint content={stopReason ?? 'Stop this checkout’s stacks'}>
+              <span className="inline-flex">
+                <Button
+                  ref={stopButton}
+                  variant="outline"
+                  size="sm"
+                  disabled={pending || stopReason !== null}
+                  aria-label={stopReason !== null ? `Stop — disabled: ${stopReason}` : undefined}
+                  onClick={() => void runStop()}
+                >
+                  {stop.state.phase === 'pending' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Square aria-hidden="true" />}
+                  {stop.state.phase === 'pending' ? 'Stopping…' : 'Stop'}
+                </Button>
+              </span>
+            </Hint>
+            {stopReason !== null ? <p className="max-w-xs text-xs text-muted-foreground">{stopReason}</p> : null}
+          </div>
+        </div>
+
+        {engine.available && stacks.length > 0 ? (
+          <>
+            {stacks.map((stack) => (
+              <StackCard
+                key={`${stack.project}:${stack.working_dir}`}
+                stack={stack}
+                disabled={pending}
+                logsEnabled={stack.worktree === null}
+                onLogs={(service) => {
+                  setLogsFor(service);
+                  setFocusToken((token) => token + 1);
+                }}
+                onOpenPort={(service, port) => void openPort(service, port)}
+              />
+            ))}
+            <p className="text-xs text-muted-foreground">{noStart}</p>
+          </>
+        ) : null}
+
+        {engine.available && stacks.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
+            <Container className="size-6 text-muted-foreground" aria-hidden="true" />
+            {compose !== null && !compose.has_compose ? (
+              <p className="max-w-md text-sm text-muted-foreground">
+                <span className="block font-medium text-foreground">This project has no compose file</span>
+                devteam looked for compose.yaml, compose.yml, docker-compose.yml and docker-compose.yaml in the project folder. Add one to
+                run this project in containers.
+              </p>
+            ) : (
+              <p className="max-w-md text-sm text-muted-foreground">
+                <span className="block font-medium text-foreground">No stacks are running for this project</span>
+                Start it in your agent session with <code className={CODE}>/devteam:up</code>. This tab shows it here once it is running.
+              </p>
+            )}
+          </div>
+        ) : null}
+      </section>
+
+      {engine.available && logsFor !== null && services.length > 0 ? (
+        <LogsPanel
+          projectId={projectId}
+          services={services}
+          service={logsFor}
+          disabled={pending}
+          onService={setLogsFor}
+          onClose={() => setLogsFor(null)}
+          onStale={() => reloadRef.current()}
+          focusToken={focusToken}
+        />
+      ) : null}
+
+      {engine.available && status.orphans.length > 0 ? (
+        <OrphansSection
+          ref={cleanButton}
+          orphans={status.orphans}
+          wantVolumes={wantVolumes}
+          onWantVolumes={setWantVolumes}
+          pending={clean.state.phase === 'pending'}
+          disabledReason={pending && clean.state.phase !== 'pending' ? 'An action is running.' : cleanReason}
+          onClean={() => void runClean()}
+        />
+      ) : null}
+
+      {!engine.available ? (
+        <div className="space-y-1">
+          <Button variant="destructive" size="sm" disabled aria-label={`Clean orphans — disabled: ${cleanReason ?? ''}`}>
+            Clean orphans
+          </Button>
+          <p className="text-xs text-muted-foreground">{cleanReason}</p>
+        </div>
+      ) : (
+        <DiskUsageCard projectId={projectId} reloadKey={usageKey} />
+      )}
+    </div>
+  );
+}
