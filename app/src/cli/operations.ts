@@ -26,6 +26,7 @@ import { invokeDevteam, type InvokeOptions } from './invoke.js';
 import { ACCOUNT_COMMANDS, ACCOUNT_SHAPES } from './accountCommands.js';
 import { ONBOARDING_GATED_COMMANDS, ONBOARDING_READ_ONLY_COMMANDS, ONBOARDING_SHAPES } from './onboardingCommands.js';
 import { DOCKER_READ_ONLY_COMMANDS, DOCKER_SHAPES, DOCKER_STORE_NEUTRAL_COMMANDS } from './dockerCommands.js';
+import { GIT_READ_ONLY_COMMANDS, GIT_SHAPES } from './gitCommands.js';
 import { WORKFLOW_GATED_COMMANDS, WORKFLOW_READ_ONLY_COMMANDS, WORKFLOW_SHAPES, WORKFLOW_STORE_NEUTRAL_COMMANDS } from './workflowCommands.js';
 import { streamDevteam, type StreamEnd, type StreamHandle } from './stream.js';
 import { explain, ranAndAnswered, type CliResult } from './contract.js';
@@ -192,6 +193,8 @@ export const READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.freeze(
   // ADR-0081. Four reads of the engine's compose labels; `docker stop` and `docker clean` are `compat.STORE_NEUTRAL`.
   ...DOCKER_READ_ONLY_COMMANDS,
   ...DOCKER_STORE_NEUTRAL_COMMANDS,
+  // The per-project Git tab: seven reads of a repository, none of which writes.
+  ...GIT_READ_ONLY_COMMANDS,
 ]);
 
 /**
@@ -350,8 +353,12 @@ export interface CommandShape {
    * means the flag to appear once per provider (`--provider claude --provider codex`)
    * rather than smuggling a joined list through a single occurrence (`--provider
    * "claude,codex"`, which the real CLI's `argparse` would read as one unknown choice).
+   *
+   * `'inline'` is a value that may start with `-` (a search text, a file named `-x`): it is
+   * written `--flag=value` in one token, so `argparse` cannot read it as another flag, and the
+   * two-token form is refused.
    */
-  readonly flags: Readonly<Record<string, 'value' | 'bare' | 'repeatable'>>;
+  readonly flags: Readonly<Record<string, 'value' | 'bare' | 'repeatable' | 'inline'>>;
 }
 
 /** Keyed by the command words joined with a space. Pinned to `ALLOWED_COMMANDS` by a test. */
@@ -465,6 +472,7 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   ...ONBOARDING_SHAPES,
   ...WORKFLOW_SHAPES,
   ...DOCKER_SHAPES,
+  ...GIT_SHAPES,
 });
 
 const MAX_COMMAND_WORDS = 3;
@@ -497,10 +505,18 @@ export function argvProblem(args: readonly string[]): string | null {
   for (let index = words; index < args.length; index += 1) {
     const part = args[index] as string;
     if (part.startsWith('-')) {
+      const equals = part.indexOf('=');
+      if (equals > 0) {
+        const flag = part.slice(0, equals);
+        if (shape.flags[flag] !== 'inline') return `\`devteam ${name}\` may not be passed \`${flag}=<value>\``;
+        if (equals === part.length - 1) return `\`${flag}\` was passed with no value`;
+        continue;
+      }
       const takesValue = shape.flags[part];
       if (takesValue === undefined) {
         return `\`devteam ${name}\` may not be passed \`${part}\``;
       }
+      if (takesValue === 'inline') return `\`${part}\` must be written \`${part}=<value>\``;
       if (takesValue === 'value' || takesValue === 'repeatable') {
         index += 1;
         const value = args[index];

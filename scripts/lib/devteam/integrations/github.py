@@ -170,6 +170,16 @@ class GitHub:
             raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
         return data
 
+    def pull_requests(self, account, token, owner, name, state):
+        """``(rows, has_next)``: the newest page (100) of the repository's pull requests in ``state`` (read-only)."""
+        data, headers = http.get_json(
+            account["api_url"], _repo_path(owner, name) + "/pulls", self._headers(token),
+            query={"state": state, "sort": "updated", "direction": "desc", "per_page": "100"},
+        )
+        if not isinstance(data, list):
+            raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
+        return data, 'rel="next"' in (headers.get("Link") or "")
+
     def repository_has_commits(self, account, token, owner, name):
         """True when the repository has at least one commit; an empty one answers HTTP 409."""
         try:

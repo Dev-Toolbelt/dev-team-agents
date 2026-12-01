@@ -1,0 +1,140 @@
+import { CircleCheck, Eye, Folder, Info, TriangleAlert } from 'lucide-react';
+
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import type { GitWorktree } from '../../shared/api.js';
+import { displayPath, shortSha, trackText, workingTreeState } from './format.js';
+
+function WorkingTree({ worktree }: { worktree: GitWorktree }) {
+  if (worktree.prunable) return <span className="text-sm text-muted-foreground">Directory missing</span>;
+  const state = workingTreeState(worktree.dirty_count);
+  if (state === 'unchecked') return <span className="text-sm text-muted-foreground">Not checked</span>;
+  if (state === 'clean') {
+    return (
+      <Badge variant="outline">
+        <CircleCheck className="text-success" aria-hidden="true" />
+        Clean
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="outline">
+      <Info className="text-info" aria-hidden="true" />
+      {worktree.dirty_count} changed
+    </Badge>
+  );
+}
+
+/**
+ * Every worktree git lists. Choosing one changes only what this tab views; a prunable entry (its directory is
+ * gone) cannot be chosen. Nothing here adds, removes, prunes or locks a worktree.
+ */
+export function WorktreesPanel({
+  worktrees,
+  viewedPath,
+  projectName,
+  truncated,
+  onView,
+}: {
+  worktrees: readonly GitWorktree[];
+  viewedPath: string;
+  projectName: string;
+  truncated: boolean;
+  onView: (worktree: GitWorktree) => void;
+}) {
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">Pick a worktree to see its branch, changes and commits here.</p>
+      <Card className="gap-0 py-0">
+        <div className="overflow-x-auto">
+          <Table className="min-w-[44rem]">
+            <TableCaption className="sr-only">Worktrees of {projectName}</TableCaption>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">Worktree</TableHead>
+                <TableHead scope="col">Branch</TableHead>
+                <TableHead scope="col">Working tree</TableHead>
+                <TableHead scope="col">Upstream</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {worktrees.map((worktree) => {
+                const name = displayPath(worktree.display_path, projectName);
+                const viewing = worktree.path === viewedPath;
+                const track = trackText(worktree.ahead, worktree.behind);
+                return (
+                  <TableRow key={worktree.path} data-state={viewing ? 'selected' : undefined} className={worktree.prunable ? 'text-muted-foreground' : undefined}>
+                    <TableCell className="max-w-[24rem]">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        {worktree.prunable ? (
+                          <span className="truncate font-mono text-sm" title={worktree.path}>
+                            {name}
+                          </span>
+                        ) : (
+                          <Button
+                            variant="link"
+                            size="sm"
+                            className="h-auto min-w-0 p-0 font-mono"
+                            title={worktree.path}
+                            aria-label={`View worktree ${name}`}
+                            aria-current={viewing ? 'true' : undefined}
+                            onClick={() => onView(worktree)}
+                          >
+                            <span className="truncate">{name}</span>
+                          </Button>
+                        )}
+                        {worktree.main ? (
+                          <Badge variant="outline">
+                            <Folder aria-hidden="true" />
+                            Main checkout
+                          </Badge>
+                        ) : null}
+                        {viewing ? (
+                          <Badge variant="default">
+                            <Eye aria-hidden="true" />
+                            Viewing
+                          </Badge>
+                        ) : null}
+                        {worktree.devteam_task ? <Badge variant="outline">devteam task</Badge> : null}
+                        {worktree.locked ? (
+                          <Badge variant="outline" className="border-warning text-foreground" title={worktree.locked_reason ?? 'Locked'}>
+                            <TriangleAlert aria-hidden="true" />
+                            Locked
+                            {worktree.locked_reason !== null && worktree.locked_reason !== '' ? <span className="sr-only">: {worktree.locked_reason}</span> : null}
+                          </Badge>
+                        ) : null}
+                        {worktree.prunable ? (
+                          <Badge variant="outline" className="border-warning text-foreground" title={worktree.prunable_reason ?? 'The directory no longer exists.'}>
+                            <TriangleAlert aria-hidden="true" />
+                            Prunable
+                          </Badge>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-mono text-sm">{worktree.detached ? `detached at ${shortSha(worktree.head)}` : (worktree.branch ?? '—')}</TableCell>
+                    <TableCell>
+                      <WorkingTree worktree={worktree} />
+                    </TableCell>
+                    <TableCell>
+                      {worktree.upstream !== null ? (
+                        <span className="inline-flex flex-wrap items-center gap-x-2">
+                          {track !== null ? <span className="text-xs tabular-nums">{track}</span> : null}
+                          <span className="font-mono text-xs text-muted-foreground">{worktree.upstream}</span>
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      </Card>
+      {truncated ? <p className="text-xs text-muted-foreground">Only the first 100 worktrees are listed.</p> : null}
+    </div>
+  );
+}

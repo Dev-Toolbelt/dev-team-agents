@@ -29,6 +29,9 @@ import {
   type CredentialsPatchOp,
   type MigrateRequest,
   type DevteamBridge,
+  type GitDiffTarget,
+  type GitLogRequest,
+  type GitPrState,
   type PluginConfigChange,
   type PluginFieldPicker,
   type NotificationFeed,
@@ -416,6 +419,28 @@ const bridge: DevteamBridge = {
     ipcRenderer.invoke(CHANNELS.dockerCleanOrphans, String(projectId), wantVolumes === true),
   dockerOpenPort: (projectId: ProjectId, service: string, hostPort: number) =>
     ipcRenderer.invoke(CHANNELS.dockerOpenPort, String(projectId), String(service), Number(hostPort)),
+  // Per-project Git tab (read-only). Arguments are coerced here; `main/gitIpc.ts` re-validates every one.
+  gitWorktrees: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.gitWorktrees, String(projectId)),
+  gitStatus: (projectId: ProjectId, worktree: string) => ipcRenderer.invoke(CHANNELS.gitStatus, String(projectId), String(worktree)),
+  gitBranches: (projectId: ProjectId, worktree: string) => ipcRenderer.invoke(CHANNELS.gitBranches, String(projectId), String(worktree)),
+  gitLog: (projectId: ProjectId, worktree: string, request: GitLogRequest) =>
+    ipcRenderer.invoke(CHANNELS.gitLog, String(projectId), String(worktree), {
+      ...(request.ref !== undefined ? { ref: String(request.ref) } : {}),
+      ...(request.tip !== undefined ? { tip: String(request.tip) } : {}),
+      skip: Number(request.skip),
+      ...(request.query !== undefined ? { query: String(request.query) } : {}),
+    }),
+  gitCommit: (projectId: ProjectId, sha: string) => ipcRenderer.invoke(CHANNELS.gitCommit, String(projectId), String(sha)),
+  gitDiff: (projectId: ProjectId, worktree: string, target: GitDiffTarget, path: string) =>
+    ipcRenderer.invoke(
+      CHANNELS.gitDiff,
+      String(projectId),
+      String(worktree),
+      target.kind === 'commit' ? { kind: 'commit', sha: String(target.sha) } : { kind: target.kind === 'staged' ? 'staged' : 'unstaged' },
+      String(path),
+    ),
+  gitPrs: (projectId: ProjectId, state: GitPrState) => ipcRenderer.invoke(CHANNELS.gitPrs, String(projectId), String(state)),
+  gitOpenPr: (projectId: ProjectId, number: number) => ipcRenderer.invoke(CHANNELS.gitOpenPr, String(projectId), Number(number)),
   onWorkflowEvent: (listener: (message: WorkflowEventMessage) => void) => {
     const handler = (_event: unknown, message: WorkflowEventMessage): void => listener(message);
     ipcRenderer.on(CHANNELS.workflowEvent, handler);

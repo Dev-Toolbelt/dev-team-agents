@@ -491,6 +491,13 @@ READ_ONLY = {
     ("docker", "doctor"): "reads the engine, Compose version, disk and ports; writes nothing",
     ("docker", "usage"): "reads the engine's disk usage by compose label; writes nothing",
     ("docker", "logs"): "reads one service's redacted logs from the engine; writes nothing",
+    ("git", "worktrees"): "reads the project's worktree list and each one's status through read-only git; writes nothing",
+    ("git", "status"): "reads one worktree's staged, unstaged and untracked files through read-only git; writes nothing",
+    ("git", "branches"): "reads local and remote branch refs through read-only git; writes nothing",
+    ("git", "log"): "reads a page of commits, optionally filtered by literal text, through read-only git; writes nothing",
+    ("git", "commit"): "reads one commit and its changed files through read-only git; writes nothing",
+    ("git", "diff"): "reads one file's diff of a commit, the index or the working tree through read-only git; writes nothing",
+    ("git", "prs"): "reads pull requests from the GitHub API or the gh CLI; never writes and never returns a token",
     ("integration", "list"): "reads integration config, bindings and the last test result; "
     "never a token",
     ("integration", "show"): "reads one integration's config, binding and last test result",

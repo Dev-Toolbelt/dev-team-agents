@@ -143,6 +143,7 @@ Os dois instalam só para o seu usuário, colocam o `devteam` no PATH e instalam
 | Verificar o grafo de dependências de um arquivo de sprint (ciclos, ids desconhecidos, ondas fora de ordem) | `devteam backlog lint` |
 | Ver custo e confiabilidade por agente e comando, com sugestões que você decide | `devteam insights report` |
 | Ver quais stacks Docker pertencem a cada checkout, parar a stack deste checkout e remover stacks órfãs de worktree (prévia primeiro) | `devteam docker status` · `devteam docker stop` · `devteam docker clean --orphans` (adicione `--apply` para remover; `/devteam:down orphans` roda a mesma prévia) |
+| Ler worktrees, branches, pull requests, alterações em stage e sem stage e o log de commits de um checkout (somente leitura) | `devteam git worktrees` · `devteam git status` · `devteam git branches` · `devteam git log` · `devteam git prs` (cada um aceita `--path`; adicione `--json` para o contrato do app) |
 | Criar um projeto de site de cliente e rodar as primeiras etapas sem supervisão: repositório, briefing, guia de SEO, kit de logomarca, design system, imagem de compartilhamento social, layouts (o **New project** do app faz o mesmo) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Comparar o diff da branch com os ADRs e regras de reuso da base antes de um PR (`--base <ref>`, `--json`) | `devteam check` |
 | Listar regras candidatas a partir de correções antigas e threads de review resolvidas em PRs (nada é escrito) | `devteam mine sessions` · `devteam mine reviews` |

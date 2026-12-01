@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`devteam git` reads a checkout's Git state (ADR-0082).** Seven read-only subcommands, all with `--json` and `--path`: `worktrees`, `status`, `branches`, `log`, `commit`, `diff` and `prs`. They never change the repository. Unavailable Git or GitHub is not an error: the read exits 0 with `available: false` and a `reason`.
+- **The app has a Git tab per project.** It sits after **Environment** in the project settings and has five sub-tabs: Branches, Pull requests, Changes, Commits and Worktrees. The tab is read-only. Switching worktree changes only what the tab shows, and the choice lasts for the app session.
+
 ---
 
 ## [2.52.0] - 2026-11-30

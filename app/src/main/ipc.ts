@@ -84,6 +84,7 @@ import { resolveDevteam, type Resolution } from '../cli/resolve.js';
 import { detect, start } from '../cli/onboardingOperations.js';
 import { registerAccountIpc } from './accountIpc.js';
 import { registerDockerIpc } from './dockerIpc.js';
+import { registerGitIpc } from './gitIpc.js';
 import {
   PLUGIN_ACTION_ID,
   PLUGIN_CONFIG_KEY,
@@ -1648,6 +1649,8 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
 
   // ADR-0081: the per-project Docker tab. Folders come from `resolveProject`, confirmations are native dialogs.
   registerDockerIpc({ handle, context, resolveProject, dialogIcon: deps.dialogIcon });
+  // The per-project Git tab: read-only. Folders come from `resolveProject`; every other argument is re-checked against the last bodies.
+  registerGitIpc({ handle, context, resolveProject });
 
   return {
     context,
