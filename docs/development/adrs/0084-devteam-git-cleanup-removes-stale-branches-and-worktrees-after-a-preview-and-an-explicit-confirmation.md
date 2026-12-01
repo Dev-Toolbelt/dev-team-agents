@@ -171,9 +171,26 @@ with unmerged work is still never deleted.
 
 **Ignored files (amends the `has_ignored_files` rule).** Ignored content under a regenerable path does
 not block: `node_modules`, `vendor`, `.pnpm-store`, `dist`, `build`, `.venv`, `venv`, `__pycache__`,
-`.cache`, `.next`, `.nuxt`, `.turbo`, `coverage`, `target`, `.gradle`, `.parcel-cache`, `tmp`,
+`.cache`, `.next`, `.nuxt`, `.turbo`, `target`, `.gradle`, `.parcel-cache`,
 `bootstrap/cache`, `storage/framework` and `.phpunit.cache`. Any other ignored file is released only
 when the main checkout holds a byte-identical copy at the same relative path: both regular files (no
 symlinks), same size, at most 1 MiB, same SHA-256. A directory walk stops at 200 files and then blocks.
 Otherwise the item is skipped with `has_ignored_files`, and `detail` lists up to 10 blocking paths.
 Apply runs the same check again before removing.
+
+**Review fixes to the second round.**
+
+- Worktree activity is the latest of the last `logs/HEAD` entry, the tip commit's date and the mtime of
+  the admin directory's `HEAD` and `gitdir` files (a proxy for when the worktree was created), so a fresh
+  worktree on an old base is never idle. With none of them readable the item is skipped as
+  `activity_unknown`. A future-dated reflog entry counts as recent. A malformed timestamp reads as
+  unknown, never as an error.
+- `keeps_branch` is `branch not in plan.branches`, computed once the branch loop has run: it is true
+  whenever the branch survives this run (checked out, base of an open PR, recent, unknown, unmerged).
+- `tmp` and `coverage` are not regenerable: they hold hand-made dumps and reports. They block unless main
+  holds identical files. A name in the regenerable list matches at any depth of the path (intended
+  trade-off: `a/build/x` is treated like `build/x`).
+- The ignored-content comparison fails closed: an unreadable directory blocks, directories count against
+  the 200-entry cap, and one worktree gets a total budget of 2000 entries and 10 seconds. Files are opened
+  with `O_NOFOLLOW`; a main-side path that resolves into the worktree, or is the same file, never counts
+  as a copy.

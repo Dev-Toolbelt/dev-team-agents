@@ -290,13 +290,17 @@ _TZ_RE = re.compile(r"^[+-]\d{4}$")
 #: Directory names whose ignored content is rebuilt by a tool, so it never blocks removing a worktree.
 REGENERABLE = frozenset({
     "node_modules", "vendor", ".pnpm-store", "dist", "build", ".venv", "venv", "__pycache__", ".cache", ".next",
-    ".nuxt", ".turbo", "coverage", "target", ".gradle", ".parcel-cache", "tmp", ".phpunit.cache",
+    ".nuxt", ".turbo", "target", ".gradle", ".parcel-cache", ".phpunit.cache",
     "bootstrap/cache", "storage/framework",
 })
 MAX_BLOCKERS = 10
 #: An ignored file is released when the main checkout holds a byte-identical copy at the same relative path.
 COPY_MAX_BYTES = 1048576
 COPY_MAX_FILES = 200
+#: Per-worktree budget for the whole ignored-content comparison: entries (files and directories) and seconds.
+TOTAL_MAX_ENTRIES = 2000
+TOTAL_MAX_SECONDS = 10.0
+_DIGITS = re.compile(rb"[0-9]+")
 _REGENERABLE_PARTS = [tuple(entry.split("/")) for entry in REGENERABLE]
 
 
@@ -320,9 +324,12 @@ def _last_reflog_time(file):
     line = data.rsplit(b"\n", 1)[-1]
     head = line.split(b"\t", 1)[0].decode("utf-8", "replace")
     parts = head.rsplit(" ", 2)
-    if len(parts) != 3 or not _TZ_RE.match(parts[2]) or not parts[1].isdigit():
+    if len(parts) != 3 or not _TZ_RE.match(parts[2]) or not _DIGITS.fullmatch(parts[1].encode("utf-8", "replace")):
         return None
-    stamp = int(parts[1])
+    try:
+        stamp = int(parts[1])
+    except ValueError:
+        return None
     return stamp if stamp > 0 else None
 
 
@@ -338,7 +345,8 @@ def _tip_time(workdir, sha):
 
 
 def _admin_activity(path, head):
-    """When the worktree's HEAD last moved: its last reflog entry, else the tip commit's date; ``None`` if neither.
+    """When the worktree was last active: the latest of its last reflog entry, its tip commit's date and the
+    mtime of its admin ``HEAD`` / ``gitdir`` files (a creation proxy); ``None`` if none can be read.
 
     The ``index`` file is not consulted: git rewrites it on a plain status.
     """
@@ -348,8 +356,14 @@ def _admin_activity(path, head):
     if result.rc != 0:
         return None
     admin = os.path.join(path, result.out.strip())
-    stamp = _last_reflog_time(os.path.join(admin, "logs", "HEAD"))
-    return stamp if stamp is not None else _tip_time(path, head)
+    stamps = [_last_reflog_time(os.path.join(admin, "logs", "HEAD")), _tip_time(path, head)]
+    for name in ("HEAD", "gitdir"):
+        try:
+            stamps.append(int(os.stat(os.path.join(admin, name)).st_mtime))
+        except OSError:
+            pass
+    known = [stamp for stamp in stamps if stamp is not None]
+    return max(known) if known else None
 
 
 def _ref_activity(common, name, root=None, sha=None):
@@ -379,41 +393,67 @@ def _inside(root, target):
     return os.path.realpath(target).startswith(root + os.sep)
 
 
+class _Budget:
+    """Entries and time one worktree's ignored-content comparison may spend; exhausted means "blocks"."""
+
+    def __init__(self):
+        self.entries = 0
+        self.deadline = time.monotonic() + TOTAL_MAX_SECONDS
+
+    def spend(self):
+        self.entries += 1
+        return self.entries <= TOTAL_MAX_ENTRIES and time.monotonic() < self.deadline
+
+
+def _read_regular(file):
+    """``(size, bytes)`` of the regular file ``file`` opened without following a final symlink, else ``None``."""
+    fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+    with os.fdopen(fd, "rb") as handle:
+        info = os.fstat(handle.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > COPY_MAX_BYTES:
+            return None
+        return info.st_size, handle.read(COPY_MAX_BYTES + 1)
+
+
 def _identical_copy(worktree, main, rel):
     """Whether ``rel`` is a regular file in both checkouts with the same bytes (size first, then SHA-256).
 
-    A symlink, a file over :data:`COPY_MAX_BYTES`, a missing counterpart or anything unreadable is "no".
+    A symlink, a file over :data:`COPY_MAX_BYTES`, a missing counterpart, a main-side path that is or resolves
+    into the worktree file, or anything unreadable is "no".
     """
     if os.path.isabs(rel) or ".." in rel.split("/"):
         return False
     mine, theirs = os.path.join(worktree, rel), os.path.join(main, rel)
     try:
-        if not (_inside(worktree, mine) and _inside(main, theirs)):
+        if not (_inside(worktree, mine) and _inside(main, theirs)) or _inside(worktree, theirs):
             return False
         first, second = os.lstat(mine), os.lstat(theirs)
-        if not (stat.S_ISREG(first.st_mode) and stat.S_ISREG(second.st_mode)):
+        if not (stat.S_ISREG(first.st_mode) and stat.S_ISREG(second.st_mode)) or os.path.samefile(mine, theirs):
             return False
         if first.st_size != second.st_size or first.st_size > COPY_MAX_BYTES:
             return False
-        digests = []
-        for file in (mine, theirs):
-            with open(file, "rb") as handle:
-                digests.append(hashlib.sha256(handle.read(COPY_MAX_BYTES + 1)).digest())
-        return digests[0] == digests[1]
+        one, two = _read_regular(mine), _read_regular(theirs)
+        if one is None or two is None or len(one[1]) > COPY_MAX_BYTES or len(two[1]) > COPY_MAX_BYTES:
+            return False
+        return hashlib.sha256(one[1]).digest() == hashlib.sha256(two[1]).digest()
     except (OSError, ValueError):
         return False
 
 
-def _unmatched(worktree, main, rec):
+def _unmatched(worktree, main, rec, budget):
     """The paths of ignored ``rec`` (a file, or a collapsed directory) that main does not hold identically."""
-    if main is None:
+    if main is None or not budget.spend():
         return [rec]
     if not rec.endswith("/"):
         return [] if _identical_copy(worktree, main, rec) else [rec]
     if os.path.isabs(rec) or ".." in rec.split("/") or not _inside(worktree, os.path.join(worktree, rec)):
         return [rec]
-    files, bad = 0, []
-    for here, dirs, names in os.walk(os.path.join(worktree, rec), followlinks=False):
+    seen, bad = 0, []
+
+    def unreadable(error):
+        bad.append(os.path.relpath(error.filename or worktree, worktree).replace(os.sep, "/") + "/")
+
+    for here, dirs, names in os.walk(os.path.join(worktree, rec), followlinks=False, onerror=unreadable):
         relhere = os.path.relpath(here, worktree).replace(os.sep, "/")
         kept = []
         for name in dirs:
@@ -421,14 +461,17 @@ def _unmatched(worktree, main, rec):
             if os.path.islink(os.path.join(here, name)):
                 bad.append(sub.rstrip("/"))
             elif not _regenerable(sub):
+                seen += 1
+                if seen > COPY_MAX_FILES or not budget.spend():
+                    return [rec]
                 kept.append(name)
         dirs[:] = kept
         for name in names:
             sub = relhere + "/" + name
             if _regenerable(sub):
                 continue
-            files += 1
-            if files > COPY_MAX_FILES:
+            seen += 1
+            if seen > COPY_MAX_FILES or not budget.spend():
                 return [rec]
             if not _identical_copy(worktree, main, sub):
                 bad.append(sub)
@@ -438,8 +481,8 @@ def _unmatched(worktree, main, rec):
 def _has_ignored_files(path):
     """The git-ignored paths that block removing the worktree, a falsy list when none do.
 
-    Content made only of regenerable directories does not block, nor does a file that main holds byte-for-byte. A listing that cannot be read or was cut
-    counts as blocking and returns ``True``.
+    Content made only of regenerable directories does not block, nor does a file that main holds
+    byte-for-byte. A listing that cannot be read or was cut counts as blocking and returns ``True``.
     """
     result = run_git(["status", "--porcelain=v2", "-z", "--ignored=matching", "--untracked-files=normal"], path,
                      timeout=git_read.STATUS_TIMEOUT, worktree=True)
@@ -448,10 +491,10 @@ def _has_ignored_files(path):
     if not result.ok or result.truncated:
         return True
     main = _main_checkout(path)
-    blockers = []
+    blockers, budget = [], _Budget()
     for rec in result.out.split("\0"):
         if rec.startswith("! ") and not _regenerable(rec[2:]):
-            blockers.extend(_unmatched(path, main, rec[2:]))
+            blockers.extend(_unmatched(path, main, rec[2:], budget))
     return blockers
 
 
@@ -629,7 +672,7 @@ def _plan_worktrees(plan, ctx, stale_names, now):
             plan.worktrees[real] = {"reason": "prunable", "branch": entry["branch"], "head": entry["head"]}
             body["worktrees"].append({"path": clean(path), "display_path": clean(git_read._display(path, ctx.root)),
                                       "branch": clean(entry["branch"]), "reason": "prunable", "pr": None,
-                                      "keeps_branch": bool(entry["branch"]) and entry["branch"] not in stale_names})
+                                      "keeps_branch": bool(entry["branch"]) and entry["branch"] not in plan.branches})
             continue
         pending.append((entry, path, real))
     for entry, path, real in pending:
@@ -680,7 +723,7 @@ def _plan_worktrees(plan, ctx, stale_names, now):
         plan.worktrees[real] = {"reason": "stale", "branch": branch, "head": entry["head"]}
         body["worktrees"].append({"path": clean(path), "display_path": clean(git_read._display(path, ctx.root)),
                                   "branch": clean(branch), "reason": "stale", "pr": number,
-                                  "keeps_branch": branch not in stale_names})
+                                  "keeps_branch": branch not in plan.branches})
 
 
 # ── apply ────────────────────────────────────────────────────────────────────

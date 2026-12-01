@@ -96,6 +96,14 @@ class CleanupCase(base.GitCase):
         return self.containers
 
     # ── repository helpers ──
+    def commit(self, repo, *a, **k):
+        """Commits are dated 30 days back unless the test sets a date: a worktree's tip date is part of its activity."""
+        if "GIT_COMMITTER_DATE" in os.environ:
+            return super().commit(repo, *a, **k)
+        stamp = "{} +0000".format(int(time.time() - 30 * 86400))
+        with unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}):
+            return super().commit(repo, *a, **k)
+
     def sync_origin(self):
         sh(self.repo, "update-ref", "refs/remotes/origin/main", "refs/heads/main")
 
@@ -156,7 +164,7 @@ class CleanupCase(base.GitCase):
     def age(self, worktree, days=30):
         admin = sh(worktree, "rev-parse", "--absolute-git-dir").stdout.decode().strip()
         old = time.time() - days * 86400
-        for name in ("index", "HEAD", os.path.join("logs", "HEAD")):
+        for name in ("index", "HEAD", "gitdir", os.path.join("logs", "HEAD")):
             path = os.path.join(admin, name)
             if os.path.exists(path):
                 if name != "index":
@@ -307,8 +315,8 @@ class OfferedTest(CleanupCase):
 class ActivityTest(CleanupCase):
     def test_a_reflog_file_touched_by_another_tool_does_not_count_as_activity(self):
         # Arrange
-        self.branch("old", merged=True)
         wt = self.idle_worktree("stale")
+        self.branch("old", merged=True)
         now = time.time()
         admin = sh(wt, "rev-parse", "--absolute-git-dir").stdout.decode().strip()
         for file in (self.repo / ".git" / "logs" / "refs" / "heads" / "old", os.path.join(admin, "logs", "HEAD"),
@@ -393,13 +401,16 @@ class UnmergedWorktreeTest(CleanupCase):
         self.assertTrue(self.exists("refs/heads/unmerged-work"))
         self.assertEqual(body["branches"], [])
 
-    def test_a_worktree_on_a_merged_branch_does_not_keep_the_branch_flag(self):
+    def test_keeps_branch_is_true_whenever_the_branch_is_not_offered_for_deletion(self):
         # Arrange
         self.idle_worktree("stale")
         # Act
         body = self.preview()
-        # Assert
-        self.assertFalse(body["worktrees"][0]["keeps_branch"])
+        # Assert (the worktree's own branch is checked out there, so it survives this run)
+        self.assertEqual(self.skipped(body)[("branch", "wt-stale")], "checked_out")
+        for item in body["worktrees"]:
+            self.assertEqual(item["keeps_branch"], item["branch"] not in self.names(body["branches"]))
+        self.assertTrue(body["worktrees"][0]["keeps_branch"])
 
 
 class NeverOfferedTest(CleanupCase):
@@ -662,21 +673,21 @@ class WriteSafetyTest(CleanupCase):
         hook = self.repo / ".git" / "hooks" / "reference-transaction"
         hook.write_text("#!/bin/sh\ntouch '{}'\n".format(marker), encoding="utf-8")
         hook.chmod(0o755)
+        wt = self.idle_worktree("stale")
+        gone = self.add_worktree("gone")
         self.branch("control", merged=True)
         sh(self.repo, "branch", "-d", "control")
         if not marker.exists():
             self.skipTest("this git does not run reference-transaction hooks")
         marker.unlink()
         self.branch("done", merged=True)
-        wt = self.idle_worktree("stale")
-        gone = self.add_worktree("gone")
         shutil.rmtree(gone)
         marker.unlink(missing_ok=True)
         # Act
         result = self.apply(branch=["done"], worktree=[wt, gone])
         # Assert
         self.assertEqual(result["counts"]["failed"], 0, result["results"])
-        self.assertEqual(result["counts"]["done"], 3)
+        self.assertEqual(result["counts"]["done"], 3, result["results"])
         self.assertFalse(marker.exists())
 
     def test_only_the_five_write_forms_are_allowed(self):
@@ -1234,6 +1245,173 @@ class WorktreeSafetyTest(CleanupCase):
         self.assertFalse(result.ok)
         self.assertEqual(git_cleanup._failure(result), ("filters_present", None))
         self.assertTrue(wt.exists())
+
+
+class ReviewFixesTest(CleanupCase):
+    def put(self, root, rel, text):
+        target = root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def ignored_worktree(self, patterns, name="rv"):
+        wt = self.add_worktree(name)
+        (self.repo / ".git" / "info" / "exclude").write_text(patterns, encoding="utf-8")
+        return wt
+
+    def detail_of(self, body, wt):
+        return [s for s in body["skipped"] if s["name"] == str(wt)][0]
+
+    def test_a_malformed_timestamp_is_unreadable_without_a_crash(self):
+        # Arrange
+        bad = self.tmp / "reflog-bad"
+        bad.write_bytes("a b Name <n@e> \u00b2 +0100\tx\n".encode("utf-8"))
+        # Act / Assert
+        self.assertIsNone(git_cleanup._last_reflog_time(str(bad)))
+
+    def test_a_future_dated_reflog_entry_counts_as_recent(self):
+        # Arrange
+        self.branch("future", merged=True)
+        self.age_ref("future", days=-10)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("branch", "future")], "recent_activity")
+
+    def test_a_fresh_worktree_without_a_reflog_on_an_old_base_is_not_idle(self):
+        # Arrange
+        wt = self.add_worktree("fresh")
+        admin = sh(wt, "rev-parse", "--absolute-git-dir").stdout.decode().strip()
+        os.remove(os.path.join(admin, "logs", "HEAD"))
+        old = time.time() - 60 * 86400
+        stamp = "{} +0000".format(int(old))
+        with unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": stamp, "GIT_COMMITTER_DATE": stamp}):
+            sh(wt, "commit", "-q", "--amend", "--allow-empty", "-m", "old base")
+        os.remove(os.path.join(admin, "logs", "HEAD"))
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "recent_activity")
+
+    def test_a_file_named_like_a_regenerable_directory_blocks(self):
+        # Arrange
+        wt = self.ignored_worktree("build\n")
+        self.put(wt, "build", "hand made\n")
+        self.age(wt)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.detail_of(body, wt)["detail"], "build")
+
+    def test_a_nested_regenerable_path_does_not_block(self):
+        # Arrange
+        wt = self.ignored_worktree("**/bootstrap/cache/\n")
+        self.put(wt, "x/bootstrap/cache/a.php", "x")
+        self.age(wt)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
+
+    def test_tmp_and_coverage_are_not_regenerable_unless_main_holds_the_same_files(self):
+        # Arrange
+        wt = self.ignored_worktree("tmp/\ncoverage/\n")
+        self.put(wt, "tmp/dump.sql", "data")
+        self.put(wt, "coverage/report.txt", "r")
+        self.age(wt)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(sorted(self.detail_of(body, wt)["detail"].split(", ")),
+                         ["coverage/report.txt", "tmp/dump.sql"])
+        # Arrange (identical in main)
+        self.put(self.repo, "tmp/dump.sql", "data")
+        self.put(self.repo, "coverage/report.txt", "r")
+        # Act / Assert
+        self.assertEqual([w["path"] for w in self.preview()["worktrees"]], [str(wt)])
+
+    def test_more_than_the_file_cap_blocks_even_when_all_match(self):
+        # Arrange
+        wt = self.ignored_worktree("keys/\n")
+        for root in (self.repo, wt):
+            for number in range(git_cleanup.COPY_MAX_FILES + 1):
+                self.put(root, "keys/f{}.pem".format(number), "k")
+        self.age(wt)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.detail_of(body, wt)["detail"], "keys/")
+
+    def test_directories_count_against_the_cap(self):
+        # Arrange
+        wt = self.ignored_worktree("keys/\n")
+        for number in range(git_cleanup.COPY_MAX_FILES + 1):
+            (wt / "keys" / "d{}".format(number)).mkdir(parents=True)
+        self.age(wt)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.detail_of(body, wt)["detail"], "keys/")
+
+    def test_an_exhausted_total_budget_blocks(self):
+        # Arrange
+        wt = self.ignored_worktree("a.pem\n")
+        self.put(self.repo, "a.pem", "k")
+        self.put(wt, "a.pem", "k")
+        self.age(wt)
+        # Act
+        with unittest.mock.patch.object(git_cleanup, "TOTAL_MAX_ENTRIES", 0):
+            body = self.preview()
+        # Assert
+        self.assertEqual(self.detail_of(body, wt)["detail"], "a.pem")
+
+    def test_an_unreadable_directory_blocks(self):
+        # Arrange
+        wt = self.ignored_worktree("keys/\n")
+        self.put(wt, "keys/locked/a.pem", "k")
+        self.put(self.repo, "keys/locked/a.pem", "k")
+        self.age(wt)
+        real_walk = os.walk
+
+        def denied(top, **kw):
+            yield from real_walk(top, **{**kw, "onerror": None})
+            kw["onerror"](OSError(13, "denied", os.path.join(str(top), "locked")))
+
+        # Act
+        with unittest.mock.patch.object(git_cleanup.os, "walk", side_effect=denied):
+            body = self.preview()
+        # Assert
+        self.assertEqual(self.detail_of(body, wt)["detail"], "keys/locked/")
+
+    def test_a_main_side_symlink_into_the_worktree_blocks(self):
+        # Arrange
+        wt = self.ignored_worktree(".env\n")
+        self.put(wt, ".env", "SECRET=1\n")
+        os.symlink(str(wt / ".env"), str(self.repo / ".env"))
+        self.age(wt)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.detail_of(body, wt)["detail"], ".env")
+
+    def test_a_hard_link_to_the_same_file_is_not_a_copy(self):
+        # Arrange
+        wt = self.ignored_worktree(".env\n")
+        self.put(wt, ".env", "SECRET=1\n")
+        os.link(str(wt / ".env"), str(self.repo / ".env"))
+        self.age(wt)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.detail_of(body, wt)["detail"], ".env")
+
+    def test_apply_refuses_when_activity_appears_after_the_preview(self):
+        # Arrange
+        self.branch("done", merged=True)
+        digest = self.preview()["digest"]
+        self.age_ref("done", days=0)
+        # Act / Assert
+        self.refused_with("preview_stale", digest=digest, branch=["done"])
+        self.assertTrue(self.exists("refs/heads/done"))
 
 
 class RecentBranchTest(CleanupCase):
