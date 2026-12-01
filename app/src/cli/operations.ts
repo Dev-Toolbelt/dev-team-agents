@@ -25,7 +25,7 @@
 import { invokeDevteam, type InvokeOptions } from './invoke.js';
 import { ACCOUNT_COMMANDS, ACCOUNT_SHAPES } from './accountCommands.js';
 import { ONBOARDING_GATED_COMMANDS, ONBOARDING_READ_ONLY_COMMANDS, ONBOARDING_SHAPES } from './onboardingCommands.js';
-import { DOCKER_READ_ONLY_COMMANDS, DOCKER_SHAPES, DOCKER_STORE_NEUTRAL_COMMANDS } from './dockerCommands.js';
+import { DOCKER_GATED_COMMANDS, DOCKER_READ_ONLY_COMMANDS, DOCKER_SHAPES, DOCKER_STORE_NEUTRAL_COMMANDS } from './dockerCommands.js';
 import { GIT_READ_ONLY_COMMANDS, GIT_SHAPES, GIT_STORE_NEUTRAL_COMMANDS } from './gitCommands.js';
 import { WORKFLOW_GATED_COMMANDS, WORKFLOW_READ_ONLY_COMMANDS, WORKFLOW_SHAPES, WORKFLOW_STORE_NEUTRAL_COMMANDS } from './workflowCommands.js';
 import { streamDevteam, type StreamEnd, type StreamHandle } from './stream.js';
@@ -292,6 +292,8 @@ export const GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([
   ...ONBOARDING_GATED_COMMANDS,
   // ADR-0073: runs a workflow, which creates the repository, binds the folder and runs provider commands.
   ...WORKFLOW_GATED_COMMANDS,
+  // ADR-0085: `docker map` writes the committed `project.json`; `docker stop`, `clean`, `up` and `down` stay store-neutral.
+  ...DOCKER_GATED_COMMANDS,
 ]);
 
 /**

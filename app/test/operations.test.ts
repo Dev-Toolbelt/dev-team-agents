@@ -231,6 +231,8 @@ describe('what this slice is allowed to run', () => {
       'start',
       // ADR-0073: runs a workflow (repository, bind, provider commands). Its four siblings only read.
       'workflow run',
+      // ADR-0085: writes the committed `docker.compose_files` key of project.json.
+      'docker map',
     ]);
     for (const command of GATED_COMMANDS) {
       const tuple = tupleLiteral(command);

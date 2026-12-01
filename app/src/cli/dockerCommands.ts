@@ -27,9 +27,10 @@ export const DOCKER_STORE_NEUTRAL_COMMANDS: readonly (readonly string[])[] = Obj
   // `up` previews without `--apply` and starts with it; `down` removes one stack's containers and networks.
   ['docker', 'up'],
   ['docker', 'down'],
-  // ADR-0085: edits the additive `docker.compose_files` key of `project.json`, a file the user commits.
-  ['docker', 'map'],
 ]);
+
+/** `compat.MUTATING` (ADR-0085): `map` edits the additive `docker.compose_files` key of `project.json`, a file the user commits. */
+export const DOCKER_GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([['docker', 'map']]);
 
 type Shape = {
   readonly operands: 0 | 1 | 2 | 3;
