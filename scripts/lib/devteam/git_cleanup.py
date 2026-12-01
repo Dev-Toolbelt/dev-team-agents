@@ -624,7 +624,7 @@ def cmd_cleanup(args, emitter):
                 hint="devteam git cleanup --apply --path <dir> --digest <digest> [--branch B] [--worktree W] [--remote B]",
                 details={"reason": "non_canonical"},
             )
-        if not isinstance(args.digest, str) or not _DIGEST_RE.match(args.digest):
+        if not isinstance(args.digest, str) or _DIGEST_RE.fullmatch(args.digest) is None:
             raise UsageError("`git cleanup --apply` needs --digest <digest> from the preview",
                              hint="Run `devteam git cleanup --path <dir> --json` first.", details={"reason": "digest_required"})
         branches = _selected(args.branch, "--branch")

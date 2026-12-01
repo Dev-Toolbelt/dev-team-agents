@@ -256,7 +256,7 @@ _BRANCH_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._/+@#-]*$")
 
 def _branch_path(branch):
     """``branch`` as the tail of an API path; names git would refuse, or that could walk out of it, are refused."""
-    if (not isinstance(branch, str) or not _BRANCH_RE.match(branch) or ".." in branch or "//" in branch
+    if (not isinstance(branch, str) or _BRANCH_RE.fullmatch(branch) is None or ".." in branch or "//" in branch
             or branch.endswith(("/", ".", ".lock")) or "/." in branch or "@{" in branch):
         raise UsageError("not a branch name this adapter will send")
     return urllib.parse.quote(branch, safe="/")
