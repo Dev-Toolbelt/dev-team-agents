@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [2.52.0] - 2026-11-30
+
 ### Added
 - **A session waiting for you raises a notification (ADR-0080).** `session.waiting` reads `"<session>": <question>` when a question tool runs, or `"<session>" is waiting for your approval to run <tool>: <command>` when an approval prompt opens, on Claude Code (`AskUserQuestion`, `Notification` `permission_prompt`), Codex (`request_user_input`, `PermissionRequest`) and opencode (`question`, `permission.asked`). Once per prompt, never in an unattended workflow run. Codex asks you to approve the new project hook in `/hooks`. New hook-only `devteam tasks waiting`.
 - **`/devteam:og-image` and a social share image step in `static-site`.** The step runs after the design system and before the layouts. It writes `og-image/` beside the `brand-guide` doc: an `og-image.png` sized per the share-preview rules (`skills/design/seo-optimization/references/share-preview-rules.md`) with the briefing's headline and CTA line, the logo master and the brand colours, the editable `og-image.svg`, and `og-tags.html` with the image's `og:image*` tags, `twitter:card` and `twitter:image:alt`. The directory is overwritten on each run, but uncommitted changes in it are never overwritten: the step stops instead. The commit runs an opt-in HTML meta-tag check, so `og-tags.html` is committed only when every non-empty line is one escaped `og:` or `twitter:` meta tag and every URL-valued property is https.
@@ -19,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Jobs that never got a runner are re-run by themselves.** `ci-retry.yml` re-runs the failed jobs of a CI or Release run when every one of them failed with "not acquired by Runner", up to attempt 4. A failing test is never retried.
 - **CI asks for fewer macOS runners.** The three macOS provider-contract jobs, each under a minute of work, are one job that runs the three providers in turn and names the failed ones; Linux keeps one job per provider.
 - **The context-window notices name their session (ADR-0080):** `"<session>" is at ≈62% of its context window…`, with the session title cut to 15 characters.
-- **Notifications have new titles, texts and click actions (ADR-0078).** Banners read `<project> | Dev Team Agents`, or `Dev Team Agents` for `update.available`, `update.applied` and the backlog summary. A click on `update.available` opens an update banner whose **Update now** button runs `devteam update`; a click on `health_check.never` opens the project and runs `devteam doctor <path>`, and the project page has a **Health check** button. The app asks GitHub for the newest release (`devteam update --check`) when its main screen opens. `devteam doctor <path>` now records `last_health_check`. New texts for `update.available`, `update.applied`, `docs.session_summary_stale`, `health_check.never` and `session.uncommitted`, in English, Portuguese and Spanish. Catalog: `docs/notifications.md`.
+- **Notifications have new titles, texts and click actions (ADR-0078).** Banners read `<project> | Dev Team Agents`, or `Dev Team Agents` for `update.available`, `update.applied` and the backlog summary. A click on `update.available` opens an update banner whose **Update now** button runs `devteam update`; a click on `health_check.never` opens the project and runs `devteam doctor <path>`, and the project page has a **Health check** button. The app asks GitHub for the newest release (`devteam update --check`) when its main screen opens. `devteam doctor <path>` now records `last_health_check`. New texts for `update.available`, `update.applied`, `docs.session_summary_stale`, `health_check.never` and `session.uncommitted`, in English, Portuguese and Spanish. Catalog: `docs/notifications.md`. App version 0.3.0.
 
 ### Removed
 - **Three notifications are no longer raised:** `symlinks.broken` (the agent still gets the `[DEVTEAM:SYMLINK_BROKEN]` marker), `docs.project_stale` and `health_check.stale`.
@@ -2553,7 +2557,8 @@ Large refactor/performance release focused on reducing per-session and per-spawn
 - `templates/plan-template.md`
 - `CLAUDE.md` authoring standards
 
-[Unreleased]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.51.0...HEAD
+[Unreleased]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.52.0...HEAD
+[2.52.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.51.0...v2.52.0
 [2.51.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.3...v2.51.0
 [2.50.3]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.2...v2.50.3
 [2.50.2]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.1...v2.50.2
