@@ -19,7 +19,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, global_skills, integrations, migrate, notifications, paths, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -1492,12 +1492,20 @@ def cmd_plugin_show(args, emitter):
 
 
 def _reconcile_plugin_mcp(ctx, result, emitter):
-    """Write or remove the plugin's MCP server in every bound provider (ADR-0075)."""
+    """Write or remove the plugin's MCP server and instruction block in every bound provider (ADR-0075, ADR-0083)."""
     outcome = plugin_mcp.reconcile(ctx.root, plugin_mcp.bound_providers(ctx.project_id), ctx.plugins)
     for item in outcome["problems"]:
         emitter.warn(plugin_mcp.describe(item))
     result["mcp"] = outcome
-    return [plugin_mcp.describe(item) for item in outcome["changes"]]
+    lines = [plugin_mcp.describe(item) for item in outcome["changes"]]
+    # The plugin's instruction block in CLAUDE.md / AGENTS.md follows the same switch (ADR-0083).
+    written = plugin_instructions.reconcile(ctx.root, plugin_mcp.bound_providers(ctx.project_id), ctx.plugins,
+                                            project_id=ctx.project_id)
+    for item in written["problems"]:
+        emitter.warn(plugin_instructions.describe(item))
+    result["instructions"] = written
+    lines += [plugin_instructions.describe(item) for item in written["changes"] + written["retired"]]
+    return lines
 
 
 def cmd_plugin_enable(args, emitter):

@@ -17,7 +17,7 @@ from pathlib import Path
 from . import bind as bind_module
 from . import detect as detect_module
 from .errors import ConflictError, EnvError
-from . import creds, credentials_local, hooks, integrations, jsonio, migrate, paths, permissions, plugin_mcp, plugins as plugins_module, prefs, project, registry, versions
+from . import creds, credentials_local, hooks, integrations, jsonio, migrate, paths, permissions, plugin_instructions, plugin_mcp, plugins as plugins_module, prefs, project, registry, versions
 from .lock import store_lock
 from . import providers as providers_module
 
@@ -154,6 +154,27 @@ def _plugin_findings(root, bound, version):
             WARN, "plugins",
             "MCP server '{}' missing from {} ({})".format(item["server"], item["file"], item["provider"]),
             "Run `devteam sync` — it writes the servers of every enabled plugin.",
+        ))
+    for item in plugin_instructions.missing(root, bound, shipped):
+        where = "{} ({})".format(item["file"], ", ".join(item["providers"]))
+        if item["state"] in ("unterminated", "duplicate", "unclosed-fence"):
+            findings.append(_finding(
+                WARN, "plugins",
+                "the instruction block of plugin '{}' cannot be written to {}: {}".format(
+                    item["plugin"], where, {
+                        "unterminated": "its start marker has no end marker",
+                        "duplicate": "the block is there more than once",
+                        "unclosed-fence": "the file ends inside an unclosed ``` code block",
+                    }[item["state"]]),
+                "Fix it by hand, then run `devteam sync`; devteam does not guess which lines are its own "
+                "(plugin '{}').".format(item["plugin"]),
+            ))
+            continue
+        findings.append(_finding(
+            WARN, "plugins",
+            "instructions of plugin '{}' {} {}".format(
+                item["plugin"], "missing from" if item["state"] == "absent" else "out of date in", where),
+            "Run `devteam sync` — it writes the instruction block of every enabled plugin.",
         ))
     for item in plugins_module.retired_settings(root, set(shipped)):
         findings.append(_finding(WARN, "plugins", plugins_module.retired_message(item)))

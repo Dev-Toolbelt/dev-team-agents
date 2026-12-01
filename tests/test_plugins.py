@@ -362,7 +362,7 @@ class EnableDisableTest(PluginTestCase):
     def test_enable_seeds_config_from_a_config_output_action(self):
         code, body, _ = self.cli("enable", "demo")
         self.assertEqual(code, 0)
-        self.assertEqual(set(body), {"ok", "plugin", "changed", "seeded", "mcp"})
+        self.assertEqual(set(body), {"ok", "plugin", "changed", "seeded", "mcp", "instructions"})
         self.assertTrue(body["seeded"])
         self.assertTrue(body["changed"])
         self.assertEqual(body["plugin"]["config"]["names"], ["src"])
@@ -392,7 +392,7 @@ class EnableDisableTest(PluginTestCase):
         plugins.enable(self.ctx, "demo")
         code, body, _ = self.cli("disable", "demo")
         self.assertEqual(code, 0)
-        self.assertEqual(set(body), {"ok", "plugin", "changed", "mcp"})
+        self.assertEqual(set(body), {"ok", "plugin", "changed", "mcp", "instructions"})
         self.assertTrue(body["changed"])
         self.assertFalse(body["plugin"]["enabled"])
         self.assertEqual(body["plugin"]["config"]["names"], ["src"])

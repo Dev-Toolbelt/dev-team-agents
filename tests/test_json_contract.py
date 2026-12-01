@@ -674,6 +674,8 @@ class AppFacingKeySetContractTest(StoreTestCase):
             "tools",
             # ADR-0075: the plugin MCP servers reconciled in every bound provider. Additive.
             "plugin_mcp",
+            # ADR-0083: the plugin instruction blocks in CLAUDE.md / AGENTS.md. Additive.
+            "plugin_instructions",
         },
         "store list": {"installed", "current", "pinned"},
         "catalog": {"version", "project_id", "counts", "malformed"},

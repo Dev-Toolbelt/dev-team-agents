@@ -18,7 +18,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import plugin_mcp, plugins as plugins_module
+from . import plugin_instructions, plugin_mcp, plugins as plugins_module
 from . import credentials_local, default_agent, gitignore, hooks, jsonio, paths, prefs, project, providers, quarantine, registry, versions
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 
@@ -1178,8 +1178,11 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
             emitter.warn("plugin {}: {}".format(leftover["plugin"], leftover["reason"]))
     shipped_plugins, _invalid_plugins = plugins_module.discover(version_dir)
     if emitter:
+        enabled_plugins = plugin_instructions.enabled_names(project_root, shipped_plugins)
         for item in plugins_module.retired_settings(project_root, set(shipped_plugins)):
-            emitter.warn(plugins_module.retired_message(item))
+            # A retired plugin whose replacement is enabled is cleaned up below, not reported.
+            if item.get("replacement") not in enabled_plugins:
+                emitter.warn(plugins_module.retired_message(item))
     artifacts.extend(project.write_pointers(project_root, project_id))
     _stamp_installed_version(project_root, project_id, version)
 
@@ -1234,6 +1237,11 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
     if emitter:
         for item in mcp_result["problems"]:
             emitter.warn(plugin_mcp.describe(item))
+    # Same lifecycle for the plugins' instruction blocks in CLAUDE.md / AGENTS.md (ADR-0083).
+    instructions_result = plugin_instructions.reconcile(project_root, selected, shipped_plugins, project_id=project_id)
+    if emitter:
+        for item in instructions_result["problems"]:
+            emitter.warn(plugin_instructions.describe(item))
 
     # The manifest records those paths now, and a bind runs the installers with
     # `--owned`, so nothing would ever update the ledger again: retired once the
@@ -1322,6 +1330,7 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
         "fallback_reason": fallback_reason,
         "preferences_import": preferences_import,
         "plugin_mcp": mcp_result,
+        "plugin_instructions": instructions_result,
     }
 
 
@@ -1731,13 +1740,19 @@ def unbind(root=None, project_id=None, keep_artifacts=False):
             unbind_plugins, _ = plugins_module.discover(versions.require(manifest.get("version")))
         except (EnvError, UsageError, TypeError) as exc:
             unbind_plugins = {}
-            problems.append({"path": plugin_mcp.CLAUDE_FILE, "error": "plugin MCP servers were not checked: "
-                             "the bound core version is unavailable ({}); remove any `{}`-marked entry by "
+            problems.append({"path": plugin_mcp.CLAUDE_FILE, "error": "plugin MCP servers and instruction blocks "
+                             "were not checked: the bound core version is unavailable ({}); remove any `{}`-marked "
+                             "entry and any `<!-- devteam:plugin ... -->` block in CLAUDE.md / AGENTS.md by "
                              "hand".format(exc, plugin_mcp.MARKER_ENV)})
         mcp_removed = plugin_mcp.remove_all(project_root, manifest.get("providers") or (), unbind_plugins)
         for item in mcp_removed["changes"]:
             unlinked.append("{} (MCP server: {})".format(item["file"], item["server"]))
         for item in mcp_removed["problems"]:
+            problems.append({"path": item["file"], "error": item["error"]})
+        instructions_removed = plugin_instructions.remove_all(project_root, manifest.get("providers") or (), unbind_plugins)
+        for item in instructions_removed["changes"]:
+            unlinked.append("{} (instructions: {})".format(item["file"], item["plugin"]))
+        for item in instructions_removed["problems"]:
             problems.append({"path": item["file"], "error": item["error"]})
 
     pruned_dirs = []
