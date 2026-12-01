@@ -1,6 +1,6 @@
 ---
 description: Stop the local environment /devteam:up started for this checkout
-argument-hint: [service ...]
+argument-hint: [orphans | service ...]
 ---
 
 Load `skills/shared/current-context/SKILL.md` — only this branch/worktree checkout's environment is in scope. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt. Read `.dev-team-agents/resolved/preferences.json` → `language` (default `en`) and use it for every message and option label.
@@ -15,6 +15,8 @@ Load `skills/devops/local-environment/SKILL.md`. Every step below points into it
 ---
 
 ## Step 1 — Identify what is running
+
+`$ARGUMENTS` is `orphans` → run § Orphans and end; Steps 2–3 do not apply.
 
 Follow § Stop, steps 1–2. `$ARGUMENTS` may name a subset of services; stop only those. Nothing running for this checkout → say so and end.
 

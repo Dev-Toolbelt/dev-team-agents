@@ -20,7 +20,7 @@ Follow § Discovery Order. `$ARGUMENTS` may name a mode (`docker`, `local` — a
 
 ## Step 2 — Reuse, then pre-flight
 
-Run § Reuse Before Starting for the requested services. Every one already running for this checkout → skip to Step 5 and report them as reused. Otherwise run § Pre-flight for the missing ones only.
+Run § Reuse Before Starting for the requested services (compose stacks come from `devteam docker status` there). Every one already running for this checkout → skip to Step 5 and report them as reused. Otherwise run § Pre-flight for the missing ones only.
 
 ## Step 3 — Confirm
 
