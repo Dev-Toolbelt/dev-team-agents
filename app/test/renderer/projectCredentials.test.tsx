@@ -54,7 +54,8 @@ describe('ProjectCredentials — load states', () => {
     });
 
     expect(await screen.findByText('There is no credentials file yet.')).toBeInTheDocument();
-    expect(screen.getAllByText(missing.path).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('.dev-team-agents/credentials.local.json').length).toBeGreaterThan(0);
+    expect(screen.queryByText(missing.path)).not.toBeInTheDocument();
     expect(screen.queryByText('work_feedback_active')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Create file' }));

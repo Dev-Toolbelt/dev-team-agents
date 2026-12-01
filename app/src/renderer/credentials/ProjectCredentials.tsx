@@ -34,6 +34,7 @@ import {
   opsFor,
   pendingSecretPointers,
   plaintextSecrets,
+  pathUnderRoot,
   pointerOf,
   record,
   valueAt,
@@ -377,7 +378,7 @@ export function ProjectCredentials({
         <p className="text-sm text-muted-foreground">
           Settings, tokens and secrets the agents use, organised any way you like. Values marked secret are write-only.
         </p>
-        {view !== null ? <p className="break-all font-mono text-xs text-muted-foreground">{view.path}</p> : null}
+        {view !== null ? <p className="break-all font-mono text-xs text-muted-foreground">{pathUnderRoot(view.path, project.path)}</p> : null}
       </div>
       <Button
         variant="outline"
