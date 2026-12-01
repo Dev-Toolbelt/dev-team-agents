@@ -1764,6 +1764,8 @@ export interface GitCleanupWorktree {
   readonly branch: string | null;
   readonly reason: 'prunable' | 'stale';
   readonly pr: number | null;
+  /** True when removing the worktree leaves its branch in place. Absent from an older CLI: false. */
+  readonly keeps_branch: boolean;
 }
 
 export interface GitCleanupRemoteBranch {
@@ -1788,6 +1790,8 @@ export interface GitCleanupSkipped {
   readonly name: string;
   readonly reason: string;
   readonly detail: string | null;
+  /** Paths the CLI listed as detail (non-regenerable ignored files); empty when it listed none. */
+  readonly detail_paths: readonly string[];
 }
 
 export interface GitCleanupResult {

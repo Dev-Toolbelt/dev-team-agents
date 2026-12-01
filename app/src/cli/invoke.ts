@@ -78,7 +78,10 @@ export interface InvokeOptions {
    */
   readonly env?: Readonly<Record<string, string>>;
   /**
-   * Path to this client's schema declaration file, passed as `--client-schemas`.
+   * Path to this client's schema declaration file, passed in `DEVTEAM_CLIENT_SCHEMAS`, never as
+   * a leading `--client-schemas`: the CLI's literal-form check on a write (ADR-0032) needs argv
+   * to start with the subcommand, and the CLI resolves the variable into the same declaration.
+   * `childEnvironment` does not inherit the parent's variable, so it cannot be a stale one.
    * Present on every invocation once the app has written it: ADR-0014's write gate
    * binds a client that declares, so declaring on every call — including read-only
    * ones — is what makes the gate real for this app the moment a write path lands.
@@ -178,6 +181,9 @@ const PASS_THROUGH_ENV = [
   'GITHUB_TOKEN',
   'GH_HOST',
 ] as const;
+
+/** The variable the CLI reads its schema declaration from when no flag is given. */
+export const CLIENT_SCHEMAS_ENV = 'DEVTEAM_CLIENT_SCHEMAS';
 
 export function childEnvironment(
   parent: Readonly<Record<string, string | undefined>>,
@@ -287,15 +293,15 @@ export async function invokeDevteam(options: InvokeOptions): Promise<CliResult> 
   const killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
   const pipeGraceMs = options.pipeGraceMs ?? PIPE_GRACE_MS;
   const args = [...options.args, '--json'];
-  if (options.declarationFile !== undefined) {
-    args.unshift('--client-schemas', options.declarationFile);
-  }
   const command = describe(options.binary, args);
   const startedAt = Date.now();
 
   let child: ReturnType<typeof spawn>;
   try {
-    const env = childEnvironment(process.env, options.env ?? {});
+    const env = childEnvironment(process.env, {
+      ...(options.env ?? {}),
+      ...(options.declarationFile !== undefined ? { [CLIENT_SCHEMAS_ENV]: options.declarationFile } : {}),
+    });
     const launch = launchCommand(options.binary, args, env);
     child = spawn(launch.command, [...launch.args], {
       // Explicit: never a shell. See the file header.

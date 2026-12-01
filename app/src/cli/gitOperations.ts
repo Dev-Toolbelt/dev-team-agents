@@ -356,7 +356,7 @@ function parseCleanupBranch(raw: unknown): GitCleanupBranch | string {
 function parseCleanupWorktree(raw: unknown): GitCleanupWorktree | string {
   if (!isRecord(raw) || typeof raw['path'] !== 'string' || raw['path'] === '') return 'a cleanup worktree has no string `path`';
   if (!isCleanupKind(raw['reason'], ['prunable', 'stale'] as const)) return 'a cleanup worktree has an unknown `reason`';
-  return { path: raw['path'], display_path: str(raw['display_path']) || raw['path'], branch: text(raw['branch'], 500), reason: raw['reason'], pr: count(raw['pr']) };
+  return { path: raw['path'], display_path: str(raw['display_path']) || raw['path'], branch: text(raw['branch'], 500), reason: raw['reason'], pr: count(raw['pr']), keeps_branch: raw['keeps_branch'] === true };
 }
 
 function parseCleanupRemoteBranch(raw: unknown): GitCleanupRemoteBranch | string {
@@ -367,7 +367,9 @@ function parseCleanupRemoteBranch(raw: unknown): GitCleanupRemoteBranch | string
 function parseCleanupSkipped(raw: unknown): GitCleanupSkipped | string {
   if (!isRecord(raw) || typeof raw['name'] !== 'string') return 'a skipped item has no string `name`';
   if (!isCleanupKind(raw['kind'], ['branch', 'worktree'] as const)) return 'a skipped item has an unknown `kind`';
-  return { kind: raw['kind'], name: raw['name'].slice(0, 500), reason: str(raw['reason'], 200), detail: text(raw['detail']) };
+  const detail = raw['detail'];
+  const detailPaths = Array.isArray(detail) ? detail.filter((entry): entry is string => typeof entry === 'string').slice(0, 50).map((entry) => entry.slice(0, 500)) : [];
+  return { kind: raw['kind'], name: raw['name'].slice(0, 500), reason: str(raw['reason'], 200), detail: text(detail), detail_paths: detailPaths };
 }
 
 function parseCleanupResult(raw: unknown): GitCleanupResult | string {

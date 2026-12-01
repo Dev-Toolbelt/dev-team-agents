@@ -283,20 +283,36 @@ describe('argument and environment handling', () => {
     expect(result.document.body['argv']).toEqual(['catalog', 'agents', '--json']);
   });
 
-  it('puts --client-schemas before the subcommand, where the global flag belongs', async () => {
-    // Asserted on `result.command.args` rather than run end-to-end: `describe()` builds
-    // it (unshift included) before `invokeDevteam` ever attempts to spawn anything, so
-    // the placement this test is about does not depend on the fake CLI actually being
-    // executable — which, run through `node` the way `fakeCli()` does for the rest of
-    // this file, would put `--client-schemas` ahead of the script path instead of ahead
-    // of the subcommand, breaking the very ordering being tested.
+  it('declares through the environment and keeps argv starting with the subcommand', async () => {
+    // ADR-0032's literal-form check refuses any write whose argv starts with a global
+    // option, so the declaration must not be a leading `--client-schemas`.
     const result = await invokeDevteam({
       binary: FAKE,
-      args: ['list'],
+      args: ['docker', 'stop'],
       env: { FAKE_DEVTEAM_SCENARIO: 'ok' },
       declarationFile: '/tmp/client-schemas.json',
     });
-    expect(result.command.args).toEqual(['--client-schemas', '/tmp/client-schemas.json', 'list', '--json']);
+    expect(result.command.args).toEqual(['docker', 'stop', '--json']);
+    expect(childEnvironment({}, { DEVTEAM_CLIENT_SCHEMAS: '/x' })['DEVTEAM_CLIENT_SCHEMAS']).toBe('/x');
+  });
+
+  it('is accepted by the real CLI for a write: the refusal is not non_canonical', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'invoke-real-'));
+    try {
+      const declaration = join(dir, 'client-schemas.json');
+      await writeFile(declaration, '{"project": 1, "project_layout": 2, "registry": 1}\n');
+      const cli = fileURLToPath(new URL('../../scripts/cli/devteam', import.meta.url));
+      for (const args of [
+        ['docker', 'stop', '--path', join(dir, 'nope')],
+        ['docker', 'down', '--apply', '--path', join(dir, 'nope')],
+      ]) {
+        const result = await invokeDevteam({ binary: cli, args, declarationFile: declaration });
+        expect(JSON.stringify(result)).not.toContain('non_canonical');
+        expect(JSON.stringify(result)).not.toContain('malformed');
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it('passes arguments as an array, so shell metacharacters are inert', async () => {

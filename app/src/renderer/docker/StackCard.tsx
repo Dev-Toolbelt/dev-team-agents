@@ -95,6 +95,7 @@ export function StackCard({
   onDown,
   onLogs,
   onOpenPort,
+  onMapCompose,
 }: {
   stack: DockerStack;
   /** Actions are off: one is pending. */
@@ -110,6 +111,8 @@ export function StackCard({
   logsEnabled: boolean;
   onLogs: (service: string) => void;
   onOpenPort: (service: string, hostPort: number) => void;
+  /** Present when the compose files can be mapped (none is mapped and the CLI supports it): offered beside the disabled reason. */
+  onMapCompose?: () => void;
 }) {
   return (
     <Card className="space-y-3 p-4">
@@ -177,6 +180,11 @@ export function StackCard({
             {reason}
           </p>
         ))}
+        {onMapCompose !== undefined && stack.config_files.length === 0 ? (
+          <Button variant="link" size="sm" className="h-auto px-0" onClick={onMapCompose} disabled={disabled}>
+            Map compose files
+          </Button>
+        ) : null}
       </div>
       <div className="overflow-x-auto">
         <Table className="min-w-[44rem]">

@@ -323,6 +323,8 @@ export function ProjectDockerEnvironment({
   const invalidMapping = idle && canMap && compose.files_source === 'invalid';
   const foundElsewhere = idle && canMap && compose.files_source === 'none' && compose.candidates.length > 0;
   const noDocker = idle && !compose.has_compose && !invalidMapping && !foundElsewhere && (!canMap || compose.files_source === 'none');
+  // Stacks are running but no compose file is known for the project: Up and Down stay off until it is mapped.
+  const unmapped = canMap && compose.files_source === 'none' && !idle;
   const openMap = () => {
     onMapCompose?.();
     setMapOpen(true);
@@ -345,6 +347,7 @@ export function ProjectDockerEnvironment({
         setFocusToken((token) => token + 1);
       }}
       onOpenPort={(service, port) => void openPort(service, port)}
+      {...(unmapped ? { onMapCompose: openMap } : {})}
     />
   );
 
@@ -353,6 +356,11 @@ export function ProjectDockerEnvironment({
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <p className="text-sm text-muted-foreground">{noDocker ? '' : engine.available ? engineLine(engine) : 'Docker engine'}</p>
         <div className="flex items-center gap-3">
+          {unmapped ? (
+            <Button variant="outline" size="sm" onClick={openMap}>
+              Map compose files
+            </Button>
+          ) : null}
           {updatedAt !== null ? <span className="text-xs tabular-nums text-muted-foreground">Updated {timeFormat.format(updatedAt)}</span> : null}
           <Button variant="outline" size="sm" aria-busy={manual && refreshing} onClick={refreshNow}>
             <RefreshCw className={manual && refreshing ? 'animate-spin' : undefined} aria-hidden="true" />

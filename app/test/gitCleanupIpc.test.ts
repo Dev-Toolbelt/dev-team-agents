@@ -100,6 +100,22 @@ function rig(env: Record<string, unknown>, options: { focused?: () => boolean; a
   return { handlers, logged, boxes };
 }
 
+describe('additive preview fields', () => {
+  it('reads keeps_branch and a skipped detail list, and tolerates both being absent', async () => {
+    const withFields = preview({
+      worktrees: [{ path: WT_PATH, display_path: '.worktrees/stale', branch: 'feat/done', reason: 'stale', pr: null, keeps_branch: true }],
+      skipped: [{ kind: 'worktree', name: 'wt', reason: 'has_ignored_files', detail: ['.env.local', 'data/db.sqlite'] }],
+    });
+    const first = await rig({ FAKE_GIT_CLEANUP: withFields }).handlers.cleanupPreview('proj-1');
+    if (!first.ok || !first.data.supported) throw new Error('expected a preview');
+    expect(first.data.cleanup.worktrees[0]?.keeps_branch).toBe(true);
+    expect(first.data.cleanup.skipped[0]?.detail_paths).toEqual(['.env.local', 'data/db.sqlite']);
+    const second = await rig({ FAKE_GIT_CLEANUP: preview() }).handlers.cleanupPreview('proj-1');
+    if (!second.ok || !second.data.supported) throw new Error('expected a preview');
+    expect(second.data.cleanup.worktrees[0]?.keeps_branch).toBe(false);
+  });
+});
+
 const ENV = { FAKE_GIT_CLEANUP: preview(), FAKE_GIT_CLEANUP_APPLY: APPLIED };
 const selection = (overrides: Record<string, unknown> = {}) => ({ digest: DIGEST, branches: ['feat/done'], worktrees: [], remote: [], ...overrides });
 

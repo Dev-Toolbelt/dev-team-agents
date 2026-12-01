@@ -142,7 +142,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
                   checked={worktrees.has(worktree.path)}
                   onChange={(on) => setWorktrees((current) => toggled(current, worktree.path, on))}
                   label={worktree.display_path}
-                  detail={`${worktree.branch ?? 'detached'} · clean, merged and idle for ${cleanup.idle_days} days or more`}
+                  detail={`${worktree.branch ?? 'detached'} · clean, merged and idle for ${cleanup.idle_days} days or more${worktree.keeps_branch ? ' · the branch stays' : ''}`}
                 />
               ))}
             </ul>
@@ -180,6 +180,13 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
               {cleanup.skipped.map((item) => (
                 <li key={`${item.kind}:${item.name}`}>
                   <span className="break-all font-mono">{item.name}</span>: {item.detail ?? cleanupReasonText(item.reason)}
+                  {item.detail_paths.length > 0 ? (
+                    <ul className="ml-4 list-disc break-all font-mono">
+                      {item.detail_paths.map((path) => (
+                        <li key={path}>{path}</li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </li>
               ))}
               {cleanup.unmerged_old > 0 ? (
