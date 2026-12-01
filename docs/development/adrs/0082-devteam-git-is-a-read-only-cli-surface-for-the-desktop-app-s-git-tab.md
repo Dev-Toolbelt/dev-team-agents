@@ -164,3 +164,9 @@ no `permissions.py` ask rule exists. If an agent-facing use is added, parity com
 | Filter commits client-side over loaded pages | With 50-commit pages it silently misses commits not yet loaded |
 | `git log --grep/--author` for the filter | User text becomes git regex arguments, and the semantics of combining `--grep` and `--author` differ from "matches any field" |
 | Persist the viewed worktree per project | Agent sessions remove worktrees on merge, so a saved path would routinely point at nothing |
+
+## Amendments
+
+### 2026-12-01 — one write leaf for cleanup
+
+[ADR-0084](0084-devteam-git-cleanup-removes-stale-branches-and-worktrees-after-a-preview-and-an-explicit-confirmation.md) adds `devteam git cleanup`, a write leaf with a preview, a digest-checked apply and explicit confirmation in the app. Every leaf this ADR lists stays read-only and in `READ_ONLY`, and the cleanup runner keeps this ADR's environment and `-c` guards.
