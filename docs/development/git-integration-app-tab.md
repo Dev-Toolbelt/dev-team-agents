@@ -6,7 +6,7 @@ mockup: git-tab-mockup.html (layout review artifact, not shipped)
 
 ## Architecture plan — the per-project "Git" tab
 
-**Status:** Implemented — evidence: commits 6144db3..9dad47e merged into main from app/git-tab, ADR-0082, scoped CLI and app tests passing; visual check (step 8) not run because a macOS Screen Time limit blocked the app
+**Status:** Implemented — evidence: commits 6144db3..9dad47e merged into main from app/git-tab, ADR-0082, scoped CLI and app tests passing; visual check (step 8) run on 2026-12-01 in dark mode at the default window size, which found one bug fixed in b113e1f (a merged PR still flagged as draft showed the Draft badge)
 
 A read-only view of a bound project's git state in the desktop app: its worktrees (with quick switching of which one the tab
 views), branches (local and remote, current one marked), pull requests, the staged and unstaged areas, and the commit log with
@@ -351,7 +351,7 @@ step 8 qa-specialist.
 - [x] `tests/test_json_contract.py`, `tests/test_git_cli.py` and the app tests pass; type-checker and linter pass
 - [x] ADR accepted with its index row; `CLAUDE-md/cli.md` and CHANGELOG updated
 - [x] Scoped review returned and its in-scope fixes landed
-- [ ] Visual check (step 8) at 1024 × 680, light and dark: not run, blocked by a macOS Screen Time limit on the app
+- [x] Visual check (step 8), dark mode, default window size: every sub-tab, a diff, an expanded merge commit, the commit filter with and without matches, the Merged PR filter, and switching the viewed worktree. Not covered: light mode, 1024 × 680, and the edge states (detached view, rebase, conflicts, missing `gh`, non-GitHub remote)
 
 ### Screens to check
 
