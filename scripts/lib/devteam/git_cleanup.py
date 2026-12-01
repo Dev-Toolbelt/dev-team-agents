@@ -407,7 +407,10 @@ class _Budget:
 
 def _read_regular(file):
     """``(size, bytes)`` of the regular file ``file`` opened without following a final symlink, else ``None``."""
-    fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0))
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if not nofollow:
+        return None
+    fd = os.open(file, os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0))
     with os.fdopen(fd, "rb") as handle:
         info = os.fstat(handle.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size > COPY_MAX_BYTES:

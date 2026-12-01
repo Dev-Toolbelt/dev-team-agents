@@ -1393,6 +1393,20 @@ class ReviewFixesTest(CleanupCase):
         # Assert
         self.assertEqual(self.detail_of(body, wt)["detail"], ".env")
 
+    def test_without_o_nofollow_a_copy_is_never_confirmed_and_nothing_raises(self):
+        # Arrange
+        wt = self.ignored_worktree(".env\n")
+        self.put(self.repo, ".env", "SECRET=1\n")
+        self.put(wt, ".env", "SECRET=1\n")
+        self.age(wt)
+        # Act
+        with unittest.mock.patch.object(git_cleanup.os, "O_NOFOLLOW", create=True, new=0):
+            same = git_cleanup._identical_copy(str(wt), str(self.repo), ".env")
+            body = self.preview()
+        # Assert
+        self.assertFalse(same)
+        self.assertEqual(self.detail_of(body, wt)["detail"], ".env")
+
     def test_a_hard_link_to_the_same_file_is_not_a_copy(self):
         # Arrange
         wt = self.ignored_worktree(".env\n")
