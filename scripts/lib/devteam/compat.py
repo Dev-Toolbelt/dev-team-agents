@@ -570,6 +570,8 @@ STORE_NEUTRAL = {
     "engine; it writes no declared store shape (ADR-0081)",
     ("docker", "down"): "brings one attributed compose stack down on the local engine; it writes no "
     "declared store shape and never removes volumes or images (ADR-0081)",
+    ("docker", "map"): "writes only the additive `docker.compose_files` key of project.json (or removes it); "
+    "every other key, the schema and the layout are untouched and the file is never committed (ADR-0085)",
     ("integration", "call"): "sends one request to the integration's API with the stored "
     "token; with --allow-write it can change the remote account. It writes no declared "
     "store shape (only an audit line), so a client's schema declaration has nothing to "

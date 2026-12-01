@@ -2631,6 +2631,11 @@ def build_parser():
 
     docker_project = docker_leaf("project", help="the compose project name and config files for this checkout")
     docker_project.set_defaults(func=docker_module.cmd_project)
+    docker_map = docker_leaf("map", help="map compose files kept outside the root in project.json (not committed)")
+    docker_map.add_argument("--apply", action="store_true", help="write; written as `docker map --apply ...`")
+    docker_map.add_argument("--file", action="append", default=[], metavar="PATH", help="compose file relative to the checkout; repeatable")
+    docker_map.add_argument("--clear", action="store_true", help="remove the mapping")
+    docker_map.set_defaults(func=docker_module.cmd_map)
     docker_status = docker_leaf("status", help="stacks attributed to this checkout (or every bound one)")
     docker_status.add_argument("--all", action="store_true", help="every bound checkout")
     docker_status.add_argument("--orphans", action="store_true", help="also list orphan worktree stacks")
@@ -3175,7 +3180,7 @@ def main(argv=None, stdout=None, stderr=None):
                 )
             )
         if getattr(args, "command", None) == "docker":
-            return emitter.fail(UsageError("docker needs a subcommand: project, status, doctor, usage, logs, up, down, stop, clean"))
+            return emitter.fail(UsageError("docker needs a subcommand: project, status, doctor, usage, logs, up, down, stop, clean, map"))
         if getattr(args, "command", None) == "cred":
             return emitter.fail(
                 UsageError("cred needs a subcommand: list, get, set, unset, import, check, backends, local")

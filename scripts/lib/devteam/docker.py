@@ -29,6 +29,7 @@ import re
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import time
 from pathlib import PurePosixPath, PureWindowsPath
@@ -67,6 +68,9 @@ _KEY_VALUE = re.compile(
 COMPOSE_FILES = ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml")
 OVERRIDE_FILE = "docker-compose.override.yml"
 WORKTREE_FILE = "docker-compose.worktree.yml"
+CANDIDATE_DIRS = ("infra", "docker", ".docker", "deploy", "ops")
+_CANDIDATE_NAME = re.compile(r"(?:docker-)?compose[^/\\]*\.(?:yml|yaml)\Z")
+MAX_CANDIDATES = 50
 
 PS_FORMAT = "\t".join(
     [
@@ -465,6 +469,29 @@ class Checkout:
             return 2
         return None
 
+    def locate(self, working_dir_norm):
+        """``(rank, root)`` of the deepest root of this checkout that holds ``working_dir_norm`` (ADR-0085 rule 8).
+
+        ``rank`` is 0 for the checkout itself, 1 for a git worktree of it, 2 for an unlisted path under the
+        worktree location; ``root`` is the normalized directory the stack belongs to. ``None`` when not ours.
+        Compose sets ``working_dir`` to the first file's directory, so a stack may sit below its root.
+        """
+        if working_dir_norm is None or self.norm is None:
+            return None
+        if working_dir_norm == self.norm:
+            return 0, self.norm
+        listed = self.git_worktrees() or {}
+        if working_dir_norm in listed:
+            return 1, working_dir_norm
+        inside = [w for w in listed if w != self.norm and within(working_dir_norm, w)]
+        if inside:
+            return 1, max(inside, key=lambda w: len(_parts(w)))
+        if within(working_dir_norm, self.location):
+            return 2, working_dir_norm
+        if within(working_dir_norm, self.norm):
+            return 0, self.norm
+        return None
+
     def isolated_name(self, project_name):
         return re.fullmatch(re.escape(self.base) + r"-wt-[a-z0-9][a-z0-9-]*", project_name or "") is not None
 
@@ -608,10 +635,11 @@ def _service(row, detail):
 class Stack:
     """One compose project attributed to a checkout, with the rows it was built from."""
 
-    def __init__(self, project_name, working_dir, wd_norm, checkout, rank, rows):
+    def __init__(self, project_name, working_dir, wd_norm, checkout, rank, rows, root_norm=None):
         self.project = project_name
         self.working_dir = working_dir
         self.wd_norm = wd_norm
+        self.root_norm = root_norm if root_norm is not None else wd_norm
         self.checkout = checkout
         self.rank = rank
         self.rows = rows
@@ -622,7 +650,9 @@ class Stack:
 
     @property
     def worktree(self):
-        return None if self.rank == 0 else self.working_dir
+        if self.rank == 0:
+            return None
+        return self.working_dir if self.root_norm == self.wd_norm else self.root_norm
 
     def running(self):
         return any(r["state"] == "running" for r in self.rows)
@@ -636,19 +666,24 @@ class Stack:
         }
 
     def config_files(self):
-        """Discovery files of the normalized working directory; ``[]`` when it is missing or unreadable."""
-        return discovery_files(self.wd_norm, isolated=self.isolated) if self.wd_norm else []
+        """Discovery files of the stack's checkout or worktree root; ``[]`` when it is missing or unreadable."""
+        if not self.root_norm:
+            return []
+        files = discovery_files(self.root_norm, isolated=self.isolated)
+        if self.wd_norm != self.root_norm and not (files and norm(os.path.dirname(files[0])) == self.wd_norm):
+            return []
+        return files
 
 
 def _orphan(stack, remote):
     """The orphan rule; every clause must hold, any doubt means "not an orphan"."""
     checkout = stack.checkout
-    if remote or not stack.isolated or stack.wd_norm is None:
+    if remote or not stack.isolated or stack.root_norm is None:
         return False
-    if not within(stack.wd_norm, checkout.location):
+    if not within(stack.root_norm, checkout.location):
         return False
     try:
-        os.lstat(stack.wd_norm)
+        os.lstat(stack.root_norm)
         return False
     except FileNotFoundError:
         pass
@@ -659,7 +694,7 @@ def _orphan(stack, remote):
     listed = checkout.git_worktrees()
     if listed is None:
         return False
-    return stack.wd_norm not in listed or listed[stack.wd_norm] is True
+    return stack.root_norm not in listed or listed[stack.root_norm] is True
 
 
 def build_stacks(rows, checkouts, remote=False, details=False, deadline=None, pin=()):
@@ -675,12 +710,15 @@ def build_stacks(rows, checkouts, remote=False, details=False, deadline=None, pi
     for key, members in groups.items():
         best = None
         for checkout in checkouts:
-            rank = checkout.rank(members[0]["wd_norm"])
-            if rank is not None and (best is None or rank < best[0]):
-                best = (rank, checkout)
+            found = checkout.locate(members[0]["wd_norm"])
+            if found is None:
+                continue
+            depth = len(_parts(found[1]))
+            if best is None or (-depth, found[0]) < (-best[0], best[1]):
+                best = (depth, found[0], found[1], checkout)
         if best is None:
             continue
-        stack = Stack(key[0], members[0]["working_dir"], members[0]["wd_norm"], best[1], best[0], members)
+        stack = Stack(key[0], members[0]["working_dir"], members[0]["wd_norm"], best[3], best[1], members, best[2])
         stack.shared_name = len(by_project[key[0]]) > 1
         stack.orphan = _orphan(stack, remote)
         stacks.append(stack)
@@ -706,8 +744,9 @@ class Ctx:
         self.scope = "checkout"
 
     def own(self, stacks):
-        """Stacks attributed to this exact path (not its worktrees)."""
-        return [s for s in stacks if s.wd_norm is not None and s.wd_norm == norm(str(self.root))]
+        """Stacks attributed to this exact path (not its worktrees), including those started from a subfolder."""
+        here = norm(str(self.root))
+        return [s for s in stacks if s.root_norm is not None and s.root_norm == here]
 
 
 def _resolve_path(path):
@@ -791,17 +830,67 @@ def _remote_warning(engine):
 
 # ── project ──────────────────────────────────────────────────────────────────
 
-def discovery_files(root, isolated=False):
-    """The compose files local-environment § Discovery Order names, absolute; ``[]`` without a compose file."""
+def discover(root, isolated=False):
+    """``{source, files, mapped, error}`` for ``root``: the root compose file, then ``docker.compose_files`` (ADR-0085).
+
+    ``source`` is ``root``, ``mapped``, ``invalid`` or ``none``; ``files`` are absolute and empty unless
+    ``root`` or ``mapped``; ``mapped`` lists the ``project.json`` entries as written; ``error`` says why an
+    invalid mapping was refused. An invalid mapping never falls back to anything.
+    """
     base = next((f for f in COMPOSE_FILES if os.path.isfile(os.path.join(root, f))), None)
-    if base is None:
+    if base is not None:
+        files = [os.path.join(root, base)]
+        if os.path.isfile(os.path.join(root, OVERRIDE_FILE)):
+            files.append(os.path.join(root, OVERRIDE_FILE))
+        if isolated and os.path.isfile(os.path.join(root, WORKTREE_FILE)):
+            files.append(os.path.join(root, WORKTREE_FILE))
+        return {"source": "root", "files": files, "mapped": [], "error": None}
+    state, relative, absolute, reason = project.compose_files_mapping(root)
+    if state == "mapped":
+        return {"source": "mapped", "files": absolute, "mapped": relative, "error": None}
+    if state == "invalid":
+        return {"source": "invalid", "files": [], "mapped": _raw_mapping(root), "error": _safe(reason, 300)}
+    return {"source": "none", "files": [], "mapped": [], "error": None}
+
+
+def _raw_mapping(root):
+    """The string entries of an invalid mapping, so the screen can show what is wrong (at most 20)."""
+    try:
+        value = project.compose_files_value(project.load(root))
+    except (DevteamError, OSError):
         return []
-    files = [os.path.join(root, base)]
-    if os.path.isfile(os.path.join(root, OVERRIDE_FILE)):
-        files.append(os.path.join(root, OVERRIDE_FILE))
-    if isolated and os.path.isfile(os.path.join(root, WORKTREE_FILE)):
-        files.append(os.path.join(root, WORKTREE_FILE))
-    return files
+    return [_safe(v, 300) for v in value[:project.MAX_COMPOSE_FILES] if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def discovery_files(root, isolated=False):
+    """The compose files local-environment § Discovery Order names, absolute; ``[]`` without a usable mapping or file."""
+    return discover(root, isolated)["files"]
+
+
+def scan_candidates(root):
+    """Compose files one level inside ``infra/``, ``docker/``, ``.docker/``, ``deploy/`` and ``ops/``, relative to ``root``.
+
+    Suggestions only: nothing here is ever used until the user maps it. No recursion, and no symlink is followed.
+    """
+    found = []
+    for name in CANDIDATE_DIRS:
+        folder = os.path.join(root, name)
+        try:
+            if os.path.islink(folder) or not os.path.isdir(folder):
+                continue
+            entries = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            if not _CANDIDATE_NAME.match(entry):
+                continue
+            try:
+                mode = os.lstat(os.path.join(folder, entry)).st_mode
+            except OSError:
+                continue
+            if stat.S_ISREG(mode):
+                found.append("{}/{}".format(name, entry))
+    return found[:MAX_CANDIDATES]
 
 
 def compose_config_digest(files, root, project_name=None, pin=()):
@@ -851,6 +940,34 @@ def cmd_project(args, emitter):
     return _project_body(ctx, rows)
 
 
+def cmd_map(args, emitter):
+    """Write or clear ``docker.compose_files`` in ``project.json`` (ADR-0085). Never commits the file."""
+    path_text = _safe(args.path or "<dir>", 200)
+    if not args.apply:
+        raise UsageError(
+            "`devteam docker map` has only a write form; read the mapping with `devteam docker project`",
+            hint="devteam docker map --apply --path {} --file <relative path> [--file ...] | --clear".format(path_text),
+            details={"reason": "apply_required"},
+        )
+    _canonical_or_refuse(args, "map", True,
+                         "devteam docker map --apply --path {} --file <relative path> [--file ...] | --clear".format(path_text))
+    files = list(args.file or [])
+    if bool(files) == bool(args.clear):
+        raise UsageError("pass either --file (one or more) or --clear", details={"reason": "file_or_clear"})
+    ctx = _open(args, need_bound=True, probe_engine=False)
+    root = str(ctx.root)
+    project.set_compose_files(root, None if args.clear else files)
+    found = discover(root)
+    body = {
+        "path": root, "project_file": project.PROJECT_DIR + "/" + project.PROJECT_FILE, "applied": True,
+        "cleared": bool(args.clear), "committed": False, "files_source": found["source"],
+        "mapped_files": found["mapped"], "config_files": found["files"],
+    }
+    if args.clear:
+        return body, "cleared the compose file mapping in {} (not committed)".format(body["project_file"])
+    return body, "mapped {} compose file(s) in {} (not committed)".format(len(found["mapped"]), body["project_file"])
+
+
 def _project_body(ctx, rows):
     """The ``project`` response for ``ctx.root`` given the engine's compose containers ``rows``."""
     engine, root = ctx.engine, str(ctx.root)
@@ -860,19 +977,23 @@ def _project_body(ctx, rows):
     if checkout is None:
         checkout = Checkout(None, main)
     in_worktree = checkout.norm is not None and root_norm is not None and root_norm != checkout.norm
-    files = discovery_files(root)
+    found = discover(root)
+    files = found["files"]
     has_compose = bool(files)
+    own_wds = {root_norm, norm(os.path.dirname(files[0])) if files else root_norm}
     body = {
         "engine": engine.body(), "path": root, "checkout_root": checkout.path, "project_id": ctx.project_id,
         "worktree": root if in_worktree else None, "has_compose": has_compose, "project": None,
         "config_files": None, "working_dir": root, "isolated": False, "name_source": "default", "conflict": None,
+        "files_source": found["source"], "mapped_files": found["mapped"], "mapping_error": found["error"],
+        "candidates": scan_candidates(root) if found["source"] in ("none", "invalid") else [],
     }
     if not has_compose:
         return body, "{}: no compose project".format(root)
     iso_name = None
     if in_worktree:
         iso_name = isolated_name(checkout, root_norm)
-        has_stack = any(r["project"] == iso_name and r["wd_norm"] == root_norm for r in rows)
+        has_stack = any(r["project"] == iso_name and r["wd_norm"] in own_wds for r in rows)
         if os.path.isfile(os.path.join(root, WORKTREE_FILE)) or has_stack:
             files = discovery_files(root, isolated=True)
             body.update(project=iso_name, config_files=files, isolated=True, name_source="isolated")
@@ -881,14 +1002,17 @@ def _project_body(ctx, rows):
     digest = hashlib.sha256((root_norm or root).encode("utf-8")).hexdigest()[:8]
     name, source = folder or digest, "default" if folder else "unique"
     if engine.available:
-        config = compose_config(files, root)
-        declared = config.get("name") if config else None
+        if found["source"] == "mapped":
+            declared = _declared_name(root)
+        else:
+            config = compose_config(files, root)
+            declared = config.get("name") if config else None
         if isinstance(declared, str) and declared:
             if declared != name:
                 source = "declared"
             name = declared
         taken = sorted(
-            {r["working_dir"] for r in rows if r["project"] == name and r["wd_norm"] != root_norm}
+            {r["working_dir"] for r in rows if r["project"] == name and r["wd_norm"] not in own_wds}
         )
         if taken:
             body["conflict"] = {"name": name, "working_dir": _safe(taken[0], 500)}
@@ -1359,7 +1483,7 @@ def cmd_stop(args, emitter):
         if fresh.shared_name:
             raise ConflictError("a stack shares its project name with another checkout's stack; stopped nothing further",
                                 details={"reason": "shared_project_name", "projects": [fresh.project]})
-        files = discovery_files(stack.wd_norm, isolated=stack.isolated)
+        files = stack.config_files()
         if not files:
             body["failed"].append({"project": stack.project, "kind": "stack", "name": stack.project,
                                    "reason": _safe("no compose file found in the working directory")})
@@ -1933,14 +2057,14 @@ def _name_for_path(path, checkout):
     return _declared_name(path) or folder or hashlib.sha256((path_norm or str(path)).encode("utf-8")).hexdigest()[:8]
 
 
-def _checkout_clashes(project_name, wd_norm):
-    """Registered checkouts and git worktrees, other than ``wd_norm``, whose project name resolves to ``project_name``."""
+def _checkout_clashes(project_name, wd_norm, root_norm=None):
+    """Registered checkouts and git worktrees, other than ``wd_norm`` and ``root_norm``, whose project name resolves to ``project_name``."""
     found = set()
     for checkout in all_checkouts():
         paths = {checkout.norm} if checkout.norm else set()
         paths.update(p for p, prunable in (checkout.git_worktrees() or {}).items() if not prunable)
         for path in paths:
-            if path and path != wd_norm and os.path.isdir(path) and _name_for_path(path, checkout) == project_name:
+            if path and path not in (wd_norm, root_norm) and os.path.isdir(path) and _name_for_path(path, checkout) == project_name:
                 found.add(path)
     return sorted(found)
 
@@ -1961,7 +2085,7 @@ def _labelled(kind, project_name, pin):
     return sorted(names)
 
 
-def _refuse_shared_up(engine, project_name, wd_norm, rows):
+def _refuse_shared_up(engine, project_name, wd_norm, rows, root_norm=None):
     """``up``'s shared-name rule: containers, or another checkout resolving to the name.
 
     Returns the volume and network names already carrying the project label when this working directory has no
@@ -1969,7 +2093,7 @@ def _refuse_shared_up(engine, project_name, wd_norm, rows):
     checkout's own, kept by ``stop``/``down``).
     """
     _refuse_shared(project_name, wd_norm, rows)
-    clashes = _checkout_clashes(project_name, wd_norm)
+    clashes = _checkout_clashes(project_name, wd_norm, root_norm)
     if clashes:
         raise ConflictError(
             "{} is also the project name of another checkout; nothing was changed".format(_safe(project_name, 80)),
@@ -2035,18 +2159,19 @@ def _up_target(ctx, engine, args):
         stack = own[0] if own else None
     if stack is not None:
         _stack_refusals(stack, rows, args.path, shared=False)
-        reused = _refuse_shared_up(engine, stack.project, stack.wd_norm, rows)
+        reused = _refuse_shared_up(engine, stack.project, stack.wd_norm, rows, stack.root_norm)
         return {"reused": reused, "rows": rows, "stack": stack, "project": stack.project, "new_stack": False, "name_source": "attributed",
-                "working_dir": stack.wd_norm, "worktree": stack.worktree, "files": stack.config_files()}
+                "working_dir": stack.wd_norm, "root": stack.root_norm, "worktree": stack.worktree, "files": stack.config_files()}
     if not resolution["has_compose"] or not resolution["config_files"]:
         raise EnvError("no compose file found in {}".format(_safe(str(ctx.root), 200)), details={"reason": "no_compose"})
     if resolution["worktree"] is not None:
         raise EnvError("this worktree has no containers; `devteam docker up` does not start a worktree stack",
                        hint=WORKTREE_DOC, details={"reason": "worktree_not_started", "hint": WORKTREE_DOC})
-    wd = norm(str(ctx.root)) or str(ctx.root)
-    reused = _refuse_shared_up(engine, resolution["project"], wd, rows)
+    root = norm(str(ctx.root)) or str(ctx.root)
+    wd = norm(os.path.dirname(resolution["config_files"][0])) or root
+    reused = _refuse_shared_up(engine, resolution["project"], wd, rows, root)
     return {"reused": reused, "rows": rows, "stack": None, "project": resolution["project"], "new_stack": True,
-            "name_source": resolution["name_source"], "working_dir": wd, "worktree": resolution["worktree"],
+            "name_source": resolution["name_source"], "working_dir": wd, "root": root, "worktree": resolution["worktree"],
             "files": resolution["config_files"]}
 
 
@@ -2132,7 +2257,7 @@ def cmd_up(args, emitter):
                 working_dir=_safe(target["working_dir"], 500), worktree=target["worktree"],
                 config_files=[_safe(f, 500) for f in target["files"]], included_files=[_safe(f, 500) for f in included],
                 services=_up_services(config, target["rows"], target["project"], wd_norm),
-                risks=_reuse_risks(target["reused"]) + compose_risks(config, target["working_dir"]), config_digest=digest)
+                risks=_reuse_risks(target["reused"]) + compose_risks(config, target["root"]), config_digest=digest)
     if not apply:
         return body, "{}: would start {} service(s) from {}".format(
             target["project"], len(body["services"]), target["working_dir"])
