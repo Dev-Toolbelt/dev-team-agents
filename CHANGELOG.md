@@ -9,16 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- **The code-sent message tells the user to wait a minute before asking again** (`auth otp start`, `auth password reset --send-code`). It stays identical for known and unknown addresses.
-- **`auth login --google/--github` and `auth profile link` refuse a provider the account service has disabled** before opening the browser: exit 3, `details.reason: "provider_disabled"`, with a hint to use `devteam auth login --email`. One `GET /auth/v1/settings` per sign-in; any failure of that call proceeds as before.
-- **`devteam auth status` reports `environment: "test-seam"` while the test seam is active**, instead of the configured environment. Key and shape are unchanged; outside the seam the value is the configured environment as before.
-
 ---
 
 ## [2.52.0] - 2026-11-30
 
 ### Added
+- **`devteam docker` tells which Compose stack belongs to which checkout (ADR-0081).** `devteam docker project`, `status`, `doctor`, `usage` and `logs` read the engine through the `docker` binary and attribute a stack only by its `working_dir` label, never by its name. `devteam docker stop` runs `compose down` without `-v`; `devteam docker clean --orphans` previews the isolated worktree stacks whose worktree is gone and removes them only with `--apply`. Both writes need a local engine and are behind ask rules on every provider. Docker absent or the daemon down is not an error for reads (`available: false`). The session start names this checkout's running stack and any orphans, `/devteam:up` shows the stack status, `/devteam:down orphans` runs the same preview, and the app has a per-project **Environment** tab. The `local-environment` skill and the worktree Docker isolation reference delegate stack identity, stop and orphan cleanup to it.
 - **A session waiting for you raises a notification (ADR-0080).** `session.waiting` reads `"<session>": <question>` when a question tool runs, or `"<session>" is waiting for your approval to run <tool>: <command>` when an approval prompt opens, on Claude Code (`AskUserQuestion`, `Notification` `permission_prompt`), Codex (`request_user_input`, `PermissionRequest`) and opencode (`question`, `permission.asked`). Once per prompt, never in an unattended workflow run. Codex asks you to approve the new project hook in `/hooks`. New hook-only `devteam tasks waiting`.
 - **`/devteam:og-image` and a social share image step in `static-site`.** The step runs after the design system and before the layouts. It writes `og-image/` beside the `brand-guide` doc: an `og-image.png` sized per the share-preview rules (`skills/design/seo-optimization/references/share-preview-rules.md`) with the briefing's headline and CTA line, the logo master and the brand colours, the editable `og-image.svg`, and `og-tags.html` with the image's `og:image*` tags, `twitter:card` and `twitter:image:alt`. The directory is overwritten on each run, but uncommitted changes in it are never overwritten: the step stops instead. The commit runs an opt-in HTML meta-tag check, so `og-tags.html` is committed only when every non-empty line is one escaped `og:` or `twitter:` meta tag and every URL-valued property is https.
 
@@ -35,10 +31,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **A release no longer ends red on the Homebrew formula PR.** The `open-formula-pr` job of `release.yml` tried to open a pull request with the formula bump, which the organisation does not allow GitHub Actions to do, so every `vX.Y.Z` run failed there even when everything it published was fine. The job is removed: `packaging/homebrew/devteam.rb` stays a template on main, as its tests require, and the verified formula goes only to the tap. `packaging/README.md` and ADR-0028 no longer ask for that permission or for a formula PR to be merged. The `release/homebrew-formula-*` branches earlier releases pushed are left in place.
+- **The code-sent message tells the user to wait a minute before asking again** (`auth otp start`, `auth password reset --send-code`). It stays identical for known and unknown addresses.
+- **`auth login --google/--github` and `auth profile link` refuse a provider the account service has disabled** before opening the browser: exit 3, `details.reason: "provider_disabled"`, with a hint to use `devteam auth login --email`. One `GET /auth/v1/settings` per sign-in; any failure of that call proceeds as before.
+- **`devteam auth status` reports `environment: "test-seam"` while the test seam is active**, instead of the configured environment. Key and shape are unchanged; outside the seam the value is the configured environment as before.
 
 ### JSON contract
 Written under this fixed heading because ADR-0014 § 2 step 3 requires it whenever an output shape or an exit code moves. **Contract version: `1` → `1` (unchanged).**
 
+- **New `devteam docker` group (`project`, `status`, `doctor`, `usage`, `logs`, `stop`, `clean`), each with `--json`.** Additive; a read with no usable engine exits 0 with `available: false` and a `reason`, a write exits 3 (ADR-0081).
+- **`auth login --google/--github` and `auth profile link` can exit 3 with `details.reason: "provider_disabled"`.** A new reason under an existing exit code; `auth status` may report `environment: "test-seam"` under the test seam, same key and shape.
 - **New hook-only leaf `devteam tasks waiting --json` (`{kind, label, tool, text, more, key}`).** Additive; nothing existing changes shape. The queue gains the `session.waiting` code (ADR-0080).
 - **Notification queue records (`devteam notifications list/watch --json`): the `code` values `symlinks.broken`, `docs.project_stale` and `health_check.stale` are no longer produced.** The record shape is unchanged; a client that switches on those codes never sees them again (ADR-0078).
 
