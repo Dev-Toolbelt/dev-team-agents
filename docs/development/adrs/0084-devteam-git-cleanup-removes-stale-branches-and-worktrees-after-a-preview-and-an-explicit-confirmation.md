@@ -43,6 +43,8 @@ repository's own config and hooks can run code, and a git network call can reach
    old; and no isolated Docker stack of it is running. A worktree that fails only the last check is
    listed as skipped, so the user can stop the stack from the Docker tab. The 7-day guard protects a
    fresh agent worktree, whose tip equals its base and so looks merged.
+   Amended 2026-12-01 (second round): activity is read from the last reflog entry, and the branch no
+   longer has to be stale; an unmerged branch is kept while its folder is removed (see Amendments).
 6. **Remote branches go through the GitHub integration, never git.** A remote branch is a candidate
    only when the GitHub integration is connected, its pull request is `merged`, and the PR head sha
    equals the branch tip. The default branch and protected branches are never candidates. Deletion
@@ -150,3 +152,28 @@ before the REST call, can still be deleted with it. The allowlisted `git branch 
 REST `DELETE` take no expected sha. The race is accepted: the window is between two calls on an item
 the user has just confirmed, and a deleted local branch's commits stay in the repository until git's
 garbage collection removes them.
+
+### 2026-12-01 — second round: reflog activity, idle worktrees with unmerged work, ignored files
+
+User decisions, implemented in `git_cleanup.py` (commits `1c6639c`, `8d99441`).
+
+**Activity (amends rule 5 and the idle-window rules).** A branch's or worktree's activity is the
+timestamp of the last entry of its reflog (`logs/refs/heads/<branch>`, or the worktree's `logs/HEAD`),
+read from the tail of the file. When there is no readable entry, it is the tip commit's committer date.
+File mtimes of git bookkeeping files never count, and the worktree `index` is no longer consulted:
+git and editors rewrite those files without recording any move.
+
+**Idle worktrees with unmerged work (amends rule 5).** A linked worktree no longer needs a stale
+branch. A clean, unlocked worktree idle for 7 days with no running isolated stack is offered even when
+its branch has unmerged work. Only the folder is removed and the branch is kept; the preview marks the
+item `keeps_branch: true`. The `branch_not_stale` skip reason is removed. Rule 4 is unchanged: a branch
+with unmerged work is still never deleted.
+
+**Ignored files (amends the `has_ignored_files` rule).** Ignored content under a regenerable path does
+not block: `node_modules`, `vendor`, `.pnpm-store`, `dist`, `build`, `.venv`, `venv`, `__pycache__`,
+`.cache`, `.next`, `.nuxt`, `.turbo`, `coverage`, `target`, `.gradle`, `.parcel-cache`, `tmp`,
+`bootstrap/cache`, `storage/framework` and `.phpunit.cache`. Any other ignored file is released only
+when the main checkout holds a byte-identical copy at the same relative path: both regular files (no
+symlinks), same size, at most 1 MiB, same SHA-256. A directory walk stops at 200 files and then blocks.
+Otherwise the item is skipped with `has_ignored_files`, and `detail` lists up to 10 blocking paths.
+Apply runs the same check again before removing.

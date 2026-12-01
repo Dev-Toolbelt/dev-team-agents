@@ -544,8 +544,8 @@ unsupported:
 
 | Seam | Form |
 |------|------|
-| `--client-schemas <PATH>` | global — accepted before or after the subcommand, like `--json`. One exception: `workflow run` takes every option after those two words (see its row), so a client passes this one after the subcommand there; the app does so for every streamed command |
-| `DEVTEAM_CLIENT_SCHEMAS` | the same path in the environment, exported once for a client session |
+| `--client-schemas <PATH>` | global — accepted before or after the subcommand, like `--json`. Two exceptions: `workflow run` takes every option after those two words (see its row), and a write with a literal-form check (ADR-0032) is refused as `non_canonical` when any option precedes the subcommand. The app passes the flag after the subcommand only for streamed commands |
+| `DEVTEAM_CLIENT_SCHEMAS` | the same path in the environment, exported once for a client session. The app's one-shot invocations declare here, so argv starts with the subcommand (ADR-0014 amendment of 2026-12-01) |
 
 **The flag wins over the variable.** The flag is on the invocation in front of you; the variable is
 ambient and inherited, so a wrapper that exported it once must not override what this call says about

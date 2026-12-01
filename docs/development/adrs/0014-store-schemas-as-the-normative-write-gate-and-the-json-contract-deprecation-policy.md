@@ -322,6 +322,14 @@ above.
 >
 > Nothing in § 1, § 2, § 3, the Risks table or the Alternatives above is changed.
 
+> **Amended 2026-12-01 — the app declares through `DEVTEAM_CLIENT_SCHEMAS`.** The app used to put
+> `--client-schemas <path>` ahead of the subcommand. The literal-form checks of ADR-0032 (and ADR-0081,
+> ADR-0084) refuse a guarded write whose command line does not start with the subcommand, so every such
+> write from the app failed as `non_canonical`. The app now passes the path in the variable on one-shot
+> invocations and keeps argv starting with the subcommand; streamed commands still carry the flag after
+> the subcommand (commit `f4b072c`). The CLI check stays strict on purpose: allowing options before the
+> subcommand would let a command line slip past Codex's prefix rule. The seam itself is unchanged.
+
 ## Consequences
 
 ### Positive
