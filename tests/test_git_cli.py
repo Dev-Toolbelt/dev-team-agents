@@ -298,7 +298,7 @@ class BodyShapeTest(PrsCase):
         self.assertTrue(body["available"])
         self.assertEqual((body["host"], body["repository"], body["source"]), ("github.com", "acme/widgets", "gh"))
         self.assertEqual(set(body["prs"][0]), {"number", "title", "author", "state", "draft", "head", "base",
-                                               "created_at", "updated_at", "url"})
+                                               "created_at", "updated_at", "url", "body"})
 
 
 class RepoStateTest(GitCase):

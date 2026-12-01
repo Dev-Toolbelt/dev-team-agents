@@ -60,6 +60,7 @@ COMMAND_BUDGET = {"worktrees": 100, "prs": 100, "log": 40}
 DEFAULT_BUDGET = 16
 MAX_OUTPUT = 64 * 1024 * 1024
 MAX_PR_LIMIT = 100
+MAX_PR_BODY = 20000
 DEFAULT_PR_LIMIT = 50
 
 EMPTY_TREE = {40: "4b825dc642cb6eb9a060e54bf8d69288fbee4904", 64: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"}
@@ -961,7 +962,12 @@ def _origin_repo(origin, hosts):
     return None, None
 
 
-def _norm_pr(number, title, author, state, draft, head, base, created, updated):
+def _pr_body(text):
+    """A pull request description as plain text: sanitized and cut to :data:`MAX_PR_BODY` characters."""
+    return clean(text)[:MAX_PR_BODY] if isinstance(text, str) else ""
+
+
+def _norm_pr(number, title, author, state, draft, head, base, created, updated, body=None):
     if not isinstance(number, int) or isinstance(number, bool) or number < 1 or not isinstance(title, str):
         return None
     return {
@@ -969,7 +975,7 @@ def _norm_pr(number, title, author, state, draft, head, base, created, updated):
         "state": state, "draft": bool(draft), "head": clean(head) if isinstance(head, str) else None,
         "base": clean(base) if isinstance(base, str) else None,
         "created_at": created if isinstance(created, str) else None,
-        "updated_at": updated if isinstance(updated, str) else None, "url": None,
+        "updated_at": updated if isinstance(updated, str) else None, "url": None, "body": _pr_body(body),
     }
 
 
@@ -979,7 +985,14 @@ def _with_url(pr, host, repo):
     return pr if pr["url"] else None
 
 
-def _prs_via_integration(link, host, repo, state, limit):
+def _evidence(pr, head_sha, same_repo):
+    """Adds what a cleanup needs (the head commit and whether the branch lives in this repository)."""
+    pr["head_sha"] = head_sha if isinstance(head_sha, str) and SHA_RE.match(head_sha) else None
+    pr["same_repo"] = same_repo is True
+    return pr
+
+
+def _prs_via_integration(link, host, repo, state, limit, evidence=False):
     web = github_integration.web_origin(link["account"].get("api_url", ""))
     if (urllib.parse.urlsplit(web).hostname or "").lower() != host:
         return None
@@ -1005,13 +1018,19 @@ def _prs_via_integration(link, host, repo, state, limit):
         head, base, user = row.get("head"), row.get("base"), row.get("user")
         pr = _norm_pr(row.get("number"), row.get("title"), user.get("login") if isinstance(user, dict) else None,
                       current, row.get("draft"), head.get("ref") if isinstance(head, dict) else None,
-                      base.get("ref") if isinstance(base, dict) else None, row.get("created_at"), row.get("updated_at"))
+                      base.get("ref") if isinstance(base, dict) else None, row.get("created_at"), row.get("updated_at"),
+                      row.get("body"))
+        if pr and evidence:
+            head_repo = head.get("repo") if isinstance(head, dict) else None
+            _evidence(pr, head.get("sha") if isinstance(head, dict) else None,
+                      isinstance(head_repo, dict) and isinstance(head_repo.get("full_name"), str)
+                      and head_repo["full_name"].lower() == repo.lower())
         if pr and _with_url(pr, host, repo):
             prs.append(pr)
     return {"prs": prs[:limit], "truncated": len(prs) > limit or more}
 
 
-def _prs_via_gh(host, repo, state, limit):
+def _prs_via_gh(host, repo, state, limit, evidence=False):
     exe = _which("gh")
     if exe is None:
         return None
@@ -1019,7 +1038,8 @@ def _prs_via_gh(host, repo, state, limit):
     env = dict(os.environ)
     env.update({"GH_PROMPT_DISABLED": "1", "NO_COLOR": "1", "GH_NO_UPDATE_NOTIFIER": "1", "GH_SPINNER_DISABLED": "1"})
     argv = [exe, "pr", "list", "-R", target, "--state", state, "--limit", str(limit + 1), "--json",
-            "number,title,author,state,isDraft,headRefName,baseRefName,createdAt,updatedAt,url"]
+            "number,title,author,state,isDraft,headRefName,baseRefName,createdAt,updatedAt,url,body"
+            + (",headRefOid,isCrossRepository" if evidence else "")]
     timeout = GH_TIMEOUT if _DEADLINE[0] is None else max(1, min(GH_TIMEOUT, _DEADLINE[0] - time.monotonic()))
     try:
         # An empty directory: `-R` names the repository, so gh needs none of the project's files or git config.
@@ -1050,9 +1070,12 @@ def _prs_via_gh(host, repo, state, limit):
         raw_state = row.get("state")
         pr = _norm_pr(row.get("number"), row.get("title"), author.get("login") if isinstance(author, dict) else None,
                       raw_state.lower() if isinstance(raw_state, str) else None, row.get("isDraft"),
-                      row.get("headRefName"), row.get("baseRefName"), row.get("createdAt"), row.get("updatedAt"))
+                      row.get("headRefName"), row.get("baseRefName"), row.get("createdAt"), row.get("updatedAt"),
+                      row.get("body"))
         if pr is None or pr["state"] not in ("open", "merged", "closed"):
             return {"error": "unreachable"}
+        if evidence:
+            _evidence(pr, row.get("headRefOid"), row.get("isCrossRepository") is False)
         if _with_url(pr, host, repo):
             prs.append(pr)
     return {"prs": prs[:limit], "truncated": len(prs) > limit}
