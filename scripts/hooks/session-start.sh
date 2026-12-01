@@ -423,4 +423,48 @@ if [ -f "${SCRIPT_DIR}/../lib/devteam/branch_overlap.py" ] && command -v python3
     ) >/dev/null 2>&1
 fi
 
+# ── Docker stack hint (docker integration, F7) ───────────────────
+# One or two lines about this project's running Compose stacks, queued on the context-hints channel
+# (ADR-0048) and delivered with the first prompt on every provider. Only when `devteam` and `docker` are
+# on PATH and the root holds a compose file. `status --hint` carries its own 2 s deadline; this wait is
+# a second bound, and the output goes to a file so a stray child can never hold the hook open.
+# Any failure prints nothing and leaves the exit status alone.
+_dta_docker_hint() {
+    command -v devteam >/dev/null 2>&1 && command -v docker >/dev/null 2>&1 || return 0
+    local f found=""
+    for f in compose.yaml compose.yml docker-compose.yml docker-compose.yaml; do
+        [ -f "${PROJECT_ROOT}/${f}" ] && found="$f" && break
+    done
+    [ -n "$found" ] || return 0
+    # shellcheck source=scripts/hooks/lib/context-hints.sh
+    . "${SCRIPT_DIR}/lib/context-hints.sh" 2>/dev/null || return 0
+    local session
+    session="$(devteam_hints_session_id "${_SS_PAYLOAD:-}")"
+    [ -n "$session" ] || return 0
+    local out pid i=0 line count=0
+    out="$(mktemp 2>/dev/null)" || return 0
+    devteam docker status --hint --path "$PROJECT_ROOT" </dev/null >"$out" 2>/dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 30 ]; do
+        sleep 0.1 2>/dev/null || sleep 1
+        i=$(( i + 1 ))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null
+        rm -f "$out"
+        return 0
+    fi
+    wait "$pid" 2>/dev/null
+    (
+        cd "$PROJECT_ROOT" 2>/dev/null || exit 0
+        while IFS= read -r line && [ "$count" -lt 2 ]; do
+            devteam_hints_enqueue "$session" "$line"
+            count=$(( count + 1 ))
+        done < "$out"
+    ) 2>/dev/null
+    rm -f "$out"
+    return 0
+}
+_dta_docker_hint 2>/dev/null || true
+
 exit 0

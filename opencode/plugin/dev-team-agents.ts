@@ -430,7 +430,11 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         }
       }
       if (event.type === "session.created") {
-        await safe("session-start", () => runHook(`${hooksDir()}/session-start.sh`))
+        // The id lets session-start.sh queue context hints for this session (ADR-0048); no "source" key,
+        // so the hook reads it as a fresh start, exactly as it did with no payload.
+        const startId: unknown = (event as any).properties?.info?.id ?? (event as any).properties?.sessionID
+        const startPayload = typeof startId === "string" ? JSON.stringify({ session_id: startId, sessionID: startId }) : undefined
+        await safe("session-start", () => runHook(`${hooksDir()}/session-start.sh`, startPayload))
       }
       if (event.type === "session.idle") {
         await safe("stop", async () => {
