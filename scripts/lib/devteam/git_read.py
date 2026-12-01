@@ -64,7 +64,7 @@ MAX_PR_BODY = 20000
 DEFAULT_PR_LIMIT = 50
 
 EMPTY_TREE = {40: "4b825dc642cb6eb9a060e54bf8d69288fbee4904", 64: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"}
-SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+SHA_RE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 HEX_QUERY_RE = re.compile(r"^[0-9a-fA-F]{4,40}$")
 _CONTROL_RE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)")
@@ -711,7 +711,7 @@ _COMMIT_FIELDS = "%H%x1f%P%x1f%an%x1f%aI%x1f%cn%x1f%cI%x1f%B"
 
 def _parse_commit(record, with_body):
     parts = record.split("\x1f", 6 if with_body else 5)
-    if len(parts) < 6 or not SHA_RE.match(parts[0]):
+    if len(parts) < 6 or not SHA_RE.fullmatch(parts[0]):
         return None
     commit = {
         "sha": parts[0], "short": parts[0][:7], "parents": [p for p in parts[1].split(" ") if p],
@@ -722,7 +722,7 @@ def _parse_commit(record, with_body):
 
 
 def _validate_sha(ctx, sha):
-    if not isinstance(sha, str) or not SHA_RE.match(sha):
+    if not isinstance(sha, str) or not SHA_RE.fullmatch(sha):
         raise _refuse("a full 40 or 64 character lowercase commit id is required", "sha_invalid")
     result = run_git(["rev-parse", "--verify", "--quiet", "--end-of-options", sha + "^{commit}"], ctx.workdir)
     if result.timed_out:
@@ -745,7 +745,7 @@ def _resolve_ref(ctx, ref):
     if result.timed_out:
         raise Unavailable("timeout")
     text = result.out.strip()
-    return text if result.rc == 0 and SHA_RE.match(text) else None
+    return text if result.rc == 0 and SHA_RE.fullmatch(text) else None
 
 
 def _validate_query(query):
@@ -990,7 +990,7 @@ def _with_url(pr, host, repo):
 
 def _evidence(pr, head_sha, same_repo):
     """Adds what a cleanup needs (the head commit and whether the branch lives in this repository)."""
-    pr["head_sha"] = head_sha if isinstance(head_sha, str) and SHA_RE.match(head_sha) else None
+    pr["head_sha"] = head_sha if isinstance(head_sha, str) and SHA_RE.fullmatch(head_sha) else None
     pr["same_repo"] = same_repo is True
     return pr
 

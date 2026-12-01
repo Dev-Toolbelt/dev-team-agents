@@ -1,11 +1,11 @@
 """The provider-native "ask" rules that put an external write before the user.
 
 Several kinds of command are covered: a write through `devteam integration call`, `devteam workflow run`
-(ADR-0073), which creates a GitHub repository and pushes through the stored token, and the two Docker
-writes (ADR-0081, plus `devteam git cleanup --apply` of ADR-0084 and `devteam docker map --apply` of
-ADR-0085): `devteam docker stop`, `devteam docker clean --apply`, `devteam docker up --apply`
-and `devteam docker down`, which stop, remove and start containers. A Docker read (`status`, `logs`,
-`doctor`), a `clean` preview and an `up` preview match no rule. The other
+(ADR-0073), which creates a GitHub repository and pushes through the stored token, the four Docker
+writes of ADR-0081 (`devteam docker stop`, `docker clean --apply`, `docker up --apply` and `docker down`,
+which stop, remove and start containers), `devteam git cleanup --apply` (ADR-0084) and
+`devteam docker map --apply` (ADR-0085). A Docker read (`status`, `logs`, `doctor`), a `clean` preview and
+an `up` preview match no rule. The other
 workflow subcommands never prompt: `list`, `preflight`, `status` and `artifact` only read, and
 `export` writes one local file where the user said, with no effect outside this machine.
 

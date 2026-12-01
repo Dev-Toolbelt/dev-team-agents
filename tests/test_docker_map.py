@@ -426,12 +426,12 @@ class StopDownSkipTest(MapCase):
 
 
 class ClassificationTest(unittest.TestCase):
-    def test_both_new_leaves_are_store_neutral_writes(self):
-        for leaf in (("git", "cleanup"), ("docker", "map")):
-            with self.subTest(leaf=leaf):
-                self.assertEqual(compat.classify(leaf), "store-neutral")
-                self.assertIn(leaf, compat.STORE_NEUTRAL)
-                self.assertNotEqual(compat.classify(leaf), "read-only")
+    def test_git_cleanup_is_a_store_neutral_write_and_docker_map_a_mutating_one(self):
+        self.assertEqual(compat.classify(("git", "cleanup")), "store-neutral")
+        self.assertIn(("git", "cleanup"), compat.STORE_NEUTRAL)
+        self.assertEqual(compat.classify(("docker", "map")), "mutating")
+        self.assertIn(("docker", "map"), compat.MUTATING)
+        self.assertNotIn(("docker", "map"), compat.STORE_NEUTRAL)
         self.assertEqual(compat.classify(("docker", "up")), "store-neutral")
 
 

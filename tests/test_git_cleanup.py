@@ -39,8 +39,11 @@ class FakeGitHub:
     def __init__(self):
         self.prs, self.branches, self.deleted = [], {}, []
         self.get_errors, self.delete_errors = {}, {}
+        self.open_error = None
 
     def pull_requests(self, values, token, owner, name, state):
+        if state == "open" and self.open_error is not None:
+            raise self.open_error
         return list(self.prs), False
 
     def get_branch(self, values, token, owner, name, branch):
@@ -118,12 +121,12 @@ class CleanupCase(base.GitCase):
         sh(self.repo, "update-ref", "refs/remotes/origin/" + name, sha)
         return sha
 
-    def pr(self, number, head, sha, merged=True, same_repo=True):
+    def pr(self, number, head, sha, merged=True, same_repo=True, base="main"):
         self.gh.prs.append({
             "number": number, "title": "PR {}".format(number), "state": "closed" if merged else "open",
             "merged_at": "2026-01-01T00:00:00Z" if merged else None,
             "head": {"ref": head, "sha": sha, "repo": {"full_name": "acme/widgets" if same_repo else "fork/widgets"}},
-            "base": {"ref": "main"}, "user": {"login": "bob"},
+            "base": {"ref": base}, "user": {"login": "bob"},
             "created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-02T00:00:00Z",
         })
 
@@ -607,6 +610,23 @@ class RemoteTest(CleanupCase):
         self.assertEqual(self.gh.deleted, ["feat"])
         self.assertFalse(self.exists("refs/remotes/origin/feat"))
 
+    def test_every_remote_delete_attempt_is_audited_without_the_token(self):
+        # Arrange
+        other = self.remote_ref("other")
+        self.pr(8, "other", other)
+        self.gh.branches["other"] = {"protected": False, "commit": {"sha": other}}
+        self.gh.delete_errors["other"] = fetch_error(403)
+        # Act
+        with unittest.mock.patch.object(git_cleanup.creds, "audit") as audit:
+            self.apply(remote=["feat", "other"])
+        # Assert
+        key = integrations.token_key("github")
+        audit.assert_any_call(None, "git-cleanup-remote-delete", key, outcome="ok",
+                              detail={"repository": "acme/widgets", "branch": "feat", "sha": self.sha})
+        audit.assert_any_call(None, "git-cleanup-remote-delete", key, outcome="failed",
+                              detail={"repository": "acme/widgets", "branch": "other", "sha": other, "http_status": 403})
+        self.assertNotIn("tok", [arg for call in audit.call_args_list for arg in call.args])
+
     def test_a_protected_or_unknown_protection_branch_is_refused(self):
         for info, reason in (({"protected": True, "commit": {"sha": self.sha}}, "protected"),
                              ({"commit": {"sha": self.sha}}, "protection_unknown"),
@@ -674,7 +694,8 @@ class RemoteTest(CleanupCase):
         # Arrange
         digest = self.preview()["digest"]
         ok = (self.gh, {"api_url": "https://api.github.com"}, "tok")
-        integrations.ready.side_effect = [ok, EnvError("no token")]  # the plan rebuild works, the delete cannot
+        # the plan rebuild (merged and open pull requests) and the open-base recheck work, the delete cannot
+        integrations.ready.side_effect = [ok, ok, ok, EnvError("no token")]
         # Act
         result = self.apply(digest=digest, remote=["feat"])
         # Assert
@@ -693,6 +714,203 @@ class RemoteTest(CleanupCase):
         self.assertEqual(self.rows(body), {"feat": (False, "no_integration", None)})
         self.assertEqual(self.results(result)[("remote", "feat")], ("skipped", "not_in_preview"))
         self.assertEqual(self.gh.deleted, [])
+
+
+class PullRequestBaseTest(CleanupCase):
+    def test_a_pr_merged_into_another_branch_is_not_proof_for_the_default(self):
+        # Arrange
+        sha = self.branch("stacked")
+        self.pr(3, "stacked", sha, base="release")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["branches"], [])
+
+    def test_a_local_branch_that_is_the_base_of_an_open_pr_is_skipped(self):
+        # Arrange
+        self.branch("stack", merged=True)
+        child = self.branch("child")
+        self.pr(4, "child", child, merged=False, base="stack")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertNotIn("stack", self.names(body["branches"]))
+        self.assertEqual(self.skipped(body)[("branch", "stack")], "open_pr_base")
+
+    def test_the_open_base_is_checked_again_right_before_the_delete(self):
+        # Arrange
+        self.branch("done", merged=True)
+        # Act
+        with unittest.mock.patch.object(git_cleanup, "_recheck_open_bases", return_value={"done"}):
+            result = self.apply(branch=["done"])
+        # Assert
+        self.assertEqual(self.results(result)[("branch", "done")], ("skipped", "open_pr_base"))
+        self.assertTrue(self.exists("refs/heads/done"))
+
+    def test_an_unreadable_open_pr_list_at_the_delete_skips_the_item(self):
+        # Arrange
+        self.branch("done", merged=True)
+        # Act
+        with unittest.mock.patch.object(git_cleanup, "_recheck_open_bases", return_value=None):
+            result = self.apply(branch=["done"])
+        # Assert
+        self.assertEqual(self.results(result)[("branch", "done")], ("skipped", "open_prs_unavailable"))
+        self.assertTrue(self.exists("refs/heads/done"))
+
+    def test_an_unreadable_open_pr_list_removes_the_pr_proof(self):
+        # Arrange
+        sha = self.branch("squashed")
+        self.pr(1, "squashed", sha)
+        self.gh.open_error = fetch_error(500)
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["branches"], [])
+        self.assertEqual(body["remote"]["reason"], "open_prs_unavailable")
+
+    def test_a_remote_branch_that_is_the_base_of_an_open_pr_is_skipped(self):
+        # Arrange
+        sha = self.remote_ref("feat")
+        self.pr(7, "feat", sha)
+        self.gh.branches["feat"] = {"protected": False, "commit": {"sha": sha}}
+        other = self.remote_ref("topic")
+        self.pr(8, "topic", other, merged=False, base="feat")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["remote"]["branches"], [])
+        self.assertEqual(self.skipped(body)[("remote", "feat")], "open_pr_base")
+        result = self.apply(remote=["feat"])
+        self.assertEqual(self.results(result)[("remote", "feat")], ("skipped", "not_in_preview"))
+        self.assertEqual(self.gh.deleted, [])
+
+    def test_the_open_base_is_checked_again_before_a_remote_delete(self):
+        # Arrange
+        sha = self.remote_ref("feat")
+        self.pr(7, "feat", sha)
+        self.gh.branches["feat"] = {"protected": False, "commit": {"sha": sha}}
+        # Act
+        with unittest.mock.patch.object(git_cleanup, "_recheck_open_bases", return_value={"feat"}):
+            result = self.apply(remote=["feat"])
+        # Assert
+        self.assertEqual(self.results(result)[("remote", "feat")], ("skipped", "open_pr_base"))
+        self.assertEqual(self.gh.deleted, [])
+
+
+class WorktreeSafetyTest(CleanupCase):
+    def test_a_worktree_with_git_ignored_files_is_not_offered(self):
+        # Arrange
+        wt = self.add_worktree("ign")
+        (self.repo / ".git" / "info" / "exclude").write_text("local.env\n", encoding="utf-8")
+        (wt / "local.env").write_text("SECRET=1\n", encoding="utf-8")
+        self.age(wt)
+        # Act
+        body = self.preview()
+        result = self.apply(worktree=[wt])
+        # Assert
+        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "has_ignored_files")
+        self.assertEqual(body["worktrees"], [])
+        self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "not_in_preview"))
+        self.assertTrue((wt / "local.env").exists())
+
+    def test_ignored_files_are_checked_again_before_the_remove(self):
+        # Arrange
+        wt = self.idle_worktree("stale")
+        real = git_cleanup._has_ignored_files
+        calls = []
+        digest = self.preview()["digest"]
+
+        def late(path):
+            calls.append(path)
+            return len(calls) > 1 or real(path)
+
+        # Act
+        with unittest.mock.patch.object(git_cleanup, "_has_ignored_files", side_effect=late):
+            result = self.apply(digest=digest, worktree=[wt])
+        # Assert
+        self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "has_ignored_files"))
+        self.assertTrue(wt.exists())
+
+    def test_a_relative_worktree_value_is_rejected(self):
+        # Arrange
+        self.idle_worktree("stale")
+        # Act
+        result = self.apply(worktree=["../stale"])
+        # Assert
+        self.assertEqual(self.results(result)[("worktree", "../stale")], ("skipped", "not_absolute"))
+
+    def test_the_remove_receives_the_resolved_path(self):
+        # Arrange
+        wt = self.idle_worktree("stale")
+        link = self.tmp / "alias"
+        try:
+            os.symlink(str(wt), str(link))
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks are not available")
+        # Act
+        result = self.apply(worktree=[link])
+        # Assert
+        self.assertEqual(self.results(result)[("worktree", str(link))], ("done", None))
+        removes = [a[-4:] for a in self.record if "remove" in a]
+        self.assertEqual(removes, [["worktree", "remove", "--", str(wt)]])
+
+    def test_control_characters_in_a_selection_fail_the_item_without_a_crash(self):
+        # Arrange
+        self.branch("done", merged=True)
+        # Act
+        result = self.apply(branch=["a\nb"], worktree=["/tmp/x\ny"], remote=["c\td"])
+        # Assert
+        self.assertEqual(self.results(result), {("branch", "a\nb"): ("failed", "unsafe_name"),
+                                                ("worktree", "/tmp/x\ny"): ("failed", "unsafe_name"),
+                                                ("remote", "c\td"): ("failed", "unsafe_name")})
+        self.assertEqual(result["counts"]["failed"], 3)
+
+    @requires_shebangs
+    def test_a_clean_filter_driver_never_runs_during_the_remove(self):
+        # Arrange
+        marker = self.tmp / "filter-ran"
+        self.commit(self.repo, ".gitattributes", "README.md filter=probe\n", "attributes")
+        self.sync_origin()
+        sh(self.repo, "config", "filter.probe.clean", "touch '{}'; cat".format(marker))
+        wt = self.idle_worktree("stale")
+        (wt / "README.md").touch()
+        self.age(wt)
+        # Act
+        result = self.apply(worktree=[wt])
+        # Assert
+        self.assertEqual(self.results(result)[("worktree", str(wt))], ("done", None), result["results"])
+        self.assertFalse(marker.exists())
+
+    def test_a_driver_that_cannot_be_neutralised_refuses_the_remove(self):
+        # Arrange
+        wt = self.idle_worktree("stale")
+        # Act
+        with unittest.mock.patch.object(git_read, "_filter_flags", side_effect=git_read.Unavailable("git_failed")):
+            result = git_cleanup.run_git_write(["worktree", "remove", "--", str(wt)], self.repo, filters_for=str(wt))
+        # Assert
+        self.assertFalse(result.ok)
+        self.assertEqual(git_cleanup._failure(result), ("filters_present", None))
+        self.assertTrue(wt.exists())
+
+
+class RecentBranchTest(CleanupCase):
+    def age_ref(self, name, days=30):
+        old = time.time() - days * 86400
+        common = self.repo / ".git"
+        for rel in (os.path.join("logs", "refs", "heads", name), os.path.join("refs", "heads", name)):
+            if (common / rel).exists():
+                os.utime(str(common / rel), (old, old))
+
+    def test_a_branch_at_the_default_tip_is_offered_only_once_it_is_idle(self):
+        # Arrange
+        sh(self.repo, "branch", "fresh", "main")
+        sh(self.repo, "branch", "idle", "main")
+        self.age_ref("idle")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("branch", "fresh")], "recent_activity")
+        self.assertEqual(self.names(body["branches"]), ["idle"])
 
 
 class AdapterNameTest(unittest.TestCase):

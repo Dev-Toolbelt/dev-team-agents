@@ -2631,7 +2631,7 @@ def build_parser():
 
     docker_project = docker_leaf("project", help="the compose project name and config files for this checkout")
     docker_project.set_defaults(func=docker_module.cmd_project)
-    docker_map = docker_leaf("map", help="map compose files kept outside the root in project.json (not committed)")
+    docker_map = docker_leaf("map", help="map compose files kept outside the root in the committed project.json; the CLI does not commit it")
     docker_map.add_argument("--apply", action="store_true", help="write; written as `docker map --apply ...`")
     docker_map.add_argument("--file", action="append", default=[], metavar="PATH", help="compose file relative to the checkout; repeatable")
     docker_map.add_argument("--clear", action="store_true", help="remove the mapping")

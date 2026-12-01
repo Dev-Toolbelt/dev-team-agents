@@ -23,7 +23,7 @@ import subprocess
 import tempfile
 import time
 
-from . import docker, integrations
+from . import creds, docker, integrations
 from .errors import DevteamError, EnvError, UsageError
 from .integrations import http as integration_http
 from . import git_read
@@ -78,31 +78,43 @@ def check_write_argv(args):
 
 
 class WriteResult:
-    def __init__(self, rc, err="", timed_out=False, missing=False):
+    def __init__(self, rc, err="", timed_out=False, missing=False, refused=None):
         self.rc = rc
         self.err = err
         self.timed_out = timed_out
         self.missing = missing
+        self.refused = refused
 
     @property
     def ok(self):
         return self.rc == 0 and not self.timed_out
 
 
-def run_git_write(args, cwd, *, timeout=WRITE_TIMEOUT):
+def run_git_write(args, cwd, *, timeout=WRITE_TIMEOUT, filters_for=None):
     """Run one allowlisted git write in ``cwd``; it never raises for a failed call.
 
     The argv carries ADR-0082's fixed ``-c`` guards and environment allowlist, plus
     ``-c core.hooksPath=<empty temporary directory>`` so ``reference-transaction`` and every other hook
     stays silent. Nothing here passes ``--force``.
+
+    ``filters_for`` names a worktree whose clean/smudge/process filter drivers are switched off for the call
+    (the read path does the same): ``git worktree remove`` runs ``git status`` inside that worktree, which
+    would otherwise run a driver the repository's config names. A driver that cannot be switched off refuses
+    the call (``filters_present``).
     """
     args = list(args)
     check_write_argv(args)
     exe = git_read._which("git")
     if exe is None:
         return WriteResult(127, missing=True)
+    extra = []
+    if filters_for is not None:
+        try:
+            extra = git_read._filter_flags(filters_for if os.path.isdir(filters_for) else cwd)
+        except Unavailable as exc:
+            return WriteResult(-1, timed_out=exc.reason == "timeout", refused=None if exc.reason == "timeout" else "filters_present")
     with tempfile.TemporaryDirectory() as hooks:
-        argv = [exe, *git_read.GUARD_ARGV, "-c", "core.hooksPath=" + hooks, "-C", str(cwd), *args]
+        argv = [exe, *git_read.GUARD_ARGV, *extra, "-c", "core.hooksPath=" + hooks, "-C", str(cwd), *args]
         if git_read.RECORD_ARGV is not None:
             git_read.RECORD_ARGV.append(list(argv))
         popen = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.PIPE,
@@ -128,6 +140,8 @@ def run_git_write(args, cwd, *, timeout=WRITE_TIMEOUT):
 
 def _failure(result):
     """``(reason, detail)`` for a failed write."""
+    if result.refused:
+        return result.refused, None
     if result.timed_out:
         return "timeout", None
     if result.missing:
@@ -197,7 +211,7 @@ def _merged_refs(workdir, tips):
 
 
 class Evidence:
-    """Merged pull requests of the origin repository: the squash-merge proof for a branch."""
+    """Pull requests of the origin repository: the squash-merge proof for a branch, and the bases of open ones."""
 
     def __init__(self):
         self.source = None
@@ -206,13 +220,37 @@ class Evidence:
         self.truncated = False
         self.link = None
         self.prs = []
+        self.target = None
+        self.open_bases = set()
 
-    def match(self, branch, sha, *, same_repo=False):
-        """The number of a merged pull request whose head is ``branch`` at ``sha``, else ``None``."""
+    def match(self, branch, sha, default, *, same_repo=False):
+        """The number of a merged pull request into ``default`` whose head is ``branch`` at ``sha``, else ``None``."""
         for pr in self.prs:
-            if pr["head"] == branch and pr.get("head_sha") == sha and (pr.get("same_repo") or not same_repo):
+            if (pr["head"] == branch and pr.get("head_sha") == sha and pr.get("base") == clean(default)
+                    and (pr.get("same_repo") or not same_repo)):
                 return pr["number"]
         return None
+
+
+def _fetch_prs(target, source, state):
+    """The pull requests of ``state`` through ``source`` (``integration`` or ``gh``), or ``None`` / ``{"error": ...}``."""
+    host, repo = target["host"], target["repo"]
+    if source == "integration":
+        if target["link"] is None:
+            return None
+        return git_read._prs_via_integration(target["link"], host, repo, state, git_read.MAX_PR_LIMIT, evidence=True)
+    return git_read._prs_via_gh(host, repo, state, git_read.MAX_PR_LIMIT, evidence=True)
+
+
+def read_open_bases(target, source):
+    """The set of branch names that are the base of an open pull request, or ``None`` when that cannot be told.
+
+    A truncated listing is unknown too: a base could be on the page that was cut off.
+    """
+    data = _fetch_prs(target, source, "open")
+    if data is None or "error" in data or data["truncated"]:
+        return None
+    return {pr["base"] for pr in data["prs"] if pr.get("base")}
 
 
 def _pr_evidence(root):
@@ -222,21 +260,23 @@ def _pr_evidence(root):
     if target["reason"] is not None:
         found.reason = target["reason"]
         return found
-    host, repo = target["host"], target["repo"]
-    found.repository = repo
+    found.repository = target["repo"]
+    found.target = target
     failure = None
-    sources = (("integration", lambda: git_read._prs_via_integration(
-                    target["link"], host, repo, "merged", git_read.MAX_PR_LIMIT, evidence=True)
-                if target["link"] is not None else None),
-               ("gh", lambda: git_read._prs_via_gh(host, repo, "merged", git_read.MAX_PR_LIMIT, evidence=True)))
-    for source, fetch in sources:
-        data = fetch()
+    for source in ("integration", "gh"):
+        data = _fetch_prs(target, source, "merged")
         if data is None:
             continue
         if "error" in data:
             failure = failure or data["error"]
             continue
-        found.source, found.prs, found.truncated = source, data["prs"], data["truncated"]
+        bases = read_open_bases(target, source)
+        if bases is None:
+            # Without the open pull requests there is no telling whether a branch is still a base, so no
+            # pull request counts as proof (fail closed).
+            failure = failure or "open_prs_unavailable"
+            continue
+        found.source, found.prs, found.truncated, found.open_bases = source, data["prs"], data["truncated"], bases
         return found
     found.reason = failure or "no_source"
     return found
@@ -258,6 +298,30 @@ def _admin_activity(path):
             continue
         newest = stamp if newest is None else max(newest, stamp)
     return newest
+
+
+def _ref_activity(common, name):
+    """Newest mtime of a local branch's reflog or loose ref file; ``None`` when neither exists."""
+    newest = None
+    for rel in (os.path.join("logs", "refs", "heads", name), os.path.join("refs", "heads", name)):
+        try:
+            stamp = os.stat(os.path.join(common, rel)).st_mtime if common else None
+        except (OSError, ValueError):
+            stamp = None
+        if stamp is not None:
+            newest = stamp if newest is None else max(newest, stamp)
+    return newest
+
+
+def _has_ignored_files(path):
+    """Whether the worktree holds git-ignored files (a listing that cannot be read or was cut counts as yes)."""
+    result = run_git(["status", "--porcelain=v2", "-z", "--ignored=matching", "--untracked-files=normal"], path,
+                     timeout=git_read.STATUS_TIMEOUT, worktree=True)
+    if result.timed_out:
+        raise Unavailable("timeout")
+    if not result.ok or result.truncated:
+        return True
+    return any(rec.startswith("! ") for rec in result.out.split("\0"))
 
 
 def _running_stacks(deadline):
@@ -294,6 +358,9 @@ class Plan:
         self.worktrees = {}
         self.remote = {}
         self.repository = None
+        self.source = None
+        self.target = None
+        self.open_bases = set()
 
 
 def _digest(plan):
@@ -334,12 +401,17 @@ def build_plan(args):
     undecided_remote = [n for n in remote if prefix + n not in merged]
     evidence = _pr_evidence(ctx.root) if (undecided or undecided_remote) else Evidence()
     plan.repository = evidence.repository
+    plan.source = evidence.source
+    plan.target = evidence.target
+    plan.open_bases = set(evidence.open_bases)
+    default_shas = {refs[ref][0] for ref in tips}
+    common = git_read._common_dir(ctx.root)
 
     def stale(name, sha):
         """``(reason, pr number)`` when the local branch is stale, else ``(None, None)``."""
         if "refs/heads/" + name in merged:
             return "merged", None
-        number = evidence.match(name, sha)
+        number = evidence.match(name, sha, default)
         return ("pr_merged", number) if number is not None else (None, None)
 
     # local branches
@@ -357,6 +429,17 @@ def build_plan(args):
         if checked_out:
             _skip(body, "branch", name, "checked_out", clean(checked_out))
             continue
+        if name in evidence.open_bases:
+            _skip(body, "branch", name, "open_pr_base")
+            continue
+        if sha in default_shas:
+            activity = _ref_activity(common, name)
+            if activity is None:
+                _skip(body, "branch", name, "activity_unknown")
+                continue
+            if now - activity < IDLE_DAYS * 86400:
+                _skip(body, "branch", name, "recent_activity")
+                continue
         body["branches"].append({"name": clean(name), "sha": sha, "committed_at": _iso(when), "reason": reason,
                                  "pr": number})
         plan.branches[name] = (sha, reason)
@@ -378,8 +461,10 @@ def build_plan(args):
         section["reason"] = "pr_list_truncated"
     for name in sorted(remote):
         sha = remote[name][0]
-        number = evidence.match(name, sha, same_repo=True) if evidence.source == "integration" else None
-        if number is not None:
+        number = evidence.match(name, sha, default, same_repo=True) if evidence.source == "integration" else None
+        if name in evidence.open_bases and (number is not None or prefix + name in merged):
+            _skip(body, "remote", name, "open_pr_base")
+        elif number is not None:
             section["branches"].append({"name": clean(name), "sha": sha, "pr": number, "deletable": True, "reason": None})
             plan.remote[name] = (sha, number)
         elif prefix + name in merged:
@@ -433,6 +518,9 @@ def _plan_worktrees(plan, ctx, stale_names, now):
         if any(status[k] for k in ("staged", "unstaged", "untracked", "conflicted")):
             _skip(body, "worktree", path, "dirty")
             continue
+        if _has_ignored_files(path):
+            _skip(body, "worktree", path, "has_ignored_files")
+            continue
         activity = _admin_activity(path)
         if activity is None:
             _skip(body, "worktree", path, "activity_unknown")
@@ -470,7 +558,7 @@ def _tip(root, ref):
     if result.timed_out:
         raise Unavailable("timeout")
     text = result.out.strip()
-    return text if result.rc == 0 and git_read.SHA_RE.match(text) else None
+    return text if result.rc == 0 and git_read.SHA_RE.fullmatch(text) else None
 
 
 def _deadline_left(started):
@@ -480,15 +568,31 @@ def _deadline_left(started):
 def _selected(values, label):
     if not isinstance(values, list):
         return []
-    if any(not isinstance(v, str) or not v or "\0" in v for v in values):
+    if any(not isinstance(v, str) or not v for v in values):
         raise UsageError("{} must be a non-empty name".format(label))
     return list(dict.fromkeys(values))
+
+
+def _recheck_open_bases(plan):
+    """The open-pull-request bases read again right before a write: a set, or ``None`` when that failed.
+
+    Only a plan that had pull-request evidence needs it; without any, nothing in the plan depends on it.
+    """
+    if plan.source is None:
+        return set()
+    return read_open_bases(plan.target, plan.source)
 
 
 def _apply_worktrees(plan, selected, body, started):
     prunable = {k for k, w in plan.worktrees.items() if w["reason"] == "prunable"}
     wanted_prunable = []
     for given in selected:
+        if _UNSAFE_NAME.search(given):
+            _result(body, "worktree", given, "failed", "unsafe_name")
+            continue
+        if not os.path.isabs(given):
+            _result(body, "worktree", given, "skipped", "not_absolute")
+            continue
         real = os.path.realpath(given)
         if real not in plan.worktrees:
             _result(body, "worktree", given, "skipped", "not_in_preview")
@@ -497,7 +601,15 @@ def _apply_worktrees(plan, selected, body, started):
         elif _deadline_left(started) <= 0:
             _result(body, "worktree", given, "skipped", "timeout")
         else:
-            done = run_git_write(["worktree", "remove", "--", given], plan.root)
+            try:
+                ignored = _has_ignored_files(real)
+            except Unavailable:
+                _result(body, "worktree", given, "skipped", "timeout")
+                continue
+            if ignored:
+                _result(body, "worktree", given, "skipped", "has_ignored_files")
+                continue
+            done = run_git_write(["worktree", "remove", "--", real], plan.root, filters_for=real)
             if done.ok:
                 _result(body, "worktree", given, "done")
             else:
@@ -520,13 +632,23 @@ def _apply_worktrees(plan, selected, body, started):
 
 
 def _apply_branches(plan, selected, body, started):
+    open_bases = _recheck_open_bases(plan) if any(n in plan.branches for n in selected) else set()
     for name in selected:
+        if _UNSAFE_NAME.search(name):
+            _result(body, "branch", name, "failed", "unsafe_name")
+            continue
         if name not in plan.branches:
             _result(body, "branch", name, "skipped", "not_in_preview")
             continue
         sha, reason = plan.branches[name]
         if _deadline_left(started) <= 0:
             _result(body, "branch", name, "skipped", "timeout")
+            continue
+        if open_bases is None:
+            _result(body, "branch", name, "skipped", "open_prs_unavailable")
+            continue
+        if name in open_bases:
+            _result(body, "branch", name, "skipped", "open_pr_base")
             continue
         if _tip(plan.root, "refs/heads/" + name) != sha:
             _result(body, "branch", name, "skipped", "branch_moved")
@@ -545,7 +667,11 @@ def _apply_remote(plan, selected, body, started):
         return
     adapter = values = token = None
     owner = repo_name = None
+    open_bases = _recheck_open_bases(plan) if any(n in plan.remote for n in selected) else set()
     for name in selected:
+        if _UNSAFE_NAME.search(name):
+            _result(body, "remote", name, "failed", "unsafe_name")
+            continue
         if name not in plan.remote:
             _result(body, "remote", name, "skipped", "not_in_preview")
             continue
@@ -553,6 +679,12 @@ def _apply_remote(plan, selected, body, started):
             _result(body, "remote", name, "skipped", "timeout")
             continue
         sha, _number = plan.remote[name]
+        if open_bases is None:
+            _result(body, "remote", name, "skipped", "open_prs_unavailable")
+            continue
+        if name in open_bases:
+            _result(body, "remote", name, "skipped", "open_pr_base")
+            continue
         if adapter is None:
             try:
                 adapter, values, token = integrations.ready("github", None)
@@ -564,38 +696,58 @@ def _apply_remote(plan, selected, body, started):
         _delete_remote(plan, adapter, values, token, owner, repo_name, name, sha, body)
 
 
+def _audit_remote(plan, name, sha, outcome, http_status=None):
+    """One line per remote delete attempt in the global audit log (ADR-0010, ADR-0031); never the token."""
+    detail = {"repository": plan.repository, "branch": clean(name), "sha": sha}
+    if http_status is not None:
+        detail["http_status"] = http_status
+    try:
+        creds.audit(None, "git-cleanup-remote-delete", integrations.token_key("github"), outcome=outcome, detail=detail)
+    except OSError:
+        pass
+
+
 def _delete_remote(plan, adapter, values, token, owner, repo_name, name, sha, body):
     try:
         info = adapter.get_branch(values, token, owner, repo_name, name)
     except integration_http.FetchError as exc:
         if exc.http_status == 404:
+            _audit_remote(plan, name, sha, "refused", 404)
             _result(body, "remote", name, "skipped", "already_gone")
             _drop_tracking_ref(plan, name)
             return
+        _audit_remote(plan, name, sha, "failed", exc.http_status)
         _result(body, "remote", name, "failed", _fetch_reason(exc))
         return
     except UsageError:
+        _audit_remote(plan, name, sha, "refused")
         _result(body, "remote", name, "skipped", "unsafe_name")
         return
     commit = info.get("commit") if isinstance(info, dict) else None
     if not isinstance(info, dict) or info.get("protected") is not False:
+        _audit_remote(plan, name, sha, "refused")
         _result(body, "remote", name, "skipped", "protected" if isinstance(info, dict) and info.get("protected") else "protection_unknown")
         return
     if not isinstance(commit, dict) or commit.get("sha") != sha:
+        _audit_remote(plan, name, sha, "refused")
         _result(body, "remote", name, "skipped", "remote_tip_moved")
         return
     try:
         adapter.delete_branch(values, token, owner, repo_name, name)
     except integration_http.FetchError as exc:
         if exc.http_status == 404:
+            _audit_remote(plan, name, sha, "refused", 404)
             _result(body, "remote", name, "skipped", "already_gone")
             _drop_tracking_ref(plan, name)
         else:
+            _audit_remote(plan, name, sha, "failed", exc.http_status)
             _result(body, "remote", name, "failed", _fetch_reason(exc))
         return
     except UsageError:
+        _audit_remote(plan, name, sha, "refused")
         _result(body, "remote", name, "skipped", "unsafe_name")
         return
+    _audit_remote(plan, name, sha, "ok")
     kept = _drop_tracking_ref(plan, name)
     _result(body, "remote", name, "done", None if kept else "tracking_ref_not_removed")
 
