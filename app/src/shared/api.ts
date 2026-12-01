@@ -1406,7 +1406,7 @@ export interface DockerProject {
 
 export type DockerFilesSource = 'root' | 'mapped' | 'invalid' | 'none';
 
-/** What `docker:map` asks for: these relative files, or no mapping at all. */
+/** What `devteam:docker-map` asks for: these relative files, or no mapping at all. */
 export type DockerMapRequest = { readonly files: readonly string[] } | { readonly clear: true };
 
 /** `docker map --apply --json`. `committed` is always false: the user commits `project.json`. */
@@ -3114,7 +3114,7 @@ export const CHANNELS = {
   dockerUp: 'devteam:docker-up',
   dockerDown: 'devteam:docker-down',
   dockerOpenPort: 'devteam:docker-open-port',
-  dockerMap: 'docker:map',
+  dockerMap: 'devteam:docker-map',
   gitWorktrees: 'git:worktrees',
   gitStatus: 'git:status',
   gitBranches: 'git:branches',

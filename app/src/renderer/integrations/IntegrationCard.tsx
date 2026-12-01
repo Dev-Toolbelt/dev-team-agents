@@ -29,7 +29,6 @@ interface WriteOutcome {
   readonly failed: { readonly key: string; readonly problem: Failure } | null;
 }
 
-/** A timestamp in the reader's locale; the ISO value stays machine-readable in the element. */
 /**
  * The account facts a project's readout keeps, by integration: the ones that say who is
  * signed in. Token scopes, rate limits and the site belong to the account screen.
@@ -40,6 +39,7 @@ const PROJECT_ACCOUNT_FACTS: Readonly<Record<string, readonly string[]>> = {
   jira: ['Account', 'Email'],
 };
 
+/** A timestamp in the reader's locale; the ISO value stays machine-readable in the element. */
 function CheckedAt({ iso }: { iso: string }) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return <time dateTime={iso}>{iso}</time>;

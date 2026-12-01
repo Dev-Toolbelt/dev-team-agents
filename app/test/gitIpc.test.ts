@@ -177,6 +177,7 @@ function rig(env: Record<string, unknown>, options: { focused?: boolean; now?: (
     resolveProject: resolve,
     openExternal,
     appWindowFocused: () => options.focused ?? true,
+    showMessageBox: () => Promise.resolve({ response: 0 }),
     ...(options.now !== undefined ? { now: options.now } : {}),
     log: (message) => logged.push(message),
   });

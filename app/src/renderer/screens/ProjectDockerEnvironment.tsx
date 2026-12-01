@@ -21,6 +21,7 @@ import {
   upFeedback,
   type Feedback,
 } from '../docker/format.js';
+import { normalizeWorktreePath } from '../git/format.js';
 import { LogsPanel } from '../docker/LogsPanel.js';
 import { MapComposeDialog } from '../docker/MapComposeDialog.js';
 import { OrphansSection } from '../docker/OrphansSection.js';
@@ -141,10 +142,10 @@ export function ProjectDockerEnvironment({
   // Another tab asked for one worktree's group: once it is on screen, scroll to it and mark it for a moment.
   useEffect(() => {
     if (focusWorktree === null || focusWorktree.token === handledFocus.current) return;
-    const group = groups.current.get(focusWorktree.path);
+    const group = groups.current.get(normalizeWorktreePath(focusWorktree.path));
     if (group === undefined) return;
     handledFocus.current = focusWorktree.token;
-    setHighlighted(focusWorktree.path);
+    setHighlighted(normalizeWorktreePath(focusWorktree.path));
     if (typeof group.scrollIntoView === 'function') group.scrollIntoView({ block: 'center', behavior: 'smooth' });
     group.querySelector<HTMLElement>('h4')?.focus({ preventScroll: true });
   }, [focusWorktree, answer]);
@@ -480,12 +481,12 @@ export function ProjectDockerEnvironment({
               <WorktreeGroup
                 key={path}
                 ref={(element) => {
-                  if (element === null) groups.current.delete(path);
-                  else groups.current.set(path, element);
+                  if (element === null) groups.current.delete(normalizeWorktreePath(path));
+                  else groups.current.set(normalizeWorktreePath(path), element);
                 }}
                 path={path}
                 label={pathUnderRoot(path, project.path)}
-                highlighted={highlighted === path}
+                highlighted={highlighted === normalizeWorktreePath(path)}
               >
                 {stacks.filter((stack) => stack.worktree === path).map(renderStack)}
               </WorktreeGroup>

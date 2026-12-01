@@ -1,5 +1,5 @@
 /**
- * `docker:map` (ADR-0085): the one Docker channel that edits a committed file, `.dev-team-agents/project.json`.
+ * `devteam:docker-map` (ADR-0085): the one Docker channel that edits a committed file, `.dev-team-agents/project.json`.
  * Main refuses a path that is not a plain relative POSIX path before it spawns anything; the CLI is the real
  * validator and its exit-2 refusals come back with their reason. The CLI is `fixtures/fake-devteam-docker.mjs`.
  */
@@ -32,13 +32,14 @@ async function argvLog(): Promise<string[][]> {
   return text.split('\n').filter(Boolean).map((line) => JSON.parse(line) as string[]);
 }
 
-function rig(env: Record<string, unknown>) {
+function rig(env: Record<string, unknown>, focused = true) {
   const ctx: CliContext = {
     binary: FAKE,
     cwd: root,
     env: { FAKE_DOCKER_LOG: logFile, ...Object.fromEntries(Object.entries(env).map(([key, value]) => [key, JSON.stringify(value)])) },
   };
   const boxes: unknown[] = [];
+  const logged: string[] = [];
   return {
     boxes,
     handlers: createDockerHandlers({
@@ -49,7 +50,10 @@ function rig(env: Record<string, unknown>) {
         return Promise.resolve({ response: 1 });
       },
       openExternal: vi.fn(() => Promise.resolve()),
+      appWindowFocused: () => focused,
+      log: (message) => logged.push(message),
     }),
+    logged,
   };
 }
 
@@ -80,7 +84,7 @@ describe('mappablePath', () => {
   });
 });
 
-describe('docker:map', () => {
+describe('devteam:docker-map', () => {
   it('refuses every unsafe path before it spawns anything, with a message and no CLI call', async () => {
     const { handlers } = rig({ FAKE_DOCKER_MAP: BODY });
     for (const bad of ['/etc/x.yml', 'a\\b.yml', '../x.yml', 'a/../x.yml', 'a//b.yml', '-x.yml', '']) {
@@ -94,6 +98,14 @@ describe('docker:map', () => {
     expect((await handlers.map('proj-1', null)).ok).toBe(false);
     expect((await handlers.map('proj-1', 'x')).ok).toBe(false);
     expect((await handlers.map('proj-9', { files: ['a.yml'] })).ok).toBe(false);
+    expect(await argvLog()).toEqual([]);
+  });
+
+  it('refuses, and logs it, when no app window has focus', async () => {
+    const { handlers, logged } = rig({ FAKE_DOCKER_MAP: BODY }, false);
+    const refused = await handlers.map('proj-1', { files: ['infra/compose.yml'] });
+    expect(refused.ok).toBe(false);
+    expect(logged).toEqual(['docker map refused: app window not focused']);
     expect(await argvLog()).toEqual([]);
   });
 

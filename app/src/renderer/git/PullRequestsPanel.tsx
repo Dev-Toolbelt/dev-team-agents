@@ -68,6 +68,11 @@ export function PullRequestsPanel({
     if (seenState.current === state) return;
     seenState.current = state;
     if (state.phase === 'done' && state.result.ok) setUpdatedAt(new Date());
+    // A reload that no longer lists the open pull request closes its dialog instead of leaving a stale number behind.
+    if (state.phase === 'done' && state.result.ok && state.result.data.available) {
+      const listed = state.result.data.prs;
+      setOpenNumber((current) => (current !== null && !listed.some((pr) => pr.number === current) ? null : current));
+    }
   }, [state]);
 
   // The badge counts open pull requests: it follows the open list, and keeps its last value under another state.
@@ -158,6 +163,7 @@ export function PullRequestsPanel({
                       key={pr.number}
                       className="cursor-pointer"
                       tabIndex={0}
+                      aria-haspopup="dialog"
                       aria-label={`Pull request #${pr.number}: ${pr.title}. Show details`}
                       onClick={() => setOpenNumber(pr.number)}
                       onKeyDown={(event) => {

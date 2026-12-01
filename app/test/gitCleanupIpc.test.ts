@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { CliContext } from '../src/cli/operations.js';
 import { argvProblem } from '../src/cli/operations.js';
+import type { MessageBoxSpec } from '../src/main/dockerIpc.js';
 import { createGitHandlers } from '../src/main/gitIpc.js';
 import type { GitCleanup } from '../src/shared/api.js';
 
@@ -77,27 +78,32 @@ async function argvLog(): Promise<string[][]> {
 }
 const applies = async () => (await argvLog()).filter((argv) => argv.includes('--apply'));
 
-function rig(env: Record<string, unknown>, options: { focused?: () => boolean } = {}) {
+function rig(env: Record<string, unknown>, options: { focused?: () => boolean; answer?: number } = {}) {
   const ctx: CliContext = {
     binary: FAKE,
     cwd: root,
     env: { FAKE_GIT_LOG: logFile, ...Object.fromEntries(Object.entries(env).map(([key, value]) => [key, JSON.stringify(value)])) },
   };
   const logged: string[] = [];
+  const boxes: MessageBoxSpec[] = [];
   const handlers = createGitHandlers({
     context: () => Promise.resolve(ctx),
     resolveProject: (id: string) => Promise.resolve(id === 'proj-1' ? { path: '/work/proj one' } : { ok: false as const, kind: 'refused' as const, message: 'unknown project', exitCode: null, command: 'devteam', durationMs: 0 }),
     openExternal: () => Promise.resolve(),
     appWindowFocused: options.focused ?? (() => true),
+    showMessageBox: (spec) => {
+      boxes.push(spec);
+      return Promise.resolve({ response: options.answer ?? 0 });
+    },
     log: (message) => logged.push(message),
   });
-  return { handlers, logged };
+  return { handlers, logged, boxes };
 }
 
 const ENV = { FAKE_GIT_CLEANUP: preview(), FAKE_GIT_CLEANUP_APPLY: APPLIED };
 const selection = (overrides: Record<string, unknown> = {}) => ({ digest: DIGEST, branches: ['feat/done'], worktrees: [], remote: [], ...overrides });
 
-async function previewed(env: Record<string, unknown> = ENV, options: { focused?: () => boolean } = {}) {
+async function previewed(env: Record<string, unknown> = ENV, options: { focused?: () => boolean; answer?: number } = {}) {
   const made = rig(env, options);
   const answer = await made.handlers.cleanupPreview('proj-1');
   expect(answer.ok && answer.data.supported).toBe(true);
@@ -222,6 +228,38 @@ describe('git:cleanupApply when it is allowed', () => {
     expect([first.ok, second.ok].filter(Boolean)).toHaveLength(1);
     expect(await applies()).toHaveLength(1);
     expect(logged.some((line) => line === 'git cleanup refused: a cleanup is already running')).toBe(true);
+  });
+});
+
+describe('git:cleanupApply asks in a native dialog owned by main', () => {
+  it('lists the selected local branches, remote branches and worktrees and runs only on the affirmative button', async () => {
+    const { handlers, boxes } = await previewed();
+    const answer = await handlers.cleanupApply('proj-1', selection({ branches: ['feat/done', 'feat/pr'], worktrees: [WT_PATH], remote: ['feat/done'] }));
+    expect(answer.ok).toBe(true);
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0]?.buttons[0]).toBe('Delete');
+    expect(boxes[0]?.detail).toContain('Local branches (2)');
+    expect(boxes[0]?.detail).toContain('feat/pr');
+    expect(boxes[0]?.detail).toContain('Remote branches (1)');
+    expect(boxes[0]?.detail).toContain(WT_PATH);
+    expect(await applies()).toHaveLength(1);
+  });
+
+  it('runs nothing and logs a refusal when the dialog is cancelled', async () => {
+    const { handlers, logged, boxes } = await previewed(ENV, { answer: 1 });
+    const refused = await handlers.cleanupApply('proj-1', selection());
+    expect(refused.ok).toBe(false);
+    expect(boxes).toHaveLength(1);
+    expect(await applies()).toEqual([]);
+    expect(logged.at(-1)).toBe('git cleanup refused: declined in the confirmation dialog');
+    // The preview still stands, so the user can confirm after thinking again.
+    expect((await handlers.cleanupApply('proj-1', selection())).ok).toBe(false);
+  });
+
+  it('opens no dialog for a selection the preview does not hold', async () => {
+    const { handlers, boxes } = await previewed();
+    expect((await handlers.cleanupApply('proj-1', selection({ branches: ['nope'] }))).ok).toBe(false);
+    expect(boxes).toEqual([]);
   });
 });
 

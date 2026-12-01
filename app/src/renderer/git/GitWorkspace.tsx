@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type { GitBranches, GitStatus, GitWorktree, GitWorktrees } from '../../shared/api.js';
+import type { GitBranches, GitCleanupPreviewAnswer, GitStatus, GitWorktree, GitWorktrees, OperationResult } from '../../shared/api.js';
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 import { BranchesPanel } from './BranchesPanel.js';
@@ -95,8 +95,17 @@ export function GitWorkspace({
   const path = viewed.path;
   const statusOp = useOperation(() => window.devteam.gitStatus(projectId, path), [projectId, path]);
   const branchesOp = useOperation(() => window.devteam.gitBranches(projectId, path), [projectId, path]);
-  // The cleanup preview: `supported: false` is a CLI without the command, which draws no control. Read with the branches.
-  const cleanupOp = useOperation(() => window.devteam.gitCleanupPreview(projectId), [projectId]);
+  const [visited, setVisited] = useState<ReadonlySet<SubTab>>(new Set<SubTab>(['commits']));
+  // The cleanup preview is slow (it asks GitHub, up to 120 s), so it is read when Branches or Worktrees is first visited and
+  // on Refresh, never with the first load. `supported: false` is also what the not-yet-read placeholder says: no control.
+  const cleanupWanted = visited.has('branches') || visited.has('worktrees');
+  const cleanupOp = useOperation(
+    (): Promise<OperationResult<GitCleanupPreviewAnswer>> =>
+      cleanupWanted
+        ? window.devteam.gitCleanupPreview(projectId)
+        : Promise.resolve({ ok: true, outcome: 'success', data: { supported: false }, command: 'git cleanup', durationMs: 0 }),
+    [projectId, cleanupWanted],
+  );
   const cleanupAnswer = cleanupOp.state.phase === 'done' && cleanupOp.state.result.ok ? cleanupOp.state.result.data : null;
   const cleanup = cleanupAnswer !== null && cleanupAnswer.supported && cleanupAnswer.cleanup.available ? cleanupAnswer.cleanup : null;
   const [cleanupOpen, setCleanupOpen] = useState(false);
@@ -110,7 +119,6 @@ export function GitWorkspace({
   const branchesStale = lastBranches.stale && branchesFailure === null;
 
   const [sub, setSub] = useState<SubTab>('commits');
-  const [visited, setVisited] = useState<ReadonlySet<SubTab>>(new Set<SubTab>(['commits']));
   const [commitRef, setCommitRef] = useState<string | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -136,8 +144,8 @@ export function GitWorkspace({
     worktreesReload.current();
     statusReload.current();
     branchesReload.current();
-    cleanupReload.current();
   }, []);
+  const reloadCleanup = useCallback(() => cleanupReload.current(), []);
 
   // Every time the tab becomes the active one again: worktrees, status and branches.
   const wasActive = useRef(active);
@@ -182,6 +190,7 @@ export function GitWorkspace({
     setManual(true);
     setRefreshToken((token) => token + 1);
     reloadAll();
+    reloadCleanup();
   }
 
   function show(next: SubTab) {
@@ -206,7 +215,7 @@ export function GitWorkspace({
   };
   const offer = (kind: 'branches' | 'worktrees'): CleanupOffer | undefined => {
     if (cleanup === null) return undefined;
-    const title = cleanupBannerText(kind, kind === 'branches' ? cleanup.branches.length : cleanup.worktrees.length);
+    const title = cleanupBannerText(kind, kind === 'branches' ? cleanup.branches.length + (cleanup.remote.integration ? cleanup.remote.branches.filter((branch) => branch.deletable).length : 0) : cleanup.worktrees.length);
     return title === null ? undefined : { kind, title, notes: note(kind), onOpen: () => setCleanupOpen(true) };
   };
   const controls = <RefreshControls updatedAt={updatedAt} busy={manual && statusOp.refreshing} announce={announce} onRefresh={refreshNow} />;
@@ -396,7 +405,10 @@ export function GitWorkspace({
         open={cleanupOpen}
         cleanup={cleanup}
         projectId={projectId}
-        onApplied={reloadAll}
+        onApplied={() => {
+          reloadAll();
+          reloadCleanup();
+        }}
         onClose={() => setCleanupOpen(false)}
       />
     </div>

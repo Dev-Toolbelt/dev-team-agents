@@ -12,7 +12,7 @@
  * without Electron; `registerDockerIpc` only binds it to the channels.
  */
 
-import { dialog, shell, type NativeImage } from 'electron';
+import { BrowserWindow, dialog, shell, type NativeImage } from 'electron';
 
 import {
   clampTail,
@@ -182,7 +182,7 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function listed(lines: readonly string[], max = MAX_LISTED): string {
+export function listed(lines: readonly string[], max = MAX_LISTED): string {
   const shown = lines.slice(0, max).map((raw) => {
     const line = plain(raw);
     return line.length > MAX_NAME ? `${line.slice(0, MAX_NAME)}…` : line;
@@ -324,6 +324,9 @@ export interface DockerIpcDeps {
   /** A native message box; resolves to the index of the button pressed. */
   readonly showMessageBox: (spec: MessageBoxSpec) => Promise<{ readonly response: number }>;
   readonly openExternal: (url: string) => Promise<void>;
+  /** Whether one of this app's windows has focus: `devteam:docker-map` edits a committed file only on a user gesture in the app. */
+  readonly appWindowFocused: () => boolean;
+  readonly log?: (message: string) => void;
 }
 
 export interface DockerHandlers {
@@ -524,6 +527,10 @@ export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
     },
 
     async map(projectId, request) {
+      if (!deps.appWindowFocused()) {
+        deps.log?.('docker map refused: app window not focused');
+        return refusal('docker map', 'That mapping was not saved. Try again from the app window.');
+      }
       const found = await target(projectId, 'docker map');
       if ('ok' in found) return found;
       if (request === null || typeof request !== 'object' || Array.isArray(request)) {
@@ -569,6 +576,9 @@ export interface DockerRegistration {
   readonly context: () => Promise<CliContext | null>;
   readonly resolveProject: DockerIpcDeps['resolveProject'];
   readonly dialogIcon?: NativeImage | null | undefined;
+  /** Test seams; the defaults are the real Electron window check and stderr. */
+  readonly appWindowFocused?: DockerIpcDeps['appWindowFocused'];
+  readonly log?: DockerIpcDeps['log'];
 }
 
 export function registerDockerIpc(deps: DockerRegistration): DockerHandlers {
@@ -588,6 +598,13 @@ export function registerDockerIpc(deps: DockerRegistration): DockerHandlers {
         noLink: true,
       }),
     openExternal: (url) => shell.openExternal(url, { activate: true }),
+    appWindowFocused:
+      deps.appWindowFocused ??
+      (() => {
+        const focused = BrowserWindow.getFocusedWindow();
+        return focused !== null && !focused.isDestroyed() && BrowserWindow.getAllWindows().includes(focused);
+      }),
+    log: deps.log ?? ((message) => process.stderr.write(`dev-team-agents: ${message}\n`)),
   });
   deps.handle(CHANNELS.dockerStatus, (_event, projectId) => handlers.status(projectId));
   deps.handle(CHANNELS.dockerUsage, (_event, projectId) => handlers.usage(projectId));

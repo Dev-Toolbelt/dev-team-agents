@@ -14,6 +14,7 @@ describe('pathUnderRoot', () => {
 
   it('falls back to the file name for a path outside the root, never an absolute path', () => {
     expect(pathUnderRoot('/elsewhere/dir/credentials.local.json', '/work/proj')).toBe('credentials.local.json');
+    expect(pathUnderRoot('/private/var/proj/.dev-team-agents/credentials.local.json', '/var/proj', '.dev-team-agents/credentials.local.json')).toBe('.dev-team-agents/credentials.local.json');
     expect(pathUnderRoot('/work/project-2/credentials.local.json', '/work/project')).toBe('credentials.local.json');
   });
 

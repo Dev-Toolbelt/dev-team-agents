@@ -175,6 +175,7 @@ function rig(env: Record<string, unknown>, answers: readonly number[] = []): Rig
       opened.push(url);
       return Promise.resolve();
     },
+    appWindowFocused: () => true,
   });
   return { handlers, boxes, opened, resolve };
 }
@@ -780,6 +781,7 @@ describe.skipIf(skip)('up', () => {
           shown();
         }),
       openExternal: () => Promise.resolve(),
+      appWindowFocused: () => true,
     });
     const first = handlers.up('proj-1', null);
     await dialogShown;
@@ -839,6 +841,7 @@ describe.skipIf(skip)('down', () => {
         return Promise.resolve({ response: 0 });
       },
       openExternal: () => Promise.resolve(),
+      appWindowFocused: () => true,
     });
     await handlers.status('proj-1');
     current = status({ stacks: [] });

@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  cleanupReasonText,
   branchMatches,
   changeSections,
   changeWord,
@@ -264,5 +265,14 @@ describe('sameJson', () => {
     expect(sameJson({ a: 1 }, { a: 1, b: undefined })).toBe(false);
     expect(sameJson([], {})).toBe(false);
     expect(sameJson(null, {})).toBe(false);
+  });
+});
+
+describe('cleanupReasonText', () => {
+  it('words the known skip reasons and shows a new code readably', () => {
+    expect(cleanupReasonText('open_pr_base')).toBe('an open pull request targets it');
+    expect(cleanupReasonText('recent_activity')).toBe('it has recent activity');
+    expect(cleanupReasonText('some_new_code')).toBe('some new code');
+    expect(cleanupReasonText(null)).toBe('');
   });
 });

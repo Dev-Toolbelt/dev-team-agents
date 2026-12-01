@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -11,13 +11,18 @@ import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
 import { composePathProblem } from './format.js';
 
-function Body({ projectId, compose, onSaved, onClose }: { projectId: string; compose: DockerProject; onSaved: (result: OperationResult<DockerMapBody>) => void; onClose: () => void }) {
+function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: string; compose: DockerProject; onSaved: (result: OperationResult<DockerMapBody>) => void; onClose: () => void; onBusy: (busy: boolean) => void }) {
   const [chosen, setChosen] = useState<readonly string[]>(compose.mapped_files);
   const [typed, setTyped] = useState('');
   const [typedProblem, setTypedProblem] = useState<string | null>(null);
   const save = useAction((request: Parameters<typeof window.devteam.dockerMap>[1]) => window.devteam.dockerMap(projectId, request));
   const [failed, setFailed] = useState<Extract<OperationResult<never>, { ok: false }> | null>(null);
   const pending = save.state.phase === 'pending';
+  // Escape, the backdrop and the X must not close the dialog over a running save, or its result is lost.
+  useEffect(() => {
+    onBusy(pending);
+    return () => onBusy(false);
+  }, [pending, onBusy]);
   // Candidates first, then anything already mapped or typed that the scan did not list.
   const rows = [...new Set([...compose.candidates, ...compose.mapped_files, ...chosen])];
 
@@ -121,14 +126,15 @@ function Body({ projectId, compose, onSaved, onClose }: { projectId: string; com
 
 /** Maps compose files outside the project root (ADR-0085). Saved through `docker map --apply`, which only edits `project.json`. */
 export function MapComposeDialog({ open, projectId, compose, onSaved, onClose }: { open: boolean; projectId: string; compose: DockerProject | null; onSaved: (result: OperationResult<DockerMapBody>) => void; onClose: () => void }) {
+  const [busy, setBusy] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+    <Dialog open={open} onOpenChange={(next) => (next || busy ? undefined : onClose())}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Map compose files</DialogTitle>
           <DialogDescription>Tell devteam which compose files start this project when they are not in the project folder.</DialogDescription>
         </DialogHeader>
-        {compose !== null ? <Body projectId={projectId} compose={compose} onSaved={onSaved} onClose={onClose} /> : null}
+        {compose !== null ? <Body projectId={projectId} compose={compose} onSaved={onSaved} onClose={onClose} onBusy={setBusy} /> : null}
       </DialogContent>
     </Dialog>
   );

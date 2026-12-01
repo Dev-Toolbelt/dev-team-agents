@@ -342,6 +342,11 @@ const CLEANUP_REASONS: Readonly<Record<string, string>> = {
   prs_unavailable: 'pull requests could not be read, so remote branches are not offered',
   integration_unavailable: 'the GitHub connection could not be used',
   pr_list_truncated: 'there are too many pull requests to check every remote branch',
+  open_pr_base: 'an open pull request targets it',
+  has_ignored_files: 'its worktree holds ignored files',
+  recent_activity: 'it has recent activity',
+  filters_present: 'its worktree has a partial-clone or sparse-checkout filter',
+  unsafe_name: 'its name is not safe to delete from here',
 };
 
 /** The reason the CLI gave, in words; an unknown code is shown as it came. */

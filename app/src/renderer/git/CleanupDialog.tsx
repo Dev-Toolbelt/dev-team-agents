@@ -1,5 +1,5 @@
 import { Loader2, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -66,7 +66,7 @@ function Done({ applied, onClose }: { applied: Applied; onClose: () => void }) {
   );
 }
 
-function Body({ cleanup, projectId, onApplied, onClose }: { cleanup: GitCleanup; projectId: string; onApplied: (result: Applied) => void; onClose: () => void }) {
+function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: GitCleanup; projectId: string; onApplied: (result: Applied) => void; onClose: () => void; onBusy: (busy: boolean) => void }) {
   const prunable = cleanup.worktrees.filter((worktree) => worktree.reason === 'prunable');
   const stale = cleanup.worktrees.filter((worktree) => worktree.reason === 'stale');
   const deletable = cleanup.remote.integration ? cleanup.remote.branches.filter((branch) => branch.deletable) : [];
@@ -85,6 +85,11 @@ function Body({ cleanup, projectId, onApplied, onClose }: { cleanup: GitCleanup;
   );
   const total = branches.size + worktrees.size + (pruneAll ? prunable.length : 0) + remote.size;
   const pending = apply.state.phase === 'pending';
+  // Escape, the backdrop and the X must not close the dialog over a running apply, or its per-item results are lost.
+  useEffect(() => {
+    onBusy(pending);
+    return () => onBusy(false);
+  }, [pending, onBusy]);
 
   async function run() {
     const result = await apply.run();
@@ -211,16 +216,17 @@ function Body({ cleanup, projectId, onApplied, onClose }: { cleanup: GitCleanup;
  */
 export function CleanupDialog({ open, cleanup, projectId, onApplied, onClose }: { open: boolean; cleanup: GitCleanup | null; projectId: string; onApplied: () => void; onClose: () => void }) {
   const [applied, setApplied] = useState<Applied | null>(null);
+  const [busy, setBusy] = useState(false);
   const close = () => {
     setApplied(null);
     onClose();
   };
   return (
-    <Dialog open={open} onOpenChange={(next) => (next ? undefined : close())}>
+    <Dialog open={open} onOpenChange={(next) => (next || busy ? undefined : close())}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Clean up branches and worktrees</DialogTitle>
-          <DialogDescription>Only work that is merged is offered. Nothing is deleted until you confirm.</DialogDescription>
+          <DialogDescription>Only work that is merged is offered. Nothing is deleted until you confirm here and in the system dialog that follows.</DialogDescription>
         </DialogHeader>
         {applied !== null ? (
           <Done applied={applied} onClose={close} />
@@ -234,6 +240,7 @@ export function CleanupDialog({ open, cleanup, projectId, onApplied, onClose }: 
               onApplied();
             }}
             onClose={close}
+            onBusy={setBusy}
           />
         ) : null}
       </DialogContent>

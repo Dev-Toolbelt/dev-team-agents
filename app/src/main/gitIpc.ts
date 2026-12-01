@@ -1,7 +1,8 @@
 /**
  * The IPC channels for the per-project "Git" tab. Everything here is a read except `git:cleanupApply` (ADR-0084), which
- * deletes stale branches and worktrees and runs only from a focused window with the digest, names and paths of the last
- * `git:cleanupPreview` body of that project; every refusal is logged.
+ * deletes stale branches and worktrees and runs only from a focused window, with the digest, names and paths of the last
+ * `git:cleanupPreview` body of that project, and only after the user answers a native dialog that main owns and
+ * lists the selection in; every refusal is logged.
  *
  * The renderer names a registered project id and nothing else about where to act: the folder is resolved
  * here from the registry (`resolveProject`), never taken from the renderer. Every other value is checked
@@ -15,7 +16,7 @@
  * Electron; `registerGitIpc` only binds it to the channels.
  */
 
-import { BrowserWindow, shell } from 'electron';
+import { BrowserWindow, dialog, shell, type NativeImage } from 'electron';
 
 import {
   GIT_PR_STATES,
@@ -33,6 +34,7 @@ import {
   gitWorktrees,
 } from '../cli/gitOperations.js';
 import type { CliContext } from '../cli/operations.js';
+import { listed, plain, type MessageBoxSpec } from './dockerIpc.js';
 import { createLinkRateLimiter, validateTrackerLink } from './security.js';
 import {
   CHANNELS,
@@ -172,6 +174,24 @@ export function cleanupSelectionProblem(preview: GitCleanup | undefined, raw: un
   return { selection: { digest: given.digest, branches, worktrees, remote } };
 }
 
+/** The cleanup dialog: exactly the local branches, remote branches and worktrees the confirmed selection will remove. */
+export function cleanupDialog(selection: GitCleanupSelection): MessageBoxSpec {
+  const total = selection.branches.length + selection.remote.length + selection.worktrees.length;
+  const parts: string[] = [];
+  if (selection.branches.length > 0) parts.push(`Local branches (${selection.branches.length}):\n${listed(selection.branches, 10)}`);
+  if (selection.remote.length > 0) parts.push(`Remote branches (${selection.remote.length}), deleted on the remote:\n${listed(selection.remote, 10)}`);
+  if (selection.worktrees.length > 0) parts.push(`Worktrees (${selection.worktrees.length}):\n${listed(selection.worktrees.map(plain), 10)}`);
+  return {
+    type: 'warning',
+    title: 'Clean up Git',
+    message: `Delete ${total} ${total === 1 ? 'item' : 'items'}?`,
+    detail: `${parts.join('\n\n')}\n\nThis cannot be undone from the app.`,
+    buttons: ['Delete', 'Cancel'],
+    defaultId: 1,
+    cancelId: 1,
+  };
+}
+
 // ── handlers ──────────────────────────────────────────────────────────────────
 
 export interface GitIpcDeps {
@@ -181,6 +201,8 @@ export interface GitIpcDeps {
   readonly openExternal: (url: string) => Promise<void>;
   /** Whether one of this app's windows has focus: a link opens only on a user gesture in the app. */
   readonly appWindowFocused: () => boolean;
+  /** A native message box; resolves to the index of the button pressed. */
+  readonly showMessageBox: (spec: MessageBoxSpec) => Promise<{ readonly response: number }>;
   readonly now?: () => number;
   readonly log?: (message: string) => void;
 }
@@ -405,6 +427,8 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
       if (cleaning.has(found.id)) return refuse('a cleanup is already running');
       cleaning.add(found.id);
       try {
+        // Main owns the question: only the affirmative button of this dialog runs the cleanup.
+        if ((await deps.showMessageBox(cleanupDialog(checked.selection))).response !== 0) return refuse('declined in the confirmation dialog');
         const result = await gitCleanupApply(found.ctx, found.root, checked.selection);
         // The digest names a preview that no longer holds, whatever the answer was.
         of(found.id).cleanup = undefined;
@@ -459,6 +483,7 @@ export interface GitRegistration {
   readonly resolveProject: GitIpcDeps['resolveProject'];
   /** Test seams; the defaults are the real Electron window check and stderr. */
   readonly appWindowFocused?: GitIpcDeps['appWindowFocused'];
+  readonly dialogIcon?: NativeImage | null | undefined;
   readonly log?: GitIpcDeps['log'];
 }
 
@@ -467,6 +492,18 @@ export function registerGitIpc(deps: GitRegistration): GitHandlers {
     context: deps.context,
     resolveProject: deps.resolveProject,
     openExternal: (url) => shell.openExternal(url, { activate: true }),
+    showMessageBox: (spec) =>
+      dialog.showMessageBox({
+        ...(deps.dialogIcon != null ? { icon: deps.dialogIcon } : {}),
+        type: spec.type,
+        title: spec.title,
+        message: spec.message,
+        detail: spec.detail,
+        buttons: [...spec.buttons],
+        defaultId: spec.defaultId,
+        cancelId: spec.cancelId,
+        noLink: true,
+      }),
     appWindowFocused:
       deps.appWindowFocused ??
       (() => {
