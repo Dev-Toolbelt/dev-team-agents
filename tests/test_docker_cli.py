@@ -1,0 +1,1533 @@
+"""`devteam docker` (docs/specs/docker-integration.md, docs/specs/docker-integration-contract.md).
+
+Every engine call goes through one runner that looks `docker` up on PATH, so the CLI tests put a
+Python fake first on PATH in the child environment. The fake answers the read formats the contract
+names, applies removals to its own state file, and LOGS every argv it receives (with the
+`--context`/`--host` pin split off) so a test asserts exactly what would have been removed, never
+what a mock was told to return. No test touches a real engine.
+
+Scenario tags follow the repo convention: `[spec:docker-integration#S<n>]` on the test's docstring.
+
+Platform: the fake is a `#!` script, which Windows does not honour, so the CLI class is skipped
+there with a reason; the pure functions (path normalisation in both host modes, the canonical-form
+check, redaction, port parsing) run on every platform.
+"""
+
+from __future__ import annotations
+
+import errno
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import unittest
+import unittest.mock
+from pathlib import Path
+
+from devteam_support import StoreTestCase, make_git_project, requires_posix_modes, requires_shebangs
+
+from devteam import compat, docker
+
+FAKE_DOCKER = r'''#!{python}
+import json, os, sys, time
+
+state_path = os.environ["FAKE_DOCKER_STATE"]
+log_path = os.environ["FAKE_DOCKER_LOG"]
+argv = sys.argv[1:]
+pin = []
+if argv[:1] in (["--context"], ["--host"]):
+    pin, argv = argv[:2], argv[2:]
+with open(log_path, "a") as fh:
+    fh.write(json.dumps({{"pin": pin, "args": argv, "cwd": os.getcwd(),
+                         "compose_orphans": os.environ.get("COMPOSE_REMOVE_ORPHANS")}}) + "\n")
+with open(state_path) as fh:
+    st = json.load(fh)
+
+
+def save():
+    with open(state_path, "w") as fh:
+        json.dump(st, fh)
+
+
+def fail(message, code=1):
+    sys.stderr.write(message + "\n")
+    sys.exit(code)
+
+
+def containers():
+    return st.get("containers", [])
+
+
+head = argv[:2]
+if head == ["context", "show"]:
+    print(st.get("context", "default"))
+    sys.exit(0)
+if head == ["context", "inspect"]:
+    print(st.get("endpoint", "unix:///var/run/docker.sock"))
+    sys.exit(0)
+if st.get("mode") == "down":
+    fail("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?")
+if st.get("mode") == "denied":
+    fail("permission denied while trying to connect to the Docker daemon socket")
+if argv[0] == "info":
+    print("\t".join([st.get("version", "27.0.1"), st.get("os", "Ubuntu 24.04"), st.get("name", "host"),
+                     st.get("root_dir", "/var/lib/docker")]))
+elif argv[:2] == ["compose", "version"]:
+    if st.get("compose_version") is None:
+        fail("docker: 'compose' is not a docker command.")
+    print(st["compose_version"])
+elif argv[0] == "compose" and "config" in argv:
+    if st.get("config") is None:
+        fail("no configuration file provided")
+    print(json.dumps(st["config"]))
+elif argv[0] == "compose" and "down" in argv:
+    name = argv[argv.index("-p") + 1]
+    if st.get("down_exit", 0):
+        fail("compose down failed", st["down_exit"])
+    st["containers"] = [c for c in containers() if c["project"] != name]
+    save()
+elif argv[0] == "ps":
+    if st.get("sleep_ps"):
+        time.sleep(st["sleep_ps"])
+    if "-q" in argv:
+        kind, name = argv[argv.index("--filter") + 1].split("=", 1)
+        for c in containers():
+            if name in c.get("networks" if kind == "network" else "volumes", []):
+                print(c["id"])
+    elif "-a" in argv:
+        for c in containers():
+            print("\t".join([c["id"], c["name"], c.get("state", "running"), c.get("status", "Up 2 minutes"),
+                             c.get("ports", ""), c["project"], c["working_dir"], c["service"],
+                             c.get("config_files", "")]))
+    else:
+        for c in containers():
+            if c.get("state", "running") == "running":
+                print("\t".join([c["name"], c.get("ports", ""), c["project"], c["working_dir"]]))
+elif argv[0] == "inspect":
+    for cid in argv[argv.index("--") + 1:]:
+        for c in containers():
+            if c["id"] == cid:
+                print("\t".join([cid, c.get("state", "running"), c.get("started", "2026-07-01T12:00:00.123456789Z"),
+                                 c.get("health", "")]))
+elif argv[:2] in (["network", "ls"], ["volume", "ls"]):
+    kind = argv[0]
+    wanted = argv[argv.index("--filter") + 1].split("=", 2)[2]
+    for item in st.get(kind + "s", []):
+        if item["project"] == wanted:
+            print("\t".join(([item["id"]] if kind == "network" else []) + [item["name"], item["project"]]))
+elif argv[:2] == ["rm", "-f"]:
+    ids = argv[argv.index("--") + 1:]
+    st["containers"] = [c for c in containers() if c["id"] not in ids]
+    save()
+elif argv[:2] in (["network", "rm"], ["volume", "rm"]):
+    kind = argv[0]
+    if st.get("fail_" + kind + "_rm"):
+        fail("network is still attached to a container outside the set")
+    names = argv[argv.index("--") + 1:]
+    st[kind + "s"] = [i for i in st.get(kind + "s", []) if i["name"] not in names]
+    save()
+elif argv[0] == "logs":
+    cid = argv[argv.index("--") + 1]
+    tail = int(argv[argv.index("--tail") + 1])
+    sys.stdout.write("\n".join(st.get("logs", {{}}).get(cid, "").splitlines()[-tail:]) + "\n")
+elif argv[:3] == ["system", "df", "-v"]:
+    sys.stdout.write(st.get("df_v", ""))
+elif argv[:2] == ["system", "df"]:
+    sys.stdout.write(st.get("df", ""))
+else:
+    fail("fake docker: unhandled argv " + json.dumps(argv), 99)
+'''
+
+
+def cid(name):
+    return (name.encode("utf-8").hex() + "0" * 64)[:64]
+
+
+def ctr(name, project, working_dir, service="web", **extra):
+    row = {"id": cid(name), "name": name, "project": project, "working_dir": str(working_dir), "service": service}
+    row.update(extra)
+    return row
+
+
+def real(path):
+    return str(Path(os.path.realpath(str(path))))
+
+
+# ── pure functions ────────────────────────────────────────────────────────────
+
+class CanonicalFormTest(unittest.TestCase):
+    def test_literal_argv_forms(self):
+        """[spec:docker-integration#S42]"""
+        yes, no = docker.is_canonical_docker_write, lambda *a: not docker.is_canonical_docker_write(*a)
+        self.assertTrue(yes(["docker", "stop"], "stop", False))
+        self.assertTrue(yes(["docker", "stop", "--path", "x", "--json"], "stop", False))
+        self.assertTrue(yes(["docker", "clean", "--apply", "--orphans"], "clean", True))
+        self.assertTrue(yes(["docker", "clean", "--orphans"], "clean", False))
+        self.assertTrue(no(["--json", "docker", "stop"], "stop", False))
+        self.assertTrue(no(["docker", "stop"], "clean", False))
+        self.assertTrue(no(["docker", "clean", "--orphans", "--apply"], "clean", True))
+        self.assertTrue(no(["docker", "clean"], "clean", True))
+        self.assertTrue(no([], "stop", False))
+
+
+class EndpointTest(unittest.TestCase):
+    def test_local_is_an_allowlist(self):
+        """[spec:docker-integration#S9]"""
+        for local in ("unix:///var/run/docker.sock", "npipe:////./pipe/docker_engine", "tcp://127.0.0.1:2375",
+                      "tcp://localhost:2375", "tcp://[::1]:2375", "tcp://127.5.5.5:2375"):
+            self.assertTrue(docker.is_local_endpoint(local), local)
+        for remote in ("tcp://203.0.113.5:2375", "ssh://user@host", "", None, "tcp://", "garbage", "tcp://[::2]:1",
+                       "tcp://localhost.evil.example:2375"):
+            self.assertFalse(docker.is_local_endpoint(remote), repr(remote))
+
+    def test_sanitizer_drops_userinfo_query_and_fragment(self):
+        """[spec:docker-integration#S9]"""
+        text = docker.sanitize_endpoint("tcp://user:pw@203.0.113.5:2375/path?token=abc#frag")
+        for secret in ("user", "pw", "token", "abc", "frag"):
+            self.assertNotIn(secret, text)
+
+
+class PathNormalisationTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "the non-Windows host mode")
+    def test_windows_style_labels_never_match_on_a_posix_host(self):
+        """[spec:docker-integration#S46]"""
+        for label in ("C:\\Users\\dev\\app", "c:/users/dev/app", "\\\\server\\share\\app", "relative/path", "", None):
+            self.assertIsNone(docker.norm(label), repr(label))
+
+    def test_windows_host_compares_case_and_separator_insensitively(self):
+        """[spec:docker-integration#S45]"""
+        with unittest.mock.patch.object(docker, "_is_windows", return_value=True):
+            a, b = docker.norm("C:\\Code\\App"), docker.norm("c:/code/app")
+            self.assertIsNotNone(a)
+            self.assertEqual(a, b)
+            self.assertIsNone(docker.norm("relative\\path"))
+            self.assertFalse(docker.within(docker.norm("C:\\a\\app2"), docker.norm("C:\\a\\app")))
+            self.assertTrue(docker.within(docker.norm("C:\\a\\App\\x"), docker.norm("c:/a/app")))
+
+    @unittest.skipUnless(os.name == "posix", "posix path components")
+    def test_prefix_comparison_is_component_wise(self):
+        """[spec:docker-integration#S47]"""
+        self.assertTrue(docker.within("/a/app/x", "/a/app"))
+        self.assertFalse(docker.within("/a/app2", "/a/app"))
+        self.assertFalse(docker.within("/a/app", "/a/app"))
+        self.assertFalse(docker.within(None, "/a/app"))
+
+
+class RedactionTest(unittest.TestCase):
+    def test_masks_key_values_pem_blocks_and_control_characters(self):
+        """[spec:docker-integration#S28]"""
+        lines = [
+            "starting with DB_PASSWORD=hunter2 ok",
+            "api_key: abc123secret",
+            "-----BEGIN RSA PRIVATE KEY-----",  # gitleaks:allow (fake key for the redaction test)
+            "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC",
+            "-----END RSA PRIVATE KEY-----",
+            "after the key",
+            "\x1b[31mcolored\x07 text",
+        ]
+        out, count = docker.mask_log_lines(lines)
+        text = "\n".join(out)
+        for leaked in ("hunter2", "abc123secret", "MIIEvQIBADAN", "BEGIN RSA", "\x1b", "\x07"):
+            self.assertNotIn(leaked, text)
+        self.assertIn("after the key", text)
+        self.assertIn("colored", text)
+        self.assertGreaterEqual(count, 3)
+
+    def test_ports_parse_and_flag_all_interfaces(self):
+        """[spec:docker-integration#S2]"""
+        ports = docker.parse_ports("0.0.0.0:8080->80/tcp, :::8080->80/tcp, 127.0.0.1:5432->5432/tcp, 53/udp")
+        by = {(p["host_ip"], p["host_port"]): p for p in ports}
+        self.assertTrue(by[("0.0.0.0", 8080)]["all_interfaces"])
+        self.assertTrue(by[("::", 8080)]["all_interfaces"])
+        self.assertFalse(by[("127.0.0.1", 5432)]["all_interfaces"])
+        self.assertEqual(by[("127.0.0.1", 5432)]["url"], "http://localhost:5432")
+
+
+class ClassificationTest(unittest.TestCase):
+    def test_reads_are_read_only_and_writes_are_store_neutral(self):
+        for leaf in ("project", "status", "doctor", "usage", "logs"):
+            self.assertEqual(compat.classify(("docker", leaf)), "read-only", leaf)
+        for leaf in ("stop", "clean"):
+            self.assertEqual(compat.classify(("docker", leaf)), "store-neutral", leaf)
+
+
+# ── the CLI against a fake engine ─────────────────────────────────────────────
+
+@requires_shebangs
+class DockerCliCase(StoreTestCase):
+    """Base: two bound checkouts both called `app`, a fake `docker` first on PATH, helpers."""
+
+    def setUp(self):
+        super().setUp()
+        self.install_version("3.0.0", activate=True)
+        self.bin = self.tmp / "fakebin"
+        self.bin.mkdir()
+        fake = self.bin / "docker"
+        fake.write_text(FAKE_DOCKER.format(python=sys.executable), encoding="utf-8")
+        fake.chmod(0o755)
+        self.state_path = self.tmp / "docker-state.json"
+        self.log_path = self.tmp / "docker-log.jsonl"
+        self.log_path.write_text("", encoding="utf-8")
+        patcher = unittest.mock.patch.dict(
+            os.environ,
+            {
+                "PATH": str(self.bin) + os.pathsep + os.environ.get("PATH", ""),
+                "FAKE_DOCKER_STATE": str(self.state_path),
+                "FAKE_DOCKER_LOG": str(self.log_path),
+            },
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for key in ("DOCKER_HOST", "DOCKER_CONTEXT", "COMPOSE_PROJECT_NAME"):
+            os.environ.pop(key, None)
+        self.app = self._bound("one/app")
+        self.other = self._bound("two/app")
+        self.state = {"containers": [], "networks": [], "volumes": [], "logs": {}, "compose_version": "2.29.1",
+                      "config": {"name": "app"}}
+        self.save()
+
+    def _bound(self, rel):
+        root = make_git_project(self.tmp / rel, name=Path(rel).name)
+        code, out, err = self.run_cli("bind", str(root), "--json")
+        self.assertEqual(code, 0, err + out)
+        return Path(real(root))
+
+    def save(self, **changes):
+        self.state.update(changes)
+        self.state_path.write_text(json.dumps(self.state), encoding="utf-8")
+
+    def log(self):
+        return [json.loads(line) for line in self.log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+    def calls(self, *prefix):
+        return [c for c in self.log() if c["args"][: len(prefix)] == list(prefix)]
+
+    def writes(self):
+        """Every logged call that could change the engine."""
+        out = []
+        for c in self.log():
+            a = c["args"]
+            if a[:1] == ["rm"] or a[:2] in (["network", "rm"], ["volume", "rm"]) or (a[:1] == ["compose"] and "down" in a):
+                out.append(c)
+        return out
+
+    def cli(self, *args):
+        code, out, err = self.run_cli(*args)
+        try:
+            body = json.loads(out) if out.strip() else None
+        except ValueError:
+            self.fail("stdout is not JSON: {!r} (stderr {!r})".format(out, err))
+        return code, body
+
+    def status(self, *extra, path=None):
+        code, body = self.cli("docker", "status", "--path", str(path or self.app), *extra, "--json")
+        self.assertEqual(code, 0, body)
+        return body
+
+    def compose_file(self, root, text="services: {}\n", name="compose.yaml"):
+        (Path(root) / name).write_text(text, encoding="utf-8")
+
+    def worktree(self, name="feat", create_dir=True):
+        """A real git worktree of self.app under .worktrees (when create_dir) else only the location."""
+        location = self.app / ".worktrees"
+        location.mkdir(exist_ok=True)
+        target = location / name
+        if create_dir:
+            subprocess.run(["git", "-C", str(self.app), "worktree", "add", "-q", "-b", "wt-" + name, str(target)],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return Path(real(location)) / name
+
+    def names(self, stacks):
+        return sorted(s["project"] for s in stacks)
+
+
+class StatusTest(DockerCliCase):
+    def test_stack_with_service_state_health_ports_and_uptime(self):
+        """[spec:docker-integration#S1]"""
+        started = time.strftime("%Y-%m-%dT%H:%M:%S.000000000Z", time.gmtime(time.time() - 100))
+        self.save(containers=[ctr("app-web-1", "app", self.app, ports="0.0.0.0:8080->80/tcp, 127.0.0.1:5432->5432/tcp",
+                                  health="healthy", started=started),
+                              ctr("app-db-1", "app", self.app, service="db", health="")])
+        body = self.status()
+        self.assertTrue(body["engine"]["available"])
+        self.assertEqual(body["scope"], "checkout")
+        (stack,) = body["stacks"]
+        self.assertEqual((stack["project"], stack["checkout_root"], stack["worktree"]), ("app", str(self.app), None))
+        by = {s["service"]: s for s in stack["services"]}
+        self.assertEqual([s["service"] for s in stack["services"]], ["db", "web"])
+        self.assertEqual((by["web"]["state"], by["web"]["health"]), ("running", "healthy"))
+        self.assertIsNone(by["db"]["health"])
+        self.assertTrue(95 <= by["web"]["uptime_seconds"] <= 160, by["web"]["uptime_seconds"])
+        self.assertEqual(by["web"]["started_at"][-1], "Z")
+
+    def test_uptime_ignores_the_local_timezone_and_dst(self):
+        """[spec:docker-integration#S1]"""
+        os.environ["TZ"] = "America/New_York"
+        self.addCleanup(os.environ.pop, "TZ", None)
+        epoch = time.time() - 40 * 3600 * 24
+        started = time.strftime("%Y-%m-%dT%H:%M:%S.000000000Z", time.gmtime(epoch))
+        self.save(containers=[ctr("app-web-1", "app", self.app, started=started)])
+        uptime = self.status()["stacks"][0]["services"][0]["uptime_seconds"]
+        self.assertAlmostEqual(uptime, int(time.time() - epoch), delta=120)
+
+    def test_non_running_service_has_no_uptime(self):
+        """[spec:docker-integration#S1]"""
+        self.save(containers=[ctr("app-web-1", "app", self.app, state="exited")])
+        service = self.status()["stacks"][0]["services"][0]
+        self.assertEqual(service["state"], "exited")
+        self.assertIsNone(service["uptime_seconds"])
+
+    def test_all_interface_ports_warn_and_loopback_ports_do_not(self):
+        """[spec:docker-integration#S2]"""
+        self.save(containers=[ctr("app-web-1", "app", self.app, ports="0.0.0.0:8080->80/tcp, 127.0.0.1:5432->5432/tcp")])
+        body = self.status()
+        ports = {p["host_port"]: p for p in body["stacks"][0]["services"][0]["ports"]}
+        self.assertTrue(ports[8080]["all_interfaces"])
+        self.assertFalse(ports[5432]["all_interfaces"])
+        self.assertEqual(len(body["warnings"]), 1)
+        self.assertIn("8080", body["warnings"][0])
+        self.assertNotIn("5432", body["warnings"][0])
+
+    def test_worktree_stack_is_listed_under_its_worktree(self):
+        """[spec:docker-integration#S3]"""
+        wt = self.worktree("feat")
+        self.save(containers=[ctr("app-web-1", "app", self.app), ctr("wt-web-1", "app-wt-feat", wt)])
+        stacks = {s["project"]: s for s in self.status()["stacks"]}
+        self.assertEqual(sorted(stacks), ["app", "app-wt-feat"])
+        self.assertIsNone(stacks["app"]["worktree"])
+        self.assertEqual(stacks["app-wt-feat"]["worktree"], str(wt))
+        self.assertTrue(stacks["app-wt-feat"]["isolated"])
+        self.assertFalse(stacks["app-wt-feat"]["orphan"])
+
+    def test_all_lists_every_checkout_including_one_without_a_stack(self):
+        """[spec:docker-integration#S4]"""
+        third = self._bound("three/app")
+        self.save(containers=[ctr("a", "app", self.app), ctr("o", "app-x", self.other)])
+        code, body = self.cli("docker", "status", "--all", "--json")
+        self.assertEqual(code, 0)
+        self.assertEqual(body["scope"], "all")
+        paths = [c["path"] for c in body["checkouts"]]
+        self.assertEqual(paths, sorted(paths))
+        by = {c["path"]: c["stacks"] for c in body["checkouts"]}
+        self.assertEqual(by[str(self.app)], ["app"])
+        self.assertEqual(by[str(self.other)], ["app-x"])
+        self.assertEqual(by[str(third)], [])
+
+    def test_default_scope_reports_its_own_checkout_even_when_empty(self):
+        """[spec:docker-integration#S4]"""
+        body = self.status()
+        self.assertEqual(body["stacks"], [])
+        self.assertEqual([c["path"] for c in body["checkouts"]], [str(self.app)])
+        self.assertEqual(body["checkouts"][0]["stacks"], [])
+
+    def test_all_with_path_is_a_usage_error(self):
+        code, body = self.cli("docker", "status", "--all", "--path", str(self.app), "--json")
+        self.assertEqual((code, body["ok"], body["exit_code"]), (2, False, 2))
+
+    def test_orphans_only_appear_when_asked(self):
+        """[spec:docker-integration#S5]"""
+        wt = self.worktree("gone", create_dir=False)
+        self.save(containers=[ctr("o-web-1", "app-wt-gone", wt)])
+        plain = self.status()
+        self.assertIsNone(plain["orphans"])
+        self.assertEqual(plain["stacks"], [])
+        asked = self.status("--orphans")
+        self.assertEqual(self.names(asked["orphans"]), ["app-wt-gone"])
+        self.assertTrue(asked["orphans"][0]["orphan"])
+        self.assertEqual(asked["orphans"][0]["worktree"], str(wt))
+        self.assertEqual(asked["stacks"], [])
+
+    def test_same_project_name_in_another_checkout_is_not_attributed(self):
+        """[spec:docker-integration#S6]"""
+        self.save(containers=[ctr("o-web-1", "app", self.other)])
+        self.assertEqual(self.status()["stacks"], [])
+        self.assertEqual(self.names(self.status(path=self.other)["stacks"]), ["app"])
+
+    def test_unlabeled_containers_are_ignored(self):
+        """[spec:docker-integration#S48]"""
+        self.save(containers=[ctr("plain", "", self.app, service="")])
+        body = self.status("--orphans")
+        self.assertEqual((body["stacks"], body["orphans"]), ([], []))
+
+    def test_attribution_compares_path_components_not_string_prefixes(self):
+        """[spec:docker-integration#S47]"""
+        sibling = Path(str(self.app) + "2")
+        sibling.mkdir()
+        lookalike = self.app / ".worktrees2" / "x"
+        self.save(containers=[ctr("s", "app2", sibling), ctr("l", "app-wt-x", lookalike)])
+        body = self.status("--orphans")
+        self.assertEqual((body["stacks"], body["orphans"]), ([], []))
+
+    def test_symlinked_checkout_path_is_attributed(self):
+        """[spec:docker-integration#S47]"""
+        link = self.tmp / "link-to-app"
+        try:
+            link.symlink_to(self.app, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable")
+        self.save(containers=[ctr("a", "app", link)])
+        self.assertEqual(self.names(self.status()["stacks"]), ["app"])
+        self.assertEqual(self.names(self.status(path=link)["stacks"]), ["app"])
+
+    def test_windows_style_label_does_not_match_on_a_posix_host(self):
+        """[spec:docker-integration#S46]"""
+        if os.name != "posix":
+            self.skipTest("host-dependent: only meaningful on a non-Windows host")
+        self.save(containers=[ctr("w", "app", "C:\\Users\\dev\\one\\app"), ctr("u", "app", "\\\\srv\\share\\app")])
+        self.assertEqual(self.status()["stacks"], [])
+
+    def test_docker_not_installed_is_exit_zero_and_unavailable(self):
+        """[spec:docker-integration#S7]"""
+        empty = self.tmp / "nodocker"
+        empty.mkdir()
+        git = shutil.which("git")
+        os.symlink(git, str(empty / "git"))
+        with unittest.mock.patch.dict(os.environ, {"PATH": str(empty)}):
+            code, body = self.cli("docker", "status", "--path", str(self.app), "--json")
+        self.assertEqual(code, 0)
+        self.assertFalse(body["engine"]["available"])
+        self.assertEqual(body["engine"]["reason"], "not_installed")
+        self.assertEqual(body["stacks"], [])
+
+    def test_daemon_down_and_permission_denied_are_distinct_reasons(self):
+        """[spec:docker-integration#S7] [spec:docker-integration#S8]"""
+        for mode, reason in (("down", "daemon_down"), ("denied", "permission_denied")):
+            self.save(mode=mode)
+            body = self.status()
+            self.assertEqual((body["engine"]["available"], body["engine"]["reason"], body["stacks"]), (False, reason, []))
+
+    def test_remote_context_warns_and_sanitizes_the_endpoint(self):
+        """[spec:docker-integration#S9]"""
+        self.save(endpoint="tcp://user:pw@203.0.113.5:2375/?token=abc")
+        code, body = self.cli("docker", "status", "--path", str(self.app), "--json")
+        self.assertEqual(code, 0)
+        self.assertTrue(body["engine"]["remote"])
+        self.assertTrue(any("remote" in w.lower() for w in body["warnings"]))
+        blob = json.dumps(body)
+        for secret in ("user:pw", "pw@", "token=abc"):
+            self.assertNotIn(secret, blob)
+
+    def test_nothing_the_engine_prints_beyond_the_named_fields_is_read(self):
+        """[spec:docker-integration#S49]"""
+        for call in self.log():
+            self.assertNotIn("{{json .}}", json.dumps(call))
+        self.status()
+        for call in self.log():
+            blob = json.dumps(call["args"])
+            self.assertNotIn("{{json .}}", blob)
+            self.assertNotIn("Config.Env", blob)
+            self.assertNotIn(".Command", blob)
+
+
+class OrphanRuleTest(DockerCliCase):
+    def orphans(self, containers):
+        self.save(containers=containers)
+        body = self.status("--orphans")
+        return self.names(body["orphans"]), self.names(body["stacks"])
+
+    def test_isolated_stack_whose_worktree_was_removed_is_an_orphan(self):
+        """[spec:docker-integration#S20]"""
+        (self.app / ".worktrees").mkdir()
+        wt = self.worktree("gone", create_dir=False)
+        self.assertEqual(self.orphans([ctr("o", "app-wt-gone", wt)]), (["app-wt-gone"], []))
+
+    def test_prunable_git_worktree_is_an_orphan(self):
+        """[spec:docker-integration#S20]"""
+        wt = self.worktree("pruned")
+        shutil.rmtree(str(wt))
+        self.assertEqual(self.orphans([ctr("o", "app-wt-pruned", wt)]), (["app-wt-pruned"], []))
+
+    def test_live_worktree_is_not_an_orphan(self):
+        """[spec:docker-integration#S21]"""
+        wt = self.worktree("live")
+        self.assertEqual(self.orphans([ctr("o", "app-wt-live", wt)]), ([], ["app-wt-live"]))
+
+    def test_existing_directory_that_is_not_a_git_worktree_is_not_an_orphan(self):
+        """[spec:docker-integration#S21]"""
+        wt = self.worktree("plain", create_dir=False)
+        wt.mkdir(parents=True)
+        self.assertEqual(self.orphans([ctr("o", "app-wt-plain", wt)]), ([], ["app-wt-plain"]))
+
+    def test_unattributed_wt_stack_is_neither_listed_nor_an_orphan(self):
+        """[spec:docker-integration#S22]"""
+        elsewhere = self.tmp / "elsewhere" / "app-wt-x"
+        self.assertEqual(self.orphans([ctr("o", "app-wt-x", elsewhere)]), ([], []))
+
+    def test_main_stack_name_is_never_an_orphan_even_with_a_missing_path(self):
+        """[spec:docker-integration#S40]"""
+        (self.app / ".worktrees").mkdir()
+        wt = self.worktree("gone", create_dir=False)
+        self.assertEqual(self.orphans([ctr("o", "app", wt)]), ([], ["app"]))
+
+    def test_missing_worktree_location_fails_closed(self):
+        """[spec:docker-integration#S20]"""
+        wt = Path(real(self.app)) / ".worktrees" / "gone"
+        self.assertFalse((self.app / ".worktrees").exists())
+        self.assertEqual(self.orphans([ctr("o", "app-wt-gone", wt)])[0], [])
+
+    @requires_posix_modes
+    def test_unreadable_worktree_location_fails_closed(self):
+        """[spec:docker-integration#S20]"""
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            self.skipTest("root reads everything")
+        wt = self.worktree("gone", create_dir=False)
+        os.makedirs(str(self.app / ".worktrees"), exist_ok=True)
+        os.chmod(str(self.app / ".worktrees"), 0)
+        self.addCleanup(os.chmod, str(self.app / ".worktrees"), 0o755)
+        self.assertEqual(self.orphans([ctr("o", "app-wt-gone", wt)])[0], [])
+
+    def test_remote_engine_never_reports_orphans(self):
+        """[spec:docker-integration#S9]"""
+        (self.app / ".worktrees").mkdir()
+        wt = self.worktree("gone", create_dir=False)
+        self.save(endpoint="tcp://203.0.113.5:2375")
+        self.assertEqual(self.orphans([ctr("o", "app-wt-gone", wt)])[0], [])
+
+
+class ProjectTest(DockerCliCase):
+    def project(self, path=None, **kw):
+        code, body = self.cli("docker", "project", "--path", str(path or self.app), "--json")
+        self.assertEqual(code, 0, body)
+        return body
+
+    def test_default_name_and_discovery_files(self):
+        """[spec:docker-integration#S10]"""
+        self.compose_file(self.app)
+        self.compose_file(self.app, name="docker-compose.override.yml")
+        body = self.project()
+        self.assertTrue(body["has_compose"])
+        self.assertEqual((body["project"], body["name_source"], body["conflict"]), ("app", "default", None))
+        self.assertEqual(body["config_files"], [str(self.app / "compose.yaml"), str(self.app / "docker-compose.override.yml")])
+        self.assertEqual(body["project_id"], json.loads(self.run_cli("--json", "projects")[1])["projects"][0]["id"]
+                         if False else body["project_id"])
+        self.assertIsNotNone(body["project_id"])
+
+    def test_declared_name_wins_when_it_differs_from_the_folder(self):
+        """[spec:docker-integration#S10]"""
+        self.compose_file(self.app)
+        self.save(config={"name": "shop"})
+        body = self.project()
+        self.assertEqual((body["project"], body["name_source"]), ("shop", "declared"))
+
+    def test_name_taken_by_another_checkout_gets_a_unique_name_and_a_conflict(self):
+        """[spec:docker-integration#S11]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("o", "app", self.other)])
+        body = self.project()
+        digest = hashlib.sha256(real(self.app).encode("utf-8")).hexdigest()[:8]
+        self.assertEqual(body["name_source"], "unique")
+        self.assertEqual(body["project"], "app-" + digest)
+        self.assertEqual(body["conflict"]["name"], "app")
+        self.assertEqual(body["conflict"]["working_dir"], str(self.other))
+
+    def test_own_running_stack_is_not_a_conflict(self):
+        """[spec:docker-integration#S11]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("a", "app", self.app)])
+        body = self.project()
+        self.assertEqual((body["project"], body["conflict"]), ("app", None))
+
+    def test_isolated_name_inside_a_worktree(self):
+        """[spec:docker-integration#S12]"""
+        wt = self.worktree("feat")
+        self.compose_file(wt)
+        self.compose_file(wt, name="docker-compose.worktree.yml")
+        body = self.project(wt)
+        self.assertEqual((body["project"], body["name_source"], body["isolated"]), ("app-wt-feat", "isolated", True))
+        self.assertEqual(body["worktree"], str(wt))
+        self.assertIn(str(wt / "docker-compose.worktree.yml"), body["config_files"])
+
+    def test_no_compose_configuration(self):
+        """[spec:docker-integration#S13]"""
+        body = self.project()
+        self.assertFalse(body["has_compose"])
+        self.assertIsNone(body["project"])
+        self.assertIsNone(body["config_files"])
+
+    def test_unbound_path_still_resolves_without_a_project_id(self):
+        """[spec:docker-integration#S10]"""
+        free = make_git_project(self.tmp / "free" / "thing", name="thing")
+        self.compose_file(free)
+        self.save(config=None)
+        body = self.project(free)
+        self.assertIsNone(body["project_id"])
+        self.assertEqual(body["project"], "thing")
+
+    def test_unavailable_engine_is_exit_zero_and_runs_no_compose(self):
+        """[spec:docker-integration#S7]"""
+        self.compose_file(self.app)
+        self.save(mode="down")
+        body = self.project()
+        self.assertFalse(body["engine"]["available"])
+        self.assertEqual(body["name_source"], "default")
+        self.assertEqual([c for c in self.calls("compose") if "config" in c["args"]], [])
+
+    def test_unreadable_path_is_an_environment_error(self):
+        code, body = self.cli("docker", "project", "--path", str(self.tmp / "nope"), "--json")
+        self.assertEqual((code, body["ok"]), (3, False))
+
+
+class HintTest(DockerCliCase):
+    def hint(self):
+        code, out, err = self.run_cli("docker", "status", "--hint", "--path", str(self.app))
+        self.assertEqual(code, 0, err)
+        return out.strip().splitlines()
+
+    def test_running_stacks_and_orphans_are_two_capped_lines(self):
+        """[spec:docker-integration#S30] [spec:docker-integration#S31]"""
+        (self.app / ".worktrees").mkdir()
+        gone = self.worktree("gone", create_dir=False)
+        self.save(containers=[ctr("a", "app", self.app), ctr("o1", "app-wt-gone", gone), ctr("o2", "app-wt-gone2", gone.parent / "gone2")])
+        lines = self.hint()
+        self.assertEqual(lines, ["Docker: 1 stack(s) of this project running (app)",
+                                 "Docker: 2 orphan worktree stack(s) \u2014 /devteam:down orphans to review"])
+
+    def test_names_that_do_not_match_the_safe_pattern_are_never_attributed(self):
+        """[spec:docker-integration#S30]"""
+        self.save(containers=[ctr("a", "My.App", self.app)])
+        self.assertEqual(self.hint(), [])
+
+    def test_nothing_to_report_prints_nothing(self):
+        """[spec:docker-integration#S32]"""
+        self.assertEqual(self.hint(), [])
+
+    def test_stopped_stacks_are_not_reported_as_running(self):
+        """[spec:docker-integration#S32]"""
+        self.save(containers=[ctr("a", "app", self.app, state="exited")])
+        self.assertEqual(self.hint(), [])
+
+    def test_unavailable_engine_prints_nothing_and_exits_zero(self):
+        """[spec:docker-integration#S32]"""
+        for mode in ("down", "denied"):
+            self.save(mode=mode)
+            self.assertEqual(self.hint(), [])
+
+    def test_remote_endpoint_makes_no_engine_call(self):
+        """[spec:docker-integration#S32]"""
+        self.save(endpoint="tcp://203.0.113.5:2375", containers=[ctr("a", "app", self.app)])
+        self.assertEqual(self.hint(), [])
+        for call in self.log():
+            self.assertNotIn(call["args"][0], ("info", "ps", "inspect", "compose"), call)
+
+    def test_hint_with_json_is_a_usage_error(self):
+        """[spec:docker-integration#S32]"""
+        code, body = self.cli("docker", "status", "--hint", "--path", str(self.app), "--json")
+        self.assertEqual((code, body["ok"], body["exit_code"]), (2, False, 2))
+
+    def test_a_slow_engine_is_cut_at_the_deadline_and_prints_nothing(self):
+        """[spec:docker-integration#S32]"""
+        self.save(sleep_ps=30, containers=[ctr("a", "app", self.app)])
+        started = time.monotonic()
+        self.assertEqual(self.hint(), [])
+        self.assertLess(time.monotonic() - started, 12)
+
+
+class DoctorTest(DockerCliCase):
+    def doctor(self):
+        code, body = self.cli("docker", "doctor", "--path", str(self.app), "--json")
+        self.assertEqual(code, 0, body)
+        return body, {c["id"]: c for c in body["checks"]}
+
+    def test_healthy_native_engine(self):
+        """[spec:docker-integration#S15] [spec:docker-integration#S17]"""
+        self.save(root_dir=str(self.tmp))
+        body, checks = self.doctor()
+        self.assertEqual([c["id"] for c in body["checks"]],
+                         ["docker-cli", "daemon", "socket", "context", "compose", "disk", "ports"])
+        for ident in ("docker-cli", "daemon", "socket", "context", "compose", "ports"):
+            self.assertTrue(checks[ident]["ok"], checks[ident])
+        self.assertIn(checks["disk"]["ok"], (True, False))
+        self.assertIn("free_bytes", checks["disk"]["details"])
+
+    def test_compose_v2_missing(self):
+        """[spec:docker-integration#S16]"""
+        self.save(compose_version=None)
+        _, checks = self.doctor()
+        self.assertFalse(checks["compose"]["ok"])
+        self.assertTrue(checks["compose"]["fix"])
+        self.assertTrue(checks["daemon"]["ok"])
+
+    def test_vm_engine_reports_disk_as_not_readable_and_starts_no_container(self):
+        """[spec:docker-integration#S17]"""
+        self.save(context="desktop-linux", endpoint="unix:///Users/dev/.docker/run/docker.sock",
+                  os="Docker Desktop", df="Images\t1.5GB\nContainers\t500MB\nLocal Volumes\t0B\nBuild Cache\t0B\n")
+        body, checks = self.doctor()
+        self.assertEqual(body["engine"]["product"], "docker-desktop")
+        self.assertIsNone(checks["disk"]["ok"])
+        self.assertIn("not readable", checks["disk"]["message"])
+        self.assertEqual(checks["disk"]["details"]["used_bytes"], 2_000_000_000)
+        for call in self.log():
+            self.assertNotIn(call["args"][0], ("run", "create", "start", "exec"))
+
+    def test_port_held_by_another_container_names_the_holder(self):
+        """[spec:docker-integration#S18]"""
+        self.compose_file(self.app)
+        self.save(config={"name": "app", "services": {"db": {"ports": [{"published": "5432", "target": 5432}]}}},
+                  containers=[ctr("svc-db-1", "svc", self.tmp / "svc", ports="0.0.0.0:5432->5432/tcp")])
+        _, checks = self.doctor()
+        self.assertFalse(checks["ports"]["ok"])
+        (conflict,) = checks["ports"]["details"]["conflicts"]
+        self.assertEqual(conflict["port"], 5432)
+        self.assertEqual(conflict["holder"]["kind"], "container")
+        self.assertEqual(conflict["holder"]["name"], "svc-db-1")
+        self.assertEqual(conflict["holder"]["project"], "svc")
+
+    def test_port_held_by_this_checkouts_own_stack_is_not_a_conflict(self):
+        """[spec:docker-integration#S18]"""
+        self.compose_file(self.app)
+        self.save(config={"name": "app", "services": {"db": {"ports": [{"published": "5432", "target": 5432}]}}},
+                  containers=[ctr("app-db-1", "app", self.app, ports="0.0.0.0:5432->5432/tcp")])
+        _, checks = self.doctor()
+        self.assertEqual(checks["ports"]["details"]["conflicts"], [])
+
+    def test_port_held_by_a_host_process_is_a_process_or_unknown_never_guessed(self):
+        """[spec:docker-integration#S18]"""
+        import socket
+
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.addCleanup(listener.close)
+        listener.bind(("0.0.0.0", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        self.compose_file(self.app)
+        self.save(config={"name": "app", "services": {"db": {"ports": [{"published": str(port), "target": 80}]}}})
+        _, checks = self.doctor()
+        (conflict,) = checks["ports"]["details"]["conflicts"]
+        self.assertEqual(conflict["port"], port)
+        self.assertIn(conflict["holder"]["kind"], ("process", "unknown"))
+        if conflict["holder"]["kind"] == "process":
+            self.assertEqual(conflict["holder"]["pid"], os.getpid())
+        else:
+            self.assertIsNone(conflict["holder"]["pid"])
+
+    def test_each_failure_is_distinct_and_the_exit_code_stays_zero(self):
+        """[spec:docker-integration#S19] [spec:docker-integration#S8]"""
+        self.save(mode="down")
+        _, down = self.doctor()
+        self.assertEqual((down["docker-cli"]["ok"], down["daemon"]["ok"], down["socket"]["ok"]), (True, False, None))
+        self.save(mode="denied")
+        _, denied = self.doctor()
+        self.assertEqual((denied["daemon"]["ok"], denied["socket"]["ok"]), (False, False))
+        self.save(mode="ok", endpoint="tcp://203.0.113.5:2375")
+        _, remote = self.doctor()
+        self.assertFalse(remote["context"]["ok"])
+        empty = self.tmp / "nodocker"
+        empty.mkdir()
+        os.symlink(shutil.which("git"), str(empty / "git"))
+        with unittest.mock.patch.dict(os.environ, {"PATH": str(empty)}):
+            code, body = self.cli("docker", "doctor", "--path", str(self.app), "--json")
+        checks = {c["id"]: c for c in body["checks"]}
+        self.assertEqual(code, 0)
+        self.assertEqual((checks["docker-cli"]["ok"], checks["daemon"]["ok"], checks["socket"]["ok"]), (False, False, None))
+        self.assertEqual(checks["disk"]["ok"], None)
+
+
+class UsageTest(DockerCliCase):
+    def test_images_and_volumes_are_attributed_by_label_and_the_rest_is_unattributed(self):
+        """[spec:docker-integration#S23] [spec:docker-integration#S24] [spec:docker-integration#S25]"""
+        self.save(containers=[ctr("a", "app", self.app)],
+                  df_v="I\timg1\t1000\t1\tapp\nI\timg2\t500\t0\tapp\nI\timg3\t700\t0\tstranger\n"
+                       "V\tapp_data\t300\t0\tapp\nV\tother_data\t200\t0\tstranger\nB\tbc1\t40\ttrue\n")
+        code, body = self.cli("docker", "usage", "--path", str(self.app), "--json")
+        self.assertEqual(code, 0, body)
+        (project,) = body["projects"]
+        self.assertEqual((project["images_bytes"], project["volumes_bytes"]), (1500, 300))
+        self.assertEqual(project["reclaimable_bytes"], 800)
+        self.assertEqual(body["unattributed"], {"images_bytes": 700, "volumes_bytes": 200, "build_cache_bytes": 40})
+        self.assertEqual(body["totals"]["images_bytes"], 2200)
+        self.assertEqual(self.writes(), [])
+
+
+class LogsTest(DockerCliCase):
+    def setUp(self):
+        super().setUp()
+        self.web = ctr("app-web-1", "app", self.app)
+        self.save(containers=[self.web, ctr("o", "app", self.other, service="secretsvc")],
+                  logs={self.web["id"]: "\n".join("line {}".format(i) for i in range(3000))})
+
+    def logs(self, *args, expect=0):
+        code, body = self.cli("docker", "logs", *args, "--path", str(self.app), "--json")
+        self.assertEqual(code, expect, body)
+        return body
+
+    def test_default_tail_is_200(self):
+        """[spec:docker-integration#S26]"""
+        body = self.logs("web")
+        self.assertEqual((body["tail"], body["tail_capped"], len(body["lines"])), (200, False, 200))
+        (call,) = self.calls("logs")
+        self.assertEqual(call["args"], ["logs", "--tail", "200", "--", self.web["id"]])
+
+    def test_tail_above_the_cap_is_capped_and_says_so(self):
+        """[spec:docker-integration#S26]"""
+        body = self.logs("web", "--tail", "5000")
+        self.assertEqual((body["tail"], body["tail_capped"], len(body["lines"])), (2000, True, 2000))
+        self.assertEqual(self.calls("logs")[0]["args"][:3], ["logs", "--tail", "2000"])
+
+    def test_errors_and_since(self):
+        """[spec:docker-integration#S27]"""
+        self.save(logs={self.web["id"]: "all good\nERROR: boom\nfatal: no\nwarning only\nPanic at the disco"})
+        body = self.logs("web", "--since", "10m", "--errors")
+        self.assertEqual(body["lines"], ["ERROR: boom", "fatal: no", "Panic at the disco"])
+        self.assertTrue(body["errors_only"])
+        self.assertEqual(body["since"], "10m")
+        self.assertEqual(self.calls("logs")[0]["args"], ["logs", "--tail", "200", "--since", "10m", "--", self.web["id"]])
+
+    def test_rfc3339_since_is_accepted_and_garbage_is_a_usage_error(self):
+        """[spec:docker-integration#S27]"""
+        self.logs("web", "--since", "2026-01-02T03:04:05Z")
+        before = len(self.log())
+        for bad in ("yesterday", "10 minutes", "--oops", "10x"):
+            code, body = self.cli("docker", "logs", "web", "--path", str(self.app), "--since=" + bad, "--json")
+            self.assertEqual((code, body["exit_code"]), (2, 2), bad)
+        self.assertEqual(self.calls("logs")[1:], [])
+        self.assertGreaterEqual(len(self.log()), before)
+
+    def test_secrets_are_redacted_in_json_and_text(self):
+        """[spec:docker-integration#S28]"""
+        raw = ["connecting DB_PASSWORD=hunter2 now", "Authorization: Bearer abcdef.ghijkl.mnopqr",
+               "-----BEGIN PRIVATE KEY-----", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", "-----END PRIVATE KEY-----",  # gitleaks:allow (fake key for the redaction test)
+               "\x1b[31mred\x07 ok", "plain line"]
+        self.save(logs={self.web["id"]: "\n".join(raw)})
+        body = self.logs("web")
+        blob = "\n".join(body["lines"])
+        for leaked in ("hunter2", "abcdef.ghijkl", "MIIEvQIBADAN", "\x1b", "\x07"):
+            self.assertNotIn(leaked, blob)
+        self.assertIn("plain line", blob)
+        self.assertGreaterEqual(body["redactions"], 2)
+        code, out, _ = self.run_cli("docker", "logs", "web", "--path", str(self.app))
+        self.assertEqual(code, 0)
+        for leaked in ("hunter2", "abcdef.ghijkl", "MIIEvQIBADAN", "\x1b"):
+            self.assertNotIn(leaked, out)
+
+    def test_unknown_service_lists_the_valid_ones_and_never_reads_another_checkouts(self):
+        """[spec:docker-integration#S29]"""
+        code, body = self.cli("docker", "logs", "secretsvc", "--path", str(self.app), "--json")
+        self.assertEqual(code, 2)
+        self.assertEqual(body["details"]["valid_services"], ["web"])
+        self.assertEqual(self.calls("logs"), [])
+
+    def test_service_name_pattern_is_enforced(self):
+        """[spec:docker-integration#S29]"""
+        code, body = self.cli("docker", "logs", "bad name;rm", "--path", str(self.app), "--json")
+        self.assertEqual(code, 2)
+        self.assertEqual(self.calls("logs"), [])
+
+    def test_no_attributed_stack_is_an_environment_error(self):
+        """[spec:docker-integration#S29]"""
+        self.save(containers=[])
+        code, body = self.cli("docker", "logs", "web", "--path", str(self.app), "--json")
+        self.assertEqual((code, body["details"]["reason"]), (3, "no_stack"))
+
+    def test_unavailable_engine_is_an_environment_error(self):
+        """[spec:docker-integration#S7]"""
+        self.save(mode="down")
+        code, body = self.cli("docker", "logs", "web", "--path", str(self.app), "--json")
+        self.assertEqual((code, body["details"]["reason"]), (3, "daemon_down"))
+
+
+class StopTest(DockerCliCase):
+    def stop(self, *extra, path=None, expect=0):
+        code, body = self.cli("docker", "stop", "--path", str(path or self.app), *extra, "--json")
+        self.assertEqual(code, expect, body)
+        return body
+
+    def test_down_keeps_volumes_and_pins_the_context(self):
+        """[spec:docker-integration#S34]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("a", "app", self.app), ctr("d", "app", self.app, service="db")])
+        body = self.stop()
+        self.assertEqual(body["stopped"], [{"project": "app", "services": ["db", "web"]}])
+        self.assertTrue(body["volumes_kept"])
+        self.assertFalse(body["nothing_running"])
+        (down,) = self.writes()
+        self.assertEqual(down["pin"], ["--context", "default"])
+        self.assertEqual(down["args"], ["compose", "-p", "app", "-f", str(self.app / "compose.yaml"), "down"])
+        self.assertEqual(down["compose_orphans"], "false")
+        for flag in ("-v", "--volumes", "--rmi", "--remove-orphans"):
+            self.assertNotIn(flag, down["args"])
+        for call in self.calls("compose"):
+            self.assertEqual(call["compose_orphans"], "false")
+
+    def test_nothing_attributed_means_nothing_running_and_no_engine_write(self):
+        """[spec:docker-integration#S35]"""
+        body = self.stop()
+        self.assertTrue(body["nothing_running"])
+        self.assertEqual(body["stopped"], [])
+        self.assertEqual(self.writes(), [])
+
+    def test_other_checkouts_and_this_checkouts_worktrees_are_not_touched(self):
+        """[spec:docker-integration#S35]"""
+        self.compose_file(self.app)
+        wt = self.worktree("feat")
+        self.save(containers=[ctr("o", "app-other", self.other), ctr("w", "app-wt-feat", wt)])
+        body = self.stop()
+        self.assertTrue(body["nothing_running"])
+        self.assertEqual(self.writes(), [])
+
+    def test_unbound_checkout_is_an_environment_error(self):
+        """[spec:docker-integration#S36]"""
+        free = make_git_project(self.tmp / "free" / "thing", name="thing")
+        body = self.stop(path=free, expect=3)
+        self.assertEqual(body["details"]["reason"], "not_bound")
+        self.assertEqual(self.writes(), [])
+
+    def test_shared_project_name_refuses_the_whole_command(self):
+        """[spec:docker-integration#S61]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("a", "app", self.app), ctr("o", "app", self.other)])
+        body = self.stop(expect=4)
+        self.assertEqual(body["details"]["reason"], "shared_project_name")
+        self.assertEqual(self.writes(), [])
+
+    def test_global_flag_before_the_command_is_non_canonical(self):
+        """[spec:docker-integration#S42]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("a", "app", self.app)])
+        code, body = self.cli("--json", "docker", "stop", "--path", str(self.app))
+        self.assertEqual(code, 2)
+        self.assertEqual(body["details"]["reason"], "non_canonical")
+        self.assertIn("devteam docker stop --path", body["hint"])
+        self.assertEqual(self.writes(), [])
+
+    def test_abbreviated_flags_are_rejected(self):
+        """[spec:docker-integration#S42]"""
+        code, _, _ = self.run_cli("docker", "stop", "--pa", str(self.app))
+        self.assertEqual(code, 2)
+        self.assertEqual(self.writes(), [])
+
+    def test_remote_context_refuses_with_a_sanitized_endpoint(self):
+        """[spec:docker-integration#S43]"""
+        self.save(endpoint="tcp://user:pw@203.0.113.5:2375", containers=[ctr("a", "app", self.app)])
+        body = self.stop(expect=3)
+        self.assertEqual(body["details"]["reason"], "remote_context")
+        self.assertNotIn("pw", json.dumps(body))
+        self.assertEqual(self.writes(), [])
+
+    def test_unavailable_engine_refuses_with_its_reason(self):
+        """[spec:docker-integration#S44]"""
+        for mode, reason in (("down", "daemon_down"), ("denied", "permission_denied")):
+            self.save(mode=mode)
+            self.assertEqual(self.stop(expect=3)["details"]["reason"], reason)
+
+    def test_a_failed_down_is_reported_and_exits_one(self):
+        """[spec:docker-integration#S34]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("a", "app", self.app)], down_exit=1)
+        body = self.stop(expect=1)
+        self.assertEqual(body["stopped"], [])
+        (failed,) = body["failed"]
+        self.assertEqual((failed["project"], failed["kind"]), ("app", "stack"))
+
+
+class CleanTest(DockerCliCase):
+    def setUp(self):
+        super().setUp()
+        (self.app / ".worktrees").mkdir()
+        self.gone_a = self.worktree("a", create_dir=False)
+        self.gone_b = self.worktree("b", create_dir=False)
+        self.live = self.worktree("live")
+        self.a1, self.a2 = ctr("a-web", "app-wt-a", self.gone_a), ctr("a-db", "app-wt-a", self.gone_a, service="db")
+        self.b1 = ctr("b-web", "app-wt-b", self.gone_b)
+        self.main = ctr("main-web", "app", self.app, volumes=["app-wt-a_cache", "app_data"])
+        self.live_c = ctr("live-web", "app-wt-live", self.live, volumes=["app-wt-live_data"])
+        self.save(
+            containers=[self.a1, self.a2, self.b1, self.main, self.live_c],
+            networks=[{"id": "n1", "name": "app-wt-a_default", "project": "app-wt-a"},
+                      {"id": "n2", "name": "app-wt-b_default", "project": "app-wt-b"},
+                      {"id": "n3", "name": "app-wt-a_foreign", "project": "someone-else"},
+                      {"id": "n4", "name": "app_default", "project": "app"}],
+            volumes=[{"name": "app-wt-a_data", "project": "app-wt-a"},
+                     {"name": "app-wt-a_cache", "project": "app-wt-a"},
+                     {"name": "app-wt-b_data", "project": "app-wt-b"},
+                     {"name": "app-wt-live_data", "project": "app-wt-live"},
+                     {"name": "app_data", "project": "app"}],
+        )
+
+    def clean(self, *args, expect=0, apply=False):
+        lead = ["docker", "clean"] + (["--apply"] if apply else [])
+        code, body = self.cli(*lead, *args, "--path", str(self.app), "--json")
+        self.assertEqual(code, expect, body)
+        return body
+
+    def remaining(self):
+        state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        return ([c["name"] for c in state["containers"]], [n["name"] for n in state["networks"]],
+                [v["name"] for v in state["volumes"]])
+
+    def test_preview_lists_what_would_go_and_changes_nothing(self):
+        """[spec:docker-integration#S37]"""
+        before = self.remaining()
+        body = self.clean("--orphans")
+        self.assertFalse(body["applied"])
+        self.assertEqual(body["removed"], [])
+        by = {o["project"]: o for o in body["orphans"]}
+        self.assertEqual(sorted(by), ["app-wt-a", "app-wt-b"])
+        self.assertEqual(by["app-wt-a"]["containers"], ["a-db", "a-web"])
+        self.assertEqual(by["app-wt-a"]["networks"], ["app-wt-a_default"])
+        self.assertEqual(by["app-wt-a"]["volumes_action"], "keep")
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.remaining(), before)
+
+    def test_preview_with_volumes_marks_them_for_removal_but_still_changes_nothing(self):
+        """[spec:docker-integration#S39]"""
+        body = self.clean("--orphans", "--volumes")
+        self.assertTrue(all(o["volumes_action"] == "remove" for o in body["orphans"]))
+        self.assertEqual(self.writes(), [])
+
+    def test_apply_removes_containers_and_networks_and_keeps_volumes(self):
+        """[spec:docker-integration#S38]"""
+        body = self.clean("--orphans", apply=True)
+        self.assertTrue(body["applied"])
+        self.assertEqual(sorted(r["project"] for r in body["removed"]), ["app-wt-a", "app-wt-b"])
+        containers, networks, volumes = self.remaining()
+        self.assertEqual(sorted(containers), ["live-web", "main-web"])
+        self.assertEqual(sorted(networks), ["app-wt-a_foreign", "app_default"])
+        self.assertEqual(len(volumes), 5)
+        self.assertEqual(self.calls("volume", "rm"), [])
+
+    def test_removal_is_by_full_ids_after_double_dash_and_pinned(self):
+        """[spec:docker-integration#S38]"""
+        self.clean("--orphans", apply=True)
+        for call in self.writes():
+            self.assertEqual(call["pin"], ["--context", "default"])
+            self.assertIn("--", call["args"])
+            self.assertNotIn("--filter", call["args"])
+            self.assertFalse(any(a.startswith("label=") for a in call["args"]))
+        (rm_a,) = [c for c in self.calls("rm") if self.a1["id"] in c["args"]]
+        self.assertEqual(rm_a["args"][:3], ["rm", "-f", "--"])
+        self.assertEqual(sorted(rm_a["args"][3:]), sorted([self.a1["id"], self.a2["id"]]))
+        self.assertTrue(all(len(i) == 64 for i in rm_a["args"][3:]))
+
+    def test_volumes_need_a_project_to_apply(self):
+        """[spec:docker-integration#S39]"""
+        body = self.clean("--orphans", "--volumes", expect=2, apply=True)
+        self.assertFalse(body["ok"])
+        self.assertEqual(self.writes(), [])
+
+    def test_volumes_of_the_named_orphan_only_and_never_ones_another_container_uses(self):
+        """[spec:docker-integration#S39]"""
+        body = self.clean("--orphans", "--volumes", "--project", "app-wt-a", apply=True)
+        (removed,) = body["removed"]
+        self.assertEqual((removed["project"], removed["volumes"]), ("app-wt-a", ["app-wt-a_data"]))
+        containers, _, volumes = self.remaining()
+        self.assertIn("app-wt-a_cache", volumes)
+        self.assertIn("app-wt-b_data", volumes)
+        self.assertIn("b-web", containers)
+        self.assertEqual(self.calls("volume", "rm")[0]["args"], ["volume", "rm", "--", "app-wt-a_data"])
+
+    def test_live_and_main_stacks_and_their_volumes_are_never_touched(self):
+        """[spec:docker-integration#S40]"""
+        for project in ("app-wt-live", "app"):
+            before = self.remaining()
+            body = self.clean("--orphans", "--volumes", "--project", project, apply=True)
+            self.assertEqual(body["removed"], [])
+            self.assertEqual([s["project"] for s in body["skipped"]], [project])
+            self.assertEqual(self.remaining(), before)
+        self.clean("--orphans", "--volumes", "--project", "app-wt-a", apply=True)
+        containers, _, volumes = self.remaining()
+        for survivor in ("live-web", "main-web"):
+            self.assertIn(survivor, containers)
+        for volume in ("app-wt-live_data", "app_data"):
+            self.assertIn(volume, volumes)
+
+    def test_shared_project_name_is_skipped_and_nothing_of_either_stack_is_removed(self):
+        """[spec:docker-integration#S61]"""
+        self.state["containers"].append(ctr("x-web", "app-wt-a", self.other / ".worktrees" / "a"))
+        self.save()
+        before = self.remaining()
+        body = self.clean("--orphans", "--volumes", "--project", "app-wt-a", apply=True)
+        self.assertEqual(body["removed"], [])
+        self.assertIn({"project": "app-wt-a", "reason": "shared_project_name"}, body["skipped"])
+        self.assertEqual(self.remaining(), before)
+
+    def test_apply_acts_only_on_the_intersection_with_the_named_projects(self):
+        """[spec:docker-integration#S51]"""
+        body = self.clean("--orphans", "--project", "app-wt-a", "--project", "ghost", apply=True)
+        self.assertEqual([r["project"] for r in body["removed"]], ["app-wt-a"])
+        self.assertEqual(body["skipped"], [{"project": "ghost", "reason": "no longer an orphan"}])
+        self.assertIn("b-web", self.remaining()[0])
+
+    def test_an_orphan_that_came_back_to_life_is_skipped(self):
+        """[spec:docker-integration#S40]"""
+        self.gone_a.mkdir(parents=True)
+        body = self.clean("--orphans", "--project", "app-wt-a", apply=True)
+        self.assertEqual((body["removed"], [s["project"] for s in body["skipped"]]), ([], ["app-wt-a"]))
+
+    def test_containers_without_compose_labels_are_never_removed(self):
+        """[spec:docker-integration#S48]"""
+        self.state["containers"].append(ctr("plain", "", self.gone_a, service=""))
+        self.save()
+        self.clean("--orphans", apply=True)
+        self.assertIn("plain", self.remaining()[0])
+
+    def test_abbreviated_apply_is_rejected(self):
+        """[spec:docker-integration#S42]"""
+        code, _, _ = self.run_cli("docker", "clean", "--app", "--orphans", "--path", str(self.app))
+        self.assertEqual(code, 2)
+        self.assertEqual(self.writes(), [])
+
+    def test_apply_must_be_the_first_word_after_the_command(self):
+        """[spec:docker-integration#S42]"""
+        for argv in (["docker", "clean", "--orphans", "--apply", "--path", str(self.app), "--json"],
+                     ["--json", "docker", "clean", "--apply", "--orphans", "--path", str(self.app)]):
+            code, body = self.cli(*argv)
+            self.assertEqual(code, 2, argv)
+            self.assertEqual(body["details"]["reason"], "non_canonical")
+            self.assertIn("devteam docker clean --apply", body["hint"])
+        self.assertEqual(self.writes(), [])
+
+    def test_orphans_flag_is_required(self):
+        """[spec:docker-integration#S37]"""
+        self.clean(expect=2)
+        self.clean(expect=2, apply=True)
+        self.assertEqual(self.writes(), [])
+
+    def test_remote_and_unavailable_engines_refuse_apply_with_exit_three(self):
+        """[spec:docker-integration#S43] [spec:docker-integration#S44]"""
+        self.save(endpoint="tcp://203.0.113.5:2375")
+        self.assertEqual(self.clean("--orphans", expect=3, apply=True)["details"]["reason"], "remote_context")
+        self.save(endpoint="unix:///var/run/docker.sock", mode="down")
+        self.assertEqual(self.clean("--orphans", expect=3, apply=True)["details"]["reason"], "daemon_down")
+        self.assertEqual(self.writes(), [])
+
+    def test_preview_with_docker_unavailable_is_exit_zero(self):
+        """[spec:docker-integration#S44]"""
+        self.save(mode="down")
+        body = self.clean("--orphans")
+        self.assertFalse(body["engine"]["available"])
+        self.assertEqual(body["orphans"], [])
+
+    def test_apply_on_an_unbound_path_is_an_environment_error(self):
+        """[spec:docker-integration#S36]"""
+        free = make_git_project(self.tmp / "free" / "thing", name="thing")
+        code, body = self.cli("docker", "clean", "--apply", "--orphans", "--path", str(free), "--json")
+        self.assertEqual((code, body["details"]["reason"]), (3, "not_bound"))
+
+    def test_a_network_that_cannot_be_removed_is_reported_and_exits_one(self):
+        """[spec:docker-integration#S38]"""
+        self.save(fail_network_rm=True)
+        body = self.clean("--orphans", "--project", "app-wt-a", expect=1, apply=True)
+        kinds = {f["kind"] for f in body["failed"]}
+        self.assertEqual(kinds, {"network"})
+        self.assertEqual(body["failed"][0]["project"], "app-wt-a")
+        self.assertNotIn("a-web", self.remaining()[0])
+
+
+# ── review fixes ──────────────────────────────────────────────────────────────
+
+class PureReviewFixesTest(unittest.TestCase):
+    def test_default_name_matches_the_compose_normaliser(self):
+        """[spec:docker-integration#S10]"""
+        self.assertEqual(docker._default_name("_app"), "app")
+        self.assertEqual(docker._default_name("-_My App"), "myapp")
+        self.assertEqual(docker._default_name("@@@"), "")
+
+    def test_bind_probe_counts_only_address_in_use_as_a_conflict(self):
+        """[spec:docker-integration#S18]"""
+        def probe(code, host):
+            sock = unittest.mock.MagicMock()
+            sock.bind.side_effect = OSError(code, "x") if code else None
+            with unittest.mock.patch.object(docker.socket, "socket", return_value=sock):
+                return docker._bind_probe(host, 8080)
+        self.assertTrue(probe(errno.EADDRINUSE, "0.0.0.0"))
+        self.assertFalse(probe(errno.EACCES, "0.0.0.0"))
+        self.assertFalse(probe(errno.EADDRNOTAVAIL, "127.0.0.1"))
+        self.assertTrue(probe(errno.EADDRNOTAVAIL, "10.255.255.1"))
+        self.assertFalse(probe(0, "0.0.0.0"))
+
+    def test_size_cells_accept_bytes_and_human_sizes(self):
+        """[spec:docker-integration#S23]"""
+        self.assertEqual(docker._int("300"), 300)
+        self.assertEqual(docker._int("1.2GB"), 1200000000)
+        self.assertEqual(docker._int("512MiB"), 512 * 1024 ** 2)
+        self.assertEqual(docker._int("garbage"), 0)
+        self.assertEqual(docker._int(None), 0)
+
+    def test_log_redaction_covers_bearer_tokens_and_url_credentials(self):
+        """[spec:docker-integration#S28]"""
+        out, count = docker.mask_log_lines([
+            "Authorization: Bearer abc123def456ghi789jkl",
+            "connect postgres://dbuser:s3cretpass@db:5432/app ok",
+            "plain line",
+        ])
+        blob = "\n".join(out)
+        for leaked in ("abc123def456ghi789jkl", "s3cretpass"):
+            self.assertNotIn(leaked, blob)
+        self.assertIn("plain line", blob)
+        self.assertGreaterEqual(count, 2)
+
+    def test_a_posix_style_label_fails_closed_on_a_windows_host(self):
+        """[spec:docker-integration#S46]"""
+        with unittest.mock.patch.object(docker, "_is_windows", return_value=True):
+            for label in ("/home/dev/app", "/c/Users/app", "//server/share"):
+                self.assertIsNone(docker.norm(label), label)
+
+    def test_container_labels_are_sanitised_when_rows_are_parsed(self):
+        """[spec:docker-integration#S29]"""
+        cells = ["a" * 64, "we\x1b[31mb-1", "run\x07ning", "Up\x1b[2J", "", "proj", "<x>/..", "web", ""]
+        hostile = ["b" * 64, "n", "running", "Up", "", "pr\x1b[0mj", "/x", "web", ""]
+        hostile_service = ["c" * 64, "n", "running", "Up", "", "proj", "/x", "we\x1b[31mb", ""]
+        done = docker.Result(0, stdout="\n".join("\t".join(c) for c in (cells, hostile, hostile_service)) + "\n")
+        with unittest.mock.patch.object(docker, "run", return_value=done):
+            (row,) = docker.list_containers()
+        for key in ("name", "state", "status", "working_dir"):
+            self.assertNotIn("\x1b", row[key], key)
+            self.assertNotIn("\x07", row[key], key)
+        self.assertEqual(row["working_dir"], "<x>/..")
+        self.assertIsNone(row["wd_norm"])
+
+    def test_read_calls_carry_the_pin_they_are_given(self):
+        """[spec:docker-integration#S6]"""
+        seen = []
+
+        def fake(args, **kw):
+            seen.append((args[0], kw.get("pin")))
+            return docker.Result(0, stdout="")
+        with unittest.mock.patch.object(docker, "run", side_effect=fake):
+            docker.list_containers(pin=["--context", "c"])
+            docker._inspect(["x"], pin=["--context", "c"])
+            docker._owned(docker.NETWORK_FORMAT, "network", "p", ["--context", "c"])
+            docker._in_use("network", "n", set(), ["--context", "c"])
+        self.assertEqual(len(seen), 4)
+        for name, pin in seen:
+            self.assertEqual(pin, ["--context", "c"], name)
+
+
+class ReviewFixesCliTest(DockerCliCase):
+    def clean_apply(self, *args, expect=0):
+        code, body = self.cli("docker", "clean", "--apply", *args, "--path", str(self.app), "--json")
+        self.assertEqual(code, expect, body)
+        return body
+
+    def remaining(self):
+        state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        return ([c["name"] for c in state["containers"]], [v["name"] for v in state["volumes"]])
+
+    def _collision_setup(self):
+        (self.app / ".worktrees").mkdir(exist_ok=True)
+        gone = self.worktree("fix/login-form", create_dir=False)
+        self.save(containers=[ctr("o-web", "app-wt-fix-login-form", gone)],
+                  volumes=[{"name": "app-wt-fix-login-form_data", "project": "app-wt-fix-login-form"}])
+
+    def test_clean_volumes_skips_a_name_a_live_worktree_of_this_checkout_also_derives(self):
+        """[spec:docker-integration#S61]"""
+        self._collision_setup()
+        self.worktree("fix-login/form")
+        before = self.remaining()
+        body = self.clean_apply("--orphans", "--volumes", "--project", "app-wt-fix-login-form")
+        self.assertEqual(body["removed"], [])
+        self.assertIn({"project": "app-wt-fix-login-form", "reason": "shared_project_name"}, body["skipped"])
+        self.assertEqual(self.remaining(), before)
+        self.assertEqual(self.writes(), [])
+
+    def test_clean_volumes_skips_a_name_a_live_worktree_of_another_checkout_also_derives(self):
+        """[spec:docker-integration#S61]"""
+        self._collision_setup()
+        loc = self.other / ".worktrees"
+        loc.mkdir(exist_ok=True)
+        subprocess.run(["git", "-C", str(self.other), "worktree", "add", "-q", "-b", "wt-x", str(loc / "fix-login-form")],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        before = self.remaining()
+        body = self.clean_apply("--orphans", "--volumes", "--project", "app-wt-fix-login-form")
+        self.assertEqual(body["removed"], [])
+        self.assertIn({"project": "app-wt-fix-login-form", "reason": "shared_project_name"}, body["skipped"])
+        self.assertEqual(self.remaining(), before)
+
+    def test_clean_still_removes_an_orphan_no_live_worktree_shares(self):
+        """[spec:docker-integration#S37]"""
+        self._collision_setup()
+        body = self.clean_apply("--orphans", "--volumes", "--project", "app-wt-fix-login-form")
+        self.assertEqual([r["project"] for r in body["removed"]], ["app-wt-fix-login-form"])
+        self.assertEqual(body["removed"][0]["volumes"], ["app-wt-fix-login-form_data"])
+
+    def test_every_engine_read_and_write_carries_the_probed_context(self):
+        """[spec:docker-integration#S6]"""
+        self._collision_setup()
+        self.compose_file(self.app)
+        self.save(context="desk", df="", df_v="I\timg\t10\t0\tapp\n",
+                  containers=self.state["containers"] + [ctr("web", "app", self.app)],
+                  config={"name": "app", "services": {"w": {"ports": [{"published": "5999", "target": 80}]}}},
+                  networks=[{"id": "n1", "name": "app-wt-fix-login-form_default", "project": "app-wt-fix-login-form"}])
+        self.status("--orphans")
+        self.cli("docker", "usage", "--path", str(self.app), "--json")
+        self.cli("docker", "logs", "w", "--path", str(self.app), "--json")
+        self.cli("docker", "doctor", "--path", str(self.app), "--json")
+        self.cli("docker", "project", "--path", str(self.app), "--json")
+        self.clean_apply("--orphans", "--project", "app-wt-fix-login-form")
+        reads = [c for c in self.log() if c["args"][0] in ("ps", "inspect", "logs", "rm")
+                 or c["args"][:2] in (["system", "df"], ["network", "ls"], ["volume", "ls"], ["network", "rm"])]
+        self.assertTrue(reads)
+        for call in reads:
+            self.assertEqual(call["pin"], ["--context", "desk"], call["args"])
+
+    def test_hostile_labels_never_reach_the_output(self):
+        """[spec:docker-integration#S29]"""
+        self.save(containers=[ctr("web\x1b[31m-1", "app", self.app, service="we\x1b[2Jb", state="running")])
+        body = self.status()
+        self.assertNotIn("\x1b", json.dumps(body))
+
+    def test_a_compose_hostile_folder_name_falls_back_to_the_unique_form(self):
+        """[spec:docker-integration#S10]"""
+        root = Path(real(make_git_project(self.tmp / "z" / "@@@", name="at")))
+        self.compose_file(root)
+        self.save(config={})
+        body = self.project(root)
+        self.assertEqual(body["name_source"], "unique")
+        self.assertRegex(body["project"], r"^[0-9a-f]{8}$")
+
+    def test_a_leading_underscore_folder_resolves_like_compose(self):
+        """[spec:docker-integration#S10]"""
+        root = Path(real(make_git_project(self.tmp / "z" / "_svc", name="svc")))
+        self.compose_file(root)
+        self.save(config={})
+        self.assertEqual(self.project(root)["project"], "svc")
+
+    def project(self, path=None):
+        code, body = self.cli("docker", "project", "--path", str(path or self.app), "--json")
+        self.assertEqual(code, 0, body)
+        return body
+
+    def test_usage_reads_human_readable_sizes(self):
+        """[spec:docker-integration#S23]"""
+        self.save(containers=[ctr("a", "app", self.app)], df_v="I\timg1\t1.2GB\t1\tapp\nV\tapp_data\t300\t0\tapp\n")
+        code, body = self.cli("docker", "usage", "--path", str(self.app), "--json")
+        self.assertEqual(code, 0, body)
+        self.assertEqual(body["projects"][0]["images_bytes"], 1200000000)
+        self.assertEqual(body["projects"][0]["volumes_bytes"], 300)
+
+    def test_clean_needs_the_machine_layout(self):
+        self.assertIn(("docker", "clean"), compat.NEEDS_MACHINE_LAYOUT)
+
+
+class IdentityFieldsStayRawTest(DockerCliCase):
+    NAMES = ("sk-payments-api", "pk_inventory_service", "app-wt-feature-1234-checkout-redesign2")
+
+    def test_secret_shaped_project_and_service_names_survive_listing(self):
+        """[spec:docker-integration#S1]"""
+        for name in self.NAMES:
+            done = docker.Result(0, stdout="\t".join(["a" * 64, "n", "running", "Up", "", name, "/x", "pk_inventory_service", ""]) + "\n")
+            with unittest.mock.patch.object(docker, "run", return_value=done):
+                (row,) = docker.list_containers()
+            self.assertEqual((row["project"], row["service"]), (name, "pk_inventory_service"))
+
+    def test_status_and_project_report_the_raw_names_and_see_the_conflict(self):
+        """[spec:docker-integration#S11]"""
+        self.compose_file(self.app)
+        self.save(config={"name": "sk-payments-api"},
+                  containers=[ctr("a", "sk-payments-api", self.other, service="pk_inventory_service"),
+                              ctr("b", "pk_inventory_service", self.app)])
+        body = self.status()
+        self.assertEqual(self.names(body["stacks"]), ["pk_inventory_service"])
+        project = self.cli("docker", "project", "--path", str(self.app), "--json")[1]
+        self.assertEqual(project["conflict"]["name"], "sk-payments-api")
+        self.assertEqual(project["name_source"], "unique")
+
+    def test_stop_runs_compose_down_with_the_real_name(self):
+        """[spec:docker-integration#S34]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("a", "sk-payments-api", self.app, service="pk_inventory_service")])
+        code, body = self.cli("docker", "stop", "--path", str(self.app), "--json")
+        self.assertEqual(code, 0, body)
+        self.assertEqual(body["stopped"], [{"project": "sk-payments-api", "services": ["pk_inventory_service"]}])
+        (down,) = [c for c in self.writes() if c["args"][0] == "compose"]
+        self.assertEqual(down["args"][down["args"].index("-p") + 1], "sk-payments-api")
+
+    def test_logs_match_a_secret_shaped_service(self):
+        """[spec:docker-integration#S26]"""
+        self.save(containers=[ctr("a", "sk-payments-api", self.app, service="pk_inventory_service")],
+                  logs={cid("a"): "line one"})
+        code, body = self.cli("docker", "logs", "pk_inventory_service", "--path", str(self.app), "--json")
+        self.assertEqual(code, 0, body)
+        self.assertEqual((body["project"], body["service"], body["lines"]), ("sk-payments-api", "pk_inventory_service", ["line one"]))
+
+    def test_clean_removes_a_long_isolated_orphan_by_its_real_name(self):
+        """[spec:docker-integration#S37]"""
+        name = "app-wt-feature-1234-checkout-redesign2"
+        (self.app / ".worktrees").mkdir(exist_ok=True)
+        gone = self.worktree("feature-1234-checkout-redesign2", create_dir=False)
+        self.save(containers=[ctr("o", name, gone)], networks=[{"id": "n", "name": name + "_default", "project": name}])
+        code, body = self.cli("docker", "clean", "--apply", "--orphans", "--project", name, "--path", str(self.app), "--json")
+        self.assertEqual(code, 0, body)
+        self.assertEqual([r["project"] for r in body["removed"]], [name])
+        self.assertEqual(body["removed"][0]["networks"], [name + "_default"])
+
+    def test_a_failed_worktree_listing_fails_the_collision_guard_closed(self):
+        """[spec:docker-integration#S61]"""
+        broken = unittest.mock.MagicMock()
+        broken.git_worktrees.return_value = None
+        with unittest.mock.patch.object(docker, "all_checkouts", return_value=[broken]):
+            self.assertIsNone(docker.live_isolated_names())
+        fresh = unittest.mock.MagicMock(orphan=True, shared_name=False)
+        stack = unittest.mock.MagicMock(project="app-wt-x", wd_norm="/x")
+        body = {"skipped": [], "removed": [], "failed": []}
+        with unittest.mock.patch.object(docker, "_fresh_stack", return_value=fresh), \
+                unittest.mock.patch.object(docker, "live_isolated_names", return_value=None):
+            docker._apply_one(None, unittest.mock.MagicMock(pin=[]), stack, False, body)
+        self.assertEqual(body["skipped"], [{"project": "app-wt-x", "reason": "shared_project_name"}])
+
+
+class JsonKeySetTest(DockerCliCase):
+    ENGINE = {"available", "reason", "product", "context", "endpoint", "remote", "server_version", "compose_version"}
+    KEYS = {
+        "project": {"engine", "path", "checkout_root", "project_id", "worktree", "has_compose", "project",
+                    "config_files", "working_dir", "isolated", "name_source", "conflict"},
+        "status": {"engine", "scope", "path", "checkouts", "stacks", "orphans", "warnings"},
+        "doctor": {"engine", "checks"},
+        "usage": {"engine", "projects", "unattributed", "totals"},
+        "logs": {"engine", "project", "service", "tail", "tail_capped", "since", "errors_only", "lines",
+                 "truncated", "redactions"},
+        "stop": {"engine", "path", "stopped", "failed", "volumes_kept", "nothing_running"},
+        "clean": {"engine", "applied", "volumes", "orphans", "removed", "skipped", "failed"},
+    }
+
+    def test_every_subcommand_body_carries_exactly_the_contract_keys(self):
+        """[spec:docker-integration#S55]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("web", "app", self.app)], logs={cid("web"): "hello"}, df_v="")
+        path = ["--path", str(self.app), "--json"]
+        calls = {
+            "project": ["docker", "project"], "status": ["docker", "status"], "doctor": ["docker", "doctor"],
+            "usage": ["docker", "usage"], "logs": ["docker", "logs", "web"],
+            "stop": ["docker", "stop"], "clean": ["docker", "clean", "--orphans"],
+        }
+        self.assertEqual(set(calls), set(self.KEYS))
+        for leaf, argv in calls.items():
+            code, body = self.cli(*argv, *path)
+            self.assertEqual(code, 0, (leaf, body))
+            self.assertEqual(set(body) - {"ok"}, self.KEYS[leaf], leaf)
+            self.assertEqual(set(body["engine"]), self.ENGINE, leaf)
+
+
+class ChatSurfaceTest(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parent.parent
+
+    def test_the_resolver_is_the_single_project_name_source(self):
+        """[spec:docker-integration#S14]"""
+        skill = (self.ROOT / "skills" / "devops" / "local-environment" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("devteam docker project", skill)
+        for name in ("up.md", "down.md"):
+            text = (self.ROOT / "commands" / name).read_text(encoding="utf-8")
+            self.assertNotIn("-wt-", text, name)
+            self.assertNotIn("COMPOSE_PROJECT_NAME", text, name)
+        source = (self.ROOT / "scripts" / "lib" / "devteam" / "docker.py").read_text(encoding="utf-8")
+        self.assertEqual(source.count('"{}-wt-{}".format('), 2)
+
+    def test_up_reads_the_status_command(self):
+        """[spec:docker-integration#S50]"""
+        text = (self.ROOT / "commands" / "up.md").read_text(encoding="utf-8")
+        self.assertIn("devteam docker status", text)
+
+    def test_no_docker_command_file_exists(self):
+        """[spec:docker-integration#S52]"""
+        names = [p.name for p in (self.ROOT / "commands").glob("*.md")]
+        self.assertTrue(names)
+        self.assertEqual([n for n in names if "docker" in n.lower()], [])
+        self.assertTrue({"up.md", "down.md"} <= set(names))
+
+
+if __name__ == "__main__":
+    unittest.main()

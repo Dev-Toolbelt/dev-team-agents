@@ -1049,6 +1049,9 @@ class PreSplitStoreTest(ClientGateTestCase):
         ("cred", "local", "copy-value"),
         ("notifications", "watch"),
         ("tasks", "watch"),
+        # `docker clean` is a store-neutral write, not in `compat.READ_ONLY`, so the read sweep never
+        # runs it; its `NEEDS_MACHINE_LAYOUT` entry stands on the reason written beside it.
+        ("docker", "clean"),
     }
 
     def setUp(self):

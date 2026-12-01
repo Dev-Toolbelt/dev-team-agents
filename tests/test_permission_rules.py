@@ -51,6 +51,42 @@ WORKFLOW_READS = [
     "devteam workflow export abc --to /tmp/kit.zip",
 ]
 
+DOCKER_WRITES = [
+    "devteam docker stop",
+    "devteam docker stop --json --path /tmp/x",
+    "devteam docker stop web --json",
+    "devteam docker clean --apply",
+    "devteam docker clean --apply --json --path /tmp/x",
+]
+DOCKER_READS = [
+    "devteam docker status",
+    "devteam docker status --hint --path /tmp/x",
+    "devteam docker status --orphans --json",
+    "devteam docker logs web --json",
+    "devteam docker doctor --json",
+    "devteam docker clean",
+    "devteam docker clean --orphans",
+    "devteam docker clean --orphans --json",
+]
+DOCKER_CODEX_PATTERNS = (
+    'pattern = ["devteam", "docker", "stop"]',
+    'pattern = ["devteam", "docker", "clean", "--apply"]',
+)
+DOCKER_CLAUDE_RULES = {
+    "Bash(devteam docker stop)", "Bash(devteam docker stop *)",
+    "Bash(devteam docker clean --apply)", "Bash(devteam docker clean --apply *)",
+}
+
+#: How each provider's rule decides whether a command line is a Docker write: Claude and opencode by
+#: glob, Codex by word prefix. A provider added to ALL_PROVIDERS with no entry fails the test.
+DOCKER_RULE_MATCHERS = {
+    "claude": lambda command: any(glob_matches(p, command) for p in permissions.command_patterns()),
+    "opencode": lambda command: any(glob_matches(p, command) for p in permissions.command_patterns()),
+    "codex": lambda command: any(
+        shlex.split(command)[:len(prefix.split())] == prefix.split() for prefix in permissions.DOCKER_WRITE_PREFIXES
+    ),
+}
+
 #: How each provider's rule decides whether a command line is a workflow run: Claude and opencode
 #: by glob, Codex by word prefix. A provider added to ALL_PROVIDERS with no entry fails the test.
 WORKFLOW_RULE_MATCHERS = {
@@ -98,6 +134,18 @@ def rules_in(provider, root):
     return not permissions.opencode_findings(data)
 
 
+def docker_rule_in(provider, root):
+    """True when the provider's rule file carries both Docker write ask rules."""
+    text = (root / RULE_FILES[provider]).read_text(encoding="utf-8")
+    if provider == "codex":
+        return all(pattern in text for pattern in DOCKER_CODEX_PATTERNS) and text.count('decision = "prompt"') >= 2
+    data = json.loads(text)
+    if provider == "claude":
+        return DOCKER_CLAUDE_RULES <= set(data["permissions"]["ask"])
+    bash = data["permission"]["bash"]
+    return all(bash.get(rule[len("Bash("):-1]) == "ask" for rule in DOCKER_CLAUDE_RULES)
+
+
 def workflow_rule_in(provider, root):
     """True when the provider's rule file carries the `devteam workflow run` ask rule."""
     text = (root / RULE_FILES[provider]).read_text(encoding="utf-8")
@@ -143,10 +191,49 @@ class RuleTextTest(unittest.TestCase):
     def test_codex_workflow_run_rule_is_a_prefix_prompt_and_leaves_reads_out(self):
         text = permissions.codex_rules([])
         self.assertIn('pattern = ["devteam", "workflow", "run"]', text)
-        self.assertEqual(text.count("prefix_rule("), 1)
+        self.assertEqual(text.count("prefix_rule("), 3)  # workflow run + the two docker writes
         self.assertEqual(text, permissions.codex_rules([]))
         for sub in permissions.UNPROMPTED_WORKFLOW:
             self.assertRegex(text, r'not_match = \[[^\]]*"devteam workflow {} static-site"'.format(sub))
+
+    def test_every_provider_rule_matches_each_docker_write_and_no_docker_read(self):  # [spec:docker-integration#S41]
+        self.assertEqual(set(DOCKER_RULE_MATCHERS), set(providers.ALL_PROVIDERS))
+        for provider in providers.ALL_PROVIDERS:
+            matches = DOCKER_RULE_MATCHERS[provider]
+            for command in DOCKER_WRITES:
+                with self.subTest(provider=provider, command=command):
+                    self.assertTrue(matches(command))
+            for command in DOCKER_READS:
+                with self.subTest(provider=provider, command=command):
+                    self.assertFalse(matches(command))
+
+    def test_the_docker_rule_text_is_exactly_the_contract(self):  # [spec:docker-integration#S41]
+        self.assertTrue(DOCKER_CLAUDE_RULES <= set(permissions.CLAUDE_ASK_RULES))
+        self.assertTrue({rule[len("Bash("):-1] for rule in DOCKER_CLAUDE_RULES} <= set(permissions.OPENCODE_ASK_RULES))
+        text = permissions.codex_rules([])
+        for pattern in DOCKER_CODEX_PATTERNS:
+            self.assertIn(pattern, text)
+        self.assertRegex(text, r'not_match = \[[^\]]*"devteam docker clean --orphans"')
+
+    def test_opencode_keeps_the_docker_rules_last_after_a_broader_allow(self):
+        data = {"permission": {"bash": {"devteam *": "allow"}}}
+        permissions.merge_opencode(data)
+        keys = list(data["permission"]["bash"])
+        self.assertEqual(keys[0], "devteam *")
+        for rule in ("devteam docker stop", "devteam docker stop *", "devteam docker clean --apply", "devteam docker clean --apply *"):
+            self.assertEqual(data["permission"]["bash"][rule], "ask")
+            self.assertGreater(keys.index(rule), keys.index("devteam *"))
+        self.assertEqual(permissions.opencode_findings(data), [])
+
+    def test_unmerge_removes_the_docker_rules_too(self):
+        claude = {"permissions": {"ask": ["Bash(rm *)"]}}
+        permissions.merge_claude(claude)
+        permissions.unmerge_claude(claude)
+        self.assertEqual(claude, {"permissions": {"ask": ["Bash(rm *)"]}})
+        opencode = {"permission": {"bash": {"devteam *": "allow"}}}
+        permissions.merge_opencode(opencode)
+        permissions.unmerge_opencode(opencode)
+        self.assertEqual(opencode, {"permission": {"bash": {"devteam *": "allow"}}})
 
     def test_only_the_form_the_rules_match_is_a_canonical_run(self):
         self.assertTrue(permissions.is_canonical_workflow_run(["workflow", "run", "static-site", "--json"]))
@@ -188,7 +275,7 @@ class RuleTextTest(unittest.TestCase):
     def test_codex_rules_name_every_callable_integration_and_carry_examples(self):
         text = permissions.codex_rules(["cloudflare", "zeta"])
         self.assertTrue(text.startswith(permissions.CODEX_RULES_MARKER))
-        self.assertEqual(text.count("prefix_rule("), 3)  # two integrations + workflow run
+        self.assertEqual(text.count("prefix_rule("), 5)  # two integrations + workflow run + two docker writes
         self.assertIn('decision = "prompt"', text)
         for method in permissions.WRITE_METHODS:
             self.assertIn("devteam integration call zeta {} /example --allow-write".format(method), text)
@@ -361,6 +448,7 @@ class ProviderAskRulesTest(StoreTestCase):
                 result = bind.bind(root, provider_names=[provider])
                 self.assertTrue(rules_in(provider, root), provider)
                 self.assertTrue(workflow_rule_in(provider, root), "no workflow run rule for {}".format(provider))
+                self.assertTrue(docker_rule_in(provider, root), "no docker write rules for {}".format(provider))
                 first = rule_file.read_text(encoding="utf-8")
 
                 bind.bind(root, provider_names=[provider])
