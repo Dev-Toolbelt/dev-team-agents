@@ -496,7 +496,10 @@ class StatusTest(DockerCliCase):
         lookalike = self.app / ".worktrees2" / "x"
         self.save(containers=[ctr("s", "app2", sibling), ctr("l", "app-wt-x", lookalike)])
         body = self.status("--orphans")
-        self.assertEqual((body["stacks"], body["orphans"]), ([], []))
+        # The string-prefix sibling stays unattributed. The lookalike lies inside the checkout, so it belongs to it
+        # (ADR-0085 rule 8), but it is not under the worktree location and never an orphan.
+        self.assertEqual(self.names(body["stacks"]), ["app-wt-x"])
+        self.assertEqual((body["stacks"][0]["worktree"], body["stacks"][0]["orphan"], body["orphans"]), (None, False, []))
 
     def test_symlinked_checkout_path_is_attributed(self):
         """[spec:docker-integration#S47]"""
