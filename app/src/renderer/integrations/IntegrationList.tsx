@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import type { EnvironmentReport, IntegrationView, ProjectId } from '../../shared/api.js';
 import { Empty, Loading, Problem } from '../Problem.js';
 import { IntegrationCard, type IntegrationMode } from './IntegrationCard.js';
+import { IntegrationGrid } from './IntegrationGrid.js';
 import { useIntegrationList } from './useIntegrationList.js';
 
 /**
@@ -77,7 +78,8 @@ export function IntegrationCards({
           <Empty>No integrations are available in this version of dev-team-agents.</Empty>
         </div>
       ) : (
-        views.map((view) => (
+        <IntegrationGrid label="Integrations">
+          {views.map((view) => (
           <IntegrationCard
             key={view.name}
             mode={mode}
@@ -89,10 +91,10 @@ export function IntegrationCards({
             onRunningChange={hook.cardRunning}
             open={hook.openCards[view.name] ?? false}
             onOpenChange={hook.setCardOpen}
-            lockedReason={hook.lockedReason(view.name)}
             onConnectAccount={onConnectAccount}
           />
-        ))
+          ))}
+        </IntegrationGrid>
       )}
     </div>
   );

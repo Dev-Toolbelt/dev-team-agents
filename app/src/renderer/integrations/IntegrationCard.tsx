@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Hint } from '@/components/ui/tooltip';
 import type { EnvironmentReport, IntegrationTestResult, IntegrationView, OperationResult, ProjectId } from '../../shared/api.js';
-import { CardShell } from '../cards/CardShell.js';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 import { gateFor } from '../cards/gate.js';
 import { StatusFacts } from '../cards/StatusFacts.js';
 import { Problem } from '../Problem.js';
@@ -13,6 +14,7 @@ import { SaveBar } from '../SaveBar.js';
 import { unreachable, useAction } from '../useOperation.js';
 import { INTEGRATION_COMMANDS } from '../writeActionGating.js';
 import { FieldRow } from './FieldRow.js';
+import { IntegrationDialog } from './IntegrationDialog.js';
 import { IntegrationLogo } from './IntegrationLogo.js';
 import { changedValues, fieldStates, standingOf, type FieldDrafts } from './model.js';
 import { TokenInput } from './TokenInput.js';
@@ -70,7 +72,6 @@ export function IntegrationCard({
   onRunningChange,
   open,
   onOpenChange,
-  lockedReason,
   onConnectAccount,
 }: {
   mode: IntegrationMode;
@@ -82,7 +83,6 @@ export function IntegrationCard({
   onRunningChange: (name: string, count: number) => void;
   open: boolean;
   onOpenChange: (name: string, open: boolean) => void;
-  lockedReason: string | null;
   /** Project mode: take the person to the account tab to connect. */
   onConnectAccount?: (() => void) | undefined;
 }) {
@@ -219,6 +219,14 @@ export function IntegrationCard({
     setSaved(`${view.title} is disconnected. The token was removed; the settings are kept.`);
   }
 
+  function discard() {
+    setDrafts({});
+    setToken('');
+    setReplacing(false);
+    setPartial(null);
+    setSaved(null);
+  }
+
   const reasonFor = (gate: ReturnType<typeof gateFor>) => (gate.withheld ? `Withheld: ${gate.reason}` : null);
   const testReason =
     reasonFor(testGate) ?? (!view.auth.has_token ? 'Connect first: there is no token to test.' : dirtyCount > 0 ? 'Save or discard changes first.' : null);
@@ -257,18 +265,43 @@ export function IntegrationCard({
   );
 
   return (
-    <CardShell
-      titleId={`${uid}-title`}
-      title={view.title}
-      icon={<IntegrationLogo name={name} />}
-      description={view.description}
-      standing={standing}
-      notices={notices}
-      dataAttr={{ 'data-integration': name }}
-      open={open}
-      onOpenChange={(next) => onOpenChange(name, next)}
-      lockedReason={lockedReason}
-    >
+    <li data-integration={name} className="min-w-0">
+      <section aria-labelledby={`${uid}-title`} className="relative flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground shadow-sm transition-colors hover:bg-muted/50 has-[button:focus-visible]:ring-[3px] has-[button:focus-visible]:ring-ring/50">
+        <div className="flex items-start justify-between gap-2">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-muted/40">
+            <IntegrationLogo name={name} />
+          </span>
+          <Badge variant={standing.variant} className={cn('font-normal', standing.className)}>
+            {standing.label}
+          </Badge>
+        </div>
+        <div className="min-w-0 space-y-1">
+          <h3 id={`${uid}-title`} className="font-semibold">
+            <button
+              type="button"
+              className="text-left outline-none after:absolute after:inset-0 after:rounded-xl after:content-['']"
+              aria-haspopup="dialog"
+              aria-label={`Open ${view.title} settings`}
+              onClick={() => onOpenChange(name, true)}
+            >
+              {view.title}
+            </button>
+          </h3>
+          <p className="line-clamp-3 text-sm text-muted-foreground">{view.description}</p>
+        </div>
+        {notices}
+      </section>
+      <IntegrationDialog
+        open={open}
+        onClose={() => onOpenChange(name, false)}
+        title={view.title}
+        icon={<IntegrationLogo name={name} />}
+        description={view.description}
+        standing={standing}
+        dirtyCount={dirtyCount}
+        running={running}
+        onDiscard={discard}
+      >
       <div className="space-y-2 border-t px-5 py-4">
         <h4 className="text-sm font-medium">{isAccount ? 'Connection' : 'Account'}</h4>
         {accountReadout ? (
@@ -407,12 +440,7 @@ export function IntegrationCard({
           saving={saving}
           canSave={canSave}
           withheld={saveGate.withheld ? saveGate.reason : null}
-          onDiscard={() => {
-            setDrafts({});
-            setToken('');
-            setReplacing(false);
-            setPartial(null);
-          }}
+          onDiscard={discard}
           onSave={() => void save()}
         />
       </div>
@@ -454,6 +482,7 @@ export function IntegrationCard({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </CardShell>
+      </IntegrationDialog>
+    </li>
   );
 }

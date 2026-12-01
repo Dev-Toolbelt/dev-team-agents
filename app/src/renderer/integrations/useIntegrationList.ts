@@ -76,7 +76,6 @@ export function useIntegrationList(
   const [running, setRunning] = useState<Readonly<Record<string, number>>>({});
   const track = useCallback(
     (set: React.Dispatch<React.SetStateAction<Readonly<Record<string, number>>>>) => (name: string, count: number) => {
-      if (count > 0) setCardOpen(name, true);
       set((previous) => {
         if ((previous[name] ?? 0) === count) return previous;
         const next = { ...previous };
@@ -85,7 +84,7 @@ export function useIntegrationList(
         return next;
       });
     },
-    [setCardOpen],
+    [],
   );
   const cardDirty = useCallback((name: string, count: number) => track(setDirty)(name, count), [track]);
   const cardRunning = useCallback((name: string, count: number) => track(setRunning)(name, count), [track]);
@@ -97,8 +96,6 @@ export function useIntegrationList(
   const list = lastGood.current;
   const views = list === null ? [] : list.integrations.map((view) => patches[view.name]?.view ?? view);
   const reloadProblem = state.phase === 'done' && !state.result.ok ? state.result : null;
-  const lockedReason = (name: string): string | null =>
-    (dirty[name] ?? 0) > 0 ? 'Save or discard changes first' : (running[name] ?? 0) > 0 ? 'An operation is running' : null;
 
-  return { state, list, views, refreshing, reload, reloadProblem, replace, openCards, setCardOpen, cardDirty, cardRunning, lockedReason };
+  return { state, list, views, refreshing, reload, reloadProblem, replace, openCards, setCardOpen, cardDirty, cardRunning };
 }
