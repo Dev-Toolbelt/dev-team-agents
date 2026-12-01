@@ -1466,6 +1466,205 @@ export type DockerActionAnswer<T> = { readonly outcome: 'cancelled' } | { readon
 /** `docker:openPort`: `ok: false` carries the main process's reason for refusing. */
 export type DockerOpenPortAnswer = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
+// ── per-project Git tab (read-only; docs/development/git-integration-app-tab.md) ─────────────────
+
+/** One entry of `git worktrees`. `dirty_count`/`ahead`/`behind` are `null` when the worktree was not checked (cap) or has no upstream. */
+export interface GitWorktree {
+  readonly path: string;
+  readonly display_path: string;
+  readonly main: boolean;
+  readonly branch: string | null;
+  /** The checked-out commit, or `null` for an unborn branch. */
+  readonly head: string | null;
+  readonly detached: boolean;
+  readonly locked: boolean;
+  readonly locked_reason: string | null;
+  readonly prunable: boolean;
+  readonly prunable_reason: string | null;
+  readonly devteam_task: boolean;
+  readonly dirty_count: number | null;
+  readonly ahead: number | null;
+  readonly behind: number | null;
+  readonly upstream: string | null;
+}
+
+/** `git worktrees --json`. `reason` is set when `available` is false (`git_missing`, `not_a_repository`, `timeout`, …). */
+export interface GitWorktrees {
+  readonly available: boolean;
+  readonly reason: string | null;
+  readonly common_dir: string;
+  readonly worktree_root: string;
+  readonly worktrees: readonly GitWorktree[];
+  readonly truncated: boolean;
+}
+
+/** `M`, `A`, `D`, `R`, `C`, `T`, `U` or `?`; the CLI's single-letter change code. */
+export type GitChangeLetter = string;
+
+/** A changed file in `git status` or `git commit`. `additions`/`deletions` are `null` when git gave no count (binary, untracked, conflicted). */
+export interface GitFileChange {
+  readonly path: string;
+  readonly orig_path: string | null;
+  readonly change: GitChangeLetter;
+  readonly additions: number | null;
+  readonly deletions: number | null;
+  readonly binary: boolean;
+}
+
+export type GitOperation = 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'bisect';
+
+/** `git status --json`. */
+export interface GitStatus {
+  readonly available: boolean;
+  readonly reason: string | null;
+  readonly worktree: string;
+  /** `sha` is `null` before the first commit. */
+  readonly head: { readonly branch: string | null; readonly sha: string | null; readonly detached: boolean };
+  /** `ahead`/`behind` are `null` when git gave no count (the upstream is gone). */
+  readonly upstream: { readonly name: string; readonly ahead: number | null; readonly behind: number | null } | null;
+  readonly operation: GitOperation | null;
+  readonly staged: readonly GitFileChange[];
+  readonly unstaged: readonly GitFileChange[];
+  readonly untracked: readonly GitFileChange[];
+  readonly conflicted: readonly GitFileChange[];
+  readonly truncated: boolean;
+}
+
+export interface GitLocalBranch {
+  readonly name: string;
+  readonly sha: string;
+  readonly subject: string;
+  readonly committed_at: string | null;
+  readonly upstream: string | null;
+  readonly ahead: number | null;
+  readonly behind: number | null;
+  readonly gone: boolean;
+  /** The worktree that has this branch checked out, or `null`. */
+  readonly worktree: string | null;
+}
+
+export interface GitRemoteBranch {
+  readonly remote: string;
+  readonly name: string;
+  readonly sha: string;
+  readonly subject: string;
+  readonly committed_at: string | null;
+}
+
+/** `git branches --json`. `current` is relative to the selected worktree. */
+export interface GitBranches {
+  /** `false` with a `reason` (`timeout`, `git_too_old`, …) when git could not be read; the lists are then empty. */
+  readonly available: boolean;
+  readonly reason: string | null;
+  readonly current: string | null;
+  readonly detached: boolean;
+  readonly default_remote_head: string | null;
+  readonly local: readonly GitLocalBranch[];
+  readonly remote: readonly GitRemoteBranch[];
+  readonly fetched_at: string | null;
+  readonly truncated: boolean;
+}
+
+export interface GitCommitSummary {
+  readonly sha: string;
+  readonly short: string;
+  readonly parents: readonly string[];
+  readonly author_name: string;
+  readonly authored_at: string;
+  readonly committed_at: string;
+  readonly subject: string;
+}
+
+/**
+ * `git log --json`: one page, anchored to `tip`. `tip` is `null` for an unborn branch (`commits` is then
+ * empty) and for an unavailable view (`available: false`, `reason` says why).
+ */
+export interface GitLogPage {
+  readonly available: boolean;
+  readonly reason: string | null;
+  readonly ref: string | null;
+  readonly tip: string | null;
+  readonly query: string | null;
+  readonly commits: readonly GitCommitSummary[];
+  readonly next_skip: number | null;
+  readonly scanned: number;
+  readonly has_more: boolean;
+}
+
+/** `git commit --json`. When `available` is false, `sha` is `''` and the lists are empty. */
+export interface GitCommitDetail {
+  readonly available: boolean;
+  readonly reason: string | null;
+  readonly sha: string;
+  readonly short: string;
+  readonly parents: readonly string[];
+  readonly author_name: string;
+  readonly authored_at: string;
+  readonly committer_name: string;
+  readonly committed_at: string;
+  readonly message: string;
+  readonly compared_to: 'parent' | 'first_parent' | 'root';
+  readonly files: readonly GitFileChange[];
+  readonly truncated: boolean;
+}
+
+/** `git diff --json`. `text` is untrusted: render it as plain text only. When `available` is false, `path` and `text` are `''`. */
+export interface GitDiff {
+  readonly available: boolean;
+  readonly reason: string | null;
+  readonly path: string;
+  readonly orig_path: string | null;
+  readonly binary: boolean;
+  readonly untracked: boolean;
+  readonly text: string;
+  readonly lines: number;
+  readonly truncated: boolean;
+}
+
+export type GitDiffTarget =
+  | { readonly kind: 'commit'; readonly sha: string }
+  | { readonly kind: 'staged' }
+  | { readonly kind: 'unstaged' };
+
+/** What `git:log` takes. `ref` omitted means the worktree's HEAD; `tip` omitted starts a new listing. */
+export interface GitLogRequest {
+  readonly ref?: string;
+  readonly tip?: string;
+  readonly skip: number;
+  readonly query?: string;
+}
+
+export type GitPrState = 'open' | 'closed' | 'merged' | 'all';
+
+export interface GitPr {
+  readonly number: number;
+  readonly title: string;
+  readonly author: string | null;
+  readonly state: string;
+  readonly draft: boolean;
+  readonly head: string | null;
+  readonly base: string | null;
+  readonly created_at: string | null;
+  readonly updated_at: string | null;
+  readonly url: string;
+}
+
+/** `git prs --json`. `source` is `null` when no source could answer; `reason` then says why. */
+export interface GitPrs {
+  readonly available: boolean;
+  readonly source: 'integration' | 'gh' | null;
+  readonly reason: string | null;
+  /** `<owner>/<name>`. */
+  readonly repository: string | null;
+  /** The `origin` host (`gitlab.com`), when the remote has one; names the host when it is not GitHub. */
+  readonly host: string | null;
+  readonly prs: readonly GitPr[];
+  readonly truncated: boolean;
+}
+
+/** `git:openPr`: `ok: false` carries the main process's reason for refusing. */
+export type GitOpenPrAnswer = { readonly ok: true } | { readonly ok: false; readonly message: string };
+
 export interface DevteamBridge {
   readonly buildInfo: () => Promise<BuildInfo>;
   readonly environment: () => Promise<EnvironmentReport>;
@@ -1837,6 +2036,25 @@ export interface DevteamBridge {
   readonly dockerCleanOrphans: (projectId: ProjectId, wantVolumes: boolean) => Promise<OperationResult<DockerActionAnswer<DockerCleanBody>>>;
   /** Opens `http://localhost:<hostPort>` of a port in the last status, in the OS browser; anything else is refused. */
   readonly dockerOpenPort: (projectId: ProjectId, service: string, hostPort: number) => Promise<DockerOpenPortAnswer>;
+
+  // Per-project Git tab. Every call is a read: no channel can cause a git write. The renderer names a project id
+  // and values the main process re-validates against the last bodies it returned (worktree, ref, sha, path, query).
+  /** `git worktrees`. Also the list `gitStatus`/`gitBranches`/`gitLog` accept a worktree path from. */
+  readonly gitWorktrees: (projectId: ProjectId) => Promise<OperationResult<GitWorktrees>>;
+  /** `git status` of a worktree listed by the last `gitWorktrees`. */
+  readonly gitStatus: (projectId: ProjectId, worktree: string) => Promise<OperationResult<GitStatus>>;
+  /** `git branches` relative to a listed worktree. */
+  readonly gitBranches: (projectId: ProjectId, worktree: string) => Promise<OperationResult<GitBranches>>;
+  /** `git log`: `request.ref` must be a branch of the last `gitBranches`; `request.query` is 1-200 characters. */
+  readonly gitLog: (projectId: ProjectId, worktree: string, request: GitLogRequest) => Promise<OperationResult<GitLogPage>>;
+  /** `git commit` of a 40- or 64-character hex sha. */
+  readonly gitCommit: (projectId: ProjectId, sha: string) => Promise<OperationResult<GitCommitDetail>>;
+  /** `git diff` of one file; `path` must be in the file list of that commit or of the last status. */
+  readonly gitDiff: (projectId: ProjectId, worktree: string, target: GitDiffTarget, path: string) => Promise<OperationResult<GitDiff>>;
+  /** `git prs`. */
+  readonly gitPrs: (projectId: ProjectId, state: GitPrState) => Promise<OperationResult<GitPrs>>;
+  /** Opens the pull request with this number from the last `gitPrs`, in the OS browser; anything else is refused. */
+  readonly gitOpenPr: (projectId: ProjectId, number: number) => Promise<GitOpenPrAnswer>;
 }
 
 export type NotificationLevel = 'info' | 'warning' | 'critical';
@@ -2713,4 +2931,12 @@ export const CHANNELS = {
   dockerStop: 'devteam:docker-stop',
   dockerCleanOrphans: 'devteam:docker-clean-orphans',
   dockerOpenPort: 'devteam:docker-open-port',
+  gitWorktrees: 'git:worktrees',
+  gitStatus: 'git:status',
+  gitBranches: 'git:branches',
+  gitLog: 'git:log',
+  gitCommit: 'git:commit',
+  gitDiff: 'git:diff',
+  gitPrs: 'git:prs',
+  gitOpenPr: 'git:openPr',
 } as const;

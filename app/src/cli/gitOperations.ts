@@ -1,0 +1,385 @@
+/**
+ * The read-only Git operations of the per-project Git tab: `devteam git worktrees|status|branches|log|commit|diff|prs`
+ * through `run()`.
+ *
+ * Same discipline as `dockerOperations.ts`: every argument vector is built here from typed values as an
+ * array (never a shell string), `COMMAND_SHAPES` is consulted by `run()` before anything is spawned, and
+ * each document is checked for the keys a screen reads. `root` is a folder `main/gitIpc.ts` resolved from a
+ * registered project id; `worktree`, `ref`, `sha`, `file` and `query` were re-validated there against the
+ * bodies this layer returned earlier. A reader ignores unknown keys (additive by contract); a known key of the
+ * wrong type is reported. Strings are bounded, and the renderer treats all of them as plain text.
+ */
+
+import type {
+  GitBranches,
+  GitCommitDetail,
+  GitCommitSummary,
+  GitDiff,
+  GitDiffTarget,
+  GitFileChange,
+  GitLocalBranch,
+  GitLogPage,
+  GitLogRequest,
+  GitOperation,
+  GitPr,
+  GitPrState,
+  GitPrs,
+  GitRemoteBranch,
+  GitStatus,
+  GitWorktree,
+  GitWorktrees,
+  OperationResult,
+} from '../shared/api.js';
+import { run, type CliContext } from './operations.js';
+
+/** `^[0-9a-f]{40}$` or `^[0-9a-f]{64}$`: a full object name, as the CLI accepts one. */
+export const GIT_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+export const GIT_LOG_PAGE = 50;
+export const GIT_QUERY_MAX = 200;
+export const GIT_PR_STATES: readonly GitPrState[] = ['open', 'closed', 'merged', 'all'];
+
+const OPERATIONS: readonly GitOperation[] = ['merge', 'rebase', 'cherry-pick', 'revert', 'bisect'];
+const MAX_ROWS = 2_000;
+const MAX_FILES = 1_000;
+const MAX_WORKTREES = 100;
+/**
+ * Deadlines per command. Each is above the budget the CLI gives that command (`git_read.COMMAND_BUDGET`:
+ * 100 s worktrees and prs, 40 s log, 16 s the rest), so a slow repository answers `available: false,
+ * reason: timeout` itself before this app kills the process.
+ */
+export const GIT_WORKTREES_TIMEOUT_MS = 120_000;
+export const GIT_PRS_TIMEOUT_MS = 120_000;
+export const GIT_LOG_TIMEOUT_MS = 45_000;
+const MAX_TEXT = 4_000;
+const MAX_DIFF_TEXT = 600_000;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+const text = (value: unknown, max = MAX_TEXT): string | null => (typeof value === 'string' ? value.slice(0, max) : null);
+const str = (value: unknown, max = MAX_TEXT): string => text(value, max) ?? '';
+const count = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
+
+function rows<T>(raw: unknown, key: string, max: number, parse: (entry: unknown) => T | string): T[] | string {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) return `\`${key}\` is not an array`;
+  const out: T[] = [];
+  for (const entry of raw.slice(0, max) as unknown[]) {
+    const parsed = parse(entry);
+    if (typeof parsed === 'string') return parsed;
+    out.push(parsed);
+  }
+  return out;
+}
+
+/** Strings of an array; anything else is dropped. */
+function names(raw: unknown, max = 100): string[] {
+  return Array.isArray(raw) ? raw.filter((entry): entry is string => typeof entry === 'string').slice(0, max).map((s) => s.slice(0, MAX_TEXT)) : [];
+}
+
+// ── documents ─────────────────────────────────────────────────────────────────
+
+function availability(body: Record<string, unknown>): { available: boolean; reason: string | null } | string {
+  if (typeof body['available'] !== 'boolean') return 'no boolean `available`';
+  return { available: body['available'], reason: text(body['reason'], 200) };
+}
+
+function parseWorktree(raw: unknown): GitWorktree | string {
+  if (!isRecord(raw)) return 'a worktree is not an object';
+  if (typeof raw['path'] !== 'string' || raw['path'] === '') return 'a worktree has no string `path`';
+  return {
+    path: raw['path'],
+    display_path: str(raw['display_path']) || raw['path'],
+    main: raw['main'] === true,
+    branch: text(raw['branch'], 500),
+    head: text(raw['head'], 80),
+    detached: raw['detached'] === true,
+    locked: raw['locked'] === true,
+    locked_reason: text(raw['locked_reason']),
+    prunable: raw['prunable'] === true,
+    prunable_reason: text(raw['prunable_reason']),
+    devteam_task: raw['devteam_task'] === true,
+    dirty_count: count(raw['dirty_count']),
+    ahead: count(raw['ahead']),
+    behind: count(raw['behind']),
+    upstream: text(raw['upstream'], 500),
+  };
+}
+
+export function parseGitWorktrees(body: Record<string, unknown>): GitWorktrees | string {
+  const base = availability(body);
+  if (typeof base === 'string') return base;
+  const worktrees = rows(body['worktrees'], 'worktrees', MAX_WORKTREES, parseWorktree);
+  if (typeof worktrees === 'string') return worktrees;
+  if (base.available && !Array.isArray(body['worktrees'])) return 'no `worktrees` array';
+  return {
+    ...base,
+    common_dir: str(body['common_dir']),
+    worktree_root: str(body['worktree_root']),
+    worktrees,
+    truncated: body['truncated'] === true,
+  };
+}
+
+function parseFileChange(raw: unknown): GitFileChange | string {
+  if (!isRecord(raw)) return 'a file change is not an object';
+  if (typeof raw['path'] !== 'string' || raw['path'] === '') return 'a file change has no string `path`';
+  return {
+    path: raw['path'],
+    orig_path: text(raw['orig_path']),
+    change: str(raw['change'], 4) || '?',
+    additions: count(raw['additions']),
+    deletions: count(raw['deletions']),
+    binary: raw['binary'] === true,
+  };
+}
+
+export function parseGitStatus(body: Record<string, unknown>): GitStatus | string {
+  const base = availability(body);
+  if (typeof base === 'string') return base;
+  const lists: Record<'staged' | 'unstaged' | 'untracked' | 'conflicted', GitFileChange[]> = {
+    staged: [],
+    unstaged: [],
+    untracked: [],
+    conflicted: [],
+  };
+  for (const key of ['staged', 'unstaged', 'untracked', 'conflicted'] as const) {
+    const parsed = rows(body[key], key, MAX_ROWS, parseFileChange);
+    if (typeof parsed === 'string') return parsed;
+    lists[key] = parsed;
+  }
+  const head = isRecord(body['head']) ? body['head'] : null;
+  if (base.available && head === null) return 'no `head` object';
+  const upstream = isRecord(body['upstream'])
+    ? { name: str(body['upstream']['name'], 500), ahead: count(body['upstream']['ahead']), behind: count(body['upstream']['behind']) }
+    : null;
+  const operation = body['operation'];
+  return {
+    ...base,
+    worktree: str(body['worktree']),
+    head: { branch: text(head?.['branch'], 500), sha: text(head?.['sha'], 80), detached: head?.['detached'] === true },
+    upstream,
+    operation: typeof operation === 'string' && (OPERATIONS as readonly string[]).includes(operation) ? (operation as GitOperation) : null,
+    ...lists,
+    truncated: body['truncated'] === true,
+  };
+}
+
+function parseLocalBranch(raw: unknown): GitLocalBranch | string {
+  if (!isRecord(raw)) return 'a branch is not an object';
+  if (typeof raw['name'] !== 'string' || raw['name'] === '') return 'a branch has no string `name`';
+  return {
+    name: raw['name'].slice(0, 500),
+    sha: str(raw['sha'], 80),
+    subject: str(raw['subject'], 500),
+    committed_at: text(raw['committed_at'], 80),
+    upstream: text(raw['upstream'], 500),
+    ahead: count(raw['ahead']),
+    behind: count(raw['behind']),
+    gone: raw['gone'] === true,
+    worktree: text(raw['worktree']),
+  };
+}
+
+function parseRemoteBranch(raw: unknown): GitRemoteBranch | string {
+  if (!isRecord(raw)) return 'a remote branch is not an object';
+  if (typeof raw['name'] !== 'string' || raw['name'] === '' || typeof raw['remote'] !== 'string') return 'a remote branch has no string `remote` and `name`';
+  return {
+    remote: raw['remote'].slice(0, 200),
+    name: raw['name'].slice(0, 500),
+    sha: str(raw['sha'], 80),
+    subject: str(raw['subject'], 500),
+    committed_at: text(raw['committed_at'], 80),
+  };
+}
+
+export function parseGitBranches(body: Record<string, unknown>): GitBranches | string {
+  const base = availability(body);
+  if (typeof base === 'string') return base;
+  const local = rows(body['local'], 'local', MAX_ROWS, parseLocalBranch);
+  if (typeof local === 'string') return local;
+  const remote = rows(body['remote'], 'remote', MAX_ROWS, parseRemoteBranch);
+  if (typeof remote === 'string') return remote;
+  if (base.available && !Array.isArray(body['local'])) return 'no `local` array';
+  return {
+    ...base,
+    current: text(body['current'], 500),
+    detached: body['detached'] === true,
+    default_remote_head: text(body['default_remote_head'], 500),
+    local,
+    remote,
+    fetched_at: text(body['fetched_at'], 80),
+    truncated: body['truncated'] === true,
+  };
+}
+
+function parseCommitSummary(raw: unknown): GitCommitSummary | string {
+  if (!isRecord(raw)) return 'a commit is not an object';
+  if (typeof raw['sha'] !== 'string' || !GIT_SHA.test(raw['sha'])) return 'a commit has no full `sha`';
+  return {
+    sha: raw['sha'],
+    short: str(raw['short'], 16) || raw['sha'].slice(0, 7),
+    parents: names(raw['parents'], 16),
+    author_name: str(raw['author_name'], 500),
+    authored_at: str(raw['authored_at'], 80),
+    committed_at: str(raw['committed_at'], 80),
+    subject: str(raw['subject'], 1_000),
+  };
+}
+
+export function parseGitLog(body: Record<string, unknown>): GitLogPage | string {
+  const base = availability(body);
+  if (typeof base === 'string') return base;
+  const commits = rows(body['commits'], 'commits', 500, parseCommitSummary);
+  if (typeof commits === 'string') return commits;
+  if (base.available && !Array.isArray(body['commits'])) return 'no `commits` array';
+  const tip = body['tip'];
+  if (typeof tip === 'string') {
+    if (!GIT_SHA.test(tip)) return 'no full `tip` sha';
+  } else if (tip !== null && tip !== undefined) {
+    return '`tip` is neither a sha nor null';
+  } else if (base.available && commits.length > 0) {
+    return 'commits without a `tip`';
+  }
+  return {
+    ...base,
+    ref: text(body['ref'], 500),
+    tip: typeof tip === 'string' ? tip : null,
+    query: text(body['query'], 500),
+    commits,
+    next_skip: count(body['next_skip']),
+    scanned: count(body['scanned']) ?? commits.length,
+    has_more: body['has_more'] === true,
+  };
+}
+
+export function parseGitCommit(body: Record<string, unknown>): GitCommitDetail | string {
+  const base = availability(body);
+  if (typeof base === 'string') return base;
+  const sha = body['sha'];
+  if (base.available && (typeof sha !== 'string' || !GIT_SHA.test(sha))) return 'no full `sha`';
+  const files = rows(body['files'], 'files', MAX_FILES, parseFileChange);
+  if (typeof files === 'string') return files;
+  const comparedTo = body['compared_to'];
+  const full = typeof sha === 'string' && GIT_SHA.test(sha) ? sha : '';
+  return {
+    ...base,
+    sha: full,
+    short: str(body['short'], 16) || full.slice(0, 7),
+    parents: names(body['parents'], 16),
+    author_name: str(body['author_name'], 500),
+    authored_at: str(body['authored_at'], 80),
+    committer_name: str(body['committer_name'], 500),
+    committed_at: str(body['committed_at'], 80),
+    message: str(body['message'], 50_000),
+    compared_to: comparedTo === 'first_parent' || comparedTo === 'root' ? comparedTo : 'parent',
+    files,
+    truncated: body['truncated'] === true,
+  };
+}
+
+export function parseGitDiff(body: Record<string, unknown>): GitDiff | string {
+  const base = availability(body);
+  if (typeof base === 'string') return base;
+  if (base.available && typeof body['path'] !== 'string') return 'no string `path`';
+  if (base.available && typeof body['text'] !== 'string') return 'no string `text`';
+  return {
+    ...base,
+    path: str(body['path']),
+    orig_path: text(body['orig_path']),
+    binary: body['binary'] === true,
+    untracked: body['untracked'] === true,
+    text: str(body['text'], MAX_DIFF_TEXT),
+    lines: count(body['lines']) ?? 0,
+    truncated: body['truncated'] === true,
+  };
+}
+
+function parsePr(raw: unknown): GitPr | string {
+  if (!isRecord(raw)) return 'a pull request is not an object';
+  const number = count(raw['number']);
+  if (number === null || !Number.isInteger(number) || number < 1) return 'a pull request has no positive integer `number`';
+  return {
+    number,
+    title: str(raw['title'], 1_000),
+    author: text(raw['author'], 200),
+    state: str(raw['state'], 40),
+    draft: raw['draft'] === true,
+    head: text(raw['head'], 500),
+    base: text(raw['base'], 500),
+    created_at: text(raw['created_at'], 80),
+    updated_at: text(raw['updated_at'], 80),
+    url: str(raw['url'], 2_000),
+  };
+}
+
+export function parseGitPrs(body: Record<string, unknown>): GitPrs | string {
+  const base = availability(body);
+  if (typeof base === 'string') return base;
+  const prs = rows(body['prs'], 'prs', MAX_ROWS, parsePr);
+  if (typeof prs === 'string') return prs;
+  const source = body['source'];
+  return {
+    ...base,
+    source: source === 'integration' || source === 'gh' ? source : null,
+    repository: text(body['repository'], 500),
+    host: text(body['host'], 253),
+    prs,
+    truncated: body['truncated'] === true,
+  };
+}
+
+// ── operations ────────────────────────────────────────────────────────────────
+
+function refused<T>(command: string, message: string): Promise<OperationResult<T>> {
+  return Promise.resolve({ ok: false, kind: 'refused', message, exitCode: null, command: `devteam git ${command}`, durationMs: 0 });
+}
+
+/** `devteam git worktrees --path <root>`. */
+export function gitWorktrees(context: CliContext, root: string): Promise<OperationResult<GitWorktrees>> {
+  return run({ ...context, timeoutMs: GIT_WORKTREES_TIMEOUT_MS }, ['git', 'worktrees', '--path', root], parseGitWorktrees);
+}
+
+/** `devteam git status --path <root> --worktree <worktree>`. */
+export function gitStatus(context: CliContext, root: string, worktree: string): Promise<OperationResult<GitStatus>> {
+  return run(context, ['git', 'status', '--path', root, '--worktree', worktree], parseGitStatus);
+}
+
+/** `devteam git branches --path <root> --worktree <worktree>`. */
+export function gitBranches(context: CliContext, root: string, worktree: string): Promise<OperationResult<GitBranches>> {
+  return run(context, ['git', 'branches', '--path', root, '--worktree', worktree], parseGitBranches);
+}
+
+/** `devteam git log --path <root> --worktree <w> [--ref r] [--tip t] --skip n --limit 50 [--query=q]`. */
+export function gitLog(context: CliContext, root: string, worktree: string, request: GitLogRequest): Promise<OperationResult<GitLogPage>> {
+  if (!Number.isInteger(request.skip) || request.skip < 0 || request.skip > 10_000_000) return refused('log', 'A log offset is a non-negative whole number.');
+  const args = ['git', 'log', '--path', root, '--worktree', worktree];
+  if (request.ref !== undefined) args.push('--ref', request.ref);
+  if (request.tip !== undefined) args.push('--tip', request.tip);
+  args.push('--skip', String(request.skip), '--limit', String(GIT_LOG_PAGE));
+  if (request.query !== undefined) args.push(`--query=${request.query}`);
+  return run({ ...context, timeoutMs: GIT_LOG_TIMEOUT_MS }, args, parseGitLog);
+}
+
+/** `devteam git commit --path <root> --sha <sha>`. */
+export function gitCommit(context: CliContext, root: string, sha: string): Promise<OperationResult<GitCommitDetail>> {
+  return run(context, ['git', 'commit', '--path', root, '--sha', sha], parseGitCommit);
+}
+
+/** `devteam git diff --path <root> --worktree <w> (--sha <sha> | --staged | --unstaged) --file=<file>`. */
+export function gitDiff(
+  context: CliContext,
+  root: string,
+  worktree: string,
+  target: GitDiffTarget,
+  file: string,
+): Promise<OperationResult<GitDiff>> {
+  const mode = target.kind === 'commit' ? ['--sha', target.sha] : [target.kind === 'staged' ? '--staged' : '--unstaged'];
+  return run(context, ['git', 'diff', '--path', root, '--worktree', worktree, ...mode, `--file=${file}`], parseGitDiff);
+}
+
+/** `devteam git prs --path <root> --state <state>`. */
+export function gitPrs(context: CliContext, root: string, state: GitPrState): Promise<OperationResult<GitPrs>> {
+  return run({ ...context, timeoutMs: GIT_PRS_TIMEOUT_MS }, ['git', 'prs', '--path', root, '--state', state], parseGitPrs);
+}
