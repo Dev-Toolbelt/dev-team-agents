@@ -91,7 +91,7 @@ async function open(status: DockerStatusAnswer, overrides: Parameters<typeof fak
   installBridge(bridge);
   render(<ProjectDockerEnvironment project={project()} active onRunningChange={vi.fn()} />);
   const user = userEvent.setup();
-  await screen.findByRole('heading', { name: 'Stacks' });
+  await screen.findByRole('heading', { name: /^(Stacks|This project doesn't use Docker)$/ });
   return { bridge, user };
 }
 
@@ -128,9 +128,9 @@ describe('what is shown', () => {
     expect(screen.getByText('Shared name')).toBeInTheDocument();
   });
 
-  it('[spec:docker-integration#S53] says there is no compose file when has_compose is false', async () => {
+  it('[spec:docker-integration#S53] says the project does not use Docker when has_compose is false', async () => {
     await open(answer({ stacks: [] }, false));
-    expect(screen.getByText('This project has no compose file')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: "This project doesn't use Docker" })).toBeInTheDocument();
     expect(screen.queryByText('No stack exists for this project')).not.toBeInTheDocument();
   });
 
@@ -346,7 +346,7 @@ describe('Up and Down', () => {
       release(ok(answer({ stacks: [] }, false)));
       await Promise.resolve();
     });
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Stacks' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('heading', { name: "This project doesn't use Docker" })).toHaveFocus());
   });
 
   it('[spec:docker-integration#S76] returns focus to the button that opened a dialog that was cancelled', async () => {
@@ -746,5 +746,48 @@ describe('logs focus', () => {
     expect(select).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Show logs for web' }));
     expect(heading).toHaveFocus();
+  });
+});
+
+describe('worktree groups and a daemon that is still starting', () => {
+  const wt = (name: string) => stack({ project: name, working_dir: `/repo/project-1/.worktrees/${name}`, worktree: `/repo/project-1/.worktrees/${name}`, isolated: true });
+
+  it('groups the stacks of a worktree under its path relative to the project root', async () => {
+    await open(answer({ stacks: [stack(), wt('feat-a')] }));
+    const group = screen.getByRole('region', { name: /Isolated worktree/ });
+    expect(group).toHaveTextContent('Isolated worktree · .worktrees/feat-a');
+    expect(within(group).getByText('feat-a')).toBeInTheDocument();
+  });
+
+  it('scrolls to and highlights the group a caller asks for', async () => {
+    const scroll = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = scroll;
+    installBridge(fakeBridge({ dockerStatus: vi.fn(() => Promise.resolve(ok(answer({ stacks: [stack(), wt('feat-a')] })))) }));
+    render(<ProjectDockerEnvironment project={project()} active onRunningChange={vi.fn()} focusWorktree={{ path: '/repo/project-1/.worktrees/feat-a', token: 1 }} />);
+    const group = await screen.findByRole('region', { name: /Isolated worktree/ });
+    await waitFor(() => expect(group).toHaveAttribute('data-highlighted', 'true'));
+    expect(scroll).toHaveBeenCalled();
+  });
+
+  it('retries a daemon that could not list containers, then stops after six tries', async () => {
+    vi.useFakeTimers();
+    try {
+      const status = vi.fn(() => Promise.resolve(fail('could not list containers', { exitCode: 3 })));
+      installBridge(fakeBridge({ dockerStatus: status }));
+      render(<ProjectDockerEnvironment project={project()} active onRunningChange={vi.fn()} />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText(/Docker isn't responding yet, it may still be starting/)).toBeInTheDocument();
+      for (let tick = 0; tick < 8; tick += 1) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(5000);
+        });
+      }
+      expect(status).toHaveBeenCalledTimes(7);
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

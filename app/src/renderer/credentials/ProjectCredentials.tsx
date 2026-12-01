@@ -22,6 +22,7 @@ import { Loading, Problem } from '../Problem.js';
 import { SaveBar } from '../SaveBar.js';
 import { toastFailure, toastPartialFailure, toastResult } from '../toasts.js';
 import { useOnActivate } from '../useOnDeactivate.js';
+import { pathUnderRoot } from '../pathDisplay.js';
 import { unreachable } from '../useOperation.js';
 import { WriteButton } from '../WriteButton.js';
 import { CREDENTIALS_COMMANDS, isWithheld } from '../writeActionGating.js';
@@ -34,7 +35,6 @@ import {
   opsFor,
   pendingSecretPointers,
   plaintextSecrets,
-  pathUnderRoot,
   pointerOf,
   record,
   valueAt,

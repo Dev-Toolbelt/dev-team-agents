@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Hint } from '@/components/ui/tooltip';
-import type { DockerStatusAnswer, ProjectRecord } from '../../shared/api.js';
+import type { DockerStack, DockerStatusAnswer, ProjectRecord } from '../../shared/api.js';
 import { DiskUsageCard } from '../docker/DiskUsageCard.js';
 import {
   cleanDisabledReason,
@@ -23,7 +23,10 @@ import {
 } from '../docker/format.js';
 import { LogsPanel } from '../docker/LogsPanel.js';
 import { OrphansSection } from '../docker/OrphansSection.js';
+import { DockerStarting, isStartingFailure, STARTING_RETRIES, STARTING_RETRY_MS } from '../docker/DockerStarting.js';
 import { StackCard } from '../docker/StackCard.js';
+import { WorktreeGroup } from '../docker/WorktreeGroup.js';
+import { pathUnderRoot } from '../pathDisplay.js';
 import { Loading, Problem } from '../Problem.js';
 import { toastAnswer, toastFailure, toastInfo, toastPartialFailure, toastRefusal } from '../toasts.js';
 import { useAction, useOperation } from '../useOperation.js';
@@ -73,11 +76,17 @@ export function ProjectDockerEnvironment({
   project,
   active,
   onRunningChange,
+  focusWorktree = null,
+  onMapCompose,
 }: {
   project: ProjectRecord;
   /** This tab is shown and so is the project screen. */
   active: boolean;
   onRunningChange: (count: number) => void;
+  /** Scrolls to and highlights the group of this worktree; a new `token` asks again for the same path. */
+  focusWorktree?: { readonly path: string; readonly token: number } | null;
+  /** Opens the compose mapping; the "Map compose files" link is not drawn without it. */
+  onMapCompose?: (() => void) | undefined;
 }) {
   const projectId = project.project_id;
   const { state, refreshing, reload } = useOperation(() => window.devteam.dockerStatus(projectId), [projectId]);
@@ -103,6 +112,45 @@ export function ProjectDockerEnvironment({
   if (state.phase === 'done' && state.result.ok) lastGood.current = state.result.data;
   const answer = lastGood.current;
   const failure = state.phase === 'done' && !state.result.ok ? state.result : null;
+  const starting = isStartingFailure(failure);
+
+  // A daemon that is still starting is read again by itself, a bounded number of times.
+  const [startAttempts, setStartAttempts] = useState(0);
+  useEffect(() => {
+    if (state.phase === 'done' && state.result.ok) setStartAttempts(0);
+  }, [state]);
+  const settledStarting = starting && state.phase === 'done' && !refreshing;
+  useEffect(() => {
+    if (!settledStarting || startAttempts >= STARTING_RETRIES) return undefined;
+    const timer = window.setTimeout(() => {
+      setStartAttempts((count) => count + 1);
+      reloadRef.current();
+    }, STARTING_RETRY_MS);
+    return () => window.clearTimeout(timer);
+  }, [settledStarting, startAttempts, state]);
+  const retryStarting = () => {
+    setStartAttempts(0);
+    reloadRef.current();
+  };
+
+  const [highlighted, setHighlighted] = useState<string | null>(null);
+  const groups = useRef(new Map<string, HTMLElement>());
+  const handledFocus = useRef(0);
+  // Another tab asked for one worktree's group: once it is on screen, scroll to it and mark it for a moment.
+  useEffect(() => {
+    if (focusWorktree === null || focusWorktree.token === handledFocus.current) return;
+    const group = groups.current.get(focusWorktree.path);
+    if (group === undefined) return;
+    handledFocus.current = focusWorktree.token;
+    setHighlighted(focusWorktree.path);
+    if (typeof group.scrollIntoView === 'function') group.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    group.querySelector<HTMLElement>('h4')?.focus({ preventScroll: true });
+  }, [focusWorktree, answer]);
+  useEffect(() => {
+    if (highlighted === null) return undefined;
+    const timer = window.setTimeout(() => setHighlighted(null), 2500);
+    return () => window.clearTimeout(timer);
+  }, [highlighted]);
 
   const pending = [stop, clean, up, down].some((action) => action.state.phase === 'pending');
   useEffect(() => {
@@ -241,6 +289,7 @@ export function ProjectDockerEnvironment({
 
   if (answer === null) {
     if (state.phase === 'loading') return <Loading what="devteam docker status" />;
+    if (starting) return <DockerStarting attempts={startAttempts} refreshing={refreshing} onRetry={retryStarting} />;
     if (failure !== null) {
       return (
         <div className="space-y-4">
@@ -263,11 +312,34 @@ export function ProjectDockerEnvironment({
   // Close the panel when a refresh leaves nothing to show, so a later tick cannot remount it and take focus.
   if (logsFor !== null && (!engine.available || services.length === 0)) setLogsFor(null);
   const noStackUpReason = upDisabledReason(status, null);
+  const ownStacks = stacks.filter((stack) => stack.worktree === null);
+  const worktreePaths = [...new Set(stacks.flatMap((stack) => (stack.worktree === null ? [] : [stack.worktree])))];
+  const noDocker = stacks.length === 0 && status.orphans.length === 0 && compose !== null && !compose.has_compose;
+
+
+  const renderStack = (stack: DockerStack) => (
+    <StackCard
+      key={`${stack.project}:${stack.working_dir}`}
+      stack={stack}
+      disabled={pending}
+      upReason={upDisabledReason(status, stack)}
+      downReason={downDisabledReason(status, stack)}
+      pendingAction={busy !== null && busy.project === stack.project ? busy.kind : null}
+      onUp={() => void runUp(stack.project)}
+      onDown={() => void runDown(stack.project)}
+      logsEnabled={stack.worktree === null}
+      onLogs={(service) => {
+        setLogsFor(service);
+        setFocusToken((token) => token + 1);
+      }}
+      onOpenPort={(service, port) => void openPort(service, port)}
+    />
+  );
 
   return (
     <div ref={root} className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <p className="text-sm text-muted-foreground">{engine.available ? engineLine(engine) : 'Docker engine'}</p>
+        <p className="text-sm text-muted-foreground">{noDocker ? '' : engine.available ? engineLine(engine) : 'Docker engine'}</p>
         <div className="flex items-center gap-3">
           {updatedAt !== null ? <span className="text-xs tabular-nums text-muted-foreground">Updated {timeFormat.format(updatedAt)}</span> : null}
           <Button variant="outline" size="sm" aria-busy={manual && refreshing} onClick={refreshNow}>
@@ -280,7 +352,9 @@ export function ProjectDockerEnvironment({
         {announce}
       </span>
 
-      {failure !== null ? (
+      {starting ? (
+        <DockerStarting attempts={startAttempts} refreshing={refreshing} onRetry={retryStarting} />
+      ) : failure !== null ? (
         <div className="space-y-2">
           <Problem problem={failure} />
           <Button variant="outline" size="sm" onClick={refreshNow}>
@@ -289,7 +363,24 @@ export function ProjectDockerEnvironment({
         </div>
       ) : null}
 
-      {!engine.available ? (
+      {noDocker ? (
+        <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
+          <Container className="size-6 text-muted-foreground" aria-hidden="true" />
+          <h3 data-docker-heading="" tabIndex={-1} className="font-medium outline-none">
+            This project doesn&apos;t use Docker
+          </h3>
+          <p className="max-w-md text-sm text-muted-foreground">
+            devteam looked for compose.yaml, compose.yml, docker-compose.yml and docker-compose.yaml in the project folder and found none.
+          </p>
+          {onMapCompose !== undefined ? (
+            <Button variant="link" size="sm" onClick={onMapCompose}>
+              Map compose files
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {!noDocker && !engine.available ? (
         <Alert className="border-warning text-foreground">
           <TriangleAlert />
           <AlertTitle>{engine.reason !== null ? ENGINE_ALERTS[engine.reason].title : 'Docker is not available'}</AlertTitle>
@@ -300,7 +391,7 @@ export function ProjectDockerEnvironment({
         </Alert>
       ) : null}
 
-      {engine.available && (engine.remote || status.warnings.length > 0) ? (
+      {!noDocker && engine.available && (engine.remote || status.warnings.length > 0) ? (
         <Alert className="border-warning text-foreground" role="status">
           <TriangleAlert />
           <AlertTitle>{engine.remote ? 'Remote Docker context' : 'Docker warnings'}</AlertTitle>
@@ -323,6 +414,7 @@ export function ProjectDockerEnvironment({
         </Alert>
       ) : null}
 
+      {!noDocker ? (
       <section aria-labelledby="docker-stacks-heading" className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
@@ -355,23 +447,20 @@ export function ProjectDockerEnvironment({
 
         {engine.available && stacks.length > 0 ? (
           <>
-            {stacks.map((stack) => (
-              <StackCard
-                key={`${stack.project}:${stack.working_dir}`}
-                stack={stack}
-                disabled={pending}
-                upReason={upDisabledReason(status, stack)}
-                downReason={downDisabledReason(status, stack)}
-                pendingAction={busy !== null && busy.project === stack.project ? busy.kind : null}
-                onUp={() => void runUp(stack.project)}
-                onDown={() => void runDown(stack.project)}
-                logsEnabled={stack.worktree === null}
-                onLogs={(service) => {
-                  setLogsFor(service);
-                  setFocusToken((token) => token + 1);
+            {ownStacks.map(renderStack)}
+            {worktreePaths.map((path) => (
+              <WorktreeGroup
+                key={path}
+                ref={(element) => {
+                  if (element === null) groups.current.delete(path);
+                  else groups.current.set(path, element);
                 }}
-                onOpenPort={(service, port) => void openPort(service, port)}
-              />
+                path={path}
+                label={pathUnderRoot(path, project.path)}
+                highlighted={highlighted === path}
+              >
+                {stacks.filter((stack) => stack.worktree === path).map(renderStack)}
+              </WorktreeGroup>
             ))}
           </>
         ) : null}
@@ -412,8 +501,9 @@ export function ProjectDockerEnvironment({
           </div>
         ) : null}
       </section>
+      ) : null}
 
-      {engine.available && logsFor !== null && services.length > 0 ? (
+      {!noDocker && engine.available && logsFor !== null && services.length > 0 ? (
         <LogsPanel
           projectId={projectId}
           services={services}
@@ -426,7 +516,7 @@ export function ProjectDockerEnvironment({
         />
       ) : null}
 
-      {engine.available && status.orphans.length > 0 ? (
+      {!noDocker && engine.available && status.orphans.length > 0 ? (
         <OrphansSection
           ref={cleanButton}
           orphans={status.orphans}
@@ -438,7 +528,7 @@ export function ProjectDockerEnvironment({
         />
       ) : null}
 
-      {!engine.available ? (
+      {noDocker ? null : !engine.available ? (
         <div className="space-y-1">
           <Button variant="destructive" size="sm" disabled aria-label={`Clean orphans — disabled: ${cleanReason ?? ''}`}>
             Clean orphans
