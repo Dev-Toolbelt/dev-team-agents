@@ -839,18 +839,23 @@ def discover(root, isolated=False):
     """
     base = next((f for f in COMPOSE_FILES if os.path.isfile(os.path.join(root, f))), None)
     if base is not None:
-        files = [os.path.join(root, base)]
-        if os.path.isfile(os.path.join(root, OVERRIDE_FILE)):
-            files.append(os.path.join(root, OVERRIDE_FILE))
-        if isolated and os.path.isfile(os.path.join(root, WORKTREE_FILE)):
-            files.append(os.path.join(root, WORKTREE_FILE))
-        return {"source": "root", "files": files, "mapped": [], "error": None}
+        return {"source": "root", "files": _with_extras(root, [os.path.join(root, base)], isolated), "mapped": [], "error": None}
     state, relative, absolute, reason = project.compose_files_mapping(root)
     if state == "mapped":
-        return {"source": "mapped", "files": absolute, "mapped": relative, "error": None}
+        return {"source": "mapped", "files": _with_extras(root, absolute, isolated), "mapped": relative, "error": None}
     if state == "invalid":
         return {"source": "invalid", "files": [], "mapped": _raw_mapping(root), "error": _safe(reason, 300)}
     return {"source": "none", "files": [], "mapped": [], "error": None}
+
+
+def _with_extras(root, files, isolated):
+    """``files`` plus the root override and, for an isolated worktree, ``docker-compose.worktree.yml``; never first."""
+    files = list(files)
+    if os.path.isfile(os.path.join(root, OVERRIDE_FILE)) and os.path.join(root, OVERRIDE_FILE) not in files:
+        files.append(os.path.join(root, OVERRIDE_FILE))
+    if isolated and os.path.isfile(os.path.join(root, WORKTREE_FILE)) and os.path.join(root, WORKTREE_FILE) not in files:
+        files.append(os.path.join(root, WORKTREE_FILE))
+    return files
 
 
 def _raw_mapping(root):
@@ -1461,13 +1466,27 @@ def _fresh_stack(ctx, engine, project_name, wd_norm):
     return next((s for s in stacks if s.project == project_name and s.wd_norm == wd_norm), None)
 
 
+NO_COMPOSE_FILES = "no_compose_files"
+NO_COMPOSE_FILES_HUMAN = "the stack was started from files devteam cannot match; stop it from its own folder"
+
+
+def _unmatched(stack):
+    """A stack below its root whose directory no discovery file of the root explains (ADR-0081: never act on it)."""
+    return not stack.orphan and stack.wd_norm != stack.root_norm and not stack.config_files()
+
+
+def _skipped(stack):
+    return {"project": stack.project, "kind": "stack", "name": stack.project, "reason": NO_COMPOSE_FILES,
+            "message": NO_COMPOSE_FILES_HUMAN}
+
+
 def cmd_stop(args, emitter):
     _canonical_or_refuse(args, "stop", False, "devteam docker stop --path {}".format(_safe(args.path or "<dir>", 200)))
     ctx = _open(args, need_bound=True)
     engine = ctx.engine
     _require_writable_engine(engine)
     own = ctx.own(build_stacks(list_containers(pin=engine.pin), ctx.checkouts, remote=engine.remote, details=True, pin=engine.pin))
-    body = {"engine": engine.body(), "path": str(ctx.root), "stopped": [], "failed": [], "volumes_kept": True,
+    body = {"engine": engine.body(), "path": str(ctx.root), "stopped": [], "failed": [], "skipped": [], "volumes_kept": True,
             "nothing_running": not own}
     shared = [s.project for s in own if s.shared_name]
     if shared:
@@ -1485,8 +1504,11 @@ def cmd_stop(args, emitter):
                                 details={"reason": "shared_project_name", "projects": [fresh.project]})
         files = stack.config_files()
         if not files:
-            body["failed"].append({"project": stack.project, "kind": "stack", "name": stack.project,
-                                   "reason": _safe("no compose file found in the working directory")})
+            if _unmatched(stack):
+                body["skipped"].append(_skipped(stack))
+            else:
+                body["failed"].append({"project": stack.project, "kind": "stack", "name": stack.project,
+                                       "reason": _safe("no compose file found in the working directory")})
             continue
         args_ = ["compose", "-p", stack.project]
         for f in files:
@@ -1499,6 +1521,8 @@ def cmd_stop(args, emitter):
                                    "reason": _safe("timeout" if done.timed_out else "compose down failed (exit {})".format(done.returncode))})
     human = "stopped: {}{}".format(", ".join(s["project"] for s in body["stopped"]) or "nothing",
                                    "; volumes kept" if body["stopped"] else "")
+    if body["skipped"]:
+        human += "\nskipped: {}".format("; ".join("{} ({})".format(s["project"], NO_COMPOSE_FILES_HUMAN) for s in body["skipped"]))
     return body, human
 
 
@@ -2297,11 +2321,14 @@ def cmd_down(args, emitter):
     stack = _named_stack(stacks, args.project)
     if stack is None:
         raise _unknown_project(args.project, _valid_projects(stacks))
-    _stack_refusals(stack, rows, args.path)
     files = stack.config_files()
     body = {"engine": engine.body(), "path": str(ctx.root), "project": stack.project, "working_dir": _safe(stack.wd_norm, 500),
             "worktree": stack.worktree, "config_files": [_safe(f, 500) for f in files], "stopped": [], "failed": [],
-            "volumes_kept": True}
+            "skipped": [], "volumes_kept": True}
+    if _unmatched(stack):
+        body["skipped"].append(_skipped(stack))
+        return body, "skipped {}: {}".format(stack.project, NO_COMPOSE_FILES_HUMAN)
+    _stack_refusals(stack, rows, args.path)
     fresh = _fresh_stack(ctx, engine, stack.project, stack.wd_norm)
     if fresh is None:
         return body, "{}: already down".format(stack.project)
