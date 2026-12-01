@@ -1,7 +1,9 @@
 """The provider-native "ask" rules that put an external write before the user.
 
-Two commands are covered: a write through `devteam integration call`, and `devteam workflow run`
-(ADR-0073), which creates a GitHub repository and pushes through the stored token. The other
+Three kinds of command are covered: a write through `devteam integration call`, `devteam workflow run`
+(ADR-0073), which creates a GitHub repository and pushes through the stored token, and the two Docker
+writes (ADR-0081): `devteam docker stop` and `devteam docker clean --apply`, which stop and remove
+containers. A Docker read (`status`, `logs`, `doctor`) and a `clean` preview match no rule. The other
 workflow subcommands never prompt: `list`, `preflight`, `status` and `artifact` only read, and
 `export` writes one local file where the user said, with no effect outside this machine.
 
@@ -42,6 +44,10 @@ WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 CALL_PREFIX = "devteam integration call"
 ALLOW_WRITE_FLAG = "--allow-write"
 WORKFLOW_RUN_PREFIX = "devteam workflow run"
+#: The Docker writes (ADR-0081). `clean` without `--apply` is a preview and matches nothing.
+DOCKER_STOP_PREFIX = "devteam docker stop"
+DOCKER_CLEAN_APPLY_PREFIX = "devteam docker clean --apply"
+DOCKER_WRITE_PREFIXES = (DOCKER_STOP_PREFIX, DOCKER_CLEAN_APPLY_PREFIX)
 #: The workflow subcommands no rule matches. `export` is not read-only; see the module docstring.
 UNPROMPTED_WORKFLOW = ("list", "preflight", "status", "artifact", "export")
 
@@ -62,6 +68,9 @@ def command_patterns():
     patterns.append("{} * {} *".format(CALL_PREFIX, ALLOW_WRITE_FLAG))
     patterns.append(WORKFLOW_RUN_PREFIX)
     patterns.append("{} *".format(WORKFLOW_RUN_PREFIX))
+    for prefix in DOCKER_WRITE_PREFIXES:
+        patterns.append(prefix)
+        patterns.append("{} *".format(prefix))
     return patterns
 
 
@@ -206,6 +215,8 @@ def codex_rules(callable_names):
         CODEX_RULES_MARKER + " Rewritten on every install and sync: edits here are lost.",
         "# A write through `devteam integration call` asks the user first. Reads are not matched.",
         "# So does `devteam workflow run` (ADR-0073); the other workflow subcommands are not matched.",
+        "# So do `devteam docker stop` and `devteam docker clean --apply` (ADR-0081); every other docker",
+        "# subcommand, and a `clean` without `--apply`, is not matched.",
         "",
     ]
     for name in names:
@@ -238,6 +249,22 @@ def codex_rules(callable_names):
         ")",
         "",
     ]
+    for prefix, why, match, not_match in (
+        (DOCKER_STOP_PREFIX, "Stopping this project's Docker stack stops its running containers, which needs your approval.",
+         "devteam docker stop --json", ("devteam docker status", "devteam docker logs web")),
+        (DOCKER_CLEAN_APPLY_PREFIX, "Applying a Docker clean force-removes an orphan stack's containers and networks, and with --volumes its volumes, which needs your approval.",
+         "devteam docker clean --apply --json", ("devteam docker clean --orphans", "devteam docker status")),
+    ):
+        lines += [
+            "prefix_rule(",
+            "    pattern = {},".format(_starlark(prefix.split())),
+            '    decision = "prompt",',
+            "    justification = {},".format(_starlark(why)),
+            "    match = [{}],".format(_starlark(match)),
+            "    not_match = [{}],".format(", ".join(_starlark(item) for item in not_match)),
+            ")",
+            "",
+        ]
     return "\n".join(lines)
 
 
