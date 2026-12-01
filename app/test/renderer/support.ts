@@ -621,6 +621,27 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     saveWorkflowArtifactFile: vi.fn(() => Promise.resolve({ saved: true } as const)),
     saveWorkflowArtifactZip: vi.fn(() => Promise.resolve({ saved: true } as const)),
     onWorkflowEvent: vi.fn(() => () => undefined),
+    dockerStatus: vi.fn(() =>
+      Promise.resolve(ok({ status: { engine: { available: true, reason: null, product: 'docker-desktop', context: 'desktop-linux', endpoint: null, remote: false, server_version: '27.3', compose_version: '2.29' }, stacks: [], orphans: [], warnings: [] }, project: { has_compose: true } })),
+    ),
+    dockerUsage: vi.fn(() =>
+      Promise.resolve(
+        ok({
+          engine: { available: true, reason: null, product: 'docker-desktop', context: 'desktop-linux', endpoint: null, remote: false, server_version: '27.3', compose_version: '2.29' },
+          projects: [],
+          unattributed: { images_bytes: 0, volumes_bytes: 0, build_cache_bytes: 0 },
+          totals: { images_bytes: 0, volumes_bytes: 0, build_cache_bytes: 0, reclaimable_bytes: 0 },
+        }),
+      ),
+    ),
+    dockerLogs: vi.fn(() =>
+      Promise.resolve(
+        ok({ engine: { available: true, reason: null, product: 'docker-desktop', context: 'desktop-linux', endpoint: null, remote: false, server_version: '27.3', compose_version: '2.29' }, project: null, service: 'web', tail: 200, tail_capped: false, errors_only: false, lines: [], truncated: false, redactions: 0 }),
+      ),
+    ),
+    dockerStop: vi.fn(() => Promise.resolve(ok({ outcome: 'cancelled' as const }))),
+    dockerCleanOrphans: vi.fn(() => Promise.resolve(ok({ outcome: 'cancelled' as const }))),
+    dockerOpenPort: vi.fn(() => Promise.resolve({ ok: true } as const)),
     ...overrides,
   };
 }

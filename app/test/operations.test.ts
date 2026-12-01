@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { ACCOUNT_COMMANDS } from '../src/cli/accountCommands.js';
+import { DOCKER_STORE_NEUTRAL_COMMANDS } from '../src/cli/dockerCommands.js';
 import { WORKFLOW_STORE_NEUTRAL_COMMANDS } from '../src/cli/workflowCommands.js';
 import {
   asUpdateCheck,
@@ -165,7 +166,7 @@ function tupleLiteral(command: readonly string[]): string {
 describe('what this slice is allowed to run', () => {
   it('keeps every READ_ONLY_COMMANDS entry in compat.READ_ONLY (account leaves and `workflow export` in STORE_NEUTRAL) and out of compat.MUTATING', () => {
     const { mutating, readOnly, storeNeutral } = classificationTables();
-    const account = new Set([...ACCOUNT_COMMANDS, ...WORKFLOW_STORE_NEUTRAL_COMMANDS].map((command) => command.join(' ')));
+    const account = new Set([...ACCOUNT_COMMANDS, ...WORKFLOW_STORE_NEUTRAL_COMMANDS, ...DOCKER_STORE_NEUTRAL_COMMANDS].map((command) => command.join(' ')));
     for (const command of READ_ONLY_COMMANDS) {
       const tuple = tupleLiteral(command);
       if (account.has(command.join(' '))) {
