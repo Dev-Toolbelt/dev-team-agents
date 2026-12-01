@@ -54,8 +54,9 @@ describe('ProjectSettings — Docker tab', () => {
     render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
     await screen.findByRole('heading', { name: /project-1 · Settings/ });
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
-    expect(tabs.at(-1)).toBe('Docker');
-    expect(tabs.findIndex((name) => name.startsWith('Credentials'))).toBe(tabs.length - 2);
+    const docker = tabs.indexOf('Docker');
+    expect(docker).toBe(4);
+    expect(tabs[docker - 1]).toMatch(/^Credentials/);
     expect(screen.queryByRole('tab', { name: /Environment/ })).not.toBeInTheDocument();
   });
 });
