@@ -1,8 +1,9 @@
 """The provider-native "ask" rules that put an external write before the user.
 
-Three kinds of command are covered: a write through `devteam integration call`, `devteam workflow run`
+Several kinds of command are covered: a write through `devteam integration call`, `devteam workflow run`
 (ADR-0073), which creates a GitHub repository and pushes through the stored token, and the two Docker
-writes (ADR-0081): `devteam docker stop`, `devteam docker clean --apply`, `devteam docker up --apply`
+writes (ADR-0081, plus `devteam git cleanup --apply` of ADR-0084 and `devteam docker map --apply` of
+ADR-0085): `devteam docker stop`, `devteam docker clean --apply`, `devteam docker up --apply`
 and `devteam docker down`, which stop, remove and start containers. A Docker read (`status`, `logs`,
 `doctor`), a `clean` preview and an `up` preview match no rule. The other
 workflow subcommands never prompt: `list`, `preflight`, `status` and `artifact` only read, and
@@ -51,6 +52,12 @@ DOCKER_CLEAN_APPLY_PREFIX = "devteam docker clean --apply"
 DOCKER_UP_APPLY_PREFIX = "devteam docker up --apply"
 DOCKER_DOWN_PREFIX = "devteam docker down"
 DOCKER_WRITE_PREFIXES = (DOCKER_STOP_PREFIX, DOCKER_CLEAN_APPLY_PREFIX, DOCKER_UP_APPLY_PREFIX, DOCKER_DOWN_PREFIX)
+#: Two more local writes (ADR-0084, ADR-0085). `git cleanup --apply` deletes branches and worktrees and, through
+#: the connected GitHub integration, merged remote branches; `docker map --apply` writes the committed
+#: `project.json`. Without `--apply` both only preview or read and match nothing.
+GIT_CLEANUP_APPLY_PREFIX = "devteam git cleanup --apply"
+DOCKER_MAP_APPLY_PREFIX = "devteam docker map --apply"
+LOCAL_WRITE_PREFIXES = (GIT_CLEANUP_APPLY_PREFIX, DOCKER_MAP_APPLY_PREFIX)
 #: The workflow subcommands no rule matches. `export` is not read-only; see the module docstring.
 UNPROMPTED_WORKFLOW = ("list", "preflight", "status", "artifact", "export")
 
@@ -71,7 +78,7 @@ def command_patterns():
     patterns.append("{} * {} *".format(CALL_PREFIX, ALLOW_WRITE_FLAG))
     patterns.append(WORKFLOW_RUN_PREFIX)
     patterns.append("{} *".format(WORKFLOW_RUN_PREFIX))
-    for prefix in DOCKER_WRITE_PREFIXES:
+    for prefix in DOCKER_WRITE_PREFIXES + LOCAL_WRITE_PREFIXES:
         patterns.append(prefix)
         patterns.append("{} *".format(prefix))
     return patterns
@@ -220,6 +227,7 @@ def codex_rules(callable_names):
         "# So does `devteam workflow run` (ADR-0073); the other workflow subcommands are not matched.",
         "# So do `devteam docker stop`, `clean --apply`, `up --apply` and `down` (ADR-0081); every other docker",
         "# subcommand, and a `clean` or `up` without `--apply`, is not matched.",
+        "# So do `devteam git cleanup --apply` (ADR-0084) and `devteam docker map --apply` (ADR-0085); their previews are not matched.",
         "",
     ]
     for name in names:
@@ -261,6 +269,10 @@ def codex_rules(callable_names):
          "devteam docker up --apply --json", ("devteam docker up --path /example", "devteam docker status")),
         (DOCKER_DOWN_PREFIX, "Bringing a Docker stack down stops and removes its containers, which needs your approval.",
          "devteam docker down --project example --json", ("devteam docker status", "devteam docker logs web")),
+        (GIT_CLEANUP_APPLY_PREFIX, "Applying a git cleanup deletes local branches, linked worktrees and, through the GitHub integration, merged remote branches, which needs your approval.",
+         "devteam git cleanup --apply --json", ("devteam git cleanup --path /example", "devteam git branches")),
+        (DOCKER_MAP_APPLY_PREFIX, "Applying a Docker compose mapping writes the committed project.json, which needs your approval.",
+         "devteam docker map --apply --json", ("devteam docker map --path /example", "devteam docker project")),
     ):
         lines += [
             "prefix_rule(",
