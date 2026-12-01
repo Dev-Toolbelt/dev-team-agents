@@ -347,6 +347,11 @@ const CLEANUP_REASONS: Readonly<Record<string, string>> = {
   recent_activity: 'it has recent activity',
   filters_present: 'its worktree has a partial-clone or sparse-checkout filter',
   unsafe_name: 'its name is not safe to delete from here',
+  activity_unknown: 'its recent activity could not be read',
+  open_prs_unavailable: 'open pull requests could not be read, so it is kept',
+  not_absolute: 'the worktree path is not absolute',
+  git_failed: 'git could not complete the check',
+  timeout: 'the check timed out',
 };
 
 /** The reason the CLI gave, in words; an unknown code is shown as it came. */
