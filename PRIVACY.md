@@ -128,7 +128,7 @@ Mandatory account sign-in was introduced in [ADR-0029](docs/development/adrs/002
 ### Data Controller and Protection Officer
 
 **Data Controller:** Astrotech Software House LTDA (CNPJ 17.992.560/0001-72)  
-**Data Protection Officer (encarregado de dados):** reachable at contato@astrotech.solutions  
+**Data Protection Officer (encarregado de dados):** Kilderson Sena  
 **Contact:** contato@astrotech.solutions  
 **Effective from:** 2026-11-30
 
