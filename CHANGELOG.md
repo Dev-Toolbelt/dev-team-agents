@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Enabling CodeGraph removes the retired `GRAPHIFY:` line from the `## dev-team-agents` section and moves `plugin-settings/graphify.json` to quarantine. The health check's v3→v4 routing rewrite no longer carries `GRAPHIFY` over.
 
+### Fixed
+- **The governed-path ADR reminder no longer blames a session for another session's files.** A new PostToolUse hook, `05-session-touched.sh`, records each edit's path under the session id in the machine-local state dir. `03h-adr-scope-check.sh` removes from the checkout's touched set the paths that only other sessions recorded for the same tree, so files another session left dirty or committed in the same checkout no longer trigger the reminder, and its later edits no longer re-trigger it: the warn-once marker is now per session. A path nobody recorded (a shell edit) still counts, and a Stop payload without a session id keeps the previous checkout-wide behavior. Applies to Claude Code, opencode and Codex; a sub-agent's edits count for the conversation that started it (the opencode plugin now sends `root_session_id` on an edit's post-tool-use payload; refresh the copied plugin with `devteam sync`), while a session id that changes mid-work (`/clear`, a resumed session) is a known gap (ADR-0039 amendment).
+
 ---
 
 ## [2.52.0] - 2026-11-30
