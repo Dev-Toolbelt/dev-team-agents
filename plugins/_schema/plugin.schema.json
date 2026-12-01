@@ -93,6 +93,11 @@
         "stop": { "$ref": "#/$defs/relativeScript" }
       }
     },
+    "instructions": {
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(^|/)\\.\\.(/|$))[A-Za-z0-9._/-]+\\.md$",
+      "description": "Markdown file inside the plugin directory, at most 2048 bytes. While the plugin is enabled, devteam writes it into each bound provider's instruction file between devteam:plugin markers (ADR-0083)."
+    },
     "mcp": {
       "description": "One MCP server the plugin offers. bind writes it into every bound provider's MCP config while the plugin is enabled (ADR-0075).",
       "type": "object",

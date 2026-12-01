@@ -38,7 +38,7 @@ def check(plugin, d):
 
     if not isinstance(d, dict):
         return err("manifest must be a JSON object")
-    allowed = {"schema", "name", "title", "description", "homepage", "requires", "config", "actions", "status", "hooks", "mcp"}
+    allowed = {"schema", "name", "title", "description", "homepage", "requires", "config", "actions", "status", "hooks", "instructions", "mcp"}
     for k in d:
         if k not in allowed:
             err(f"unknown top-level key '{k}'")
@@ -225,6 +225,19 @@ def check(plugin, d):
         else:
             for k, v in hk.items():
                 script(v, "bash", f"hooks.{k}")
+
+    ins = d.get("instructions")
+    if ins is not None:
+        if not (isinstance(ins, str) and re.fullmatch(r"(?!/)(?!.*(^|/)\.\.(/|$))[A-Za-z0-9._/-]+\.md", ins)):
+            err("instructions must be a relative .md path inside the plugin directory")
+        else:
+            full = os.path.realpath(os.path.join(root, plugin, ins))
+            if not full.startswith(os.path.realpath(os.path.join(root, plugin)) + os.sep):
+                err(f"instructions escapes plugin dir: {ins}")
+            elif not os.path.isfile(full):
+                err(f"instructions file not found: {ins}")
+            elif os.path.getsize(full) > 2048:
+                err(f"instructions file is over 2048 bytes: {ins}")
 
     mcp = d.get("mcp")
     if mcp is not None:

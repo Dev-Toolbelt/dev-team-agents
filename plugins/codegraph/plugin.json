@@ -21,6 +21,7 @@
   ],
   "status": { "runtime": "bash", "script": "scripts/status.sh", "timeout_seconds": 10 },
   "hooks": { "pre_tool_use": "hooks/pre-tool-use.sh" },
+  "instructions": "instructions.md",
   "mcp": {
     "server": "codegraph",
     "command": "codegraph",

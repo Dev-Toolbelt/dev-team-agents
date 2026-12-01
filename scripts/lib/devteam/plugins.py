@@ -42,7 +42,8 @@ MANIFEST = "plugin.json"
 LEGACY_FILES = {}
 
 #: Plugins the core no longer ships, and the plugin that took their place (None when none
-#: did). Their settings files are reported, never removed (ADR-0075 § 4).
+#: did). Their settings files are reported; once the replacement is enabled, the file is moved
+#: to quarantine, never deleted (ADR-0075 § 4, ADR-0083).
 RETIRED = {"graphify": "codegraph"}
 
 TAIL_BYTES = 8 * 1024
@@ -71,11 +72,13 @@ OUTPUTS = ("config", "json", "log")
 HOOK_EVENTS = ("pre_tool_use", "stop")
 
 _TOP_KEYS = {"schema", "name", "title", "description", "homepage", "requires", "config",
-             "actions", "status", "hooks", "mcp"}
+             "actions", "status", "hooks", "instructions", "mcp"}
 _MCP_KEYS = ("server", "command", "args", "env")
 _ENV_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 MCP_MAX_ITEMS = 16
 MCP_MAX_VALUE = 200
+#: Largest instruction file a plugin may ship: it is loaded on every turn of every session.
+INSTRUCTIONS_MAX_BYTES = 2048
 
 
 # ── manifest validation ───────────────────────────────────────────────────────
@@ -189,6 +192,11 @@ def validate_manifest(data, dirname=None):
             for event, script in hooks.items():
                 if event in HOOK_EVENTS:
                     _check_script(script, "hooks.{}".format(event), problems)
+
+    if "instructions" in data:
+        _check_script(data["instructions"], "instructions", problems)
+        if isinstance(data["instructions"], str) and not data["instructions"].endswith(".md"):
+            problems.append("instructions must name a .md file")
 
     if "mcp" in data:
         _validate_mcp(data["mcp"], problems)
@@ -1165,8 +1173,9 @@ def migrate_legacy(project_root):
 def retired_settings(project_root, known):
     """Settings files left by plugins the core no longer ships: ``[{plugin, replacement, file}]``.
 
-    Reported by bind, sync and doctor, never touched: the file is the project's record of a
-    choice it made (ADR-0075 § 4). ``known`` is the set of plugin names the core ships.
+    Reported by bind, sync and doctor: the file is the project's record of a choice it made
+    (ADR-0075 § 4). Enabling the replacement moves it to quarantine (``plugin_instructions``,
+    ADR-0083). ``known`` is the set of plugin names the core ships.
     """
     directory = Path(project_root) / project.PROJECT_DIR / SETTINGS_DIR
     if not directory.is_dir():
