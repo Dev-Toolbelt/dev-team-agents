@@ -169,7 +169,7 @@ describe('what is shown', () => {
     expect(bridge.gitStatus).toHaveBeenCalledWith('proj-1', ROOT.path);
     expect(bridge.gitBranches).toHaveBeenCalledWith('proj-1', ROOT.path);
     expect(screen.getByRole('combobox', { name: 'Worktree' })).toHaveValue(ROOT.path);
-    expect(screen.getByText('3 changed files')).toBeInTheDocument();
+    expect(await screen.findByText('3 changed files')).toBeInTheDocument();
     await waitFor(() => expect(bridge.gitLog).toHaveBeenCalled());
     expect(bridge.gitPrs).not.toHaveBeenCalled();
   });
@@ -238,7 +238,7 @@ describe('what is shown', () => {
 
   it('shows a warning Alert while a rebase is in progress', async () => {
     await open({ gitStatus: vi.fn((_id: string, path: string) => Promise.resolve(ok(statusOf(path, { operation: 'rebase' })))) });
-    expect(screen.getByText('A rebase is in progress in this worktree')).toBeInTheDocument();
+    expect(await screen.findByText('A rebase is in progress in this worktree')).toBeInTheDocument();
   });
 
   it('names a detached HEAD in the repo bar', async () => {

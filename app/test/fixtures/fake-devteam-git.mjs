@@ -32,7 +32,8 @@ const KEYS = {
   prs: 'FAKE_GIT_PRS',
 };
 
-const key = KEYS[args[1]];
+// `cleanup` answers its preview or, with `--apply`, its own document; `FAKE_GIT_CLEANUP_ERROR` is an error document with an exit code.
+const key = args[1] === 'cleanup' ? (args.includes('--apply') ? 'FAKE_GIT_CLEANUP_APPLY' : 'FAKE_GIT_CLEANUP') : KEYS[args[1]];
 if (key === undefined) {
   process.stderr.write('devteam: error: unknown git command\n');
   process.exit(2);
