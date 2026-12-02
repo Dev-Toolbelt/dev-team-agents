@@ -107,9 +107,9 @@ Classify every interruption before acting. Class C wins over B: check it first.
 
 The guard (ADR-0086 § 4) is a best-effort defence against an injected or mistaken one-line call, not a boundary against a determined agent running as the same OS account: a script, a build target, a file it wrote or a same-user Python process can do what a text check refuses. The server-side controls of § Pre-flight point 5 are what hold.
 
-During a run it denies and logs, by the text of the call normalized for quotes and backslashes: a shell command that mentions push, merge, publish, deploy, release, upload or update-ref (`git-push`, `git-merge`, `send-pack`, `http-push` too), or runs `branch -f`; a chained recursive delete; a `git config` or `git remote` write to a remote or a `url.`, `core.hooksPath`, `core.sshCommand`, `alias.` or `credential.` key, and an edit of `.git/config` or `.git/hooks/`; an MCP tool that merges, pushes, releases, publishes, deploys, writes files or opens a PR. The match is on text, not intent, so a false positive is a class C item parked like any other. The exceptions, in `scripts/lib/autopilot_guard.py`:
+During a run it denies and logs, by the text of the call normalized for quotes and backslashes: a shell command that mentions push, merge, publish, deploy, release, upload or update-ref (`git-push`, `git-merge`, `send-pack`, `http-push` too), or runs `branch -f`; a chained recursive delete; a `git config` or `git remote` write to a remote or a `url.`, `core.hooksPath`, `core.sshCommand`, `alias.` or `credential.` key, and an edit of `.git/config` or `.git/hooks/`; a write to the global or system git config; a git, gh, package or deploy command with a `$(…)`, backtick or `${…}` in it; an MCP tool that merges, pushes, releases, publishes, deploys, writes files or opens a PR. The match is on text, not intent, so a false positive is a class C item parked like any other. The exceptions, in `scripts/lib/autopilot_guard.py`:
 
-- one simple call (no `$`, backtick, newline or shell operator) of an agent-facing `devteam autopilot` leaf, or of `devteam backlog claim`, `release`, `prime` or `status` (a sprint's own claims), with a bare `devteam` or the installed CLI path as the command;
+- one simple call (no `$`, backtick, newline or shell operator) of an agent-facing `devteam autopilot` leaf, or of `devteam backlog claim`, `release`, `prime` or `ready` (a sprint's own claims), with a bare `devteam` or the installed CLI path as the command;
 - `git stash push`, `merge-base`, and the `--release` / `--publish` flags.
 
 What the run may do goes only through these; each takes `--branch <b>` from the run's branches (default the primary, never the base branch):
@@ -117,7 +117,7 @@ What the run may do goes only through these; each takes `--branch <b>` from the 
 | Command | Needs | Does |
 |---|---|---|
 | `devteam autopilot push [--branch <b>]` | `push` | Pushes one run branch to the remote recorded at `start`, with an explicit refspec and hooks disabled; never to the base branch, never forced |
-| `devteam autopilot merge <source-branch> [--branch <b>]` | — | Merges into a run branch, checked out at `--path` (a sprint's task branches into its integration branch); never into the base branch, never pushes |
+| `devteam autopilot merge <source-branch> [--branch <b>]` | — | Merges into a run branch, checked out at `--path` (a sprint's task branches into its integration branch), with hooks disabled; never into the base branch, never pushes. With two or more run branches, name one with `--branch` |
 | `devteam autopilot draft-pr [--branch <b>]` | `draft-pr` | Opens a draft PR for one run branch with the `gh` and repository recorded at `start`; never marks it ready, never merges |
 
 A refusal's `details.reason` decides the next action:
@@ -126,7 +126,7 @@ A refusal's `details.reason` decides the next action:
 |---|---|
 | `merge_conflict` | Defer it as class C (`--kind merge-conflict`, one `--file` per path of `details.files`), then park (§ Park) |
 | `dirty_tree` | Commit a checkpoint, then retry once; a second refusal parks |
-| `remote_changed`, `no_remote`, `gh_missing`, `gh_failed`, `git_failed` | Park |
+| `remote_changed`, `config_changed`, `no_remote`, `gh_missing`, `gh_failed`, `git_failed` | Park |
 | `authorization_not_granted` | Class C: the chosen label did not grant it |
 | `base_branch`, `not_run_branch` | Park; never retry with another branch or shape |
 | `no_active_run` | The run has ended: start no further step and go to § Morning Report |
