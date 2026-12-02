@@ -10,7 +10,7 @@ depends_on: []
 As a developer who works in many linked worktrees, I want `devteam git cleanup` to remove a merged worktree together with its branch and to tell me what each worktree holds, so that one confirmed pass leaves nothing behind and I can see why a worktree stays.
 
 ### Context
-Retroactive spec for the third round of ADR-0084 (2026-12-01). The earlier rules (what counts as merged, the 7-day idle window, open pull request bases, the digest, the allowlisted runner) are recorded in the ADR and are not restated; the scenarios below cover only the behavior that round changed or added.
+Retroactive spec for the third round of ADR-0084 (2026-12-01). The earlier rules (what counts as merged, the 7-day idle window, open pull request bases, the digest, the allowlisted runner) are recorded in the ADR and are not restated; the scenarios below cover only the behavior that round changed or added. Approved by the user in this session: the plan approval on 2026-12-01 and the answer "pode limpar tudo o que tiver na worktree" for ignored files.
 
 ### Links
 - **PRD rules**: none — no PRD (development layout)
@@ -54,8 +54,8 @@ Retroactive spec for the third round of ADR-0084 (2026-12-01). The earlier rules
 - When the preview is built
 - Then each linked worktree appears in `worktree_status` with its branch, whether it is `merged`, `pr_merged` or neither, whether it is eligible, and, when it is not, the reason and detail it was skipped with
 
-**Scenario S8: a changed branch-to-worktree link makes a preview stale**
-- Given a preview taken before the link between a branch and its worktree changed
+**Scenario S8: a changed branch-to-worktree link or ignored-file state makes a preview stale**
+- Given a preview taken before the link between a branch and its worktree changed, or before an ignored file appeared in an offered worktree
 - When its digest is applied
 - Then the apply is refused as `preview_stale`
 
@@ -68,4 +68,4 @@ Retroactive spec for the third round of ADR-0084 (2026-12-01). The earlier rules
 - **Blocks**: none
 
 ### Amendment Log
-- 2026-12-01 | backend-developer | Created with S1–S8 for the third round of ADR-0084 | User decisions: the worktree leaves with its branch, ignored files no longer block, `worktree_status` for the app
+[Empty until execution amends this spec.]

@@ -36,6 +36,8 @@ repository's own config and hooks can run code, and a git network call can reach
    its pull request is `merged` and the PR head sha equals the branch tip (squash merge). Apply checks
    the PR condition again. A branch with unmerged work is never a candidate, whatever its age. Branches
    whose last commit is older than 90 days and are not merged are counted as information only.
+   Amended 2026-12-01 (third round): a branch checked out in an offered stale worktree is a candidate
+   and leaves with it (see Amendments).
 5. **Stale worktree.** Never the main worktree. A `prunable` entry (directory gone) is removed with
    `git worktree prune`. Any other linked worktree is a candidate only when all of these hold: no
    staged, unstaged or untracked changes; not locked; its branch is stale under rule 4; its last
@@ -116,6 +118,8 @@ preview and again at apply:
 - A worktree holding git-ignored files is kept (`has_ignored_files`): build output, `.env` files and
   local databases are not tracked, so "no changes" did not mean "nothing to lose". A listing that
   cannot be read or was cut counts as having them.
+  Amended 2026-12-01 (third round): ignored files no longer block; they are listed and deleted with the
+  worktree, and the reason `has_ignored_files` is removed (see Amendments).
 - A branch whose tip equals the default branch tip is kept when its ref changed in the last 7 days
   (`recent_activity`), or when its activity cannot be read (`activity_unknown`): a branch just created
   for new work looks merged.
@@ -177,6 +181,8 @@ when the main checkout holds a byte-identical copy at the same relative path: bo
 symlinks), same size, at most 1 MiB, same SHA-256. A directory walk stops at 200 files and then blocks.
 Otherwise the item is skipped with `has_ignored_files`, and `detail` lists up to 10 blocking paths.
 Apply runs the same check again before removing.
+Amended 2026-12-01 (third round): superseded. Ignored files no longer block, and the regenerable list, the
+byte-identical comparison and the apply-time check are removed (see the third-round amendment).
 
 **Review fixes to the second round.**
 
@@ -223,14 +229,33 @@ unchanged: `dirty` (staged, unstaged, untracked or conflicted changes), `locked`
 refuses when a tracked or untracked change appeared after the preview. The filter-driver neutralisation
 stays.
 
+**Why.** The user wants a worktree cleaned completely: one confirmed pass removes the folder and everything
+in it. The regenerable list and the identical-copy comparison blocked every real worktree, since each one
+holds an `.env`, logs, keys or uploaded media that main does not hold byte for byte, so the cleanup
+removed almost nothing.
+
 **What will be lost is reported, not blocking.** Each `worktrees[]` item carries `ignored_files` (up to 10
 relative paths, git's collapsed directories count as one entry), `ignored_count` and `ignored_truncated`
 (true when the listing hit its 10-second budget, was cut, or could not be read; the count is then what
-was found).
+was found). Names that look like secrets come first, so the 10-item cap never hides them: `.env*`, `*.pem`,
+`*.key`, `id_*`, `*.p12`, `*.pfx`, `credentials*`, `*.sqlite` and `*.db`. `ignored_nested_repos` (up to 10
+paths) lists ignored directories that contain a `.git`; its walk stops after 2000 directories or the
+listing budget and then marks `ignored_truncated`. The text preview prints the count and a few names per
+worktree, with tabs and newlines escaped. The digest covers each offered worktree's `ignored_count` and
+`ignored_truncated`, so an ignored file added after the preview makes the apply `preview_stale`; a file
+added inside an ignored directory that git already collapses does not change the count and is not seen.
 
 **`worktree_status`.** A new top-level list, one entry per linked worktree in `git worktree list` order:
 `path`, `display_path`, `branch`, `merged` (`merged` by ancestry into the default branch, `pr_merged` by
 GitHub merged-PR evidence, else `null`), `pr`, `eligible` (true iff it is in `worktrees[]`), `reason` and
 `detail` (the worktree's skip reason and detail when not eligible). `merged` ignores idleness and dirt, so
-an app can tell "merged but busy" from "not merged". All additions are additive under ADR-0014.
+an app can tell "merged but busy" from "not merged". The new fields are additive under ADR-0014. The
+`has_ignored_files` reason value is removed as a pre-release correction: `git_cleanup.py` is not in tag
+v2.52.0, so no released consumer can see it and ADR-0014's deprecation cycle does not apply.
+
+**Consequences and known limit.** Ignored files are destroyed with the worktree and cannot be recovered,
+unlike the commits of a deleted branch, which stay in the repository until git's garbage collection. A
+repository nested inside an ignored directory goes with it, with any commits or stashes only it held.
+The preview shows what is at stake (counts, names, nested repositories) and the confirmation dialog is
+the only guard left; dirty tracked or untracked changes still block.
 
