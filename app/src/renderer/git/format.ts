@@ -366,9 +366,8 @@ export function cleanupBannerText(kind: 'branches' | 'worktrees', count: number)
   return `${noun} can be cleaned up`;
 }
 
-/** What the Worktrees table draws for one linked worktree's cleanup standing; `tooltip` is the CLI's detail or the raw reason. */
+/** What the Worktrees table draws for one linked worktree that cannot be cleaned up; `tooltip` is the CLI's detail or the raw reason. */
 export interface WorktreeCleanupBadge {
-  readonly tone: 'ready' | 'blocked';
   readonly label: string;
   readonly tooltip: string | null;
 }
@@ -382,17 +381,18 @@ const BLOCKED_LABELS: Readonly<Record<string, string>> = {
 };
 
 /**
- * The cleanup badge of a worktree, or `null` for the worktree the CLI runs from (`current`, which is never removed).
+ * The badge naming why a worktree is kept, or `null` when nothing blocks it (eligible) and for the worktree the
+ * CLI runs from (`current`, which is never removed).
  */
 export function worktreeCleanupBadge(status: Pick<GitCleanupWorktreeStatus, 'eligible' | 'reason' | 'detail'>, idleDays: number): WorktreeCleanupBadge | null {
-  if (status.eligible) return { tone: 'ready', label: 'Ready for cleanup', tooltip: status.detail };
+  if (status.eligible) return null;
   const reason = status.reason;
   if (reason === 'current') return null;
-  if (reason === 'recent_activity') return { tone: 'blocked', label: `Active in the last ${plural(idleDays, 'day', 'days')}`, tooltip: status.detail };
+  if (reason === 'recent_activity') return { label: `Active in the last ${plural(idleDays, 'day', 'days')}`, tooltip: status.detail };
   const known = reason === null ? undefined : BLOCKED_LABELS[reason];
-  if (known !== undefined) return { tone: 'blocked', label: known, tooltip: status.detail };
+  if (known !== undefined) return { label: known, tooltip: status.detail };
   const raw = reason === null ? null : reason.replace(/_/g, ' ');
-  return { tone: 'blocked', label: 'Not eligible', tooltip: status.detail !== null && raw !== null ? `${raw}: ${status.detail}` : (status.detail ?? raw) };
+  return { label: 'Not eligible', tooltip: status.detail !== null && raw !== null ? `${raw}: ${status.detail}` : (status.detail ?? raw) };
 }
 
 /** `Merged`, or `Merged · #123` when the pull request that merged it is known. */

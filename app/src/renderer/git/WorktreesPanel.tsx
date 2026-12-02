@@ -1,4 +1,4 @@
-import { CircleCheck, Eye, Folder, GitMerge, Info, Sparkles, TriangleAlert } from 'lucide-react';
+import { CircleCheck, Eye, Folder, GitMerge, Info, TriangleAlert } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,10 +30,9 @@ function WorkingTree({ worktree }: { worktree: GitWorktree }) {
 }
 
 /** The merged and cleanup badges of a linked worktree; nothing for the main checkout or a worktree the preview did not list. */
-function CleanupStatus({ status, idleDays, prunable }: { status: GitCleanupWorktreeStatus; idleDays: number; prunable: boolean }) {
+function CleanupStatus({ status, idleDays }: { status: GitCleanupWorktreeStatus; idleDays: number }) {
   const merged = mergedLabel(status);
-  // A prunable worktree already carries a Prunable badge; "Ready for cleanup" would say the same thing twice.
-  const cleanup = prunable && status.eligible ? null : worktreeCleanupBadge(status, idleDays);
+  const cleanup = worktreeCleanupBadge(status, idleDays);
   return (
     <>
       {merged !== null ? (
@@ -43,8 +42,7 @@ function CleanupStatus({ status, idleDays, prunable }: { status: GitCleanupWorkt
         </Badge>
       ) : null}
       {cleanup !== null ? (
-        <Badge variant="outline" className={cleanup.tone === 'ready' ? 'border-primary text-foreground' : 'text-muted-foreground'} title={cleanup.tooltip !== null ? `${cleanup.tooltip} (as of the last cleanup preview)` : 'As of the last cleanup preview'}>
-          {cleanup.tone === 'ready' ? <Sparkles aria-hidden="true" /> : null}
+        <Badge variant="outline" className="text-muted-foreground" title={cleanup.tooltip !== null ? `${cleanup.tooltip} (as of the last cleanup preview)` : 'As of the last cleanup preview'}>
           {cleanup.label}
           {cleanup.tooltip !== null ? <span className="sr-only">: {cleanup.tooltip}</span> : null}
         </Badge>
@@ -157,7 +155,7 @@ export function WorktreesPanel({
                           </Badge>
                         ) : null}
                         {!worktree.main && cleanupStatus?.get(normalizeWorktreePath(worktree.path)) !== undefined ? (
-                          <CleanupStatus status={cleanupStatus.get(normalizeWorktreePath(worktree.path)) as GitCleanupWorktreeStatus} idleDays={idleDays} prunable={worktree.prunable} />
+                          <CleanupStatus status={cleanupStatus.get(normalizeWorktreePath(worktree.path)) as GitCleanupWorktreeStatus} idleDays={idleDays} />
                         ) : null}
                         {worktree.prunable ? (
                           <Badge variant="outline" className="border-warning text-foreground" title={worktree.prunable_reason ?? 'The directory no longer exists.'}>

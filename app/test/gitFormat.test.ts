@@ -287,9 +287,9 @@ describe('worktree cleanup badges', () => {
 
   it('maps every blocking reason to a short label with the detail as tooltip', async () => {
     const { worktreeCleanupBadge } = await import('../src/renderer/git/format.js');
-    expect(worktreeCleanupBadge(status(true, null), 7)).toEqual({ tone: 'ready', label: 'Ready for cleanup', tooltip: null });
+    expect(worktreeCleanupBadge(status(true, null), 7)).toBeNull();
     const label = (reason: string) => worktreeCleanupBadge(status(false, reason, 'why'), 14);
-    expect(label('dirty')).toEqual({ tone: 'blocked', label: 'Uncommitted changes', tooltip: 'why' });
+    expect(label('dirty')).toEqual({ label: 'Uncommitted changes', tooltip: 'why' });
     expect(label('recent_activity')?.label).toBe('Active in the last 14 days');
     expect(label('docker_stack_running')?.label).toBe('Docker stack running');
     expect(label('docker_unchecked')?.label).toBe('Docker not checked');
@@ -300,8 +300,8 @@ describe('worktree cleanup badges', () => {
   it('shows nothing for the viewed worktree and a generic label with the raw reason otherwise', async () => {
     const { worktreeCleanupBadge } = await import('../src/renderer/git/format.js');
     expect(worktreeCleanupBadge(status(false, 'current'), 7)).toBeNull();
-    expect(worktreeCleanupBadge(status(false, 'activity_unknown', 'git log failed'), 7)).toEqual({ tone: 'blocked', label: 'Not eligible', tooltip: 'activity unknown: git log failed' });
-    expect(worktreeCleanupBadge(status(false, 'foreign'), 7)).toEqual({ tone: 'blocked', label: 'Not eligible', tooltip: 'foreign' });
+    expect(worktreeCleanupBadge(status(false, 'activity_unknown', 'git log failed'), 7)).toEqual({ label: 'Not eligible', tooltip: 'activity unknown: git log failed' });
+    expect(worktreeCleanupBadge(status(false, 'foreign'), 7)).toEqual({ label: 'Not eligible', tooltip: 'foreign' });
   });
 
   it('labels merged and pr_merged, with the pull request number only for the latter', async () => {
