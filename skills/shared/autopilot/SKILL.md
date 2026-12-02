@@ -104,7 +104,7 @@ Classify every interruption before acting. Class C wins over B: check it first.
 
 ## Remote Actions
 
-During a run the guard denies and logs, by the raw text of the call: a shell command that mentions push, merge, publish, deploy, release, upload or update-ref, or runs `branch -f`; a chained recursive delete; an MCP tool that merges, pushes, releases, publishes, deploys, writes files or opens a PR. The match is on text, not intent, so a false positive is a class C item parked like any other. What the run may do goes only through these:
+During a run the guard denies and logs, by the raw text of the call: a shell command that mentions push, merge, publish, deploy, release, upload or update-ref, or runs `branch -f`; a chained recursive delete; an MCP tool that merges, pushes, releases, publishes, deploys, writes files or opens a PR. The match is on text, not intent, so a false positive is a class C item parked like any other. Two exceptions, both in `scripts/lib/autopilot_guard.py`: one simple call (no `$`, backtick, newline or shell operator) of a `devteam autopilot` agent-facing leaf passes, so a logged question may name a push; and `git stash push`, `merge-base` and the `--release` / `--publish` flags are not matches. What the run may do goes only through these:
 
 | Command | Needs | Does |
 |---|---|---|

@@ -84,7 +84,10 @@ While a run is active:
   What a run is allowed to do remotely it does through `devteam autopilot push`, `merge` and
   `draft-pr` (section 9), which check the run's authorizations themselves. A text match has false
   positives; each one becomes a class-C entry and parks its step, which is the intended cost: a
-  narrower parser is one more shape an injected command can slip past.
+  narrower parser is one more shape an injected command can slip past. The only exceptions are one
+  simple call (no `$`, backtick, newline or shell operator) of an agent-facing `devteam autopilot`
+  leaf, which delivers nothing by itself, and the non-delivering forms `git stash push`,
+  `merge-base`, `--release` and `--publish`.
 - **The guard fails open until it finds a run, then closed.** Before it has found an active run for
   the session, an error in the guard lets the call through, so a broken guard never blocks an
   ordinary session. Once a run is found, an error denies the shell or MCP call. Whatever the run
@@ -246,9 +249,9 @@ way. The prompt shapes of a scheduled wake-up, a scheduled task or a background-
 (`AUTOMATION_PROMPTS` in `scripts/lib/devteam/autopilot.py`) are unconfirmed: a harness prompt whose
 text starts with none of them pauses the run like a typed one.
 
-**v2 installs.** `scripts/install.sh` (v2) does not wire the autopilot hooks, and autopilot is unsupported
-there: a v2 project never arms, so `start` refuses `not_armed` and every command runs attended. Only
-a v3 bind wires it.
+**v2 installs.** Autopilot is unsupported on `scripts/install.sh` (v2). That installer keeps the
+PostToolUse matcher the hook-parity tests pin to `hooks.py`, but it never wires the `PermissionRequest`
+deny, so an approval prompt would block a v2 run. Only a v3 bind wires autopilot completely.
 
 **Degraded mode.** When nothing continues a stopped turn (the opencode SDK has neither prompt call, or a
 provider ignores the Stop exit 2), the run does not end. It stays `active` with no turn running until
