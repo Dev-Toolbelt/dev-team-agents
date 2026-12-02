@@ -194,3 +194,43 @@ Apply runs the same check again before removing.
   the 200-entry cap, and one worktree gets a total budget of 2000 entries and 10 seconds. Files are opened
   with `O_NOFOLLOW`; a main-side path that resolves into the worktree, or is the same file, never counts
   as a copy.
+
+### 2026-12-01 — third round: worktrees leave with their branch, ignored files no longer block
+
+User decisions, implemented in `git_cleanup.py`.
+
+**A merged worktree and its branch go in the same pass (amends rule 4 and the `checked_out` skip).** A
+local branch checked out in a linked worktree that is itself offered with reason `stale` is no longer
+skipped as `checked_out`. It is offered, and still passes every other branch rule (merged or `pr_merged`
+evidence, `open_prs_unavailable`, `open_pr_base`, the 7-day idle window). A branch checked out in the main
+checkout, in the current worktree, or in a worktree that is not offered keeps the `checked_out` skip. Each
+offered branch carries `worktree`, the path of its worktree, or `null`. `keeps_branch` is now correct: it
+is `false` when the worktree's branch is offered, `true` otherwise. Before this, `keeps_branch` was always
+`true` for a stale worktree, because the branch had been skipped before the worktree was planned.
+
+**Apply order.** Selected worktrees are removed before selected branches. A selected branch whose
+`worktree` is not `null` is deleted only when that worktree was removed in the same apply; otherwise it is
+reported `skipped` with `checked_out`. The tip sha is still compared with the previewed one first. The
+digest covers the branch-to-worktree link, so a change in it makes an older preview `preview_stale`.
+
+**Ignored files no longer block (supersedes the `has_ignored_files` rule and the second round's
+regenerable list and byte-identical comparison).** "Clean everything in the worktree": `.env` files, logs,
+keys and uploaded media are removed with it. The skip reason `has_ignored_files`, the regenerable list, the
+hashing against the main checkout and the apply-time re-check are removed. What is still skipped is
+unchanged: `dirty` (staged, unstaged, untracked or conflicted changes), `locked`, `current`, `foreign`,
+`no_branch`, `recent_activity`, `docker_stack_running`, `docker_unchecked`, `activity_unknown`. Plain
+`git worktree remove`, never `--force`, removes a worktree whose only extra content is ignored; git itself
+refuses when a tracked or untracked change appeared after the preview. The filter-driver neutralisation
+stays.
+
+**What will be lost is reported, not blocking.** Each `worktrees[]` item carries `ignored_files` (up to 10
+relative paths, git's collapsed directories count as one entry), `ignored_count` and `ignored_truncated`
+(true when the listing hit its 10-second budget, was cut, or could not be read; the count is then what
+was found).
+
+**`worktree_status`.** A new top-level list, one entry per linked worktree in `git worktree list` order:
+`path`, `display_path`, `branch`, `merged` (`merged` by ancestry into the default branch, `pr_merged` by
+GitHub merged-PR evidence, else `null`), `pr`, `eligible` (true iff it is in `worktrees[]`), `reason` and
+`detail` (the worktree's skip reason and detail when not eligible). `merged` ignores idleness and dirt, so
+an app can tell "merged but busy" from "not merged". All additions are additive under ADR-0014.
+
