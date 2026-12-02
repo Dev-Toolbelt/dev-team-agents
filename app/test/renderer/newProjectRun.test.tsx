@@ -58,6 +58,7 @@ function runBridge() {
 describe("the run screen", () => {
   const props = {
     definition: workflowDefinition(),
+    projectName: 'Acme site',
     onBack: vi.fn(),
     onResumed: vi.fn(),
   };
@@ -268,9 +269,9 @@ describe("the run screen", () => {
     expect(
       screen.getByRole("button", { name: /Client briefing.*Running/ }),
     ).toHaveAttribute("aria-expanded", "true");
-    expect(
-      screen.getByRole("button", { name: /Logo kit.*Waiting/ }),
-    ).toHaveAttribute("aria-expanded", "false");
+    // A step that has not started is locked: no control to open, said in words.
+    expect(screen.queryByRole("button", { name: /Logo kit/ })).toBeNull();
+    expect(screen.getByText("Logo kit").closest("li")).toHaveTextContent(/Waiting.*Not started yet/);
     expect(
       screen.getByText("Step 2 of 3: Client briefing"),
     ).toBeInTheDocument();
@@ -282,8 +283,7 @@ describe("the run screen", () => {
     expect(screen.getByText("The stream hiccuped.")).toBeInTheDocument();
   });
 
-  it("marks a finished step with its own border and shows a waiting one as inactive until it is opened", async () => {
-    const user = userEvent.setup();
+  it("marks a finished step with its own border and locks a waiting one", () => {
     installBridge(runBridge());
     const snapshot = workflowSnapshot({
       steps: [
@@ -304,37 +304,31 @@ describe("the run screen", () => {
       ],
     });
     render(<RunScreen {...props} snapshot={snapshot} />);
-    const card = (name: RegExp): HTMLElement => {
-      const item = screen.getByRole("button", { name }).closest("li");
-      if (item === null) throw new Error(`no card for ${String(name)}`);
+    const card = (title: string): HTMLElement => {
+      const item = screen.getByText(title).closest("li");
+      if (item === null) throw new Error(`no card for ${title}`);
       return item;
     };
 
     // The state is always said in words; the border and the muted look only add to it.
-    expect(within(card(/Project setup/)).getByText("Done")).toBeVisible();
-    expect(within(card(/Client briefing/)).getByText("Running")).toBeVisible();
-    expect(within(card(/Logo kit/)).getByText("Waiting")).toBeVisible();
+    expect(within(card("Project setup")).getByText("Done")).toBeVisible();
+    expect(within(card("Client briefing")).getByText("Running")).toBeVisible();
+    expect(within(card("Logo kit")).getByText("Waiting")).toBeVisible();
 
     // jsdom computes no styles, so the class names are the only observable sign of the look.
-    expect(card(/Project setup/)).toHaveClass("border-emerald-600/50");
-    expect(card(/Client briefing/)).toHaveClass("border-primary/50");
-    expect(card(/Logo kit/)).toHaveClass("border-dashed");
-    expect(card(/Project setup/)).not.toHaveClass("border-dashed");
-    expect(card(/Client briefing/)).not.toHaveClass("border-dashed");
+    expect(card("Project setup")).toHaveClass("border-emerald-600/50");
+    expect(card("Client briefing")).toHaveClass("border-primary/50");
+    expect(card("Logo kit")).toHaveClass("border-dashed");
+    expect(card("Project setup")).not.toHaveClass("border-dashed");
+    expect(card("Client briefing")).not.toHaveClass("border-dashed");
     // No opacity on a card: its text stays at full contrast.
-    for (const name of [/Project setup/, /Client briefing/, /Logo kit/])
-      expect(card(name).className).not.toMatch(/(^|\s)opacity-/);
-    // The inactive look gives way to keyboard focus as well as to the pointer.
-    expect(card(/Logo kit/)).toHaveClass("focus-within:bg-card");
-    expect(within(card(/Logo kit/)).getByText("Logo kit")).toHaveClass(
-      "group-focus-within:text-foreground",
-    );
+    for (const title of ["Project setup", "Client briefing", "Logo kit"])
+      expect(card(title).className).not.toMatch(/(^|\s)opacity-/);
 
-    await user.click(screen.getByRole("button", { name: /Logo kit.*Waiting/ }));
-    expect(card(/Logo kit/)).not.toHaveClass("border-dashed");
-    expect(within(card(/Logo kit/)).getByText("Logo kit")).not.toHaveClass(
-      "text-muted-foreground",
-    );
+    // Locked: nothing to open and no tab stop, however the person tries.
+    expect(within(card("Logo kit")).queryByRole("button")).toBeNull();
+    expect(within(card("Logo kit")).getByText("Not started yet")).toHaveClass("sr-only");
+    expect(card("Logo kit").querySelector("[id^='step-body-']")).toBeNull();
   });
 });
 
@@ -376,8 +370,14 @@ describe("the banner", () => {
         workflowList: vi.fn(() =>
           Promise.resolve(ok({ workflows: [workflowDefinition()] })),
         ),
-        chooseWorkflowFolder: vi.fn(() =>
-          Promise.resolve({ chosen: true as const, path: "/work/site" }),
+        workflowRuns: vi.fn(() =>
+          Promise.resolve(
+            ok({
+              runs: [
+                { project_id: "p1", path: "/work/site", workflow: "static-site", run_id: "r1", status: "running", resumable: true, steps_done: 1, steps_total: 3, started_at: 1, finished_at: null },
+              ],
+            }),
+          ),
         ),
         workflowSnapshot: vi.fn(() => Promise.resolve(live)),
         onWorkflowEvent: vi.fn(
@@ -398,7 +398,8 @@ describe("the banner", () => {
     await user.click(
       await screen.findByRole("menuitem", { name: "Resume a workflow…" }),
     );
-    await screen.findByRole("heading", { name: "Static site" });
+    await user.click(await screen.findByRole("button", { name: "site" }));
+    await screen.findByRole("heading", { name: "site" });
     await user.click(screen.getByRole("button", { name: "Back to Projects" }));
 
     expect(
@@ -448,6 +449,7 @@ describe("the banner", () => {
 describe("the documents of a finished step", () => {
   const props = {
     definition: workflowDefinition(),
+    projectName: 'Acme site',
     onBack: vi.fn(),
     onResumed: vi.fn(),
   };
@@ -612,6 +614,7 @@ describe("the documents of a finished step", () => {
 describe("the images of a directory artifact", () => {
   const props = {
     definition: workflowDefinition(),
+    projectName: 'Acme site',
     onBack: vi.fn(),
     onResumed: vi.fn(),
   };

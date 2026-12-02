@@ -615,6 +615,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     workflowAnswer: vi.fn(() => Promise.resolve({ ok: true } as const)),
     workflowSnapshot: vi.fn(() => Promise.resolve(null)),
     workflowStatus: vi.fn(() => Promise.resolve(ok({ run: null }))),
+    workflowRuns: vi.fn(() => Promise.resolve(ok({ runs: [] }))),
     workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [] }))),
     revealWorkflowArtifact: vi.fn(() => Promise.resolve({ ok: true } as const)),
     openWorkflowArtifact: vi.fn(() => Promise.resolve({ ok: true } as const)),

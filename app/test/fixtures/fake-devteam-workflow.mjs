@@ -64,6 +64,17 @@ switch (args[1]) {
     out({ ok: true, ready: false, checks: [{ id: 'github', ok: false, message: 'GitHub is not connected', fix: 'Connect it in Integrations' }, { id: 'git', ok: true, message: 'git is ready', fix: null }] });
     break;
   case 'status':
+    if (args.includes('--all')) {
+      out({
+        ok: true,
+        runs: [
+          { project_id: 'p1', path: root, workflow: 'static-site', run_id: 'r1', status: 'completed', resumable: true, steps_done: 1, steps_total: 1, started_at: 1790000000, finished_at: 1790000100 },
+          { project_id: 'p2', path: 'relative/elsewhere', workflow: 'static-site', run_id: 'r2', status: 'failed', resumable: true, steps_done: 0, steps_total: 2, started_at: null, finished_at: null },
+          { project_id: 'p3', path: `${root}-done`, workflow: 'static-site', run_id: 'r3', status: 'completed', resumable: false, steps_done: 2, steps_total: 2, started_at: 1, finished_at: 2 },
+        ],
+      });
+      break;
+    }
     out(
       process.env.FAKE_WORKFLOW_RECORD
         ? {
@@ -137,6 +148,11 @@ switch (args[1]) {
     break;
   }
   case 'run': {
+    if (mode === 'refuse') {
+      // A refusal before the first step: the stream's terminal `error` event, exit 2, nothing on stderr.
+      out({ event: 'error', ok: false, error: 'the workflow cannot start: no AI tool was chosen', hint: 'Choose one and run it again.', exit_code: 2 });
+      process.exit(2);
+    }
     const base = { workflow: 'static-site', run_id: 'r1', steps: STEPS.map((step) => ({ ...step, status: 'pending' })) };
     out({ event: 'run', ...base });
     out({ event: 'step', step: 'project', status: 'running', started_at: 1790000000, finished_at: null, message: null });

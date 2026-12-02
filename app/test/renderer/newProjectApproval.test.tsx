@@ -52,7 +52,7 @@ function approvalBridge() {
   });
 }
 
-const props = { definition, onBack: vi.fn(), onResumed: vi.fn() };
+const props = { definition, projectName: 'Acme site', onBack: vi.fn(), onResumed: vi.fn() };
 
 describe("the approval panel", () => {
   it("offers each layout as text, never as markup, and keeps Approve off until one is picked", async () => {

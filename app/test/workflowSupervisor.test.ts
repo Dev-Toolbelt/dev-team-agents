@@ -190,6 +190,15 @@ describe.skipIf(skip)('end states', () => {
     expect(notices[0]).toMatchObject({ body: expect.stringContaining('failed') });
   });
 
+  it('names the CLI refusal, not only its exit code, when the run is refused before its first step', async () => {
+    const { supervisor, start } = harness('refuse');
+    await start('/work/site');
+    await until(() => supervisor.snapshot('/work/site')?.state === 'ended');
+    const problem = supervisor.snapshot('/work/site')?.problem ?? '';
+    expect(problem).toContain('exited with code 2');
+    expect(problem).toContain('no AI tool was chosen. Choose one and run it again.');
+  });
+
   it('ignores an unknown event kind, unknown keys and a malformed line, and still finishes', async () => {
     const { supervisor, messages, start } = harness('unknown');
     await start('/work/site');

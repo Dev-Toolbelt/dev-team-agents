@@ -16,10 +16,12 @@ import {
   parseWorkflowEvent,
   parseWorkflowList,
   parseWorkflowPreflight,
+  parseWorkflowRunRows,
   parseWorkflowStatus,
   preflightArgs,
   runArgs,
   startWorkflowRun,
+  streamRefusal,
   type WorkflowInvocation,
 } from '../src/cli/workflowOperations.js';
 
@@ -277,6 +279,59 @@ describe('the documents', () => {
     ).toBe('string');
   });
 
+  it('reads the events a record kept, tagged with their step, and drops one that does not parse', () => {
+    const parsed = parseWorkflowStatus({
+      run: {
+        workflow: 'static-site',
+        run_id: 'r1',
+        resumable: true,
+        steps: [
+          {
+            id: 'project',
+            status: 'done',
+            started_at: 1,
+            finished_at: 2,
+            events: [
+              { event: 'substep', id: 'folder', title: 'Folder', status: 'done', message: null },
+              { event: 'activity', level: 'info', message: 'Copied briefing.pdf' },
+              { event: 'activity', level: 'loud' },
+              { event: 'step', status: 'done' },
+              'not an object',
+            ],
+          },
+        ],
+      },
+    });
+    if (typeof parsed === 'string' || parsed.run === null) throw new Error(typeof parsed === 'string' ? parsed : 'no run');
+    expect(parsed.run.resumable).toBe(true);
+    expect(parsed.run.steps[0]?.events).toEqual([
+      expect.objectContaining({ event: 'substep', step: 'project', id: 'folder' }),
+      expect.objectContaining({ event: 'activity', step: 'project', message: 'Copied briefing.pdf' }),
+    ]);
+  });
+
+  it('reads `workflow status --all` rows', () => {
+    expect(
+      parseWorkflowRunRows({
+        runs: [{ project_id: 'p1', path: '/w/site', workflow: 'static-site', run_id: 'r1', status: 'completed', resumable: true, steps_done: 7, steps_total: 7, started_at: 1, finished_at: 2 }],
+      }),
+    ).toEqual({
+      runs: [{ project_id: 'p1', path: '/w/site', workflow: 'static-site', run_id: 'r1', status: 'completed', resumable: true, steps_done: 7, steps_total: 7, started_at: 1, finished_at: 2 }],
+    });
+    expect(parseWorkflowRunRows({ runs: [{ project_id: 'p1', path: '/w', steps_done: -1, resumable: 'yes' }] })).toMatchObject({
+      runs: [{ resumable: false, steps_done: 0, steps_total: 0, workflow: null, started_at: null }],
+    });
+    expect(typeof parseWorkflowRunRows({})).toBe('string');
+    expect(typeof parseWorkflowRunRows({ runs: [{ path: '/w' }] })).toBe('string');
+  });
+
+  it('turns the stream error event into one sentence', () => {
+    expect(streamRefusal({ event: 'error', error: 'the workflow cannot start', hint: 'Choose a\nprovider.' })).toBe('the workflow cannot start. Choose a provider.');
+    expect(streamRefusal({ event: 'error', error: 'no hint' })).toBe('no hint');
+    expect(streamRefusal({ event: 'error', error: '  ' })).toBeNull();
+    expect(streamRefusal({ event: 'error', error: 'a\u202Eb\u0007c\u200Bd' })).toBe('abcd');
+  });
+
   it('reads `workflow status`, with and without a run', () => {
     expect(parseWorkflowStatus({ run: null })).toEqual({ run: null });
     const record = {
@@ -303,8 +358,10 @@ describe('the documents', () => {
             started_at: 1,
             finished_at: 2,
             message: null,
+            events: [],
           },
         ],
+        resumable: false,
       },
     });
     expect(typeof parseWorkflowStatus({})).toBe('string');

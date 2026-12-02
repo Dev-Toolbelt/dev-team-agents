@@ -68,7 +68,31 @@ describe("the intake screen", () => {
     });
     await user.click(start);
     expect(bridge.workflowStart).toHaveBeenCalledTimes(1);
-    expect(onStarted).toHaveBeenCalledWith(snapshot);
+    expect(onStarted).toHaveBeenCalledWith(snapshot, '');
+  });
+
+  it("hands the typed project name to the caller, trimmed, and a blank one as none", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(ready);
+    installBridge(bridge);
+    const onStarted = vi.fn();
+    render(<IntakeScreen {...props} onStarted={onStarted} onOpenIntegrations={undefined} />);
+    await fillIntake(user);
+    const start = screen.getByRole("button", { name: "Start" });
+    await waitFor(() => expect(start).toBeEnabled());
+
+    const name = screen.getByRole("textbox", { name: "Project name" });
+    expect(name).toHaveAttribute("placeholder", "site");
+    await user.type(name, "  ");
+    expect(start).toBeEnabled();
+    await user.clear(name);
+    await user.type(name, "  Bazar do Kildim  ");
+    const snapshot = workflowSnapshot();
+    vi.mocked(bridge.workflowStart).mockResolvedValue({ started: true, snapshot });
+    await user.click(start);
+    expect(onStarted).toHaveBeenCalledWith(snapshot, "Bazar do Kildim");
+    // The name is the app's, never part of what the CLI is asked to run.
+    expect(JSON.stringify(vi.mocked(bridge.workflowStart).mock.calls[0]?.[0])).not.toContain("Bazar");
   });
 
   it('shows what was refused, the privacy sentence and each file as a card, and no "What will run" section', async () => {
