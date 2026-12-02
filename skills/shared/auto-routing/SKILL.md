@@ -11,7 +11,7 @@ The block is loaded on **every turn** of every session, so it carries only what 
 
 ```markdown
 ## dev-team-agents
-<!-- devteam:routing v4 -->
+<!-- devteam:routing v5 -->
 
 PROJECT_TYPE: [new|inherited|maintenance]
 TESTS_REQUIRED: [yes|no]
@@ -57,6 +57,7 @@ INACTIVE_AGENTS: [none|comma-separated agent names]
 
 All generated documents are in English unless a document says otherwise.
 The final reply reporting a deploy, release, publish, push, merge or environment update opens with `## ✅ <what was delivered>` (`## ⚠️` delivered with something pending, `## ❌` not done), in the user's language — `output-format` skill § Delivery Confirmation Heading. A reply presenting review or QA findings opens with an overview table and groups them under severity headings (🔴 🟠 🟡 🔵) — `review-result` skill § Findings Presentation.
+A request to work autonomously or overnight starts nothing by itself: suggest the devteam `autopilot` command (`/devteam:autopilot` on Claude Code and opencode, `$devteam-autopilot` on Codex); only the user's own command or choice starts a run.
 ```
 
 ## Gated Layout
@@ -65,7 +66,7 @@ A new system in the `gated` docs layout follows `skills/shared/doc-flow/SKILL.md
 
 ## Autonomous Requests
 
-A request to work autonomously, overnight or without being asked is not a route: suggest the devteam `autopilot` command in one line (`/devteam:autopilot` on Claude Code and opencode, `$devteam-autopilot` on Codex), per `skills/shared/autopilot/SKILL.md` § When It Applies. The suggestion never starts a run; only the user's own typed command does. This section is outside the `devteam:routing v4` block above, so it is not delivered every turn: it reaches a session only where this skill is loaded, until the routing block v5 follow-up carries it.
+The routing block above carries the autonomous-request line; what the suggested command does, and why only the user's own typed command or chosen option arms a run, is `skills/shared/autopilot/SKILL.md` § When It Applies.
 
 ## Test Gate
 
