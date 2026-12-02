@@ -245,10 +245,11 @@ agent-facing wrappers are the only way a run acts on a remote or merges; each ta
 | `merge <source-branch> [--branch <b>]` | — | Merges `<source-branch>` into a run branch, checked out at `--path` (a sprint's task branches into its integration branch); never into the base branch, never pushes. Refuses `dirty_tree`; a conflict returns `merge_conflict` with `details.files`, the unmerged files collected before `--abort`; any other failure is `git_failed` |
 | `draft-pr [--branch <b>]` | `draft-pr` | Runs the recorded `gh` with `--repo <slug>` and without `GH_REPO`/`GH_HOST`: `gh pr create --draft` for one run branch; never marks it ready, never merges |
 
-Their `--json` bodies are `{pushed: {remote, branch, refspec, head}, entry}`, `{merged: {source,
-into, head}, entry}` and `{pr: {url, head, base, draft: true}, entry}`. A refusal exits 3 with
+Their `--json` bodies are `{pushed: {remote, branch, refspec, head, push_url}, entry}`, `{merged:
+{source, into, head}, entry}` and `{pr: {url, head, base, draft: true, repo}, entry}`. A refusal exits 3 with
 `details.reason`: `no_active_run`, `authorization_not_granted`, `base_branch`, `not_run_branch`,
-`merge_conflict`, `dirty_tree`, `git_failed`, `gh_missing`, `gh_failed` or `remote_changed`.
+`merge_conflict`, `dirty_tree`, `git_failed`, `gh_missing`, `gh_failed`, `remote_changed` or `no_remote`
+(a branch with no remote at `start`, or a remote with no readable repository for `draft-pr`).
 
 `start --allow` for an authorization the arming does not record is refused with
 `authorization_not_granted`, and a wrapper refuses a run that lacks its authorization. Log entries keep at most 120 characters

@@ -126,7 +126,7 @@ A refusal's `details.reason` decides the next action:
 |---|---|
 | `merge_conflict` | Defer it as class C (`--kind merge-conflict`, one `--file` per path of `details.files`), then park (§ Park) |
 | `dirty_tree` | Commit a checkpoint, then retry once; a second refusal parks |
-| `remote_changed`, `gh_missing`, `gh_failed`, `git_failed` | Park |
+| `remote_changed`, `no_remote`, `gh_missing`, `gh_failed`, `git_failed` | Park |
 | `authorization_not_granted` | Class C: the chosen label did not grant it |
 | `base_branch`, `not_run_branch` | Park; never retry with another branch or shape |
 | `no_active_run` | The run has ended: start no further step and go to § Morning Report |
