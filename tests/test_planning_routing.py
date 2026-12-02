@@ -195,12 +195,13 @@ class CompactRoutingTest(unittest.TestCase):
         self.assertIn("legacy-routing-v3.md", fixes)
         legacy = (FIXES.parent / "legacy-routing-v3.md").read_text(encoding="utf-8")
         self.assertIn(self.V3_MARKER, legacy)
-        # Every line the current block kept from v3 must count as unedited, or no v3 section ever upgrades.
+        legacy_lines = set(legacy.splitlines())
+        # Every line the current block kept from v3 must appear as a whole line, or no v3 section
+        # ever upgrades (the fix pattern compares line by line).
         for line in _template_block().splitlines():
-            if line.strip() and "routing v5" not in line and "Delivery Confirmation" not in line \
-                    and "autopilot" not in line:
+            if line.strip() and not self._added_since_v3(line):
                 with self.subTest(line=line[:40]):
-                    self.assertIn(line, legacy)
+                    self.assertIn(line, legacy_lines)
 
     def test_health_check_upgrades_a_v4_section(self):
         self.assertNotIn(self.V4_MARKER, _template_block())
@@ -214,18 +215,29 @@ class CompactRoutingTest(unittest.TestCase):
         self.assertIn("legacy-routing-v4.md", fixes)
         legacy = (FIXES.parent / "legacy-routing-v4.md").read_text(encoding="utf-8")
         self.assertIn(self.V4_MARKER, legacy)
-        # Every line v5 kept from v4 must count as unedited, or no v4 section ever upgrades.
+        legacy_lines = set(legacy.splitlines())
+        # Every line v5 kept from v4 must appear as a whole line, or no v4 section ever upgrades.
         for line in _template_block().splitlines():
-            if line.strip() and "routing v5" not in line and "autopilot" not in line:
+            if line.strip() and not self._added_in_v5(line):
                 with self.subTest(line=line[:40]):
-                    self.assertIn(line, legacy)
+                    self.assertIn(line, legacy_lines)
         # Lines v4 changed without a marker bump keep their earlier wording, so an older
         # unedited v4 section still upgrades.
-        self.assertIn("GRAPHIFY: [enabled|disabled]", legacy)
-        self.assertIn("in the user's language — `output-format` skill § Delivery Confirmation Heading.\n", legacy)
+        self.assertIn("GRAPHIFY: [enabled|disabled]", legacy_lines)
+        self.assertTrue(any(l.startswith("The final reply reporting")
+                            and l.endswith("`output-format` skill § Delivery Confirmation Heading.")
+                            for l in legacy_lines))
+
+    AUTONOMOUS_LINE_START = "A request to work autonomously or overnight"
+
+    def _added_in_v5(self, line):
+        return line == self.V5_MARKER or line.startswith(self.AUTONOMOUS_LINE_START)
+
+    def _added_since_v3(self, line):
+        return self._added_in_v5(line) or line.startswith("The final reply reporting")
 
     def test_block_suggests_autopilot_for_autonomous_requests(self):
-        line = next((l for l in _template_block().splitlines() if "autonomously or overnight" in l), "")
+        line = next((l for l in _template_block().splitlines() if l.startswith(self.AUTONOMOUS_LINE_START)), "")
         for needle in ("/devteam:autopilot", "$devteam-autopilot", "starts nothing by itself"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, line)
