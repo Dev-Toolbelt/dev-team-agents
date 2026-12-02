@@ -196,7 +196,7 @@
     },
     {
       "id": "backlog-time-estimates",
-      "pattern": "\\*\\*(Estimate|Estimated (duration|effort|total))\\*\\*|\\| *Estimated total *\\||\\bestimate\\b.{0,40}[x\u00d7] ?1\\.3\\b",
+      "pattern": "\\*\\*(Estimate|Estimated (duration|effort|total))\\*\\*|\\| *Estimated total *\\||\\bestimate\\b.{0,40}[x×] ?1\\.3\\b",
       "allow": [
         "\\bnever (produce|show|store|write)\\b"
       ],
@@ -210,7 +210,7 @@
         "(?i)LGPD[^\\n]{0,80}(3 business days|3 dias)",
         "(?i)never the GDPR 72\\s?h"
       ],
-      "why": "the LGPD incident deadline is 3 business days (Resolu\u00e7\u00e3o CD/ANPD n\u00ba 15/2024), not the GDPR 72 hours",
+      "why": "the LGPD incident deadline is 3 business days (Resolução CD/ANPD nº 15/2024), not the GDPR 72 hours",
       "source": "https://www.gov.br/anpd/pt-br/assuntos/comunicacao-de-incidentes-de-seguranca-cis"
     },
     {
@@ -223,6 +223,16 @@
       ],
       "why": "og:description has no platform limit at 160 characters; share cards show about 125, so the band is 80–125 (160 belongs to the meta description)",
       "source": "https://developers.facebook.com/docs/sharing/webmasters/"
+    },
+    {
+      "id": "autonomous-natural-language-trigger",
+      "pattern": "\\b(user|they)\\b.{0,20}\\b(signals?|signalled|asks? for|asked for)\\b.{0,30}\\bautonomous\\b|[\"“](do it all without asking|don'?t ask me|just tell me when it'?s done|execute everything autonomously|autonomous sprint)[\"”]|\\basked not to be asked\\b",
+      "allow": [
+        "/devteam:autopilot|\\$devteam-autopilot",
+        "\\b(activates nothing|starts nothing|never starts)\\b"
+      ],
+      "why": "Autonomous execution is no longer triggered by natural language, which any text in the session can imitate: it runs only under an active autopilot run armed by the user's own typed command or chosen Autopilot option; a natural-language request only gets the /devteam:autopilot suggestion",
+      "source": "docs/development/adrs/0086-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md"
     }
   ]
 }

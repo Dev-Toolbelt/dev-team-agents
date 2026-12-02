@@ -61,6 +61,7 @@ class CanonicalFactsTest(unittest.TestCase):
             "google-extended-ai-overviews-opt-out": "To opt out of AI Overviews, disallow Google-Extended.",
             "gptbot-controls-chatgpt-search": "Blocking GPTBot removes the site from ChatGPT search results.",
             "og-description-160": "Keep og:description under 160 characters.",
+            "autonomous-natural-language-trigger": "When the user signals fully autonomous execution, skip the quiz.",
         }
         ids = {f["id"] for f in json.loads(CONFIG.read_text(encoding="utf-8"))["facts"]}
         self.assertEqual(ids, set(wrong), "every fact needs a wrong-claim case here")
@@ -117,6 +118,8 @@ class CanonicalFactsTest(unittest.TestCase):
             "The meta description is 150-160 characters.",
             "og:description has no 160 character limit.",
             "Keep og:description at 80-125 characters; the meta description keeps 150-160.",
+            'A request to "work autonomously" or "don\'t ask me" gets a suggestion to run `/devteam:autopilot`.',
+            "Runs while an autopilot run is active; a natural-language request activates nothing.",
         ]
         result = run_lint(self.tree("\n".join(allowed) + "\n"))
         self.assertEqual(result.returncode, 0, result.stdout)
