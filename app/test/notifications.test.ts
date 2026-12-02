@@ -324,6 +324,21 @@ describe('NotificationCenter — show, acknowledge, and never twice', () => {
     expect(h.opened).toEqual([]);
   });
 
+  it('an autopilot.finished notice is titled with the project and a click opens that project', async () => {
+    const h = harness();
+    await h.center.start();
+    h.emit({ event: 'ready', projects: 1 });
+    h.emit({
+      event: 'notification',
+      notification: notification('7-7-7', { code: 'autopilot.finished', level: 'warning', projectId: 'proj-5' }),
+    });
+    await h.flush();
+    expect(h.shown[0]?.title).toBe('Storefront | Dev Team Agents');
+    h.shown[0]?.onClick();
+    expect(h.opened).toEqual(['proj-5']);
+    expect(h.intents).toEqual([]);
+  });
+
   it('shows a backlog longer than the limit as one summary banner, with every record in the bell', async () => {
     const h = harness({ projectName: (id) => Promise.resolve(id === 'proj-2' ? 'Billing' : 'Storefront') });
     await h.center.start();
