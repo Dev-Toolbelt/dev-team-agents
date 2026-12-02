@@ -1,7 +1,7 @@
 # App Renderer Tests Need the Node Version in app/.nvmrc
 
 **Origin:** ADR-0029 account login and sign-up QA | 2026-10-13
-**Tags:** vitest, jsdom, undici, markAsUncloneable, Failed to start forks worker, Node 20, nvmrc, engines, app tests, renderer tests
+**Tags:** vitest, jsdom, undici, markAsUncloneable, Failed to start forks worker, Node 20, Node 26, nvmrc, localStorage, app tests
 
 > Read this first: "Failed to start forks worker" under `app/` means the shell runs the wrong Node version, not that vitest is broken. Run app tests on Node 24.21.0.
 
@@ -22,6 +22,7 @@ The Electron app in `app/` runs its renderer tests (vitest with jsdom) on the No
 - Run tests with either:
   - `cd app && nvm use && npx vitest run <path>`
   - `PATH=$HOME/.nvm/versions/node/v24.21.0/bin:$PATH npx vitest run <path>`
+- Under Node >=25 (e.g. Homebrew Node 26), jsdom tests that touch `localStorage` fail with `Cannot read properties of undefined (reading 'setItem')` because Node's own Web Storage global shadows jsdom's. `app/vitest.config.mts` passes `--no-experimental-webstorage` to the workers for that.
 - CI is unaffected. `.github/scripts/ci/05-app.sh` pins Node from `app/.nvmrc`.
 - The root JS plugin test (`tests/js/`) needs Node 22.18 or newer, and a linked worktree needs the main checkout's `node_modules`. See `testing/worktree-node-tests-need-node-22-and-main-node-modules.md`.
 
