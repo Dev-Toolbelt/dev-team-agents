@@ -191,7 +191,7 @@ class CompactRoutingTest(unittest.TestCase):
     AUTONOMOUS_LINE_START = "A request to work autonomously"
     FIRST_MARKED_VERSION = 3  # v2 and earlier had no marker: the verbose path handles them
 
-    # Lines each marker bump added to the block. A bump adds its entry here and ships
+    # Lines each marker bump added or reworded in the block. A bump adds its entry here and ships
     # legacy-routing-v<previous>.md; the tests below fail until both exist.
     ADDED_IN = {
         4: lambda line: line.startswith("The final reply reporting"),
@@ -209,9 +209,15 @@ class CompactRoutingTest(unittest.TestCase):
     def test_every_bump_declares_its_lines(self):
         current = self._template_version()
         self.assertEqual(sorted(self.ADDED_IN), list(range(self.FIRST_MARKED_VERSION + 1, current + 1)))
+        # Only the latest bump is checked against the template: a later bump may reword or drop
+        # a line an earlier one added (its predicate then names the new wording, too).
+        # Each predicate names its own lines and nothing more: a catch-all would exempt every
+        # line from the snapshot checks.
         for version, added in self.ADDED_IN.items():
             with self.subTest(version=version):
-                self.assertTrue(any(added(l) for l in _template_block().splitlines()))
+                matched = [l for l in _template_block().splitlines() if added(l)]
+                self.assertLessEqual(len(matched), 1)
+        self.assertEqual(sum(self.ADDED_IN[current](l) for l in _template_block().splitlines()), 1)
 
     def test_every_older_marker_ships_a_snapshot_of_its_unchanged_lines(self):
         # Every line the current block kept from v<N> must appear as a whole line in
@@ -244,19 +250,39 @@ class CompactRoutingTest(unittest.TestCase):
         self.assertIn("fix-patterns.md § stale routing", checks)
         self.assertNotRegex(checks, r"devteam:routing v\d+ -->' ")
 
-    def _run_routing_check(self, tmp, template_version, sections):
+    # Where a bound project holds the installed template, per provider (link and copy binds),
+    # plus the vendored tree. A provider added to ALL_PROVIDERS without a row fails the test.
+    TEMPLATE_PATHS = {
+        "claude": ".claude/skills/auto-routing/SKILL.md",
+        "codex": ".codex/skills/dev-team-agents/shared/auto-routing/SKILL.md",
+        "opencode": ".opencode/skills/dev-team-agents/shared/auto-routing/SKILL.md",
+    }
+    VENDORED_TEMPLATE = ".dev-team-agents/skills/shared/auto-routing/SKILL.md"
+
+    def test_every_provider_has_a_template_path(self):
+        self.assertEqual(set(self.TEMPLATE_PATHS), set(providers.ALL_PROVIDERS))
+        script = CHECKS.read_text(encoding="utf-8")
+        for path in list(self.TEMPLATE_PATHS.values()) + [self.VENDORED_TEMPLATE]:
+            with self.subTest(path=path):
+                self.assertIn(path, script)
+
+    def _routing_script(self):
         script = "\n".join(l for l in CHECKS.read_text(encoding="utf-8").splitlines()
                             if l.startswith("CUR=") or ("routing template version" in l and l.startswith("[ "))
                             or ("STALE: routing v$v" in l and l.startswith("for f in")))
         self.assertEqual(script.count("\n"), 2, "the routing check is three shell lines")
+        return script
+
+    def _run_routing_check(self, tmp, template_version, sections, template_path=None, newline="\n"):
+        script = self._routing_script()
         if template_version is not None:
-            tpl = tmp / ".dev-team-agents/skills/shared/auto-routing"
-            tpl.mkdir(parents=True)
-            (tpl / "SKILL.md").write_text(f"```markdown\n## dev-team-agents\n<!-- devteam:routing v{template_version} -->\n```\n",
-                                          encoding="utf-8")
+            tpl = tmp / (template_path or self.VENDORED_TEMPLATE)
+            tpl.parent.mkdir(parents=True)
+            tpl.write_text(f"```markdown\n## dev-team-agents\n<!-- devteam:routing v{template_version} -->\n```\n",
+                           encoding="utf-8")
         for name, version in sections.items():
-            (tmp / name).write_text(f"# Project\n\n## dev-team-agents\n<!-- devteam:routing v{version} -->\n",
-                                    encoding="utf-8")
+            text = f"# Project\n\n## dev-team-agents\n<!-- devteam:routing v{version} -->\n"
+            (tmp / name).write_bytes(text.replace("\n", newline).encode("utf-8"))
         out = subprocess.run(["bash", "-c", script], cwd=tmp, capture_output=True, text=True, check=False)
         return out.stdout.splitlines()
 
@@ -269,6 +295,32 @@ class CompactRoutingTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             # A bump beyond two digits still compares as a number, not as text.
             self.assertEqual(self._run_routing_check(Path(d), 12, {"CLAUDE.md": 9}), ["STALE: routing v9 in CLAUDE.md"])
+
+    def test_the_check_reads_the_template_in_every_bind_mode_and_provider(self):
+        for provider, path in self.TEMPLATE_PATHS.items():
+            with self.subTest(provider=provider), tempfile.TemporaryDirectory() as d:
+                self.assertEqual(self._run_routing_check(Path(d), 5, {"CLAUDE.md": 4}, template_path=path),
+                                 ["STALE: routing v4 in CLAUDE.md"])
+
+    def test_the_check_matches_a_crlf_section(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self._run_routing_check(Path(d), 5, {"AGENTS.md": 4}, newline="\r\n"),
+                             ["STALE: routing v4 in AGENTS.md"])
+
+    def test_the_check_matches_an_indented_marker_and_survives_set_e(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self._run_routing_check(tmp, 5, {})
+            (tmp / "CLAUDE.md").write_text("# Project, no routing section\n", encoding="utf-8")
+            (tmp / "AGENTS.md").write_text("## dev-team-agents\n  <!-- devteam:routing v3 --> \n", encoding="utf-8")
+            script = self._routing_script()
+            out = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=tmp,
+                                 capture_output=True, text=True, check=False)
+        self.assertEqual(out.stdout.splitlines(), ["STALE: routing v3 in AGENTS.md"])
+        with tempfile.TemporaryDirectory() as d:
+            out = subprocess.run(["bash", "-eo", "pipefail", "-c", self._routing_script()], cwd=d,
+                                 capture_output=True, text=True, check=False)
+        self.assertEqual(out.stdout.splitlines(), ["UNKNOWN: routing template version"])
 
     def test_the_check_reports_an_unreadable_template_instead_of_guessing(self):
         with tempfile.TemporaryDirectory() as d:
