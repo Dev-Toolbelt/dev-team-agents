@@ -3,7 +3,7 @@
 **Date:** 2026-11-10  
 **Status:** Accepted  
 **Deciders:** maintainer, software-architect review  
-**Applies to:** `skills/shared/auto-routing/SKILL.md`, `skills/shared/setup-health-check/references/legacy-routing-*.md`
+**Applies to:** `skills/shared/auto-routing/SKILL.md`, `skills/shared/setup-health-check/references/legacy-routing-*.md`, `skills/shared/setup-health-check/references/checks-list.md`, `skills/shared/setup-health-check/references/fix-patterns.md`, `tests/test_planning_routing.py`
 
 ## Context
 
@@ -45,3 +45,14 @@ The block's 50-line budget, fences included, still holds, and the block now has 
 | Per-prompt hook line, like `04-language.sh` | Runs before the reply, so it cannot know whether the reply reports a delivery. It would spend tokens on every prompt for a rule that applies to a few replies |
 | Session-start banner line | Said once per session and lost in long sessions, which is the drift the per-prompt language line was added to fix |
 | Change the template without a bump, as ADR-0047 did | Only newly set-up projects would receive the rule |
+
+## Amendment — 2026-12-02: one check and one fix for every older marker
+
+After the second bump (v4 → v5, the autonomous-request line, ADR-0086), the per-bump check line and fix section were generalized, as the Negative consequence above foresaw:
+
+- `checks-list.md` reads the marker of the installed template (`.dev-team-agents/skills/shared/auto-routing/SKILL.md`) and reports `STALE: routing v<N> in <file>` for any section in `CLAUDE.md` or `AGENTS.md` whose marker is numerically lower. When the template cannot be read it reports `UNKNOWN: routing template version` and judges no section.
+- `fix-patterns.md` § Auto-fix for a stale routing section serves every older marker: it picks `legacy-routing-v<N>.md` by the section's marker, and with no snapshot for `<N>` it only WARNs.
+- A bump now ships two things: `legacy-routing-v<previous>.md` and an `ADDED_IN` entry in `tests/test_planning_routing.py` naming the lines it added. The tests fail until both exist, and they check every shipped snapshot line by line.
+
+The output line `STALE: routing v<N> in <file>` keeps its form, so nothing that reads it changes. The pre-marker verbose path (`legacy-routing-v2.md`) is unchanged.
+
