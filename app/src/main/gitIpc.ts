@@ -40,6 +40,7 @@ import {
   CHANNELS,
   type GitBranches,
   type GitCleanup,
+  type GitCleanupWorktree,
   type GitCleanupPreviewAnswer,
   type GitCleanupSelection,
   type GitCommitDetail,
@@ -165,6 +166,9 @@ export function cleanupSelectionProblem(preview: GitCleanup | undefined, raw: un
   if (!branches.every((name) => listedBranches.has(name))) return { problem: 'a branch is not in the last preview' };
   const listedWorktrees = new Set(preview.worktrees.map((worktree) => worktree.path));
   if (!worktrees.every((path) => listedWorktrees.has(path))) return { problem: 'a worktree is not in the last preview' };
+  // A branch checked out in a linked worktree can only go with it.
+  const unlinked = preview.branches.find((branch) => branches.includes(branch.name) && branch.worktree != null && !worktrees.includes(branch.worktree));
+  if (unlinked !== undefined) return { problem: 'a branch is checked out in a worktree that is not selected' };
   const deletable = new Set(preview.remote.branches.filter((branch) => branch.deletable).map((branch) => branch.name));
   if (preview.remote.integration !== true && remote.length > 0) return { problem: 'remote branches are read-only for this project' };
   if (!remote.every((name) => deletable.has(name))) return { problem: 'a remote branch is not deletable in the last preview' };
@@ -174,13 +178,36 @@ export function cleanupSelectionProblem(preview: GitCleanup | undefined, raw: un
   return { selection: { digest: given.digest, branches, worktrees, remote } };
 }
 
+/** What deleting a worktree destroys beyond its tracked files, read from the preview main parsed itself. */
+function worktreeImpact(worktree: GitCleanupWorktree | undefined, branches: readonly string[]): string {
+  if (worktree === undefined) return '';
+  const notes: string[] = [];
+  const files = worktree.ignored_files ?? [];
+  const count = worktree.ignored_count ?? 0;
+  if (files.length > 0) notes.push(`includes ${count > files.length ? count : files.length} ignored files (e.g. ${files.slice(0, 3).join(', ')})`);
+  else if (worktree.ignored_truncated === true) notes.push('ignored files could not be listed; any present will be deleted');
+  else if (count > 0) notes.push(`includes ${count} ignored files`);
+  const nested = worktree.ignored_nested_repos ?? [];
+  if (nested.length > 0) notes.push(`contains nested git repositories (${nested.slice(0, 3).join(', ')})`);
+  if (branches.length > 0) notes.push(`its branch ${branches.join(', ')} is deleted with it`);
+  return notes.length === 0 ? '' : ` (${notes.join('; ')})`;
+}
+
 /** The cleanup dialog: exactly the local branches, remote branches and worktrees the confirmed selection will remove. */
-export function cleanupDialog(selection: GitCleanupSelection): MessageBoxSpec {
+export function cleanupDialog(selection: GitCleanupSelection, preview?: GitCleanup): MessageBoxSpec {
   const total = selection.branches.length + selection.remote.length + selection.worktrees.length;
   const parts: string[] = [];
   if (selection.branches.length > 0) parts.push(`Local branches (${selection.branches.length}):\n${listed(selection.branches, 10)}`);
   if (selection.remote.length > 0) parts.push(`Remote branches (${selection.remote.length}), deleted on the remote:\n${listed(selection.remote, 10)}`);
-  if (selection.worktrees.length > 0) parts.push(`Worktrees (${selection.worktrees.length}):\n${listed(selection.worktrees.map(plain), 10)}`);
+  if (selection.worktrees.length > 0) {
+    const lines = selection.worktrees.map((path) => {
+      const entry = preview?.worktrees.find((worktree) => worktree.path === path);
+      const linked = preview?.branches.filter((branch) => branch.worktree === path && selection.branches.includes(branch.name)).map((branch) => branch.name) ?? [];
+      return `${plain(path)}${worktreeImpact(entry, linked)}`;
+    });
+    const generic = preview === undefined ? '\n\nIgnored files inside these worktrees are deleted with them.' : '';
+    parts.push(`Worktrees (${selection.worktrees.length}):\n${listed(lines, 10)}${generic}`);
+  }
   return {
     type: 'warning',
     title: 'Clean up Git',
@@ -231,6 +258,8 @@ interface ProjectMemory {
   prs?: GitPrs;
   /** The last cleanup preview body: what `git:cleanupApply` is checked against. Cleared by an apply. */
   cleanup?: GitCleanup | undefined;
+  /** The last parsed previews by digest (newest last), so a dialog is worded from what main parsed, never from the renderer. */
+  previews?: Map<string, GitCleanup>;
 }
 
 function remember<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
@@ -409,7 +438,12 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
       const found = await target(projectId, 'cleanup');
       if ('ok' in found) return found;
       const result = await gitCleanupPreview(found.ctx, found.root);
-      if (result.ok && result.data.supported && result.data.cleanup.available) of(found.id).cleanup = result.data.cleanup;
+      if (result.ok && result.data.supported && result.data.cleanup.available) {
+        const memo = of(found.id);
+        memo.cleanup = result.data.cleanup;
+        memo.previews ??= new Map();
+        remember(memo.previews, result.data.cleanup.digest, result.data.cleanup, 3);
+      }
       else if (result.ok) of(found.id).cleanup = undefined;
       return result;
     },
@@ -428,10 +462,11 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
       cleaning.add(found.id);
       try {
         // Main owns the question: only the affirmative button of this dialog runs the cleanup.
-        if ((await deps.showMessageBox(cleanupDialog(checked.selection))).response !== 0) return refuse('declined in the confirmation dialog');
+        if ((await deps.showMessageBox(cleanupDialog(checked.selection, of(found.id).previews?.get(checked.selection.digest)))).response !== 0) return refuse('declined in the confirmation dialog');
         const result = await gitCleanupApply(found.ctx, found.root, checked.selection);
         // The digest names a preview that no longer holds, whatever the answer was.
         of(found.id).cleanup = undefined;
+        of(found.id).previews?.delete(checked.selection.digest);
         deps.log?.(`git cleanup applied: ${result.ok ? `${result.data.counts.done} done, ${result.data.counts.failed} failed` : 'refused by the CLI'}`);
         return result;
       } finally {

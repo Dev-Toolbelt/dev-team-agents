@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CliContext } from '../src/cli/operations.js';
 import { argvProblem } from '../src/cli/operations.js';
 import type { MessageBoxSpec } from '../src/main/dockerIpc.js';
-import { createGitHandlers } from '../src/main/gitIpc.js';
+import { cleanupDialog, createGitHandlers } from '../src/main/gitIpc.js';
 import type { GitCleanup } from '../src/shared/api.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-devteam-git.mjs', import.meta.url));
@@ -101,20 +101,50 @@ function rig(env: Record<string, unknown>, options: { focused?: () => boolean; a
 }
 
 describe('additive preview fields', () => {
-  it('reads keeps_branch and a skipped detail list, and tolerates both being absent', async () => {
+  it('reads keeps_branch, and tolerates it being absent', async () => {
     const withFields = preview({
       worktrees: [{ path: WT_PATH, display_path: '.worktrees/stale', branch: 'feat/done', reason: 'stale', pr: null, keeps_branch: true }],
-      skipped: [{ kind: 'worktree', name: 'wt', reason: 'has_ignored_files', detail: '.env.local, data/db.sqlite (+3 more)' }],
     } as unknown as Partial<GitCleanup>);
     const first = await rig({ FAKE_GIT_CLEANUP: withFields }).handlers.cleanupPreview('proj-1');
     if (!first.ok || !first.data.supported) throw new Error('expected a preview');
     expect(first.data.cleanup.worktrees[0]?.keeps_branch).toBe(true);
-    expect(first.data.cleanup.skipped[0]?.detail_paths).toEqual(['.env.local', 'data/db.sqlite']);
-    expect(first.data.cleanup.skipped[0]?.detail_note).toBe('(+3 more)');
-    expect(first.data.cleanup.skipped[0]?.detail).toBeNull();
     const second = await rig({ FAKE_GIT_CLEANUP: preview() }).handlers.cleanupPreview('proj-1');
     if (!second.ok || !second.data.supported) throw new Error('expected a preview');
     expect(second.data.cleanup.worktrees[0]?.keeps_branch).toBe(false);
+  });
+});
+
+describe('strict ignored-file fields and advisory worktree_status', () => {
+  const wtWith = (extra: Record<string, unknown>) => preview({ worktrees: [{ path: WT_PATH, display_path: '.worktrees/stale', branch: 'feat/done', reason: 'stale', pr: null, keeps_branch: false, ...extra }] } as unknown as Partial<GitCleanup>);
+
+  it.each([
+    ['ignored_files', { ignored_files: 'not-a-list' }],
+    ['ignored_files', { ignored_files: ['ok', 3] }],
+    ['ignored_count', { ignored_count: '4' }],
+    ['ignored_count', { ignored_count: -1 }],
+    ['ignored_truncated', { ignored_truncated: 'yes' }],
+    ['ignored_nested_repos', { ignored_nested_repos: { a: 1 } }],
+  ])('rejects a present %s of the wrong type', async (field, extra) => {
+    const answer = await rig({ FAKE_GIT_CLEANUP: wtWith(extra) }).handlers.cleanupPreview('proj-1');
+    expect(answer.ok).toBe(false);
+    expect(JSON.stringify(answer)).toContain(field);
+  });
+
+  it('reads well formed ignored fields including nested repositories', async () => {
+    const answer = await rig({ FAKE_GIT_CLEANUP: wtWith({ ignored_files: ['.env'], ignored_count: 1, ignored_truncated: false, ignored_nested_repos: ['vendor/lib'] }) }).handlers.cleanupPreview('proj-1');
+    if (!answer.ok || !answer.data.supported) throw new Error('expected a preview');
+    expect(answer.data.cleanup.worktrees[0]).toMatchObject({ ignored_files: ['.env'], ignored_nested_repos: ['vendor/lib'] });
+  });
+
+  it('drops malformed worktree_status rows, and a malformed field, without failing the preview', async () => {
+    const rows = preview({ worktree_status: [{ path: WT_PATH, eligible: true }, { nope: 1 }, 'x', { path: '' }] } as unknown as Partial<GitCleanup>);
+    const first = await rig({ FAKE_GIT_CLEANUP: rows }).handlers.cleanupPreview('proj-1');
+    if (!first.ok || !first.data.supported) throw new Error('expected a preview');
+    expect(first.data.cleanup.worktree_status?.map((row) => row.path)).toEqual([WT_PATH]);
+    const field = preview({ worktree_status: 'garbage' } as unknown as Partial<GitCleanup>);
+    const second = await rig({ FAKE_GIT_CLEANUP: field }).handlers.cleanupPreview('proj-1');
+    if (!second.ok || !second.data.supported) throw new Error('expected a preview');
+    expect(second.data.cleanup.worktree_status).toEqual([]);
   });
 });
 
@@ -122,7 +152,7 @@ describe('worktree status and linked branches', () => {
   it('reads worktree_status, ignored files and the branch worktree link', async () => {
     const body = preview({
       branches: [{ name: 'feat/done', sha: 'c'.repeat(40), committed_at: null, reason: 'merged', pr: null, worktree: WT_PATH }],
-      worktrees: [{ path: WT_PATH, display_path: '.worktrees/stale', branch: 'feat/done', reason: 'stale', pr: null, keeps_branch: false, ignored_files: ['.env.local', 3, ''], ignored_count: 14, ignored_truncated: true }],
+      worktrees: [{ path: WT_PATH, display_path: '.worktrees/stale', branch: 'feat/done', reason: 'stale', pr: null, keeps_branch: false, ignored_files: ['.env.local', ''], ignored_count: 14, ignored_truncated: true }],
       worktree_status: [
         { path: WT_PATH, display_path: '.worktrees/stale', branch: 'feat/done', merged: 'pr_merged', pr: 12, eligible: true, reason: null, detail: null },
         { path: '/work/other', display_path: '.worktrees/other', branch: null, merged: 'bogus', pr: null, eligible: false, reason: 'dirty', detail: '2 changed files' },
@@ -142,7 +172,8 @@ describe('worktree status and linked branches', () => {
     const { cleanup } = answer.data;
     expect(cleanup.worktree_status).toEqual([]);
     expect(cleanup.branches[0]?.worktree).toBeNull();
-    expect(cleanup.worktrees[0]).toMatchObject({ ignored_files: [], ignored_count: 0, ignored_truncated: false });
+    expect(cleanup.worktrees[0]?.ignored_files).toBeUndefined();
+    expect(cleanup.worktrees[0]?.ignored_count).toBeUndefined();
   });
 });
 
@@ -193,6 +224,16 @@ describe('git:cleanupApply refuses before it spawns anything', () => {
     expect(refused.ok).toBe(false);
     expect(await applies()).toEqual([]);
     expect(logged.at(-1)).toBe(`git cleanup refused: ${why}`);
+  });
+
+  it('with a branch checked out in a worktree that is not in the selection, and accepts it with the worktree', async () => {
+    const body = preview({ branches: [{ name: 'feat/done', sha: 'c'.repeat(40), committed_at: null, reason: 'merged', pr: null, worktree: WT_PATH }] } as unknown as Partial<GitCleanup>);
+    const { handlers, logged } = await previewed({ ...ENV, FAKE_GIT_CLEANUP: body });
+    const refused = await handlers.cleanupApply('proj-1', selection({ branches: ['feat/done'], worktrees: [] }));
+    expect(refused.ok).toBe(false);
+    expect(logged.at(-1)).toBe('git cleanup refused: a branch is checked out in a worktree that is not selected');
+    const accepted = await handlers.cleanupApply('proj-1', selection({ branches: ['feat/done'], worktrees: [WT_PATH] }));
+    expect(accepted.ok).toBe(true);
   });
 
   it('with a remote branch the preview listed as not deletable', async () => {
@@ -274,6 +315,35 @@ describe('git:cleanupApply when it is allowed', () => {
     expect([first.ok, second.ok].filter(Boolean)).toHaveLength(1);
     expect(await applies()).toHaveLength(1);
     expect(logged.some((line) => line === 'git cleanup refused: a cleanup is already running')).toBe(true);
+  });
+});
+
+describe('the confirmation names what a worktree destroys, from main\'s own preview', () => {
+  const linked = (extra: Record<string, unknown>, branchWorktree: string | null = WT_PATH) =>
+    preview({
+      branches: [{ name: 'feat/done', sha: 'c'.repeat(40), committed_at: null, reason: 'merged', pr: null, worktree: branchWorktree }],
+      worktrees: [{ path: WT_PATH, display_path: '.worktrees/stale', branch: 'feat/done', reason: 'stale', pr: null, keeps_branch: false, ...extra }],
+    } as unknown as Partial<GitCleanup>);
+  const confirm = async (body: GitCleanup) => {
+    const { handlers, boxes } = await previewed({ ...ENV, FAKE_GIT_CLEANUP: body });
+    await handlers.cleanupApply('proj-1', selection({ branches: ['feat/done'], worktrees: [WT_PATH] }));
+    return boxes[0]?.detail ?? '';
+  };
+
+  it('lists the ignored files, the nested repositories and the branch that goes with it', async () => {
+    const detail = await confirm(linked({ ignored_files: ['.env', 'key.pem'], ignored_count: 12, ignored_nested_repos: ['vendor/lib'] }));
+    expect(detail).toContain('includes 12 ignored files (e.g. .env, key.pem)');
+    expect(detail).toContain('nested git repositories (vendor/lib)');
+    expect(detail).toContain('its branch feat/done is deleted with it');
+  });
+
+  it('says the files could not be listed when the list is truncated and empty', async () => {
+    expect(await confirm(linked({ ignored_files: [], ignored_count: 0, ignored_truncated: true }))).toContain('ignored files could not be listed; any present will be deleted');
+  });
+
+  it('uses the generic line when no cached preview matches the digest', () => {
+    const detail = cleanupDialog({ digest: DIGEST, branches: [], worktrees: [WT_PATH], remote: [] }).detail;
+    expect(detail).toContain('Ignored files inside these worktrees are deleted with them');
   });
 });
 

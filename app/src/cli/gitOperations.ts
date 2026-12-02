@@ -357,7 +357,14 @@ function parseCleanupBranch(raw: unknown): GitCleanupBranch | string {
 function parseCleanupWorktree(raw: unknown): GitCleanupWorktree | string {
   if (!isRecord(raw) || typeof raw['path'] !== 'string' || raw['path'] === '') return 'a cleanup worktree has no string `path`';
   if (!isCleanupKind(raw['reason'], ['prunable', 'stale'] as const)) return 'a cleanup worktree has an unknown `reason`';
-  const ignored = Array.isArray(raw['ignored_files']) ? raw['ignored_files'].filter((file): file is string => typeof file === 'string' && file !== '').slice(0, 10).map((file) => file.slice(0, 500)) : [];
+  const ignored = optionalStrings(raw['ignored_files'], 'ignored_files', 10);
+  if (typeof ignored === 'string') return ignored;
+  const nested = optionalStrings(raw['ignored_nested_repos'], 'ignored_nested_repos', 10);
+  if (typeof nested === 'string') return nested;
+  const ignoredCount = raw['ignored_count'];
+  if (ignoredCount !== undefined && (typeof ignoredCount !== 'number' || !Number.isInteger(ignoredCount) || ignoredCount < 0)) return 'a cleanup worktree has a malformed `ignored_count`';
+  const truncated = raw['ignored_truncated'];
+  if (truncated !== undefined && typeof truncated !== 'boolean') return 'a cleanup worktree has a malformed `ignored_truncated`';
   return {
     path: raw['path'],
     display_path: str(raw['display_path']) || raw['path'],
@@ -365,10 +372,18 @@ function parseCleanupWorktree(raw: unknown): GitCleanupWorktree | string {
     reason: raw['reason'],
     pr: count(raw['pr']),
     keeps_branch: raw['keeps_branch'] === true,
-    ignored_files: ignored,
-    ignored_count: Math.max(count(raw['ignored_count']) ?? 0, ignored.length),
-    ignored_truncated: raw['ignored_truncated'] === true,
+    ...(ignored === undefined ? {} : { ignored_files: ignored }),
+    ...(ignoredCount === undefined ? {} : { ignored_count: ignoredCount }),
+    ...(truncated === undefined ? {} : { ignored_truncated: truncated }),
+    ...(nested === undefined ? {} : { ignored_nested_repos: nested }),
   };
+}
+
+/** A list of strings that is absent (undefined) or well formed; anything else is a parse error naming the field. */
+function optionalStrings(raw: unknown, key: string, max: number): string[] | string | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || !raw.every((entry) => typeof entry === 'string')) return `a cleanup worktree has a malformed \`${key}\``;
+  return raw.filter((entry) => entry !== '').slice(0, max).map((entry) => entry.slice(0, 500));
 }
 
 function parseCleanupWorktreeStatus(raw: unknown): GitCleanupWorktreeStatus | string {
@@ -391,24 +406,12 @@ function parseCleanupRemoteBranch(raw: unknown): GitCleanupRemoteBranch | string
   return { name: raw['name'].slice(0, 500), sha: str(raw['sha'], 80), pr: count(raw['pr']), deletable: raw['deletable'] === true, reason: text(raw['reason'], 200) };
 }
 
-function splitIgnoredFiles(detail: string): { paths: string[]; note: string | null } {
-  const match = /\s*(\(\+\d+ more\))\s*$/.exec(detail);
-  const note = match?.[1] ?? null;
-  const list = match === null ? detail : detail.slice(0, match.index);
-  return { paths: list.split(', ').map((path) => path.trim()).filter((path) => path !== '').slice(0, 50), note };
-}
-
 function parseCleanupSkipped(raw: unknown): GitCleanupSkipped | string {
   if (!isRecord(raw) || typeof raw['name'] !== 'string') return 'a skipped item has no string `name`';
   if (!isCleanupKind(raw['kind'], ['branch', 'worktree'] as const)) return 'a skipped item has an unknown `kind`';
   const reason = str(raw['reason'], 200);
   const detail = text(raw['detail']);
-  // For `has_ignored_files` the CLI sends one string: up to 10 relative paths joined by `, `, then an optional ` (+N more)`.
-  if (reason === 'has_ignored_files' && detail !== null) {
-    const { paths, note } = splitIgnoredFiles(detail);
-    return { kind: raw['kind'], name: raw['name'].slice(0, 500), reason, detail: null, detail_paths: paths, detail_note: note };
-  }
-  return { kind: raw['kind'], name: raw['name'].slice(0, 500), reason, detail, detail_paths: [], detail_note: null };
+  return { kind: raw['kind'], name: raw['name'].slice(0, 500), reason, detail };
 }
 
 function parseCleanupResult(raw: unknown): GitCleanupResult | string {
@@ -425,8 +428,10 @@ export function parseGitCleanup(body: Record<string, unknown>): GitCleanup | str
   if (typeof branches === 'string') return branches;
   const worktrees = rows(body['worktrees'], 'worktrees', MAX_WORKTREES, parseCleanupWorktree);
   if (typeof worktrees === 'string') return worktrees;
-  const worktreeStatus = rows(body['worktree_status'], 'worktree_status', MAX_WORKTREES, parseCleanupWorktreeStatus);
-  if (typeof worktreeStatus === 'string') return worktreeStatus;
+  // Advisory: a malformed row is dropped, a malformed field is ignored, and neither fails the preview.
+  const worktreeStatus = Array.isArray(body['worktree_status'])
+    ? (body['worktree_status'] as unknown[]).slice(0, MAX_WORKTREES).map(parseCleanupWorktreeStatus).filter((row): row is GitCleanupWorktreeStatus => typeof row !== 'string')
+    : [];
   const skipped = rows(body['skipped'], 'skipped', MAX_ROWS, parseCleanupSkipped);
   if (typeof skipped === 'string') return skipped;
   const results = rows(body['results'], 'results', MAX_ROWS, parseCleanupResult);

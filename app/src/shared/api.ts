@@ -1798,6 +1798,8 @@ export interface GitCleanupWorktree {
   readonly ignored_files?: readonly string[];
   readonly ignored_count?: number;
   readonly ignored_truncated?: boolean;
+  /** Nested git repositories inside the worktree that are deleted with it (up to 10). */
+  readonly ignored_nested_repos?: readonly string[];
 }
 
 /** Why a linked worktree is, or is not, ready for cleanup (`worktree_status[]` of the cleanup preview). */
@@ -1834,10 +1836,6 @@ export interface GitCleanupSkipped {
   readonly name: string;
   readonly reason: string;
   readonly detail: string | null;
-  /** Paths listed in the detail of a `has_ignored_files` item (non-regenerable ignored files); empty otherwise. */
-  readonly detail_paths: readonly string[];
-  /** The ` (+N more)` suffix the CLI appended to that list, without the parentheses' leading space; null when absent. */
-  readonly detail_note: string | null;
 }
 
 export interface GitCleanupResult {
