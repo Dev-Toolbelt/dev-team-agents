@@ -1,4 +1,4 @@
-**Status:** Approved — revision 3, approved by the user 2026-12-01 (branch `feat/autopilot-overnight-runs`, base `main` @ 6ffc0bf)
+**Status:** In progress — steps 1–11 implemented on branch `feat/autopilot-overnight-runs` (d9b57cb..9e57873, base `main` @ 6ffc0bf); step 12 scoped review and the live provider checks of ADR-0086 § 10 pending
 
 ## Plan — Autopilot: autonomous overnight runs with a deferred-decisions log
 
