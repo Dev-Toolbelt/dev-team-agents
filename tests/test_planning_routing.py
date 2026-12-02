@@ -98,6 +98,7 @@ def _template_block():
 class CompactRoutingTest(unittest.TestCase):
     """The section is loaded on every turn, by every provider: it stays small and neutral."""
 
+    V5_MARKER = "<!-- devteam:routing v5 -->"
     V4_MARKER = "<!-- devteam:routing v4 -->"
     V3_MARKER = "<!-- devteam:routing v3 -->"
     VERBOSE_NEEDLE = "#### `backend-developer`"
@@ -125,7 +126,7 @@ class CompactRoutingTest(unittest.TestCase):
 
     def test_block_keeps_what_commands_and_checks_read(self):
         block = _template_block()
-        for needle in (self.V4_MARKER, V2_MARKER, "AUTO_ROUTING: disabled") + tuple(k + ":" for k in self.KEYS):
+        for needle in (self.V5_MARKER, V2_MARKER, "AUTO_ROUTING: disabled") + tuple(k + ":" for k in self.KEYS):
             self.assertIn(needle, block)
 
     def test_every_routed_agent_exists(self):
@@ -194,11 +195,41 @@ class CompactRoutingTest(unittest.TestCase):
         self.assertIn("legacy-routing-v3.md", fixes)
         legacy = (FIXES.parent / "legacy-routing-v3.md").read_text(encoding="utf-8")
         self.assertIn(self.V3_MARKER, legacy)
-        # Every line v4 kept from v3 must count as unedited, or no v3 section ever upgrades.
+        # Every line the current block kept from v3 must count as unedited, or no v3 section ever upgrades.
         for line in _template_block().splitlines():
-            if line.strip() and "routing v4" not in line and "Delivery Confirmation" not in line:
+            if line.strip() and "routing v5" not in line and "Delivery Confirmation" not in line \
+                    and "autopilot" not in line:
                 with self.subTest(line=line[:40]):
                     self.assertIn(line, legacy)
+
+    def test_health_check_upgrades_a_v4_section(self):
+        self.assertNotIn(self.V4_MARKER, _template_block())
+        checks = CHECKS.read_text(encoding="utf-8")
+        self.assertIn("STALE: routing v4 in", checks)
+        # One check line covers both instruction files, so every provider's section is caught.
+        line = next(l for l in checks.splitlines() if "STALE: routing v4 in" in l and l.startswith("for f in"))
+        self.assertIn("CLAUDE.md AGENTS.md", line)
+        fixes = FIXES.read_text(encoding="utf-8")
+        self.assertIn("## Auto-fix for a v4 routing section", fixes)
+        self.assertIn("legacy-routing-v4.md", fixes)
+        legacy = (FIXES.parent / "legacy-routing-v4.md").read_text(encoding="utf-8")
+        self.assertIn(self.V4_MARKER, legacy)
+        # Every line v5 kept from v4 must count as unedited, or no v4 section ever upgrades.
+        for line in _template_block().splitlines():
+            if line.strip() and "routing v5" not in line and "autopilot" not in line:
+                with self.subTest(line=line[:40]):
+                    self.assertIn(line, legacy)
+        # Lines v4 changed without a marker bump keep their earlier wording, so an older
+        # unedited v4 section still upgrades.
+        self.assertIn("GRAPHIFY: [enabled|disabled]", legacy)
+        self.assertIn("in the user's language — `output-format` skill § Delivery Confirmation Heading.\n", legacy)
+
+    def test_block_suggests_autopilot_for_autonomous_requests(self):
+        line = next((l for l in _template_block().splitlines() if "autonomously or overnight" in l), "")
+        for needle in ("/devteam:autopilot", "$devteam-autopilot", "starts nothing by itself"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, line)
+        self.assertTrue((REPO_ROOT / "commands/autopilot.md").is_file())
 
     def test_unedited_is_judged_against_the_shipped_legacy_block(self):
         legacy = FIXES.parent / "legacy-routing-v2.md"
