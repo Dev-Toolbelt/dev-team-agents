@@ -401,6 +401,7 @@ class UnmergedWorktreeTest(CleanupCase):
         self.assertTrue(self.exists("refs/heads/unmerged-work"))
         self.assertEqual(body["branches"], [])
 
+    # [spec:git-cleanup#S1]
     def test_keeps_branch_is_false_when_the_worktrees_branch_is_offered_with_it(self):
         # Arrange
         wt = self.idle_worktree("stale")
@@ -419,6 +420,7 @@ class WorktreeBranchTest(CleanupCase):
         self.age_ref("wt-" + name)
         return wt
 
+    # [spec:git-cleanup#S1]
     def test_a_merged_idle_worktree_and_its_branch_are_offered_together(self):
         # Arrange
         wt = self.stale_pair()
@@ -430,6 +432,7 @@ class WorktreeBranchTest(CleanupCase):
         self.assertEqual([(w["path"], w["keeps_branch"]) for w in body["worktrees"]], [(str(wt), False)])
         self.assertNotIn(("branch", "wt-pair"), self.skipped(body))
 
+    # [spec:git-cleanup#S2]
     def test_apply_removes_the_worktree_before_its_branch(self):
         # Arrange
         wt = self.stale_pair()
@@ -442,6 +445,7 @@ class WorktreeBranchTest(CleanupCase):
         self.assertFalse(wt.exists())
         self.assertFalse(self.exists("refs/heads/wt-pair"))
 
+    # [spec:git-cleanup#S3]
     def test_the_branch_is_kept_when_its_worktree_was_not_selected(self):
         # Arrange
         wt = self.stale_pair()
@@ -452,6 +456,7 @@ class WorktreeBranchTest(CleanupCase):
         self.assertTrue(wt.exists())
         self.assertTrue(self.exists("refs/heads/wt-pair"))
 
+    # [spec:git-cleanup#S3]
     def test_the_branch_is_kept_when_the_worktree_removal_fails(self):
         # Arrange
         wt = self.stale_pair()
@@ -480,6 +485,7 @@ class WorktreeBranchTest(CleanupCase):
         self.assertTrue(body["worktrees"][0]["keeps_branch"])
         self.assertEqual(self.skipped(body)[("branch", "wt-fresh")], "recent_activity")
 
+    # [spec:git-cleanup#S4]
     def test_a_branch_in_a_worktree_that_is_not_offered_stays_checked_out(self):
         # Arrange
         wt = self.stale_pair("busy")
@@ -491,6 +497,7 @@ class WorktreeBranchTest(CleanupCase):
         self.assertEqual(self.skipped(body)[("worktree", str(wt))], "dirty")
         self.assertEqual(body["branches"], [])
 
+    # [spec:git-cleanup#S4]
     def test_a_branch_checked_out_in_the_main_checkout_stays_checked_out(self):
         # Arrange
         self.branch("here", merged=True)
@@ -500,6 +507,7 @@ class WorktreeBranchTest(CleanupCase):
         # Assert
         self.assertEqual(self.skipped(body)[("branch", "here")], "checked_out")
 
+    # [spec:git-cleanup#S8]
     def test_the_digest_covers_the_branch_to_worktree_link(self):
         # Arrange
         self.stale_pair()
@@ -513,6 +521,7 @@ class WorktreeBranchTest(CleanupCase):
         self.assertNotEqual(git_cleanup._digest(plan), before)
         self.assertEqual(before, plan.body["digest"])
 
+    # [spec:git-cleanup#S7]
     def test_worktree_status_reports_merged_unmerged_and_detached_worktrees(self):
         # Arrange
         merged = self.stale_pair("done")
@@ -540,6 +549,7 @@ class WorktreeBranchTest(CleanupCase):
         self.assertEqual(status[str(merged)]["display_path"], ".worktrees/done")
         self.assertEqual(status[str(merged)]["branch"], "wt-done")
 
+    # [spec:git-cleanup#S7]
     def test_worktree_status_carries_the_skip_reason_and_detail_of_a_merged_blocked_worktree(self):
         # Arrange
         locked = self.stale_pair("held")
@@ -555,6 +565,7 @@ class WorktreeBranchTest(CleanupCase):
                          ("merged", False, "locked", "in use"))
         self.assertEqual((status[str(dirty)]["merged"], status[str(dirty)]["reason"]), ("merged", "dirty"))
 
+    # [spec:git-cleanup#S7]
     def test_worktree_status_is_empty_without_linked_worktrees(self):
         # Arrange / Act
         body = self.preview()
@@ -1140,6 +1151,7 @@ class WorktreeSafetyTest(CleanupCase):
         (self.repo / ".git" / "info" / "exclude").write_text(patterns, encoding="utf-8")
         return wt
 
+    # [spec:git-cleanup#S5]
     def test_ignored_files_do_not_block_and_are_listed_then_removed_with_the_worktree(self):
         # Arrange
         wt = self.ignored_worktree(".env\nstorage/logs/\n*.pem\n")
@@ -1159,6 +1171,7 @@ class WorktreeSafetyTest(CleanupCase):
         self.assertEqual(self.results(result)[("worktree", str(wt))], ("done", None))
         self.assertFalse(wt.exists())
 
+    # [spec:git-cleanup#S5]
     def test_a_worktree_without_ignored_files_reports_an_empty_listing(self):
         # Arrange
         self.idle_worktree("plain")
@@ -1167,6 +1180,7 @@ class WorktreeSafetyTest(CleanupCase):
         # Assert
         self.assertEqual((item["ignored_files"], item["ignored_count"], item["ignored_truncated"]), ([], 0, False))
 
+    # [spec:git-cleanup#S5]
     def test_the_ignored_listing_is_capped_but_the_count_is_not(self):
         # Arrange
         wt = self.ignored_worktree("*.tmp\n")
@@ -1179,6 +1193,7 @@ class WorktreeSafetyTest(CleanupCase):
         self.assertEqual(len(item["ignored_files"]), git_cleanup.IGNORED_LIST_MAX)
         self.assertEqual((item["ignored_count"], item["ignored_truncated"]), (13, False))
 
+    # [spec:git-cleanup#S5]
     def test_an_exhausted_listing_budget_is_reported_as_truncated(self):
         # Arrange
         wt = self.ignored_worktree(".env\n")
@@ -1191,6 +1206,88 @@ class WorktreeSafetyTest(CleanupCase):
         self.assertTrue(item["ignored_truncated"])
         self.assertEqual(item["path"], str(wt))
 
+    # [spec:git-cleanup#S5]
+    def test_secret_looking_ignored_names_come_before_the_listing_cap(self):
+        # Arrange
+        wt = self.ignored_worktree("*.tmp\n.env\nkey.pem\nid_rsa\napp.sqlite\ncredentials.json\n")
+        for number in range(12):
+            self.put(wt, "a{:02d}.tmp".format(number), "x")
+        for name in (".env", "key.pem", "id_rsa", "app.sqlite", "credentials.json"):
+            self.put(wt, name, "x")
+        self.age(wt)
+        # Act
+        item = self.preview()["worktrees"][0]
+        # Assert
+        self.assertEqual(item["ignored_count"], 17)
+        self.assertEqual(sorted(item["ignored_files"][:5]), [".env", "app.sqlite", "credentials.json", "id_rsa", "key.pem"])
+        self.assertEqual(len(item["ignored_files"]), 10)
+
+    # [spec:git-cleanup#S5]
+    def test_an_ignored_directory_holding_a_nested_repository_is_flagged(self):
+        # Arrange
+        wt = self.ignored_worktree("vendor/\nplain/\n")
+        self.put(wt, "vendor/pkg/.git/HEAD", "ref: refs/heads/x\n")
+        self.put(wt, "plain/a.txt", "x")
+        self.age(wt)
+        # Act
+        item = self.preview()["worktrees"][0]
+        # Assert
+        self.assertEqual(item["ignored_nested_repos"], ["vendor/pkg/"])
+        self.assertFalse(item["ignored_truncated"])
+
+    # [spec:git-cleanup#S5]
+    def test_a_nested_repository_walk_that_runs_out_of_budget_marks_the_listing_truncated(self):
+        # Arrange
+        wt = self.ignored_worktree("vendor/\n")
+        for number in range(4):
+            self.put(wt, "vendor/d{}/f.txt".format(number), "x")
+        self.age(wt)
+        # Act
+        with unittest.mock.patch.object(git_cleanup, "NESTED_SCAN_DIRS", 2):
+            item = self.preview()["worktrees"][0]
+        # Assert
+        self.assertTrue(item["ignored_truncated"])
+
+    # [spec:git-cleanup#S8]
+    def test_an_ignored_file_created_after_the_preview_makes_the_apply_stale(self):
+        # Arrange
+        wt = self.ignored_worktree(".env\nextra.log\n")
+        self.put(wt, ".env", "x")
+        self.age(wt)
+        digest = self.preview()["digest"]
+        self.put(wt, "extra.log", "x")
+        # Act / Assert
+        self.refused_with("preview_stale", digest=digest, worktree=[wt])
+        self.assertTrue(wt.exists())
+
+    # [spec:git-cleanup#S5]
+    def test_the_text_preview_tells_what_is_deleted_with_the_worktree(self):
+        # Arrange
+        wt = self.ignored_worktree(".env\nkey.pem\n")
+        self.put(wt, ".env", "x")
+        self.put(wt, "key.pem", "x")
+        self.age(wt)
+        # Act
+        _body, text = git_cleanup.cmd_cleanup(self.ns(), None)
+        # Assert
+        self.assertIn("including 2 ignored files (e.g. ", text)
+        self.assertIn(".env", text)
+        self.assertIn("key.pem", text)
+
+    # [spec:git-cleanup#S5]
+    def test_the_text_preview_escapes_newlines_and_admits_an_unreadable_listing(self):
+        # Arrange
+        item = {"ignored_count": 1, "ignored_files": ["a\nb\tc"], "ignored_truncated": False}
+        unknown = {"ignored_count": 0, "ignored_files": [], "ignored_truncated": True}
+        # Act
+        note, other = git_cleanup._ignored_note(item), git_cleanup._ignored_note(unknown)
+        # Assert
+        self.assertNotIn("\n", note)
+        self.assertIn("a\\nb\\tc", note)
+        self.assertIn("ignored files could not be listed; any present will be deleted", other)
+        self.assertEqual(git_cleanup._ignored_note({"ignored_count": 0, "ignored_files": []}), "")
+
+    # [spec:git-cleanup#S6]
     def test_uncommitted_changes_still_block_beside_ignored_files(self):
         # Arrange
         wt = self.ignored_worktree(".env\n")

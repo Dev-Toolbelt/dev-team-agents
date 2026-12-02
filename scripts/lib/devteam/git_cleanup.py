@@ -15,6 +15,7 @@ branch is deleted only through the connected GitHub integration.
 from __future__ import annotations
 
 import datetime
+import fnmatch
 import hashlib
 import json
 import os
@@ -363,20 +364,55 @@ def _ref_activity(common, name, root=None, sha=None):
     return stamp if stamp is not None else _tip_time(root, sha) if root else None
 
 
-def _ignored_listing(path):
-    """``(up to IGNORED_LIST_MAX relative paths, count, truncated)`` of the git-ignored entries in ``path``.
+_SECRET_PATTERNS = (".env*", "*.pem", "*.key", "id_*", "*.p12", "*.pfx", "credentials*", "*.sqlite", "*.db")
+NESTED_SCAN_DIRS = 2000
 
-    Informational: ignored files never block removing a worktree. A directory that git collapses counts as one
-    entry. A listing that timed out, was cut, or cannot be read reports what was found with ``truncated`` true.
+
+def _secret_rank(rec):
+    name = rec.rstrip("/").rsplit("/", 1)[-1].lower()
+    return 0 if any(fnmatch.fnmatchcase(name, pattern) for pattern in _SECRET_PATTERNS) else 1
+
+
+def _nested_repos(path, dirs, deadline):
+    """``(paths, complete)``: ignored directories among ``dirs`` that hold a nested ``.git``, found by a walk
+    bounded by :data:`NESTED_SCAN_DIRS` directories and ``deadline``; ``complete`` is false when it was cut."""
+    found, seen = [], 0
+    for rel in dirs:
+        top = os.path.join(path, rel)
+        if os.path.islink(top.rstrip("/")):
+            continue
+        for here, names, files in os.walk(top, followlinks=False):
+            seen += 1
+            if seen > NESTED_SCAN_DIRS or time.monotonic() >= deadline:
+                return found, False
+            if ".git" in names or ".git" in files:
+                found.append(os.path.relpath(here, path).replace(os.sep, "/") + "/")
+                names[:] = []
+                continue
+            names[:] = [n for n in names if not os.path.islink(os.path.join(here, n))]
+    return found, True
+
+
+def _ignored_listing(path):
+    """``(listed, count, truncated, nested)`` for the git-ignored entries in ``path``.
+
+    Informational: ignored files never block removing a worktree. ``listed`` holds up to IGNORED_LIST_MAX
+    relative paths, secret-looking names first (git's order within each group). A directory that git collapses
+    counts as one entry. ``nested`` lists up to IGNORED_LIST_MAX ignored directories that contain a ``.git``.
+    A listing that timed out, was cut, or cannot be read reports what was found with ``truncated`` true.
     """
     started = time.monotonic()
+    deadline = started + IGNORED_LIST_SECONDS
     result = run_git(["status", "--porcelain=v2", "-z", "--ignored=matching", "--untracked-files=normal"], path,
                      timeout=min(git_read.STATUS_TIMEOUT, IGNORED_LIST_SECONDS), worktree=True)
     if result.timed_out or not result.ok:
-        return [], 0, True
+        return [], 0, True, []
     found = [rec[2:] for rec in result.out.split("\0") if rec.startswith("! ")]
-    truncated = bool(result.truncated) or time.monotonic() - started >= IGNORED_LIST_SECONDS
-    return [clean(p) for p in found[:IGNORED_LIST_MAX]], len(found), truncated
+    truncated = bool(result.truncated) or time.monotonic() >= deadline
+    nested, complete = _nested_repos(path, [rec for rec in found if rec.endswith("/")], deadline)
+    ordered = sorted(found, key=_secret_rank)
+    return ([clean(p) for p in ordered[:IGNORED_LIST_MAX]], len(found), truncated or not complete,
+            [clean(p) for p in nested[:IGNORED_LIST_MAX]])
 
 
 def _running_stacks(deadline):
@@ -424,7 +460,8 @@ def _digest(plan):
     material = {
         "default": plan.body["default_branch"],
         "branches": sorted([b["name"], b["sha"], b["worktree"]] for b in plan.body["branches"]),
-        "worktrees": sorted([k, w["reason"], w["branch"], w["head"]] for k, w in plan.worktrees.items()),
+        "worktrees": sorted([k, w["reason"], w["branch"], w["head"], w.get("ignored", [0, False])]
+                      for k, w in plan.worktrees.items()),
         "remote": sorted([r["name"], r["sha"], r["pr"]] for r in plan.body["remote"]["branches"] if r["deletable"]),
     }
     return hashlib.sha256(json.dumps(material, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -474,25 +511,27 @@ def build_plan(args):
     stale_names = {}
     deferred = []
 
-    def offer(name, sha, when, reason, number, worktree=None):
-        """Apply the branch rules; offer the branch or record why it is skipped."""
+    def offer(name, sha, when, reason, number):
+        """Apply the branch rules; return the offered branch's entry, or ``None`` after recording the skip."""
         if reason == "merged" and evidence.failed:
             _skip(body, "branch", name, "open_prs_unavailable")
-            return
+            return None
         if name in evidence.open_bases:
             _skip(body, "branch", name, "open_pr_base")
-            return
+            return None
         if reason == "merged" or sha in default_shas:
             activity = _ref_activity(common, name, ctx.root, sha)
             if activity is None:
                 _skip(body, "branch", name, "activity_unknown")
-                return
+                return None
             if now - activity < IDLE_DAYS * 86400:
                 _skip(body, "branch", name, "recent_activity")
-                return
-        body["branches"].append({"name": clean(name), "sha": sha, "committed_at": _iso(when), "reason": reason,
-                                 "pr": number, "worktree": None})
+                return None
+        entry = {"name": clean(name), "sha": sha, "committed_at": _iso(when), "reason": reason, "pr": number,
+                 "worktree": None}
+        body["branches"].append(entry)
         plan.branches[name] = (sha, reason, None)
+        return entry
 
     for name in sorted(local):
         sha, when, checked_out = local[name]
@@ -519,10 +558,10 @@ def build_plan(args):
         if entry is None or entry["reason"] != "stale" or entry["branch"] != name:
             _skip(body, "branch", name, "checked_out", clean(checked_out))
             continue
-        offer(name, sha, when, reason, number)
-        if name in plan.branches:
+        offered = offer(name, sha, when, reason, number)
+        if offered is not None:
             plan.branches[name] = (sha, reason, real)
-            next(b for b in body["branches"] if b["name"] == clean(name))["worktree"] = entry["path"]
+            offered["worktree"] = entry["path"]
     body["branches"].sort(key=lambda b: b["name"])
     for item in body["worktrees"]:
         item["keeps_branch"] = bool(item["branch"]) and item["branch"] not in plan.branches
@@ -579,7 +618,7 @@ def _plan_worktrees(plan, ctx, stale_names, now):
             body["worktrees"].append({"path": clean(path), "display_path": clean(git_read._display(path, ctx.root)),
                                       "branch": clean(entry["branch"]), "reason": "prunable", "pr": None,
                                       "keeps_branch": False, "ignored_files": [], "ignored_count": 0,
-                                      "ignored_truncated": False})
+                                      "ignored_truncated": False, "ignored_nested_repos": []})
             continue
         pending.append((entry, path, real))
     for entry, path, real in pending:
@@ -620,12 +659,13 @@ def _plan_worktrees(plan, ctx, stale_names, now):
             _skip(body, "worktree", path, "docker_stack_running", ", ".join(names))
             continue
         reason, number = stale_names.get(branch, (None, None))
-        listed, count, truncated = _ignored_listing(path)
-        plan.worktrees[real] = {"reason": "stale", "branch": branch, "head": entry["head"], "path": clean(path)}
+        listed, count, truncated, nested = _ignored_listing(path)
+        plan.worktrees[real] = {"reason": "stale", "branch": branch, "head": entry["head"], "path": clean(path),
+                                "ignored": [count, truncated]}
         body["worktrees"].append({"path": clean(path), "display_path": clean(git_read._display(path, ctx.root)),
                                   "branch": clean(branch), "reason": "stale", "pr": number,
                                   "keeps_branch": True, "ignored_files": listed, "ignored_count": count,
-                                  "ignored_truncated": truncated})
+                                  "ignored_truncated": truncated, "ignored_nested_repos": nested})
 
 
 def _worktree_status(plan, ctx, stale):
@@ -927,10 +967,29 @@ def cmd_cleanup(args, emitter):
     return body, "{} done, {} skipped, {} failed".format(counts["done"], counts["skipped"], counts["failed"])
 
 
+def _plain(text):
+    """``text`` safe for one line of preview: tabs and newlines escaped, other control characters dropped."""
+    return clean(text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r"))
+
+
+def _ignored_note(item):
+    """The "what will be deleted with it" suffix of a worktree line in the text preview."""
+    count, listed = item.get("ignored_count", 0), item.get("ignored_files", [])
+    if not count:
+        return ("; ignored files could not be listed; any present will be deleted"
+                if item.get("ignored_truncated") else "")
+    note = "; including {}{} ignored files (e.g. {})".format(
+        count, "+" if item.get("ignored_truncated") else "", ", ".join(_plain(p) for p in listed[:3]))
+    nested = item.get("ignored_nested_repos", [])
+    if nested:
+        note += "; nested repositories: " + ", ".join(_plain(p) for p in nested[:3])
+    return note
+
+
 def _human(body):
     lines = ["default branch: {}".format(body["default_branch"])]
     lines += ["branch   {}  ({})".format(b["name"], b["reason"]) for b in body["branches"]]
-    lines += ["worktree {}  ({})".format(w["display_path"], w["reason"]) for w in body["worktrees"]]
+    lines += ["worktree {}  ({}){}".format(w["display_path"], w["reason"], _ignored_note(w)) for w in body["worktrees"]]
     lines += ["remote   {}{}".format(r["name"], "" if r["deletable"] else "  (read-only: {})".format(r["reason"]))
               for r in body["remote"]["branches"]]
     lines += ["skipped  {} {}: {}".format(s["kind"], s["name"], s["reason"]) for s in body["skipped"]]
