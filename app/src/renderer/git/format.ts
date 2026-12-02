@@ -1,5 +1,6 @@
 import type {
   GitBranches,
+  GitCleanupWorktreeStatus,
   GitFileChange,
   GitOperation,
   GitPr,
@@ -364,4 +365,45 @@ export function cleanupBannerText(kind: 'branches' | 'worktrees', count: number)
   if (count === 0) return null;
   const noun = kind === 'branches' ? plural(count, 'branch', 'branches') : plural(count, 'worktree', 'worktrees');
   return `${noun} can be cleaned up`;
+}
+
+/** What the Worktrees table draws for one linked worktree's cleanup standing; `tooltip` is the CLI's detail or the raw reason. */
+export interface WorktreeCleanupBadge {
+  readonly tone: 'ready' | 'blocked';
+  readonly label: string;
+  readonly tooltip: string | null;
+}
+
+const BLOCKED_LABELS: Readonly<Record<string, string>> = {
+  dirty: 'Uncommitted changes',
+  docker_stack_running: 'Docker stack running',
+  docker_unchecked: 'Docker not checked',
+  locked: 'Locked',
+  no_branch: 'Detached',
+};
+
+/**
+ * The cleanup badge of a worktree, or `null` for the one that is being viewed (`current`, already badged) and for a
+ * worktree the preview said nothing about.
+ */
+export function worktreeCleanupBadge(status: Pick<GitCleanupWorktreeStatus, 'eligible' | 'reason' | 'detail'>, idleDays: number): WorktreeCleanupBadge | null {
+  if (status.eligible) return { tone: 'ready', label: 'Ready for cleanup', tooltip: status.detail };
+  const reason = status.reason;
+  if (reason === 'current') return null;
+  if (reason === 'recent_activity') return { tone: 'blocked', label: `Active in the last ${plural(idleDays, 'day', 'days')}`, tooltip: status.detail };
+  const known = reason === null ? undefined : BLOCKED_LABELS[reason];
+  if (known !== undefined) return { tone: 'blocked', label: known, tooltip: status.detail };
+  const raw = reason === null ? null : reason.replace(/_/g, ' ');
+  return { tone: 'blocked', label: 'Not eligible', tooltip: status.detail !== null && raw !== null ? `${raw}: ${status.detail}` : (status.detail ?? raw) };
+}
+
+/** `Merged`, or `Merged · #123` when the pull request that merged it is known. */
+export function mergedLabel(status: Pick<GitCleanupWorktreeStatus, 'merged' | 'pr'>): string | null {
+  if (status.merged === null) return null;
+  return status.merged === 'pr_merged' && status.pr !== null ? `Merged · #${status.pr}` : 'Merged';
+}
+
+/** The cleanup status of each worktree by normalized path; empty for an older CLI. */
+export function worktreeStatusByPath(statuses: readonly GitCleanupWorktreeStatus[] | undefined): ReadonlyMap<string, GitCleanupWorktreeStatus> {
+  return new Map((statuses ?? []).map((status) => [normalizeWorktreePath(status.path), status]));
 }

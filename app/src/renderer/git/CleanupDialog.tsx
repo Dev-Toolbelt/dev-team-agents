@@ -1,23 +1,24 @@
 import { Loader2, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import type { GitCleanup, OperationResult } from '../../shared/api.js';
+import type { GitCleanup, GitCleanupWorktree, OperationResult } from '../../shared/api.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
-import { cleanupReasonText, plural, relativeTime } from './format.js';
+import { cleanupReasonText, normalizeWorktreePath, plural, relativeTime } from './format.js';
 
 type Applied = OperationResult<GitCleanup>;
 
-function Row({ id, checked, onChange, label, detail }: { id: string; checked: boolean; onChange: (next: boolean) => void; label: string; detail: string }) {
+function Row({ id, checked, onChange, label, detail, disabled = false, extra }: { id: string; checked: boolean; onChange: (next: boolean) => void; label: string; detail: string; disabled?: boolean; extra?: ReactNode }) {
   return (
     <li className="flex items-start gap-2">
-      <Checkbox id={id} checked={checked} onCheckedChange={(next) => onChange(next === true)} className="mt-0.5" />
+      <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={(next) => onChange(next === true)} className="mt-0.5" />
       <label htmlFor={id} className="min-w-0 text-sm">
         <span className="break-all font-mono">{label}</span>
         <span className="block text-xs text-muted-foreground">{detail}</span>
+        {extra}
       </label>
     </li>
   );
@@ -28,6 +29,26 @@ function toggled(set: ReadonlySet<string>, key: string, on: boolean): ReadonlySe
   if (on) next.add(key);
   else next.delete(key);
   return next;
+}
+
+/** The branches offered for deletion that are checked out in `worktree`: they leave with it. */
+export function linkedBranchNames(cleanup: GitCleanup, worktree: string): string[] {
+  const key = normalizeWorktreePath(worktree);
+  return cleanup.branches.filter((branch) => branch.worktree != null && normalizeWorktreePath(branch.worktree) === key).map((branch) => branch.name);
+}
+
+/** What `git cleanup` will delete along with a worktree besides its files: ignored files, listed from the preview. */
+function IgnoredFiles({ worktree }: { worktree: GitCleanupWorktree }) {
+  const files = worktree.ignored_files ?? [];
+  if (files.length === 0) return null;
+  const more = Math.max((worktree.ignored_count ?? 0) - files.length, 0);
+  const suffix = more > 0 ? ` (+${more} more)` : worktree.ignored_truncated === true ? ' (and more)' : '';
+  return (
+    <span className="mt-0.5 block text-xs text-muted-foreground">
+      Ignored files that will be deleted: <span className="break-all font-mono">{files.join(', ')}</span>
+      {suffix}
+    </span>
+  );
 }
 
 function Results({ applied }: { applied: GitCleanup }) {
@@ -57,7 +78,7 @@ function Done({ applied, onClose }: { applied: Applied; onClose: () => void }) {
     <>
       <DialogBody className="space-y-3">
         {applied.ok ? <Results applied={applied.data} /> : <Problem problem={applied} />}
-        <p className="text-xs text-muted-foreground">The lists were read again. A worktree&apos;s branch is offered in the next preview, after the worktree is gone.</p>
+        <p className="text-xs text-muted-foreground">The lists were read again.</p>
       </DialogBody>
       <DialogFooter>
         <Button onClick={onClose}>Close</Button>
@@ -70,8 +91,10 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
   const prunable = cleanup.worktrees.filter((worktree) => worktree.reason === 'prunable');
   const stale = cleanup.worktrees.filter((worktree) => worktree.reason === 'stale');
   const deletable = cleanup.remote.integration ? cleanup.remote.branches.filter((branch) => branch.deletable) : [];
-  const [branches, setBranches] = useState<ReadonlySet<string>>(() => new Set(cleanup.branches.map((branch) => branch.name)));
-  const [worktrees, setWorktrees] = useState<ReadonlySet<string>>(() => new Set(stale.filter((worktree) => !worktree.keeps_branch).map((worktree) => worktree.path)));
+  const initialWorktrees = new Set(stale.filter((worktree) => !worktree.keeps_branch).map((worktree) => worktree.path));
+  // A branch checked out in a worktree leaves only with that worktree, so it starts selected only when its worktree does.
+  const [branches, setBranches] = useState<ReadonlySet<string>>(() => new Set(cleanup.branches.filter((branch) => branch.worktree == null || [...initialWorktrees].some((path) => normalizeWorktreePath(path) === normalizeWorktreePath(branch.worktree ?? ''))).map((branch) => branch.name)));
+  const [worktrees, setWorktrees] = useState<ReadonlySet<string>>(() => initialWorktrees);
   const [pruneAll, setPruneAll] = useState(prunable.length > 0);
   const [remote, setRemote] = useState<ReadonlySet<string>>(() => new Set<string>());
   const [confirmed, setConfirmed] = useState(false);
@@ -83,6 +106,10 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
       remote: [...remote],
     }),
   );
+  const selectWorktree = (path: string, on: boolean) => {
+    setWorktrees((current) => toggled(current, path, on));
+    setBranches((current) => linkedBranchNames(cleanup, path).reduce((next, name) => toggled(next, name, on), current));
+  };
   const total = branches.size + worktrees.size + (pruneAll ? prunable.length : 0) + remote.size;
   const pending = apply.state.phase === 'pending';
   // Escape, the backdrop and the X must not close the dialog over a running apply, or its per-item results are lost.
@@ -113,7 +140,8 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
                   checked={branches.has(branch.name)}
                   onChange={(on) => setBranches((current) => toggled(current, branch.name, on))}
                   label={branch.name}
-                  detail={`${cleanupReasonText(branch.reason)}${branch.pr !== null ? ` (#${branch.pr})` : ''} · last commit ${relativeTime(branch.committed_at)}`}
+                  disabled={branch.worktree != null && ![...worktrees].some((path) => normalizeWorktreePath(path) === normalizeWorktreePath(branch.worktree ?? ''))}
+                  detail={`${cleanupReasonText(branch.reason)}${branch.pr !== null ? ` (#${branch.pr})` : ''} · last commit ${relativeTime(branch.committed_at)}${branch.worktree != null ? ' · checked out in a worktree: select that worktree to delete the branch with it' : ''}`}
                 />
               ))}
             </ul>
@@ -140,9 +168,10 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
                   key={worktree.path}
                   id={`cleanup-w-${worktree.path}`}
                   checked={worktrees.has(worktree.path)}
-                  onChange={(on) => setWorktrees((current) => toggled(current, worktree.path, on))}
+                  onChange={(on) => selectWorktree(worktree.path, on)}
                   label={worktree.display_path}
-                  detail={`${worktree.branch ?? 'detached'} · ${worktree.keeps_branch ? `clean and idle for ${cleanup.idle_days} days or more · branch has unmerged work and is kept; removing the worktree also drops its own reflog` : `clean, merged and idle for ${cleanup.idle_days} days or more`}`}
+                  detail={`${worktree.branch ?? 'detached'} · ${worktree.keeps_branch ? `clean and idle for ${cleanup.idle_days} days or more · branch has unmerged work and is kept; removing the worktree also drops its own reflog` : `clean, merged and idle for ${cleanup.idle_days} days or more · its branch is deleted with it`}`}
+                  extra={<IgnoredFiles worktree={worktree} />}
                 />
               ))}
             </ul>

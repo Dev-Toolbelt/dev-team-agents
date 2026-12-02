@@ -14,7 +14,7 @@ import { useDockerWorktrees } from './useDockerWorktrees.js';
 import { ChangesPanel } from './ChangesPanel.js';
 import { newGitCache } from './CommitFiles.js';
 import { CommitsPanel } from './CommitsPanel.js';
-import { changedFileCount, cleanupBannerText, cleanupReasonText, displayPath, operationText, sameJson, shortSha, unavailableNotice, viewingLabel } from './format.js';
+import { changedFileCount, cleanupBannerText, cleanupReasonText, displayPath, operationText, sameJson, shortSha, unavailableNotice, viewingLabel, worktreeStatusByPath } from './format.js';
 import { PullRequestsPanel } from './PullRequestsPanel.js';
 import { RefreshControls, RepoBar } from './RepoBar.js';
 import { FileDiffIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, FileDirectoryIcon } from './octicons.js';
@@ -108,6 +108,7 @@ export function GitWorkspace({
   );
   const cleanupAnswer = cleanupOp.state.phase === 'done' && cleanupOp.state.result.ok ? cleanupOp.state.result.data : null;
   const cleanup = cleanupAnswer !== null && cleanupAnswer.supported && cleanupAnswer.cleanup.available ? cleanupAnswer.cleanup : null;
+  const cleanupStatus = useMemo(() => (cleanup === null ? undefined : worktreeStatusByPath(cleanup.worktree_status)), [cleanup]);
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const lastStatus = useLastGood<GitStatus>(path, statusOp.state.phase === 'done' && statusOp.state.result.ok ? statusOp.state.result.data : null);
   const lastBranches = useLastGood<GitBranches>(path, branchesOp.state.phase === 'done' && branchesOp.state.result.ok ? branchesOp.state.result.data : null);
@@ -395,6 +396,8 @@ export function GitWorkspace({
           <WorktreesPanel worktrees={list.worktrees} viewedPath={path} projectName={projectName} truncated={list.truncated}
             onView={(worktree) => view(worktree, true)}
             cleanup={offer('worktrees')}
+            cleanupStatus={cleanupStatus}
+            idleDays={cleanup?.idle_days}
             dockerPaths={dockerPaths}
             onOpenDocker={onOpenDocker}
           />

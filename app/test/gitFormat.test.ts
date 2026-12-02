@@ -281,3 +281,34 @@ describe('cleanupReasonText', () => {
     expect(cleanupReasonText(null)).toBe('');
   });
 });
+
+describe('worktree cleanup badges', () => {
+  const status = (eligible: boolean, reason: string | null, detail: string | null = null) => ({ eligible, reason, detail });
+
+  it('maps every blocking reason to a short label with the detail as tooltip', async () => {
+    const { worktreeCleanupBadge } = await import('../src/renderer/git/format.js');
+    expect(worktreeCleanupBadge(status(true, null), 7)).toEqual({ tone: 'ready', label: 'Ready for cleanup', tooltip: null });
+    const label = (reason: string) => worktreeCleanupBadge(status(false, reason, 'why'), 14);
+    expect(label('dirty')).toEqual({ tone: 'blocked', label: 'Uncommitted changes', tooltip: 'why' });
+    expect(label('recent_activity')?.label).toBe('Active in the last 14 days');
+    expect(label('docker_stack_running')?.label).toBe('Docker stack running');
+    expect(label('docker_unchecked')?.label).toBe('Docker not checked');
+    expect(label('locked')?.label).toBe('Locked');
+    expect(label('no_branch')?.label).toBe('Detached');
+  });
+
+  it('shows nothing for the viewed worktree and a generic label with the raw reason otherwise', async () => {
+    const { worktreeCleanupBadge } = await import('../src/renderer/git/format.js');
+    expect(worktreeCleanupBadge(status(false, 'current'), 7)).toBeNull();
+    expect(worktreeCleanupBadge(status(false, 'activity_unknown', 'git log failed'), 7)).toEqual({ tone: 'blocked', label: 'Not eligible', tooltip: 'activity unknown: git log failed' });
+    expect(worktreeCleanupBadge(status(false, 'foreign'), 7)).toEqual({ tone: 'blocked', label: 'Not eligible', tooltip: 'foreign' });
+  });
+
+  it('labels merged and pr_merged, with the pull request number only for the latter', async () => {
+    const { mergedLabel } = await import('../src/renderer/git/format.js');
+    expect(mergedLabel({ merged: null, pr: 4 })).toBeNull();
+    expect(mergedLabel({ merged: 'merged', pr: 4 })).toBe('Merged');
+    expect(mergedLabel({ merged: 'pr_merged', pr: 123 })).toBe('Merged · #123');
+    expect(mergedLabel({ merged: 'pr_merged', pr: null })).toBe('Merged');
+  });
+});
