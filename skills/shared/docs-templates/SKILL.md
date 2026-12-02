@@ -96,7 +96,7 @@ One row per map key setup creates. `When`: `always`; `ui` when `HAS_UI: yes`; `l
 ```markdown
 # [Raw inputs | Design prototypes]
 
-Read-only raw input (`.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Read-only Inputs).
+Read-only raw input (the `doc-flow` skill § Read-only Inputs).
 Add a new dated file or folder here; never edit, rename or delete an existing one — a correction is a
 new dated file that supersedes the old one, cited from the working doc.
 ```
