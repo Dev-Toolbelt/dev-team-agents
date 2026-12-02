@@ -192,9 +192,19 @@ describe('disk usage that is not measured', () => {
     expect(screen.getByText('2.0 KB')).toBeInTheDocument();
     expect(screen.getByText(/3 volumes,/)).toBeInTheDocument();
     expect(screen.getByText('size not measured')).toBeInTheDocument();
-    expect(screen.getAllByText('Not measured').length).toBeGreaterThanOrEqual(6);
-    expect(screen.getByText('0 B')).toBeInTheDocument();
+    expect(screen.getAllByText('Not measured')).toHaveLength(1);
     expect(screen.getByText('Images built by Compose')).toBeInTheDocument();
+  });
+
+  it('[spec:docker-integration#S102] shows only this project, never the unattributed or engine-wide sizes', async () => {
+    await open(answer(), { dockerUsage: vi.fn(() => Promise.resolve(ok(usage))) });
+    await screen.findByText('1.0 GB');
+    expect(screen.getByText('This project')).toBeInTheDocument();
+    expect(screen.queryByText('Not attributed to any project')).not.toBeInTheDocument();
+    expect(screen.queryByText('Total on this Docker engine')).not.toBeInTheDocument();
+    expect(screen.queryByText('Build cache')).not.toBeInTheDocument();
+    expect(screen.queryByText('0 B')).not.toBeInTheDocument();
+    expect(screen.queryByText('5 B')).not.toBeInTheDocument();
   });
 
   it('[spec:docker-integration#S73] explains the fast mode and points to --full in the agent session; the app never asks for it', async () => {
