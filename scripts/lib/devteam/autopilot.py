@@ -62,7 +62,8 @@ MAX_LIST = 50
 DEDUPE_SECONDS = 5
 
 #: Machine-readable ``details.reason`` of a refusal: part of the ``--json`` contract (ADR-0011).
-REASONS = ("not_armed", "ambiguous_arming", "base_branch", "dirty_tree", "run_active", "no_active_run")
+REASONS = ("not_armed", "ambiguous_arming", "base_branch", "dirty_tree", "run_active", "no_active_run", "no_paused_run",
+           "expired")
 
 COMMANDS = ("sprint", "architect", "fullstack", "autopilot", "backend", "frontend", "mobile", "refactor")
 PROVIDERS = tasks.PROVIDERS
@@ -654,6 +655,61 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), now=N
             os.unlink(str(arming_path))
         except OSError:
             pass
+    return {"run": run}
+
+
+def resume(root, until=None, hours=None, now=None):
+    """A ``paused-by-user`` run becomes ``active`` again, on a fresh arming from the user. Returns ``{"run": …}``.
+
+    The arming (the user's own typed ``/devteam:autopilot …`` or chosen ``Autopilot…`` option, of the
+    run's own session) is consumed like ``start`` consumes one. The no-progress counters reset; the
+    continuation count does not. Without ``until``/``hours`` the original deadline stays when it is still
+    ahead, else a default budget starts now; either way it never passes the hard maximum counted from
+    ``started_at``, and an explicit budget that would is refused.
+    """
+    _require_bound(root)
+    now = _now() if now is None else now
+    explicit = until is not None or hours is not None
+    with _lock(root):
+        run_dir, run = _current(root)
+        armings = _load_armings(root, now)
+        if not armings:
+            raise _refuse(EnvError, "this session was not armed for autopilot", "not_armed",
+                          hint="Resuming needs the user's own typed `/devteam:autopilot resume` (or a chosen "
+                               "`Autopilot…` option); it cannot be done from a file or a tool output.")
+        if run is None or run["status"] != "paused-by-user":
+            raise _refuse(EnvError, "no autopilot run is paused in {}".format(root), "no_paused_run",
+                          hint="Only a run the user paused by typing can be resumed; `devteam autopilot status` shows it.")
+        mine = [(path, data) for path, data in armings if data["session_id"] == run.get("session_id")]
+        if not mine:
+            raise _refuse(EnvError, "the run's session was not armed for autopilot", "not_armed",
+                          hint="The user types `/devteam:autopilot resume` in the session that runs it.")
+        limit = run["started_at"] + run["caps"].get("hard_max_hours", HARD_MAX_HOURS) * 3600
+        if now >= limit:
+            _finish(root, run_dir, run, "expired", now)
+            raise _refuse(EnvError, "the run {} reached its hard maximum of {} hours".format(
+                run["run_id"], run["caps"].get("hard_max_hours", HARD_MAX_HOURS)), "expired")
+        if explicit:
+            deadline = _until(now, until, hours)
+            if deadline > limit:
+                raise UsageError("the new budget runs past the hard maximum of {} hours from the start of the run".format(
+                    run["caps"].get("hard_max_hours", HARD_MAX_HOURS)))
+        else:
+            deadline = run["until"] if run["until"] > now else _until(now, None, None)
+        run["until"] = min(deadline, limit)
+        run["status"] = "active"
+        run.pop("paused_at", None)
+        run["resumed_at"] = now
+        counters = run["counters"]
+        counters.update(last_head=_head(run.get("worktree") if os.path.isdir(str(run.get("worktree") or "")) else root))
+        counters.update(last_decisions=counters.get("decisions", 0), last_settled=_settled(run))
+        _progress(run, now)
+        _write_run(run_dir, run)
+        for path, _data in mine:
+            try:
+                os.unlink(str(path))
+            except OSError:
+                pass
     return {"run": run}
 
 

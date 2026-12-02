@@ -572,7 +572,7 @@ STORE_NEUTRAL = {
     **{
         ("autopilot", leaf): "writes the run record, the decisions log or the arming under the machine-local "
         "`autopilot-runs/` directory (ADR-0086); no declared store shape"
-        for leaf in ("arm", "pause", "start", "defer", "note", "step", "park", "end", "stop-check", "resolve")
+        for leaf in ("arm", "pause", "start", "resume", "defer", "note", "step", "park", "end", "stop-check", "resolve")
     },
     ("docker", "stop"): "brings a bound checkout's compose stack down on the local engine; "
     "it writes no declared store shape and never removes volumes (ADR-0081)",

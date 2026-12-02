@@ -1266,6 +1266,11 @@ def cmd_autopilot_start(args, emitter):
     return result, "started {}".format(_run_line(result["run"]))
 
 
+def cmd_autopilot_resume(args, emitter):
+    result = autopilot.resume(_autopilot_root(args), until=args.until, hours=args.hours)
+    return result, "resumed {}".format(_run_line(result["run"]))
+
+
 def cmd_autopilot_status(args, emitter):
     result = autopilot.status(_autopilot_root(args))
     return result, _run_line(result["run"])
@@ -2668,6 +2673,11 @@ def build_parser():
     ap_start.add_argument("--allow", action="append", choices=autopilot.ALLOWED, help="pre-authorize push or a draft PR (repeatable)")
     ap_start.add_argument("--step", action="append", metavar="TITLE", help="a plan step, in order (repeatable)")
     ap_start.set_defaults(func=cmd_autopilot_start)
+    ap_resume = leaf(autopilot_parser, "resume", help="resume the run the user paused (needs a fresh arming from the user)")
+    autopilot_path(ap_resume)
+    ap_resume.add_argument("--until", metavar="HH:MM", help="stop at this local time (default: keep the run's deadline)")
+    ap_resume.add_argument("--for", dest="hours", type=float, metavar="HOURS", help="a new budget in hours from now (within the 24 h hard maximum of the run)")
+    ap_resume.set_defaults(func=cmd_autopilot_resume)
     ap_status = leaf(autopilot_parser, "status", help="the active or paused run, else null")
     autopilot_path(ap_status)
     ap_status.set_defaults(func=cmd_autopilot_status)
