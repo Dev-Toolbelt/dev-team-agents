@@ -27,7 +27,7 @@ Each agent has a defined role, expertise, and workflow integration. What makes i
 
 The first task only reads your code: audit a module, or review your latest changes, in the provider's read-only mode.
 
-In a project's settings, integrations open from cards in a grid. The Git tab can clean up merged branches and stale worktrees, but it first shows a preview of what will be deleted and removes nothing until you confirm. Compose files in a subfolder, such as `infra/`, can be mapped to the project's Docker tab.
+In a project's settings, integrations open from cards in a grid. The Git tab can clean up merged branches and stale worktrees, but it first shows a preview of what will be deleted and removes nothing until you confirm. The Docker tab shows which compose files the project uses and lets you change them; a mapping, for example to files in `infra/`, takes precedence over a compose file at the project root. While Up or Down runs, Compose's output appears below the stack.
 
 **New project > Static site** starts a client site from one screen: pick the folder, the GitHub repository, the client's briefing files and logo references, and the app sets the project up, creates the repository and runs the briefing, the SEO guide, the logo kit, the design system, the social share image and three layout proposals, showing each step as it goes.
 
@@ -144,7 +144,7 @@ Both install for your user only, put `devteam` on your PATH and install the fram
 | See which sprint tasks are ready, blocked or claimed, and the waves their dependencies imply | `devteam backlog ready` |
 | Check a sprint file's dependency graph (cycles, unknown ids, out-of-order waves) | `devteam backlog lint` |
 | See cost and reliability per agent and command, with suggestions you decide | `devteam insights report` |
-| See which Docker stacks belong to which checkout, start or take down one stack (a worktree's included), stop this checkout's stacks, and remove orphaned worktree stacks (preview first) | `devteam docker status` · `devteam docker up` (previews; add `--apply` to start) · `devteam docker down` · `devteam docker stop` · `devteam docker clean --orphans` (previews; add `--apply` to remove; `/devteam:down orphans` runs the same preview) |
+| See which Docker stacks belong to which checkout, start or take down one stack (a worktree's included), stop this checkout's stacks, and remove orphaned worktree stacks (preview first) | `devteam docker status` · `devteam docker up` (previews; add `--apply` to start, and `--stream` to see Compose's output as it runs) · `devteam docker down` (`--stream` likewise) · `devteam docker stop` · `devteam docker clean --orphans` (previews; add `--apply` to remove; `/devteam:down orphans` runs the same preview) |
 | Read a checkout's worktrees, branches, pull requests, staged and unstaged changes, and commit log (read-only) | `devteam git worktrees` · `devteam git status` · `devteam git branches` · `devteam git log` · `devteam git prs` (each takes `--path`; add `--json` for the app's contract) |
 | Create a client site project and run its first steps unattended: repository, briefing, SEO guide, logo kit, design system, social share image, layouts (the app's **New project** does the same) | `devteam workflow run static-site` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Compare the branch diff with the base branch's ADRs and reuse rules before a PR (`--base <ref>`, `--json`) | `devteam check` |
