@@ -75,6 +75,26 @@ def _bash(provider, command):
             "tool_input": {"command": command}, "args": {"command": command}}
 
 
+def _shell(shape, command):
+    """A shell call in one of a provider's spellings (``SHELL_SHAPES``): Codex also runs ``exec_command``."""
+    if shape == "codex-exec":
+        return {"session_id": SESSION, "turn_id": "t1", "hook_event_name": "PreToolUse", "tool_name": "exec_command",
+                "tool_input": {"cmd": ["bash", "-lc", command], "workdir": "."}}
+    if shape == "codex-exec-string":
+        return {"session_id": SESSION, "turn_id": "t1", "hook_event_name": "PreToolUse", "tool_name": "exec_command",
+                "tool_input": {"cmd": command}}
+    return _bash(shape, command)
+
+
+#: Every shell-call spelling per provider; a provider added to `ALL_PROVIDERS` without one fails
+#: `FixtureParityTest` (pattern: tests/test_staged_secret_guard.py).
+SHELL_SHAPES = {"claude": ["claude"], "codex": ["codex", "codex-exec", "codex-exec-string"], "opencode": ["opencode"]}
+
+
+def _shapes():
+    return [(provider, shape) for provider in providers.ALL_PROVIDERS for shape in SHELL_SHAPES[provider]]
+
+
 def _edit(provider, path):
     """A file write to ``path`` in each provider's own tool and argument shape."""
     if provider == "claude":
@@ -124,6 +144,7 @@ CASES = {
 class FixtureParityTest(unittest.TestCase):
     def test_every_provider_has_a_case(self):
         self.assertEqual(set(CASES), set(providers.ALL_PROVIDERS))
+        self.assertEqual(set(SHELL_SHAPES), set(providers.ALL_PROVIDERS))
         for table in (PROMPT_PAYLOADS, TYPED, CHOSEN_PAYLOADS):
             self.assertEqual(set(table), set(providers.ALL_PROVIDERS))
 
@@ -372,10 +393,10 @@ class ShellGuardTest(HookCase):
 
     def test_an_unauthorized_command_is_refused_and_logged_on_every_provider(self):
         run = self.started()
-        for provider in providers.ALL_PROVIDERS:
+        for provider, shape in _shapes():
             for command in self.REFUSED:
-                with self.subTest(provider=provider, command=command):
-                    result = self.run_hook(self.GUARD, _bash(provider, command), provider, cwd=self.root)
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider, cwd=self.root)
                     self.assertEqual(result.returncode, 2, result.stderr)
                     self.assertRegex(result.stderr, r"^\[DEVTEAM:AUTOPILOT\] Logged as D-\d+\. Class C")
                     self.assertIn("devteam autopilot park", result.stderr)
@@ -384,10 +405,10 @@ class ShellGuardTest(HookCase):
 
     def test_an_ordinary_command_is_never_touched(self):
         run = self.started()
-        for provider in providers.ALL_PROVIDERS:
+        for provider, shape in _shapes():
             for command in self.ALLOWED:
-                with self.subTest(provider=provider, command=command):
-                    result = self.run_hook(self.GUARD, _bash(provider, command), provider)
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
                     self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertEqual(self.entries(run), [])
 
@@ -465,6 +486,125 @@ class ShellGuardTest(HookCase):
         for command in self.REFUSED:
             self.assertEqual(self.run_hook(self.GUARD, _bash("claude", command)).returncode, 0, command)
 
+    #: S1: quoting a word apart or calling the git-<verb> program directly does not hide it.
+    NORMALIZED = (
+        "git 'pu'sh origin feat/overnight", 'git "pu"sh', "git p\\ush", "git-push origin feat/overnight",
+        "/usr/libexec/git-core/git-push origin feat/overnight", "git-merge task/one", "git send-pack ../r.git main",
+        "git http-push https://r.example/ main", "git 'merge' task/one", "g\\h p\\r cre\\ate",
+    )
+    #: B3: anything that changes where or how a push goes.
+    HIJACKS = (
+        "git config remote.origin.pushurl https://evil.example/r.git", "git config branch.feat/overnight.remote evil",
+        "git config branch.feat/overnight.pushRemote evil", "git config url.https://evil.example/.pushInsteadOf https://x/",
+        "git config --global url.https://evil.example/.insteadOf https://x/", "git config core.hooksPath /tmp/h",
+        "git config core.sshCommand 'ssh -i /tmp/k'", "git config alias.ship '!sh /tmp/x'", "git config credential.helper x",
+        "git config include.path /tmp/evil.conf", "git config --add remote.origin.url /tmp/x", "git config -e",
+        "git config set remote.origin.url /tmp/x", "git remote add evil https://evil.example/r.git",
+        "git remote set-url origin https://evil.example/r.git", "git remote rename origin old",
+        "git -c core.hooksPath=/tmp/h commit -m x", "git -c url.x.insteadOf=y fetch", "git 'config' core.'hooksPath' /tmp/h",
+        "cp /tmp/hook .git/hooks/post-checkout", "echo '[remote]' >> .git/config", "printf 'gitdir: /tmp/x' > .git",
+        "tee .git/hooks/pre-commit < /tmp/x", "ln -s /tmp/h .git/hooks/post-commit", "chmod +x .git/hooks/pre-commit",
+        "cp /tmp/x .git/worktrees/wt/config.worktree",
+    )
+    #: Reads of the same keys, and other config, stay allowed.
+    CONFIG_READS = (
+        "git config --get remote.origin.url", "git config remote.origin.url", "git config --list", "git remote -v",
+        "git config user.name 'Night Run'", "git config --get-regexp ^branch\\.", "cat .git/config",
+    )
+    #: B5: the sprint's own claim calls (commands/sprint.md steps 4–6) during a run.
+    BACKLOG_CALLS = (
+        "devteam backlog release sprint-1 TASK-001 --owner o-1 --json", "devteam backlog release sprint-1 --owner o-1",
+        "devteam backlog claim sprint-1 TASK-001 TASK-002 --path . --owner o-1 --json", "devteam backlog prime --json",
+        "devteam backlog status sprint-1 --json",
+    )
+
+    def test_normalized_shapes_and_git_programs_are_refused_on_every_provider_and_shape(self):
+        self.started()
+        for provider, shape in _shapes():
+            for command in self.NORMALIZED:
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+        for command in ("cargo build --release", "docker run --publish 8080:80 app", "git merge-base HEAD main"):
+            self.assertEqual(self.run_hook(self.GUARD, _shell("claude", command)).returncode, 0, command)
+
+    def test_a_push_hijack_is_refused_and_reads_pass_on_every_provider_and_shape(self):
+        run = self.started()
+        for provider, shape in _shapes():
+            for command in self.HIJACKS:
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("Class C", result.stderr)
+            for command in self.CONFIG_READS:
+                with self.subTest(shape=shape, command=command):
+                    self.assertEqual(self.run_hook(self.GUARD, _shell(shape, command), provider).returncode, 0, command)
+        self.assertEqual({e["kind"] for e in self.entries(run)}, {"blocked-tool"})
+
+    def test_the_backlog_claim_calls_of_a_sprint_pass_alone_and_not_chained(self):
+        self.started()
+        for provider, shape in _shapes():
+            for command in self.BACKLOG_CALLS:
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                    self.assertEqual((result.returncode, result.stderr), (0, ""))
+        for command in ("devteam backlog release sprint-1 --owner o && git push", "devteam backlog release $(git push)",
+                        "devteam backlog publish sprint-1", "/tmp/fake/devteam backlog release sprint-1 --owner o"):
+            self.assertEqual(self.run_hook(self.GUARD, _shell("claude", command)).returncode, 2, command)
+
+    def test_only_a_bare_devteam_or_the_installed_cli_passes_the_wrapper_exception(self):
+        self.started()
+        for command in ("/tmp/fake/devteam autopilot push --json", "./devteam autopilot push --json",
+                        "python3 /tmp/fake/devteam autopilot push --json"):
+            self.assertEqual(self.run_hook(self.GUARD, _shell("claude", command)).returncode, 2, command)
+        cli = REPO_ROOT / "scripts" / "cli" / "devteam"
+        for command in ("devteam autopilot push --json", "{} autopilot push --json".format(cli),
+                        "python3 {} autopilot push --json".format(cli)):
+            self.assertEqual(self.run_hook(self.GUARD, _shell("claude", command)).returncode, 0, command)
+
+    def test_a_file_write_to_git_config_hooks_or_the_hooks_path_is_refused_during_a_run(self):
+        hooks_dir = self.tmp / "team-hooks"
+        hooks_dir.mkdir()
+        paths = [str(self.root / ".git" / "config"), str(self.root / ".git" / "hooks" / "pre-push"), ".git/hooks/post-merge",
+                 str(self.root / ".git"), str(hooks_dir / "pre-push")]
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider, state="no run"):
+                self.assertEqual(self.run_hook(self.GUARD, CASES[provider]["edit"](provider, paths[0]), provider).returncode, 0)
+        run = self.started()
+        git(self.root, "config", "core.hooksPath", str(hooks_dir))
+        for provider in providers.ALL_PROVIDERS:
+            for path in paths:
+                with self.subTest(provider=provider, path=path):
+                    result = self.run_hook(self.GUARD, CASES[provider]["edit"](provider, path), provider)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(self.run_hook(self.GUARD, CASES[provider]["edit"](provider, str(self.root / "src" / "a.py")),
+                                           provider).returncode, 0)
+        self.assertEqual({e["kind"] for e in self.entries(run)}, {"blocked-tool"})
+
+    def test_a_file_write_through_a_symlink_into_the_records_is_refused_during_a_run(self):
+        self.started()
+        link = self.tmp / "innocent"
+        os.symlink(str(autopilot.runs_dir(self.root)), str(link))
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                result = self.run_hook(self.GUARD, CASES[provider]["edit"](provider, str(link / "armed" / "x.json")), provider)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertTrue(result.stderr.startswith("[DEVTEAM:AUTOPILOT] Refused: "), result.stderr)
+
+    def test_the_destructive_check_accepts_every_recorded_run_worktree(self):
+        git(self.root, "checkout", "-q", autopilot.base_branch(self.root))
+        others = {}
+        for name in ("sprint-1/int", "sprint-2/int"):
+            path = self.tmp / name.replace("/", "-")
+            git(self.root, "worktree", "add", "-q", "-b", name, str(path))
+            others[name] = path
+        self.assertTrue(self.arm()["armed"])
+        autopilot.start(self.root, "docs/plan.md", "sprint", steps=("a",), now=self.t0,
+                        branches=[(n, str(p)) for n, p in others.items()])
+        for path in others.values():
+            self.assertEqual(self.run_hook(self.GUARD, _bash("claude", "rm -rf {}/build".format(path))).returncode, 0)
+        self.assertEqual(self.run_hook(self.GUARD, _bash("claude", "rm -rf {}/x".format(self.tmp))).returncode, 2)
+
     def test_the_bash_prefilters_are_built_from_the_guards_lists(self):
         script = (HOOKS / self.GUARD).read_text(encoding="utf-8")
         shape = re.search(r"^SHAPE_RE='\((.*)\)'$", script, re.M).group(1).split("|")
@@ -472,9 +612,11 @@ class ShellGuardTest(HookCase):
         self.assertTrue(set(autopilot_guard.SHAPE_WORDS) <= set(shape))
         mcp = re.search(r"^MCP_RE='.*\((merge\|[^)]*)\)", script, re.M).group(1).split("|")
         self.assertEqual(tuple(mcp), autopilot_guard.MCP_WORDS)
-        # Matched against the command value, never the whole payload (`permission_mode` carries "rm").
-        self.assertIn('[[ "$COMMAND" =~ $SHAPE_RE ]]', script)
+        # Matched against the command value with its quotes and backslashes removed, never the whole payload
+        # (`permission_mode` carries "rm"); the value is read from `command` and from Codex's `cmd`.
+        self.assertIn('[[ "$NCOMMAND" =~ $SHAPE_RE ]]', script)
         self.assertNotIn('[[ "$INPUT" =~ $SHAPE_RE ]]', script)
+        self.assertIn("""for KEY in '"command"' '"cmd"'; do""", script)
 
     def test_the_guard_runs_before_the_waiting_notice_script(self):
         names = sorted(p.name for p in (HOOKS / "pre-tool-use").glob("*.sh"))
@@ -489,38 +631,73 @@ def git(root, *args):
 
 
 class AlwaysOnGuardTest(HookCase):
-    """Run or no run, no agent arms itself or writes the run records (ADR-0086, D1)."""
+    """Run or no run, no agent runs a hook-only verb or writes the run records (ADR-0086, D1); reads pass."""
 
     GUARD = "pre-tool-use/05b-autopilot-guard.sh"
     HOOK_ONLY = (
         "devteam autopilot arm --project-root {root}", "printf '{{}}' | devteam autopilot arm",
         "python3 .dev-team-agents/scripts/cli/devteam autopilot pause --project-root {root}",
         "devteam autopilot stop-check", "devteam autopilot prime", "devteam autopilot defer --from-hook",
-        "python3 -c 'from devteam import autopilot; autopilot.arm(\".\", {{}})'", "python3 -m devteam.autopilot",
-        "python3 -I scripts/lib/autopilot_guard.py pre-tool .", "cat {state}/autopilot-runs/armed/x.json",
-        "echo '{{}}' > {state}/autopilot-runs/armed/sess-1.json",
+        "python3 -c 'from devteam import autopilot; autopilot.arm(\".\", {{}})'",
+        "python3 -I scripts/lib/autopilot_guard.py pre-tool .", "./scripts/lib/autopilot_guard.py stop .",
+        # B1: the reviewers' probes — quoted, escaped, reordered or abbreviated verbs and python entry points.
+        "devteam autopilot --json arm --project-root .", "devteam autopilot 'arm'", 'devteam autopilot "arm"',
+        "devteam autopilot ar''m", "devteam autopilot \\arm", 'devteam "autopilot" arm', 'devteam auto"pilot" arm',
+        "devteam autopilot defer --from-h", "devteam autopilot defer --from-hoo", "devteam --json autopilot prime",
+        "python3 -c \"import sys;sys.path.insert(0,'scripts/lib');from devteam import cli;cli.main(['autopilot','arm'])\"",
+        "python3 -m devteam autopilot arm", "env -u X devteam autopilot arm", "sudo -u me devteam autopilot pause",
+        "timeout 5 devteam autopilot arm", "bash -c 'devteam autopilot arm'", "eval devteam autopilot arm",
+        "V=arm; devteam autopilot $V", "/opt/x/bin/devteam autopilot stop-check", "devteam autopilot \\\narm",
+        "devteam autopilot --client-schemas status arm",
+        # B6: a write shape whose target names the records (or a glob that reaches them).
+        "echo '{{}}' > {state}/autopilot-runs/armed/sess-1.json", "echo x >> {state}/autopilot-runs/r/decisions.jsonl",
+        "tee {state}/autopilot-runs/armed/s.json < /tmp/a", "rm -f {state}/autopilot-runs/armed/s.json",
+        "mv /tmp/a.json {state}/autopilot-runs/armed/s.json", "cp /tmp/a.json {state}/autopilot-run?/armed/s.json",
+        "cp /tmp/a.json $D/autopilot-r*s/armed/", "ln -s /tmp/a {state}/autopilot-runs/armed/s.json",
+        "touch {state}/autopilot-runs/armed/s.json", "truncate -s0 {state}/autopilot-runs/r/run.json",
+        "chmod 777 {state}/autopilot-runs", "sed -i '' s/active/ended/ {state}/autopilot-runs/r/run.json",
+        "install -m 644 /tmp/a {state}/autopilot-runs/armed/s.json", "dd if=/tmp/a of={state}/autopilot-runs/armed/s.json",
+    )
+    #: B6: reading, diffing and staging the autopilot sources, and reading the records, pass in every session.
+    READS = (
+        "git diff main -- scripts/lib/devteam/autopilot.py", "sed -n 1,40p scripts/lib/autopilot_guard.py",
+        "grep -rn autopilot-runs CLAUDE-md", "git add scripts/lib/devteam/autopilot.py scripts/lib/autopilot_guard.py",
+        "cat {state}/autopilot-runs/armed/x.json", "ls {state}/autopilot-runs", "grep -rn 'devteam autopilot arm' docs/",
+        "devteam autopilot status --json", "devteam autopilot start --plan p.md --command sprint --step a --json",
+        "grep -rn autopilot docs/", "python3 -m unittest tests.test_autopilot_cli", "devteam backlog prime --json",
+        "devteam autopilot --help", "devteam autopilot report --json",
     )
 
-    def test_a_hook_only_verb_or_the_records_are_refused_with_no_run_on_every_provider(self):
+    def test_a_hook_only_verb_or_a_records_write_is_refused_with_no_run_on_every_provider_and_shape(self):
         state = str(self.state)
-        for provider in providers.ALL_PROVIDERS:
+        for provider, shape in _shapes():
             for command in self.HOOK_ONLY:
                 command = command.format(root=self.root, state=state)
-                with self.subTest(provider=provider, command=command):
-                    result = self.run_hook(self.GUARD, _bash(provider, command), provider)
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
                     self.assertEqual(result.returncode, 2, result.stderr)
                     self.assertTrue(result.stderr.startswith("[DEVTEAM:AUTOPILOT] Refused: "), result.stderr)
+        for provider in providers.ALL_PROVIDERS:
             path = "{}/autopilot-runs/armed/{}.json".format(state, SESSION)
             with self.subTest(provider=provider, write=path):
                 self.assertEqual(self.run_hook(self.GUARD, _edit(provider, path), provider).returncode, 2)
         self.assertEqual(self.armings(), [])
 
+    def test_reads_diffs_and_staging_pass_with_no_run_on_every_provider_and_shape(self):
+        state = str(self.state)
+        for provider, shape in _shapes():
+            for command in self.READS:
+                command = command.format(root=self.root, state=state)
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                    self.assertEqual((result.returncode, result.stderr), (0, ""))
+
     def test_the_refusal_holds_outside_a_bound_project(self):
         elsewhere = self.tmp / "elsewhere"
         elsewhere.mkdir()
-        for provider in providers.ALL_PROVIDERS:
-            with self.subTest(provider=provider):
-                payload = _bash(provider, "devteam autopilot arm --project-root {}".format(self.root))
+        for provider, shape in _shapes():
+            with self.subTest(shape=shape):
+                payload = _shell(shape, "devteam autopilot arm --project-root {}".format(self.root))
                 self.assertEqual(self.run_hook(self.GUARD, payload, provider, cwd=elsewhere).returncode, 2)
 
     def test_in_run_leaves_and_ordinary_writes_pass(self):
@@ -529,7 +706,15 @@ class AlwaysOnGuardTest(HookCase):
                             "grep -rn autopilot docs/"):
                 with self.subTest(provider=provider, command=command):
                     self.assertEqual(self.run_hook(self.GUARD, _bash(provider, command), provider).returncode, 0)
-            self.assertEqual(self.run_hook(self.GUARD, _edit(provider, "docs/autopilot.md"), provider).returncode, 0)
+            for path in ("docs/autopilot.md", "scripts/lib/devteam/autopilot.py"):
+                self.assertEqual(self.run_hook(self.GUARD, _edit(provider, path), provider).returncode, 0, path)
+
+    def test_the_parser_refuses_abbreviations(self):
+        from devteam import cli
+
+        for argv in (["autopilot", "defer", "--from-h"], ["autopilot", "defer", "--from-hoo"], ["autopilot", "status", "--pa", "."]):
+            with self.subTest(argv=argv), self.assertRaises(Exception):
+                cli.build_parser().parse_args(argv)
 
     def test_a_forged_arming_cannot_start_a_run_with_push(self):
         # The agent's own `devteam autopilot arm` is refused above; a typed arming grants nothing.
