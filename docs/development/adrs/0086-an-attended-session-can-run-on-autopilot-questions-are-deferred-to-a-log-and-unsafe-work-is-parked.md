@@ -4,7 +4,7 @@
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md), [ADR-0080](0080-a-session-waiting-for-its-user-raises-a-notice-from-each-provider-s-ask-events.md), [ADR-0064](0064-execution-agents-look-in-the-project-documents-before-asking-and-the-orchestrator-answers-what-a-document-settles.md), [ADR-0062](0062-an-orchestrator-persona-runs-as-the-main-session-and-a-subagentstop-gate-supervises-spawned-agents.md), [ADR-0044](0044-the-sprint-backlog-is-read-as-a-graph-by-the-cli-with-machine-local-expiring-claims-and-a-post-compaction-prime.md), [ADR-0048](0048-a-context-hints-channel-and-deterministic-per-prompt-recall-from-the-retrieval-indexes.md), [ADR-0078](0078-notification-titles-and-click-actions-are-chosen-by-the-desktop-app-from-the-notification-code.md), [ADR-0013](0013-portable-and-machine-local-split-of-the-data-store.md)  
-**Applies to:** `skills/shared/autopilot/SKILL.md`, `scripts/lib/devteam/autopilot.py`, `scripts/hooks/user-prompt-submit/06-autopilot.sh`, `scripts/hooks/post-tool-use/06-autopilot-consent.sh`, `scripts/hooks/pre-tool-use/05b-autopilot-guard.sh`, `scripts/hooks/autopilot-permission.sh`, `scripts/hooks/autopilot-prime.sh`, `scripts/hooks/lib/autopilot.sh`, `scripts/hooks/stop/98-autopilot-continue.sh`, `scripts/lib/autopilot_guard.py`, `commands/autopilot.md`, `commands/sprint.md`, `commands/architect.md`, `commands/fullstack.md`, `commands/refactor.md`
+**Applies to:** `skills/shared/autopilot/SKILL.md`, `scripts/lib/devteam/autopilot.py`, `scripts/hooks/user-prompt-submit/06-autopilot.sh`, `scripts/hooks/post-tool-use/06-autopilot-consent.sh`, `scripts/hooks/pre-tool-use/05b-autopilot-guard.sh`, `scripts/hooks/autopilot-permission.sh`, `scripts/hooks/autopilot-prime.sh`, `scripts/hooks/lib/autopilot.sh`, `scripts/hooks/stop/98-autopilot-continue.sh`, `scripts/hooks/stop.sh`, `scripts/hooks/session-waiting.sh`, `scripts/lib/autopilot_guard.py`, `scripts/lib/devteam/hooks.py`, `scripts/lib/codex_hooks_merge.py`, `opencode/plugin/dev-team-agents.ts`, `skills/architecture/orchestration/SKILL.md`, `skills/shared/interaction-patterns/SKILL.md`, `commands/autopilot.md`, `commands/sprint.md`, `commands/architect.md`, `commands/fullstack.md`, `commands/refactor.md`, `commands/backend.md`, `commands/frontend.md`, `commands/mobile.md`
 
 ## Context
 
@@ -49,7 +49,7 @@ autopilot points at it.
 |---|---|---|
 | A | Answered by the project's documents, searched in the order of interaction-patterns § Documented Answer First (ADR-0064) | Apply the documented answer; log it with the source under `Answered from` |
 | B | A command's declared `## Unattended run` default, a technical default, or a reversible choice the user will observe | Take the recommended option in a commit of its own; log the `confidence` and a `revert` hint |
-| C | Security, compliance, money, credentials, deleting data or a destructive command, a new dependency, a public contract, a push, merge or publish not authorized in the pre-flight, any approval, sources that conflict, an interactive step, a merge conflict, `[SPEC-DRIFT]`, a BLOCKING finding still open, the test-fix cap reached | Park (section 3) |
+| C | Security, compliance, money, credentials, deleting data or a destructive command, a new dependency, a public contract, a remote action the guard denies (section 4), any approval, sources that conflict, an interactive step, a merge conflict, `[SPEC-DRIFT]`, a BLOCKING finding still open, the test-fix cap reached | Park (section 3) |
 
 **The compounding rule.** A class-B default that later steps would build on, taken at less than
 high confidence, is parked as class C. One wrong default in its own commit is a revert; the same
@@ -70,14 +70,25 @@ the same run; the morning review decides it.
 While a run is active:
 
 - **Questions and approval prompts are denied and logged, never allowed.** The question tools
-  (`AskUserQuestion`, Codex `request_user_input`, opencode `question`) and the push, merge, publish
-  and destructive shapes the pre-flight did not authorize are refused by
+  (`AskUserQuestion`, Codex `request_user_input`, opencode `question`) are refused by
   `pre-tool-use/05b-autopilot-guard.sh`. Permission prompts are refused by
   `autopilot-permission.sh` on the provider's permission event. Both write a log entry through
   `devteam autopilot defer --from-hook` (`source: hook`, `class: null`) and return a reason that
   starts `[DEVTEAM:AUTOPILOT] Logged as D-nnn.` and tells the agent to classify the entry under the
   skill's Decision Policy. A hook only ever denies. It never approves a prompt, so text that reaches
   a hook cannot widen what the session may do.
+- **Remote actions go only through the run's own commands.** The same guard denies and logs, by the
+  raw text of the call and not by a parse of its intent: a shell command that mentions push, merge,
+  publish, deploy, release, upload or `update-ref`, or runs `branch -f`; a chained recursive
+  delete; an MCP tool that merges, pushes, releases, publishes, deploys, writes files or opens a PR.
+  What a run is allowed to do remotely it does through `devteam autopilot push`, `merge` and
+  `draft-pr` (section 9), which check the run's authorizations themselves. A text match has false
+  positives; each one becomes a class-C entry and parks its step, which is the intended cost: a
+  narrower parser is one more shape an injected command can slip past.
+- **The guard fails open until it finds a run, then closed.** Before it has found an active run for
+  the session, an error in the guard lets the call through, so a broken guard never blocks an
+  ordinary session. Once a run is found, an error denies the shell or MCP call. Whatever the run
+  state, the hook-only verbs of `devteam autopilot` (section 9) are refused to the agent.
 - **An early `Stop` continues, within caps.** `stop/98-autopilot-continue.sh` asks
   `devteam autopilot stop-check` and blocks the stop with its reason. It lets the session stop when
   no run is active or the run is paused or ended; when the time budget (12 h by default) or the
@@ -105,12 +116,23 @@ session pays one file check per event.
 A run starts with `devteam autopilot start`, which consumes one unexpired arming for the project and
 refuses without one. An arming is written by a hook, only from:
 
-- **a typed command**: the first token of the user's own prompt is `/devteam:autopilot`,
-  `/devteam:sprint`, `/devteam:architect` or `/devteam:fullstack` (Codex `$devteam-…`, opencode the
-  rendered names of the same four), and the prompt does not contain `--attended`; or
-- **a chosen option**: the user's answer to the question tool selects an option whose label starts
-  with `Autopilot`. The product name is not translated, so the check does not depend on the
-  session's language.
+- **a typed command**: the first token of the user's own prompt is `/devteam:sprint`,
+  `/devteam:architect`, `/devteam:fullstack`, or `/devteam:autopilot` followed by anything but
+  `review`, `stop` or `status` (those and a bare `/devteam:autopilot` do not arm; like any typed
+  prompt they pause an active run of that session; Codex `$devteam-…`,
+  opencode the rendered names), and the prompt does not contain `--attended`. A typed arming
+  records no authorizations; or
+- **a chosen option**: the user's answer to the question tool selects one of the exact labels
+  `Autopilot — local commits only`, `Autopilot — push the run branch`, `Autopilot — push the run
+  branch and open a draft PR`, `Autopilot — resume it` or `Autopilot — resume parked steps`. The
+  labels are never translated, so the check does not depend on the session's language. The two push
+  labels are the only source of the run's authorizations (`push`, and `push` plus `draft-pr`); the
+  others record none.
+
+An arming is per session, and a later answer replaces the earlier one. A question that offered an
+`Autopilot…` option and was answered with anything else disarms the session. `start --allow` for an
+authorization the consumed arming does not record is refused (`authorization_not_granted`): what a
+run may push is what the user chose, never what the agent passes.
 
 An arming expires after 30 minutes. `start` refuses with zero armings and reports a conflict with
 more than one. Text injected into the session (a file, a fetched page, tool output, a sub-agent's
@@ -123,10 +145,12 @@ run is active in the project.
 `/devteam:sprint`, `/devteam:architect` and `/devteam:fullstack` are where overnight work happens, so
 they enter autopilot by default once the plan is approved. Plan approval stays attended. It is
 followed by an attended pre-flight: a sweep of the decisions the plan already shows will be needed,
-asked now rather than parked later; the time budget; whether push or a draft PR is authorized; the
-provider's permission mode (a mode that prompts for every edit would stall the run on denials); and
-a keep-awake row in the Command Run Plan. The pre-flight ends on two options,
-`Autopilot — start now` (recommended) and `Run attended`. `--attended` in the command's arguments
+asked now rather than parked later; the time budget; the provider's permission mode (a mode that
+prompts for every edit would stall the run on denials); and a keep-awake row in the Command Run
+Plan. The pre-flight ends on one question that is also the authorization: `Autopilot — local commits
+only`, `Autopilot — push the run branch`, `Autopilot — push the run branch and open a draft PR` and
+`Run attended`. There is no separate authorization question, so what the run may push is the label
+the user chose (section 5). `--attended` in the command's arguments
 skips the pre-flight and keeps today's behavior. There is no preference key for this: the default is
 per command, and the opt-out is per run.
 
@@ -134,9 +158,11 @@ Sprint folds the pre-flight into its Step 3, architect into its post-approval st
 fullstack before its Phase 1.
 
 Other implementation commands get an offer, not a default. The shared Execution Strategy Gate asks a
-Run mode question when the approved plan has three or more implementation steps, which reaches
-`backend`, `frontend` and `mobile` wherever they run the gate. `/devteam:refactor` asks it on broad
-scope. Autopilot is never offered in `plan` (it ends on an approval only the user gives), `fix` (short
+Run mode question, offering `Attended` and the three run labels, when the approved plan has three or
+more implementation steps. `/devteam:backend`, `/devteam:frontend` and `/devteam:mobile` ask it in the
+main conversation once their developer's plan is approved through the Sub-agent Question Relay; on an
+`Autopilot…` answer they run the pre-flight, which isolates the run, then `devteam autopilot start
+--command backend|frontend|mobile`. `/devteam:refactor` asks it on broad scope. Autopilot is never offered in `plan` (it ends on an approval only the user gives), `fix` (short
 and interactive), `review` (its output is findings for the user), `release-qa` (state-changing
 scenarios need the single authorization of ADR-0054) or `orchestrate` (it routes to the commands
 above, which carry their own mode; ADR-0062).
@@ -169,9 +195,25 @@ spec amendment through the routing in project-context § Memory Layers, as any o
 
 `devteam autopilot` is the only writer of the record and the log, under the store's lock and atomic
 writes, and every subcommand takes `--path` and `--json`. Hook-facing subcommands read the hook
-payload on stdin: `arm`, `pause`, `defer --from-hook`, `stop-check` and `prime`. Agent-facing ones
-change the run: `start`, `status`, `defer`, `note`, `step`, `park` and `end` (which queues the
-`autopilot.finished` notice; its title and click are the app's, per ADR-0078). Read and review ones
+payload on stdin: `arm`, `pause`, `defer --from-hook`, `stop-check` and `prime`; the guard refuses
+them to the agent in every session (section 4). Agent-facing ones change the run: `start`, `resume`,
+`status`, `defer`, `note`, `step`, `park` and `end` (which queues the `autopilot.finished` notice; its
+title and click are the app's, per ADR-0078). `resume` turns a `paused-by-user` run active again; it
+consumes a fresh arming of the run's own session (the typed `/devteam:autopilot resume` or the chosen
+`Autopilot — resume it`), and the run keeps the authorizations it started with: a resume never adds
+one. Three agent-facing wrappers are the only way a run acts on a remote or merges:
+
+| Subcommand | Needs | Does |
+|---|---|---|
+| `push` | `push` | Pushes only the run's branch, with an explicit refspec; never to the base branch, never forced |
+| `merge <source-branch>` | — | Merges into the run's own branch or integration worktree (a sprint's task branches); never into the base branch, never pushes |
+| `draft-pr` | `draft-pr` | `gh pr create --draft` for the run's branch; never marks it ready, never merges |
+
+`start --allow` for an authorization the arming does not record is refused with
+`authorization_not_granted`, and a wrapper refuses a run that lacks its authorization. Log entries keep at most 120 characters
+of a command, and the Markdown report escapes `<!--` and `[DEVTEAM:` so a logged string cannot pose
+as a marker. The account gate (ADR-0029) exempts only the hook leaves and the leaves a running run
+calls. Read and review ones
 work from the record alone, with no session: `report` (the morning report, in Markdown without
 `--json`), `list`, `show` and `resolve`. The plan's Interface Contract holds the fields; the
 `--json` output falls under the contract of ADR-0011 and ADR-0014.
@@ -196,12 +238,17 @@ checked, its fallback is the behavior to plan for.
 | Re-prime after compaction | `SessionStart` with source `compact` or `resume` queues the `prime` lines on the context-hints channel. Tested. Live: the lines reach the model with the next prompt | Same; Codex documents the `compact` and `resume` sources (ADR-0044) | `experimental.session.compacting` pushes the lines to `output.context`. Tested in the plugin. Live: the input carries `sessionID` (without it the prime is not filtered by session, which one run per project keeps safe) | Every Stop continuation restates the run (section 4); the guard hooks hold whatever the model remembers |
 | Pause on user prompt | `UserPromptSubmit` → `pause`. Tested, including the automation prefixes it ignores | Same. Tested | `chat.message` → `pause`. Tested with the plugin's payload. Live: the `[DEVTEAM:AUTOPILOT]` re-prompt reaches `chat.message` with that prefix first, so it does not pause the run | A harness prompt that pauses the run by mistake leaves it `paused-by-user` until `/devteam:autopilot resume`; a typed prompt that does not pause it leaves `/devteam:autopilot stop` |
 | No `session.waiting` during a run | `session-waiting.sh` stays silent for a session with an active run. Tested | Same. Tested | Same, on the `permission.asked` event. Tested | none needed |
+| Guard a sub-agent's calls | A sub-agent's hook payload carries the main session's `session_id`, so the guard finds the run. Live: that this holds for every sub-agent tool call | The guard matches the run by the payload's session id. Live: whether a sub-agent's `PreToolUse` payload carries the parent thread's session id or its own | The plugin sends each call's root session (it follows the parent links), so children and grandchildren of the run's session are guarded. Tested in the plugin | A call the guard cannot tie to the run passes (the guard fails open until it finds a run); the permission-prompt deny and the pre-flight's approval policy still apply |
 
 Two live points cross providers. Whether a Stop continuation reaches `UserPromptSubmit` at all on
 Claude Code and Codex is unknown; the `[DEVTEAM:AUTOPILOT]` prefix keeps it from pausing the run either
 way. The prompt shapes of a scheduled wake-up, a scheduled task or a background-task hand-back
 (`AUTOMATION_PROMPTS` in `scripts/lib/devteam/autopilot.py`) are unconfirmed: a harness prompt whose
 text starts with none of them pauses the run like a typed one.
+
+**v2 installs.** `scripts/install.sh` (v2) does not wire the autopilot hooks, and autopilot is unsupported
+there: a v2 project never arms, so `start` refuses `not_armed` and every command runs attended. Only
+a v3 bind wires it.
 
 **Degraded mode.** When nothing continues a stopped turn (the opencode SDK has neither prompt call, or a
 provider ignores the Stop exit 2), the run does not end. It stays `active` with no turn running until
@@ -220,6 +267,17 @@ as an activation source the CLI sets. Nothing reads either in v1. The v1 design 
 step states are resumable, the log is written only through the CLI, the policy does not assume a
 question tool, and `report` and `review` read the record, never the session.
 
+### 12. Scoped review amendment (2026-12-02)
+
+A scoped review of the first implementation changed four points, recorded in the sections above:
+authorizations come only from the user's chosen label recorded in the arming, never from `start`'s
+arguments, and the hook-only verbs are refused to the agent (section 5); the guard became a broad
+raw-text deny that fails closed once a run is found, and remote actions moved to the `push`, `merge`
+and `draft-pr` wrappers (sections 4 and 9); `/devteam:backend`, `/devteam:frontend` and
+`/devteam:mobile` offer autopilot after their developer's plan is approved (section 6); `resume`'s
+arming, the Codex sub-agent live check, the opencode root-session match and the v2 note were added
+(sections 9 and 10).
+
 ## Consequences
 
 ### Positive
@@ -236,9 +294,12 @@ question tool, and `report` and `review` read the record, never the session.
   user who expects to be asked during execution has to choose `Run attended` or pass `--attended`;
   the CHANGELOG carries a behavior-change note.
 - Work can end the night parked rather than done, when its first step meets a class-C item early.
-- An arming expires after 30 minutes. A pre-flight that runs longer is re-armed by choosing
-  `Autopilot — start now`; where chosen arming is unverified, the user types
-  `/devteam:autopilot start`.
+- An arming expires after 30 minutes. A pre-flight that runs longer is re-armed by its closing
+  choice; where chosen arming is unverified, the user types `/devteam:autopilot start`, which arms
+  without authorizations, so that run neither pushes nor opens a PR.
+- The guard matches remote actions by text, so a command that only mentions `push` or `release`
+  (a commit message, a grep) parks its step. A run may end with more parked items than its work
+  strictly needed.
 - The run spends tokens unattended. The time budget, the hard maximum, the continuation cap and the
   no-progress stop bound it; they do not make it cheap.
 - On opencode a run continues past a stop only through the plugin's re-prompt; without it the run
@@ -249,8 +310,9 @@ question tool, and `report` and `review` read the record, never the session.
 ### Neutral
 - `session.waiting` is not raised while a run is active (ADR-0080, amended): the prompt is denied
   and nobody is waiting for it.
-- Merge, deploy and release are never done under autopilot. Push and a draft PR are done only when
-  authorized in the pre-flight.
+- Deploy, publish, release and any merge into the base branch are never done under autopilot. Push
+  and a draft PR are done only through `devteam autopilot push` and `draft-pr`, when the user's
+  chosen label granted them; a sprint's integration merge goes through `devteam autopilot merge`.
 - The log is not committed. A decision the team should see reaches a committed document through
   the review.
 
