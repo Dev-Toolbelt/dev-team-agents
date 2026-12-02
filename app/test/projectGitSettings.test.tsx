@@ -66,10 +66,10 @@ function cleanupBody(overrides: Partial<GitCleanup> = {}): GitCleanup {
       { path: '/repo/project-1/.worktrees/gone-b', display_path: '.worktrees/gone-b', branch: null, reason: 'prunable', pr: null },
     ],
     remote: { integration: true, reason: null, repository: 'acme/widgets', branches: [{ name: 'feat/done', sha: 'c'.repeat(40), pr: 3, deletable: true, reason: null }, { name: 'feat/locked', sha: 'e'.repeat(40), pr: null, deletable: false, reason: 'protected' }] },
-    skipped: [{ kind: 'branch', name: 'feat/wip', reason: 'unmerged', detail: 'has commits that are not merged' }, { kind: 'worktree', name: '.worktrees/busy', reason: 'dirty', detail: null }],
+    skipped: [{ kind: 'branch', name: 'feat/wip', reason: 'unmerged', detail: 'has commits that are not merged', detail_paths: [], detail_note: null }, { kind: 'worktree', name: '.worktrees/busy', reason: 'dirty', detail: null, detail_paths: [], detail_note: null }],
     unmerged_old: 2, docker: { checked: true, reason: null }, idle_days: 7, old_days: 90, results: [], counts: { done: 0, skipped: 0, failed: 0 },
     ...overrides,
-  };
+  } as unknown as GitCleanup; // the CLI's wire body: older fields are absent on purpose
 }
 
 function bridgeWith(overrides: Parameters<typeof fakeBridge>[0] = {}) {

@@ -20,6 +20,7 @@ import type {
   GitCleanupSelection,
   GitCleanupSkipped,
   GitCleanupWorktree,
+  GitCleanupWorktreeStatus,
   GitCommitDetail,
   GitCommitSummary,
   GitDiff,
@@ -350,13 +351,39 @@ function isCleanupKind<T extends string>(value: unknown, allowed: readonly T[]):
 function parseCleanupBranch(raw: unknown): GitCleanupBranch | string {
   if (!isRecord(raw) || typeof raw['name'] !== 'string' || raw['name'] === '') return 'a cleanup branch has no string `name`';
   if (!isCleanupKind(raw['reason'], ['merged', 'pr_merged'] as const)) return 'a cleanup branch has an unknown `reason`';
-  return { name: raw['name'].slice(0, 500), sha: str(raw['sha'], 80), committed_at: text(raw['committed_at'], 80), reason: raw['reason'], pr: count(raw['pr']) };
+  return { name: raw['name'].slice(0, 500), sha: str(raw['sha'], 80), committed_at: text(raw['committed_at'], 80), reason: raw['reason'], pr: count(raw['pr']), worktree: text(raw['worktree'], 4096) };
 }
 
 function parseCleanupWorktree(raw: unknown): GitCleanupWorktree | string {
   if (!isRecord(raw) || typeof raw['path'] !== 'string' || raw['path'] === '') return 'a cleanup worktree has no string `path`';
   if (!isCleanupKind(raw['reason'], ['prunable', 'stale'] as const)) return 'a cleanup worktree has an unknown `reason`';
-  return { path: raw['path'], display_path: str(raw['display_path']) || raw['path'], branch: text(raw['branch'], 500), reason: raw['reason'], pr: count(raw['pr']), keeps_branch: raw['keeps_branch'] === true };
+  const ignored = Array.isArray(raw['ignored_files']) ? raw['ignored_files'].filter((file): file is string => typeof file === 'string' && file !== '').slice(0, 10).map((file) => file.slice(0, 500)) : [];
+  return {
+    path: raw['path'],
+    display_path: str(raw['display_path']) || raw['path'],
+    branch: text(raw['branch'], 500),
+    reason: raw['reason'],
+    pr: count(raw['pr']),
+    keeps_branch: raw['keeps_branch'] === true,
+    ignored_files: ignored,
+    ignored_count: Math.max(count(raw['ignored_count']) ?? 0, ignored.length),
+    ignored_truncated: raw['ignored_truncated'] === true,
+  };
+}
+
+function parseCleanupWorktreeStatus(raw: unknown): GitCleanupWorktreeStatus | string {
+  if (!isRecord(raw) || typeof raw['path'] !== 'string' || raw['path'] === '') return 'a worktree status has no string `path`';
+  const merged = isCleanupKind(raw['merged'], ['merged', 'pr_merged'] as const) ? raw['merged'] : null;
+  return {
+    path: raw['path'],
+    display_path: str(raw['display_path']) || raw['path'],
+    branch: text(raw['branch'], 500),
+    merged,
+    pr: count(raw['pr']),
+    eligible: raw['eligible'] === true,
+    reason: text(raw['reason'], 200),
+    detail: text(raw['detail']),
+  };
 }
 
 function parseCleanupRemoteBranch(raw: unknown): GitCleanupRemoteBranch | string {
@@ -398,6 +425,8 @@ export function parseGitCleanup(body: Record<string, unknown>): GitCleanup | str
   if (typeof branches === 'string') return branches;
   const worktrees = rows(body['worktrees'], 'worktrees', MAX_WORKTREES, parseCleanupWorktree);
   if (typeof worktrees === 'string') return worktrees;
+  const worktreeStatus = rows(body['worktree_status'], 'worktree_status', MAX_WORKTREES, parseCleanupWorktreeStatus);
+  if (typeof worktreeStatus === 'string') return worktreeStatus;
   const skipped = rows(body['skipped'], 'skipped', MAX_ROWS, parseCleanupSkipped);
   if (typeof skipped === 'string') return skipped;
   const results = rows(body['results'], 'results', MAX_ROWS, parseCleanupResult);
@@ -416,6 +445,7 @@ export function parseGitCleanup(body: Record<string, unknown>): GitCleanup | str
     digest: typeof digest === 'string' ? digest : '',
     branches,
     worktrees,
+    worktree_status: worktreeStatus,
     remote: {
       integration: remoteRaw['integration'] === true,
       reason: text(remoteRaw['reason'], 200),

@@ -57,7 +57,7 @@ function preview(overrides: Partial<GitCleanup> = {}): GitCleanup {
     results: [],
     counts: { done: 0, skipped: 0, failed: 0 },
     ...overrides,
-  };
+  } as unknown as GitCleanup; // the CLI's wire body: older fields are absent on purpose
 }
 
 const APPLIED: GitCleanup = preview({ applied: true, results: [{ kind: 'branch', name: 'feat/done', status: 'done', reason: null, detail: null }], counts: { done: 1, skipped: 0, failed: 0 } });
@@ -105,7 +105,7 @@ describe('additive preview fields', () => {
     const withFields = preview({
       worktrees: [{ path: WT_PATH, display_path: '.worktrees/stale', branch: 'feat/done', reason: 'stale', pr: null, keeps_branch: true }],
       skipped: [{ kind: 'worktree', name: 'wt', reason: 'has_ignored_files', detail: '.env.local, data/db.sqlite (+3 more)' }],
-    });
+    } as unknown as Partial<GitCleanup>);
     const first = await rig({ FAKE_GIT_CLEANUP: withFields }).handlers.cleanupPreview('proj-1');
     if (!first.ok || !first.data.supported) throw new Error('expected a preview');
     expect(first.data.cleanup.worktrees[0]?.keeps_branch).toBe(true);
@@ -115,6 +115,34 @@ describe('additive preview fields', () => {
     const second = await rig({ FAKE_GIT_CLEANUP: preview() }).handlers.cleanupPreview('proj-1');
     if (!second.ok || !second.data.supported) throw new Error('expected a preview');
     expect(second.data.cleanup.worktrees[0]?.keeps_branch).toBe(false);
+  });
+});
+
+describe('worktree status and linked branches', () => {
+  it('reads worktree_status, ignored files and the branch worktree link', async () => {
+    const body = preview({
+      branches: [{ name: 'feat/done', sha: 'c'.repeat(40), committed_at: null, reason: 'merged', pr: null, worktree: WT_PATH }],
+      worktrees: [{ path: WT_PATH, display_path: '.worktrees/stale', branch: 'feat/done', reason: 'stale', pr: null, keeps_branch: false, ignored_files: ['.env.local', 3, ''], ignored_count: 14, ignored_truncated: true }],
+      worktree_status: [
+        { path: WT_PATH, display_path: '.worktrees/stale', branch: 'feat/done', merged: 'pr_merged', pr: 12, eligible: true, reason: null, detail: null },
+        { path: '/work/other', display_path: '.worktrees/other', branch: null, merged: 'bogus', pr: null, eligible: false, reason: 'dirty', detail: '2 changed files' },
+      ],
+    } as unknown as Partial<GitCleanup>);
+    const answer = await rig({ FAKE_GIT_CLEANUP: body }).handlers.cleanupPreview('proj-1');
+    if (!answer.ok || !answer.data.supported) throw new Error('expected a preview');
+    const { cleanup } = answer.data;
+    expect(cleanup.branches[0]?.worktree).toBe(WT_PATH);
+    expect(cleanup.worktrees[0]).toMatchObject({ ignored_files: ['.env.local'], ignored_count: 14, ignored_truncated: true });
+    expect((cleanup.worktree_status ?? []).map((status) => [status.merged, status.pr, status.eligible, status.reason])).toEqual([['pr_merged', 12, true, null], [null, null, false, 'dirty']]);
+  });
+
+  it('tolerates an older body without any of those fields', async () => {
+    const answer = await rig({ FAKE_GIT_CLEANUP: preview() }).handlers.cleanupPreview('proj-1');
+    if (!answer.ok || !answer.data.supported) throw new Error('expected a preview');
+    const { cleanup } = answer.data;
+    expect(cleanup.worktree_status).toEqual([]);
+    expect(cleanup.branches[0]?.worktree).toBeNull();
+    expect(cleanup.worktrees[0]).toMatchObject({ ignored_files: [], ignored_count: 0, ignored_truncated: false });
   });
 });
 

@@ -1782,6 +1782,8 @@ export interface GitCleanupBranch {
   readonly committed_at: string | null;
   readonly reason: 'merged' | 'pr_merged';
   readonly pr: number | null;
+  /** The linked worktree this branch is checked out in; it is deleted only if that worktree is removed in the same apply. Absent from an older CLI. */
+  readonly worktree?: string | null;
 }
 
 export interface GitCleanupWorktree {
@@ -1792,6 +1794,22 @@ export interface GitCleanupWorktree {
   readonly pr: number | null;
   /** True when removing the worktree leaves its branch in place. Absent from an older CLI: false. */
   readonly keeps_branch: boolean;
+  /** Up to 10 ignored files that are deleted with the worktree. Absent from an older CLI. */
+  readonly ignored_files?: readonly string[];
+  readonly ignored_count?: number;
+  readonly ignored_truncated?: boolean;
+}
+
+/** Why a linked worktree is, or is not, ready for cleanup (`worktree_status[]` of the cleanup preview). */
+export interface GitCleanupWorktreeStatus {
+  readonly path: string;
+  readonly display_path: string;
+  readonly branch: string | null;
+  readonly merged: 'merged' | 'pr_merged' | null;
+  readonly pr: number | null;
+  readonly eligible: boolean;
+  readonly reason: string | null;
+  readonly detail: string | null;
 }
 
 export interface GitCleanupRemoteBranch {
@@ -1840,6 +1858,8 @@ export interface GitCleanup {
   readonly digest: string;
   readonly branches: readonly GitCleanupBranch[];
   readonly worktrees: readonly GitCleanupWorktree[];
+  /** One entry per linked worktree. Absent from an older CLI: no badges are drawn. */
+  readonly worktree_status?: readonly GitCleanupWorktreeStatus[];
   readonly remote: GitCleanupRemote;
   readonly skipped: readonly GitCleanupSkipped[];
   /** Branches older than `old_days` with unmerged work: counted for information, never offered. */
