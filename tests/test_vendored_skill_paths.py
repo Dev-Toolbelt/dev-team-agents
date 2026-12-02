@@ -44,7 +44,15 @@ ALLOWED = {
     ("scripts/lib/provider-ownership.sh", 'target="$root/.dev-team-agents/skills"'),
     ("scripts/lib/devteam/workflow.py", '".dev-team-agents/skills/",'),  # protected-path entry
     ("CLAUDE-md/cli.md", "skills link is relative (`../../.dev-team-agents/skills`)"),  # vendored mode
+    # The stale commit-rule check and fix name the earlier line on purpose, to find and replace it.
+    ("skills/shared/setup-health-check/references/checks-list.md", "STALE: commit-rule path"),
+    ("skills/shared/setup-health-check/references/checks-list.md", "an earlier Commit Rule block"),
+    ("skills/shared/setup-health-check/references/fix-patterns.md", "`STALE: commit-rule path` means"),
+    ("skills/shared/setup-health-check/references/fix-patterns.md", "OLD='1. Load `.dev-team-agents/skills/"),
 }
+FIXES = REPO_ROOT / "skills/shared/setup-health-check/references/fix-patterns.md"
+OLD_COMMIT_LINE = "1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before writing the commit message"
+NEW_COMMIT_LINE = "1. Load the `conventional-commits` skill before writing the commit message"
 SHIPPED_ROOTS = versions.CORE_TREES + versions.OPTIONAL_TREES
 NEEDLE = ".dev-team-agents/skills"
 # The provider roots of SKILL_PATHS: a line naming the vendored tree is a fallback list only when it
@@ -113,6 +121,54 @@ class VendoredSkillPathsTest(unittest.TestCase):
             with self.subTest(provider=provider):
                 self.assertIn(path.format(category="shared", name="auto-routing"), cur)
         self.assertIn(VENDORED_PATH.format(category="shared", name="auto-routing"), cur)
+
+    def _commit_rule_check(self):
+        return next(l for l in CHECKS.read_text(encoding="utf-8").splitlines()
+                    if l.endswith('echo "STALE: commit-rule path"'))
+
+    def _commit_rule_fix(self):
+        text = FIXES.read_text(encoding="utf-8")
+        start = text.index("## Auto-fix for a stale commit-rule path in CLAUDE.md")
+        body = text.index("```bash\n", start) + len("```bash\n")
+        block = text[body:text.index("\n```", body)]
+        self.assertIn("awk", block)
+        return block
+
+    def _project(self, tmp, first_item, vendored=False):
+        (tmp / "CLAUDE.md").write_text(
+            "# Project\n\n<!-- dev-team-agents: commit-rule -->\n## Commit Rule (dev-team-agents)\n\n"
+            + first_item + "\n2. Defer to the project's own pattern first\n", encoding="utf-8")
+        if vendored:
+            (tmp / ".dev-team-agents/skills").mkdir(parents=True)
+
+    def test_the_stale_commit_rule_path_is_found_and_replaced_in_link_and_copy_binds(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self._project(tmp, OLD_COMMIT_LINE)
+            check = subprocess.run(["bash", "-eo", "pipefail", "-c", self._commit_rule_check()], cwd=tmp,
+                                   capture_output=True, text=True, check=False)
+            self.assertEqual(check.stdout.splitlines(), ["STALE: commit-rule path"])
+            (tmp / "quarantine").mkdir()
+            fix = subprocess.run(["bash", "-eo", "pipefail", "-c", self._commit_rule_fix()], cwd=tmp,
+                                 env={"QUARANTINE": str(tmp / "quarantine"), "PATH": "/usr/bin:/bin"},
+                                 capture_output=True, text=True, check=False)
+            self.assertEqual(fix.returncode, 0, fix.stderr)
+            lines = (tmp / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
+            self.assertIn(NEW_COMMIT_LINE, lines)
+            self.assertNotIn(OLD_COMMIT_LINE, lines)
+            self.assertIn("2. Defer to the project's own pattern first", lines)
+            self.assertIn(OLD_COMMIT_LINE, (tmp / "quarantine/CLAUDE.md-commit-rule-path.md").read_text(encoding="utf-8"))
+
+    def test_a_vendored_bind_or_an_edited_line_is_left_alone(self):
+        for vendored, first in ((True, OLD_COMMIT_LINE), (False, OLD_COMMIT_LINE + " (and our style guide)")):
+            with self.subTest(vendored=vendored), tempfile.TemporaryDirectory() as d:
+                self._project(Path(d), first, vendored=vendored)
+                check = subprocess.run(["bash", "-eo", "pipefail", "-c", self._commit_rule_check()], cwd=d,
+                                       capture_output=True, text=True, check=False)
+                self.assertEqual(check.stdout, "")
+
+    def test_new_commit_rule_blocks_use_the_new_line(self):
+        self.assertIn(NEW_COMMIT_LINE, FIXES.read_text(encoding="utf-8").splitlines())
 
     def test_every_delegated_provider_loads_skills_from_its_own_tree(self):
         tool_map = json.loads((REPO_ROOT / "scripts/lib/tool-map.json").read_text(encoding="utf-8"))
