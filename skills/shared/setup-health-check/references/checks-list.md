@@ -482,10 +482,11 @@ grep -qF "<!-- dev-team-agents: pre-compact-auto-summary -->" CLAUDE.md 2>/dev/n
 grep -qF "<!-- dev-team-agents: commit-rule -->" CLAUDE.md 2>/dev/null && echo "OK: commit-rule" || echo "MISSING: commit-rule"
 grep -lF "spawn these three agents **in parallel" CLAUDE.md AGENTS.md 2>/dev/null | sed "s/^/STALE: planning-routing in /"
 for f in CLAUDE.md AGENTS.md; do grep -qF '#### `backend-developer`' "$f" 2>/dev/null && ! grep -qE 'devteam:routing v[0-9]+' "$f" && echo "STALE: verbose routing in $f"; done
-# routing block older than the installed template → STALE: routing v<N> (any older marker, one check)
-CUR=$(grep -oE '^<!-- devteam:routing v[0-9]+ -->$' .dev-team-agents/skills/shared/auto-routing/SKILL.md 2>/dev/null | head -1 | grep -oE '[0-9]+')
+# routing block older than the installed template → STALE: routing v<N> (any older marker, one check).
+# The template is read where the bound version installed it: vendored tree, then each provider's skills.
+CUR=; for t in .dev-team-agents/skills/shared/auto-routing/SKILL.md .claude/skills/auto-routing/SKILL.md .codex/skills/dev-team-agents/shared/auto-routing/SKILL.md .opencode/skills/dev-team-agents/shared/auto-routing/SKILL.md; do [ -n "$CUR" ] || CUR=$(grep -oE '^[[:space:]]*<!-- devteam:routing v[0-9]+ -->[[:space:]]*$' "$t" 2>/dev/null | head -1 | grep -oE 'v[0-9]+' | tr -d v || true); done
 [ -n "$CUR" ] || echo "UNKNOWN: routing template version"
-for f in CLAUDE.md AGENTS.md; do v=$(grep -oE '^<!-- devteam:routing v[0-9]+ -->$' "$f" 2>/dev/null | head -1 | grep -oE '[0-9]+'); [ -n "$v" ] && [ -n "$CUR" ] && [ "$v" -lt "$CUR" ] && echo "STALE: routing v$v in $f"; done
+for f in CLAUDE.md AGENTS.md; do v=$(grep -oE '^[[:space:]]*<!-- devteam:routing v[0-9]+ -->[[:space:]]*$' "$f" 2>/dev/null | head -1 | grep -oE 'v[0-9]+' | tr -d v || true); [ -n "$v" ] && [ -n "$CUR" ] && [ "$v" -lt "$CUR" ] && echo "STALE: routing v$v in $f"; done
 # codex/opencode in this project (same signals as providers.detect_in_project) → AGENTS.md needs the section too
 { [ -d .codex ] || [ -d .opencode ] || [ -f opencode.json ] || [ -f opencode.jsonc ]; } && ! grep -qE "^## dev-team-agents$" AGENTS.md 2>/dev/null && echo "MISSING SECTION: AGENTS.md"
 ```
@@ -499,7 +500,7 @@ for f in CLAUDE.md AGENTS.md; do v=$(grep -oE '^<!-- devteam:routing v[0-9]+ -->
 | No `STALE: planning-routing in <file>` (`CLAUDE.md` or `AGENTS.md`) — the v1 `### Auto-Routing: Planning` section that spawns three planning agents in parallel | Auto-fix when the section is unedited, else WARN with the merge (see fix-patterns.md) — left alone, a plain-language planning request skips the `/devteam:plan` sequence |
 | No `STALE: verbose routing in <file>` — a pre-v3 section with per-agent `####` keyword/file lists (~100 lines loaded on every turn) instead of the compact v3 tables | Auto-fix when unedited, else WARN with the merge (see fix-patterns.md § compact routing). Run after the planning-routing fix, so a v1 section is first brought to v2 |
 | No `STALE: routing v<N> in <file>` — a section whose `devteam:routing` marker is older than the installed template's, so it lacks every line added since (v4 added the delivery-confirmation line, v5 the autonomous-request line) | Auto-fix when unedited, else WARN with the merge (see fix-patterns.md § stale routing) |
-| No `UNKNOWN: routing template version` — the installed `auto-routing` skill could not be read | WARN — re-run `devteam sync`; no routing section is judged until the template version is known |
+| No `UNKNOWN: routing template version` — no installed copy of the `auto-routing` skill could be read (vendored tree, `.claude/skills`, `.codex/skills/dev-team-agents`, `.opencode/skills/dev-team-agents`) | WARN — re-run `devteam sync` to restore the provider's skill links; no routing section is judged until the template version is known |
 
 ## Category 7 — .gitignore
 
