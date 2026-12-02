@@ -66,7 +66,7 @@ function cleanupBody(overrides: Partial<GitCleanup> = {}): GitCleanup {
       { path: '/repo/project-1/.worktrees/gone-b', display_path: '.worktrees/gone-b', branch: null, reason: 'prunable', pr: null },
     ],
     remote: { integration: true, reason: null, repository: 'acme/widgets', branches: [{ name: 'feat/done', sha: 'c'.repeat(40), pr: 3, deletable: true, reason: null }, { name: 'feat/locked', sha: 'e'.repeat(40), pr: null, deletable: false, reason: 'protected' }] },
-    skipped: [{ kind: 'branch', name: 'feat/wip', reason: 'unmerged', detail: 'has commits that are not merged', detail_paths: [], detail_note: null }, { kind: 'worktree', name: '.worktrees/busy', reason: 'dirty', detail: null, detail_paths: [], detail_note: null }],
+    skipped: [{ kind: 'branch', name: 'feat/wip', reason: 'checked_out', detail: 'in /repo/project-1/.worktrees/wip' }, { kind: 'worktree', name: '.worktrees/busy', reason: 'dirty', detail: null }],
     unmerged_old: 2, docker: { checked: true, reason: null }, idle_days: 7, old_days: 90, results: [], counts: { done: 0, skipped: 0, failed: 0 },
     ...overrides,
   } as unknown as GitCleanup; // the CLI's wire body: older fields are absent on purpose
@@ -311,7 +311,7 @@ describe('the cleanup banner and dialog', () => {
     expect(remote).not.toHaveTextContent('feat/locked');
 
     const skipped = within(dialog).getByRole('region', { name: 'Left alone' });
-    expect(skipped).toHaveTextContent('feat/wip: has commits that are not merged');
+    expect(skipped).toHaveTextContent('feat/wip: checked out in /repo/project-1/.worktrees/wip');
     expect(skipped).toHaveTextContent('.worktrees/busy');
     expect(skipped).toHaveTextContent('2 branches older than 90 days still hold unmerged work and are never offered.');
   });

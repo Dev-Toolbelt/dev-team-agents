@@ -31,7 +31,7 @@ describe('WorktreesPanel cleanup badges', () => {
     expect(screen.getByText('Merged · #123')).toBeInTheDocument();
     expect(screen.getByText('Ready for cleanup')).toBeInTheDocument();
     expect(screen.getByText('Merged')).toBeInTheDocument();
-    expect(screen.getByText('Uncommitted changes').closest('[title]')).toHaveAttribute('title', '3 files');
+    expect(screen.getByText('Uncommitted changes').closest('[title]')).toHaveAttribute('title', '3 files (as of the last cleanup preview)');
     expect(screen.getByText('Not eligible')).toBeInTheDocument();
   });
 

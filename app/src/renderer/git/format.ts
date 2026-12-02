@@ -344,7 +344,6 @@ const CLEANUP_REASONS: Readonly<Record<string, string>> = {
   integration_unavailable: 'the GitHub connection could not be used',
   pr_list_truncated: 'there are too many pull requests to check every remote branch',
   open_pr_base: 'an open pull request targets it',
-  has_ignored_files: 'its worktree holds ignored files',
   recent_activity: 'it has recent activity',
   filters_present: 'its worktree has a partial-clone or sparse-checkout filter',
   unsafe_name: 'its name is not safe to delete from here',
@@ -383,8 +382,7 @@ const BLOCKED_LABELS: Readonly<Record<string, string>> = {
 };
 
 /**
- * The cleanup badge of a worktree, or `null` for the one that is being viewed (`current`, already badged) and for a
- * worktree the preview said nothing about.
+ * The cleanup badge of a worktree, or `null` for the worktree the CLI runs from (`current`, which is never removed).
  */
 export function worktreeCleanupBadge(status: Pick<GitCleanupWorktreeStatus, 'eligible' | 'reason' | 'detail'>, idleDays: number): WorktreeCleanupBadge | null {
   if (status.eligible) return { tone: 'ready', label: 'Ready for cleanup', tooltip: status.detail };

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import type { GitBranches, GitCleanupPreviewAnswer, GitStatus, GitWorktree, GitWorktrees, OperationResult } from '../../shared/api.js';
+import type { GitBranches, GitCleanup, GitCleanupPreviewAnswer, GitStatus, GitWorktree, GitWorktrees, OperationResult } from '../../shared/api.js';
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 import { BranchesPanel } from './BranchesPanel.js';
@@ -108,7 +108,11 @@ export function GitWorkspace({
   );
   const cleanupAnswer = cleanupOp.state.phase === 'done' && cleanupOp.state.result.ok ? cleanupOp.state.result.data : null;
   const cleanup = cleanupAnswer !== null && cleanupAnswer.supported && cleanupAnswer.cleanup.available ? cleanupAnswer.cleanup : null;
-  const cleanupStatus = useMemo(() => (cleanup === null ? undefined : worktreeStatusByPath(cleanup.worktree_status)), [cleanup]);
+  // The badges keep the last good preview while the next one is read (it can take minutes); a finished preview that says
+  // nothing is available clears them.
+  const lastCleanup = useLastGood<GitCleanup>(projectId, cleanup);
+  const badgeSource = cleanup ?? (cleanupOp.state.phase === 'done' ? null : lastCleanup.data);
+  const cleanupStatus = useMemo(() => (badgeSource === null ? undefined : worktreeStatusByPath(badgeSource.worktree_status)), [badgeSource]);
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const lastStatus = useLastGood<GitStatus>(path, statusOp.state.phase === 'done' && statusOp.state.result.ok ? statusOp.state.result.data : null);
   const lastBranches = useLastGood<GitBranches>(path, branchesOp.state.phase === 'done' && branchesOp.state.result.ok ? branchesOp.state.result.data : null);
@@ -397,7 +401,7 @@ export function GitWorkspace({
             onView={(worktree) => view(worktree, true)}
             cleanup={offer('worktrees')}
             cleanupStatus={cleanupStatus}
-            idleDays={cleanup?.idle_days}
+            idleDays={badgeSource?.idle_days}
             dockerPaths={dockerPaths}
             onOpenDocker={onOpenDocker}
           />

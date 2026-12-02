@@ -37,16 +37,34 @@ export function linkedBranchNames(cleanup: GitCleanup, worktree: string): string
   return cleanup.branches.filter((branch) => branch.worktree != null && normalizeWorktreePath(branch.worktree) === key).map((branch) => branch.name);
 }
 
-/** What `git cleanup` will delete along with a worktree besides its files: ignored files, listed from the preview. */
+/** What `git cleanup` deletes along with a worktree besides its tracked files: ignored files and nested repositories. */
 function IgnoredFiles({ worktree }: { worktree: GitCleanupWorktree }) {
   const files = worktree.ignored_files ?? [];
-  if (files.length === 0) return null;
-  const more = Math.max((worktree.ignored_count ?? 0) - files.length, 0);
-  const suffix = more > 0 ? ` (+${more} more)` : worktree.ignored_truncated === true ? ' (and more)' : '';
+  const nested = worktree.ignored_nested_repos ?? [];
+  const count = worktree.ignored_count ?? 0;
+  const more = Math.max(count - files.length, 0);
+  let ignored: ReactNode = null;
+  if (files.length > 0) {
+    ignored = (
+      <>
+        Ignored files that will be deleted: <span className="break-all font-mono">{files.join(', ')}</span>
+        {more > 0 ? ` (+${more} more)` : worktree.ignored_truncated === true ? ' (and more)' : ''}
+      </>
+    );
+  } else if (worktree.ignored_truncated === true) {
+    ignored = 'Ignored files could not be listed; any present will be deleted.';
+  } else if (count > 0) {
+    ignored = `${plural(count, 'ignored file', 'ignored files')} will be deleted.`;
+  }
+  if (ignored === null && nested.length === 0) return null;
   return (
     <span className="mt-0.5 block text-xs text-muted-foreground">
-      Ignored files that will be deleted: <span className="break-all font-mono">{files.join(', ')}</span>
-      {suffix}
+      {ignored}
+      {nested.length > 0 ? (
+        <span className="block">
+          Nested git repositories that will be deleted: <span className="break-all font-mono">{nested.join(', ')}</span>
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -210,14 +228,6 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
                 <li key={`${item.kind}:${item.name}`}>
                   <span className="break-all font-mono">{item.name}</span>: {cleanupReasonText(item.reason)}
                   {item.detail !== null ? <> {item.detail}</> : null}
-                  {item.detail_paths.length > 0 ? (
-                    <ul className="ml-4 list-disc break-all font-mono">
-                      {item.detail_paths.map((path) => (
-                        <li key={path}>{path}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                  {item.detail_note !== null ? <span className="block">{item.detail_note}</span> : null}
                 </li>
               ))}
               {cleanup.unmerged_old > 0 ? (

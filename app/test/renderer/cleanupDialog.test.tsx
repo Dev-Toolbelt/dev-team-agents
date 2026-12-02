@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 /**
- * The cleanup dialog fed the CLI's real preview shapes: a `has_ignored_files` detail is one comma-separated
- * string, and a worktree that keeps its branch is opt-in and never called merged.
+ * The cleanup dialog fed the CLI's real preview shapes: a worktree that keeps its branch is opt-in and never called merged.
  */
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
@@ -26,7 +25,7 @@ const PREVIEW: GitCleanup = {
     { path: '/w/merged', display_path: '.worktrees/merged', branch: 'feat/merged', reason: 'stale', pr: null, keeps_branch: false },
   ],
   remote: { integration: false, reason: null, branches: [] },
-  skipped: [{ kind: 'worktree', name: 'wt-ignored', reason: 'has_ignored_files', detail: '.env.local, data/db.sqlite (+3 more)', detail_paths: ['.env.local', 'data/db.sqlite'], detail_note: '(+3 more)' }],
+  skipped: [],
   unmerged_old: 0,
   docker: { checked: true, reason: null },
   idle_days: 14,
@@ -36,13 +35,18 @@ const PREVIEW: GitCleanup = {
 } as unknown as GitCleanup;
 
 describe('CleanupDialog', () => {
-  it('shows the reason, then the ignored paths as a list, then the remainder note', () => {
-    render(<CleanupDialog open cleanup={PREVIEW} projectId="p" onApplied={() => undefined} onClose={() => undefined} />);
-    const item = screen.getByText('wt-ignored').closest('li') as HTMLElement;
-    expect(item).toHaveTextContent('its worktree holds ignored files');
-    const paths = Array.from(item.querySelectorAll('ul li')).map((li) => li.textContent);
-    expect(paths).toEqual(['.env.local', 'data/db.sqlite']);
-    expect(item.textContent?.endsWith('(+3 more)')).toBe(true);
+  const withIgnored = (extra: Record<string, unknown>) => ({ ...PREVIEW, worktrees: [{ ...PREVIEW.worktrees[1], ...extra }] }) as unknown as GitCleanup;
+  const draw = (body: GitCleanup) => render(<CleanupDialog open cleanup={body} projectId="p" onApplied={() => undefined} onClose={() => undefined} />);
+
+  it('says the ignored files could not be listed when the list is truncated and empty', () => {
+    draw(withIgnored({ ignored_files: [], ignored_count: 0, ignored_truncated: true }));
+    expect(screen.getByText('Ignored files could not be listed; any present will be deleted.')).toBeInTheDocument();
+  });
+
+  it('shows a count line when files are counted but not listed, and the nested repositories', () => {
+    draw(withIgnored({ ignored_files: [], ignored_count: 5, ignored_nested_repos: ['vendor/lib'] }));
+    expect(screen.getByText(/5 ignored files will be deleted/)).toBeInTheDocument();
+    expect(screen.getByText(/Nested git repositories that will be deleted/)).toHaveTextContent('vendor/lib');
   });
 
   it('leaves a worktree that keeps its branch unchecked and does not call it merged', () => {
