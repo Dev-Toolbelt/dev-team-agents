@@ -20,28 +20,31 @@ against a determined agent running as the same OS account: a script, a Makefile 
 command and on a NORMALIZED copy (every ``'``, ``"`` and ``\\`` removed, a line continuation joined), so
 quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it. ``pre-tool`` refuses, in this order:
 
-1. ALWAYS, run or no run (``<project-root>`` may be empty):
-   a. a shell call that EXECUTES a hook-only verb: the ``devteam`` CLI (bare, a path ending in
-      ``/devteam``, or run by python; after ``env``/``sudo``/``timeout``/``sh -c``/``eval``-style
-      wrappers) whose ``autopilot`` subcommand is not one of ``AGENT_SUBCOMMANDS`` (``arm``, ``pause``,
-      ``stop-check``, ``prime``, a variable, nothing), or any ``--from-h…`` option; python running
-      ``cli.main(``, ``-m devteam`` or an ``import … autopilot`` together with one of those verbs; and
-      python (or a direct run) of this script;
-   b. a WRITE to the run records: a shell write shape (``>``, ``>>``, ``tee``, ``rm``, ``mv``, ``cp``,
-      ``ln``, ``touch``, ``truncate``, ``chmod``, ``sed -i``, ``install``, ``dd of=`` and the like) whose
-      target names ``autopilot-run`` (a glob such as ``autopilot-r*`` too), and a Write, Edit, MultiEdit,
-      NotebookEdit, apply_patch or opencode write/edit/patch call whose path names ``autopilot-runs`` or
-      resolves inside the project's run directory.
+1. ALWAYS, run or no run (``<project-root>`` may be empty), for every command the call carries, unless
+   the command is ONE simple literal call of an agent ``devteam autopilot`` subcommand or an in-run
+   ``devteam backlog`` leaf (where ``--question arm`` is only an argument):
+   a. EXECUTING a hook-only verb, by coarse text: a line naming ``devteam`` or ``autopilot`` with ``arm``,
+      ``pause``, ``stop-check``, ``prime`` as a word or any ``--from-h…`` (variables, ``xargs``,
+      ``find -exec``, aliases and wrappers do not hide it); a python line naming ``devteam`` with a verb
+      fragment or ``auto``…``pilot``; a ``devteam … autopilot`` call whose subcommand is not literally an
+      agent one; python (or a direct run) of this script;
+   b. WRITING the run records: a line naming ``autopilot-`` with any write indicator (``>``, ``tee``,
+      ``cp``, ``mv``, ``ln``, ``rm``, ``mkdir``, ``touch``, ``truncate``, ``chmod``, ``rsync``, ``dd``,
+      ``sed -i``, ``perl -i``, ``open(``, ``.write``, ``shutil``, ``os.``…) or a write shape whose target
+      globs to ``autopilot-runs``; a Write, Edit, MultiEdit, NotebookEdit, apply_patch or opencode
+      write/edit/patch path naming ``autopilot-runs`` or resolving inside the project's run directory.
    Reading, diffing or staging the autopilot source files passes.
 2. While a run is active for the session: a question tool; a shell command that names one of
    ``SHAPE_WORDS`` (or ``EXTRA_SHAPES``), except ONE simple call of an in-run ``devteam autopilot``
-   leaf or of ``devteam backlog claim|release|prime|status``; a ``git config``/``git -c`` write of a
-   remote, branch remote, URL rewrite, hooks path, ssh command, alias, credential or include key and
+   leaf or of ``devteam backlog claim|release|prime|ready``; a git, gh, package or deploy command with a
+   substitution (``$(``, a backtick, ``${``); a ``git config``/``git -c`` write of a remote, branch
+   remote, URL rewrite, hooks path, ssh command, alias, credential or include key and
    ``git remote add|set-url|rename``; a write to ``.git/config``, ``.git/hooks/``, a worktree's ``.git``
-   file or the ``core.hooksPath`` directory (shell or file tools); a destructive command (``rm -r``,
-   ``find -delete``/``-exec rm``, ``rmtree``) that is chained, changes directory, or targets anything
-   outside the run's worktrees; an MCP tool whose name carries one of ``MCP_WORDS``. Each refusal is
-   logged (``defer --from-hook``).
+   file, the ``core.hooksPath`` directory or the global/system git config (shell or file tools); a
+   destructive command (``rm -r``, ``find -delete``/``-exec rm``, ``rmtree``) that is chained, changes
+   directory, or targets anything outside the run's worktrees; an MCP tool whose name carries one of
+   ``MCP_WORDS``. Every command of the call is judged (``command``, Codex ``cmd`` and ``write_stdin``
+   ``chars``); one refusal refuses the call. Each refusal is logged (``defer --from-hook``).
 
 The in-run match is a coarse, case-insensitive text test over the whole command — every line,
 backtick, heredoc and quoted string — not a shell parse: ``G=git; $G push`` and ``echo push | xargs git``
@@ -92,7 +95,9 @@ PERMISSION_REASON = (
     "autopilot park and continue with independent work (skills/shared/autopilot/SKILL.md § Decision Policy)."
 )
 
-SHELL_TOOLS = frozenset({"Bash", "bash", "exec_command", "shell", "local_shell"})
+#: Shell tools per provider; Codex ``write_stdin`` types into a running ``exec_command`` session, so its
+#: ``chars`` are judged as a shell command too.
+SHELL_TOOLS = frozenset({"Bash", "bash", "exec_command", "shell", "local_shell", "write_stdin"})
 #: File-writing tools per provider: Claude Code, the opencode spellings, Codex apply_patch.
 EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit", "write", "edit", "multiedit", "patch", "apply_patch"})
 PATH_KEYS = ("file_path", "filePath", "notebook_path", "path")
@@ -139,11 +144,28 @@ AGENT_SUBCOMMANDS = ("start", "resume", "status", "defer", "note", "step", "park
 HOOK_VERBS = ("arm", "pause", "stop-check", "prime")
 #: In-run leaves an agent may call during a run; a single simple call of one passes the word test.
 AGENT_LEAVES = ("push", "merge", "draft-pr", "defer", "note", "step", "park", "end", "status", "report", "list", "show")
-#: The `devteam backlog` leaves a sprint runs during a run (claims, steps 4–6 of commands/sprint.md).
-BACKLOG_LEAVES = ("claim", "release", "prime", "status")
+#: The `devteam backlog` leaves a sprint runs during a run (claims and the ready list, steps 4–6 of
+#: commands/sprint.md, and the SessionStart re-prime).
+BACKLOG_LEAVES = ("claim", "release", "prime", "ready")
 _PY_MARKERS = re.compile(r"cli\.main\(|-m\s*devteam\b|\bimport\b[^\n;]*\bautopilot\b", re.I)
 _PY_VERBS = re.compile(r"(?<![\w-])(?:arm|pause|stop-check|stop_check|prime|defer_from_hook)(?![\w-])|--from-h", re.I)
 _PYTHON = re.compile(r"^(?:python|pypy)[0-9.]*$", re.I)
+#: The coarse always-on tests (ADR-0086 § 14): a line that names the CLI or the mode and a hook-only verb.
+_NAMES_CLI = re.compile(r"devteam|autopilot", re.I)
+_HOOK_VERB = re.compile(r"(?<![\w-])(?:arm|pause|stop-check|stop_check|prime)(?![\w-])|--from-h", re.I)
+_PY_LINE = re.compile(r"(?<![\w-])(?:python[0-9.]*|pypy[0-9.]*)(?![\w-])|runpy|importlib|__import__", re.I)
+_PY_VERB = re.compile(r"arm|pause|prime|stop", re.I)
+#: Anything that can write a file, matched as a word (or a call) anywhere in the line.
+_WRITE_INDICATORS = re.compile(
+    r">|(?<![\w.-])(?:tee|cp|mv|ln|install|rsync|dd|touch|truncate|mkdir|rm|unlink|chmod|chown|shutil|os)(?![\w-])"
+    r"|\bsed\b[^\n;|&]*\s-[A-Za-z]*i|--in-place|\bperl\b[^\n;|&]*\s-[A-Za-z]*i|open\(|\.write|write_text|\bos\.",
+    re.I)
+#: The global and system git config files: what they hold applies to every push, so a run never writes them.
+_GLOBAL_CONFIG = re.compile(r"\.gitconfig|\.config/git/|/etc/gitconfig|GIT_CONFIG_(?:GLOBAL|SYSTEM)|XDG_CONFIG_HOME", re.I)
+#: The programs whose call during a run cannot be judged when part of the line is a substitution.
+_SHAPE_PROGRAMS = re.compile(r"(?<![\w.-])(?:git|gh|glab|npm|pnpm|yarn|npx|docker|podman|cargo|twine|uv|poetry|gem|kubectl|"
+                             r"helm|terraform|pulumi|devteam)(?![\w-])", re.I)
+_SUBSTITUTION = re.compile(r"\$\(|`|\$\{")
 _ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 #: Programs that run the rest of the line, and their options that take a value.
 _WRAPPERS = {
@@ -183,23 +205,42 @@ def _texts(command):
     return (command,) if text == command else (command, text)
 
 
-def _command_of(payload):
-    """The shell command of a call: ``command`` (Claude Code, opencode, Codex Bash) or ``cmd`` (Codex
-    ``exec_command``, a string or an argv; ``["bash", "-lc", script]`` is ``script``)."""
+def _argv_commands(argv):
+    """The commands an argv runs: ``[shell, -c…, script, args…]`` is the script and each later argument, else the
+    joined argv."""
+    if len(argv) >= 3 and os.path.basename(argv[0]) in _SHELLS:
+        for k in range(1, len(argv) - 1):
+            word = argv[k]
+            if word.startswith("-") and not word.startswith("--") and "c" in word[1:]:
+                rest = [w for w in argv[k + 1:] if w != "--"]
+                return rest or [" ".join(argv)]
+            if not word.startswith("-"):
+                break
+    return [" ".join(argv)]
+
+
+def _commands_of(payload):
+    """Every shell command a call carries: ``command`` (Claude Code, opencode, Codex Bash), ``cmd`` (Codex
+    ``exec_command``, a string or an argv) and ``chars`` (Codex ``write_stdin``), under ``tool_input`` and
+    ``args``. A call is refused when any of them is."""
+    found = []
     for key in ("tool_input", "args"):
         value = payload.get(key)
-        if isinstance(value, dict):
-            command = value.get("command", value.get("cmd"))
+        if not isinstance(value, dict):
+            continue
+        for name in ("command", "cmd", "chars"):
+            command = value.get(name)
             if isinstance(command, list):
-                argv = [str(c) for c in command]
-                if (len(argv) == 3 and os.path.basename(argv[0]) in _SHELLS and argv[1].startswith("-")
-                        and not argv[1].startswith("--") and "c" in argv[1]):
-                    command = argv[2]
-                else:
-                    command = " ".join(argv)
-            if isinstance(command, str) and command.strip():
-                return command
-    return ""
+                found.extend(_argv_commands([str(c) for c in command]))
+            elif isinstance(command, str) and command.strip():
+                found.append(command)
+    return [c for c in dict.fromkeys(found) if c.strip()]
+
+
+def _command_of(payload):
+    """The first shell command of a call (what a refusal logs)."""
+    found = _commands_of(payload)
+    return found[0] if found else ""
 
 
 def _tool_of(payload):
@@ -226,6 +267,17 @@ def _mcp_hit(tool):
     if not (name.startswith("mcp__") or "_" in name):
         return None
     return next((w for w in MCP_WORDS if w in name), None)
+
+
+def _cwd_of(payload):
+    """The call's working directory: Codex ``workdir`` (``tool_input`` or ``args``), else the payload's ``cwd``."""
+    for key in ("tool_input", "args"):
+        value = payload.get(key)
+        if isinstance(value, dict) and isinstance(value.get("workdir"), str) and value["workdir"].strip():
+            workdir = value["workdir"]
+            base = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
+            return os.path.join(base, workdir) if base and not os.path.isabs(workdir) else workdir
+    return payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
 
 
 def _edit_paths(payload):
@@ -415,19 +467,53 @@ def _record_path(path, root, cwd=None):
     return os.path.realpath(full) == os.path.realpath(runs) or _inside(full, runs)
 
 
+def _agent_call(command, cwd=None):
+    """Whether ``command`` is ONE simple literal call of an agent ``devteam autopilot`` subcommand or of an
+    in-run ``devteam backlog`` leaf (then a verb in it is only an argument, such as ``--question arm``)."""
+    words = _simple_words(command)
+    if not words:
+        return False
+    if len(words) > 1 and re.match(r"^python3?$", words[0]):
+        words = words[1:]
+    if len(words) < 3 or not _is_cli(words[0], cwd) or any(w.lower().startswith("--from-h") for w in words):
+        return False
+    return (words[1] == "autopilot" and words[2] in AGENT_SUBCOMMANDS) or (words[1] == "backlog" and words[2] in BACKLOG_LEAVES)
+
+
+def _verb_texts(command):
+    """The raw text, the normalized one, and the normalized one with ``\\n``-style escapes read as spaces."""
+    spaced = normalized(re.sub(r"\\[ntr]", " ", command))
+    return tuple(dict.fromkeys((command, normalized(command), spaced)))
+
+
+def _coarse_hook_only(command):
+    """The coarse always-on test (best effort): a line naming the CLI or the mode with a hook-only verb."""
+    texts = _verb_texts(command)
+    if any(_NAMES_CLI.search(t) and _HOOK_VERB.search(t) for t in texts):
+        return "a line that names devteam or autopilot with a hook-only verb (arm, pause, stop-check, prime, --from-hook)"
+    for text in texts:
+        if _PY_LINE.search(text) and re.search(r"devteam", text, re.I) and (
+                _PY_VERB.search(text) or (re.search(r"auto", text, re.I) and re.search(r"pilot", text, re.I))):
+            return "a python line that reaches the devteam autopilot entry points"
+    return None
+
+
 def always_on(kind, payload, root=None):
     """What the call does that no agent may ever do, run or no run; else ``None``."""
     if kind == "shell":
-        command = _command_of(payload)
-        if not command:
-            return None
-        hit = _executes_hook_only(command)
-        if hit:
-            return hit
-        if _shell_writes(command, _names_records):
-            return "a shell write to the autopilot-runs records"
+        cwd = _cwd_of(payload)
+        for command in _commands_of(payload):
+            if _agent_call(command, cwd):
+                continue
+            hit = _executes_hook_only(command) or _coarse_hook_only(command)
+            if hit:
+                return hit
+            text = normalized(command)
+            if (_shell_writes(command, _names_records)
+                    or (re.search(r"autopilot-", text, re.I) and _WRITE_INDICATORS.search(text))):
+                return "a shell write to the autopilot-runs records"
     elif kind == "edit":
-        cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
+        cwd = _cwd_of(payload)
         if any(_record_path(p, root, cwd) for p in _edit_paths(payload)):
             return "a file write under autopilot-runs"
     return None
@@ -554,12 +640,25 @@ def _hooks_dirs(cwds):
     return found
 
 
+def _global_configs():
+    """The global and system git config files of this process's environment, as real paths."""
+    home = os.path.expanduser("~")
+    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+    files = [os.path.join(home, ".gitconfig"), "/etc/gitconfig"]
+    files += [os.environ[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM") if os.environ.get(k)]
+    dirs = [os.path.join(xdg, "git"), os.path.join(home, ".config", "git")]
+    return [os.path.realpath(f) for f in files], [os.path.realpath(d) for d in dirs]
+
+
 def _git_internal(path, hooks, cwd=None):
-    """Whether writing ``path`` changes a repository's config, hooks or worktree link."""
-    if _GIT_INTERNAL.search(path.replace(os.sep, "/")):
+    """Whether writing ``path`` changes a repository's config, hooks or worktree link, or the global git config."""
+    if _GIT_INTERNAL.search(path.replace(os.sep, "/")) or _GLOBAL_CONFIG.search(path):
         return True
     full = os.path.realpath(os.path.join(cwd or os.getcwd(), os.path.expanduser(path)))
     if _GIT_INTERNAL.search(full.replace(os.sep, "/")):
+        return True
+    files, dirs = _global_configs()
+    if full in files or any(full == d or _inside(full, d) for d in dirs):
         return True
     return any(full == h or _inside(full, h) for h in hooks)
 
@@ -628,6 +727,10 @@ def classify(command, run, cwd=None):
     if _in_run_cli(command, cwd):
         return None
     texts = [_STASH_PUSH.sub("stash", _FLAG_EXCEPTIONS.sub(" ", t)) for t in _texts(command)]
+    if _SUBSTITUTION.search(command) and _SHAPE_PROGRAMS.search(normalized(command)):
+        return ("a substitution (`$(…)`, a backtick or `${…}`) in a git, gh, package or deploy command", None)
+    if _GLOBAL_CONFIG.search(normalized(command)) and _WRITE_INDICATORS.search(normalized(command)):
+        return ("a write to the global or system git config", None)
     for text in texts:
         found = _WORDS.search(text)
         if found:
@@ -719,7 +822,7 @@ def pre_tool(root, payload):
     try:
         if kind == "question":
             return _logged(root, payload) + QUESTION_REASON
-        cwd = payload.get("cwd") if isinstance(payload.get("cwd"), str) else None
+        cwd = _cwd_of(payload)
         if kind == "mcp":
             what = "the MCP tool {} ({})".format(_tool_of(payload), _mcp_hit(_tool_of(payload)))
         elif kind == "edit":
@@ -727,7 +830,8 @@ def pre_tool(root, payload):
             if what is None:
                 return ""
         else:
-            hit = classify(_command_of(payload), run, cwd)
+            hits = [classify(command, run, cwd) for command in _commands_of(payload)]
+            hit = next((h for h in hits if h), None)
             if hit is None:
                 return ""
             what = hit[0]

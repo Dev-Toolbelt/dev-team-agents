@@ -4,13 +4,15 @@
 # Not a hook. Source it, then:
 #   devteam_autopilot_init [payload] resolve AP_ROOT (the main checkout), AP_STATE_DIR, AP_CLI and AP_GUARD from the
 #                                   hook's cwd, else $CLAUDE_PROJECT_DIR, else the payload's "cwd"; 1 outside a project
-#   devteam_autopilot_maybe_live    0 when a run record in this project was written in the last 48 hours
+#   devteam_autopilot_maybe_live    0 when a run record in this project was written in the last 48 hours and
+#                                   is active or paused
 #   devteam_autopilot_guard <mode>  run scripts/lib/autopilot_guard.py (stdin passes through); prints nothing on failure
 #   devteam_autopilot_provider      the provider the process names (DEVTEAM_PROVIDER), else `auto`
 #
 # `maybe_live` is a cheap superset test, not a parse: a run lives at most 24 hours past its start and its
-# record is rewritten whenever it changes, so a project with no run.json touched in 48 hours has no live
-# run and the hook returns before forking python. Whether a run is really live is the guard's answer.
+# record is rewritten whenever it changes, so a project with no run.json touched in 48 hours, or none whose
+# status is active or paused, has no live run and the hook returns before forking python. Whether a run is
+# really live is the guard's answer.
 #
 # `devteam_autopilot_guard active` returns the guard's answer (0 active for the payload's session, else 1);
 # the other modes return 0 whatever happens. A hook never disturbs the provider and prints only what its
@@ -59,9 +61,15 @@ devteam_autopilot_init() {
 }
 
 devteam_autopilot_maybe_live() {
-    local runs="${AP_STATE_DIR}/autopilot-runs"
+    local runs="${AP_STATE_DIR}/autopilot-runs" record
     [ -d "$runs" ] || return 1
-    [ -n "$(find "$runs" -maxdepth 2 -name run.json -mmin -2880 2>/dev/null | head -n 1)" ]
+    while IFS= read -r record; do
+        [ -n "$record" ] || continue
+        grep -qE '"status": *"(active|paused-by-user)"' "$record" 2>/dev/null && return 0
+    done <<EOF
+$(find "$runs" -maxdepth 2 -name run.json -mmin -2880 2>/dev/null)
+EOF
+    return 1
 }
 
 devteam_autopilot_guard() {
