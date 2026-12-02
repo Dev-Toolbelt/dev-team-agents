@@ -94,7 +94,7 @@ export const COPY = {
   disabledCardShared: 'Disabled: another checkout uses this compose project name.',
   upAllRunning: 'All services are running.',
   usageFastNote:
-    'Volume sizes, build cache and reclaimable space are not measured here. Ask your agent to run devteam docker usage --full.',
+    'Volume sizes and reclaimable space are not measured here. Ask your agent to run devteam docker usage --full.',
 } as const;
 
 function unavailableReason(engine: DockerEngine): string {

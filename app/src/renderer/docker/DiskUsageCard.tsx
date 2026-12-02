@@ -53,28 +53,6 @@ function Rows({ usage }: { usage: DockerUsage }) {
             ['Reclaimable', <Size key="r" bytes={own?.reclaimable_bytes ?? null} />],
           ]}
         />
-        <Group
-          title="Not attributed to any project"
-          rows={[
-            ['Containers', <Size key="c" bytes={usage.unattributed.containers_bytes} />],
-            ['Images', <Size key="i" bytes={usage.unattributed.images_bytes} />],
-            ['Volumes', <Size key="v" bytes={usage.unattributed.volumes_bytes} />],
-            ['Build cache', <Size key="b" bytes={usage.unattributed.build_cache_bytes} />],
-          ]}
-        />
-        <p className="col-span-2 text-xs text-muted-foreground">
-          devteam only reports these. It never removes anything that is not tied to a project in this checkout.
-        </p>
-        <Group
-          title="Total on this Docker engine"
-          rows={[
-            ['Containers', <Size key="c" bytes={usage.totals.containers_bytes} />],
-            ['Images', <Size key="i" bytes={usage.totals.images_bytes} />],
-            ['Volumes', <Size key="v" bytes={usage.totals.volumes_bytes} />],
-            ['Build cache', <Size key="b" bytes={usage.totals.build_cache_bytes} />],
-            ['Reclaimable', <Size key="r" bytes={usage.totals.reclaimable_bytes} />],
-          ]}
-        />
       </dl>
       {usage.mode === 'fast' ? <p className="text-xs text-muted-foreground">{COPY.usageFastNote}</p> : null}
     </>
