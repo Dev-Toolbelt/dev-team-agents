@@ -2,7 +2,8 @@
 # autopilot.sh — the gates every autopilot hook shares (ADR-0086).
 #
 # Not a hook. Source it, then:
-#   devteam_autopilot_init          resolve AP_ROOT (the main checkout), AP_STATE_DIR, AP_CLI and AP_GUARD; 1 outside a project
+#   devteam_autopilot_init [payload] resolve AP_ROOT (the main checkout), AP_STATE_DIR, AP_CLI and AP_GUARD from the
+#                                   hook's cwd, else $CLAUDE_PROJECT_DIR, else the payload's "cwd"; 1 outside a project
 #   devteam_autopilot_maybe_live    0 when a run record in this project was written in the last 48 hours
 #   devteam_autopilot_guard <mode>  run scripts/lib/autopilot_guard.py (stdin passes through); prints nothing on failure
 #   devteam_autopilot_provider      the provider the process names (DEVTEAM_PROVIDER), else `auto`
@@ -27,19 +28,34 @@ AP_GUARD="${_AP_LIB_DIR}/../../lib/autopilot_guard.py"
 AP_ROOT=""
 AP_STATE_DIR=""
 
+# The main checkout of the repository `$1` sits in, on stdout; 1 when it is not in one.
+_devteam_autopilot_main_of() {
+    [ -n "$1" ] && [ -d "$1" ] || return 1
+    (
+        cd "$1" 2>/dev/null || exit 1
+        common="$(git rev-parse --git-common-dir 2>/dev/null)" || exit 1
+        common="$(cd "$common" 2>/dev/null && pwd -P)" || exit 1
+        cd "${common}/.." 2>/dev/null && pwd -P
+    )
+}
+
 devteam_autopilot_init() {
-    local roots common main
+    local candidate main cwd=""
     # Inherited git overrides would read another repository's state (ADR-0043).
     unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
-    roots="$(git rev-parse --show-toplevel --git-common-dir 2>/dev/null)" || return 1
-    common="$(printf '%s\n' "$roots" | sed -n 2p)"
-    common="$(cd "$common" 2>/dev/null && pwd -P)" || return 1
-    main="$(cd "${common}/.." 2>/dev/null && pwd -P)" || return 1
-    AP_ROOT="$main"
-    AP_STATE_DIR="$(devteam_state_dir "$AP_ROOT")"
-    [ -d "$AP_STATE_DIR" ] || return 1
     command -v python3 >/dev/null 2>&1 || return 1
-    return 0
+    if [[ "${1:-}" =~ \"cwd\"[[:space:]]*:[[:space:]]*\"([^\"\\]+)\" ]]; then
+        cwd="${BASH_REMATCH[1]}"
+    fi
+    for candidate in "$PWD" "${CLAUDE_PROJECT_DIR:-}" "$cwd"; do
+        main="$(_devteam_autopilot_main_of "$candidate")" || continue
+        AP_ROOT="$main"
+        AP_STATE_DIR="$(devteam_state_dir "$AP_ROOT")"
+        [ -d "$AP_STATE_DIR" ] && return 0
+    done
+    AP_ROOT=""
+    AP_STATE_DIR=""
+    return 1
 }
 
 devteam_autopilot_maybe_live() {

@@ -560,7 +560,7 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
     "tool.execute.before": async (input, output) => {
       if (input.tool === "task") rememberSubagent((input as any).callID, output.args?.subagent_type)
       const before: any = input
-      if (typeof before.callID === "string" && (input.tool === "bash" || PR_TOOL_RE.test(input.tool) || EDIT_TOOL_RE.test(input.tool))) {
+      if (typeof before.callID === "string" && (input.tool === "bash" || input.tool === "question" || PR_TOOL_RE.test(input.tool) || EDIT_TOOL_RE.test(input.tool))) {
         prArgsByCall.set(before.callID, output.args)
         while (prArgsByCall.size > SUBAGENT_CALLS_KEPT) {
           const oldest = prArgsByCall.keys().next().value
@@ -584,6 +584,9 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         session_title: await sessionTitle(input.sessionID),
         // A subagent runs in a child session: its edits are its agent task's, not direct work.
         parent_id: parentBySession.get(input.sessionID),
+        // The top session of the chain: an autopilot run belongs to it, so the guard matches a
+        // subagent's calls against the run's session (ADR-0086), as `permission.ask` does.
+        root_session_id: await rootSessionOf(input.sessionID),
         args: output.args,
       })
       // Outside `safe()`: a refusal must reach opencode. runHook never throws, so a broken or
@@ -632,15 +635,19 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, isPrCall ? TASK_BOARD_HOOK_TIMEOUT_MS : HOOK_TIMEOUT_MS))
         return
       }
-      // The user's answer to the question tool: a chosen `Autopilot…` option arms a run (ADR-0086). Sent
-      // as `AskUserQuestion` (the name the hooks gate on) with the answer text in `output`.
+      // The user's answer to the question tool: a chosen canonical `Autopilot — …` option arms a run
+      // (ADR-0086). Sent as `AskUserQuestion` (the name the hooks gate on) with the questions asked as
+      // `tool_input` (the CLI reads the answer to those exact questions only) and the answer text in `output`.
       if (input.tool === "question") {
+        const known: any = (input as any).args ?? (typeof callID === "string" ? prArgsByCall.get(callID) : undefined)
+        if (typeof callID === "string") prArgsByCall.delete(callID)
         const answer = typeof output.output === "string" ? output.output : JSON.stringify(output.output ?? "")
         const payload = JSON.stringify({
           sessionID: input.sessionID,
           tool: input.tool,
           tool_name: "AskUserQuestion",
           cwd: directory,
+          ...(known && typeof known === "object" ? { tool_input: known } : {}),
           output: answer.slice(-OUTPUT_KEPT),
         })
         await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, HOOK_TIMEOUT_MS))

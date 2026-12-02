@@ -37,7 +37,7 @@ esac
 # question or the approval and log it, so nothing is raised.
 # shellcheck source=scripts/hooks/lib/autopilot.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/autopilot.sh"
-if devteam_autopilot_init && devteam_autopilot_maybe_live; then
+if devteam_autopilot_init "$INPUT" && devteam_autopilot_maybe_live; then
     printf '%s' "$INPUT" | devteam_autopilot_guard active && exit 0
 fi
 

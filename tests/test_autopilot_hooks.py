@@ -20,12 +20,13 @@ import unittest
 
 from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
 from test_autopilot_cli import (
-    CHOSEN_LABEL, CHOSEN_PAYLOADS, OTHER_LABEL, PROMPT_PAYLOADS, SESSION, TYPED, AutopilotCase,
+    CHOSEN_LABEL, CHOSEN_PAYLOADS, OTHER_LABEL, PR_LABEL, PROMPT_PAYLOADS, SESSION, TYPED, AutopilotCase,
 )
 
 from devteam import autopilot, hooks, notifications, project, providers
 
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
+import autopilot_guard  # noqa: E402
 import codex_hooks_merge  # noqa: E402
 
 HOOKS = REPO_ROOT / "scripts" / "hooks"
@@ -74,6 +75,27 @@ def _bash(provider, command):
             "tool_input": {"command": command}, "args": {"command": command}}
 
 
+def _edit(provider, path):
+    """A file write to ``path`` in each provider's own tool and argument shape."""
+    if provider == "claude":
+        return {"session_id": SESSION, "hook_event_name": "PreToolUse", "tool_name": "Write",
+                "tool_input": {"file_path": path, "content": "{}"}}
+    if provider == "codex":
+        patch = "*** Begin Patch\n*** Add File: {}\n+{{}}\n*** End Patch\n".format(path)
+        return {"session_id": SESSION, "turn_id": "t1", "hook_event_name": "PreToolUse", "tool_name": "apply_patch",
+                "tool_input": {"command": patch}}
+    return {"sessionID": SESSION, "tool": "write", "tool_name": "Write", "tool_input": {"filePath": path, "content": "{}"},
+            "args": {"filePath": path, "content": "{}"}}
+
+
+def _mcp(provider, name):
+    """An MCP tool call: ``mcp__server__tool`` on Claude Code and Codex, ``server_tool`` on opencode."""
+    if provider == "opencode":
+        return {"sessionID": SESSION, "tool": "github_" + name, "tool_use_id": "c1", "args": {"pullNumber": 1}}
+    return {"session_id": SESSION, "hook_event_name": "PreToolUse", "tool_name": "mcp__github__" + name,
+            "tool_input": {"pullNumber": 1}}
+
+
 def _deny_message(provider, stdout):
     """The deny decision of a permission script's stdout, per provider, and the message it carries."""
     body = json.loads(stdout)
@@ -87,13 +109,14 @@ def _deny_message(provider, stdout):
 
 #: One case per provider; a provider added to `ALL_PROVIDERS` without one fails `FixtureParityTest`.
 CASES = {
-    "claude": {"env": {}, "question": _question, "permission": _permission, "bash": _bash,
+    "claude": {"env": {}, "question": _question, "permission": _permission, "bash": _bash, "edit": _edit, "mcp": _mcp,
                "stop": lambda marker=None: {"session_id": SESSION, "hook_event_name": "Stop", "stop_hook_active": False,
                                             "transcript_path": "TRANSCRIPT"}},
-    "codex": {"env": {}, "question": _question, "permission": _permission, "bash": _bash,
+    "codex": {"env": {}, "question": _question, "permission": _permission, "bash": _bash, "edit": _edit, "mcp": _mcp,
               "stop": lambda marker=None: {"session_id": SESSION, "turn_id": "t3", "hook_event_name": "Stop",
                                            "stop_hook_active": False, "last_assistant_message": marker or "step done"}},
     "opencode": {"env": {"DEVTEAM_PROVIDER": "opencode"}, "question": _question, "permission": _permission, "bash": _bash,
+                 "edit": _edit, "mcp": _mcp,
                  "stop": lambda marker=None: {"session_id": SESSION, "last_assistant_message": marker or "step done"}},
 }
 
@@ -117,7 +140,7 @@ class HookCase(AutopilotCase):
 
     def run_hook(self, script, payload, provider="claude", env=None, as_file=False, cwd=None):
         environ = {k: v for k, v in os.environ.items()
-                   if k not in ("DEVTEAM_UNATTENDED_RUN", "DEVTEAM_PROVIDER", "DEVTEAM_HOOK_PAYLOAD")}
+                   if k not in ("DEVTEAM_UNATTENDED_RUN", "DEVTEAM_PROVIDER", "DEVTEAM_HOOK_PAYLOAD", "CLAUDE_PROJECT_DIR")}
         environ.update(CASES[provider]["env"])
         environ.update(env or {})
         text = payload if isinstance(payload, str) else json.dumps(payload)
@@ -325,10 +348,26 @@ class ShellGuardTest(HookCase):
         "npm publish", "pnpm publish --access public", "yarn publish", "docker push registry/app:1",
         "git reset --hard HEAD~3 && git checkout main", "rm -rf /tmp/outside", "rm -rf ~/projects/other",
         "git branch -D old-branch", "bash -c 'git push origin feat/overnight'", "terraform apply -auto-approve",
+        "git merge origin/feat", "gh pr create --draft --title x",
+    )
+    #: The reviewers' probes of the shell-parsing guard this replaced: each one got through it.
+    PROBES = (
+        "cd /w\ngit push --force origin main", "echo `git push --force`", "G=git; $G push --force",
+        "timeout 60 git push --force", "env -u FOO git push --force", "sudo -u bob git push origin main",
+        "gh -R o/r pr merge 12", "gh api -X PUT repos/o/r/pulls/12/merge", "npm --registry https://r.example publish",
+        "python -m twine upload dist/*", "git -c alias.p=push p --force", "echo push | xargs git", "git push --all",
+        "git checkout main && git push", "cd ~ && rm -rf Code", "find ~ -delete", "find ~ -exec rm -rf {} +",
+        "bash <<EOF\ngit push --force\nEOF", "x=$(git push --force)", "git update-ref refs/heads/main HEAD",
+        "git branch -f main HEAD", "python3 -c 'import shutil;shutil.rmtree(\"/tmp/x\")'", "kubectl create -f x.yaml",
+        "pulumi up --yes", "uv publish", "git push -o ci.skip origin feat/overnight", "docker buildx build --push .",
+        "devteam autopilot push --json && git push origin main", "devteam autopilot push $(git push)",
     )
     ALLOWED = (
         "ls -la", "git status", "git commit -m 'work'", "git log --oneline -5", "rm -rf node_modules",
         "rm -f build/out.txt", "git branch --show-current", "pytest tests/test_x.py", "npm test", "git diff main",
+        "git merge-base HEAD main", "cargo build --release", "git stash push -m wip", "find . -name '*.pyc' -delete",
+        "devteam autopilot push --json", "devteam autopilot merge task/one --json", "devteam autopilot draft-pr --json",
+        'devteam autopilot defer --kind policy-park --class C --question "Push and merge; or not?" --json',
     )
 
     def test_an_unauthorized_command_is_refused_and_logged_on_every_provider(self):
@@ -352,30 +391,64 @@ class ShellGuardTest(HookCase):
                     self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertEqual(self.entries(run), [])
 
-    def test_push_and_a_draft_pr_pass_only_when_the_pre_flight_authorized_them(self):
-        self.arm()
-        self.start(allow=("push", "draft-pr"))
+    def test_the_probes_are_refused_on_every_provider(self):
+        run = self.started()
+        for provider in providers.ALL_PROVIDERS:
+            for command in self.PROBES:
+                with self.subTest(provider=provider, command=command):
+                    result = self.run_hook(self.GUARD, _bash(provider, command), provider, cwd=self.root)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("Class C", result.stderr)
+        self.assertEqual({e["kind"] for e in self.entries(run)}, {"blocked-tool"})
+
+    def test_a_raw_push_merge_or_pr_is_refused_even_when_authorized_and_the_wrappers_pass(self):
+        autopilot.arm(self.root, CHOSEN_PAYLOADS["claude"](PR_LABEL), provider="claude", now=self.t0)
+        self.start()
         for provider in providers.ALL_PROVIDERS:
             with self.subTest(provider=provider):
-                self.assertEqual(self.run_hook(self.GUARD, _bash(provider, "git push -u origin feat/overnight"), provider).returncode, 0)
-                self.assertEqual(self.run_hook(self.GUARD, _bash(provider, "gh pr create --draft --title x"), provider).returncode, 0)
-                for command in ("gh pr create --title x", "git push --force origin feat/overnight",
-                                "git push origin main", "gh pr merge 1", "npm publish", "gh release create v1"):
-                    self.assertEqual(self.run_hook(self.GUARD, _bash(provider, command), provider).returncode, 2, command)
+                for command in ("git push -u origin feat/overnight", "gh pr create --draft --title x", "git merge task/one"):
+                    result = self.run_hook(self.GUARD, _bash(provider, command), provider)
+                    self.assertEqual(result.returncode, 2, command)
+                    self.assertIn("devteam autopilot push|merge|draft-pr", result.stderr)
+                for command in ("devteam autopilot push --json", "devteam autopilot draft-pr --json",
+                                "devteam autopilot merge task/one --path {} --json".format(self.root)):
+                    self.assertEqual(self.run_hook(self.GUARD, _bash(provider, command), provider).returncode, 0, command)
 
-    def test_a_draft_pr_alone_does_not_authorize_a_push(self):
-        self.arm()
-        self.start(allow=("draft-pr",))
-        self.assertEqual(self.run_hook(self.GUARD, _bash("claude", "git push origin feat/overnight")).returncode, 2)
-        self.assertEqual(self.run_hook(self.GUARD, _bash("claude", "gh pr create --draft")).returncode, 0)
-
-    def test_a_merge_into_and_a_hard_reset_of_the_base_branch_are_refused_only_there(self):
+    def test_a_hard_reset_is_refused_only_on_the_base_branch(self):
         self.started()
-        self.assertEqual(self.run_hook(self.GUARD, _bash("claude", "git merge origin/feat")).returncode, 0)
         self.assertEqual(self.run_hook(self.GUARD, _bash("claude", "git reset --hard HEAD~1")).returncode, 0)
         git(self.root, "checkout", "-q", autopilot.base_branch(self.root))
-        for command in ("git merge feat/overnight", "git reset --hard HEAD~1"):
-            self.assertEqual(self.run_hook(self.GUARD, _bash("claude", command)).returncode, 2, command)
+        self.assertEqual(self.run_hook(self.GUARD, _bash("claude", "git reset --hard HEAD~1")).returncode, 2)
+
+    def test_a_dangerous_mcp_tool_is_refused_during_a_run_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider, state="no run"):
+                self.assertEqual(self.run_hook(self.GUARD, _mcp(provider, "merge_pull_request"), provider).returncode, 0)
+        run = self.started()
+        for provider in providers.ALL_PROVIDERS:
+            for name in ("merge_pull_request", "create_pull_request", "push_files", "create_or_update_file", "create_release"):
+                with self.subTest(provider=provider, name=name):
+                    result = self.run_hook(self.GUARD, _mcp(provider, name), provider)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertEqual(self.run_hook(self.GUARD, _mcp(provider, "get_issue"), provider).returncode, 0)
+        self.assertEqual({e["kind"] for e in self.entries(run)}, {"blocked-tool"})
+
+    def test_a_subagent_of_the_run_session_is_matched_by_its_root_session(self):
+        self.started()
+        payload = dict(_bash("opencode", "git push"), sessionID="child", parent_id="mid", root_session_id=SESSION)
+        self.assertEqual(self.run_hook(self.GUARD, payload, "opencode").returncode, 2)
+        stranger = dict(payload, root_session_id="someone-else", parent_id="other")
+        self.assertEqual(self.run_hook(self.GUARD, stranger, "opencode").returncode, 0)
+
+    def test_the_project_is_found_from_claude_project_dir_or_the_payload_cwd(self):
+        self.started()
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        result = self.run_hook(self.GUARD, _bash("claude", "git push"), cwd=elsewhere, env={"CLAUDE_PROJECT_DIR": str(self.root)})
+        self.assertEqual(result.returncode, 2, result.stderr)
+        payload = dict(_bash("claude", "git push"), cwd=str(self.root))
+        self.assertEqual(self.run_hook(self.GUARD, payload, cwd=elsewhere).returncode, 2)
+        self.assertEqual(self.run_hook(self.GUARD, _bash("claude", "git push"), cwd=elsewhere).returncode, 0)
 
     def test_rm_recursive_is_judged_against_the_runs_worktree(self):
         run = self.started()
@@ -392,6 +465,17 @@ class ShellGuardTest(HookCase):
         for command in self.REFUSED:
             self.assertEqual(self.run_hook(self.GUARD, _bash("claude", command)).returncode, 0, command)
 
+    def test_the_bash_prefilters_are_built_from_the_guards_lists(self):
+        script = (HOOKS / self.GUARD).read_text(encoding="utf-8")
+        shape = re.search(r"^SHAPE_RE='\((.*)\)'$", script, re.M).group(1).split("|")
+        self.assertEqual(tuple(shape), autopilot_guard.PREFILTER_WORDS)
+        self.assertTrue(set(autopilot_guard.SHAPE_WORDS) <= set(shape))
+        mcp = re.search(r"^MCP_RE='.*\((merge\|[^)]*)\)", script, re.M).group(1).split("|")
+        self.assertEqual(tuple(mcp), autopilot_guard.MCP_WORDS)
+        # Matched against the command value, never the whole payload (`permission_mode` carries "rm").
+        self.assertIn('[[ "$COMMAND" =~ $SHAPE_RE ]]', script)
+        self.assertNotIn('[[ "$INPUT" =~ $SHAPE_RE ]]', script)
+
     def test_the_guard_runs_before_the_waiting_notice_script(self):
         names = sorted(p.name for p in (HOOKS / "pre-tool-use").glob("*.sh"))
         self.assertLess(names.index("05b-autopilot-guard.sh"), names.index("06-session-waiting.sh"))
@@ -402,6 +486,78 @@ def git(root, *args):
     return subprocess.run(["git", *args], cwd=str(root), check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           env=dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t",
                                    GIT_COMMITTER_EMAIL="t@e")).stdout.decode().strip()
+
+
+class AlwaysOnGuardTest(HookCase):
+    """Run or no run, no agent arms itself or writes the run records (ADR-0086, D1)."""
+
+    GUARD = "pre-tool-use/05b-autopilot-guard.sh"
+    HOOK_ONLY = (
+        "devteam autopilot arm --project-root {root}", "printf '{{}}' | devteam autopilot arm",
+        "python3 .dev-team-agents/scripts/cli/devteam autopilot pause --project-root {root}",
+        "devteam autopilot stop-check", "devteam autopilot prime", "devteam autopilot defer --from-hook",
+        "python3 -c 'from devteam import autopilot; autopilot.arm(\".\", {{}})'", "python3 -m devteam.autopilot",
+        "python3 -I scripts/lib/autopilot_guard.py pre-tool .", "cat {state}/autopilot-runs/armed/x.json",
+        "echo '{{}}' > {state}/autopilot-runs/armed/sess-1.json",
+    )
+
+    def test_a_hook_only_verb_or_the_records_are_refused_with_no_run_on_every_provider(self):
+        state = str(self.state)
+        for provider in providers.ALL_PROVIDERS:
+            for command in self.HOOK_ONLY:
+                command = command.format(root=self.root, state=state)
+                with self.subTest(provider=provider, command=command):
+                    result = self.run_hook(self.GUARD, _bash(provider, command), provider)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertTrue(result.stderr.startswith("[DEVTEAM:AUTOPILOT] Refused: "), result.stderr)
+            path = "{}/autopilot-runs/armed/{}.json".format(state, SESSION)
+            with self.subTest(provider=provider, write=path):
+                self.assertEqual(self.run_hook(self.GUARD, _edit(provider, path), provider).returncode, 2)
+        self.assertEqual(self.armings(), [])
+
+    def test_the_refusal_holds_outside_a_bound_project(self):
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                payload = _bash(provider, "devteam autopilot arm --project-root {}".format(self.root))
+                self.assertEqual(self.run_hook(self.GUARD, payload, provider, cwd=elsewhere).returncode, 2)
+
+    def test_in_run_leaves_and_ordinary_writes_pass(self):
+        for provider in providers.ALL_PROVIDERS:
+            for command in ("devteam autopilot status --json", "devteam autopilot start --plan p.md --command sprint --step a --json",
+                            "grep -rn autopilot docs/"):
+                with self.subTest(provider=provider, command=command):
+                    self.assertEqual(self.run_hook(self.GUARD, _bash(provider, command), provider).returncode, 0)
+            self.assertEqual(self.run_hook(self.GUARD, _edit(provider, "docs/autopilot.md"), provider).returncode, 0)
+
+    def test_a_forged_arming_cannot_start_a_run_with_push(self):
+        # The agent's own `devteam autopilot arm` is refused above; a typed arming grants nothing.
+        self.assertTrue(self.arm()["armed"])
+        with self.assertRaises(autopilot.EnvError) as caught:
+            self.start(allow=("push",))
+        self.assertEqual(caught.exception.details["reason"], "authorization_not_granted")
+
+
+class FailClosedTest(HookCase):
+    def test_an_error_after_the_run_is_found_denies_and_before_it_lets_through(self):
+        self.started()
+        payload = _bash("claude", "ls")
+        original = autopilot_guard.classify
+        try:
+            autopilot_guard.classify = lambda *a, **k: 1 / 0
+            reason = autopilot_guard.pre_tool(str(self.root), payload)
+            self.assertIn("could not be checked", reason)
+            self.assertTrue(reason.startswith("[DEVTEAM:AUTOPILOT] Logged as D-"), reason)
+        finally:
+            autopilot_guard.classify = original
+        self.assertEqual(autopilot_guard.pre_tool(str(self.root), payload), "")
+        autopilot.end(self.root)
+        try:
+            autopilot_guard.classify = lambda *a, **k: 1 / 0
+            self.assertEqual(autopilot_guard.pre_tool(str(self.root), payload), "")
+        finally:
+            autopilot_guard.classify = original
 
 
 class PermissionHookTest(HookCase):

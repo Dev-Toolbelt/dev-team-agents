@@ -20,7 +20,7 @@ fi
 
 # shellcheck source=scripts/hooks/lib/autopilot.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/autopilot.sh"
-devteam_autopilot_init || exit 0
+devteam_autopilot_init "$INPUT" || exit 0
 devteam_autopilot_maybe_live || exit 0
 REASON="$(printf '%s' "$INPUT" | devteam_autopilot_guard stop)"
 [ -n "$REASON" ] || exit 0

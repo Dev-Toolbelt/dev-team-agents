@@ -549,16 +549,37 @@ test("permission.ask never changes the prompt when the script prints nothing or 
   }
 })
 
-test("the question tool's answer reaches the post-tool hook as AskUserQuestion, with the answer text in output", async () => {
+test("the question tool's answer reaches the post-tool hook as AskUserQuestion, with the questions and the answer text", async () => {
   const dir = makeProject()
   const { plugin } = await load(dir)
-  const answer = 'User has answered your questions: "Run mode?"="Autopilot — start now (Recommended)".'
-  await plugin["tool.execute.after"]({ tool: "question", sessionID: "s1", callID: "q1", args: { questions: [] } }, { output: answer })
+  const questions = [{ question: "Run mode?", options: [{ label: "Autopilot — local commits only" }, { label: "Run attended" }] }]
+  const answer = 'User has answered your questions: "Run mode?"="Autopilot — local commits only".'
+  await plugin["tool.execute.after"]({ tool: "question", sessionID: "s1", callID: "q1", args: { questions } }, { output: answer })
   const sent = stdinOf(dir, "post-tool-use")
   assert.equal(sent.tool, "question")
   assert.equal(sent.tool_name, "AskUserQuestion")
   assert.equal(sent.sessionID, "s1")
   assert.equal(sent.output, answer)
+  assert.deepEqual(sent.tool_input, { questions })
+})
+
+test("the questions reach the post-tool hook from the before call when the after call carries no args", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  const questions = [{ question: "Run mode?", options: [{ label: "Autopilot — push the run branch" }] }]
+  await plugin["tool.execute.before"]({ tool: "question", sessionID: "s1", callID: "q2" }, { args: { questions } })
+  await plugin["tool.execute.after"]({ tool: "question", sessionID: "s1", callID: "q2" }, { output: "x" })
+  assert.deepEqual(stdinOf(dir, "post-tool-use").tool_input, { questions })
+})
+
+test("a subagent's tool call reaches the pre-tool hook with the root of its session chain", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  await plugin.event({ event: { type: "session.updated", properties: { info: { id: "child", title: "sub", parentID: "parent" } } } })
+  await plugin["tool.execute.before"]({ tool: "bash", sessionID: "child", callID: "b1" }, { args: { command: "ls" } })
+  const sent = stdinOf(dir, "pre-tool-use")
+  assert.equal(sent.sessionID, "child")
+  assert.equal(sent.root_session_id, "parent")
 })
 
 test("a refusal from the autopilot guard blocks the tool by throwing the logged reason", async () => {

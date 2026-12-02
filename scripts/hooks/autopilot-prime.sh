@@ -10,7 +10,7 @@ set -uo pipefail
 INPUT="$(cat 2>/dev/null)" || INPUT=""
 # shellcheck source=scripts/hooks/lib/autopilot.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/autopilot.sh"
-devteam_autopilot_init || exit 0
+devteam_autopilot_init "$INPUT" || exit 0
 devteam_autopilot_maybe_live || exit 0
 printf '%s' "$INPUT" | devteam_autopilot_guard prime
 exit 0
