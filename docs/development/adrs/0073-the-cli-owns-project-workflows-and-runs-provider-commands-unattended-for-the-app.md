@@ -374,6 +374,11 @@ Two live runs with it both ended on the line. The rule keeps its one home for ev
 (the defaults, Open Decisions, what a session never does): the contract names that section and
 repeats none of it.
 
+**Amended 2026-12-01.** "A question without a declared default stops the run" governs workflow runs
+only, the sessions that carry this section's two signals. An attended session that the user put on
+autopilot is a separate mode (ADR-0086): it parks the work behind such a question, logs it, and
+continues with the rest instead of stopping.
+
 ## Consequences
 
 ### Positive
