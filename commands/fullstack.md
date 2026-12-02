@@ -1,6 +1,6 @@
 ---
 description: Implement full-stack changes end-to-end
-argument-hint: <task description>
+argument-hint: [--attended] <task description>
 ---
 
 Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
@@ -16,6 +16,8 @@ If the task links a spec (`docs/specs/<feature>.md`) or names a sprint task (`TA
 Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
 **Test gate:** resolve `TESTS_REQUIRED` per `skills/shared/auto-routing/SKILL.md` § Test Gate.
+
+**Run mode.** `--attended` anywhere in $ARGUMENTS → remove it before anything else and run attended: no autopilot pre-flight, no run. Otherwise, once the Phase 1 plan is approved (the PLAN GATE below, including a plan a spawned agent returns for approval) and before Phase 1 writes, run autopilot § Pre-flight (`skills/shared/autopilot/SKILL.md`). Plan approval and the pre-flight are always attended. This command has no strategy step, so point 6 isolates the run and every spawn below carries its `WORKTREE_PATH` and `BRANCH`. A plan approved only in chat is first written to `docs/development/plan-<slug>.md` with its `**Status:**` line (`skills/shared/docs-sync/SKILL.md` § Document Lifecycle) for point 1. On **Autopilot — start now**, from the worktree: `devteam autopilot start --path <worktree> --plan <plan file> --command fullstack [--until HH:MM | --for <hours>] [--allow …] --step "<title>" … --json`, one `--step` per Steps row, in order; **Run attended** continues with no run. While a run is active, the phases follow orchestration § Autonomous Sprint Protocol, each plan step wrapped in autopilot § Progress and Checkpoints, and a question goes through autopilot § Decision Policy and § Interruption Handling instead of `AskUserQuestion`.
 
 **Frontend track** — test-after, except for a resolved spec's behavioral scenarios: when `TESTS_REQUIRED=yes` (or absent) and a spec was resolved, a Phase 0 spawns `frontend-test-specialist` alone to derive failing tests from those scenarios (spec-gate § Test-First Derivation) before Phase 1. Visual/UX work outside the scenarios stays test-after — it does not benefit from test-first:
 - Phase 1 — spawn `frontend-developer` (implement client-side changes), `ui-ux-designer` (if visual/UX decisions are involved), `seo-specialist` (if the project matches a Detection Signal in `skills/design/seo-optimization/SKILL.md`)
@@ -51,7 +53,7 @@ Post-implementation review: no issues found.
 
 Then add the **Verified:** lines the agents returned (`review-result` skill § Clean Verdict Evidence).
 
-**If findings exist**, use `AskUserQuestion` to ask the user what to do. Read `.dev-team-agents/resolved/preferences.json` → `language` (default: `en`) and present the quiz in that language:
+**If findings exist** and a run is active, apply all of them — the first option below, as under `review_gate_mode=auto` — and say so in one line. **Otherwise**, use `AskUserQuestion` to ask the user what to do. Read `.dev-team-agents/resolved/preferences.json` → `language` (default: `en`) and present the quiz in that language:
 
 ```json
 {
@@ -84,8 +86,8 @@ After the phases above complete — including any resolution agents. When a spri
 
 1. **Session summary** — append this session's contribution to today's entry in `.dev-team-agents/user-data/session-summary.md`: one `### <agent-name>` sub-heading per agent that acted, each with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading. Skip only if no file was created or modified.
 2. **Lessons learned (automatic)** — load `skills/shared/feature-learn/SKILL.md` and run its scoped promotion pass; skip silently if it finds nothing to promote.
-3. **Visual check** — if UI changed, ask the **Visual Check Gate** from the interaction-patterns skill loaded above.
-4. **Hand off** — the working tree is left dirty on purpose. Close with one line naming the next step: `/devteam:commit` to group and commit the changes, then `/devteam:pr` when the branch is ready for review.
+3. **Visual check** — if UI changed, ask the **Visual Check Gate** from the interaction-patterns skill loaded above; under a run, the changed screens go under the report's **Screens to check** instead.
+4. **Hand off** — under a run, the steps were committed as checkpoints: close with autopilot § Morning Report, which ends the run. Attended, the working tree is left dirty on purpose. Close with one line naming the next step: `/devteam:commit` to group and commit the changes, then `/devteam:pr` when the branch is ready for review.
 
 ---
 

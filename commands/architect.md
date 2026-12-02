@@ -1,9 +1,11 @@
 ---
 description: Architecture decisions, ADRs, and trade-offs
-argument-hint: <decision or question>
+argument-hint: [--attended] <decision or question>
 ---
 
 Load `skills/shared/current-context/SKILL.md` and restrict all work to the active branch/worktree scope unless $ARGUMENTS requests broader. Load `skills/shared/interaction-patterns/SKILL.md` and use `AskUserQuestion` for every question with a finite set of answers — never a plain-text prompt.
+
+**Run mode.** `--attended` anywhere in $ARGUMENTS → remove it before the Scope Guard and run attended: no autopilot pre-flight, no run. Otherwise the implementation runs on autopilot once the plan is approved (`skills/shared/autopilot/SKILL.md`). Plan approval, the strategy and the pre-flight are always attended.
 
 ---
 
@@ -27,11 +29,12 @@ Every Task spawn prompt below MUST end with, verbatim: "Before your last paragra
 > Follow your full workflow: architecture planning and documentation in `docs/development/`, then delegation of the implementation to specialized agents. You cannot ask the user — return the plan approval and every other decision per `interaction-patterns` § Sub-agent Question Relay, and do not create a worktree or branch: the main conversation resolves them and continues you with `WORKTREE_PATH` and `BRANCH`. Every implementation spawn carries both, and no file is written outside `WORKTREE_PATH`. Do NOT execute implementation tasks in your own context.
 
 **Sequence — the main conversation owns it:**
-1. Spawn `software-architect`; relay its Open Decisions (§ Sub-agent Question Relay) until the plan is approved.
-2. Answer the architect's strategy Open Decision by running the **Execution Strategy Gate** from `skills/architecture/orchestration/SKILL.md` yourself — asked once, never twice — or its Autonomous Sprint Protocol when the user asked for autonomous execution — create the worktree or branch, and write the session file.
-3. Continue the same `software-architect` with `WORKTREE_PATH=<path>` and `BRANCH=<branch>` to delegate the implementation; keep relaying any decision it returns. Its report carries every spawned agent's run banner unchanged — those banners fill the summary below.
+1. Spawn `software-architect`; relay its Open Decisions (§ Sub-agent Question Relay) until the plan is approved. Unless `--attended`, a plan that lives only in the architect's report is then written to `docs/development/plan-<slug>.md` with its `**Status:**` line (`skills/shared/docs-sync/SKILL.md` § Document Lifecycle) and committed per autopilot § Pre-flight point 1, before step 2 cuts the worktree.
+2. Answer the architect's strategy Open Decision by running the **Execution Strategy Gate** from `skills/architecture/orchestration/SKILL.md` yourself — asked once, never twice — create the worktree or branch, and write the session file.
+3. **Autopilot** (not `--attended`): run autopilot § Pre-flight — point 6 is the strategy of step 2. On **Autopilot — start now**, from the worktree: `devteam autopilot start --path <worktree> --plan <plan file> --command architect [--until HH:MM | --for <hours>] [--allow …] --step "<title>" … --json`, one `--step` per Steps row of the approved plan, in order. **Run attended** continues with no run.
+4. Continue the same `software-architect` with `WORKTREE_PATH=<path>` and `BRANCH=<branch>` to delegate the implementation; keep relaying any decision it returns. Its report carries every spawned agent's run banner unchanged — those banners fill the summary below.
 
-Under the Autonomous Sprint Protocol, execution decisions take the protocol's defaults and its review cycle runs from the main conversation; a plan approval or a product decision is still asked — the relay never answers for the user.
+**Under a run**, execution follows orchestration § Autonomous Sprint Protocol: continue the architect one plan step (or one `Par.` group) at a time, wrapping each in autopilot § Progress and Checkpoints, with the pre-flight sweep answers in the prompt. Its `## Open Decisions` are decided per autopilot § Interruption Handling instead of `AskUserQuestion`; what the policy cannot decide is parked (§ Park), never answered for the user.
 
 ---
 
@@ -49,4 +52,4 @@ After the software-architect completes its full workflow (including any spawned 
 [list of agents and what they did]
 ```
 
-Then run the **Review Next-Step Gate** from the interaction-patterns skill loaded above.
+Then run the **Review Next-Step Gate** from the interaction-patterns skill loaded above — under a run it runs as under `review_gate_mode=auto`, a UI change goes under the report's **Screens to check** instead of the Visual Check Gate, and the run closes with autopilot § Morning Report.
