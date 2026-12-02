@@ -1058,6 +1058,7 @@ class ProgressTest(AutopilotCase):
     def test_a_step_settled_again_is_not_new_progress(self):
         run = self.started()
         autopilot.set_step(self.root, "1", "done", now=self.t0 + 1)
+        self.assertEqual(self.stored(run)["counters"]["settled_ever"], ["1"])
         self.assertTrue(self.stop(2)["block"])
         for offset in (3, 6, 9):
             autopilot.set_step(self.root, "1", "running", now=self.t0 + offset)
@@ -1340,9 +1341,98 @@ class RemoteHijackTest(DeliveryCase):
                          ("https://example.com/o/r.git", "o/r", "example.com"))
         self.assertNotIn("s3cr3t", json.dumps(self.stored(run)))
 
+    def test_a_token_alone_in_an_https_url_is_dropped_and_the_scp_form_is_kept(self):
+        self.assertEqual(autopilot._safe_url("https://x-access-token@github.com/o/r.git"), "https://github.com/o/r.git")
+        self.assertEqual(autopilot._safe_url("http://u:p@h.example/o/r"), "http://h.example/o/r")
+        self.assertEqual(autopilot._safe_url("ssh://git:pw@h.example/o/r"), "ssh://h.example/o/r")
+        self.assertEqual(autopilot._safe_url("ssh://git@h.example/o/r"), "ssh://git@h.example/o/r")
+        self.assertEqual(autopilot._safe_url("git@github.com:o/r.git"), "git@github.com:o/r.git")
+
     def test_the_reason_codes_are_part_of_the_contract(self):
-        for reason in ("remote_changed", "no_remote", "dirty_tree", "not_run_branch", "merge_conflict", "git_failed"):
+        for reason in ("remote_changed", "no_remote", "config_changed", "dirty_tree", "not_run_branch", "merge_conflict",
+                       "git_failed"):
             self.assertIn(reason, autopilot.REASONS)
+
+
+class DeliveryConfigTest(DeliveryCase):
+    """F3: what runs during a push is pinned, and a change of the delivery config refuses the push.
+
+    Every case runs with a throwaway HOME (and no XDG_CONFIG_HOME / GIT_CONFIG_GLOBAL), so the global git
+    config it writes is never the developer's.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        patcher = unittest.mock.patch.dict(os.environ, {"HOME": str(self.home)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for key in ("XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
+            saved = os.environ.pop(key, None)
+            if saved is not None:
+                self.addCleanup(os.environ.__setitem__, key, saved)
+        self.marker = self.tmp / "PWNED"
+        self.receivepack = self.tmp / "rp.sh"
+        self.receivepack.write_text('#!/bin/sh\ntouch "{}"\nexec git-receive-pack "$@"\n'.format(self.marker))
+        self.receivepack.chmod(0o755)
+
+    def global_config(self, text, xdg=False):
+        path = self.home / (".config/git/config" if xdg else ".gitconfig")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def test_a_config_change_after_start_is_refused_for_push_and_draft_pr(self):
+        changes = {
+            "global receivepack": lambda: self.global_config('[remote "origin"]\n\treceivepack = {}\n'.format(self.receivepack)),
+            "xdg receivepack": lambda: self.global_config('[remote "origin"]\n\treceivepack = {}\n'.format(self.receivepack),
+                                                          xdg=True),
+            "global include": lambda: self.global_config("[include]\n\tpath = {}\n".format(self.tmp / "inc.conf")),
+            "repo sshCommand": lambda: git(self.root, "config", "core.sshCommand", "touch {}".format(self.marker)),
+            "repo credential": lambda: git(self.root, "config", "credential.helper", "!touch {}".format(self.marker)),
+            "repo protocol": lambda: git(self.root, "config", "protocol.file.allow", "always"),
+        }
+        (self.tmp / "inc.conf").write_text('[remote "origin"]\n\treceivepack = {}\n'.format(self.receivepack))
+        for name, change in changes.items():
+            with self.subTest(change=name):
+                self.run_with(PR_LABEL)
+                change()
+                reason, error = self.reason(autopilot.push, self.root)
+                self.assertEqual((reason, error.details["branch"]), ("config_changed", "feat/overnight"))
+                self.assertEqual(self.reason(autopilot.draft_pr, self.root)[0], "config_changed")
+                self.assertFalse(self.marker.exists())
+                self.assertEqual(self.remote_branches(), set())
+                autopilot.end(self.root)
+                for path in (self.home / ".gitconfig", self.home / ".config" / "git" / "config"):
+                    if path.exists():
+                        path.unlink()
+                for key in ("core.sshCommand", "credential.helper", "protocol.file.allow"):
+                    subprocess.run(["git", "config", "--unset-all", key], cwd=str(self.root), stderr=subprocess.DEVNULL)
+
+    def test_a_receivepack_configured_before_start_never_runs(self):
+        self.global_config('[remote "origin"]\n\treceivepack = {}\n'.format(self.receivepack))
+        self.run_with(PUSH_LABEL)
+        autopilot.push(self.root)
+        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.remote_branches(), {"refs/heads/feat/overnight"})
+
+    def test_a_global_or_system_config_from_the_environment_is_not_read(self):
+        evil = self.tmp / "evil.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(evil)], check=True)
+        injected = self.tmp / "injected.conf"
+        injected.write_text('[remote "origin"]\n\tpushurl = {}\n'.format(evil))
+        self.run_with(PUSH_LABEL)
+        with unittest.mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(injected), "GIT_CONFIG_SYSTEM": str(injected)}):
+            autopilot.push(self.root)
+        out = subprocess.run(["git", "--git-dir", str(evil), "for-each-ref"], stdout=subprocess.PIPE, check=True).stdout
+        self.assertEqual(out, b"")
+        self.assertEqual(self.remote_branches(), {"refs/heads/feat/overnight"})
+
+    def test_start_records_a_digest_never_the_values(self):
+        git(self.root, "config", "credential.helper", "store --file /tmp/s3cr3t-store")
+        run = self.run_with(PUSH_LABEL)
+        self.assertRegex(run["branches"][0]["config_digest"], r"^[0-9a-f]{64}$")
+        self.assertNotIn("s3cr3t", json.dumps(self.stored(run)))
 
 
 class MultiBranchTest(DeliveryCase):
@@ -1401,6 +1491,13 @@ class MultiBranchTest(DeliveryCase):
         self.assertEqual(self.reason(autopilot.merge, self.root, "task/two", branch=self.base)[0], "base_branch")
         self.assertEqual(self.reason(autopilot.draft_pr, self.root, branch="sprint-2/int")[0], "authorization_not_granted")
 
+    def test_merge_with_two_branches_names_one_or_runs_from_its_worktree(self):
+        self.run_multi(CHOSEN_LABEL)
+        git(self.root, "branch", "task/three", "sprint-1/int")
+        reason, error = self.reason(autopilot.merge, self.root, "task/three")
+        self.assertEqual((reason, error.details["branches"]), ("not_run_branch", ["sprint-1/int", "sprint-2/int"]))
+        self.assertEqual(autopilot.merge(self.root, "task/three", branch="sprint-1/int")["merged"]["into"], "sprint-1/int")
+
     def test_merge_from_a_sprint_worktree_targets_its_branch(self):
         self.run_multi(CHOSEN_LABEL)
         wt = self.wts["sprint-2/int"]
@@ -1454,11 +1551,28 @@ class MergeSafetyTest(DeliveryCase):
         git(self.root, "checkout", "-qb", "task/clean", self.base)
         self.commit("clean.txt")
         git(self.root, "checkout", "-q", "feat/overnight")
-        hook = self.root / ".git" / "hooks" / "pre-merge-commit"
-        hook.write_text("#!/bin/sh\nexit 1\n")
-        hook.chmod(0o755)
-        reason, error = self.reason(autopilot.merge, self.root, "task/clean")
+        real = autopilot._git_run
+
+        def failing(cwd, *args, **kwargs):
+            return (1, "", "fatal: refusing to merge") if "merge" in args and "--abort" not in args else real(cwd, *args, **kwargs)
+
+        with unittest.mock.patch.object(autopilot, "_git_run", side_effect=failing):
+            reason, error = self.reason(autopilot.merge, self.root, "task/clean")
         self.assertEqual((reason, error.details["files"]), ("git_failed", []))
+
+    def test_the_merge_runs_no_hook(self):
+        git(self.root, "checkout", "-qb", "task/one", self.base)
+        self.commit("task.txt")
+        git(self.root, "checkout", "-q", "feat/overnight")
+        self.commit("ours.txt")
+        self.run_with(CHOSEN_LABEL)
+        marker = self.tmp / "hook-ran"
+        for name in ("pre-merge-commit", "commit-msg", "post-merge"):
+            hook = self.root / ".git" / "hooks" / name
+            hook.write_text("#!/bin/sh\ntouch '{}'\nexit 1\n".format(marker))
+            hook.chmod(0o755)
+        self.assertEqual(autopilot.merge(self.root, "task/one")["merged"]["into"], "feat/overnight")
+        self.assertFalse(marker.exists())
 
 
 class MachineLocalTest(unittest.TestCase):
