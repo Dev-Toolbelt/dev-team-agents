@@ -215,7 +215,8 @@ The protocol's steps stay: resolve the worktree without the quiz, announce it, r
 review cycle. Its trigger changes from "the user signals fully autonomous execution" to "an
 autopilot run is active". Where it stopped and asked (merge conflict, `[SPEC-DRIFT]`, BLOCKING still
 open), it now parks under section 3. A natural-language request to work autonomously or overnight is
-answered with a suggestion to run `/devteam:autopilot`; it activates nothing.
+answered with a suggestion to run `/devteam:autopilot`; it activates nothing. The always-loaded
+routing block (`devteam:routing v5`) carries that one-line suggestion, so it reaches every turn.
 
 ### 8. The run record and the decisions log are machine-local, not a memory layer
 

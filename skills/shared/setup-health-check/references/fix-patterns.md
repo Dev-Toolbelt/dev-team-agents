@@ -295,7 +295,7 @@ An edited section is not rewritten: report WARN and show the current block so th
 
 ## Auto-fix for a v4 routing section
 
-A section carrying `<!-- devteam:routing v4 -->` lacks the autonomous-request line that v5 added, so a request to work overnight is never pointed at the devteam `autopilot` command. The section is bounded as in § compact routing above.
+A section carrying `<!-- devteam:routing v4 -->` lacks the autonomous-request line that v5 added, so a request to work overnight is pointed at the devteam `autopilot` command only where a skill that carries the suggestion is loaded, not on every turn. The section is bounded as in § compact routing above.
 
 Rewrite it only when it is **unedited**: apart from the config `KEY: value` lines (`AUTO_ROUTING: disabled` included) and blank lines, every line must appear verbatim in `legacy-routing-v4.md` (beside this file). Then:
 
