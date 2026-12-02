@@ -62,7 +62,7 @@ Runs after plan approval and before `start`, with the user present. Every questi
 |---|---|---|
 | Claude Code | Permission mode. `default` prompts on every edit, and every prompt becomes a parked entry | Tell the user to switch to `acceptEdits` or `auto` themselves |
 | Codex | The devteam hooks are trusted in `/hooks`; the approval policy is `never` | Tell the user what to change |
-| opencode | The permission config allows edits and the plan's commands. opencode cannot continue a stopped turn, so the run ends at the first idle with its report: say so before the close | Tell the user what to change |
+| opencode | The permission config allows edits and the plan's commands. A stopped turn continues only through the plugin's re-prompt; without it the run stays active with no turn running until the user is back: say so before the close | Tell the user what to change |
 | Every provider | The test, lint and build commands the plan needs are allowed | List them, so the user can allow them before leaving |
 | Every provider | Docker is up when the plan needs containers; the machine stays awake for the budget | Rows of one Command Run Plan (interaction-patterns § Command Run Plan), approved now |
 
@@ -158,14 +158,20 @@ Per step, in order:
 - **Caps** live in the record (`caps`): continuations, no-progress stops, hard max. The Stop hook enforces them and ends the run itself on the budget, the hard max and a stall. The agent never raises a cap.
 - **Budget check.** Read `status` before each step; past `until`, end with `budget-exhausted`.
 - **Pause.** A prompt the user types during the run sets it `paused-by-user`. From then on the session is attended: questions are asked again with `AskUserQuestion`, and open entries stay in the log for the review.
-- **Stop.** `/devteam:autopilot stop` ends the run `stopped`, then the morning report follows.
+- **Stop.** `/devteam:autopilot stop` runs `devteam autopilot end --reason stopped` first; the morning report follows, rendered from the ended record (§ Morning Report).
 - **Draft PR.** With `draft_pr` authorized, push the branch and open a draft PR after the last step. Never mark it ready.
 
 ---
 
 ## Morning Report
 
-At every end, render the report with `devteam autopilot report <run-id>` and print it verbatim, then add the two parts the record does not hold, then run `devteam autopilot end --reason <reason>` (skip it when the Stop hook already ended the run).
+The report renders from the record, not the session, so it can come after `end`. One order per way the run ends:
+
+| The run ends | Order |
+|---|---|
+| By the agent (`done`, `blocked`, `budget-exhausted`) | `devteam autopilot report <run-id>` printed verbatim, the two session parts below, then `devteam autopilot end --reason <reason>` |
+| By hand (`/devteam:autopilot stop`) | `end --reason stopped` first (§ Budget and End), then the report and the session parts |
+| Already ended (the Stop hook on budget, hard max or stall; a stop from another session) | The report and the session parts; `end` is skipped |
 
 | Part | Source |
 |---|---|
