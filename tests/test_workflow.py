@@ -1551,6 +1551,29 @@ class LinkedProtectedPathsTest(StoreTestCase):
         (outside / "SKILL.md").write_text("two")
         self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)), [])
 
+    # What each provider's next session loads from the project, so an unattended step that writes
+    # there is caught. A provider added to ALL_PROVIDERS without a row fails the test.
+    PROVIDER_LOADED_PATHS = {
+        "claude": (".claude/settings.json", ".claude/agents/", ".claude/commands/", ".claude/skills/"),
+        "codex": (".codex/config.toml", ".codex/hooks.json", ".codex/rules/", ".codex/agents/", ".codex/skills/"),
+        "opencode": (".opencode/opencode.json", ".opencode/agents/", ".opencode/skills/", ".opencode/plugins/"),
+    }
+
+    def test_every_provider_s_loaded_paths_are_protected(self):
+        from devteam import providers
+        self.assertEqual(set(self.PROVIDER_LOADED_PATHS), set(providers.ALL_PROVIDERS))
+        entries = set(workflow.PROTECTED_PATHS)
+        for provider, paths in self.PROVIDER_LOADED_PATHS.items():
+            for entry in paths:
+                with self.subTest(provider=provider, entry=entry):
+                    self.assertIn(entry, entries)
+        root = self.tmp / "p3"
+        (root / ".opencode" / "plugins").mkdir(parents=True)
+        before = workflow.snapshot_protected(root)
+        (root / ".opencode" / "plugins" / "evil.ts").write_text("x")
+        self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)),
+                         [".opencode/plugins/evil.ts"])
+
     def test_the_agent_command_and_skill_directories_are_protected(self):
         entries = set(workflow.PROTECTED_PATHS)
         for entry in (".claude/agents/", ".claude/commands/", ".claude/skills/", ".codex/agents/",

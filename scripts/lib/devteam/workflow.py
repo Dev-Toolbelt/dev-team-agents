@@ -111,6 +111,8 @@ PROTECTED_PATHS = (
     ".codex/agents/",           # Codex custom agents; the hash list is Codex's only barrier here
     ".codex/skills/",           # Codex skills and command skills the next session loads
     ".opencode/agents/",        # opencode agents the next session loads
+    ".opencode/skills/",        # opencode skills the next session loads
+    ".opencode/plugins/",       # opencode plugins: JavaScript the next opencode session runs
     ".github/workflows/",       # CI that runs with the repository's secrets after the push
     ".dev-team-agents/project.json",  # the project's identity and docs layout
     ".dev-team-agents/scripts/",  # hook scripts a session runs; real files in copy and vendored binds
