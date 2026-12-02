@@ -259,7 +259,7 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:fix` | Bug fix — relevant developer(s) → test-specialist |
 | `/devteam:refactor` | Refactoring — software-architect plans, then developer(s) execute |
 | `/devteam:architect` | Architecture decisions and ADRs — software-architect; after you approve the plan it continues on autopilot (`--attended` opts out) |
-| `/devteam:autopilot` | Run an approved plan while you are away: `start`, `resume`, `review`, `stop`. Questions are decided or parked in a log you review in the morning; nothing is merged, deployed or published |
+| `/devteam:autopilot` | Run an approved plan while you are away: `start`, `resume`, `review`, `stop`. Questions are decided or parked in a log you review in the morning; nothing is merged into your base branch, deployed or published, and it pushes only when you chose that before leaving |
 | `/devteam:review` | Code review — code-reviewer + software-architect + security-specialist + qa-specialist; on a PR/MR, drafts a comment for its owner — or approves it when nothing blocks — after you confirm. When you apply the findings, it re-reviews the fixes for up to 3 rounds and stops early when a round comes back clean or stops making progress |
 | `/devteam:qa` | Quality assurance — qa-specialist |
 | `/devteam:release-qa` | End-to-end QA of every feature in a release (local, staging or production) — qa-specialist |

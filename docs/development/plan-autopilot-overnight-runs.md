@@ -1,4 +1,4 @@
-**Status:** In progress — steps 1–11 implemented on branch `feat/autopilot-overnight-runs` (d9b57cb..9e57873, base `main` @ 6ffc0bf); step 12 scoped review and the live provider checks of ADR-0086 § 10 pending
+**Status:** In progress — steps 1–11 implemented on branch `feat/autopilot-overnight-runs` (d9b57cb..9e57873, base `main` @ 6ffc0bf); step 12 scoped review ran and its fixes are in progress (§ Scoped review outcome); the live provider checks of ADR-0086 § 10 pending
 
 ## Plan — Autopilot: autonomous overnight runs with a deferred-decisions log
 
@@ -40,7 +40,7 @@ Autopilot is a mode beside ADR-0073, not a widening of it. A run starts only aft
 
 Hooks enforce it: questions and approval prompts are denied (never allowed) and auto-logged; an early `Stop` becomes "continue" within caps; compaction re-primes; a prompt the user types pauses the run. Only the user's own typed command, or the user's own choice of an `Autopilot…` option, arms a session; injected text never does.
 
-**Sprint, architect, fullstack:** plan approval and the autopilot pre-flight stay attended and end on `Autopilot — start now (Recommended)` / `Run attended`; execution then runs under autopilot. Sprint folds the pre-flight into Step 3, architect into its post-approval strategy step, fullstack before Phase 1. The orchestration § Autonomous Sprint Protocol keeps its mechanics; its natural-language trigger is replaced by "an autopilot run is active", and a natural-language "work autonomously/overnight" request suggests `/devteam:autopilot`.
+**Sprint, architect, fullstack:** plan approval and the autopilot pre-flight stay attended and end on the run labels / `Run attended` (`Autopilot — start now` until the scoped review, D1); execution then runs under autopilot. Sprint folds the pre-flight into Step 3, architect into its post-approval strategy step, fullstack before Phase 1. The orchestration § Autonomous Sprint Protocol keeps its mechanics; its natural-language trigger is replaced by "an autopilot run is active", and a natural-language "work autonomously/overnight" request suggests `/devteam:autopilot`.
 
 ### Interface Contract (binding for every step)
 
@@ -84,7 +84,7 @@ Hooks enforce it: questions and approval prompts are denied (never allowed) and 
 | `step <step-id> --status pending\|running\|done\|parked\|failed [--commit <sha>]…` | agent | Updates a step and progress counters; returns `{run}` |
 | `park <step-id> --entry <D-id> [--blocks <step>]…` | agent | Marks the step and its listed dependents `parked`; returns `{run}` |
 | `end [--reason …]` | agent | Ends the run, queues `autopilot.finished`; returns `{run}` |
-| `resume [--until HH:MM \| --for <hours>]` | agent | Added during execution: a `paused-by-user` run becomes `active` again. Needs a fresh arming from the user's own typed `/devteam:autopilot …` (any argument), consumed like `start`; resets the no-progress counters; a new budget stays within the hard max counted from `started_at`. Refuses `not_armed`, `no_paused_run`; returns `{run}` |
+| `resume [--until HH:MM \| --for <hours>]` | agent | Added during execution: a `paused-by-user` run becomes `active` again. Needs a fresh arming of the run's own session, from the user's typed `/devteam:autopilot resume` or the chosen `Autopilot — resume it`, consumed like `start`; the run keeps the authorizations it started with; resets the no-progress counters; a new budget stays within the hard max counted from `started_at`. Refuses `not_armed`, `no_paused_run`; returns `{run}` |
 | `stop-check --project-root <dir>` | hook-only | Reads the Stop payload; prints `{"block": bool, "reason": "…"}`. Never blocks when there is no active run, the run is paused or ended, `stop_hook_active` loops past caps, the budget or hard max is reached (then ends the run with that reason), the no-progress cap is reached (ends it `stalled`), or the last assistant message carries `<!-- autopilot: waiting -->` |
 | `prime --project-root <dir>` | hook-facing | `{"active": bool, "lines": […]}`, at most 5 lines, for the session-start hint |
 | `report [<run-id>]` | read | `{run, summary: {steps: {status: n}, decisions: {class: n, status: n}, parked: […], commits: […]}}`; without `--json`, the morning report in Markdown |
@@ -114,12 +114,21 @@ Complexity scale: Low = routine change | Medium = multiple touch points | High =
 
 ### Risks & Dependencies
 - **Risk:** sprint, architect and fullstack change default behaviour — **Mitigation:** the attended `Run attended` choice, `--attended`, pause on user input, a CHANGELOG behaviour-change note
-- **Risk:** a provider hook capability is missing (chosen-option payload, `PermissionRequest` deny, Codex `Stop` block, opencode deny and re-prompt) — **Mitigation:** step 9; fallbacks typed-only arming, Codex approval policy `never`, opencode degraded mode (the run ends at the first idle with its report)
+- **Risk:** a provider hook capability is missing (chosen-option payload, `PermissionRequest` deny, Codex `Stop` block, opencode deny and re-prompt) — **Mitigation:** step 9; fallbacks typed-only arming, Codex approval policy `never`, opencode degraded mode (the run stays `active` with no turn running until the user is back or a later check ends it past its budget; the report is read from the record)
 - **Risk:** runaway spend — **Mitigation:** time budget, 24 h hard max, continuation cap, no-progress stop
 - **Risk:** wrong defaults compound — **Mitigation:** one commit per class-B choice, the compounding rule, `blocks` on every entry
 - **Risk:** injection starts or extends a run — **Mitigation:** arming only from the user's own prompt or choice; marker text in content is data; autopilot only denies
 - **Risk:** Claude Code in `default` permission mode, or the machine sleeps — **Mitigation:** the pre-flight checks the mode and offers `Run attended`; a keep-awake row in the Command Run Plan
 - **Depends on:** the plan or sprint committed on the base branch; hooks bound by `devteam bind` / `sync`; Codex hooks trusted in `/hooks`
+
+### Scoped review outcome
+The step 12 review found gaps; the user decided:
+
+- **D1 — authorizations only from the user's choice.** Push and draft PR come only from the chosen pre-flight label recorded in the arming (`Autopilot — local commits only`, `Autopilot — push the run branch`, `Autopilot — push the run branch and open a draft PR`; `Autopilot — resume it` and `Autopilot — resume parked steps` grant nothing). Typed arming records none; `start --allow` beyond the arming is refused `authorization_not_granted`; the hook-only verbs are always refused to the agent.
+- **D2 — a broad raw-text guard.** During a run, a shell command mentioning push, merge, publish, deploy, release, upload or update-ref (and `branch -f`), a chained recursive delete, and the MCP merge, push, release, publish, deploy, file-write and PR tools are denied and logged as class C. Authorized remote actions go only through `devteam autopilot push`, `merge <source-branch>` and `draft-pr`. False positives park by design. The guard fails open until it finds a run, then closed.
+- **D3 — backend, frontend and mobile offer autopilot.** After their developer's plan is approved and has three or more implementation steps, the main conversation asks the Run mode question; an `Autopilot…` choice runs the pre-flight and `start --command <backend|frontend|mobile>`.
+
+Also: no-progress counts only commits, `step --commit`, settled steps and agent-written entries; the opencode guard matches the root session; the account-gate exemption covers only hook and in-run leaves; log entries keep at most 120 characters of a command and the report escapes `<!--` and `[DEVTEAM:`; v2 `install.sh` is not wired (autopilot is unsupported there). Recorded in ADR-0086 § 12.
 
 ### Definition of Done
 - [ ] ADR-0086 Accepted and indexed, phase 2 reserved; ADR-0073 and ADR-0080 amended

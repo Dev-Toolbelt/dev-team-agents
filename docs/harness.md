@@ -151,20 +151,21 @@ That is also why user state such as preferences, session summaries, and credenti
 
 Autopilot lets an attended session execute an approved plan while the user is away. It does not widen the unattended workflow runs of ADR-0073: it is a separate mode, described in [ADR-0086](development/adrs/0086-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md). The rules live in `skills/shared/autopilot/SKILL.md`; this section is the user's view.
 
-**How a run starts.** Only the user starts one: by typing `/devteam:autopilot start`, or by typing `/devteam:sprint`, `/devteam:architect` or `/devteam:fullstack`, which continue on autopilot after you approve the plan (`--attended` opts out). Other commands offer a Run mode choice with an `Autopilot…` option. Asking in plain language for autonomous work only gets a suggestion to run `/devteam:autopilot`; it never starts a run.
+**How a run starts.** Only the user starts one: by typing `/devteam:autopilot start`, or by typing `/devteam:sprint`, `/devteam:architect` or `/devteam:fullstack`, which continue on autopilot after you approve the plan (`--attended` opts out). `/devteam:backend`, `/devteam:frontend`, `/devteam:mobile` and `/devteam:refactor` offer it as a Run mode choice when the approved plan is large enough; the rule is in the orchestration skill's Execution Strategy Gate. Asking in plain language for autonomous work only gets a suggestion to run `/devteam:autopilot`; it never starts a run.
 
-**Before you leave.** A short attended pre-flight ends with `Autopilot — start now` or `Run attended`. It asks what the plan will predictably ask, which authorizations you grant (push, draft PR) and how long the run may last. You set these yourself:
+**Before you leave.** A short attended pre-flight asks what the plan will predictably ask and how long the run may last, then ends on one choice: `Autopilot — local commits only`, `Autopilot — push the run branch`, `Autopilot — push the run branch and open a draft PR`, or `Run attended`. That choice is the authorization: the run records what you picked, and nothing the agent passes later can add to it. Typing `/devteam:autopilot start` arms a run with no authorization. You set these yourself:
 
 | Check | What to set |
 |---|---|
 | Claude Code permission mode | `acceptEdits` or `auto`. In `default` every prompt is denied and parked |
 | Test, lint and build commands | Allowed, so the run can verify its work |
 | Codex hooks | Trusted in `/hooks`, and the approval policy set to `never` |
+| opencode permission config | Allows the plan's edits and commands. A stopped turn continues only through the plugin's re-prompt; without it the run waits, active, until you are back (degraded mode, see [Providers](providers.md)) |
 | Machine | Kept awake for the whole budget (and Docker up when the plan needs containers) |
 
 **Questions and approval prompts.** A question the project's documents answer is answered from them and logged. A reversible choice takes the recommended option in a commit of its own, logged with its confidence and how to revert it. Anything risky is parked: that step and the steps that depend on it wait, and independent work continues. Approval prompts are denied and logged, never approved.
 
-**What a run never does.** It never merges, deploys, publishes or releases. It pushes or opens a draft PR only if you authorized that in the pre-flight.
+**What a run never does.** It never merges into your base branch, deploys, publishes or releases. It pushes its own branch or opens a draft PR only when your choice granted that, and only through `devteam autopilot push` and `devteam autopilot draft-pr`; a sprint merges its task branches into its own integration branch through `devteam autopilot merge`. During a run, any other shell command or MCP tool that mentions push, merge, publish, deploy, release or upload is denied and parked, even a harmless one.
 
 **In the morning.** The run ends with a report (`devteam autopilot report`) and a notification (`autopilot.finished`, see [Notifications](notifications.md)). `/devteam:autopilot review` walks the decisions one by one so you can accept, change or revert each. `/devteam:autopilot stop` ends a run early, and typing in the session pauses it.
 

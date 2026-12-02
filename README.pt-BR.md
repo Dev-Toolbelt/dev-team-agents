@@ -259,7 +259,7 @@ Os comandos de implementação também recebem uma tarefa de sprint (`/devteam:b
 | `/devteam:fix` | Correção de bug — desenvolvedor(es) relevante(s) → test-specialist |
 | `/devteam:refactor` | Refatoração — software-architect planeja, desenvolvedor(es) executam |
 | `/devteam:architect` | Decisões de arquitetura e ADRs — software-architect; depois que você aprova o plano, continua em autopilot (`--attended` desativa) |
-| `/devteam:autopilot` | Executa um plano aprovado enquanto você está fora: `start`, `resume`, `review`, `stop`. As perguntas são decididas ou estacionadas em um log que você revisa de manhã; nada é mesclado, implantado nem publicado |
+| `/devteam:autopilot` | Executa um plano aprovado enquanto você está fora: `start`, `resume`, `review`, `stop`. As perguntas são decididas ou estacionadas em um log que você revisa de manhã; nada é mesclado na sua branch base, implantado nem publicado, e só faz push quando você escolheu isso antes de sair |
 | `/devteam:audit` | Análise profunda de módulo/área — backend-developer + frontend-developer + security-specialist + devops-specialist; salva relatório em `docs/audit/` |
 | `/devteam:review` | Code review — code-reviewer + software-architect + security-specialist + qa-specialist; em uma PR/MR, rascunha um comentário para o responsável — ou aprova quando nada bloqueia — após sua confirmação. Quando você aplica os achados, revisa as correções por até 3 rodadas e para antes se uma rodada voltar limpa ou parar de progredir |
 | `/devteam:qa` | Garantia de qualidade — qa-specialist |
