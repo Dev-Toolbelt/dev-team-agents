@@ -78,7 +78,7 @@ const orphan = (name = 'old_wt', overrides: Partial<DockerStack> = {}) => stack(
 function answer(status: Partial<DockerStatus> = {}, hasCompose: boolean | null = true): DockerStatusAnswer {
   return {
     status: { engine: ENGINE, stacks: [stack()], orphans: [], warnings: [], ...status },
-    project: hasCompose === null ? null : { has_compose: hasCompose, files_source: hasCompose ? ('root' as const) : ('none' as const), mapped_files: [], mapping_error: null, candidates: [] },
+    project: hasCompose === null ? null : { has_compose: hasCompose, files_source: hasCompose ? ('root' as const) : ('none' as const), mapped_files: [], mapping_error: null, candidates: [], files_in_use: [], root_file: null },
   };
 }
 
@@ -110,7 +110,7 @@ function stopped(overrides: Partial<DockerStack> = {}): DockerStack {
 describe('what is shown', () => {
   it('[spec:docker-integration#S53] loads the status of the registered project id and lists the stack and its services', async () => {
     const { bridge } = await open(answer());
-    expect(bridge.dockerStatus).toHaveBeenCalledWith('proj-1');
+    expect(bridge.dockerStatus).toHaveBeenCalledWith('proj-1', true);
     expect(screen.getByText('Docker Desktop · context "desktop-linux" · Docker 27.3 · Compose 2.29')).toBeInTheDocument();
     expect(screen.getByText('app')).toBeInTheDocument();
     expect(screen.getByText('This checkout')).toBeInTheDocument();
@@ -218,9 +218,9 @@ describe('Up and Down', () => {
     expect(upButton('wt_stack')).toBeEnabled();
     expect(downButton('wt_stack')).toBeEnabled();
     await user.click(upButton('wt_stack'));
-    await waitFor(() => expect(bridge.dockerUp).toHaveBeenCalledWith('proj-1', 'wt_stack'));
+    await waitFor(() => expect(bridge.dockerUp).toHaveBeenCalledWith('proj-1', 'wt_stack', expect.any(String)));
     await user.click(downButton());
-    await waitFor(() => expect(bridge.dockerDown).toHaveBeenCalledWith('proj-1', 'app'));
+    await waitFor(() => expect(bridge.dockerDown).toHaveBeenCalledWith('proj-1', 'app', expect.any(String)));
     expect(JSON.stringify([...vi.mocked(bridge.dockerUp).mock.calls, ...vi.mocked(bridge.dockerDown).mock.calls])).not.toMatch(/\/wt|compose\.yaml|working/);
   });
 
@@ -363,7 +363,7 @@ describe('Up and Down', () => {
     expect(screen.getByText('/devteam:up')).toBeInTheDocument();
     expect(noStackUp()).toBeEnabled();
     await user.click(noStackUp());
-    await waitFor(() => expect(bridge.dockerUp).toHaveBeenCalledWith('proj-1', null));
+    await waitFor(() => expect(bridge.dockerUp).toHaveBeenCalledWith('proj-1', null, expect.any(String)));
   });
 
   it('[spec:docker-integration#S77] offers no Up when the project has no compose file', async () => {

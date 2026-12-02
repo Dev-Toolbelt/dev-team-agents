@@ -216,3 +216,23 @@ describe('what a settled action says', () => {
     expect(logsFailureMessage(undefined, 'raw')).toBe('raw');
   });
 });
+
+describe('files_changed', () => {
+  it('[spec:docker-integration#S100] explains a Down refused because the compose files changed', () => {
+    const feedback = downFeedback(
+      { ok: false, kind: 'conflict', message: 'raw cli text', reason: 'files_changed', exitCode: 4, command: 'devteam docker down', durationMs: 1 },
+      'app',
+    );
+    expect(feedback.kind === 'failure' && feedback.result.message).toMatch(/^The compose files changed since this stack started/);
+  });
+
+  it('[spec:docker-integration#S100] lists the stacks a Stop left alone, with the reason in words', () => {
+    const body: DockerStopBody = { engine: ENGINE, stopped: [], failed: [], volumes_kept: true, nothing_running: false, skipped: [{ project: 'app', reason: 'files_changed' }] };
+    const feedback = stopFeedback({ ok: true, outcome: 'success', data: { outcome: 'done', body }, command: 'devteam docker stop', durationMs: 1 });
+    expect(feedback).toEqual({
+      kind: 'partial',
+      title: '1 stack not stopped',
+      notice: 'app: the compose files changed since this stack started; restore them or stop it from its own folder',
+    });
+  });
+});

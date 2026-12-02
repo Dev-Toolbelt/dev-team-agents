@@ -39,7 +39,7 @@ function stack(overrides: Partial<DockerStack> = {}): DockerStack {
 }
 
 function compose(overrides: Partial<DockerProject> = {}): DockerProject {
-  return { has_compose: false, files_source: 'none', mapped_files: [], mapping_error: null, candidates: [], ...overrides };
+  return { has_compose: false, files_source: 'none', mapped_files: [], mapping_error: null, candidates: [], files_in_use: [], root_file: null, ...overrides };
 }
 
 function answer(options: { stacks?: DockerStack[]; engine?: DockerEngine; project?: DockerProject | null } = {}): DockerStatusAnswer {

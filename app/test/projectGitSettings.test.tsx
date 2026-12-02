@@ -404,7 +404,7 @@ describe('the worktree Docker icon', () => {
       orphans: [],
       warnings: [],
     },
-    project: { has_compose: true, files_source: 'root' as const, mapped_files: [], mapping_error: null, candidates: [] },
+    project: { has_compose: true, files_source: 'root' as const, mapped_files: [], mapping_error: null, candidates: [], files_in_use: [], root_file: null },
   });
 
   it('is shown only for a worktree whose path matches the worktree of a stack', async () => {

@@ -623,7 +623,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     saveWorkflowArtifactZip: vi.fn(() => Promise.resolve({ saved: true } as const)),
     onWorkflowEvent: vi.fn(() => () => undefined),
     dockerStatus: vi.fn(() =>
-      Promise.resolve(ok({ status: { engine: { available: true, reason: null, product: 'docker-desktop', context: 'desktop-linux', endpoint: null, remote: false, server_version: '27.3', compose_version: '2.29' }, stacks: [], orphans: [], warnings: [] }, project: { has_compose: true, files_source: 'root' as const, mapped_files: [], mapping_error: null, candidates: [] } })),
+      Promise.resolve(ok({ status: { engine: { available: true, reason: null, product: 'docker-desktop', context: 'desktop-linux', endpoint: null, remote: false, server_version: '27.3', compose_version: '2.29' }, stacks: [], orphans: [], warnings: [] }, project: { has_compose: true, files_source: 'root' as const, mapped_files: [], mapping_error: null, candidates: [], files_in_use: [], root_file: null } })),
     ),
     dockerUsage: vi.fn(() =>
       Promise.resolve(
@@ -646,6 +646,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     dockerUp: vi.fn(() => Promise.resolve(ok({ outcome: 'cancelled' as const }))),
     dockerDown: vi.fn(() => Promise.resolve(ok({ outcome: 'cancelled' as const }))),
     dockerOpenPort: vi.fn(() => Promise.resolve({ ok: true } as const)),
+    onDockerOutput: vi.fn(() => () => undefined),
     gitWorktrees: vi.fn(() =>
       Promise.resolve(ok({ available: true, reason: null, common_dir: '/p/.git', worktree_root: '/p/.worktrees', worktrees: [], truncated: false })),
     ),

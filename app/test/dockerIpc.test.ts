@@ -15,9 +15,11 @@ import {
   DOCKER_UP_APPLY_TIMEOUT_MS,
   dockerCleanApply,
   dockerDown,
+  dockerDownStream,
   dockerLogs,
   dockerStop,
   dockerUpApply,
+  dockerUpApplyStream,
   dockerUpPreview,
   parseDockerClean,
   parseDockerDown,
@@ -40,6 +42,7 @@ import {
   logsProblem,
   openablePortUrl,
   riskLine,
+  sinkFor,
   startStopProblem,
   stopDialog,
   stopPlan,
@@ -309,7 +312,7 @@ describe('the parsers', () => {
     expect(parseDockerStatus({ engine: ENGINE, stacks: [stack()], orphans: [] })).toMatchObject({ stacks: [{ project: 'app' }], orphans: [], warnings: [] });
     expect(typeof parseDockerStatus({ stacks: [] })).toBe('string');
     expect(typeof parseDockerStatus({ engine: ENGINE })).toBe('string');
-    expect(parseDockerProject({ has_compose: false })).toEqual({ has_compose: false, files_source: null, mapped_files: [], mapping_error: null, candidates: [] });
+    expect(parseDockerProject({ has_compose: false })).toEqual({ has_compose: false, files_source: null, mapped_files: [], mapping_error: null, candidates: [], files_in_use: [], root_file: null });
     expect(typeof parseDockerProject({})).toBe('string');
     expect(parseDockerUsage({ engine: ENGINE, projects: [{ images_bytes: 1 }] })).toMatchObject({ projects: [{ images_bytes: 1, volumes_bytes: null }] });
     expect(typeof parseDockerLogs({ engine: ENGINE, lines: [] })).toBe('string');
@@ -329,7 +332,7 @@ describe.skipIf(skip)('the status, usage and logs handlers', () => {
     const result = await handlers.status('proj-1');
     expect(result.ok && result.data.status.stacks).toHaveLength(1);
     expect(resolve).toHaveBeenCalledWith('proj-1');
-    expect(await joined()).toEqual(['docker status --path /work/proj one --orphans --json']);
+    expect(await joined()).toEqual(['docker status --path /work/proj one --orphans --json', 'docker project --path /work/proj one --json']);
   });
 
   it('[spec:docker-integration#S60] refuses an unknown project, a non-string id and a path-like id before spawning', async () => {
@@ -345,7 +348,7 @@ describe.skipIf(skip)('the status, usage and logs handlers', () => {
   it('[spec:docker-integration#S53] asks the project only when nothing runs, to tell "no compose file" apart', async () => {
     const empty = rig({ FAKE_DOCKER_STATUS: status({ stacks: [] }), FAKE_DOCKER_PROJECT: { has_compose: false } });
     const answer = await empty.handlers.status('proj-1');
-    expect(answer.ok && answer.data.project).toEqual({ has_compose: false, files_source: null, mapped_files: [], mapping_error: null, candidates: [] });
+    expect(answer.ok && answer.data.project).toEqual({ has_compose: false, files_source: null, mapped_files: [], mapping_error: null, candidates: [], files_in_use: [], root_file: null });
     expect(await joined()).toEqual(['docker status --path /work/proj one --orphans --json', 'docker project --path /work/proj one --json']);
   });
 
@@ -357,18 +360,23 @@ describe.skipIf(skip)('the status, usage and logs handlers', () => {
     expect(await joined()).toEqual(['docker status --path /work/proj one --orphans --json', 'docker project --path /work/proj one --json']);
   });
 
-  it('[spec:docker-integration#S53] does not read the project for a worktree stack without compose files', async () => {
-    const running = rig({ FAKE_DOCKER_STATUS: status({ stacks: [stack({ worktree: '/wt', config_files: [] })] }) });
-    const answer = await running.handlers.status('proj-1');
-    expect(answer.ok && answer.data.project).toBeNull();
-    expect(await argvLog()).toHaveLength(1);
+  it('[spec:docker-integration#S96] reads the project once, reuses it on a poll, and reads it again only when the tab asks', async () => {
+    const { handlers } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_PROJECT: { has_compose: true, files_source: 'root', files_in_use: ['compose.yaml'], root_file: 'compose.yaml' } });
+    const first = await handlers.status('proj-1');
+    expect(first.ok && first.data.project).toMatchObject({ files_source: 'root', files_in_use: ['compose.yaml'], root_file: 'compose.yaml' });
+    await handlers.status('proj-1');
+    await handlers.status('proj-1', false);
+    expect((await joined()).filter((line) => line.startsWith('docker project'))).toHaveLength(1);
+    await handlers.status('proj-1', true);
+    expect((await joined()).filter((line) => line.startsWith('docker project'))).toHaveLength(2);
   });
 
-  it('[spec:docker-integration#S53] skips the project read when every own stack has compose files', async () => {
-    const running = rig({ FAKE_DOCKER_STATUS: status() });
+  it('[spec:docker-integration#S96] reads the project of a checkout whose stacks all carry compose files, and of one without a stack', async () => {
+    const running = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_PROJECT: { has_compose: true, files_source: 'mapped', mapped_files: ['infra/compose.yml'], files_in_use: ['infra/compose.yml'] } });
     const answer = await running.handlers.status('proj-1');
-    expect(answer.ok && answer.data.project).toBeNull();
-    expect(await argvLog()).toHaveLength(1);
+    expect(answer.ok && answer.data.project?.files_in_use).toEqual(['infra/compose.yml']);
+    const idle = rig({ FAKE_DOCKER_STATUS: status({ stacks: [] }) });
+    expect((await idle.handlers.status('proj-1')).ok).toBe(true);
   });
 
   it('[spec:docker-integration#S53] reads usage through the CLI only', async () => {
@@ -663,14 +671,14 @@ describe.skipIf(skip)('up', () => {
     expect(result.ok && result.data.outcome).toBe('done');
     expect(boxes).toHaveLength(1);
     expect(boxes[0]!.message).toBe('Start fresh_app?');
-    expect(await joined()).toEqual(['docker up --path /work/proj one --json', `docker up --apply --path /work/proj one --project fresh_app --expect ${DIGEST} --json`]);
+    expect(await joined()).toEqual(['docker up --path /work/proj one --json', `docker up --apply --path /work/proj one --project fresh_app --expect ${DIGEST} --stream --json`]);
   });
 
   it('[spec:docker-integration#S76] applies the previewed project and digest for a known stack', async () => {
     const { handlers } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_UP: upBody(), FAKE_DOCKER_UP_APPLY: started }, [0]);
     await handlers.status('proj-1');
     await handlers.up('proj-1', 'app');
-    expect((await joined()).slice(-2)).toEqual(['docker up --path /work/proj one --project app --json', `docker up --apply --path /work/proj one --project app --expect ${DIGEST} --json`]);
+    expect((await joined()).slice(-2)).toEqual(['docker up --path /work/proj one --project app --json', `docker up --apply --path /work/proj one --project app --expect ${DIGEST} --stream --json`]);
   });
 
   it('[spec:docker-integration#S80] refuses, in main, a stack whose last status says shared_name, before any spawn', async () => {
@@ -817,7 +825,7 @@ describe.skipIf(skip)('down', () => {
     expect(result.ok && result.data.outcome).toBe('done');
     expect(boxes).toHaveLength(1);
     expect(boxes[0]!.message).toBe('Bring app down?');
-    expect((await joined()).slice(-2)).toEqual(['docker status --path /work/proj one --orphans --json', 'docker down --path /work/proj one --project app --json']);
+    expect((await joined()).slice(-2)).toEqual(['docker status --path /work/proj one --orphans --json', 'docker down --path /work/proj one --project app --stream --json']);
   });
 
   it('[spec:docker-integration#S76] brings down a worktree stack too', async () => {
@@ -825,7 +833,7 @@ describe.skipIf(skip)('down', () => {
     const { handlers } = rig({ FAKE_DOCKER_STATUS: status({ stacks: [stack(), wt] }), FAKE_DOCKER_DOWN: { ...downed, project: 'wt_stack' } }, [0]);
     await handlers.status('proj-1');
     expect((await handlers.down('proj-1', 'wt_stack')).ok).toBe(true);
-    expect((await joined()).at(-1)).toBe('docker down --path /work/proj one --project wt_stack --json');
+    expect((await joined()).at(-1)).toBe('docker down --path /work/proj one --project wt_stack --stream --json');
   });
 
   it('[spec:docker-integration#S76] runs no write when the dialog is cancelled', async () => {
@@ -873,5 +881,192 @@ describe.skipIf(skip)('down', () => {
       expect(boxes).toEqual([]);
     }
     expect((await joined()).some((line) => line.startsWith('docker down'))).toBe(false);
+  });
+});
+
+describe.skipIf(skip)('streamed up and down', () => {
+  const started = upBody({ applied: true, started: ['web', 'db'] });
+  const downed = { engine: ENGINE, project: 'app', working_dir: '/p', worktree: null, config_files: ['/p/compose.yaml'], stopped: ['web'], failed: [], volumes_kept: true };
+  const OP = '3f2b8c1e-9a4d-4f6e-8b7a-1c2d3e4f5a6b';
+
+  /** The messages the handlers push, in order, as the registration would send them to the invoking window. */
+  const sink = () => {
+    const sent: { projectId: string; operationId: string; line: string }[] = [];
+    return { sent, push: (message: { projectId: string; operationId: string; line: string }) => void sent.push(message) };
+  };
+
+  it('[spec:docker-integration#S91] pushes each compose line of an Up, in order, under the operation id, and returns the result with its counts', async () => {
+    const { handlers } = rig({ FAKE_DOCKER_UP: upBody(), FAKE_DOCKER_UP_APPLY: started, FAKE_DOCKER_STREAM_LINES: ['Pulling web', 'Container app-web-1  Started'], FAKE_DOCKER_STREAM_DROPPED: 3 }, [0]);
+    const { sent, push } = sink();
+    const result = await handlers.up('proj-1', null, OP, push);
+    expect(sent).toEqual([
+      { projectId: 'proj-1', operationId: OP, line: 'Pulling web' },
+      { projectId: 'proj-1', operationId: OP, line: 'Container app-web-1  Started' },
+    ]);
+    expect(result.ok && result.data.outcome === 'done' && result.data.body).toMatchObject({ applied: true, started: ['web', 'db'], output_lines: 2, output_dropped: 3 });
+  });
+
+  it('[spec:docker-integration#S91] keeps the preview as it was: no --stream, and the apply pins the previewed name and digest', async () => {
+    const { handlers } = rig({ FAKE_DOCKER_UP: upBody({ project: 'fresh_app' }), FAKE_DOCKER_UP_APPLY: started }, [0]);
+    await handlers.up('proj-1', null, OP, sink().push);
+    const lines = await joined();
+    expect(lines[0]).toBe('docker up --path /work/proj one --json');
+    expect(lines[1]).toBe(`docker up --apply --path /work/proj one --project fresh_app --expect ${DIGEST} --stream --json`);
+  });
+
+  it('[spec:docker-integration#S92] pushes each compose line of a Down and returns its result', async () => {
+    const { handlers } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_DOWN: downed, FAKE_DOCKER_STREAM_LINES: ['Container app-web-1  Removed', 'Network app_default  Removed'] }, [0]);
+    await handlers.status('proj-1');
+    const { sent, push } = sink();
+    const result = await handlers.down('proj-1', 'app', OP, push);
+    expect(sent.map((message) => message.line)).toEqual(['Container app-web-1  Removed', 'Network app_default  Removed']);
+    expect(result.ok && result.data.outcome === 'done' && result.data.body).toMatchObject({ project: 'app', stopped: ['web'], output_lines: 2 });
+  });
+
+  it('[spec:docker-integration#S94] a refusal before compose starts is one error line: the same failure as before, and no output', async () => {
+    const details = { reason: 'config_changed', unknown_key: 'dropped' };
+    const { handlers } = rig({ FAKE_DOCKER_UP: upBody(), FAKE_DOCKER_UP_APPLY_ERROR: { error: 'The configuration changed', exit_code: 4, details } }, [0]);
+    const { sent, push } = sink();
+    const refused = await handlers.up('proj-1', null, OP, push);
+    expect(sent).toEqual([]);
+    expect(!refused.ok && [refused.kind, refused.reason, refused.message, refused.exitCode, refused.details]).toEqual(['conflict', 'config_changed', 'The configuration changed', 4, {}]);
+  });
+
+  it('[spec:docker-integration#S94] a Down refused before compose starts is the same single-line failure', async () => {
+    const { handlers } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_DOWN_ERROR: { error: 'refused', exit_code: 3, details: { reason: 'compose_missing' } } }, [0]);
+    await handlers.status('proj-1');
+    const refused = await handlers.down('proj-1', 'app', OP, sink().push);
+    expect(!refused.ok && [refused.kind, refused.reason]).toEqual(['environment', 'compose_missing']);
+  });
+
+  it('[spec:docker-integration#S91] exit 1 with a result is a success that carries the failed services, as without --stream', async () => {
+    const failed = [{ project: 'app', kind: 'service', name: 'db', reason: 'exited' }];
+    const { handlers } = rig({ FAKE_DOCKER_UP: upBody(), FAKE_DOCKER_UP_APPLY: upBody({ applied: true, failed }), FAKE_DOCKER_STREAM_EXIT: 1 }, [0]);
+    const result = await handlers.up('proj-1', null, OP, sink().push);
+    expect(result.ok && result.outcome).toBe('findings');
+    expect(result.ok && result.data.outcome === 'done' && result.data.body.failed).toHaveLength(1);
+  });
+
+  it('refuses an operation id that is not a UUID before it spawns anything, and runs without pushing when none is given', async () => {
+    const { handlers, boxes } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_UP: upBody(), FAKE_DOCKER_UP_APPLY: started, FAKE_DOCKER_DOWN: downed }, [0]);
+    await handlers.status('proj-1');
+    for (const bad of ['', 'not-a-uuid', '../../etc', 7, null, `${OP}\n`]) {
+      expect((await handlers.up('proj-1', null, bad, sink().push)).ok, String(bad)).toBe(false);
+      expect((await handlers.down('proj-1', 'app', bad, sink().push)).ok, String(bad)).toBe(false);
+    }
+    expect(boxes).toEqual([]);
+    expect((await joined()).some((line) => line.startsWith('docker up') || line.startsWith('docker down'))).toBe(false);
+    const quiet = sink();
+    expect((await handlers.up('proj-1', null)).ok).toBe(true);
+    expect(quiet.sent).toEqual([]);
+  });
+
+  it('[spec:docker-integration#S91] a `--stream` argv is allowed for up and down only, and `up --stream` still names the canonical flags', () => {
+    expect(argvProblem(['docker', 'up', '--apply', '--path', '/p', '--project', 'app', '--expect', DIGEST, '--stream'])).toBeNull();
+    expect(argvProblem(['docker', 'down', '--path', '/p', '--project', 'app', '--stream'])).toBeNull();
+    expect(argvProblem(['docker', 'stop', '--path', '/p', '--stream'])).not.toBeNull();
+    expect(argvProblem(['docker', 'down', '--path', '/p', '--stream=1'])).not.toBeNull();
+  });
+
+  it('refuses a malformed name or digest for the streamed forms without spawning', async () => {
+    const ctx: CliContext = { binary: FAKE, cwd: root, env: { FAKE_DOCKER_LOG: logFile } };
+    expect((await dockerUpApplyStream(ctx, '/r', '--all', DIGEST, () => undefined)).ok).toBe(false);
+    expect((await dockerUpApplyStream(ctx, '/r', 'app', 'nope', () => undefined)).ok).toBe(false);
+    expect((await dockerDownStream(ctx, '/r', 'Bad Name', () => undefined)).ok).toBe(false);
+    expect(await argvLog()).toEqual([]);
+  });
+
+  it('stops a run that outlives its deadline and reports a timeout', async () => {
+    const spawn = vi.fn((options: { onEnd: (end: unknown) => void }) => ({ pid: 1, stop: () => options.onEnd({ kind: 'exited', code: null, signal: 'SIGTERM', stderr: '' }) }));
+    const result = await dockerDownStream({ binary: FAKE, cwd: root, timeoutMs: 20 }, '/r', 'app', () => undefined, spawn as never);
+    expect(!result.ok && result.kind).toBe('timeout');
+  });
+
+  it('reports a child that could not be started, and a stream that ended without a result, as problems', async () => {
+    const failing = (end: unknown) => vi.fn((options: { onEnd: (end: unknown) => void }) => {
+      queueMicrotask(() => options.onEnd(end));
+      return { pid: undefined, stop: () => undefined };
+    });
+    const ctx: CliContext = { binary: FAKE, cwd: root };
+    const missing = await dockerDownStream(ctx, '/r', 'app', () => undefined, failing({ kind: 'spawn-failed', detail: 'ENOENT: no such file' }) as never);
+    expect(!missing.ok && missing.kind).toBe('unavailable');
+    const empty = await dockerDownStream(ctx, '/r', 'app', () => undefined, failing({ kind: 'exited', code: 0, signal: null, stderr: '' }) as never);
+    expect(!empty.ok && empty.kind).toBe('contract-breach');
+  });
+
+  it('[spec:docker-integration#S96] reads the files in use and the root file from the project, and tolerates a CLI without them', () => {
+    expect(parseDockerProject({ has_compose: true, files_source: 'mapped', mapped_files: ['infra/a.yml'], files_in_use: ['infra/a.yml', 'compose.override.yml', 7], root_file: 'compose.yaml', candidates: ['compose.yaml', 'infra/a.yml'] })).toMatchObject({
+      files_in_use: ['infra/a.yml', 'compose.override.yml'],
+      root_file: 'compose.yaml',
+      candidates: ['compose.yaml', 'infra/a.yml'],
+    });
+    expect(parseDockerProject({ has_compose: true })).toMatchObject({ files_in_use: [], root_file: null });
+  });
+
+  it('[spec:docker-integration#S91] falls back to the plain call when an older CLI rejects --stream, with its refusal as an error line or on stderr', async () => {
+    for (const mode of ['json', 'plain']) {
+      await rm(logFile, { force: true });
+      const { handlers } = rig({ FAKE_DOCKER_UP: upBody(), FAKE_DOCKER_UP_APPLY: started, FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_DOWN: downed, FAKE_DOCKER_NO_STREAM: mode }, [0, 0]);
+      const { sent, push } = sink();
+      const up = await handlers.up('proj-1', null, OP, push);
+      expect(up.ok && up.data.outcome === 'done' && up.data.body.started, mode).toEqual(['web', 'db']);
+      await handlers.status('proj-1');
+      expect((await handlers.down('proj-1', 'app', OP, push)).ok, mode).toBe(true);
+      expect(sent, mode).toEqual([]);
+      const lines = await joined();
+      expect(lines.filter((line) => line.includes('--apply')), mode).toEqual([
+        `docker up --apply --path /work/proj one --project app --expect ${DIGEST} --stream --json`,
+        `docker up --apply --path /work/proj one --project app --expect ${DIGEST} --json`,
+      ]);
+      expect(lines.filter((line) => line.startsWith('docker down')), mode).toEqual([
+        'docker down --path /work/proj one --project app --stream --json',
+        'docker down --path /work/proj one --project app --json',
+      ]);
+    }
+  });
+
+  it('[spec:docker-integration#S93] forwards at most 5000 lines, strips format characters, and counts the rest as dropped', async () => {
+    const lines = ['a\u202eb\u200bc', ...Array.from({ length: 5004 }, (_, index) => `l${index}`)];
+    const { handlers } = rig({ FAKE_DOCKER_UP: upBody(), FAKE_DOCKER_UP_APPLY: started, FAKE_DOCKER_STREAM_LINES: lines, FAKE_DOCKER_STREAM_DROPPED: 2 }, [0]);
+    const { sent, push } = sink();
+    const result = await handlers.up('proj-1', null, OP, push);
+    expect(sent).toHaveLength(5000);
+    expect(sent[0]?.line).toBe('abc');
+    expect(result.ok && result.data.outcome === 'done' && result.data.body).toMatchObject({ output_dropped: 2 + 5 });
+  });
+
+  it('[spec:docker-integration#S100] hands a files_changed refusal of Down to the page', async () => {
+    const { handlers } = rig({ FAKE_DOCKER_STATUS: status(), FAKE_DOCKER_DOWN_ERROR: { error: 'files changed', exit_code: 4, details: { reason: 'files_changed', project: 'app', started_with: ['/p/a.yml'], current: ['/p/b.yml'] } } }, [0]);
+    await handlers.status('proj-1');
+    const refused = await handlers.down('proj-1', 'app', OP, sink().push);
+    expect(!refused.ok && [refused.kind, refused.reason, refused.details]).toEqual(['conflict', 'files_changed', {}]);
+  });
+
+  it('[spec:docker-integration#S101] words the root_file_ignored risk and keeps an unknown detail readable', () => {
+    expect(riskLine({ service: null, flag: 'root_file_ignored', detail: 'project.json maps infra/a.yml, infra/b.yml; compose.yaml at the root is not used' })).toBe(
+      'project.json maps infra/a.yml, infra/b.yml; the root compose.yaml is not used',
+    );
+    expect(riskLine({ service: null, flag: 'root_file_ignored', detail: null })).toBe('The root compose file is not used because project.json maps other files');
+  });
+
+  it('[spec:docker-integration#S100] reads the stacks a stop skipped', () => {
+    expect(parseDockerStop({ engine: ENGINE, stopped: [], skipped: [{ project: 'app', kind: 'stack', name: 'app', reason: 'files_changed', message: 'x' }, 5] })).toMatchObject({
+      skipped: [{ project: 'app', reason: 'files_changed' }],
+    });
+  });
+});
+
+describe('sinkFor', () => {
+  it('[spec:docker-integration#S91] sends only to the sender that invoked, and nothing to a destroyed one', () => {
+    const mine = { send: vi.fn(), isDestroyed: () => false };
+    const other = { send: vi.fn(), isDestroyed: () => false };
+    const gone = { send: vi.fn(), isDestroyed: () => true };
+    const message = { projectId: 'proj-1', operationId: '3f2b8c1e-9a4d-4f6e-8b7a-1c2d3e4f5a6b', line: 'x' };
+    sinkFor({ sender: mine })(message);
+    sinkFor({ sender: gone })(message);
+    sinkFor({})(message);
+    expect(mine.send).toHaveBeenCalledExactlyOnceWith('devteam:docker-output', message);
+    expect(other.send).not.toHaveBeenCalled();
+    expect(gone.send).not.toHaveBeenCalled();
   });
 });
