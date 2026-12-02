@@ -11,6 +11,12 @@
 bfaa46768271ffcb762e5fc33d606e75d7fc60a5:tests/test_direct_work.py:curl-auth-user:156
 bfaa46768271ffcb762e5fc33d606e75d7fc60a5:tests/test_direct_work.py:private-key:164
 
+# Reviewed 2026-12-02: synthetic AWS-shaped alphabet strings test review-detail redaction;
+# the Docker fixture explicitly uses "hunter2-not-real" to test streamed password redaction.
+ec7720fedf958b836e01e27a50951b761c73e35f:tests/test_execution_trace.py:aws-access-token:203
+ec7720fedf958b836e01e27a50951b761c73e35f:tests/test_execution_trace.py:aws-access-token:216
+4aaefec7ec9ec51b9ae5259ecf8240ea40324780:tests/test_docker_cli.py:generic-api-key:2002
+
 # Supabase publishable (anon) key: public by design, shipped in every client (ADR-0029)
 0d3721412ad6261fdec81e21cd17b2d67505deb9:scripts/lib/auth-config.json:generic-api-key:10
 cd58999348e63e9d64a797cf8bbf525832b4fa98:scripts/lib/auth-config.dev.json:generic-api-key:8
