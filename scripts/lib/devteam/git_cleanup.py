@@ -19,7 +19,6 @@ import hashlib
 import json
 import os
 import re
-import stat
 import subprocess
 import tempfile
 import time
@@ -46,7 +45,7 @@ _UNSAFE_NAME = re.compile("[\x00-\x1f\x7f]")
 _BRANCH_FORMAT = "%(refname)%1f%(objectname)%1f%(committerdate:unix)%1f%(worktreepath)"
 _DEFAULT_BODY = {
     "available": False, "reason": None, "applied": False, "default_branch": None, "digest": None,
-    "branches": [], "worktrees": [], "remote": {"integration": False, "reason": None, "repository": None, "branches": []},
+    "branches": [], "worktrees": [], "worktree_status": [], "remote": {"integration": False, "reason": None, "repository": None, "branches": []},
     "skipped": [], "unmerged_old": 0, "docker": {"checked": False, "reason": None},
     "idle_days": IDLE_DAYS, "old_days": OLD_DAYS, "results": [], "counts": {"done": 0, "skipped": 0, "failed": 0},
 }
@@ -287,21 +286,11 @@ def _pr_evidence(root):
 
 _REFLOG_WINDOW = 65536
 _TZ_RE = re.compile(r"^[+-]\d{4}$")
-#: Directory names whose ignored content is rebuilt by a tool, so it never blocks removing a worktree.
-REGENERABLE = frozenset({
-    "node_modules", "vendor", ".pnpm-store", "dist", "build", ".venv", "venv", "__pycache__", ".cache", ".next",
-    ".nuxt", ".turbo", "target", ".gradle", ".parcel-cache", ".phpunit.cache",
-    "bootstrap/cache", "storage/framework",
-})
-MAX_BLOCKERS = 10
-#: An ignored file is released when the main checkout holds a byte-identical copy at the same relative path.
-COPY_MAX_BYTES = 1048576
-COPY_MAX_FILES = 200
-#: Per-worktree budget for the whole ignored-content comparison: entries (files and directories) and seconds.
-TOTAL_MAX_ENTRIES = 2000
-TOTAL_MAX_SECONDS = 10.0
+#: Listing of the ignored files a worktree holds (informational only, never a blocker): how many paths are
+#: returned, and the time one worktree's listing may spend.
+IGNORED_LIST_MAX = 10
+IGNORED_LIST_SECONDS = 10.0
 _DIGITS = re.compile(rb"[0-9]+")
-_REGENERABLE_PARTS = [tuple(entry.split("/")) for entry in REGENERABLE]
 
 
 def _last_reflog_time(file):
@@ -374,131 +363,20 @@ def _ref_activity(common, name, root=None, sha=None):
     return stamp if stamp is not None else _tip_time(root, sha) if root else None
 
 
-def _regenerable(rec):
-    parts = rec.rstrip("/").split("/")
-    parts = parts if rec.endswith("/") else parts[:-1]
-    return any(tuple(parts[i:i + len(want)]) == want for want in _REGENERABLE_PARTS for i in range(len(parts)))
+def _ignored_listing(path):
+    """``(up to IGNORED_LIST_MAX relative paths, count, truncated)`` of the git-ignored entries in ``path``.
 
-
-def _main_checkout(path):
-    """The main worktree directory of the repository ``path`` belongs to; ``None`` when it cannot be told."""
-    common = git_read._common_dir(path)
-    if not common or os.path.basename(os.path.normpath(common)) != ".git":
-        return None
-    return os.path.dirname(os.path.normpath(common))
-
-
-def _inside(root, target):
-    root = os.path.realpath(root)
-    return os.path.realpath(target).startswith(root + os.sep)
-
-
-class _Budget:
-    """Entries and time one worktree's ignored-content comparison may spend; exhausted means "blocks"."""
-
-    def __init__(self):
-        self.entries = 0
-        self.deadline = time.monotonic() + TOTAL_MAX_SECONDS
-
-    def spend(self):
-        self.entries += 1
-        return self.entries <= TOTAL_MAX_ENTRIES and time.monotonic() < self.deadline
-
-
-def _read_regular(file):
-    """``(size, bytes)`` of the regular file ``file`` opened without following a final symlink, else ``None``."""
-    nofollow = getattr(os, "O_NOFOLLOW", 0)
-    if not nofollow:
-        return None
-    fd = os.open(file, os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0))
-    with os.fdopen(fd, "rb") as handle:
-        info = os.fstat(handle.fileno())
-        if not stat.S_ISREG(info.st_mode) or info.st_size > COPY_MAX_BYTES:
-            return None
-        return info.st_size, handle.read(COPY_MAX_BYTES + 1)
-
-
-def _identical_copy(worktree, main, rel):
-    """Whether ``rel`` is a regular file in both checkouts with the same bytes (size first, then SHA-256).
-
-    A symlink, a file over :data:`COPY_MAX_BYTES`, a missing counterpart, a main-side path that is or resolves
-    into the worktree file, or anything unreadable is "no".
+    Informational: ignored files never block removing a worktree. A directory that git collapses counts as one
+    entry. A listing that timed out, was cut, or cannot be read reports what was found with ``truncated`` true.
     """
-    if os.path.isabs(rel) or ".." in rel.split("/"):
-        return False
-    mine, theirs = os.path.join(worktree, rel), os.path.join(main, rel)
-    try:
-        if not (_inside(worktree, mine) and _inside(main, theirs)) or _inside(worktree, theirs):
-            return False
-        first, second = os.lstat(mine), os.lstat(theirs)
-        if not (stat.S_ISREG(first.st_mode) and stat.S_ISREG(second.st_mode)) or os.path.samefile(mine, theirs):
-            return False
-        if first.st_size != second.st_size or first.st_size > COPY_MAX_BYTES:
-            return False
-        one, two = _read_regular(mine), _read_regular(theirs)
-        if one is None or two is None or len(one[1]) > COPY_MAX_BYTES or len(two[1]) > COPY_MAX_BYTES:
-            return False
-        return hashlib.sha256(one[1]).digest() == hashlib.sha256(two[1]).digest()
-    except (OSError, ValueError):
-        return False
-
-
-def _unmatched(worktree, main, rec, budget):
-    """The paths of ignored ``rec`` (a file, or a collapsed directory) that main does not hold identically."""
-    if main is None or not budget.spend():
-        return [rec]
-    if not rec.endswith("/"):
-        return [] if _identical_copy(worktree, main, rec) else [rec]
-    if os.path.isabs(rec) or ".." in rec.split("/") or not _inside(worktree, os.path.join(worktree, rec)):
-        return [rec]
-    seen, bad = 0, []
-
-    def unreadable(error):
-        bad.append(os.path.relpath(error.filename or worktree, worktree).replace(os.sep, "/") + "/")
-
-    for here, dirs, names in os.walk(os.path.join(worktree, rec), followlinks=False, onerror=unreadable):
-        relhere = os.path.relpath(here, worktree).replace(os.sep, "/")
-        kept = []
-        for name in dirs:
-            sub = relhere + "/" + name + "/"
-            if os.path.islink(os.path.join(here, name)):
-                bad.append(sub.rstrip("/"))
-            elif not _regenerable(sub):
-                seen += 1
-                if seen > COPY_MAX_FILES or not budget.spend():
-                    return [rec]
-                kept.append(name)
-        dirs[:] = kept
-        for name in names:
-            sub = relhere + "/" + name
-            if _regenerable(sub):
-                continue
-            seen += 1
-            if seen > COPY_MAX_FILES or not budget.spend():
-                return [rec]
-            if not _identical_copy(worktree, main, sub):
-                bad.append(sub)
-    return bad
-
-
-def _has_ignored_files(path):
-    """The git-ignored paths that block removing the worktree, a falsy list when none do.
-
-    Content made only of regenerable directories does not block, nor does a file that main holds
-    byte-for-byte. A listing that cannot be read or was cut counts as blocking and returns ``True``.
-    """
+    started = time.monotonic()
     result = run_git(["status", "--porcelain=v2", "-z", "--ignored=matching", "--untracked-files=normal"], path,
-                     timeout=git_read.STATUS_TIMEOUT, worktree=True)
-    if result.timed_out:
-        raise Unavailable("timeout")
-    if not result.ok or result.truncated:
-        return True
-    main = _main_checkout(path)
-    blockers, budget = [], _Budget()
-    for rec in result.out.split("\0"):
-        if rec.startswith("! ") and not _regenerable(rec[2:]):
-            blockers.extend(_unmatched(path, main, rec[2:], budget))
-    return blockers
+                     timeout=min(git_read.STATUS_TIMEOUT, IGNORED_LIST_SECONDS), worktree=True)
+    if result.timed_out or not result.ok:
+        return [], 0, True
+    found = [rec[2:] for rec in result.out.split("\0") if rec.startswith("! ")]
+    truncated = bool(result.truncated) or time.monotonic() - started >= IGNORED_LIST_SECONDS
+    return [clean(p) for p in found[:IGNORED_LIST_MAX]], len(found), truncated
 
 
 def _running_stacks(deadline):
@@ -539,12 +417,13 @@ class Plan:
         self.target = None
         self.open_bases = set()
         self.open_prs_failed = False
+        self.entries = []
 
 
 def _digest(plan):
     material = {
         "default": plan.body["default_branch"],
-        "branches": sorted([b["name"], b["sha"]] for b in plan.body["branches"]),
+        "branches": sorted([b["name"], b["sha"], b["worktree"]] for b in plan.body["branches"]),
         "worktrees": sorted([k, w["reason"], w["branch"], w["head"]] for k, w in plan.worktrees.items()),
         "remote": sorted([r["name"], r["sha"], r["pr"]] for r in plan.body["remote"]["branches"] if r["deletable"]),
     }
@@ -593,6 +472,28 @@ def build_plan(args):
 
     # local branches
     stale_names = {}
+    deferred = []
+
+    def offer(name, sha, when, reason, number, worktree=None):
+        """Apply the branch rules; offer the branch or record why it is skipped."""
+        if reason == "merged" and evidence.failed:
+            _skip(body, "branch", name, "open_prs_unavailable")
+            return
+        if name in evidence.open_bases:
+            _skip(body, "branch", name, "open_pr_base")
+            return
+        if reason == "merged" or sha in default_shas:
+            activity = _ref_activity(common, name, ctx.root, sha)
+            if activity is None:
+                _skip(body, "branch", name, "activity_unknown")
+                return
+            if now - activity < IDLE_DAYS * 86400:
+                _skip(body, "branch", name, "recent_activity")
+                return
+        body["branches"].append({"name": clean(name), "sha": sha, "committed_at": _iso(when), "reason": reason,
+                                 "pr": number, "worktree": None})
+        plan.branches[name] = (sha, reason, None)
+
     for name in sorted(local):
         sha, when, checked_out = local[name]
         if name == default:
@@ -604,28 +505,28 @@ def build_plan(args):
             continue
         stale_names[name] = (reason, number)
         if checked_out:
-            _skip(body, "branch", name, "checked_out", clean(checked_out))
+            deferred.append((name, sha, when, reason, number, checked_out))
             continue
-        if reason == "merged" and evidence.failed:
-            _skip(body, "branch", name, "open_prs_unavailable")
-            continue
-        if name in evidence.open_bases:
-            _skip(body, "branch", name, "open_pr_base")
-            continue
-        if reason == "merged" or sha in default_shas:
-            activity = _ref_activity(common, name, ctx.root, sha)
-            if activity is None:
-                _skip(body, "branch", name, "activity_unknown")
-                continue
-            if now - activity < IDLE_DAYS * 86400:
-                _skip(body, "branch", name, "recent_activity")
-                continue
-        body["branches"].append({"name": clean(name), "sha": sha, "committed_at": _iso(when), "reason": reason,
-                                 "pr": number})
-        plan.branches[name] = (sha, reason)
+        offer(name, sha, when, reason, number)
 
     # worktrees
     _plan_worktrees(plan, ctx, stale_names, now)
+
+    # a branch checked out in a worktree that is itself offered leaves with it; any other checkout keeps it
+    for name, sha, when, reason, number, checked_out in deferred:
+        real = os.path.realpath(checked_out)
+        entry = plan.worktrees.get(real)
+        if entry is None or entry["reason"] != "stale" or entry["branch"] != name:
+            _skip(body, "branch", name, "checked_out", clean(checked_out))
+            continue
+        offer(name, sha, when, reason, number)
+        if name in plan.branches:
+            plan.branches[name] = (sha, reason, real)
+            next(b for b in body["branches"] if b["name"] == clean(name))["worktree"] = entry["path"]
+    body["branches"].sort(key=lambda b: b["name"])
+    for item in body["worktrees"]:
+        item["keeps_branch"] = bool(item["branch"]) and item["branch"] not in plan.branches
+    _worktree_status(plan, ctx, stale)
 
     # remote branches
     section = body["remote"]
@@ -657,6 +558,7 @@ def build_plan(args):
 def _plan_worktrees(plan, ctx, stale_names, now):
     body = plan.body
     entries = git_read.list_worktrees(ctx.root)
+    plan.entries = entries
     here = os.path.realpath(ctx.root)
     running, docker_info = None, None
     pending = []
@@ -672,10 +574,12 @@ def _plan_worktrees(plan, ctx, stale_names, now):
             _skip(body, "worktree", path, "locked", entry["locked_reason"])
             continue
         if entry["prunable"]:
-            plan.worktrees[real] = {"reason": "prunable", "branch": entry["branch"], "head": entry["head"]}
+            plan.worktrees[real] = {"reason": "prunable", "branch": entry["branch"], "head": entry["head"],
+                                    "path": clean(path)}
             body["worktrees"].append({"path": clean(path), "display_path": clean(git_read._display(path, ctx.root)),
                                       "branch": clean(entry["branch"]), "reason": "prunable", "pr": None,
-                                      "keeps_branch": bool(entry["branch"]) and entry["branch"] not in plan.branches})
+                                      "keeps_branch": False, "ignored_files": [], "ignored_count": 0,
+                                      "ignored_truncated": False})
             continue
         pending.append((entry, path, real))
     for entry, path, real in pending:
@@ -695,13 +599,6 @@ def _plan_worktrees(plan, ctx, stale_names, now):
             continue
         if any(status[k] for k in ("staged", "unstaged", "untracked", "conflicted")):
             _skip(body, "worktree", path, "dirty")
-            continue
-        blockers = _has_ignored_files(path)
-        if blockers:
-            listed = None if blockers is True else ", ".join(
-                clean(p) for p in blockers[:MAX_BLOCKERS]) + (
-                " (+{} more)".format(len(blockers) - MAX_BLOCKERS) if len(blockers) > MAX_BLOCKERS else "")
-            _skip(body, "worktree", path, "has_ignored_files", listed)
             continue
         activity = _admin_activity(path, entry["head"])
         if activity is None:
@@ -723,10 +620,35 @@ def _plan_worktrees(plan, ctx, stale_names, now):
             _skip(body, "worktree", path, "docker_stack_running", ", ".join(names))
             continue
         reason, number = stale_names.get(branch, (None, None))
-        plan.worktrees[real] = {"reason": "stale", "branch": branch, "head": entry["head"]}
+        listed, count, truncated = _ignored_listing(path)
+        plan.worktrees[real] = {"reason": "stale", "branch": branch, "head": entry["head"], "path": clean(path)}
         body["worktrees"].append({"path": clean(path), "display_path": clean(git_read._display(path, ctx.root)),
                                   "branch": clean(branch), "reason": "stale", "pr": number,
-                                  "keeps_branch": branch not in plan.branches})
+                                  "keeps_branch": True, "ignored_files": listed, "ignored_count": count,
+                                  "ignored_truncated": truncated})
+
+
+def _worktree_status(plan, ctx, stale):
+    """``body["worktree_status"]``: one entry per linked worktree, whether or not it is offered.
+
+    ``merged`` is the cleanup's own criterion for the worktree's branch, independent of idleness and dirt.
+    """
+    body = plan.body
+    offered = {w["path"] for w in body["worktrees"]}
+    why = {s["name"]: (s["reason"], s["detail"]) for s in body["skipped"] if s["kind"] == "worktree"}
+    for entry in plan.entries:
+        if entry["main"] or entry["bare"]:
+            continue
+        path, branch = clean(entry["path"]), entry["branch"]
+        merged, number = (None, None)
+        if branch and not entry["detached"]:
+            merged, number = stale(branch, entry["head"])
+        eligible = path in offered
+        reason, detail = (None, None) if eligible else why.get(path, (None, None))
+        body["worktree_status"].append({
+            "path": path, "display_path": clean(git_read._display(entry["path"], ctx.root)),
+            "branch": clean(branch) if branch and not entry["detached"] else None, "merged": merged, "pr": number,
+            "eligible": eligible, "reason": reason, "detail": detail})
 
 
 # ── apply ────────────────────────────────────────────────────────────────────
@@ -770,6 +692,8 @@ def _recheck_open_bases(plan):
 
 
 def _apply_worktrees(plan, selected, body, started):
+    """Remove the selected worktrees; returns the real paths removed (a prune counts too)."""
+    removed = set()
     prunable = {k for k, w in plan.worktrees.items() if w["reason"] == "prunable"}
     wanted_prunable = []
     for given in selected:
@@ -787,37 +711,32 @@ def _apply_worktrees(plan, selected, body, started):
         elif _deadline_left(started) <= 0:
             _result(body, "worktree", given, "skipped", "timeout")
         else:
-            try:
-                ignored = _has_ignored_files(real)
-            except Unavailable as exc:
-                _result(body, "worktree", given, "skipped", exc.reason or "git_failed")
-                continue
-            if ignored:
-                _result(body, "worktree", given, "skipped", "has_ignored_files")
-                continue
             done = run_git_write(["worktree", "remove", "--", real], plan.root, filters_for=real)
             if done.ok:
+                removed.add(real)
                 _result(body, "worktree", given, "done")
             else:
                 reason, detail = _failure(done)
                 _result(body, "worktree", given, "failed", reason, detail)
     if not wanted_prunable:
-        return
+        return removed
     # `git worktree prune` has no path filter: it removes every prunable entry, so the selection must cover them all.
     if {real for _given, real in wanted_prunable} != prunable:
         for given, _real in wanted_prunable:
             _result(body, "worktree", given, "skipped", "prune_is_all_or_nothing")
-        return
+        return removed
     done = run_git_write(["worktree", "prune"], plan.root)
     for given, _real in wanted_prunable:
         if done.ok:
+            removed.add(_real)
             _result(body, "worktree", given, "done", "pruned")
         else:
             reason, detail = _failure(done)
             _result(body, "worktree", given, "failed", reason, detail)
+    return removed
 
 
-def _apply_branches(plan, selected, body, started):
+def _apply_branches(plan, selected, body, started, removed):
     open_bases = _recheck_open_bases(plan) if any(n in plan.branches for n in selected) else set()
     for name in selected:
         if _UNSAFE_NAME.search(name):
@@ -826,7 +745,10 @@ def _apply_branches(plan, selected, body, started):
         if name not in plan.branches:
             _result(body, "branch", name, "skipped", "not_in_preview")
             continue
-        sha, reason = plan.branches[name]
+        sha, reason, worktree = plan.branches[name]
+        if worktree is not None and worktree not in removed:
+            _result(body, "branch", name, "skipped", "checked_out")
+            continue
         if _deadline_left(started) <= 0:
             _result(body, "branch", name, "skipped", "timeout")
             continue
@@ -998,8 +920,8 @@ def cmd_cleanup(args, emitter):
                          hint="Preview again and review the new list.", details={"reason": "preview_stale"})
     body["applied"] = True
     started = time.monotonic()
-    _apply_worktrees(plan, worktrees, body, started)
-    _apply_branches(plan, branches, body, started)
+    removed = _apply_worktrees(plan, worktrees, body, started)
+    _apply_branches(plan, branches, body, started, removed)
     _apply_remote(plan, remotes, body, started)
     counts = body["counts"]
     return body, "{} done, {} skipped, {} failed".format(counts["done"], counts["skipped"], counts["failed"])

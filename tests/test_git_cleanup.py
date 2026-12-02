@@ -401,16 +401,165 @@ class UnmergedWorktreeTest(CleanupCase):
         self.assertTrue(self.exists("refs/heads/unmerged-work"))
         self.assertEqual(body["branches"], [])
 
-    def test_keeps_branch_is_true_whenever_the_branch_is_not_offered_for_deletion(self):
+    def test_keeps_branch_is_false_when_the_worktrees_branch_is_offered_with_it(self):
         # Arrange
-        self.idle_worktree("stale")
+        wt = self.idle_worktree("stale")
+        self.age_ref("wt-stale")
         # Act
         body = self.preview()
-        # Assert (the worktree's own branch is checked out there, so it survives this run)
-        self.assertEqual(self.skipped(body)[("branch", "wt-stale")], "checked_out")
-        for item in body["worktrees"]:
-            self.assertEqual(item["keeps_branch"], item["branch"] not in self.names(body["branches"]))
+        # Assert
+        self.assertEqual(self.names(body["branches"]), ["wt-stale"])
+        self.assertFalse(body["worktrees"][0]["keeps_branch"])
+        self.assertEqual(body["branches"][0]["worktree"], str(wt))
+
+
+class WorktreeBranchTest(CleanupCase):
+    def stale_pair(self, name="pair"):
+        wt = self.idle_worktree(name)
+        self.age_ref("wt-" + name)
+        return wt
+
+    def test_a_merged_idle_worktree_and_its_branch_are_offered_together(self):
+        # Arrange
+        wt = self.stale_pair()
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual([(b["name"], b["reason"], b["worktree"]) for b in body["branches"]],
+                         [("wt-pair", "merged", str(wt))])
+        self.assertEqual([(w["path"], w["keeps_branch"]) for w in body["worktrees"]], [(str(wt), False)])
+        self.assertNotIn(("branch", "wt-pair"), self.skipped(body))
+
+    def test_apply_removes_the_worktree_before_its_branch(self):
+        # Arrange
+        wt = self.stale_pair()
+        # Act
+        result = self.apply(branch=["wt-pair"], worktree=[wt])
+        # Assert
+        self.assertEqual(self.results(result), {("worktree", str(wt)): ("done", None),
+                                                ("branch", "wt-pair"): ("done", None)})
+        self.assertEqual([r["kind"] for r in result["results"]], ["worktree", "branch"])
+        self.assertFalse(wt.exists())
+        self.assertFalse(self.exists("refs/heads/wt-pair"))
+
+    def test_the_branch_is_kept_when_its_worktree_was_not_selected(self):
+        # Arrange
+        wt = self.stale_pair()
+        # Act
+        result = self.apply(branch=["wt-pair"])
+        # Assert
+        self.assertEqual(self.results(result)[("branch", "wt-pair")], ("skipped", "checked_out"))
+        self.assertTrue(wt.exists())
+        self.assertTrue(self.exists("refs/heads/wt-pair"))
+
+    def test_the_branch_is_kept_when_the_worktree_removal_fails(self):
+        # Arrange
+        wt = self.stale_pair()
+        real = git_cleanup.run_git_write
+
+        def failing(args, cwd, **kw):
+            if args[:2] == ["worktree", "remove"]:
+                return git_cleanup.WriteResult(1, "fatal: cannot remove")
+            return real(args, cwd, **kw)
+
+        # Act
+        with unittest.mock.patch.object(git_cleanup, "run_git_write", side_effect=failing):
+            result = self.apply(branch=["wt-pair"], worktree=[wt])
+        # Assert
+        self.assertEqual(self.results(result)[("worktree", str(wt))][0], "failed")
+        self.assertEqual(self.results(result)[("branch", "wt-pair")], ("skipped", "checked_out"))
+        self.assertTrue(self.exists("refs/heads/wt-pair"))
+
+    def test_a_branch_still_obeys_its_own_idle_rule_when_its_worktree_is_offered(self):
+        # Arrange
+        wt = self.idle_worktree("fresh")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
         self.assertTrue(body["worktrees"][0]["keeps_branch"])
+        self.assertEqual(self.skipped(body)[("branch", "wt-fresh")], "recent_activity")
+
+    def test_a_branch_in_a_worktree_that_is_not_offered_stays_checked_out(self):
+        # Arrange
+        wt = self.stale_pair("busy")
+        (wt / "scratch.txt").write_text("x\n", encoding="utf-8")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("branch", "wt-busy")], "checked_out")
+        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "dirty")
+        self.assertEqual(body["branches"], [])
+
+    def test_a_branch_checked_out_in_the_main_checkout_stays_checked_out(self):
+        # Arrange
+        self.branch("here", merged=True)
+        sh(self.repo, "checkout", "-q", "here")
+        # Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(self.skipped(body)[("branch", "here")], "checked_out")
+
+    def test_the_digest_covers_the_branch_to_worktree_link(self):
+        # Arrange
+        self.stale_pair()
+        args = self.ns()
+        git_cleanup.git_read._DEADLINE[0] = None
+        plan = git_cleanup.build_plan(args)
+        before = git_cleanup._digest(plan)
+        # Act
+        plan.body["branches"][0]["worktree"] = "/elsewhere"
+        # Assert
+        self.assertNotEqual(git_cleanup._digest(plan), before)
+        self.assertEqual(before, plan.body["digest"])
+
+    def test_worktree_status_reports_merged_unmerged_and_detached_worktrees(self):
+        # Arrange
+        merged = self.stale_pair("done")
+        unmerged = self.add_worktree("work", branch="unmerged-work")
+        self.commit(unmerged, "u.txt", "u", "unmerged work")
+        self.age(unmerged)
+        squashed = self.add_worktree("squash", branch="squashed")
+        sha = self.commit(squashed, "s.txt", "s", "squash work")
+        self.age(squashed)
+        self.pr(9, "squashed", sha)
+        detached = self.idle_worktree("loose")
+        sh(detached, "checkout", "-q", "--detach")
+        # Act
+        body = self.preview()
+        # Assert
+        status = {w["path"]: w for w in body["worktree_status"]}
+        self.assertEqual(len(status), 4)
+        self.assertEqual((status[str(merged)]["merged"], status[str(merged)]["eligible"],
+                          status[str(merged)]["reason"]), ("merged", True, None))
+        self.assertEqual((status[str(unmerged)]["merged"], status[str(unmerged)]["eligible"]), (None, True))
+        self.assertEqual((status[str(squashed)]["merged"], status[str(squashed)]["pr"]), ("pr_merged", 9))
+        self.assertEqual((status[str(detached)]["branch"], status[str(detached)]["merged"],
+                          status[str(detached)]["eligible"], status[str(detached)]["reason"]),
+                         (None, None, False, "no_branch"))
+        self.assertEqual(status[str(merged)]["display_path"], ".worktrees/done")
+        self.assertEqual(status[str(merged)]["branch"], "wt-done")
+
+    def test_worktree_status_carries_the_skip_reason_and_detail_of_a_merged_blocked_worktree(self):
+        # Arrange
+        locked = self.stale_pair("held")
+        sh(self.repo, "worktree", "lock", "--reason", "in use", str(locked))
+        dirty = self.stale_pair("messy")
+        (dirty / "scratch.txt").write_text("x\n", encoding="utf-8")
+        # Act
+        body = self.preview()
+        # Assert
+        status = {w["path"]: w for w in body["worktree_status"]}
+        self.assertEqual((status[str(locked)]["merged"], status[str(locked)]["eligible"],
+                          status[str(locked)]["reason"], status[str(locked)]["detail"]),
+                         ("merged", False, "locked", "in use"))
+        self.assertEqual((status[str(dirty)]["merged"], status[str(dirty)]["reason"]), ("merged", "dirty"))
+
+    def test_worktree_status_is_empty_without_linked_worktrees(self):
+        # Arrange / Act
+        body = self.preview()
+        # Assert
+        self.assertEqual(body["worktree_status"], [])
 
 
 class NeverOfferedTest(CleanupCase):
@@ -981,209 +1130,78 @@ class PullRequestBaseTest(CleanupCase):
 
 
 class WorktreeSafetyTest(CleanupCase):
-    def test_a_worktree_with_git_ignored_files_is_not_offered(self):
-        # Arrange
-        wt = self.add_worktree("ign")
-        (self.repo / ".git" / "info" / "exclude").write_text("local.env\n", encoding="utf-8")
-        (wt / "local.env").write_text("SECRET=1\n", encoding="utf-8")
-        self.age(wt)
-        # Act
-        body = self.preview()
-        result = self.apply(worktree=[wt])
-        # Assert
-        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "has_ignored_files")
-        self.assertEqual(body["worktrees"], [])
-        self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "not_in_preview"))
-        self.assertTrue((wt / "local.env").exists())
-
-    def test_only_regenerable_ignored_directories_do_not_block_the_removal(self):
-        # Arrange
-        wt = self.add_worktree("deps")
-        (self.repo / ".git" / "info" / "exclude").write_text("node_modules/\n__pycache__/\n", encoding="utf-8")
-        (wt / "node_modules" / "pkg").mkdir(parents=True)
-        (wt / "node_modules" / "pkg" / "index.js").write_text("x\n", encoding="utf-8")
-        (wt / "src").mkdir()
-        (wt / "src" / "__pycache__").mkdir()
-        (wt / "src" / "__pycache__" / "a.pyc").write_text("x\n", encoding="utf-8")
-        self.age(wt)
-        # Act
-        body = self.preview()
-        result = self.apply(worktree=[wt])
-        # Assert
-        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
-        self.assertEqual(self.results(result)[("worktree", str(wt))], ("done", None))
-
-    def test_an_ignored_secret_beside_regenerable_content_blocks_and_is_listed(self):
-        # Arrange
-        wt = self.add_worktree("mixed")
-        (self.repo / ".git" / "info" / "exclude").write_text("node_modules/\n.env\n*.sqlite\n", encoding="utf-8")
-        (wt / "node_modules").mkdir()
-        (wt / "node_modules" / "x.js").write_text("x\n", encoding="utf-8")
-        (wt / ".env").write_text("SECRET=1\n", encoding="utf-8")
-        (wt / "app.sqlite").write_text("db\n", encoding="utf-8")
-        self.age(wt)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual(body["worktrees"], [])
-        entry = [s for s in body["skipped"] if s["name"] == str(wt)][0]
-        self.assertEqual(entry["reason"], "has_ignored_files")
-        self.assertIn(".env", entry["detail"])
-        self.assertIn("app.sqlite", entry["detail"])
-        self.assertNotIn("node_modules", entry["detail"])
-        self.assertTrue((wt / ".env").exists())
-
-    def ignored_worktree(self, patterns):
-        wt = self.add_worktree("copy")
-        (self.repo / ".git" / "info" / "exclude").write_text(patterns, encoding="utf-8")
-        return wt
-
     def put(self, root, rel, text):
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
 
-    def detail_of(self, body, wt):
-        return [s for s in body["skipped"] if s["name"] == str(wt)][0]
+    def ignored_worktree(self, patterns, name="ign"):
+        wt = self.add_worktree(name)
+        (self.repo / ".git" / "info" / "exclude").write_text(patterns, encoding="utf-8")
+        return wt
 
-    def test_laravel_caches_alone_do_not_block(self):
+    def test_ignored_files_do_not_block_and_are_listed_then_removed_with_the_worktree(self):
         # Arrange
-        wt = self.ignored_worktree("**/bootstrap/cache/*.php\n**/storage/framework/\n.phpunit.cache/\n")
-        self.put(wt, "apps/api/bootstrap/cache/packages.php", "x")
-        self.put(wt, "apps/api/storage/framework/views/a.php", "x")
-        self.put(wt, "apps/api/tests/.phpunit.cache/r.json", "x")
-        self.age(wt)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
-
-    def test_an_env_identical_to_the_main_checkout_does_not_block(self):
-        # Arrange
-        wt = self.ignored_worktree(".env\n")
-        self.put(self.repo, ".env", "SECRET=1\n")
+        wt = self.ignored_worktree(".env\nstorage/logs/\n*.pem\n")
         self.put(wt, ".env", "SECRET=1\n")
+        self.put(wt, "storage/logs/app.log", "x\n")
+        self.put(wt, "key.pem", "k\n")
         self.age(wt)
         # Act
         body = self.preview()
         result = self.apply(worktree=[wt])
         # Assert
-        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
+        item = body["worktrees"][0]
+        self.assertEqual(item["path"], str(wt))
+        self.assertEqual(sorted(item["ignored_files"]), [".env", "key.pem", "storage/logs/"])
+        self.assertEqual((item["ignored_count"], item["ignored_truncated"]), (3, False))
+        self.assertNotIn("has_ignored_files", [s["reason"] for s in body["skipped"]])
         self.assertEqual(self.results(result)[("worktree", str(wt))], ("done", None))
+        self.assertFalse(wt.exists())
 
-    def test_an_env_that_differs_from_the_main_checkout_blocks_and_is_listed(self):
+    def test_a_worktree_without_ignored_files_reports_an_empty_listing(self):
+        # Arrange
+        self.idle_worktree("plain")
+        # Act
+        item = self.preview()["worktrees"][0]
+        # Assert
+        self.assertEqual((item["ignored_files"], item["ignored_count"], item["ignored_truncated"]), ([], 0, False))
+
+    def test_the_ignored_listing_is_capped_but_the_count_is_not(self):
+        # Arrange
+        wt = self.ignored_worktree("*.tmp\n")
+        for number in range(13):
+            self.put(wt, "f{}.tmp".format(number), "x")
+        self.age(wt)
+        # Act
+        item = self.preview()["worktrees"][0]
+        # Assert
+        self.assertEqual(len(item["ignored_files"]), git_cleanup.IGNORED_LIST_MAX)
+        self.assertEqual((item["ignored_count"], item["ignored_truncated"]), (13, False))
+
+    def test_an_exhausted_listing_budget_is_reported_as_truncated(self):
         # Arrange
         wt = self.ignored_worktree(".env\n")
-        self.put(self.repo, ".env", "SECRET=1\n")
-        self.put(wt, ".env", "SECRET=2\n")
+        self.put(wt, ".env", "x")
+        self.age(wt)
+        # Act
+        with unittest.mock.patch.object(git_cleanup, "IGNORED_LIST_SECONDS", 0.0):
+            item = self.preview()["worktrees"][0]
+        # Assert
+        self.assertTrue(item["ignored_truncated"])
+        self.assertEqual(item["path"], str(wt))
+
+    def test_uncommitted_changes_still_block_beside_ignored_files(self):
+        # Arrange
+        wt = self.ignored_worktree(".env\n")
+        self.put(wt, ".env", "x")
+        self.put(wt, "scratch.txt", "x")
         self.age(wt)
         # Act
         body = self.preview()
         # Assert
         self.assertEqual(body["worktrees"], [])
-        found = self.detail_of(body, wt)
-        self.assertEqual((found["reason"], found["detail"]), ("has_ignored_files", ".env"))
-
-    def test_an_ignored_directory_is_released_only_when_every_file_matches_main(self):
-        # Arrange
-        same, differs = self.add_worktree("same"), self.add_worktree("differs")
-        (self.repo / ".git" / "info" / "exclude").write_text("keys/\n", encoding="utf-8")
-        for root in (self.repo, same, differs):
-            self.put(root, "keys/a.pem", "A")
-            self.put(root, "keys/sub/b.pem", "B")
-        self.put(differs, "keys/sub/b.pem", "CHANGED")
-        self.age(same)
-        self.age(differs)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual([w["path"] for w in body["worktrees"]], [str(same)])
-        self.assertEqual(self.detail_of(body, differs)["detail"], "keys/sub/b.pem")
-
-    def test_a_symlink_never_counts_as_a_copy(self):
-        # Arrange
-        wt = self.ignored_worktree(".env\nlink/\n")
-        self.put(self.repo, ".env", "SECRET=1\n")
-        os.symlink(str(self.repo / ".env"), str(wt / ".env"))
-        self.age(wt)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual(body["worktrees"], [])
-        self.assertEqual(self.detail_of(body, wt)["detail"], ".env")
-
-    def test_a_file_missing_in_main_or_over_the_size_cap_blocks(self):
-        # Arrange
-        wt = self.ignored_worktree("only-here.txt\nbig.bin\n")
-        self.put(wt, "only-here.txt", "x")
-        self.put(self.repo, "big.bin", "y" * (git_cleanup.COPY_MAX_BYTES + 1))
-        self.put(wt, "big.bin", "y" * (git_cleanup.COPY_MAX_BYTES + 1))
-        self.age(wt)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual(sorted(self.detail_of(body, wt)["detail"].split(", ")), ["big.bin", "only-here.txt"])
-
-    def test_the_copy_comparison_runs_again_before_the_remove(self):
-        # Arrange
-        wt = self.ignored_worktree(".env\n")
-        self.put(self.repo, ".env", "SECRET=1\n")
-        self.put(wt, ".env", "SECRET=1\n")
-        self.age(wt)
-        digest = self.preview()["digest"]
-        real = git_cleanup._has_ignored_files
-        calls = []
-
-        def late(path):
-            calls.append(path)
-            if len(calls) > 1:
-                self.put(wt, ".env", "SECRET=changed\n")
-            return real(path)
-
-        # Act
-        with unittest.mock.patch.object(git_cleanup, "_has_ignored_files", side_effect=late):
-            result = self.apply(digest=digest, worktree=[wt])
-        # Assert
-        self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "has_ignored_files"))
-        self.assertTrue((wt / ".env").exists())
-
-    def test_ignored_files_are_checked_again_before_the_remove(self):
-        # Arrange
-        wt = self.idle_worktree("stale")
-        real = git_cleanup._has_ignored_files
-        calls = []
-        digest = self.preview()["digest"]
-
-        def late(path):
-            calls.append(path)
-            return len(calls) > 1 or real(path)
-
-        # Act
-        with unittest.mock.patch.object(git_cleanup, "_has_ignored_files", side_effect=late):
-            result = self.apply(digest=digest, worktree=[wt])
-        # Assert
-        self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "has_ignored_files"))
-        self.assertTrue(wt.exists())
-
-    def test_an_unreadable_ignored_listing_at_the_remove_reports_its_own_reason(self):
-        # Arrange
-        wt = self.idle_worktree("stale")
-        real = git_cleanup._has_ignored_files
-        calls = []
-        digest = self.preview()["digest"]
-
-        def late(path):
-            calls.append(path)
-            if len(calls) > 1:
-                raise git_cleanup.Unavailable("git_failed")
-            return real(path)
-
-        # Act
-        with unittest.mock.patch.object(git_cleanup, "_has_ignored_files", side_effect=late):
-            result = self.apply(digest=digest, worktree=[wt])
-        # Assert
-        self.assertEqual(self.results(result)[("worktree", str(wt))], ("skipped", "git_failed"))
-        self.assertTrue(wt.exists())
+        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "dirty")
 
     def test_a_relative_worktree_value_is_rejected(self):
         # Arrange
@@ -1248,19 +1266,6 @@ class WorktreeSafetyTest(CleanupCase):
 
 
 class ReviewFixesTest(CleanupCase):
-    def put(self, root, rel, text):
-        target = root / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
-
-    def ignored_worktree(self, patterns, name="rv"):
-        wt = self.add_worktree(name)
-        (self.repo / ".git" / "info" / "exclude").write_text(patterns, encoding="utf-8")
-        return wt
-
-    def detail_of(self, body, wt):
-        return [s for s in body["skipped"] if s["name"] == str(wt)][0]
-
     def test_a_malformed_timestamp_is_unreadable_without_a_crash(self):
         # Arrange
         bad = self.tmp / "reflog-bad"
@@ -1291,132 +1296,6 @@ class ReviewFixesTest(CleanupCase):
         body = self.preview()
         # Assert
         self.assertEqual(self.skipped(body)[("worktree", str(wt))], "recent_activity")
-
-    def test_a_file_named_like_a_regenerable_directory_blocks(self):
-        # Arrange
-        wt = self.ignored_worktree("build\n")
-        self.put(wt, "build", "hand made\n")
-        self.age(wt)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual(self.detail_of(body, wt)["detail"], "build")
-
-    def test_a_nested_regenerable_path_does_not_block(self):
-        # Arrange
-        wt = self.ignored_worktree("**/bootstrap/cache/\n")
-        self.put(wt, "x/bootstrap/cache/a.php", "x")
-        self.age(wt)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
-
-    def test_tmp_and_coverage_are_not_regenerable_unless_main_holds_the_same_files(self):
-        # Arrange
-        wt = self.ignored_worktree("tmp/\ncoverage/\n")
-        self.put(wt, "tmp/dump.sql", "data")
-        self.put(wt, "coverage/report.txt", "r")
-        self.age(wt)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual(sorted(self.detail_of(body, wt)["detail"].split(", ")),
-                         ["coverage/report.txt", "tmp/dump.sql"])
-        # Arrange (identical in main)
-        self.put(self.repo, "tmp/dump.sql", "data")
-        self.put(self.repo, "coverage/report.txt", "r")
-        # Act / Assert
-        self.assertEqual([w["path"] for w in self.preview()["worktrees"]], [str(wt)])
-
-    def test_more_than_the_file_cap_blocks_even_when_all_match(self):
-        # Arrange
-        wt = self.ignored_worktree("keys/\n")
-        for root in (self.repo, wt):
-            for number in range(git_cleanup.COPY_MAX_FILES + 1):
-                self.put(root, "keys/f{}.pem".format(number), "k")
-        self.age(wt)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual(self.detail_of(body, wt)["detail"], "keys/")
-
-    def test_directories_count_against_the_cap(self):
-        # Arrange
-        wt = self.ignored_worktree("keys/\n")
-        for number in range(git_cleanup.COPY_MAX_FILES + 1):
-            (wt / "keys" / "d{}".format(number)).mkdir(parents=True)
-        self.age(wt)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual(self.detail_of(body, wt)["detail"], "keys/")
-
-    def test_an_exhausted_total_budget_blocks(self):
-        # Arrange
-        wt = self.ignored_worktree("a.pem\n")
-        self.put(self.repo, "a.pem", "k")
-        self.put(wt, "a.pem", "k")
-        self.age(wt)
-        # Act
-        with unittest.mock.patch.object(git_cleanup, "TOTAL_MAX_ENTRIES", 0):
-            body = self.preview()
-        # Assert
-        self.assertEqual(self.detail_of(body, wt)["detail"], "a.pem")
-
-    def test_an_unreadable_directory_blocks(self):
-        # Arrange
-        wt = self.ignored_worktree("keys/\n")
-        self.put(wt, "keys/locked/a.pem", "k")
-        self.put(self.repo, "keys/locked/a.pem", "k")
-        self.age(wt)
-        real_walk = os.walk
-
-        def denied(top, **kw):
-            yield from real_walk(top, **{**kw, "onerror": None})
-            kw["onerror"](OSError(13, "denied", os.path.join(str(top), "locked")))
-
-        # Act
-        with unittest.mock.patch.object(git_cleanup.os, "walk", side_effect=denied):
-            body = self.preview()
-        # Assert
-        self.assertEqual(self.detail_of(body, wt)["detail"], "keys/locked/")
-
-    def test_a_main_side_symlink_into_the_worktree_blocks(self):
-        # Arrange
-        wt = self.ignored_worktree(".env\n")
-        self.put(wt, ".env", "SECRET=1\n")
-        os.symlink(str(wt / ".env"), str(self.repo / ".env"))
-        self.age(wt)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual(self.detail_of(body, wt)["detail"], ".env")
-
-    def test_without_o_nofollow_a_copy_is_never_confirmed_and_nothing_raises(self):
-        # Arrange
-        wt = self.ignored_worktree(".env\n")
-        self.put(self.repo, ".env", "SECRET=1\n")
-        self.put(wt, ".env", "SECRET=1\n")
-        self.age(wt)
-        # Act
-        with unittest.mock.patch.object(git_cleanup.os, "O_NOFOLLOW", create=True, new=0):
-            same = git_cleanup._identical_copy(str(wt), str(self.repo), ".env")
-            body = self.preview()
-        # Assert
-        self.assertFalse(same)
-        self.assertEqual(self.detail_of(body, wt)["detail"], ".env")
-
-    def test_a_hard_link_to_the_same_file_is_not_a_copy(self):
-        # Arrange
-        wt = self.ignored_worktree(".env\n")
-        self.put(wt, ".env", "SECRET=1\n")
-        os.link(str(wt / ".env"), str(self.repo / ".env"))
-        self.age(wt)
-        # Act
-        body = self.preview()
-        # Assert
-        self.assertEqual(self.detail_of(body, wt)["detail"], ".env")
 
     def test_apply_refuses_when_activity_appears_after_the_preview(self):
         # Arrange
