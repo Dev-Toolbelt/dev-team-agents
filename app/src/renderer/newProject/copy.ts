@@ -22,6 +22,12 @@ export const COPY = {
     title: (workflow: string) => `New project: ${workflow}`,
     intro: 'Fill in everything below, press Start, and the steps run on their own.',
     unknownType: 'This version of the CLI does not offer that project type.',
+    name: {
+      label: 'Project name',
+      note: 'Only shown in this app. Leave it empty to use the folder name.',
+      notSaved: 'The project name was not saved',
+      notListed: 'The project did not show up in the list after its setup. Rename it from its settings.',
+    },
     status: {
       ok: 'ready',
       problem: 'needs attention',
@@ -98,8 +104,8 @@ export const COPY = {
   },
   run: {
     back: 'Projects',
-    title: (workflow: string) => workflow,
     project: 'Project',
+    locked: 'Not started yet',
     progress: (current: number, total: number) => `Step ${current} of ${total}`,
     stop: 'Stop',
     stopTitle: 'Stop this workflow?',
@@ -197,6 +203,12 @@ export const COPY = {
   resume: {
     none: (path: string) => `${path} has no workflow run to resume.`,
     title: 'Resume a workflow',
+    intro: 'Projects with a workflow that has not finished. Pick one to see its steps and continue.',
+    empty: 'No registered project has a workflow to resume.',
+    loading: 'the list of workflows',
+    progress: (done: number, total: number) => `${done} of ${total} steps done`,
+    upgrade: 'Recorded by an earlier version of this workflow: it continues from the first new step.',
+    openFailed: 'The workflow could not be opened',
   },
   markdown: { label: 'Document' },
 } as const;

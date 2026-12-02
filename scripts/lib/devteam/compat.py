@@ -476,7 +476,7 @@ MUTATING = {
 READ_ONLY = {
     ("workflow", "list"): "reads the workflow definitions",
     ("workflow", "preflight"): "checks whether a run could start; writes nothing",
-    ("workflow", "status"): "reads the stored run record",
+    ("workflow", "status"): "reads the stored run record (with --all, every registered project's)",
     ("workflow", "artifact"): "reads the documents a step produced",
     ("path",): "resolves store locations; creates nothing",
     ("version",): "reports installed versions and the compat block",

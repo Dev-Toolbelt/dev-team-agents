@@ -32,6 +32,8 @@ import type {
   WorkflowRecordedAnswer,
   WorkflowRecordStep,
   WorkflowRunRecord,
+  WorkflowRunRow,
+  WorkflowRunRows,
   WorkflowStatus,
   WorkflowStepStatus,
   WorkflowSubstepStatus,
@@ -260,7 +262,26 @@ function recordStep(raw: unknown): WorkflowRecordStep | string {
     message: text(raw['message']),
     ...(choices !== undefined ? { choices } : {}),
     ...(preview !== undefined ? { preview } : {}),
+    events: storedEvents(raw['events'], stepId),
   };
+}
+
+/** Event kinds a record stores so a reopened run shows what each step did. */
+const STORED_EVENTS: ReadonlySet<string> = new Set(['activity', 'substep', 'finding']);
+
+/**
+ * The events a record kept, tagged with their step and parsed like the live stream's. One that does
+ * not parse is left out: the record is shown, not repaired, and one bad line must not hide the run.
+ */
+function storedEvents(raw: unknown, step: string): readonly WorkflowEvent[] {
+  if (!Array.isArray(raw)) return [];
+  const out: WorkflowEvent[] = [];
+  for (const entry of raw as unknown[]) {
+    if (!isRecord(entry) || typeof entry['event'] !== 'string' || !STORED_EVENTS.has(entry['event'])) continue;
+    const event = parseWorkflowEvent({ ...entry, step });
+    if (event !== null && typeof event !== 'string') out.push(event);
+  }
+  return out;
 }
 
 function stringMap(raw: unknown): Readonly<Record<string, string>> {
@@ -316,6 +337,7 @@ export function parseWorkflowStatus(body: Record<string, unknown>): WorkflowStat
     options: stringMap(raw['options']),
     answers: recordedAnswers(raw['answers']),
     steps,
+    resumable: raw['resumable'] === true,
   };
   return { run: record };
 }
@@ -608,6 +630,40 @@ export function workflowStatus(context: CliContext, path: string): Promise<Opera
   return run(context, ['workflow', 'status', '--path', path], parseWorkflowStatus);
 }
 
+/** `workflow status --all`: every registered project that holds a run record. */
+export function workflowRuns(context: CliContext): Promise<OperationResult<WorkflowRunRows>> {
+  return run(context, ['workflow', 'status', '--all'], parseWorkflowRunRows);
+}
+
+export function parseWorkflowRunRows(body: Record<string, unknown>): WorkflowRunRows | string {
+  if (!Array.isArray(body['runs'])) return 'no `runs` array';
+  const runs: WorkflowRunRow[] = [];
+  for (const entry of body['runs'] as unknown[]) {
+    if (!isRecord(entry)) return 'a run row is not an object';
+    const projectId = entry['project_id'];
+    const path = entry['path'];
+    if (typeof projectId !== 'string' || projectId === '' || typeof path !== 'string' || path === '') {
+      return 'a run row has no string `project_id` and `path`';
+    }
+    const count = (value: unknown): number => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0);
+    const started = seconds(entry['started_at']);
+    const finished = seconds(entry['finished_at']);
+    runs.push({
+      project_id: projectId,
+      path,
+      workflow: id(entry['workflow']),
+      run_id: id(entry['run_id']),
+      status: text(entry['status']),
+      resumable: entry['resumable'] === true,
+      steps_done: count(entry['steps_done']),
+      steps_total: count(entry['steps_total']),
+      started_at: started ?? null,
+      finished_at: finished ?? null,
+    });
+  }
+  return { runs };
+}
+
 export function workflowArtifacts(context: CliContext, path: string, step: string): Promise<OperationResult<WorkflowArtifacts>> {
   const problem = folderProblem(path);
   if (problem !== null) return refused('workflow artifact', problem);
@@ -707,6 +763,10 @@ export function startWorkflowRun(
   const args = runArgs(invocation);
   const refusal = argvProblem(args);
   if (refusal !== null) return refusal;
+  // A refusal before the first step (a resume the CLI will not continue, a failed preflight) ends
+  // the stream with `{"event": "error", "error", "hint"}` and exit 2, with nothing on stderr. Its
+  // sentence is what the person needs, so it stands in for the stderr tail the end is told by.
+  let streamError: string | null = null;
   return spawnStream({
     binary: context.binary,
     cwd: context.cwd,
@@ -714,11 +774,31 @@ export function startWorkflowRun(
     ...(context.declarationFile !== undefined ? { declarationFile: context.declarationFile } : {}),
     args,
     onEvent: (raw) => {
+      if (raw['event'] === 'error') {
+        streamError = streamRefusal(raw);
+        return;
+      }
       const event = parseWorkflowEvent(raw);
       if (event === null) return;
       if (typeof event === 'string') handlers.onInvalid(event);
       else handlers.onEvent(event);
     },
-    onEnd: handlers.onEnd,
+    // Appended, not swapped in: the end is told by the last stderr line, and a real stderr stays above it.
+    onEnd: (end) =>
+      handlers.onEnd(streamError !== null && end.kind === 'exited' ? { ...end, stderr: [end.stderr.trimEnd(), streamError].filter((part) => part !== '').join('\n') } : end),
   });
+}
+
+/** The one-line sentence of the stream's terminal `error` event: its error, then its hint. */
+export function streamRefusal(raw: Record<string, unknown>): string | null {
+  // Whitespace collapses to one space; any other control or format character (bidi included) goes.
+  const plain = (value: unknown): string | null => {
+    if (typeof value !== 'string') return null;
+    const line = value.replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+    return line === '' ? null : line.slice(0, MAX_TEXT);
+  };
+  const error = plain(raw['error']);
+  if (error === null) return null;
+  const hint = plain(raw['hint']);
+  return hint === null ? error : `${error}. ${hint}`;
 }

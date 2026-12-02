@@ -5,7 +5,8 @@ step arguments, runs the steps in order and keeps the last run of a project as
 ``workflow-run.json`` in the project's machine-local state directory (a machine-local record, see
 ``paths.MACHINE_LOCAL_RECORDS``): step states, timestamps, provider, repository, the bind ``mode`` (a record
 written without it means ``auto``), the resolved intake ``options``, the ``answers`` given to approval
-steps (ADR-0086) and the input paths as copied into the project. It holds no token and no file content.
+steps (ADR-0086), the input paths as copied into the project and each step's reported events, redacted again
+on the way in (ADR-0086 § 4). It holds no token and no file content.
 
 Three seams belong to other modules and are reached through ``Seams``:
 
@@ -276,7 +277,7 @@ def _validate_definition(data, name):
                 ok = artifact.get("doc") in docs
             if ok and "ext" in artifact and not (isinstance(artifact["ext"], str) and _EXT.match(artifact["ext"])):
                 ok = False
-            if ok and "show" in artifact and not isinstance(artifact["show"], bool):
+            if ok and any(flag in artifact and not isinstance(artifact[flag], bool) for flag in ("show", "inline")):
                 ok = False
             if not ok:
                 bad("step {!r} has an artifact naming an unknown document or an unsafe path".format(sid))
@@ -632,6 +633,104 @@ def _new_record(definition, provider, repository, visibility, mode=DEFAULT_MODE,
     }
 
 
+#: Events the record keeps per step so a run reopened later shows what each step did: the same
+#: shapes the live stream carries, replayed by the app. Bounded per step and per line.
+KEPT_EVENTS = ("activity", "substep", "finding")
+KEPT_EVENTS_PER_STEP = 300
+KEPT_MESSAGE_CHARS = 2000
+#: Seconds between two saves of the record for events alone; a step change always saves.
+EVENT_SAVE_INTERVAL = 2.0
+
+
+#: The keys each kept event keeps (without ``event`` and ``step``); anything else is dropped.
+KEPT_KEYS = {
+    "activity": ("level", "message", "detail"),
+    "substep": ("id", "title", "status", "message"),
+    "finding": ("finding", "fixed"),
+}
+#: Strings other than an activity's ``message`` and ``detail`` (ids, titles, a finding's fields).
+KEPT_SHORT_CHARS = 500
+
+
+def _kept_text(value, limit, block=False):
+    """A string redacted and cut the way the trace's excerpts are; any other value as it is."""
+    if not isinstance(value, str):
+        return value
+    from . import tasks
+
+    return (tasks.clean_block if block else tasks.clean_line)(value, limit)
+
+
+def _kept_event(event):
+    """The stored copy of a stream event, or ``None`` when it is not kept.
+
+    The record outlives the stream, so a copy is not trusted to its producer's redaction: every
+    string goes through ``tasks.clean_line`` / ``clean_block`` (secrets redacted, invisible
+    characters deleted, length capped) and only the keys the app reads are kept.
+    """
+    if not isinstance(event, dict) or event.get("event") not in KEPT_EVENTS:
+        return None
+    kind = event["event"]
+    kept = {"event": kind}
+    for key in KEPT_KEYS[kind]:
+        if key not in event:
+            continue
+        value = event[key]
+        if key == "finding" and isinstance(value, dict):
+            value = {k: _kept_text(v, KEPT_SHORT_CHARS) for k, v in value.items()
+                     if isinstance(k, str) and (v is None or isinstance(v, (str, bool, int)))}
+        elif kind == "activity" and key in ("message", "detail"):
+            value = _kept_text(value, KEPT_MESSAGE_CHARS, block=key == "detail")
+        else:
+            value = _kept_text(value, KEPT_SHORT_CHARS)
+        kept[key] = value
+    return kept
+
+
+def upgrade_point(recorded_ids, definition_ids):
+    """Where a stored run meets a definition that gained steps.
+
+    ``None`` when the ids are the same; the index of the first step the definition added when the
+    recorded ids are the definition's in the same order with steps missing; ``-1`` when they cannot
+    be matched (a step removed, renamed or moved). Every step from that index on runs again: a step
+    after an added one may depend on what the added one writes (ADR-0086 § 4).
+    """
+    recorded_ids, definition_ids = list(recorded_ids), list(definition_ids)
+    if recorded_ids == definition_ids:
+        return None
+    position = 0
+    for step_id in definition_ids:
+        if position < len(recorded_ids) and recorded_ids[position] == step_id:
+            position += 1
+    if position != len(recorded_ids) or len(set(recorded_ids)) != len(recorded_ids):
+        return -1
+    return next(i for i, (a, b) in enumerate(zip(recorded_ids + [None], definition_ids)) if a != b)
+
+
+def _upgraded_steps(stored_steps, definition, at):
+    """The stored steps before ``at``, then fresh pending entries for every step from ``at`` on."""
+    fresh = _new_record(definition, None, None, "private")["steps"]
+    kept = []
+    for entry, defined in zip(stored_steps[:at], definition["steps"][:at]):
+        kept.append(dict(entry, title=defined["title"], approx_minutes=defined.get("approx_minutes")))
+    return kept + fresh[at:]
+
+
+def resumable(data):
+    """Whether ``devteam workflow run --resume`` continues this stored run instead of refusing."""
+    if not isinstance(data, dict) or not isinstance(data.get("steps"), list):
+        return False
+    try:
+        definition = load_definition(data.get("workflow"))
+    except DevteamError:
+        return False
+    recorded = [e.get("id") if isinstance(e, dict) else None for e in data["steps"]]
+    point = upgrade_point(recorded, [s["id"] for s in definition["steps"]])
+    if point == -1:
+        return False
+    return point is not None or data.get("status") != "completed"
+
+
 def _step_view(record_step):
     return {k: record_step[k] for k in ("id", "title", "approx_minutes", "status")}
 
@@ -774,9 +873,14 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
 
     stored = RunRecord.load(root) if resume else RunRecord(root)
     mode_locked = False
-    resuming = bool(
-        resume and stored.data and stored.data.get("workflow") == name and stored.data.get("status") != "completed"
-    )
+    resuming = bool(resume and stored.data and stored.data.get("workflow") == name and resumable(stored.data))
+    upgraded_from = None
+    if resume and stored.data and stored.data.get("workflow") == name and not resuming:
+        if stored.data.get("status") != "completed":
+            raise UsageError(
+                "the workflow's steps changed since this run started",
+                hint="Start a new run instead of resuming this one.",
+            )
     if resuming:
         provider = provider or stored.data.get("provider")
         repository = repository or stored.data.get("repository")
@@ -788,11 +892,13 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
                 hint="Start a new run instead of resuming this one.",
             )
         recorded = [e.get("id") if isinstance(e, dict) else None for e in stored.data.get("steps") or []]
-        if recorded != [s["id"] for s in definition["steps"]]:
-            raise UsageError(
-                "the workflow's steps changed since this run started",
-                hint="Start a new run instead of resuming this one.",
-            )
+        point = upgrade_point(recorded, [s["id"] for s in definition["steps"]])
+        if point is not None:
+            # `resumable` already refused an unmatched list; this one only gained steps.
+            upgraded_from = definition["steps"][point]
+            # The protected-files baseline and `inputs_ignored` stay the original run's: taking them
+            # again would accept whatever a failed step left behind (a `.git/config` remote, a hook).
+            stored.data["steps"] = _upgraded_steps(stored.data["steps"], definition, point)
         # The bind happens early in the project step and is never redone, so the recorded mode is
         # the one in use from that moment, whether or not the rest of the step finished.
         mode_locked = bool(mode and mode != stored_mode and _is_bound(root))
@@ -831,6 +937,29 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
     ctx = Context(root, data["provider"], data["repository"], data["visibility"], record, definition,
                   data.get("inputs") or {}, data["mode"])
     steps_by_id = {s["id"]: s for s in definition["steps"]}
+    entries_by_id = {e["id"]: e for e in data["steps"]}
+    stream = emit
+    last_save = [time.monotonic()]
+
+    def record_and_emit(event):
+        """The stream, plus the copy the record keeps of a step's activity, parts and findings."""
+        kept = _kept_event(event)
+        entry = entries_by_id.get(event.get("step")) if kept is not None else None
+        if entry is not None:
+            target = entry.setdefault("events", [])
+            target.append(kept)
+            del target[:-KEPT_EVENTS_PER_STEP]
+            if time.monotonic() - last_save[0] >= EVENT_SAVE_INTERVAL:
+                last_save[0] = time.monotonic()
+                try:
+                    record.save()
+                except (DevteamError, OSError):
+                    # A log line is not worth a step: the save at the step's end is the one that counts.
+                    pass
+        stream(event)
+
+    emit = record_and_emit  # noqa: F841 - `tagged` and `finish` below call it
+
     emit({"event": "run", "workflow": name, "run_id": data["run_id"],
           "steps": [_step_view(s) for s in data["steps"]]})
     if mode_locked:
@@ -855,10 +984,16 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         if should_stop():
             return finish("stdin-closed")
         step = steps_by_id[entry["id"]]
-        entry.update(status="running", started_at=_now(), finished_at=None, message=None)
+        # A step that runs again keeps only this attempt's events.
+        entry.update(status="running", started_at=_now(), finished_at=None, message=None, events=[])
         record.save()
         emit({"event": "step", "step": entry["id"], "status": "running",
               "started_at": entry["started_at"], "finished_at": None, "message": None})
+        if upgraded_from is not None and upgraded_from["id"] == entry["id"]:
+            # On the step itself: the app reads activity per step, and a line with no step is dropped.
+            emit({"event": "activity", "step": entry["id"], "level": "warn",
+                  "message": "The workflow gained steps since this run started; it continues from {}, and every "
+                             "step from there on runs again.".format(upgraded_from["title"])})
 
         def tagged(event, step_id=entry["id"]):
             emit(dict(event, step=step_id))
@@ -1204,7 +1339,46 @@ def status(root):
     record = RunRecord.load(root)
     if record.data is None:
         return {"run": None}
-    return {"run": {key: value for key, value in record.data.items() if key not in INTERNAL_RECORD_KEYS}}
+    run = {key: value for key, value in record.data.items() if key not in INTERNAL_RECORD_KEYS}
+    run["resumable"] = resumable(record.data)
+    return {"run": run}
+
+
+def status_all(entries):
+    """One row per registered project that holds a run record, for a picker of runs to resume.
+
+    ``entries`` is the registry's ``{project_id: entry}``; a project whose folder is gone or whose
+    record cannot be read is left out rather than failing the list.
+    """
+    rows = []
+    for project_id, entry in sorted(entries.items(), key=lambda kv: kv[1].get("path", "")):
+        path = entry.get("path")
+        if not isinstance(path, str) or not Path(path).is_dir():
+            continue
+        try:
+            # The folder must still be the registered project: another checkout at the same path
+            # has its own id, and its record is not this row's.
+            if (project.load(Path(path)) or {}).get("project_id") != project_id:
+                continue
+            data = RunRecord.load(path).data
+        except (DevteamError, OSError):
+            continue
+        if data is None:
+            continue
+        steps = [s for s in data["steps"] if isinstance(s, dict)]
+        rows.append({
+            "project_id": project_id,
+            "path": path,
+            "workflow": data.get("workflow"),
+            "run_id": data.get("run_id"),
+            "status": data.get("status"),
+            "resumable": resumable(data),
+            "steps_done": sum(1 for s in steps if s.get("status") == "done"),
+            "steps_total": len(steps),
+            "started_at": data.get("started_at"),
+            "finished_at": data.get("finished_at"),
+        })
+    return {"runs": rows}
 
 
 def _inside_real(root, path):
@@ -1272,7 +1446,9 @@ def artifact(root, step_id):
         suffix = Path(rel).suffix.lstrip(".").lower()
         entry = {"key": _artifact_key(item), "path": rel,
                  "kind": {"md": "markdown", "html": "html"}.get(suffix, suffix or "file"), "content": None}
-        if suffix in ("md", "html", "txt"):
+        # `inline: false`: listed with its actions, its text not shown in the step (the layouts'
+        # Markdown summary, which the page beside it shows better).
+        if suffix in ("md", "html", "txt") and item.get("inline") is not False:
             entry["content"] = _read_text_artifact(full)
         found.append(entry)
     return {"step": step_id, "status": next(

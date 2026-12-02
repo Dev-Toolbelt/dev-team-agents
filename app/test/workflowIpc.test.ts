@@ -267,6 +267,22 @@ describe.skipIf(skip)('a folder main never handed out', () => {
     await handlers.chooseWorkflowFolder();
     expect(calls.dialogs[0]?.properties).toEqual(['openDirectory', 'createDirectory']);
   });
+
+  it('accepts a listed resumable run\'s folder for that run only, never to start a new one', async () => {
+    const { handlers, calls } = harness({ record: true });
+    const listed = await handlers.workflowRuns();
+    expect(listed).toMatchObject({ ok: true, data: { runs: [{ project_id: 'p1', path: project, resumable: true }, { project_id: 'p2' }, { project_id: 'p3' }] } });
+    expect(calls.dialogs).toEqual([]);
+    expect(await handlers.workflowStatus(project)).toMatchObject({ ok: true, data: { run: { workflow: 'static-site', resumable: false } } });
+    expect(await handlers.workflowSnapshot(project)).toBeNull();
+    // A new run needs the folder dialog: the registry's list is not the person's choice.
+    expect(await handlers.workflowDetect(project)).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.workflowPreflight(request({ path: project }))).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.workflowStart(request({ path: project }))).toMatchObject({ started: false });
+    // Not absolute, or not resumable: never accepted.
+    expect(await handlers.workflowStatus('relative/elsewhere')).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.workflowStatus(`${project}-done`)).toMatchObject({ ok: false, kind: 'refused' });
+  });
 });
 
 describe.skipIf(skip)('client files', () => {

@@ -404,6 +404,7 @@ const bridge: DevteamBridge = {
     ipcRenderer.invoke(CHANNELS.workflowAnswer, text(projectPath), text(step), text(choice), text(notes)),
   workflowSnapshot: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowSnapshot, text(projectPath)),
   workflowStatus: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowStatus, text(projectPath)),
+  workflowRuns: () => ipcRenderer.invoke(CHANNELS.workflowRuns),
   workflowArtifact: (projectPath: string, step: string) => ipcRenderer.invoke(CHANNELS.workflowArtifact, text(projectPath), text(step)),
   revealWorkflowArtifact: (projectPath: string, step: string, key: string) =>
     ipcRenderer.invoke(CHANNELS.revealWorkflowArtifact, text(projectPath), text(step), text(key)),

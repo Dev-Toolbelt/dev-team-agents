@@ -207,9 +207,10 @@ class OgImageStepTest(unittest.TestCase):
 
     def test_the_image_is_shown_and_its_tags_and_source_are_required_but_hidden(self):
         by_key = {a["key"]: a for a in self.step["artifacts"]}
-        self.assertEqual(list(by_key), ["og-image", "og-tags", "og-image-source"])
+        self.assertEqual(list(by_key), ["og-image", "og-image-png", "og-tags", "og-image-source"])
         self.assertEqual({k: (a["beside"], a["path"], a.get("show", True)) for k, a in by_key.items()},
-                         {"og-image": ("brand-guide", "og-image/og-image.png", True),
+                         {"og-image": ("brand-guide", "og-image", True),
+                          "og-image-png": ("brand-guide", "og-image/og-image.png", False),
                           "og-tags": ("brand-guide", "og-image/og-tags.html", False),
                           "og-image-source": ("brand-guide", "og-image/og-image.svg", False)})
 
@@ -804,6 +805,13 @@ class DefinitionValidationTest(unittest.TestCase):
             with self.subTest(key=key, value=value):
                 self.assertRefused(definition)
 
+    def test_artifact_flags_are_booleans(self):
+        for flag in ("show", "inline"):
+            definition = self.definition()
+            definition["steps"][5]["artifacts"][0][flag] = "no"
+            with self.subTest(flag=flag):
+                self.assertRefused(definition)
+
     def test_the_shipped_logo_kit_commit_is_limited(self):
         commit = workflow.load_definition("static-site")["steps"][4]["commit"]
         self.assertEqual(commit["extensions"], ["svg", "png", "ico"])
@@ -1225,6 +1233,175 @@ class ResumeAndRecordTest(StoreTestCase):
         self.assertEqual(len(warns), 1)
         self.assertIn("bind type cannot change", warns[0]["message"])
 
+    def old_completed_record(self):
+        """A run finished under an earlier static-site: no content map and nothing after the layouts."""
+        self.interrupted_run()
+        record = workflow.RunRecord.load(self.root)
+        dropped = ("content-map", "approval", "prototype", "site-plan")
+        record.data["steps"] = [dict(s, status="done", started_at=1, finished_at=2)
+                                for s in record.data["steps"] if s["id"] not in dropped]
+        record.data["status"] = "completed"
+        record.data.pop("options", None)
+        self.assertTrue(record.save())
+
+    def test_a_run_recorded_by_an_older_definition_resumes_from_the_first_added_step(self):
+        self.old_completed_record()
+        self.assertTrue(workflow.status(self.root)["run"]["resumable"])
+        events = []
+        seams = self.new_seams()
+        seams.has_commits, seams.origin = True, "acme/site"
+        result = workflow.run(self.root, "static-site", **self.kwargs(
+            seams, events, provider=None, repository=None, inputs=None, resume=True))
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
+        # Every step from the first added one runs again: the layouts after it may read what it writes.
+        self.assertEqual([c[0] for c in seams.calls], ["content-map", "logo-kit", "design-system", "og-image", "layout"])
+        run = workflow.status(self.root)["run"]
+        self.assertEqual([s["id"] for s in run["steps"]], [s["id"] for s in workflow.load_definition("static-site")["steps"]])
+        self.assertEqual([s["status"] for s in run["steps"][:3]], ["done"] * 3)
+        warns = [e["message"] for e in events if e["event"] == "activity" and e.get("level") == "warn"]
+        self.assertTrue(any("continues from Content map" in w for w in warns), warns)
+
+    def test_a_completed_run_of_the_current_definition_is_not_resumable(self):
+        self.interrupted_run()
+        record = workflow.RunRecord.load(self.root)
+        record.data["status"] = "completed"
+        for step in record.data["steps"]:
+            step["status"] = "done"
+        self.assertTrue(record.save())
+        self.assertFalse(workflow.status(self.root)["run"]["resumable"])
+
+    def test_upgrade_point(self):
+        cases = [
+            (["a", "b"], ["a", "b"], None),
+            (["a", "c"], ["a", "b", "c"], 1),
+            (["a", "b"], ["a", "b", "c"], 2),
+            (["b", "a"], ["a", "b", "c"], -1),
+            (["a", "x"], ["a", "b"], -1),
+            (["a", "a"], ["a", "b", "a"], -1),
+            ([], ["a"], 0),
+        ]
+        for recorded, defined, expected in cases:
+            with self.subTest(recorded=recorded, defined=defined):
+                self.assertEqual(workflow.upgrade_point(recorded, defined), expected)
+
+    def test_each_step_keeps_what_it_reported_and_a_rerun_keeps_only_its_own(self):
+        self.interrupted_run()
+        steps = {s["id"]: s for s in workflow.status(self.root)["run"]["steps"]}
+        self.assertEqual([e["event"] for e in steps["project"]["events"]], ["substep"])
+        self.assertNotIn("step", steps["project"]["events"][0])
+        self.assertEqual([e["message"] for e in steps["logo-kit"]["events"]], ["ran logo-kit"])
+        self.resume()
+        steps = {s["id"]: s for s in workflow.status(self.root)["run"]["steps"]}
+        self.assertEqual([e["message"] for e in steps["logo-kit"]["events"]], ["ran logo-kit"])
+        self.assertEqual([e["message"] for e in steps["layouts"]["events"]], ["ran layout"])
+
+    def test_kept_events_are_redacted_bounded_and_keep_only_known_keys(self):
+        long = workflow._kept_event({"event": "activity", "step": "x", "level": "info", "message": "y" * 5000,
+                                     "detail": "z" * 5000, "extra": "dropped"})
+        self.assertLessEqual(len(long["message"]), workflow.KEPT_MESSAGE_CHARS)
+        self.assertLessEqual(len(long["detail"]), workflow.KEPT_MESSAGE_CHARS)
+        self.assertEqual(set(long), {"event", "level", "message", "detail"})
+        secret = "ghp_" + "a" * 36
+        finding = workflow._kept_event({"event": "finding", "step": "x", "fixed": True,
+                                        "finding": {"message": "token " + secret, "hint": "h" * 900, "nested": {"x": 1}}})
+        self.assertNotIn(secret, json.dumps(finding))
+        self.assertLessEqual(len(finding["finding"]["hint"]), workflow.KEPT_SHORT_CHARS)
+        self.assertNotIn("nested", finding["finding"])
+        self.assertIs(finding["fixed"], True)
+        self.assertIsNone(workflow._kept_event({"event": "step", "step": "x"}))
+        self.assertIsNone(workflow._kept_event({"event": "prompt"}))
+
+    def test_a_step_keeps_at_most_its_cap_of_events(self):
+        seams = self.new_seams()
+        original = seams.namespace.headless.run_command
+
+        def chatty(provider, command, args, cwd, emit, should_stop, profile=None):
+            for n in range(workflow.KEPT_EVENTS_PER_STEP + 25):
+                emit({"event": "activity", "message": "line {}".format(n), "level": "info"})
+            return original(provider, command, args, cwd, emit, should_stop, profile)
+
+        seams.namespace.headless.run_command = chatty
+        workflow.run(self.root, "static-site", **self.kwargs(seams, []))
+        briefing = {s["id"]: s for s in workflow.status(self.root)["run"]["steps"]}["briefing"]
+        self.assertEqual(len(briefing["events"]), workflow.KEPT_EVENTS_PER_STEP)
+        self.assertEqual(briefing["events"][-1]["message"], "ran brief")
+
+    def test_a_failed_save_between_step_changes_does_not_fail_the_step(self):
+        seams = self.new_seams()
+        original = seams.namespace.headless.run_command
+        real_save = workflow.RunRecord.save
+        failing = {"on": False}
+
+        def flaky(record):
+            if failing["on"]:
+                raise OSError("disk hiccup")
+            return real_save(record)
+
+        def logging(provider, command, args, cwd, emit, should_stop, profile=None):
+            # Only the saves an activity line triggers fail; the step's own saves still work.
+            failing["on"] = True
+            try:
+                emit({"event": "activity", "message": "working", "level": "info"})
+            finally:
+                failing["on"] = False
+            return original(provider, command, args, cwd, emit, should_stop, profile)
+
+        seams.namespace.headless.run_command = logging
+        with mock.patch.object(workflow, "EVENT_SAVE_INTERVAL", 0), mock.patch.object(workflow.RunRecord, "save", flaky):
+            result = workflow.run(self.root, "static-site", **self.kwargs(seams, []))
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
+        briefing = {s["id"]: s for s in workflow.status(self.root)["run"]["steps"]}["briefing"]
+        self.assertEqual(briefing["status"], "done")
+        self.assertEqual([e["message"] for e in briefing["events"]], ["working", "ran brief"])
+
+    def test_a_refused_resume_leaves_the_stored_record_unchanged(self):
+        self.old_completed_record()
+        record_path = Path(project.state_dir(self.root)) / "workflow-run.json"
+        before = record_path.read_text()
+        seams = self.new_seams(checks=[{"id": "github", "ok": False, "message": "not connected", "fix": "connect"}])
+        seams.has_commits, seams.origin = True, "acme/site"
+        with self.assertRaises(UsageError):
+            workflow.run(self.root, "static-site", **self.kwargs(
+                seams, [], provider=None, repository=None, inputs=None, resume=True))
+        self.assertEqual(record_path.read_text(), before)
+
+    def test_an_upgraded_run_keeps_its_protected_baseline(self):
+        # Taking it again would accept tampering a failed step left on disk.
+        self.old_completed_record()
+        record = workflow.RunRecord.load(self.root)
+        record.data["protected_baseline"] = {".git/config": "stale"}
+        self.assertTrue(record.save())
+        seams = self.new_seams()
+        seams.has_commits, seams.origin = True, "acme/site"
+        result = workflow.run(self.root, "static-site", **self.kwargs(
+            seams, [], provider=None, repository=None, inputs=None, resume=True))
+        self.assertEqual((result["reason"], result["failed_step"]), ("failed", "content-map"))
+        self.assertEqual(workflow.RunRecord.load(self.root).data["protected_baseline"], {".git/config": "stale"})
+
+    def test_status_all_lists_registered_projects_that_hold_a_run(self):
+        self.interrupted_run()
+        pid = project.load(self.root)["project_id"]
+        rows = workflow.status_all({
+            pid: {"path": str(self.root)},
+            "b": {"path": str(self.tmp / "gone")},
+            "c": {"path": str(self.tmp)},
+            # Another id registered at the same folder: not this folder's project, so not its record.
+            "stale-id": {"path": str(self.root)},
+        })["runs"]
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row["project_id"], row["path"], row["workflow"], row["status"], row["resumable"]),
+                         (pid, str(self.root), "static-site", "failed", True))
+        self.assertEqual((row["steps_done"], row["steps_total"]), (4, 11))
+
+    def test_the_layouts_summary_is_listed_without_its_text(self):
+        self.interrupted_run()
+        self.resume()
+        listed = {a["key"]: a for a in workflow.artifact(self.root, "layouts")["artifacts"]}
+        self.assertEqual(listed["layout-proposals"]["kind"], "markdown")
+        self.assertIsNone(listed["layout-proposals"]["content"])
+        self.assertEqual(workflow.artifact(self.root, "briefing")["artifacts"][0]["content"], "x")
+
     def test_resume_refuses_an_unknown_stored_mode_before_any_step(self):
         self.interrupted_run()
         record_path = Path(project.state_dir(self.root)) / "workflow-run.json"
@@ -1410,7 +1587,9 @@ class StatusArtifactTest(StoreTestCase):
         result = workflow.artifact(root, "layouts")
         self.assertEqual([(a["key"], a["kind"]) for a in result["artifacts"]],
                          [("layout-proposals", "markdown"), ("layouts-page", "html"), ("layouts", "directory")])
-        self.assertEqual(result["artifacts"][0]["content"], "# Layouts\n")
+        # `inline: false`: the summary is listed, its text is not (the page beside it is the preview).
+        self.assertIsNone(result["artifacts"][0]["content"])
+        self.assertEqual(result["artifacts"][1]["content"], "<p>x</p>")
         with self.assertRaises(UsageError):
             workflow.artifact(root, "nope")
 
@@ -1889,6 +2068,11 @@ class CliTest(StoreTestCase):
         code, out, _ = self.run_cli("--json", "workflow", "list")
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(out)["workflows"][0]["name"], "static-site")
+        code, _, _ = self.run_cli("--json", "workflow", "status", "--all", "--path", str(self.tmp))
+        self.assertEqual(code, 2)
+        code, out, _ = self.run_cli("--json", "workflow", "status", "--all")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["runs"], [])
         code, out, _ = self.run_cli("--json", "workflow", "status", "--path", str(self.tmp))
         self.assertEqual((code, json.loads(out)["run"]), (0, None))
 

@@ -5,7 +5,7 @@
 **Deciders:** dev-team-agents maintainers  
 **Amends:** [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md)  
 **Relates to:** [ADR-0032](0032-bind-writes-provider-native-ask-rules-for-integration-writes.md) (the `workflow answer` ask rule), [ADR-0045](0045-a-gated-pre-implementation-documentation-flow-is-the-default-docs-layout-for-new-projects.md) (the `content-map` and `site-prototype` doc keys, one owner each), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md) (client photos stay out of git), [ADR-0061](0061-the-sprint-is-the-isolation-unit-and-independent-sprints-run-in-parallel.md) (the plan's page sprints run in parallel)  
-**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/cli.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/workflows/static-site.json`, `scripts/lib/devteam/permissions.py`, `skills/design/site-prototype/**`, `skills/design/layout-flow-proposals/**`, `skills/shared/content-map/**`, `skills/design/brand-design-system/**`, `skills/design/logo-kit/**`, `commands/layout.md`, `commands/prototype.md`, `commands/content-map.md`, `commands/site-plan.md`, `app/src/renderer/newProject/*`, `app/src/main/workflow*.ts`, `app/src/cli/workflow*.ts`
+**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/cli.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/workflows/static-site.json`, `scripts/lib/devteam/permissions.py`, `skills/design/site-prototype/**`, `skills/design/layout-flow-proposals/**`, `skills/shared/content-map/**`, `skills/design/brand-design-system/**`, `skills/design/logo-kit/**`, `commands/layout.md`, `commands/prototype.md`, `commands/content-map.md`, `commands/site-plan.md`, `app/src/renderer/newProject/*`, `app/src/renderer/screens/Projects.tsx`, `app/src/main/workflow*.ts`, `app/src/cli/workflow*.ts`
 
 ## Context
 
@@ -108,6 +108,42 @@ Project setup, client briefing, SEO guide, **content map**, logo kit (now with t
   NuviCMS SDK at an exact version resolved from the registry at that time, the newest one published at least
   7 days earlier, with `npm audit signatures` and the lockfile committed, and wires it.
 
+### 4. Amendment: a run outlives a change to its workflow, and keeps what each step reported
+
+- **A run recorded by an earlier definition resumes.** When a stored run's step ids are the current
+  definition's in the same order with steps missing, `run --resume` rewrites the record to the current list:
+  the steps before the first added one keep their state, and **every step from the first added one on runs
+  again**, done or not. A later step may read what an added one writes (the approval reads
+  `layout-directions.json`, which the older layouts never wrote), so keeping it done would resume into a
+  failure. The first step that runs again says so in a warn `activity` line. A run whose steps cannot be
+  matched (one removed, renamed or moved) is still refused: an unfinished one with "steps changed", a
+  completed one starts a new run. `workflow.resumable()` is the one rule for "this run can continue";
+  `workflow status` returns it as `run.resumable`.
+- **`devteam workflow status --all`** lists every registered project that holds a run record, one row each
+  (`project_id`, `path`, `workflow`, `run_id`, `status`, `resumable`, `steps_done`, `steps_total`,
+  `started_at`, `finished_at`). It is read-only and skips a folder that is gone or whose `project.json` id is
+  no longer the registered one. The app's **Resume a workflow…** lists the `resumable` rows instead of opening
+  a folder dialog. The main process accepts a listed, resumable folder only for the calls on an existing run
+  (status, snapshot, resume, answer, stop and the artifact actions); starting a new run still needs a folder
+  the folder dialog returned, the one choice a renderer cannot make on its own. The renderer still never names
+  a path.
+- **The record keeps each step's `activity`, `substep` and `finding` events** (`steps[].events`, the
+  stream's shapes without `step`, only the keys the app reads), at most 300 per step. The record outlives the
+  stream, so every string is redacted again on the way in (`tasks.clean_line` / `clean_block`, the trace's
+  excerpt rule) and cut: 2000 characters for an activity's `message` and `detail`, 500 for any other string.
+  The record is saved at most every two seconds while a step runs (a failed save there is skipped, never the
+  step's failure) and at every step change. A step that runs again starts with an empty list. The app replays
+  them through the shared reducer when it opens a stored run, so a run reopened in a later session shows what
+  each step did. An event with no step is not kept: the app reads activity per step.
+- **An upgraded run keeps its protected-files baseline and `inputs_ignored`.** Taking them again would accept
+  whatever a failed step left on disk (a `.git/config` remote, a provider hook). So a protected file that
+  changed since the run stopped (an update's `sync` rewriting the hook wiring included) still fails the first
+  command step, and the way on is restoring it or a new run.
+- **A definition artifact can set `inline: false`**: it is listed with its actions, and `workflow artifact`
+  returns its `content` as `null`. The layouts' Markdown summary uses it; the page beside it is the preview.
+  The static-site social share image is now shown as its folder (`og-image`), a gallery like the logo kit's;
+  the PNG stays a required, hidden artifact (`og-image-png`).
+
 ## Consequences
 
 ### Positive
@@ -123,6 +159,9 @@ Project setup, client briefing, SEO guide, **content map**, logo kit (now with t
   the font host, a published Artifact included; it is the one exception, the record documents say so, the app's
   preview blocks it (system fonts there), and the port replaces it with self-hosted fonts.
 - An approval adds a stop: the run is completed only after the user answers in the app (or with `workflow answer`).
+- Resuming a run recorded by an earlier definition repeats every step from the first added one, which for an
+  eight-step static-site run is most of its time.
+- The run record grows with the events it keeps (bounded per step), and is written more often while a step runs.
 
 ### Neutral
 - The `--json` additions (`approval` event, `choices`, `preview` and `answers` in the record, `options` in the

@@ -24,13 +24,13 @@ import { basename, displayName, settingsButtonId } from './ProjectRow.js';
 import { ProjectSettings } from './ProjectSettings.js';
 import { useAction, useOperation } from '../useOperation.js';
 import { runToolsInstall } from '../toolsInstall.js';
-import { toastFailure, toastInfo, toastPartialFailure, toastResult } from '../toasts.js';
+import { toastFailure, toastInfo, toastPartialFailure, toastRefusal, toastResult } from '../toasts.js';
 import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon, providerChoiceLabel } from '../providers/ProviderIcon.js';
 import { NewProjectMenu } from '../newProject/NewProjectMenu.js';
 import { RunBanner } from '../newProject/RunBanner.js';
 import { COPY as NEW_PROJECT_COPY } from '../newProject/copy.js';
-import { findRun } from '../newProject/findRun.js';
+import { runAt } from '../newProject/findRun.js';
 import type { FlowView } from '../newProject/flowView.js';
 import { useWorkflowRuns } from '../newProject/useWorkflowRuns.js';
 import { hostPlatformFrom, isSameDirectory, isSameOrInside } from '../../shared/directoryPaths.js';
@@ -119,16 +119,37 @@ export function Projects({
     document.querySelector<HTMLElement>('[data-new-project-trigger]')?.focus();
   }, [flow]);
 
-  function openRun(snapshot: WorkflowSnapshot) {
-    void adopt(snapshot);
-    setFlow({ kind: 'run', path: snapshot.projectPath });
+  // The name typed at intake, by folder, until the run's project step has bound the folder and the
+  // store has an id to keep it under (`renameProject`, app-local like the bind dialog's name).
+  const [pendingNames, setPendingNames] = useState<Readonly<Record<string, string>>>({});
+
+  function dropPendingName(path: string) {
+    setPendingNames((previous) => {
+      if (!Object.hasOwn(previous, path)) return previous;
+      const rest = { ...previous };
+      delete rest[path];
+      return rest;
+    });
   }
 
-  async function resumeWorkflow() {
-    const found = await findRun(definitions);
+  /**
+   * Follow a run and show it. `name` is what intake gave: a name to keep for the folder, or `''`
+   * for none (a name left from an earlier run there is dropped). A resumed run passes nothing and
+   * keeps whatever is pending, since its project step may still have to bind the folder.
+   */
+  function openRun(snapshot: WorkflowSnapshot, name?: string) {
+    void adopt(snapshot);
+    const path = snapshot.projectPath;
+    if (name === '') dropPendingName(path);
+    else if (name !== undefined) setPendingNames((previous) => ({ ...previous, [path]: name }));
+    setFlow({ kind: 'run', path });
+  }
+
+  async function openResumable(path: string) {
+    const found = await runAt(path, definitions);
     if (found.found === 'run') openRun(found.snapshot);
     else if (found.found === 'none') toastInfo(NEW_PROJECT_COPY.resume.none(found.path), 'workflow-resume-none');
-    else if (found.found === 'error') toastFailure(found.result, 'workflow-resume-error');
+    else toastFailure(found.result, 'workflow-resume-error');
   }
 
   // The app's own names, fetched separately from `list` because they live in this app's
@@ -154,6 +175,58 @@ export function Projects({
       live = false;
     };
   }, [namesNonce]);
+  const listed = state.phase === 'done' && state.result.ok ? state.result.data.projects : null;
+  function projectIdAt(path: string): string | undefined {
+    return listed?.find((entry) => isSameDirectory(entry.path, path, HOST_PLATFORM))?.project_id;
+  }
+  function nameOf(path: string, projectId?: string): string {
+    const id = projectId ?? projectIdAt(path);
+    // A name typed at intake wins until it is saved: it is the newest word on what this project is called.
+    return pendingNames[path] ?? (id !== undefined ? projectNames[id] : undefined) ?? basename(path);
+  }
+
+  // A pending name is saved once its run's project step is done: the list is asked again for the
+  // folder's id once, and the name is stored under it. A folder the new list still does not hold,
+  // or a save that fails, is said in a toast and the name is dropped, never kept waiting unseen.
+  const askedForId = useRef(new Map<string, unknown>());
+  const savingName = useRef(new Set<string>());
+  useEffect(() => {
+    for (const [path, name] of Object.entries(pendingNames)) {
+      const bound = runs[path]?.steps.find((step) => step.id === 'project')?.status === 'done';
+      if (!bound || savingName.current.has(path)) continue;
+      const id = projectIdAt(path);
+      if (id === undefined) {
+        // Asked only once the first list is in: that list's arrival must not read as the reload's answer.
+        if (listed === null) continue;
+        if (!askedForId.current.has(path)) {
+          askedForId.current.set(path, listed);
+          reloadList();
+        } else if (askedForId.current.get(path) !== listed) {
+          askedForId.current.delete(path);
+          dropPendingName(path);
+          toastRefusal(NEW_PROJECT_COPY.intake.name.notSaved, NEW_PROJECT_COPY.intake.name.notListed, 'workflow-project-name');
+        }
+        continue;
+      }
+      askedForId.current.delete(path);
+      savingName.current.add(path);
+      const settle = (problem: string | null) => {
+        savingName.current.delete(path);
+        if (problem === null) {
+          setProjectNames((previous) => ({ ...previous, [id]: name }));
+          setNamesNonce((n) => n + 1);
+        } else {
+          toastRefusal(NEW_PROJECT_COPY.intake.name.notSaved, problem, 'workflow-project-name');
+        }
+        dropPendingName(path);
+      };
+      void window.devteam
+        .renameProject(id, name)
+        .then((answer) => settle(answer.ok ? null : answer.message))
+        .catch((error: unknown) => settle(String(error)));
+    }
+  }, [pendingNames, runs, listed]);
+
   function reload() {
     reloadList();
     setNamesNonce((n) => n + 1);
@@ -223,6 +296,8 @@ export function Projects({
               reload();
             }}
             onStarted={openRun}
+            onOpenResumable={openResumable}
+            nameOf={nameOf}
             onOpenIntegrations={
               onOpenIntegrations === undefined
                 ? undefined
@@ -368,7 +443,7 @@ export function Projects({
         <div className="flex items-center gap-2">
           {/* With no projects there is no table toolbar to hold Refresh, so it stays here. */}
           {projects.length === 0 ? refreshButton : null}
-          <NewProjectMenu list={workflows} onPick={(workflow) => setFlow({ kind: 'intake', workflow })} onResume={() => void resumeWorkflow()} />
+          <NewProjectMenu list={workflows} onPick={(workflow) => setFlow({ kind: 'intake', workflow })} onResume={() => setFlow({ kind: 'resume' })} />
           <WriteButton
             command="bind"
             environment={environment}

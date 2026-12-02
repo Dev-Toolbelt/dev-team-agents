@@ -49,6 +49,7 @@ const file = (id: string, size = 10): WorkflowInputFile => ({
 });
 const complete = (overrides: Partial<IntakeDraft> = {}): IntakeDraft => ({
   path: '/work/site',
+  name: '',
   provider: 'claude',
   repository: 'acme/site',
   visibility: 'private',
@@ -492,6 +493,51 @@ describe('run state', () => {
     expect(stepSeconds(workflowStep({ status: 'interrupted', started_at: 100 }), 999)).toBeNull();
   });
 
+  it('replays what each step reported, so a reopened run shows its activity, parts and findings', () => {
+    const snapshot = snapshotFromRecord(
+      '/work/site',
+      {
+        workflow: 'static-site',
+        run_id: 'r',
+        provider: 'claude',
+        repository: 'a/b',
+        visibility: 'private',
+        mode: 'link',
+        options: {},
+        answers: {},
+        resumable: true,
+        steps: [
+          {
+            id: 'project',
+            status: 'done',
+            started_at: 1,
+            finished_at: 5,
+            message: null,
+            events: [
+              { event: 'substep', step: 'project', id: 'folder', title: 'Folder', status: 'done', message: null },
+              { event: 'activity', step: 'project', level: 'info', message: 'Copied briefing.pdf' },
+            ],
+          },
+          {
+            id: 'brief',
+            status: 'failed',
+            started_at: 5,
+            finished_at: 9,
+            message: 'boom',
+            events: [{ event: 'activity', step: 'brief', level: 'warn', message: 'Reading the briefing' }],
+          },
+        ],
+      },
+      workflowDefinition(),
+    );
+    expect(snapshot.activity.map((entry) => [entry.step, entry.message, entry.seq])).toEqual([
+      ['project', 'Copied briefing.pdf', 1],
+      ['brief', 'Reading the briefing', 2],
+    ]);
+    expect(snapshot.steps.find((step) => step.id === 'project')?.substeps).toEqual([expect.objectContaining({ id: 'folder', status: 'done' })]);
+    expect(snapshot.end).toEqual({ reason: 'failed', failed_step: 'brief' });
+  });
+
   it('turns a stored record into an ended snapshot, with a dead running step read as interrupted', () => {
     const snapshot = snapshotFromRecord(
       '/work/site',
@@ -511,6 +557,7 @@ describe('run state', () => {
             started_at: 1,
             finished_at: 5,
             message: null,
+            events: [],
           },
           {
             id: 'brief',
@@ -518,8 +565,10 @@ describe('run state', () => {
             started_at: 5,
             finished_at: null,
             message: null,
+            events: [],
           },
         ],
+        resumable: true,
       },
       workflowDefinition(),
     );
@@ -550,7 +599,9 @@ describe('run state', () => {
         started_at: null,
         finished_at: null,
         message: null,
+        events: [],
       })),
+      resumable: false,
     });
     expect(snapshotFromRecord('/p', record(['done', 'failed']), undefined).end).toEqual({ reason: 'failed', failed_step: 's1' });
     expect(snapshotFromRecord('/p', record(['done', 'done']), undefined).end).toEqual({ reason: 'completed', failed_step: null });
@@ -738,14 +789,15 @@ describe('the approval in a run (ADR-0086)', () => {
       options: {},
       answers: {},
       steps: [
-        { id: 'layouts', status: 'done' as const, started_at: 1, finished_at: 2, message: null },
-        { id: 'approval', status: 'needs-input' as const, started_at: 2, finished_at: null, message: null, choices: CHOICES, preview: PREVIEW },
+        { id: 'layouts', status: 'done' as const, started_at: 1, finished_at: 2, message: null, events: [] },
+        { id: 'approval', status: 'needs-input' as const, started_at: 2, finished_at: null, message: null, choices: CHOICES, preview: PREVIEW, events: [] },
       ],
+      resumable: true,
     };
     const snapshot = snapshotFromRecord('/work/site', record, undefined);
     expect(snapshot.end).toEqual({ reason: 'needs-input', failed_step: 'approval' });
     expect(pendingApproval(snapshot)).toEqual({ step: 'approval', choices: CHOICES, preview: PREVIEW });
-    const bare = snapshotFromRecord('/work/site', { ...record, steps: record.steps.map((step) => ({ id: step.id, status: step.status, started_at: step.started_at, finished_at: step.finished_at, message: step.message })) }, undefined);
+    const bare = snapshotFromRecord('/work/site', { ...record, steps: record.steps.map((step) => ({ id: step.id, status: step.status, started_at: step.started_at, finished_at: step.finished_at, message: step.message, events: [] })) }, undefined);
     expect(pendingApproval(bare)).toBeNull();
   });
 });

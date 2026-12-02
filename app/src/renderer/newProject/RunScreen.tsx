@@ -46,11 +46,14 @@ function isApprovalStep(definition: WorkflowDefinition | undefined, stepId: stri
 export function RunScreen({
   snapshot,
   definition,
+  projectName,
   onBack,
   onResumed,
 }: {
   snapshot: WorkflowSnapshot;
   definition: WorkflowDefinition | undefined;
+  /** The project's name in this app, else its folder's name: the screen's title. */
+  projectName: string;
   onBack: () => void;
   onResumed: (snapshot: WorkflowSnapshot) => void;
 }) {
@@ -69,7 +72,7 @@ export function RunScreen({
   }, [snapshot.activity]);
   const kind = endKind(snapshot);
   const current = currentStep(snapshot);
-  const title = definition?.title ?? snapshot.workflow ?? COPY.resume.title;
+  const workflowTitle = definition?.title ?? snapshot.workflow;
   const live = kind === null;
   const approval = pendingApproval(snapshot);
   const failedStep = snapshot.steps.find((step) => step.id === snapshot.end?.failed_step);
@@ -109,8 +112,9 @@ export function RunScreen({
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <h2 id="run-heading" ref={headingRef} tabIndex={-1} className="text-lg font-semibold outline-hidden">
-            {COPY.run.title(title)}
+            {projectName}
           </h2>
+          {workflowTitle !== null ? <p className="text-sm text-muted-foreground">{workflowTitle}</p> : null}
           <p className="truncate font-mono text-xs text-muted-foreground" title={snapshot.projectPath}>
             {COPY.run.project}: {snapshot.projectPath}
           </p>
