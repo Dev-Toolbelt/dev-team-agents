@@ -181,7 +181,7 @@ to the panel heading (`tabIndex={-1}`), the pattern `settings-heading` uses.
   (exit 3 `no_stack`: replace the CLI message by `This service no longer has a running stack. Refresh the tab.`; exit 2 with `details.valid_services`: refresh status, the service list changed).
   A failed reload keeps the previous lines on screen under the `Problem`.
 
-#### 4.6 Disk usage (S55, S73)
+#### 4.6 Disk usage (S55, S73, S102)
 
 A `Card` "Disk usage" (`HardDrive` icon in the heading) from `docker usage --path` in its default fast mode; the app never
 passes `--full`. Layout: a two-column definition grid (`dl`, `grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm`, values
@@ -190,13 +190,11 @@ passes `--full`. Layout: a two-column definition grid (`dl`, `grid grid-cols-[au
 | Group | Rows |
 |---|---|
 | **This project** (the `projects[0]` entry) | Containers · Images built by Compose · Volumes (`<volumes_count> volumes`, then the size or `size not measured`) · Reclaimable |
-| **Not attributed to any project** (`unattributed`) | Containers · Images · Volumes · Build cache |
-| **Total on this Docker engine** (`totals`) | Containers · Images · Volumes · Build cache · Reclaimable |
 
 A `null` byte value renders `Not measured` in `text-muted-foreground`, never `0 B` and never `—` (a dash would read as
-"nothing"). Under the grid one muted note, shown when `mode` is `fast`: `Volume sizes, build cache and reclaimable space
-are not measured here because reading them can take minutes. Ask your agent to run devteam docker usage --full for them.`
-Under the unattributed group a muted note: `devteam only reports these. It never removes anything that is not tied to a project in this checkout.`
+"nothing"). Under the grid one muted note, shown when `mode` is `fast`: `Volume sizes and reclaimable space are not
+measured here. Ask your agent to run devteam docker usage --full.`
+The card shows this project only: the `unattributed` and `totals` groups the CLI also returns are not rendered (S102).
 `formatBytes`: base 1024, units `B KB MB GB TB` labelled as such, one decimal above 1 KB (`1.4 GB`), `0 B` for zero.
 Usage is read-only, loaded once per tab activation and on explicit Refresh, with its own `Refresh` icon button inside the
 card (`aria-label="Refresh disk usage"`). While it loads the card shows `Loading what="devteam docker usage"` and the rest
@@ -494,7 +492,7 @@ content column at 1024 px window width minus the app's own chrome and padding (a
 | disabledNoComposeFile | `Disabled: no compose file was found in this stack's folder.` |
 | disabledCardShared | `Disabled: another checkout uses this compose project name.` |
 | noStack | `No stack exists for this project` / `Start it here with Up, or in your agent session with /devteam:up when the project starts through a script.` |
-| notMeasured | `Not measured` / `Volume sizes, build cache and reclaimable space are not measured here because reading them can take minutes. Ask your agent to run devteam docker usage --full for them.` |
+| notMeasured | `Not measured` / `Volume sizes and reclaimable space are not measured here. Ask your agent to run devteam docker usage --full.` |
 | disabledRemote | `Disabled: this project uses a remote Docker context.` |
 | disabledNoCompose | `Disabled: Docker Compose v2 was not found.` |
 | disabledNothing | `Nothing to stop: no stack of this checkout exists.` |
