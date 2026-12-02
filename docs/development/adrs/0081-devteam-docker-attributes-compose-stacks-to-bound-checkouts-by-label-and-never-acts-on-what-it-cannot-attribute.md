@@ -158,3 +158,32 @@ refusal that keeps Compose from fetching a remote `include` or `extends`, and a 
 ### 2026-12-01 — compose files outside the root and subfolder attribution
 
 [ADR-0085](0085-compose-files-outside-the-project-root-are-mapped-in-project-json-and-stacks-are-attributed-to-the-deepest-containing-checkout.md) adds a committed `docker.compose_files` mapping in `project.json`, subfolder candidates on `devteam docker project`, the `devteam docker map --apply` write, and attribution of a stack to the deepest bound checkout or worktree that contains its `working_dir`. An exact match is the deepest case, so existing attribution is unchanged.
+
+### 2026-12-01 — live output of `up --apply` and `down`
+
+`devteam docker up --apply` and `devteam docker down` accept `--stream`. With `--json` they print JSON
+Lines: an `output` event for each line Compose writes while it runs, then one `result` event carrying the
+command's usual body plus `output_lines` and `output_dropped`. The app shows these lines in a log panel
+below the stack card while Up or Down runs, and keeps it until the user closes it. `up --stream` without
+`--apply` is refused (`stream_requires_apply`, exit 2).
+
+The guards of this ADR hold for the new output:
+
+- **Lines are sanitized.** Every line has ANSI escapes and control characters removed and secret-looking
+  tokens redacted by the same sanitizer as the rest of the output, is cut to 500 characters, and blank
+  lines are dropped. Redaction matches known token shapes and is best-effort, so the log is not safe to
+  share. A Compose line is untrusted text; the app renders it as plain text only.
+- **Output is capped.** At most 5000 `output` events per run; the rest are counted in `output_dropped`, so
+  a noisy build cannot flood an agent's context or the app's memory.
+- **Same outcome.** Refusals, target resolution, the digest check, timeouts and exit codes are those of
+  the run without `--stream`. A refusal raised before Compose starts is one line, the usual error document
+  plus `"event": "error"` and `exit_code`, as `notifications watch` prints its failures.
+- **Ask rules unchanged.** The canonical forms gain an optional trailing `--stream`; the CLI still requires
+  argv to start with `docker up --apply` or `docker down`, so the existing prefixes (`devteam docker up
+  --apply`, `devteam docker down`) match the streaming variants on every provider and no rule is added
+  (ADR-0032 amendments of 2026-11-30).
+
+Compose runs with `COMPOSE_PROGRESS=plain`, `COMPOSE_ANSI=never` and `BUILDKIT_PROGRESS=plain` in stream
+mode so its progress output arrives as lines rather than redrawn terminal frames. The contract is
+`docs/specs/docker-integration-contract.md` (§ `--stream`, Amendment Log 2026-12-01); the scenarios are
+S91–S95 of `docs/specs/docker-integration.md`.
