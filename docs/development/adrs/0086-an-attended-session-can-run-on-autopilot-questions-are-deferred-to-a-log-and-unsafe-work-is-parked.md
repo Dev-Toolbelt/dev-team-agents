@@ -77,26 +77,47 @@ While a run is active:
   starts `[DEVTEAM:AUTOPILOT] Logged as D-nnn.` and tells the agent to classify the entry under the
   skill's Decision Policy. A hook only ever denies. It never approves a prompt, so text that reaches
   a hook cannot widen what the session may do.
-- **Remote actions go only through the run's own commands.** The same guard denies and logs, by the
-  raw text of the call and not by a parse of its intent: a shell command that mentions push, merge,
-  publish, deploy, release, upload or `update-ref`, or runs `branch -f`; a chained recursive
-  delete; an MCP tool that merges, pushes, releases, publishes, deploys, writes files or opens a PR.
-  What a run is allowed to do remotely it does through `devteam autopilot push`, `merge` and
-  `draft-pr` (section 9), which check the run's authorizations themselves. A text match has false
-  positives; each one becomes a class-C entry and parks its step, which is the intended cost: a
-  narrower parser is one more shape an injected command can slip past. The only exceptions are one
+- **The guard is a best-effort defence, not a boundary.** `05b-autopilot-guard.sh` (rules in
+  `scripts/lib/autopilot_guard.py`) stops an injected or mistaken one-line call. It does not stop a
+  determined agent running as the same OS account: a script, a `make` or `npm run` target, a file
+  the agent wrote, or a same-user Python process can do what a text check refuses. The controls that
+  hold against that agent are server-side: branch protection on the base branch, no force-push, and
+  a token scoped to the repository. The pre-flight recommends confirming them before the user
+  chooses a push label; autopilot does not verify them.
+- **Always on, in every session.** The guard refuses the agent the execution of the hook-only verbs
+  of `devteam autopilot` (`arm`, `pause`, `stop-check`, `prime`, `defer --from-hook`; section 9) and
+  writes to the run records. Both are matched on a copy of the call normalized for quotes and
+  backslashes, by tokens: options between `autopilot` and the verb do not hide it, and a Python call
+  of the CLI module is matched too. A write is a shell write shape, or an Edit/Write-family path
+  naming `autopilot-runs`, globs included. Reads, diffs and `git add` of the autopilot source files
+  pass. The CLI rejects abbreviated options (`allow_abbrev=False`), so a prefix never stands in for
+  an option.
+- **Remote actions go only through the run's own commands.** While a run is active the guard also
+  denies and logs, by the text of the call (the normalized copy) and not by a parse of its intent: a
+  shell command that mentions push, merge, publish, deploy, release, upload or `update-ref`
+  (`git-push`, `git-merge`, `send-pack` and `http-push` included), or runs `branch -f`; a chained
+  recursive delete; a `git config` or `git remote` write to a remote, a branch's remote, or a `url.`,
+  `core.hooksPath`, `core.sshCommand`, `alias.` or `credential.` key, and an Edit/Write to
+  `.git/config` or `.git/hooks/`; an MCP tool that merges, pushes, releases, publishes, deploys,
+  writes files or opens a PR. A Codex `exec_command` call (`tool_input.cmd`) is checked like
+  `command`. What a run is allowed to do remotely it does through `devteam autopilot push`, `merge`
+  and `draft-pr` (section 9), which check the run's authorizations themselves. A text match has
+  false positives; each one becomes a class-C entry and parks its step, which is the intended cost:
+  a narrower parser is one more shape an injected command can slip past. The exceptions are one
   simple call (no `$`, backtick, newline or shell operator) of an agent-facing `devteam autopilot`
-  leaf, which delivers nothing by itself, and the non-delivering forms `git stash push`,
-  `merge-base`, `--release` and `--publish`.
+  leaf or of `devteam backlog claim`, `release`, `prime` or `status` (a sprint's own claims), where
+  only a bare `devteam` or the installed CLI path counts as the CLI; and the non-delivering forms
+  `git stash push`, `merge-base`, `--release` and `--publish`.
 - **The guard fails open until it finds a run, then closed.** Before it has found an active run for
   the session, an error in the guard lets the call through, so a broken guard never blocks an
-  ordinary session. Once a run is found, an error denies the shell or MCP call. Whatever the run
-  state, the hook-only verbs of `devteam autopilot` (section 9) are refused to the agent.
+  ordinary session. Once a run is found, an error denies the shell or MCP call. The always-on
+  refusals hold whatever the run state.
 - **An early `Stop` continues, within caps.** `stop/98-autopilot-continue.sh` asks
   `devteam autopilot stop-check` and blocks the stop with its reason. It lets the session stop when
   no run is active or the run is paused or ended; when the time budget (12 h by default) or the
   24 h hard maximum is reached, ending the run with that reason; at the continuation cap (200) or after
-  three stops with no progress (no new commit, step change or logged decision), ending the run
+  three stops with no progress (no new commit, no newly settled step, counted by high-water mark, and
+  no logged decision), ending the run
   `stalled`; and when the last assistant message carries `<!-- autopilot: waiting -->`, which the
   agent writes while it waits for background work. That marker can only let a session stop, never keep one going.
 - **Compaction re-primes the run.** After a compaction or a resume, `devteam autopilot prime`
@@ -133,15 +154,20 @@ refuses without one. An arming is written by a hook, only from:
   others record none.
 
 An arming is per session, and a later answer replaces the earlier one. A question that offered an
-`Autopilot…` option and was answered with anything else disarms the session. `start --allow` for an
+`Autopilot…` option and was answered with anything else disarms the session. When the hook payload
+carries the structured answers map, it is what the hook reads; the text form of an answer
+(`"question"="answer"`) is read only when no question text, option label or description contains
+`"`, so a crafted label cannot fake the boundary of an answer. `start --allow` for an
 authorization the consumed arming does not record is refused (`authorization_not_granted`): what a
 run may push is what the user chose, never what the agent passes.
 
 An arming expires after 30 minutes. `start` refuses with zero armings and reports a conflict with
 more than one. Text injected into the session (a file, a fetched page, tool output, a sub-agent's
-report) never arms one, whatever it says: it does not arrive as the user's prompt or as the user's
-answer to a question. `start` also refuses on the base branch, with a dirty tree, or while another
-run is active in the project.
+report) does not arrive as the user's prompt or as the user's answer to a question, so these hooks
+do not arm a run from it. The agent calling `arm` itself, or writing an arming into the run records,
+is refused by the guard (section 4), within the limits that section states: the refusal stops a
+one-line call, not a determined agent running as the same OS account. `start` also refuses on the
+base branch, with a dirty tree, or while another run is active in the project.
 
 ### 6. Sprint, architect and fullstack default to autopilot after the plan is approved
 
@@ -149,8 +175,8 @@ run is active in the project.
 they enter autopilot by default once the plan is approved. Plan approval stays attended. It is
 followed by an attended pre-flight: a sweep of the decisions the plan already shows will be needed,
 asked now rather than parked later; the time budget; the provider's permission mode (a mode that
-prompts for every edit would stall the run on denials); and a keep-awake row in the Command Run
-Plan. The pre-flight ends on one question that is also the authorization: `Autopilot — local commits
+prompts for every edit would stall the run on denials); the server-side controls of section 4,
+recommended before a push label; and a keep-awake row in the Command Run Plan. The pre-flight ends on one question that is also the authorization: `Autopilot — local commits
 only`, `Autopilot — push the run branch`, `Autopilot — push the run branch and open a draft PR` and
 `Run attended`. There is no separate authorization question, so what the run may push is the label
 the user chose (section 5). `--attended` in the command's arguments
@@ -199,27 +225,40 @@ spec amendment through the routing in project-context § Memory Layers, as any o
 `devteam autopilot` is the only writer of the record and the log, under the store's lock and atomic
 writes, and every subcommand takes `--path` and `--json`. Hook-facing subcommands read the hook
 payload on stdin: `arm`, `pause`, `defer --from-hook`, `stop-check` and `prime`; the guard refuses
-them to the agent in every session (section 4). Agent-facing ones change the run: `start`, `resume`,
+their execution to the agent in every session (section 4). Agent-facing ones change the run: `start`, `resume`,
 `status`, `defer`, `note`, `step`, `park` and `end` (which queues the `autopilot.finished` notice; its
 title and click are the app's, per ADR-0078). `resume` turns a `paused-by-user` run active again; it
 consumes a fresh arming of the run's own session (the typed `/devteam:autopilot resume` or the chosen
 `Autopilot — resume it`), and the run keeps the authorizations it started with: a resume never adds
-one. Three agent-facing wrappers are the only way a run acts on a remote or merges:
+one.
+
+**Run branches.** `start` takes repeatable `--branch <b> --worktree <path>` pairs, the first being
+the primary; a multi-sprint run passes one pair per sprint's integration branch, so every sprint's
+branch is covered. For each run branch it records the remote name (one `git remote` lists, else
+`origin`), that remote's push URL, the repository slug and the absolute path of `gh`. Three
+agent-facing wrappers are the only way a run acts on a remote or merges; each takes an optional
+`--branch <b>` from the run's set (default the primary, never the base branch):
 
 | Subcommand | Needs | Does |
 |---|---|---|
-| `push` | `push` | Pushes only the run's branch, with an explicit refspec; never to the base branch, never forced |
-| `merge <source-branch>` | — | Merges into the run's own branch or integration worktree (a sprint's task branches); never into the base branch, never pushes |
-| `draft-pr` | `draft-pr` | `gh pr create --draft` for the run's branch; never marks it ready, never merges |
+| `push [--branch <b>]` | `push` | Pushes one run branch to its recorded remote, with an explicit refspec and the repository's hooks disabled (`core.hooksPath=/dev/null`, `--no-verify`); never to the base branch, never forced. Refuses `remote_changed` when the recorded remote name, push URL, slug or `gh` path changed |
+| `merge <source-branch> [--branch <b>]` | — | Merges `<source-branch>` into a run branch, checked out at `--path` (a sprint's task branches into its integration branch); never into the base branch, never pushes. Refuses `dirty_tree`; a conflict returns `merge_conflict` with `details.files`, the unmerged files collected before `--abort`; any other failure is `git_failed` |
+| `draft-pr [--branch <b>]` | `draft-pr` | Runs the recorded `gh` with `--repo <slug>` and without `GH_REPO`/`GH_HOST`: `gh pr create --draft` for one run branch; never marks it ready, never merges |
+
+Their `--json` bodies are `{pushed: {remote, branch, refspec, head}, entry}`, `{merged: {source,
+into, head}, entry}` and `{pr: {url, head, base, draft: true}, entry}`. A refusal exits 3 with
+`details.reason`: `no_active_run`, `authorization_not_granted`, `base_branch`, `not_run_branch`,
+`merge_conflict`, `dirty_tree`, `git_failed`, `gh_missing`, `gh_failed` or `remote_changed`.
 
 `start --allow` for an authorization the arming does not record is refused with
 `authorization_not_granted`, and a wrapper refuses a run that lacks its authorization. Log entries keep at most 120 characters
 of a command, and the Markdown report escapes `<!--` and `[DEVTEAM:` so a logged string cannot pose
-as a marker. The account gate (ADR-0029) exempts only the hook leaves and the leaves a running run
-calls. Read and review ones
-work from the record alone, with no session: `report` (the morning report, in Markdown without
-`--json`), `list`, `show` and `resolve`. The plan's Interface Contract holds the fields; the
-`--json` output falls under the contract of ADR-0011 and ADR-0014.
+as a marker. The account gate (ADR-0029) exempts the hook leaves, the leaves a running run calls,
+and `report`, which runs unattended at the run's end; `start`, `resume`, `list`, `show` and
+`resolve` are gated. Read and review ones work from the record alone, with no session: `report`
+(the morning report, in Markdown without `--json`), `list`, `show` and `resolve`. The plan's
+Interface Contract holds the fields; the `--json` output falls under the contract of ADR-0011 and
+ADR-0014.
 
 ### 10. Provider parity
 
@@ -274,12 +313,50 @@ question tool, and `report` and `review` read the record, never the session.
 
 A scoped review of the first implementation changed four points, recorded in the sections above:
 authorizations come only from the user's chosen label recorded in the arming, never from `start`'s
-arguments, and the hook-only verbs are refused to the agent (section 5); the guard became a broad
+arguments (section 5), and the hook-only verbs are refused to the agent (sections 4 and 9); the guard became a broad
 raw-text deny that fails closed once a run is found, and remote actions moved to the `push`, `merge`
 and `draft-pr` wrappers (sections 4 and 9); `/devteam:backend`, `/devteam:frontend` and
 `/devteam:mobile` offer autopilot after their developer's plan is approved (section 6); `resume`'s
 arming, the Codex sub-agent live check, the opencode root-session match and the v2 note were added
 (sections 9 and 10).
+
+### 13. Final review amendment (2026-12-02)
+
+The final re-review left blocking items; the user decided two points, and the fixes below close
+them. Each is recorded in the section named.
+
+- **U1 — the guard is best-effort.** It stops an injected or mistaken one-line call, not a
+  determined agent running as the same OS account. The controls that hold are server-side (branch
+  protection on the base branch, no force-push, a repository-scoped token), and the pre-flight
+  recommends confirming them before a push label is chosen (section 4).
+- **U2 — every sprint branch is covered.** A multi-sprint run records each sprint's integration
+  branch and worktree, and the wrappers act on any of them through `--branch` (section 9).
+
+1. Always on, the guard refuses only the execution of the hook-only verbs and writes to the run
+   records, matched on a quote- and backslash-normalized, token-based copy; Python calls of the CLI
+   module are matched; reads, diffs and `git add` of the autopilot sources pass; the CLI rejects
+   abbreviated options (section 4).
+2. A text-form consent answer is ignored when any question text, label or description contains
+   `"`; the structured answers map wins when present (section 5).
+3. `start` records, per run branch, the remote name, its push URL, the repository slug and the
+   absolute `gh` path; `push` refuses `remote_changed`, pushes with hooks disabled and an explicit
+   refspec; `draft-pr` runs the recorded `gh` with `--repo` and without `GH_REPO`/`GH_HOST`. During
+   a run the guard denies `git config`/`git remote` writes to remotes, `url.`, `core.hooksPath`,
+   `core.sshCommand`, `alias.` and `credential.` keys, and edits of `.git/config` and `.git/hooks/`
+   (sections 4 and 9).
+4. Codex `exec_command` (`tool_input.cmd`) is guarded like `command` (section 4).
+5. The raw-text exceptions are one simple call of an agent-facing `devteam autopilot` leaf or of
+   `devteam backlog claim|release|prime|status`, with only a bare `devteam` or the installed CLI path
+   counting as the CLI, plus `git stash push`, `merge-base`, `--release` and `--publish`; the shape
+   words also catch `git-push`, `git-merge`, `send-pack` and `http-push` (section 4).
+6. `report` is exempt from the account gate; `start`, `resume`, `list`, `show` and `resolve` are
+   gated (section 9).
+7. `merge` refuses `dirty_tree`, returns `merge_conflict` with `details.files`, and `git_failed`
+   for any other failure (section 9).
+8. No-progress counts settled steps by high-water mark (section 4).
+9. `start` takes repeatable `--branch`/`--worktree` pairs; `push`, `draft-pr` and `merge` take
+   `--branch` from that set (section 9).
+10. Refusals carry the reason codes and the wrappers return the bodies listed in section 9.
 
 ## Consequences
 
@@ -288,8 +365,9 @@ arming, the Codex sub-agent live check, the opencode root-session match and the 
   interruption it met is in one log with what was assumed and how to undo it.
 - Class-B choices are each in a commit of their own, so a wrong one is reverted without touching
   the rest.
-- Arming depends on what the user typed or chose, so the mode cannot be started by content the
-  session reads.
+- Arming depends on what the user typed or chose, so content the session reads does not arm a run
+  through the hooks; an injected or mistaken one-line call to arm or to write the records is
+  refused.
 - The morning report and the review need neither the session nor the provider.
 
 ### Negative
@@ -300,6 +378,10 @@ arming, the Codex sub-agent live check, the opencode root-session match and the 
 - An arming expires after 30 minutes. A pre-flight that runs longer is re-armed by its closing
   choice; where chosen arming is unverified, the user types `/devteam:autopilot start`, which arms
   without authorizations, so that run neither pushes nor opens a PR.
+- The guard is best-effort. An agent running as the same OS account can get past a text check
+  through a script, a build target, a file it wrote or a same-user Python process, so the guard is
+  not what keeps a push off the base branch: branch protection, no force-push and a
+  repository-scoped token are. Autopilot recommends them in the pre-flight and does not verify them.
 - The guard matches remote actions by text, so a command that only mentions `push` or `release`
   (a commit message, a grep) parks its step. A run may end with more parked items than its work
   strictly needed.
@@ -315,7 +397,8 @@ arming, the Codex sub-agent live check, the opencode root-session match and the 
   and nobody is waiting for it.
 - Deploy, publish, release and any merge into the base branch are never done under autopilot. Push
   and a draft PR are done only through `devteam autopilot push` and `draft-pr`, when the user's
-  chosen label granted them; a sprint's integration merge goes through `devteam autopilot merge`.
+  chosen label granted them, for any run branch (one per sprint in a multi-sprint run); a sprint's
+  integration merge goes through `devteam autopilot merge`.
 - The log is not committed. A decision the team should see reaches a committed document through
   the review.
 
