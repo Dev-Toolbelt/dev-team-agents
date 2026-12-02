@@ -19,7 +19,9 @@ As a developer whose projects and worktrees run compose stacks on my machine, I 
 - **Worktree location** — a path, compared component by component, under `<checkout>/<worktree_path>` (the `worktree_path` preference, default `.worktrees`) of a bound checkout.
 - **Orphan stack** — an isolated stack, named from that checkout, whose worktree directory is known to be gone: it does not exist (an unreadable or unmounted path is not "gone"), the checkout itself is readable, and git no longer lists the worktree or lists it as prunable.
 - **Local engine** — an engine reached through a local socket or named pipe, or a `tcp://` endpoint on a loopback address. An `ssh://` endpoint or a non-loopback `tcp://` endpoint is a **remote context**.
-- **Compose file mapping** — the `docker.compose_files` list in the committed `project.json`: compose files inside the checkout, used when the checkout root holds no compose file (ADR-0085).
+- **Compose file mapping** — the `docker.compose_files` list in the committed `project.json`: compose files inside the checkout. A valid mapping is used even when the checkout root holds a compose file; an invalid one is used for nothing and never falls back to the root file (ADR-0085, amended 2026-12-01).
+- **Files in use** — the discovery files a command acts with: the mapped files or the root compose file, plus the root override file and the worktree file when they are appended.
+- **Live output** — the lines Compose writes while `up --apply` or `down` runs, sent as they arrive when `--stream` is given. Each line is sanitized and capped, and a run emits a bounded number of them.
 - **Write command** — `stop`, `clean --apply`, `up --apply`, `down` and `map --apply`. Every other `devteam docker` command, `up` without `--apply` included, is a read command.
 
 #### Engines
@@ -33,6 +35,8 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - No command runs `sudo`, mounts the Docker socket, prunes globally, or removes images.
 - `stop` and `down` never remove volumes or images.
 - `up` never forces a build, a pull or a recreate (no `--build`, `--pull`, `--force-recreate`).
+- Live output passes through the same sanitizer as every other output: no raw Compose line reaches the terminal, an agent or the app.
+- The compose files of this checkout's running stack are never changed under it: `down` must act with the files that started the stack.
 
 ### Links
 - **PRD rules**: none — no PRD (development layout)
@@ -439,6 +443,65 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - When `devteam docker project` runs
 - Then it reports `files_source: invalid` with the entries and the reason, uses no compose file, and offers the subfolder candidates
 
+#### F12 — live output of up and down
+
+**Scenario S91: up streams compose output**
+- Given a checkout whose `up` preview the user confirmed
+- When `devteam docker up --apply --path <checkout> --project <name> --expect <digest> --stream --json` runs
+- Then stdout is JSON Lines: an `output` event for each line Compose writes (stdout and stderr merged) while it runs, then one `result` event carrying the same `up` body as without `--stream` plus `output_lines` and `output_dropped`; the exit code is the one the run would have without `--stream`; without `--json` the lines print as plain text, then the usual summary; `--stream` without `--apply` is refused with `stream_requires_apply` (exit 2) and nothing starts
+
+**Scenario S92: down streams compose output**
+- Given an attributed stack of this checkout or one of its worktrees
+- When `devteam docker down --path <checkout> --project <name> --stream --json` runs
+- Then the lines Compose writes arrive as `output` events while it runs, and the last line is a `result` event with the same `down` body as without `--stream` plus `output_lines` and `output_dropped`, with the same exit code
+
+**Scenario S93: output lines are sanitized, capped and counted**
+- Given Compose writes ANSI colour codes, other control characters, a secret-looking token, a line longer than 500 characters, blank lines, and more than 5000 lines in one run
+- When `up --apply --stream` or `down --stream` emits them
+- Then each emitted line has the escapes and control characters removed and the token redacted, is cut to 500 characters, blank lines are not emitted, and after 5000 `output` events the rest are counted in `output_dropped` and not emitted
+
+**Scenario S94: a refusal before compose starts is one line**
+- Given an `up --apply --stream` or `down --stream` that is refused before Compose runs (for example `config_changed`, `shared_project_name`, `unknown_project`, `non_canonical`, a remote context or Docker unavailable)
+- When it runs with `--json`
+- Then stdout holds one compact line, the error document the command prints today, with today's exit code, and no `output` event
+
+**Scenario S95: the log stays below the card until closed**
+- Given the user confirmed Up or Down for a stack in the Docker tab, or Up for a checkout with no stack
+- When Compose runs and ends
+- Then a log panel below that stack card (or below the no-stack Up) shows the lines as plain text while they arrive, headed `Starting <name>…` or `Taking down <name>…`; it follows the newest line unless the user scrolled up, keeps the last 500 lines and says how many earlier lines are not shown, ends with the result summary, and stays visible until the user closes it
+
+#### F13 — compose files strip and precedence
+
+**Scenario S96: the strip shows the files in use and their source**
+- Given a bound project whose `devteam docker project` read has `files_source` `root` or `mapped`
+- When the Docker tab renders
+- Then a "Compose files" strip lists `files_in_use`, labelled `Project root` or `Mapped in project.json`, with a Change button that opens the mapping dialog; with `invalid` or `none` the tab shows the cards of S88 and S90 instead
+
+**Scenario S97: a mapping wins over the root file**
+- Given a checkout with a root `compose.yaml` and a valid mapping to `infra/compose.dev.yml`
+- When `devteam docker project` runs, or `up`, `down` or `stop` resolves its compose files
+- Then `files_source` is `mapped`, the mapped file is used (with the root override and the worktree file appended when present) and the root `compose.yaml` is not, and `root_file` is `compose.yaml`; with an invalid mapping no file is used and the root file is not taken in its place
+
+**Scenario S98: changing the files is refused while this checkout's stack runs**
+- Given a stack attributed to this checkout root itself (not to one of its worktrees) has running containers, and the engine answers
+- When `devteam docker map --apply` would change the files in use
+- Then it is refused with `stack_running` (exit 4) naming the stacks and pointing to `devteam docker down --path <checkout> --project <name>`, and `project.json` is unchanged; a write that leaves the files in use the same is not refused; when the engine does not answer the write goes ahead and reports `stack_check: skipped`; in the app the Change button is disabled with the reason `Take this checkout's stack down before changing its compose files`
+
+**Scenario S99: candidates include the root files**
+- Given a checkout with a root `compose.yaml` and `infra/compose.dev.yml`, mapped or not
+- When `devteam docker project` runs
+- Then `candidates` lists `compose.yaml` first and then `infra/compose.dev.yml`, as relative paths, whatever `files_source` is; the mapping dialog pre-checks the files in use and, when a mapping exists and a root file is present, offers `Use the project root file`, which clears the mapping
+
+**Scenario S100: a stack whose compose files changed since it started is not taken down with the new files**
+- Given a running stack whose containers carry the `config_files` label they were started with, and the files Discovery would pass now differ from it (a `git pull` changed `project.json`, or a mapping written before 2026-12-01 now wins over the root file)
+- When `devteam docker down` runs for that stack, or `devteam docker stop` runs for its checkout
+- Then `down` is refused with `files_changed` (exit 4), naming the files the stack started with and the current ones, and nothing changes; `stop` lists that stack under `skipped` with reason `files_changed` and stops the checkout's other stacks; when no container carries the label the comparison is skipped and both act as before; `clean` is unaffected, since it removes orphans by ID
+
+**Scenario S101: up warns that the root compose file is ignored**
+- Given a checkout with a root `compose.yaml` and a valid mapping to `infra/compose.dev.yml`
+- When `up` previews
+- Then `risks` holds `{service: null, flag: "root_file_ignored"}` with a detail naming the mapped files and the root file, and the app's Up dialog shows it as a project-level line before the service risks
+
 #### Chat surface
 
 **Scenario S50: `/devteam:up` reuses a running stack**
@@ -530,6 +593,9 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - Removing volumes of a live or non-isolated stack
 - A new slash command
 - Production or deploy concerns (`skills/devops/docker-prod/SKILL.md`)
+- Live output for `stop` or `clean`, and cancelling a running Up or Down from the log panel
+- Keeping a live log after the Docker tab is left or the app restarts
+- Several named compose file sets per project (dev, staging, prod); the mapping is the one set used locally
 
 ### Dependencies
 - **Depends on**: `prompt-recall.md` (context-hints channel, F7); `v4-app-and-distribution.md` (CLI `--json` as the app's contract, F9)
@@ -540,3 +606,5 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - 2026-11-30 | software-architect | Added S79 (leftover volumes or networks under the name), S80 (another checkout or worktree resolves to the name), S81 (worktree with no containers not started), S82 (configuration digest required and checked), S83 (remote `include`/`extends` refused), S84 (larger risk list); S62 now lists included files, the digest and S84's risks; S63 passes the previewed name and digest | `up` review fixes: security-specialist findings 1–4, software-architect finding 1, user approval of the digest, risk-list and `include` decisions
 - 2026-12-01 | main conversation | S79 reworded: leftover volumes or networks under the name are the `reuses_volumes` risk, not a refusal | A refusal blocked Down followed by Up on the same stack, since Compose volumes carry no working-directory label; user decision
 - 2026-12-01 | software-architect | Added F11 (S85 subfolder attribution through the mapping, S86 deepest worktree wins, S87 `no_compose_files` skip on `stop` and `down`, S88 subfolder candidates, S89 `docker map --apply`, S90 invalid mapping reported); Terms gain the compose file mapping, the deepest-root attribution and `map --apply` as a write command | ADR-0085; scoped-review `[SPEC-DRIFT]` finding on the implemented CLI
+- 2026-12-01 | software-architect | Added F12 (S91 `up --apply --stream`, S92 `down --stream`, S93 sanitized, capped and counted lines, S94 a refusal before Compose starts is one line, S95 the log panel below the card until closed) and F13 (S96 compose files strip, S97 a valid mapping wins over the root file, S98 `stack_running` refusal on `map --apply`, S99 root files in `candidates`); Terms gain files in use and live output and the mapping term follows the new precedence; two safety invariants (sanitized live output, no file change under a running stack); Out of Scope adds `stop`/`clean` streaming, cancel, log persistence and named file sets | User decisions 2026-12-01: the mapping wins over the root file (amends ADR-0085 § 3), the log stays below the card until closed; ADR-0081 and ADR-0085 amendments of the same date
+- 2026-12-01 | software-architect | Added S100 (`down` refused and `stop` skipping a stack with `files_changed` when its `config_files` label differs from the files Discovery would pass; `clean` unaffected) and S101 (`root_file_ignored` risk on the `up` preview when a mapping wins over a root compose file) | User decisions R1 and R2 of the 2026-12-01 scoped-review fix round; ADR-0085 amendment of the same date

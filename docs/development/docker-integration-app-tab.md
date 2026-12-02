@@ -1,7 +1,7 @@
 ---
 spec: docker-integration.md
 contract: docker-integration-contract.md
-covers: S53, S54, S55, S56, S57, S59, S60, S72, S73, S75, S76, S77, S78
+covers: S53, S54, S55, S56, S57, S59, S60, S72, S73, S75, S76, S77, S78, S95, S96, S98, S99, S100, S101
 ---
 
 ## Design spec — the per-project "Docker" tab (F9)
@@ -33,11 +33,13 @@ component, token or pattern. Data shapes and IPC are the ones in `docker-integra
 ```
 [Engine bar ]  Docker Desktop · context "desktop-linux" · Docker 27.3 · Compose 2.29     [Refresh] Updated 14:32:05
 [Warnings   ]  (Alert, only when status.warnings is non-empty or the engine is remote)
+[Compose    ]  Compose files  compose.yaml · docker-compose.override.yml   Project root      [Change]   (§ 4.8)
 [Stacks     ]  Section "Stacks"                                   [Stop]   (disabled reason, when disabled)
                one Card per stack (checkout stacks first, then worktree stacks)
                  └ header: project name · badges · working dir                    [Up] [Down]
                  └ services table: Service | State | Health | Ports | Uptime | Logs
-               no stack of this checkout: empty state with [Up] (§ 7.5)
+                 └ live log of the last Up or Down on this stack, until closed (§ 4.9)
+               no stack of this checkout: empty state with [Up] (§ 7.5), its live log below it
 [Orphans    ]  Section "Orphan stacks"  (only when status.orphans is non-empty)
                list of orphan stacks     [x] Also remove volumes (unchecked)        [Clean orphans]
 [Logs       ]  Section "Logs" — inline panel (opened from a service's Logs button)
@@ -208,6 +210,39 @@ git-branch icon. The groups use the existing `worktree` and `isolated` fields, s
 Docker icon in the Git tab's Worktrees sub-tab opens this tab focused on that group (`focusWorktree`), which scrolls to and
 highlights it. Stacks whose folder is a mapped subfolder are attributed to their checkout (ADR-0085).
 
+#### 4.8 Compose files strip (S96, S98, S99)
+
+Shown whenever the last `docker project` read has `files_source` `root` or `mapped`, above the Stacks section and with or
+without a stack. With `invalid` or `none` the tab keeps its existing cards instead (§ 7.4, and the invalid-mapping message of S90).
+
+- **Row** (`flex flex-wrap items-center gap-x-3 gap-y-1 text-sm`): label `Compose files` (`font-medium`); then each entry of
+  `files_in_use` in `font-mono text-xs`, separated by `·`, truncated with the full path in `title`; then a source label
+  (`text-xs text-muted-foreground`): `root` → `Project root`, `mapped` → `Mapped in project.json`; then **Change**
+  (`Button variant="outline" size="sm"`, `aria-label="Change the compose files"`) at the right.
+- **Change** opens `MapComposeDialog` (§ 7.4). It is disabled while a stack of this checkout itself (`worktree === null`)
+  has a running service, with the visible reason `Take this checkout's stack down before changing its compose files`
+  beside it and in its `aria-label`. Worktree stacks do not disable it. The CLI refuses the same case (`stack_running`),
+  so the disabled state is a convenience, not the guard.
+- The strip reflects the cached project read (§ 8); it does not change on a status poll.
+
+#### 4.9 Live log of Up and Down (S95)
+
+A `StackRunLog` panel opens below the stack card the action ran on (below the no-stack Up of § 7.5 for a first start)
+when the user confirms Up or Down in the native dialog. Cancelling the dialog opens nothing.
+
+- **Header:** `Starting <project>…` for Up, `Taking down <project>…` for Down, with `Loader2` while it runs. When the run
+  ends the header keeps the project name and the result summary replaces the spinner (the success or failure text of the
+  § 6 toast for that outcome), and a **Close** button (`Button variant="ghost" size="sm"`, `aria-label="Close the log of <project>"`) appears.
+- **Pane:** `role="log"`, `aria-live="polite"`, `font-mono text-xs`, same box classes as the Logs pane (§ 4.5), lines as a
+  text child only (no HTML, no ANSI parser). Lines arrive from `onDockerOutput` events whose `operationId` matches the run;
+  others are ignored. It follows the newest line unless the user has scrolled up, and follows again once they scroll back
+  to the bottom.
+- **Bounds:** the panel keeps the last 500 lines. When lines were trimmed here or the `result` reports `output_dropped > 0`,
+  a muted line above the pane says `<n> earlier lines not shown`.
+- **Lifetime:** the panel stays after the run ends, until Close or until another Up or Down on the same card replaces it.
+  It does not survive leaving the project screen or an app restart. One panel per card; a status reload does not clear it.
+- A refusal before Compose starts produces no lines: the panel shows the refusal text from § 6 as its summary.
+
 ### 5. Disabling and the "why" (S59)
 
 Buttons in play: **Stop**, **Clean orphans**, per-stack **Up** and **Down**, the no-stack **Up**, per-service **Logs**, **Refresh**.
@@ -266,6 +301,8 @@ Outcome handling in the page (after the IPC resolves):
 | Up exit 1 (`failed` non-empty, `timeout` included) | `toastPartialFailure("<project> did not start", <name: reason lines>)` | Reload status and usage |
 | Down ok | `toastResult(…, "Brought <project> down. Volumes were kept.")` | Reload status and usage |
 | Down exit 1 | `toastPartialFailure("<project> could not be brought down", <name: reason lines>)` | Reload status and usage |
+| Down refused, `files_changed` (S100) | `toastFailure` titled `<project> was not brought down`, body `The compose files changed since this stack started. Restore project.json to the files it started with, or take it down from its own folder in your agent session.` | Reload status |
+| Stop with a `files_changed` skip | The skipped stack is a `<name: message>` line of the partial-failure toast, as other skips are | Reload status and usage |
 | Up refused, `shared_project_name` (`details.cause`) | `toastFailure` titled `<project> was not started`, body by cause: `containers` → `Another checkout has containers under this compose project name.`; `checkout` → `Another checkout or worktree uses the same compose project name.` | Reload status |
 | Up refused, `worktree_not_started` | `toastFailure` titled `<project> was not started`, body `This worktree's stack has not been created yet. Start it from your agent session (worktree Docker isolation).` | Reload status |
 | Up refused, `remote_include` | `toastFailure` titled `<project> was not started`, body `A compose file includes or extends a remote file (<references>). devteam does not fetch remote compose files.` | none |
@@ -306,6 +343,7 @@ One line per `risks[]` entry, `<service>: <phrase>`, in the order the CLI sorted
 | `build_entitlements` | `builds with the entitlements <detail>` |
 | `privileged_hook` | `runs a lifecycle hook privileged` |
 | `reuses_volumes` | `Reuses existing volumes or networks under this project name (<detail>); they may hold another checkout's data` |
+| `root_file_ignored` | `Uses the compose files mapped in project.json; the compose file at the project root is not used (<detail>)` |
 | `all_interfaces_port` | `publishes port <detail> on every network interface` |
 | any other value | `<flag>` and, when present, ` <detail>` (a newer CLI's flag is still shown, never dropped) |
 
@@ -355,10 +393,14 @@ neutral info card (`Container` icon) titled `This project doesn't use Docker`, w
 engine-unavailable alert of § 7.2 is suppressed in this state, so an absent engine does not read as a problem here. Disk usage
 still renders when the engine is available (images and volumes exist regardless).
 
-**Map compose files.** The dialog (`MapComposeDialog`) lists the `candidates` from `devteam docker project` as checkboxes and
-offers a browse picker restricted to the project root. Candidates are suggestions only: nothing is used until the user maps
-it. Saving runs `devteam docker map --apply`, which writes the mapping to `project.json`; the user commits that file. The
-validation, resolution order and candidate folders are in [ADR-0085](adrs/0085-compose-files-outside-the-project-root-are-mapped-in-project-json-and-stacks-are-attributed-to-the-deepest-containing-checkout.md).
+**Map compose files.** The dialog (`MapComposeDialog`) lists the `candidates` from `devteam docker project` as checkboxes,
+the root compose files first, and offers a browse picker restricted to the project root. It opens with the files in use
+checked: `mapped_files` when `files_source` is `mapped`, `root_file` when it is `root`. When a mapping exists and
+`root_file` is set, it also offers `Use the project root file`, which clears the mapping (`--clear`). Candidates are
+suggestions only: nothing is used until the user maps it. Saving runs `devteam docker map --apply`, which writes the
+mapping to `project.json`; the user commits that file. A valid mapping is used even when the root holds a compose file
+(S97). A `stack_running` refusal is shown in the dialog as `This checkout's stack is running. Take it down with Down, then
+change its compose files.`, and nothing is saved. The validation, resolution order and candidate folders are in [ADR-0085](adrs/0085-compose-files-outside-the-project-root-are-mapped-in-project-json-and-stacks-are-attributed-to-the-deepest-containing-checkout.md).
 
 #### 7.5 No stacks
 
@@ -381,6 +423,7 @@ Stacks empty but orphans exist: the no-stacks empty state sits above the Orphans
 | **Refresh** button | `status` and `usage` |
 | After Stop, Clean orphans, Up or Down settles (any outcome except cancel) | `status` and `usage` |
 | **Auto-refresh**, **every 10 s**, **status only** | Only while `active` (this tab is shown **and** the project screen is shown) **and** `document.visibilityState === 'visible'` **and** no action is pending **and** the previous reload is not in flight **and** the last reload did not fail |
+| `docker project` read (compose files strip, mapping dialog) | When the tab opens, after a mapping is saved and after each Up or Down ends; reused between status polls, never read on a poll |
 | Logs | On open, on changing service/lines/errors-only, and on **Refresh logs** only |
 | Usage | Never automatic after the activation load (it reads container and image sizes, which grow with the engine) |
 
@@ -440,6 +483,14 @@ content column at 1024 px window width minus the app's own chrome and padding (a
 | up | `Up` · pending `Starting…` · aria `Start {project}` / `Start this project's stack` |
 | down | `Down` · pending `Bringing down…` · aria `Bring {project} down` |
 | upAllRunning | `All services are running.` |
+| composeFiles | `Compose files` · source `Project root` / `Mapped in project.json` · button `Change` |
+| composeChangeDisabled | `Take this checkout's stack down before changing its compose files` |
+| mapUseRoot | `Use the project root file` |
+| mapStackRunning | `This checkout's stack is running. Take it down with Down, then change its compose files.` |
+| runLogHeader | `Starting {project}…` / `Taking down {project}…` · close `Close` |
+| runLogTrimmed | `{n} earlier lines not shown` |
+| downFilesChanged | `The compose files changed since this stack started. Restore project.json to the files it started with, or take it down from its own folder in your agent session.` |
+| riskRootFileIgnored | `Uses the compose files mapped in project.json; the compose file at the project root is not used (<detail>)` |
 | disabledNoComposeFile | `Disabled: no compose file was found in this stack's folder.` |
 | disabledCardShared | `Disabled: another checkout uses this compose project name.` |
 | noStack | `No stack exists for this project` / `Start it here with Up, or in your agent session with /devteam:up when the project starts through a script.` |
@@ -471,6 +522,11 @@ on every card with the § 5 rules, Up disabled when every service runs, and the 
 the logs `<pre>` holds a string containing `<script>` and `\u001b[31m` as literal text (S55); the checkbox is unchecked on
 mount and after each Clean run and is sent as `wantVolumes`; auto-refresh does not fire while the tab is inactive, hidden or an
 action is pending.
+Live output and compose files (S95, S96, S98, S99): `output` events append to the panel of the matching `operationId` only and
+render `<script>` and escape sequences as literal text; the panel keeps 500 lines and shows the trimmed count; it stays
+after the result until Close; the strip shows `files_in_use` and the source label for `root` and `mapped` and is absent for
+`invalid` and `none`; Change is disabled while an own stack runs and enabled when only a worktree stack runs; the dialog
+pre-checks the files in use and offers `Use the project root file` only with a mapping and a `root_file`.
 
 ### Open Decisions
 
@@ -484,4 +540,5 @@ Decisions 1–4 were resolved in the contract on 2026-11-30 (`docker:openPort`, 
 
 ### Screens to check
 
-- `ProjectSettings` → Docker tab: stack present (Up and Down on each card, the native Up and Down dialogs), stack empty, no compose file, Docker not installed, daemon down, permission denied, remote context, an all-interfaces port, an orphan stack, the Logs panel with errors-only, Disk usage; at 1024 × 680, light and dark.
+- `ProjectSettings` → Docker tab: stack present (Up and Down on each card, the native Up and Down dialogs), stack empty, no compose file, Docker not installed, daemon down, permission denied, remote context, an all-interfaces port, an orphan stack, the Logs panel with errors-only, Disk usage, the compose files strip (root and mapped, Change disabled
+  while the stack runs), the live log during and after Up and Down; at 1024 × 680, light and dark.

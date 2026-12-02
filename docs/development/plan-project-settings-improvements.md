@@ -1,4 +1,6 @@
-**Status:** In progress — approved by the user on 2026-12-01 (plan commit a9ad8c5); implementation on branch `app/project-settings-improvements`; scoped-review fix round under way on 2026-12-01 (contract and spec amended for ADR-0085 — `docs/specs/docker-integration-contract.md` and `docs/specs/docker-integration.md` S85–S90; ADR-0084 amended with the native confirmation dialog and the new skip rules; ADR-0085 rules 5–6 corrected)
+**Status:** Implemented — merged into main in 5fcca5d (branch `app/project-settings-improvements`, plan commit a9ad8c5; contract and spec amended for ADR-0085 — `docs/specs/docker-integration-contract.md` and `docs/specs/docker-integration.md` S85–S90; ADR-0084 amended with the native confirmation dialog and the new skip rules; ADR-0085 rules 5–6 corrected)
+
+> The resolution order below (root compose file first, then `docker.compose_files`) was reversed by the [ADR-0085](adrs/0085-compose-files-outside-the-project-root-are-mapped-in-project-json-and-stacks-are-attributed-to-the-deepest-containing-checkout.md) amendment of 2026-12-01: a valid mapping now wins over the root file.
 
 ## Plan — Project settings screen improvements (Integrations, Credentials, Docker, Git)
 
