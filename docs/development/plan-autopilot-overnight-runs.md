@@ -84,6 +84,7 @@ Hooks enforce it: questions and approval prompts are denied (never allowed) and 
 | `step <step-id> --status pending\|running\|done\|parked\|failed [--commit <sha>]…` | agent | Updates a step and progress counters; returns `{run}` |
 | `park <step-id> --entry <D-id> [--blocks <step>]…` | agent | Marks the step and its listed dependents `parked`; returns `{run}` |
 | `end [--reason …]` | agent | Ends the run, queues `autopilot.finished`; returns `{run}` |
+| `resume [--until HH:MM \| --for <hours>]` | agent | Added during execution: a `paused-by-user` run becomes `active` again. Needs a fresh arming from the user's own typed `/devteam:autopilot …` (any argument), consumed like `start`; resets the no-progress counters; a new budget stays within the hard max counted from `started_at`. Refuses `not_armed`, `no_paused_run`; returns `{run}` |
 | `stop-check --project-root <dir>` | hook-only | Reads the Stop payload; prints `{"block": bool, "reason": "…"}`. Never blocks when there is no active run, the run is paused or ended, `stop_hook_active` loops past caps, the budget or hard max is reached (then ends the run with that reason), the no-progress cap is reached (ends it `stalled`), or the last assistant message carries `<!-- autopilot: waiting -->` |
 | `prime --project-root <dir>` | hook-facing | `{"active": bool, "lines": […]}`, at most 5 lines, for the session-start hint |
 | `report [<run-id>]` | read | `{run, summary: {steps: {status: n}, decisions: {class: n, status: n}, parked: […], commits: […]}}`; without `--json`, the morning report in Markdown |
