@@ -612,6 +612,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     workflowStart: vi.fn(() => Promise.resolve({ started: false, message: 'not stubbed' } as const)),
     workflowResume: vi.fn(() => Promise.resolve({ started: false, message: 'not stubbed' } as const)),
     workflowStop: vi.fn(() => Promise.resolve({ ok: true } as const)),
+    workflowAnswer: vi.fn(() => Promise.resolve({ ok: true } as const)),
     workflowSnapshot: vi.fn(() => Promise.resolve(null)),
     workflowStatus: vi.fn(() => Promise.resolve(ok({ run: null }))),
     workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [] }))),
@@ -801,6 +802,7 @@ export function workflowDefinition(overrides: Partial<WorkflowDefinition> = {}):
       { key: 'briefing', label: 'Client briefing files', min: 1, extensions: ['pdf', 'docx', 'txt'] },
       { key: 'logo', label: 'Logo references', min: 0, extensions: ['png', 'svg'] },
     ],
+    options: [],
     ...overrides,
   };
 }

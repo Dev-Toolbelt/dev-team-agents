@@ -637,6 +637,62 @@ class CommitPathsTest(ProjectStepCase):
         self.assertEqual(result["skipped"], [])
         self.assertEqual(self.committed_files(), ["page.html"])
 
+    def prototype_page(self, body=""):
+        csp = "; ".join(project_step.PROTOTYPE_CSP)
+        return ('<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="{}">'
+                '<link rel="stylesheet" href="../shared/tokens.css"><script src="../shared/scripts/menu.js" defer></script>'
+                '</head><body><a href="https://instagram.com/client">Instagram</a>'
+                '<img src="../assets/logo.svg" alt="Logo" width="10" height="10">{}</body></html>').format(csp, body)
+
+    def test_a_prototype_commit_keeps_pages_and_scripts_that_stay_in_the_project(self):  # ADR-0086
+        (self.root / "site" / "shared").mkdir(parents=True)
+        (self.root / "site" / "index.html").write_text(self.prototype_page())
+        (self.root / "site" / "menu.js").write_text("document.addEventListener('DOMContentLoaded', () => {\n  // toggle\n});\n")
+        (self.root / "site" / "shared" / "fonts.css").write_text(
+            '@import url("https://fonts.googleapis.com/css2?family=Sora:wght@500;700&display=swap");\n')
+        result, _ = self.commit(["site"], allow_extensions=["html", "js", "css"], html="prototype")
+        self.assertEqual(result["skipped"], [])
+        self.assertEqual(self.committed_files(), ["site/index.html", "site/menu.js", "site/shared/fonts.css"])
+
+    def test_a_prototype_commit_refuses_what_loads_or_sends_outside_the_project(self):  # ADR-0086
+        (self.root / "site").mkdir()
+        bad = {
+            "no-csp.html": self.prototype_page().replace('http-equiv="Content-Security-Policy"', 'name="x"'),
+            "remote-script.html": self.prototype_page('<script src="https://cdn.example/x.js"></script>'),
+            "protocol-relative.html": self.prototype_page('<img src="//cdn.example/p.png" alt="" width="1" height="1">'),
+            "form.html": self.prototype_page('<form action="https://collect.example"><input name="e"></form>'),
+            "refresh.html": self.prototype_page('<meta http-equiv="refresh" content="0;url=https://x.example">'),
+            "embed.html": self.prototype_page('<embed src="a.swf">'),
+            "inline.html": self.prototype_page('<script>fetch("/x")</script>'),
+            "handler.html": self.prototype_page('<button onclick="eval(atob(\'x\'))">x</button>'),
+            "entity.html": self.prototype_page('<script src="&#104;ttps://evil.example/x.js"></script>'),
+            "quoted-gt.html": self.prototype_page('<img alt="a>b" src="https://evil.example/p.png">'),
+            "duplicate.html": self.prototype_page('<img src="https://evil.example/p.png" src="a.png">'),
+            "srcdoc.html": self.prototype_page('<iframe srcdoc="&lt;b&gt;x"></iframe>'),
+            "data-frame.html": self.prototype_page('<iframe src="data:text/html;base64,AAAA"></iframe>'),
+            "svg-set.html": self.prototype_page('<svg><set attributeName="href" to="https://evil.example"/></svg>'),
+            "weak-csp.html": self.prototype_page().replace("connect-src 'none'", "connect-src 'none' https://evil.example"),
+            "csp-comment.html": self.prototype_page().replace('<meta http-equiv', '<!-- <meta http-equiv').replace("'none'\">", "'none'\"> -->", 1),
+            "escaped.css": ".a { background: url(h\\74tps://evil.example/p.png); }\n",
+            "image-set.css": '.a { background-image: image-set("https://evil.example/p.png" 1x); }\n',
+            "js-link.html": self.prototype_page('<a href="javascript:alert(1)">x</a>'),
+            "beacon.js": "navigator.sendBeacon('/x', document.cookie)\n",
+            "remote.js": "location.href = 'https://evil.example'\n",
+            "string-timer.js": "setTimeout(\"alert(1)\", 10)\n",
+            "dynamic.js": "import('./x.js')\n",
+            "base.css": '@import url("https://fonts.googleapis.com/css2?family=Sora");\n',
+            "remote-image.css": ".hero { background: url(https://cdn.example/a.png); }\n",
+        }
+        for name, text in bad.items():
+            (self.root / "site" / name).write_text(text)
+        result, _ = self.commit(["site"], allow_extensions=["html", "js", "css"], html="prototype")
+        self.assertEqual(sorted(result["skipped"]), sorted("site/" + name for name in bad))
+        self.assertFalse(result["committed"])
+
+    def test_the_meta_tags_mode_does_not_check_scripts_or_styles(self):
+        self.assertIsNone(project_step.file_problem("a.js", b"fetch('/x')", "meta-tags"))
+        self.assertIsNone(project_step.file_problem("a.css", b"@import url(https://x)", "meta-tags"))
+
     def test_html_problem_refuses_a_file_that_is_not_utf8(self):
         self.assertIsNotNone(project_step.html_problem('<meta property="og:title" content="a">'.encode("utf-16"), "meta-tags"))
         self.assertIsNotNone(project_step.html_problem('<meta property="og:title" content="a">'.encode("utf-16-le"), "meta-tags"))

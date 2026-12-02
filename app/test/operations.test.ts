@@ -231,6 +231,8 @@ describe('what this slice is allowed to run', () => {
       'start',
       // ADR-0073: runs a workflow (repository, bind, provider commands). Its four siblings only read.
       'workflow run',
+      // ADR-0086: records the user's decision at an approval step.
+      'workflow answer',
       // ADR-0085: writes the committed `docker.compose_files` key of project.json.
       'docker map',
     ]);

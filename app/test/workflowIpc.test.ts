@@ -161,6 +161,7 @@ const request = (overrides: Partial<WorkflowRequest> = {}): WorkflowRequest => (
   visibility: 'private',
   mode: 'link',
   inputs: {},
+  options: {},
   ...overrides,
 });
 
@@ -179,6 +180,14 @@ describe('the request shape', () => {
         inputs: { logo: ['a', 'a', 'b'] },
       }),
     ).toEqual(request({ inputs: { logo: ['a', 'b'] } }));
+  });
+
+  it('keeps the options as plain tokens and refuses anything else', () => {
+    expect(parseWorkflowRequest(request({ options: { cms: 'nuvicms' } }))).toEqual(request({ options: { cms: 'nuvicms' } }));
+    expect(parseWorkflowRequest({ ...request(), options: undefined })).toEqual(request());
+    for (const options of [[], 'x', { cms: 5 }, { cms: '--x' }, { cms: 'a b' }, { 'C M S': 'none' }, { cms: '' }]) {
+      expect(typeof parseWorkflowRequest({ ...request(), options }), JSON.stringify(options)).toBe('string');
+    }
   });
 
   it('refuses everything else', () => {
@@ -372,6 +381,83 @@ describe.skipIf(skip)('client files', () => {
       message: expect.stringContaining('not a regular file'),
     });
     expect((await argvs()).some((entry) => entry[1] === 'preflight')).toBe(false);
+  });
+});
+
+describe.skipIf(skip)('answering an approval (ADR-0086)', () => {
+  it('runs `workflow answer` through the gated context, with the options after the two words', async () => {
+    const { handlers, argvs, gated } = harness();
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.workflowAnswer(project, 'approval', 'b', 'keep it calm')).toEqual({ ok: true });
+    expect(gated).toHaveBeenCalledWith('workflow answer');
+    expect((await argvs()).find((entry) => entry[1] === 'answer')).toEqual([
+      'workflow',
+      'answer',
+      'approval',
+      '--choice',
+      'b',
+      '--notes',
+      'keep it calm',
+      '--path',
+      project,
+    ]);
+  });
+
+  it('sends no --notes for an empty note, and says what the CLI refused', async () => {
+    const ok = harness();
+    await ok.handlers.chooseWorkflowFolder();
+    await ok.handlers.workflowAnswer(project, 'approval', 'b', '');
+    expect((await ok.argvs()).find((entry) => entry[1] === 'answer')).not.toContain('--notes');
+
+    const refused = harness({ env: { FAKE_WORKFLOW_ANSWER_FAIL: 'unknown choice `z`' } });
+    await refused.handlers.chooseWorkflowFolder();
+    expect(await refused.handlers.workflowAnswer(project, 'approval', 'z', '')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('unknown choice'),
+    });
+  });
+
+  it('refuses a folder not offered, a malformed answer and a withheld declaration before spawning', async () => {
+    const { handlers, argvs, gated } = harness();
+    expect(await handlers.workflowAnswer(project, 'approval', 'b', '')).toMatchObject({ ok: false });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.workflowAnswer(project, 'Bad Step', 'b', '')).toMatchObject({ ok: false });
+    expect(await handlers.workflowAnswer(project, 'approval', '--force', '')).toMatchObject({ ok: false });
+    expect(await handlers.workflowAnswer(project, 'approval', 'b', 'x'.repeat(2001))).toMatchObject({ ok: false });
+    expect(await handlers.workflowAnswer(project, 5, 'b', '')).toMatchObject({ ok: false });
+    gated.mockResolvedValueOnce(null);
+    expect(await handlers.workflowAnswer(project, 'approval', 'b', '')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('withheld'),
+    });
+    expect((await argvs()).some((entry) => entry[1] === 'answer')).toBe(false);
+  });
+
+  it('is refused while a run is live in the folder', async () => {
+    const { handlers, argvs, supervisor } = harness();
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.workflowStart(request())).toMatchObject({ started: true });
+    expect(await handlers.workflowAnswer(project, 'approval', 'b', '')).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('run in progress'),
+    });
+    await handlers.workflowStop(project);
+    for (let waited = 0; supervisor.isRunning(project) && waited < 400; waited += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect((await argvs()).some((entry) => entry[1] === 'answer')).toBe(false);
+  });
+
+  it('passes the chosen options to preflight and to the run', async () => {
+    const { handlers, argvs, supervisor } = harness();
+    await handlers.chooseWorkflowFolder();
+    await handlers.workflowPreflight(request({ options: { cms: 'nuvicms' } }));
+    expect(await handlers.workflowStart(request({ options: { cms: 'nuvicms' } }))).toMatchObject({ started: true });
+    await handlers.workflowStop(project);
+    for (let waited = 0; supervisor.isRunning(project) && waited < 400; waited += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    const argv = await argvs();
+    expect(argv.find((entry) => entry[1] === 'preflight')?.slice(-2)).toEqual(['--option', 'cms=nuvicms']);
+    expect(argv.find((entry) => entry[1] === 'run')).toEqual(expect.arrayContaining(['--option', 'cms=nuvicms']));
   });
 });
 

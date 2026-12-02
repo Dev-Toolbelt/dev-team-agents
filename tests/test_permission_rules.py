@@ -120,6 +120,8 @@ LOCAL_WRITES = [
     "devteam docker map --apply",
     "devteam docker map --apply --path /tmp/x --file infra/compose.yaml --json",
     "devteam docker map --apply --path /tmp/x --clear",
+    "devteam workflow answer approval --choice a",
+    "devteam workflow answer approval --choice b --notes 'bigger logo' --path /tmp/x --json",
 ]
 LOCAL_READS = [
     "devteam git cleanup",
@@ -129,14 +131,18 @@ LOCAL_READS = [
     "devteam docker map",
     "devteam docker map --path /tmp/x --json",
     "devteam docker project --json",
+    "devteam workflow status --path /tmp/x",
+    "devteam workflow artifact approval",
 ]
 LOCAL_CLAUDE_RULES = {
     "Bash(devteam git cleanup --apply)", "Bash(devteam git cleanup --apply *)",
     "Bash(devteam docker map --apply)", "Bash(devteam docker map --apply *)",
+    "Bash(devteam workflow answer)", "Bash(devteam workflow answer *)",
 }
 LOCAL_CODEX_PATTERNS = (
     'pattern = ["devteam", "git", "cleanup", "--apply"]',
     'pattern = ["devteam", "docker", "map", "--apply"]',
+    'pattern = ["devteam", "workflow", "answer"]',
 )
 
 #: How each provider's rule decides whether a command line is one of the two local writes. A provider added
@@ -257,7 +263,7 @@ class RuleTextTest(unittest.TestCase):
     def test_codex_workflow_run_rule_is_a_prefix_prompt_and_leaves_reads_out(self):
         text = permissions.codex_rules([])
         self.assertIn('pattern = ["devteam", "workflow", "run"]', text)
-        self.assertEqual(text.count("prefix_rule("), 7)  # workflow run + the four docker writes + git cleanup + docker map
+        self.assertEqual(text.count("prefix_rule("), 8)  # workflow run + the four docker writes + git cleanup + docker map + workflow answer
         self.assertEqual(text, permissions.codex_rules([]))
         for sub in permissions.UNPROMPTED_WORKFLOW:
             self.assertRegex(text, r'not_match = \[[^\]]*"devteam workflow {} static-site"'.format(sub))
@@ -304,14 +310,14 @@ class RuleTextTest(unittest.TestCase):
     def test_an_abbreviated_or_late_apply_matches_no_rule_which_is_why_the_cli_refuses_it(self):
         for command in ("devteam git cleanup --app --digest x", "devteam git cleanup --path /x --apply",
                         "devteam --json git cleanup --apply", "devteam docker map --path /x --apply --file a.yml",
-                        "devteam docker map --appl --file a.yml"):
+                        "devteam docker map --appl --file a.yml", "devteam --json workflow answer approval --choice a"):
             for provider in providers.ALL_PROVIDERS:
                 with self.subTest(provider=provider, command=command):
                     self.assertFalse(LOCAL_RULE_MATCHERS[provider](command))
 
     def test_the_local_write_rule_text_is_exactly_the_contract(self):
         self.assertEqual(permissions.LOCAL_WRITE_PREFIXES,
-                         ("devteam git cleanup --apply", "devteam docker map --apply"))
+                         ("devteam git cleanup --apply", "devteam docker map --apply", "devteam workflow answer"))
         self.assertTrue(LOCAL_CLAUDE_RULES <= set(permissions.CLAUDE_ASK_RULES))
         self.assertTrue({rule[len("Bash("):-1] for rule in LOCAL_CLAUDE_RULES} <= set(permissions.OPENCODE_ASK_RULES))
         text = permissions.codex_rules([])
@@ -403,7 +409,7 @@ class RuleTextTest(unittest.TestCase):
     def test_codex_rules_name_every_callable_integration_and_carry_examples(self):
         text = permissions.codex_rules(["cloudflare", "zeta"])
         self.assertTrue(text.startswith(permissions.CODEX_RULES_MARKER))
-        self.assertEqual(text.count("prefix_rule("), 9)  # two integrations + workflow run + four docker writes + git cleanup + docker map
+        self.assertEqual(text.count("prefix_rule("), 10)  # two integrations + workflow run + four docker writes + git cleanup + docker map + workflow answer
         self.assertIn('decision = "prompt"', text)
         for method in permissions.WRITE_METHODS:
             self.assertIn("devteam integration call zeta {} /example --allow-write".format(method), text)

@@ -58,6 +58,7 @@ describe("the intake screen", () => {
       visibility: "private",
       mode: "link",
       inputs: { briefing: ["f1"], logo: [] },
+      options: {},
     });
 
     const snapshot = workflowSnapshot();
@@ -518,6 +519,7 @@ describe("usePreflight", () => {
     visibility: "private",
     mode: "link",
     inputs: { briefing: ["f1"] },
+    options: {},
   });
 
   it("does not call a request ready again, on returning to an earlier value, until the new check answers", async () => {

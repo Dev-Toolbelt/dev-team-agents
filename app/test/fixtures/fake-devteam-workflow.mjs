@@ -109,6 +109,16 @@ switch (args[1]) {
       ],
     });
     break;
+  case 'answer': {
+    // `workflow answer <step> --choice <id> [--notes <text>] [--path <dir>]`, answered like the CLI (ADR-0086).
+    if (process.env.FAKE_WORKFLOW_ANSWER_FAIL) {
+      out({ ok: false, error: process.env.FAKE_WORKFLOW_ANSWER_FAIL, exit_code: 1 });
+      process.exit(1);
+    }
+    const at = args.indexOf('--choice');
+    out({ ok: true, step: args[2], choice: at === -1 ? '' : args[at + 1], label: 'Bold' });
+    break;
+  }
   case 'export': {
     const flag = (name) => {
       const at = args.indexOf(name);

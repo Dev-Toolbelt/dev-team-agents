@@ -743,6 +743,7 @@ describe('buildInfo reports write actions honestly', () => {
         'cred local init',
         'cred local patch',
         'cred local secure',
+        'docker map',
         'doctor',
         'integration config set',
         'integration config unset',
@@ -768,6 +769,7 @@ describe('buildInfo reports write actions honestly', () => {
         'unbind',
         'update',
         'upgrade',
+        'workflow answer',
         'workflow run',
       ].sort(),
     );
@@ -801,6 +803,7 @@ describe('environment withholds every gated command when the declaration could n
           'cred local init',
           'cred local patch',
           'cred local secure',
+          'docker map',
           'doctor',
           'integration config set',
           'integration config unset',
@@ -826,6 +829,7 @@ describe('environment withholds every gated command when the declaration could n
           'unbind',
           'update',
           'upgrade',
+          'workflow answer',
           'workflow run',
         ].sort(),
       );

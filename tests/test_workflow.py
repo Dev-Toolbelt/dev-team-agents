@@ -24,6 +24,15 @@ from devteam import bind, lock, paths, project, workflow  # noqa: E402
 from devteam.errors import ConflictError, EnvError, UsageError  # noqa: E402
 
 INPUTS = {"briefing": ["client-inputs/briefing/brief.pdf"], "logo-reference": ["client-inputs/logo-reference/a.pdf", "client-inputs/logo-reference/b.PNG"]}
+#: The steps up to the approval, where a run without an answer stops (ADR-0086).
+BEFORE_APPROVAL = ["project", "briefing", "seo-guide", "content-map", "logo-kit", "design-system", "og-image", "layouts"]
+ALL_STEPS = BEFORE_APPROVAL + ["approval", "prototype", "site-plan"]
+#: What the layout step writes for the approval step to offer.
+DIRECTIONS = json.dumps({"schema": 1, "directions": [
+    {"id": "a", "label": "Editorial", "thesis": "Large type and calm rhythm.", "folder": "direction-a"},
+    {"id": "b", "label": "Bold grid", "thesis": "Dense cards and strong color.", "folder": "direction-b"},
+    {"id": "c", "label": "Story", "thesis": "One long narrative scroll.", "folder": "direction-c"},
+]})
 
 
 class FakeSeams:
@@ -139,7 +148,7 @@ class FakeSeams:
                                     path.mkdir(parents=True, exist_ok=True)
                                     continue
                                 path.parent.mkdir(parents=True, exist_ok=True)
-                                path.write_text("x")
+                                path.write_text(DIRECTIONS if path.name == "layout-directions.json" else "x")
                 return result
 
         class Inputs:
@@ -174,7 +183,9 @@ class EstimatesTest(unittest.TestCase):
     def test_each_step_shows_the_time_the_request_gave_it(self):
         steps = workflow.load_definition("static-site")["steps"]
         self.assertEqual([(s["id"], s.get("approx_minutes")) for s in steps],
-                         [("project", None), ("briefing", 5), ("seo-guide", 5), ("logo-kit", 15), ("design-system", 3), ("og-image", 5), ("layouts", 7)])
+                         [("project", None), ("briefing", 5), ("seo-guide", 5), ("content-map", 5), ("logo-kit", 15),
+                          ("design-system", 3), ("og-image", 5), ("layouts", 20), ("approval", None), ("prototype", 20),
+                          ("site-plan", 10)])
 
 
 class OgImageStepTest(unittest.TestCase):
@@ -251,8 +262,7 @@ class ListedExtensionsTest(unittest.TestCase):
 class DefinitionTest(unittest.TestCase):
     def test_static_site_loads_with_its_steps(self):
         definition = workflow.load_definition("static-site")
-        self.assertEqual([s["id"] for s in definition["steps"]],
-                         ["project", "briefing", "seo-guide", "logo-kit", "design-system", "og-image", "layouts"])
+        self.assertEqual([s["id"] for s in definition["steps"]], ALL_STEPS)
         self.assertEqual([i["key"] for i in definition["inputs"]], ["briefing", "logo-reference"])
 
     def test_list_workflows_exposes_the_app_menu_shape(self):
@@ -306,13 +316,16 @@ class RunTest(StoreTestCase):
     def test_success_streams_run_steps_then_end(self):
         seams = FakeSeams(self.root)
         result = self.run_workflow(seams)
-        self.assertEqual(result["reason"], "completed")
+        # Without an answer the run stops at the approval step (ADR-0086); RunApprovalTest covers the rest.
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
         self.assertEqual(self.events[0]["event"], "run")
-        self.assertEqual([s["id"] for s in self.events[0]["steps"]],
-                         ["project", "briefing", "seo-guide", "logo-kit", "design-system", "og-image", "layouts"])
-        self.assertEqual(self.events[-1], {"event": "end", "reason": "completed", "failed_step": None})
+        self.assertEqual([s["id"] for s in self.events[0]["steps"]], ALL_STEPS)
+        self.assertEqual(self.events[-1], {"event": "end", "reason": "needs-input", "failed_step": "approval"})
         done = [e["step"] for e in self.events if e["event"] == "step" and e["status"] == "done"]
-        self.assertEqual(done, ["project", "briefing", "seo-guide", "logo-kit", "design-system", "og-image", "layouts"])
+        self.assertEqual(done, BEFORE_APPROVAL)
+        approval = [e for e in self.events if e["event"] == "approval"]
+        self.assertEqual([c["id"] for c in approval[0]["choices"]], ["a", "b", "c"])
+        self.assertEqual(approval[0]["step"], "approval")
         self.assertEqual([c for c in seams.calls if isinstance(c, tuple)][0], ("brief", INPUTS["briefing"]))
         self.assertEqual(seams.calls.count("intake"), 1)
         activity = [e for e in self.events if e["event"] == "activity"]
@@ -328,12 +341,13 @@ class RunTest(StoreTestCase):
     def test_logo_kit_and_og_image_ask_for_the_max_profile_and_are_committed(self):
         seams = FakeSeams(self.root)
         self.run_workflow(seams)
-        self.assertEqual(seams.profiles, {"brief": None, "seo-guide": None, "logo-kit": "max", "design-system": None, "og-image": "max", "layout": None})
+        self.assertEqual(seams.profiles, {"brief": None, "seo-guide": None, "content-map": None, "logo-kit": "max",
+                                          "design-system": None, "og-image": "max", "layout": "max"})
         kit = (Path(workflow.doc_relative_path(self.root, "brand-guide")).parent / "kit-logomarca").as_posix()
-        self.assertEqual(len(seams.commits), 2)
+        self.assertEqual(len(seams.commits), 3)
         commit = seams.commits[0]
         self.assertEqual((commit["paths"], commit["message"]), ([kit], "feat(brand): add the logo kit"))
-        self.assertEqual(commit["allow_extensions"], ["svg", "png"])
+        self.assertEqual(commit["allow_extensions"], ["svg", "png", "ico"])
         self.assertGreater(commit["max_file_bytes"], 0)
         self.assertEqual(commit["forbid_copies_of"], "client-inputs")
         self.assertIsNone(commit["html"])
@@ -342,12 +356,19 @@ class RunTest(StoreTestCase):
         self.assertEqual((og["paths"], og["message"]), ([og_dir], "feat(brand): add the social share image"))
         self.assertEqual(og["allow_extensions"], ["png", "svg", "html"])
         self.assertEqual((og["max_file_bytes"], og["html"], og["forbid_copies_of"]), (1048576, "meta-tags", "client-inputs"))
+        layouts = seams.commits[2]
+        design = Path(workflow.doc_relative_path(self.root, "layout-proposals")).parent.as_posix()
+        self.assertEqual(layouts["paths"], [workflow.doc_relative_path(self.root, "layout-proposals"),
+                                            design + "/layouts", design + "/layout-directions.json"])
+        # No image format: the client's photos in layouts/assets/client/ can never be committed (ADR-0086).
+        self.assertEqual(layouts["allow_extensions"], ["md", "html", "css", "js", "svg", "json"])
+        self.assertEqual((layouts["html"], layouts["forbid_copies_of"]), ("prototype", "client-inputs"))
 
     def test_a_failed_commit_leaves_the_step_done_and_says_so(self):
         seams = FakeSeams(self.root)
         seams.commit_error = workflow.UsageError("push refused")
         result = self.run_workflow(seams)
-        self.assertEqual(result["reason"], "completed")
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
         step = next(e for e in self.events if e["event"] == "step" and e["step"] == "logo-kit" and e["status"] == "done")
         self.assertIn("not committed", step["message"])
 
@@ -459,7 +480,8 @@ class RunTest(StoreTestCase):
                                     inputs=INPUTS, seams=seams.namespace)
         check = next(c for c in report["checks"] if c["id"] == "core")
         self.assertEqual((check["ok"], check["command"]), (False, "devteam update"))
-        self.assertEqual(seams.asked_commands, ["brief", "seo-guide", "logo-kit", "design-system", "og-image", "layout"])
+        self.assertEqual(seams.asked_commands, ["brief", "seo-guide", "content-map", "logo-kit", "design-system", "og-image",
+                                                 "layout", "prototype", "site-plan"])
         self.assertEqual(Path(seams.asked_root), Path(self.root), "the project's own pin decides which core is read")
         self.assertFalse(report["ready"])
         with self.assertRaises(UsageError) as caught:
@@ -582,8 +604,8 @@ class ProtectedFilesTest(StoreTestCase):
 
     def test_an_unchanged_run_is_not_affected(self):
         seams, result = self.run_with(lambda root: None)
-        self.assertEqual(result["reason"], "completed")
-        self.assertEqual(len(seams.commits), 2)
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
+        self.assertEqual(len(seams.commits), 3)
 
     def test_ctrl_c_ends_the_run_as_interrupted_with_an_end_event(self):
         self.count += 1
@@ -620,12 +642,13 @@ class ProtectedFilesTest(StoreTestCase):
 
     def test_the_kit_commit_carries_the_limits_of_the_definition(self):
         seams, result = self.run_with(lambda root: None)
-        self.assertEqual(result["reason"], "completed")
-        self.assertEqual(seams.commit_limits, [{"max_files": 40, "max_text_bytes": None}, {"max_files": 5, "max_text_bytes": None}])
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
+        self.assertEqual(seams.commit_limits, [{"max_files": 40, "max_text_bytes": None}, {"max_files": 5, "max_text_bytes": None},
+                                               {"max_files": 300, "max_text_bytes": None}])
 
     def test_a_step_may_add_to_gitignore(self):
         seams, result = self.run_with(lambda root: (root / ".gitignore").write_text("layout-proposals*.html\n"))
-        self.assertEqual(result["reason"], "completed")
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
 
     def test_a_step_that_exposes_the_client_files_fails_and_commits_nothing(self):
         self.count += 1
@@ -662,7 +685,7 @@ class ProtectedFilesTest(StoreTestCase):
         seams.ignored = [None]
         result = workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
                               emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
-        self.assertEqual(result["reason"], "completed")
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
 
     def test_snapshot_covers_the_fixed_set_and_detects_removal(self):
         root = self.tmp / "snap"
@@ -696,7 +719,7 @@ class RunBehaviourTest(StoreTestCase):
     def test_committed_but_not_pushed_carries_the_error(self):
         seams = FakeSeams(self.root)
         seams.commit_result = {"committed": True, "pushed": False, "skipped": [], "error": "rejected"}
-        self.assertEqual(self.go(seams)["reason"], "completed")
+        self.assertEqual(self.go(seams)["reason"], "needs-input")
         self.assertEqual(self.logo_message(), "Committed, but not pushed: rejected")
 
     def test_written_but_not_committed_carries_the_error(self):
@@ -709,7 +732,7 @@ class RunBehaviourTest(StoreTestCase):
         seams = FakeSeams(self.root)
         seams.commit_result = {"committed": False, "pushed": False, "skipped": [],
                                "error": "the secret scanner is not installed"}
-        self.assertEqual(self.go(seams)["reason"], "completed")
+        self.assertEqual(self.go(seams)["reason"], "needs-input")
         self.assertEqual(self.logo_message(), "Written, but not committed: the secret scanner is not installed")
 
     def test_skipped_files_are_counted(self):
@@ -777,13 +800,13 @@ class DefinitionValidationTest(unittest.TestCase):
                            ("max_file_bytes", 0), ("max_file_bytes", "5"), ("max_file_bytes", True),
                            ("html", "anything"), ("html", True)):
             definition = self.definition()
-            definition["steps"][3]["commit"][key] = value
+            definition["steps"][4]["commit"][key] = value
             with self.subTest(key=key, value=value):
                 self.assertRefused(definition)
 
     def test_the_shipped_logo_kit_commit_is_limited(self):
-        commit = workflow.load_definition("static-site")["steps"][3]["commit"]
-        self.assertEqual(commit["extensions"], ["svg", "png"])
+        commit = workflow.load_definition("static-site")["steps"][4]["commit"]
+        self.assertEqual(commit["extensions"], ["svg", "png", "ico"])
         self.assertGreater(commit["max_file_bytes"], 0)
 
 
@@ -1072,9 +1095,11 @@ class ArtifactSymlinkTest(StoreTestCase):
         outside.write_text("TOP SECRET")
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).symlink_to(outside)
-        (root / rel).with_suffix(".html").write_text("<p>ok</p>")
+        page = (root / rel).parent / "layouts" / "index.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("<p>ok</p>")
         result = workflow.artifact(root, "layouts")
-        self.assertEqual([a["key"] for a in result["artifacts"]], ["layout-proposals.html"])
+        self.assertEqual([a["key"] for a in result["artifacts"]], ["layouts-page", "layouts"])
         self.assertNotIn("TOP SECRET", json.dumps(result))
 
 
@@ -1108,7 +1133,7 @@ class ResumeAndRecordTest(StoreTestCase):
         self.assertTrue(record_path.is_file())
         self.assertTrue(paths.is_machine_local_record("workflow-run.json"))
         data = json.loads(record_path.read_text())
-        self.assertEqual([s["status"] for s in data["steps"]], ["done", "done", "done", "failed", "pending", "pending", "pending"])
+        self.assertEqual([s["status"] for s in data["steps"]], ["done"] * 4 + ["failed"] + ["pending"] * 6)
         self.assertEqual(data["inputs"], INPUTS)
         self.assertNotIn("token", json.dumps(data))
         self.assertIsInstance(data["started_at"], int)
@@ -1117,13 +1142,13 @@ class ResumeAndRecordTest(StoreTestCase):
         seams2 = self.new_seams()
         seams2.has_commits, seams2.origin = True, "acme/site"
         result = workflow.run(self.root, "static-site", **self.kwargs(seams2, events, inputs=None, resume=True))
-        self.assertEqual(result["reason"], "completed")
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
         self.assertNotIn("project", seams2.calls)
         self.assertNotIn("intake", seams2.calls)
         self.assertEqual([c[0] for c in seams2.calls], ["logo-kit", "design-system", "og-image", "layout"])
         running = [e["step"] for e in events if e["event"] == "step" and e["status"] == "running"]
-        self.assertEqual(running, ["logo-kit", "design-system", "og-image", "layouts"])
-        self.assertEqual(workflow.status(self.root)["run"]["status"], "completed")
+        self.assertEqual(running, ["logo-kit", "design-system", "og-image", "layouts", "approval"])
+        self.assertEqual(workflow.status(self.root)["run"]["status"], "needs-input")
 
     def test_resume_takes_provider_and_repository_from_the_record(self):
         seams = self.new_seams(results={"logo-kit": {"status": "failed", "message": "x"}})
@@ -1134,7 +1159,7 @@ class ResumeAndRecordTest(StoreTestCase):
         events.clear()
         result = workflow.run(self.root, "static-site", **self.kwargs(
             seams2, events, provider=None, repository=None, visibility="public", inputs=None, resume=True))
-        self.assertEqual(result["reason"], "completed")
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
         self.assertEqual(set(seams2.seen_repositories), {"acme/site"})
         data = workflow.status(self.root)["run"]
         self.assertEqual((data["provider"], data["repository"], data["visibility"]), ("claude", "acme/site", "private"))
@@ -1150,7 +1175,7 @@ class ResumeAndRecordTest(StoreTestCase):
         options = dict(provider=None, repository=None, inputs=None, resume=True)
         options.update(extra)
         result = workflow.run(self.root, "static-site", **self.kwargs(seams, [], **options))
-        self.assertEqual(result["reason"], "completed")
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
         return seams
 
     def test_the_mode_reaches_the_project_step_and_is_stored(self):
@@ -1301,7 +1326,7 @@ class BaselineTest(StoreTestCase):
         self.go(self.seams(mutate={"logo-kit": self.tamper}))
         (self.root / ".git" / "hooks" / "pre-push").unlink()
         seams, result = self.resumed()
-        self.assertEqual(result["reason"], "completed")
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
         self.assertEqual([c[0] for c in seams.calls if isinstance(c, tuple)], ["logo-kit", "design-system", "og-image", "layout"])
 
     def test_a_failed_step_does_not_move_the_baseline(self):
@@ -1379,10 +1404,12 @@ class StatusArtifactTest(StoreTestCase):
         rel = workflow.doc_relative_path(root, "layout-proposals")
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_bytes(b"# Layouts\n")
-        (root / rel).with_suffix(".html").write_text("<p>x</p>")
+        page = (root / rel).parent / "layouts" / "index.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("<p>x</p>")
         result = workflow.artifact(root, "layouts")
         self.assertEqual([(a["key"], a["kind"]) for a in result["artifacts"]],
-                         [("layout-proposals", "markdown"), ("layout-proposals.html", "html")])
+                         [("layout-proposals", "markdown"), ("layouts-page", "html"), ("layouts", "directory")])
         self.assertEqual(result["artifacts"][0]["content"], "# Layouts\n")
         with self.assertRaises(UsageError):
             workflow.artifact(root, "nope")
@@ -1436,7 +1463,7 @@ class DirectoryFilesTest(KitFixture):
 
     def test_the_kit_commit_takes_images_only(self):
         step = next(s for s in workflow.load_definition("static-site")["steps"] if s["id"] == "logo-kit")
-        self.assertEqual(step["commit"]["extensions"], ["svg", "png"])
+        self.assertEqual(step["commit"]["extensions"], ["svg", "png", "ico"])
 
     def test_files_are_listed_sorted_with_kinds_and_sizes(self):
         root, kit = self.kit()
@@ -1476,7 +1503,7 @@ class DirectoryFilesTest(KitFixture):
 
     def test_show_must_be_a_boolean(self):
         definition = workflow.load_definition("static-site")
-        definition["steps"][3]["artifacts"][1]["show"] = "no"
+        definition["steps"][4]["artifacts"][1]["show"] = "no"
         with self.assertRaises(UsageError):
             workflow._validate_definition(definition, "static-site")
 
@@ -1943,3 +1970,322 @@ def devteam_lib():
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _step_def(definition, step_id):
+    return next(s for s in definition["steps"] if s["id"] == step_id)
+
+
+class _ApprovalFixture(StoreTestCase):
+    """A bound static-site project run up to its approval step (ADR-0086)."""
+
+    def setUp(self):
+        super().setUp()
+        self.install_version("3.0.0", activate=True)
+        self.root = self.tmp / "site"
+        self.events = []
+
+    def binder(self, root):
+        make_git_project(Path(root), name="site")
+        bind.bind(Path(root), provider_names=["claude"], mode="link")
+
+    def seams(self, **kwargs):
+        seams = FakeSeams(self.root, **kwargs)
+        seams.binder = self.binder
+        seams.stop = workflow.StopFlag()
+        seams.has_commits, seams.origin = (True, "acme/site") if (self.root / ".git").exists() else (False, None)
+        return seams
+
+    def go(self, seams, **extra):
+        kwargs = dict(provider="claude", repository="acme/site", inputs=INPUTS, emit=self.events.append,
+                      should_stop=seams.stop, seams=seams.namespace)
+        kwargs.update(extra)
+        return workflow.run(self.root, "static-site", **kwargs)
+
+    def resume(self, **extra):
+        seams = self.seams()
+        return seams, self.go(seams, provider=None, repository=None, inputs=None, resume=True, **extra)
+
+    def directions_path(self):
+        return self.root / Path(workflow.doc_relative_path(self.root, "layout-proposals")).parent / "layout-directions.json"
+
+
+class ApprovalStepTest(_ApprovalFixture):
+    """The approval step, `workflow answer` and the intake options (ADR-0086)."""
+
+    def test_the_run_stops_at_the_approval_then_an_answer_and_a_resume_finish_it(self):
+        result = self.go(self.seams())
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
+        entry = next(s for s in workflow.status(self.root)["run"]["steps"] if s["id"] == "approval")
+        self.assertEqual((entry["status"], [c["id"] for c in entry["choices"]]), ("needs-input", ["a", "b", "c"]))
+
+        answered = workflow.answer(self.root, "approval", "b", notes="  Bigger logo on the hero.  ")
+        self.assertEqual(answered, {"step": "approval", "choice": "b", "label": "Bold grid"})
+
+        seams, result = self.resume()
+        self.assertEqual(result["reason"], "completed")
+        calls = [c for c in seams.calls if isinstance(c, tuple)]
+        self.assertEqual(calls, [("prototype", ["b", "--cms", "none"]), ("site-plan", ["--cms", "none"])])
+        record = self.directions_path().with_name("layout-approval.json")
+        written = json.loads(record.read_text())
+        self.assertEqual((written["choice"], written["label"], written["notes"], written["step"]),
+                         ("b", "Bold grid", "Bigger logo on the hero.", "approval"))
+        self.assertEqual(workflow.status(self.root)["run"]["answers"]["approval"]["choice"], "b")
+        self.assertEqual(seams.profiles["prototype"], "max")
+        prototype_commit = next(c for c in seams.commits if c["message"].startswith("feat(design): add the prototype"))
+        self.assertNotIn("png", prototype_commit["allow_extensions"])
+        self.assertIn(record.relative_to(self.root).as_posix(), prototype_commit["paths"])
+
+    def test_an_answer_is_refused_when_it_does_not_fit_the_waiting_step(self):
+        with self.assertRaises(UsageError):
+            workflow.answer(self.root, "approval", "a")  # no run recorded yet
+        self.go(self.seams())
+        for step, choice, notes in (("approval", "z", None), ("layouts", "a", None),
+                                    ("approval", "a", "x" * (workflow.MAX_ANSWER_NOTES + 1)),
+                                    ("approval", "a", "bad\x00notes"), ("nope", "a", None)):
+            with self.subTest(step=step, choice=choice):
+                with self.assertRaises(UsageError):
+                    workflow.answer(self.root, step, choice, notes=notes)
+        self.assertEqual(workflow.status(self.root)["run"]["answers"], {})
+
+    def test_an_answer_is_refused_while_a_run_holds_the_project(self):
+        self.go(self.seams())
+        held = lock.store_lock(workflow.run_lock_name(self.root.resolve()), timeout=0)
+        held.acquire()
+        try:
+            with self.assertRaises(ConflictError):
+                workflow.answer(self.root, "approval", "a")
+        finally:
+            held.release()
+
+    def test_a_step_already_past_its_approval_takes_no_new_answer(self):
+        self.go(self.seams())
+        workflow.answer(self.root, "approval", "a")
+        self.resume()
+        with self.assertRaises(UsageError):
+            workflow.answer(self.root, "approval", "c")
+
+    def test_an_invalid_choices_file_fails_the_step_and_reaches_no_stream(self):
+        cases = {
+            "missing": None,
+            "not json": "{",
+            "one direction": json.dumps({"schema": 1, "directions": [{"id": "a", "label": "A", "thesis": "T"}]}),
+            "markup in a label": json.dumps({"schema": 1, "directions": [
+                {"id": "a", "label": "<img src=x>", "thesis": "T"}, {"id": "b", "label": "B", "thesis": "T"}]}),
+            "duplicate id": json.dumps({"schema": 1, "directions": [
+                {"id": "a", "label": "A", "thesis": "T"}, {"id": "a", "label": "B", "thesis": "T"}]}),
+            "bad id": json.dumps({"schema": 1, "directions": [
+                {"id": "../x", "label": "A", "thesis": "T"}, {"id": "b", "label": "B", "thesis": "T"}]}),
+            "wrong schema": json.dumps({"schema": 2, "directions": []}),
+        }
+        for name, text in cases.items():
+            with self.subTest(case=name):
+                def write(root, text=text):
+                    path = self.directions_path()
+                    if text is None:
+                        path.unlink()
+                    else:
+                        path.write_text(text)
+                rmtree(self.root) if self.root.exists() else None
+                self.events.clear()
+                result = self.go(self.seams())
+                self.assertEqual(result["failed_step"], "approval")
+                write(self.root)
+                _, result = self.resume()
+                self.assertEqual((result["reason"], result["failed_step"]), ("failed", "approval"))
+                self.assertNotIn("<img", json.dumps(self.events))
+
+    def test_options_reach_the_steps_and_a_resume_keeps_them(self):
+        result = self.go(self.seams(), options={"cms": "nuvicms"})
+        self.assertEqual(result["failed_step"], "approval")
+        self.assertEqual(workflow.status(self.root)["run"]["options"], {"cms": "nuvicms"})
+        workflow.answer(self.root, "approval", "a")
+        self.events.clear()
+        seams, result = self.resume(options={"cms": "none"})
+        self.assertEqual(result["reason"], "completed")
+        calls = dict(c for c in seams.calls if isinstance(c, tuple))
+        self.assertEqual(calls["site-plan"], ["--cms", "nuvicms"])
+        warnings = [e["message"] for e in self.events if e["event"] == "activity" and e.get("level") == "warn"]
+        self.assertTrue(any("keeps the options" in m for m in warnings))
+
+    def test_an_unknown_option_or_value_fails_the_preflight(self):
+        for options in ({"cms": "wordpress"}, {"theme": "dark"}):
+            with self.subTest(options=options):
+                report = workflow.preflight(self.root, "static-site", "claude", "acme/site", inputs=INPUTS,
+                                            seams=self.seams().namespace, options=options)
+                check = next(c for c in report["checks"] if c["id"] == "options")
+                self.assertFalse(check["ok"])
+                self.assertFalse(report["ready"])
+        report = workflow.preflight(self.root, "static-site", "claude", "acme/site", inputs=INPUTS,
+                                    seams=self.seams().namespace)
+        self.assertEqual(next(c for c in report["checks"] if c["id"] == "options")["message"], "cms=none")
+
+    def test_the_content_map_gets_the_briefing_the_guide_and_the_cms_option(self):
+        self.go(self.seams())
+        definition = workflow.load_definition("static-site")
+        self.assertEqual(_step_def(definition, "content-map")["args"],
+                         ["{doc:client-briefing}", "{doc:seo-guide}", "--cms", "{option:cms}"])
+
+    def test_the_listed_workflow_offers_its_options(self):
+        listed = next(w for w in workflow.list_workflows() if w["name"] == "static-site")
+        self.assertEqual(listed["options"][0]["key"], "cms")
+        self.assertEqual([c["value"] for c in listed["options"][0]["choices"]], ["none", "nuvicms"])
+        self.assertEqual(next(s for s in listed["steps"] if s["id"] == "approval")["kind"], "approval")
+
+
+class ApprovalDefinitionTest(unittest.TestCase):
+    def definition(self):
+        return json.loads(json.dumps(workflow.load_definition("static-site")))
+
+    def assertRefused(self, definition):
+        with self.assertRaises(UsageError):
+            workflow._validate_definition(definition, "static-site")
+
+    def test_an_approval_step_needs_both_files_beside_a_document(self):
+        for field, value in (("choices", None), ("record", {"beside": "nope", "path": "a.json"}),
+                             ("choices", {"beside": "layout-proposals", "path": "../a.json"}),
+                             ("record", {"beside": "layout-proposals", "path": "a.md"}),
+                             ("record", {"beside": "layout-proposals", "path": "layout-directions.json"})):
+            with self.subTest(field=field, value=value):
+                definition = self.definition()
+                _step_def(definition, "approval")[field] = value
+                self.assertRefused(definition)
+
+    def test_answer_and_option_placeholders_name_what_exists(self):
+        for args in (["{answer:layouts}"], ["{answer:nope}"], ["{option:nope}"], ["{option}"], ["{answer}"],
+                     ["{option:cms:x}"]):
+            with self.subTest(args=args):
+                definition = self.definition()
+                _step_def(definition, "prototype")["args"] = args
+                self.assertRefused(definition)
+
+    def test_an_answer_placeholder_before_its_approval_step_is_refused(self):
+        definition = self.definition()
+        _step_def(definition, "layouts")["args"] = ["{answer:approval}"]
+        self.assertRefused(definition)
+
+    def test_options_are_validated(self):
+        for options in ([{"key": "cms", "label": "x", "choices": [{"value": "a", "label": "A"}], "default": "a"}],
+                        [{"key": "cms", "label": "x", "choices": [{"value": "a", "label": "A"}, {"value": "a", "label": "B"}], "default": "a"}],
+                        [{"key": "cms", "label": "x", "choices": [{"value": "a", "label": "A"}, {"value": "b", "label": "B"}], "default": "c"}],
+                        [{"key": "Bad Key", "label": "x", "choices": [{"value": "a", "label": "A"}, {"value": "b", "label": "B"}], "default": "a"}]):
+            with self.subTest(options=options):
+                definition = self.definition()
+                definition["options"] = options
+                self.assertRefused(definition)
+
+
+class AnswerCliTest(StoreTestCase):
+    def test_a_global_option_before_workflow_answer_is_refused(self):
+        code, out, err = self.run_cli("--json", "workflow", "answer", "approval", "--choice", "a", "--path", str(self.tmp))
+        self.assertNotEqual(code, 0)
+        self.assertIn("workflow answer", out + err)
+
+
+class ApprovalHardeningTest(_ApprovalFixture):
+    """Review follow-ups to ADR-0086: what the approval accepts, keeps and refuses."""
+
+    def run_to_approval(self, **extra):
+        result = self.go(self.seams(), **extra)
+        self.assertEqual(result["failed_step"], "approval")
+
+    def write_directions(self, entries):
+        self.directions_path().write_text(json.dumps({"schema": 1, "directions": entries}))
+
+    def test_control_format_characters_and_too_many_directions_fail_the_step(self):
+        base = [{"id": "a", "label": "A", "thesis": "T"}, {"id": "b", "label": "B", "thesis": "T"}]
+        cases = {
+            "escape": [{"id": "a", "label": "A\x1b[31m", "thesis": "T"}] + base[1:],
+            "bidi": [{"id": "a", "label": "A", "thesis": "T‮evil"}] + base[1:],
+            "trailing newline id": [{"id": "a\n", "label": "A", "thesis": "T"}] + base[1:],
+            "five": [{"id": c, "label": c, "thesis": "T"} for c in "abcde"],
+        }
+        for name, entries in cases.items():
+            with self.subTest(case=name):
+                rmtree(self.root) if self.root.exists() else None
+                self.events.clear()
+                self.run_to_approval()
+                self.write_directions(entries)
+                _, result = self.resume()
+                self.assertEqual((result["reason"], result["failed_step"]), ("failed", "approval"))
+                self.assertNotIn("\x1b", json.dumps(self.events))
+
+    def test_a_choices_file_that_is_a_link_fails_the_step(self):
+        self.run_to_approval()
+        outside = self.tmp / "elsewhere.json"
+        outside.write_text(DIRECTIONS)
+        self.directions_path().unlink()
+        self.directions_path().symlink_to(outside)
+        _, result = self.resume()
+        self.assertEqual((result["reason"], result["failed_step"]), ("failed", "approval"))
+
+    def test_an_answer_given_for_other_choices_is_dropped_and_asked_again(self):
+        self.run_to_approval()
+        workflow.answer(self.root, "approval", "a")
+        changed = json.loads(DIRECTIONS)
+        changed["directions"][0]["thesis"] = "A different design under the same id."
+        self.directions_path().write_text(json.dumps(changed))
+        self.events.clear()
+        _, result = self.resume()
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
+        self.assertEqual(workflow.status(self.root)["run"]["answers"], {})
+        self.assertTrue(any("choose again" in e.get("message", "") for e in self.events if e["event"] == "activity"))
+        self.assertFalse(self.directions_path().with_name("layout-approval.json").exists())
+
+    def test_answering_twice_before_the_resume_keeps_the_last_answer(self):
+        self.run_to_approval()
+        workflow.answer(self.root, "approval", "a")
+        workflow.answer(self.root, "approval", "c", notes="Line one\nline two")
+        seams, result = self.resume()
+        self.assertEqual(result["reason"], "completed")
+        self.assertEqual(dict(c for c in seams.calls if isinstance(c, tuple))["prototype"][0], "c")
+        written = json.loads(self.directions_path().with_name("layout-approval.json").read_text())
+        self.assertEqual(written["notes"], "Line one\nline two")
+
+    def test_notes_with_control_characters_are_refused(self):
+        self.run_to_approval()
+        for notes in ("bad\x1b[2J", "rtl‮", "nul\x00"):
+            with self.subTest(notes=notes):
+                with self.assertRaises(UsageError):
+                    workflow.answer(self.root, "approval", "a", notes=notes)
+
+    def test_an_unattended_session_cannot_answer(self):
+        self.run_to_approval()
+        with mock.patch.dict(os.environ, {"DEVTEAM_UNATTENDED_RUN": "1"}):
+            with self.assertRaises(UsageError):
+                workflow.answer(self.root, "approval", "a")
+        self.assertEqual(workflow.status(self.root)["run"]["answers"], {})
+
+    def test_a_bad_option_given_on_resume_is_refused(self):
+        self.run_to_approval()
+        for options in ({"cms": "wordpress"}, {"theme": "dark"}):
+            with self.subTest(options=options):
+                with self.assertRaises(UsageError):
+                    self.resume(options=options)
+
+    def test_a_record_written_before_options_and_answers_resumes(self):
+        self.run_to_approval()
+        path = Path(project.state_dir(self.root)) / "workflow-run.json"
+        data = json.loads(path.read_text())
+        data.pop("options")
+        data.pop("answers")
+        path.write_text(json.dumps(data))
+        _, result = self.resume()
+        self.assertEqual(result["failed_step"], "approval")
+        run = workflow.status(self.root)["run"]
+        self.assertEqual((run["options"], run["answers"]), ({"cms": "none"}, {}))
+
+    def test_the_approval_names_the_page_to_preview(self):
+        self.run_to_approval()
+        event = next(e for e in self.events if e["event"] == "approval")
+        self.assertEqual(event["preview"], {"step": "layouts", "key": "layouts-page"})
+        entry = next(s for s in workflow.status(self.root)["run"]["steps"] if s["id"] == "approval")
+        self.assertEqual(entry["preview"], event["preview"])
+
+    def test_a_preview_must_name_an_artifact_of_an_earlier_step(self):
+        for preview in ({"step": "layouts", "key": "nope"}, {"step": "site-plan", "key": "specs"}, "layouts"):
+            with self.subTest(preview=preview):
+                definition = json.loads(json.dumps(workflow.load_definition("static-site")))
+                _step_def(definition, "approval")["preview"] = preview
+                with self.assertRaises(UsageError):
+                    workflow._validate_definition(definition, "static-site")

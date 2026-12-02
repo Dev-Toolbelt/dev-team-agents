@@ -5,6 +5,8 @@ import { formatBytes } from '../src/renderer/files/format.js';
 import {
   EMPTY_DRAFT,
   addFiles,
+  effectiveOptions,
+  optionsSection,
   inputSection,
   isComplete,
   missingInputs,
@@ -35,7 +37,7 @@ import {
   filePreviewKind,
   wantsThumbnail,
 } from '../src/renderer/files/fileKind.js';
-import { applyEvent, currentStep, groupActivity, endKind, snapshotFromRecord, stepSeconds } from '../src/renderer/newProject/runModel.js';
+import { applyEvent, currentStep, groupActivity, endKind, pendingApproval, snapshotFromRecord, stepSeconds } from '../src/renderer/newProject/runModel.js';
 import { RECOMMENDED_MODE } from '../src/renderer/bindModes.js';
 import { WORKFLOW_INPUT_LIMITS, type WorkflowInputFile } from '../src/shared/api.js';
 import { detectReport, workflowDefinition, workflowSnapshot, workflowStep } from './renderer/support.js';
@@ -52,6 +54,7 @@ const complete = (overrides: Partial<IntakeDraft> = {}): IntakeDraft => ({
   visibility: 'private',
   mode: 'link',
   inputs: { briefing: [file('f1')], logo: [] },
+  options: {},
   ...overrides,
 });
 
@@ -244,6 +247,7 @@ describe('intake readiness', () => {
       visibility: 'public',
       mode: 'link',
       inputs: { briefing: ['a', 'b'], logo: [] },
+      options: {},
     });
   });
 
@@ -498,6 +502,8 @@ describe('run state', () => {
         repository: 'a/b',
         visibility: 'private',
         mode: 'link',
+        options: {},
+        answers: {},
         steps: [
           {
             id: 'project',
@@ -536,6 +542,8 @@ describe('run state', () => {
       repository: null,
       visibility: null,
       mode: null,
+      options: {},
+      answers: {},
       steps: statuses.map((status, index) => ({
         id: `s${index}`,
         status,
@@ -622,5 +630,122 @@ describe('file kinds', () => {
     expect(isPreviewUrl('https://example.com/a.png')).toBe(false);
     expect(isPreviewUrl('javascript:alert(1)')).toBe(false);
     expect(isPreviewUrl(42)).toBe(false);
+  });
+});
+
+const CMS = {
+  key: 'cms',
+  label: 'CMS',
+  default: 'none',
+  choices: [
+    { value: 'none', label: 'No CMS' },
+    { value: 'nuvicms', label: 'NuviCMS' },
+  ],
+} as const;
+const PREVIEW = { step: 'layouts', key: 'layouts-page' } as const;
+const CHOICES = [
+  { id: 'a', label: 'Quiet', thesis: 'Whitespace first.' },
+  { id: 'b', label: 'Bold', thesis: 'Type first.' },
+] as const;
+
+describe('workflow options (ADR-0086)', () => {
+  const withCms = workflowDefinition({ options: [CMS] });
+  const complete = (overrides: Partial<IntakeDraft> = {}): IntakeDraft => ({
+    ...EMPTY_DRAFT,
+    path: '/work/site',
+    provider: 'claude',
+    repository: 'acme/site',
+    inputs: { briefing: [file('f1')], logo: [] },
+    ...overrides,
+  });
+
+  it('takes the CLI default until a choice is picked, and ignores a value the definition does not list', () => {
+    expect(effectiveOptions(withCms, complete())).toEqual({ cms: 'none' });
+    expect(effectiveOptions(withCms, complete({ options: { cms: 'nuvicms' } }))).toEqual({ cms: 'nuvicms' });
+    expect(effectiveOptions(withCms, complete({ options: { cms: 'wordpress', other: 'x' } }))).toEqual({ cms: 'none' });
+    expect(effectiveOptions(workflowDefinition(), complete({ options: { cms: 'nuvicms' } }))).toEqual({});
+  });
+
+  it('sends every option in the start and the preflight request, and tells requests apart by it', () => {
+    const draft = complete({ options: { cms: 'nuvicms' } });
+    expect(toRequest(withCms, draft)?.options).toEqual({ cms: 'nuvicms' });
+    expect(toPreflightRequest(withCms, draft)?.options).toEqual({ cms: 'nuvicms' });
+    const none = toPreflightRequest(withCms, complete());
+    const picked = toPreflightRequest(withCms, draft);
+    expect(requestSignature(none)).not.toBe(requestSignature(picked));
+  });
+
+  it('judges the options section from the `options` check only, and claims that check', () => {
+    const asked = toPreflightRequest(withCms, complete());
+    const view = (checks: ChecksView['checks']): ChecksView => ({ checking: false, checks, asked, current: asked });
+    expect(optionsSection(complete(), view([{ id: 'options', ok: true, message: 'ok', fix: null }])).state).toBe('ok');
+    const failed = optionsSection(complete(), view([{ id: 'options', ok: false, message: 'bad', fix: 'fix it' }]));
+    expect(failed.state).toBe('problem');
+    expect(failed.problems).toHaveLength(1);
+    expect(optionsSection(EMPTY_DRAFT, view(null)).state).toBe('empty');
+    const check = { id: 'options', ok: false, message: 'bad', fix: null };
+    expect(unclaimedProblems(withCms, [check])).toEqual([]);
+    expect(unclaimedProblems(workflowDefinition(), [check])).toEqual([check]);
+  });
+});
+
+describe('the approval in a run (ADR-0086)', () => {
+  const waiting = () =>
+    applyEvent(
+      applyEvent(
+        workflowSnapshot({
+          steps: [workflowStep({ id: 'layouts', status: 'done' }), workflowStep({ id: 'approval', title: 'Approval', status: 'running', approx_minutes: null })],
+        }),
+        { event: 'approval', step: 'approval', choices: CHOICES, preview: PREVIEW },
+      ),
+      { event: 'step', step: 'approval', status: 'needs-input', started_at: 1, finished_at: 2, message: null },
+    );
+
+  it('keeps the choices of an approval event and waits for them only once the run ended needing input', () => {
+    const live = waiting();
+    expect(live.approval).toEqual({ step: 'approval', choices: CHOICES, preview: PREVIEW });
+    // Still running: nothing to ask yet.
+    expect(pendingApproval(live)).toBeNull();
+    const ended = applyEvent(live, { event: 'end', reason: 'needs-input', failed_step: 'approval' });
+    expect(endKind(ended)).toBe('needs-input');
+    expect(pendingApproval(ended)).toEqual({ step: 'approval', choices: CHOICES, preview: PREVIEW });
+  });
+
+  it('is not pending after a failure, a stop, or when the step moved on', () => {
+    const failed = applyEvent(waiting(), { event: 'end', reason: 'failed', failed_step: 'approval' });
+    expect(pendingApproval(failed)).toBeNull();
+    const done = applyEvent(applyEvent(waiting(), { event: 'step', step: 'approval', status: 'done', started_at: 1, finished_at: 3, message: null }), {
+      event: 'end',
+      reason: 'needs-input',
+      failed_step: null,
+    });
+    expect(pendingApproval(done)).toBeNull();
+  });
+
+  it('forgets the choices when the run starts again', () => {
+    const again = applyEvent(waiting(), { event: 'run', workflow: 'static-site', run_id: 'r2', steps: [] });
+    expect(again.approval).toBeNull();
+  });
+
+  it('rebuilds the waiting decision from a stored record', () => {
+    const record = {
+      workflow: 'static-site',
+      run_id: 'r',
+      provider: 'claude',
+      repository: 'a/b',
+      visibility: 'private' as const,
+      mode: 'link' as const,
+      options: {},
+      answers: {},
+      steps: [
+        { id: 'layouts', status: 'done' as const, started_at: 1, finished_at: 2, message: null },
+        { id: 'approval', status: 'needs-input' as const, started_at: 2, finished_at: null, message: null, choices: CHOICES, preview: PREVIEW },
+      ],
+    };
+    const snapshot = snapshotFromRecord('/work/site', record, undefined);
+    expect(snapshot.end).toEqual({ reason: 'needs-input', failed_step: 'approval' });
+    expect(pendingApproval(snapshot)).toEqual({ step: 'approval', choices: CHOICES, preview: PREVIEW });
+    const bare = snapshotFromRecord('/work/site', { ...record, steps: record.steps.map((step) => ({ id: step.id, status: step.status, started_at: step.started_at, finished_at: step.finished_at, message: step.message })) }, undefined);
+    expect(pendingApproval(bare)).toBeNull();
   });
 });

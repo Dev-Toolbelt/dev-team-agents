@@ -77,6 +77,7 @@ describe('preload bridge — workflow request', () => {
     visibility: 'private',
     mode,
     inputs: { brief: ['id-1'], logo: ['id-2', 'id-3'] },
+    options: { cms: 'none' },
   });
 
   it('sends a preflight asked before a tool and a repository are chosen, and main accepts it as one', async () => {

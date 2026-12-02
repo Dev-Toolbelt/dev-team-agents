@@ -8,6 +8,9 @@ import type { streamDevteam } from '../src/cli/stream.js';
 import { ALLOWED_COMMANDS, GATED_COMMANDS, READ_ONLY_COMMANDS, argvProblem } from '../src/cli/operations.js';
 import {
   invocationProblem,
+  answerArgs,
+  answerProblem,
+  parseWorkflowAnswer,
   parseWorkflowArtifacts,
   parseWorkflowExport,
   parseWorkflowEvent,
@@ -196,6 +199,7 @@ describe('the documents', () => {
             },
           ],
           inputs: [{ key: 'logo', label: 'Logo', min: 0, extensions: ['png', 'svg'] }],
+          options: [],
         },
       ],
     });
@@ -290,6 +294,8 @@ describe('the documents', () => {
         repository: 'acme/site',
         visibility: null,
         mode: null,
+        options: {},
+        answers: {},
         steps: [
           {
             id: 'project',
@@ -525,5 +531,113 @@ describe('the stream events', () => {
       }),
     ).toBe('string');
     expect(typeof parseWorkflowEvent({ event: 'finding', step: 'a', finding: 'x' })).toBe('string');
+  });
+});
+
+describe('options, approvals and the answer (ADR-0086)', () => {
+  const option = { key: 'cms', label: 'CMS', default: 'none', choices: [{ value: 'none', label: 'None' }, { value: 'nuvicms', label: 'NuviCMS' }] };
+
+  it('admits `workflow answer` as a gated write with only its own flags', () => {
+    expect(flat(GATED_COMMANDS)).toContain('workflow answer');
+    expect(flat(READ_ONLY_COMMANDS)).not.toContain('workflow answer');
+    expect(argvProblem(['workflow', 'answer', 'approval', '--choice', 'b', '--notes', 'keep it calm', '--path', '/p'])).toBeNull();
+    expect(argvProblem(['workflow', 'answer', 'approval', '--choice', 'b', '--force'])).not.toBeNull();
+    expect(argvProblem(['workflow', 'answer', 'a', 'b', '--choice', 'b'])).not.toBeNull();
+    expect(argvProblem(['workflow', '--path', '/p', 'answer', 'approval'])).not.toBeNull();
+  });
+
+  it('reads the options of a definition and the kind of each step', () => {
+    const body = { workflows: [{ name: 'static-site', steps: [{ id: 'approval', title: 'Approve', approx_minutes: null, kind: 'approval' }], options: [option] }] };
+    expect(parseWorkflowList(body)).toMatchObject({
+      workflows: [{ options: [option], steps: [{ id: 'approval', approx_minutes: null, kind: 'approval' }] }],
+    });
+    expect(typeof parseWorkflowList({ workflows: [{ ...body.workflows[0], options: [{ ...option, default: 'other' }] }] })).toBe('string');
+    expect(typeof parseWorkflowList({ workflows: [{ ...body.workflows[0], options: [{ ...option, choices: [] }] }] })).toBe('string');
+    expect(typeof parseWorkflowList({ workflows: [{ ...body.workflows[0], options: [{ ...option, key: 'a=b' }] }] })).toBe('string');
+  });
+
+  it('sends one --option per option on a preflight and a start, and none on a resume', () => {
+    const withOptions: WorkflowInvocation = { ...INVOCATION, options: { cms: 'nuvicms' } };
+    expect(runArgs(withOptions)).toEqual(expect.arrayContaining(['--option', 'cms=nuvicms']));
+    expect(preflightArgs(withOptions).slice(-2)).toEqual(['--option', 'cms=nuvicms']);
+    expect(argvProblem(runArgs(withOptions))).toBeNull();
+    expect(argvProblem(preflightArgs(withOptions))).toBeNull();
+    expect(runArgs({ ...INVOCATION, inputs: [], resume: true })).not.toContain('--option');
+    expect(invocationProblem({ ...withOptions, options: { cms: '--x' } })).not.toBeNull();
+    expect(invocationProblem({ ...withOptions, options: { 'C M S': 'none' } })).not.toBeNull();
+  });
+
+  it('parses the approval event and reports a malformed one', () => {
+    const choices = [{ id: 'a', label: 'Quiet', thesis: 'Whitespace first.' }, { id: 'b', label: 'Bold', thesis: 'Type first.' }];
+    expect(parseWorkflowEvent({ event: 'approval', step: 'approval', choices, extra: 1 })).toEqual({ event: 'approval', step: 'approval', choices });
+    expect(typeof parseWorkflowEvent({ event: 'approval', choices })).toBe('string');
+    expect(typeof parseWorkflowEvent({ event: 'approval', step: 'approval', choices: [{ id: 'a' }] })).toBe('string');
+    expect(typeof parseWorkflowEvent({ event: 'approval', step: 'approval', choices: 'x' })).toBe('string');
+    // A repeated id is a malformed event, like an invalid one.
+    expect(typeof parseWorkflowEvent({ event: 'approval', step: 'approval', choices: [choices[0], { ...choices[1], id: 'a' }] })).toBe('string');
+  });
+
+  it('reads the preview target of an approval, and refuses a malformed one', () => {
+    const choices = [{ id: 'a', label: 'Quiet', thesis: 't' }];
+    const preview = { step: 'layouts', key: 'layouts-page' };
+    expect(parseWorkflowEvent({ event: 'approval', step: 'approval', choices, preview })).toEqual({ event: 'approval', step: 'approval', choices, preview });
+    expect(parseWorkflowEvent({ event: 'approval', step: 'approval', choices })).not.toHaveProperty('preview');
+    for (const bad of ['x', { step: 'layouts' }, { key: 'k' }, { step: 'Bad Step', key: 'k' }, { step: 'layouts', key: '../x' }, { step: 5, key: 'k' }]) {
+      expect(typeof parseWorkflowEvent({ event: 'approval', step: 'approval', choices, preview: bad }), JSON.stringify(bad)).toBe('string');
+    }
+    const status = parseWorkflowStatus({ run: { workflow: 'w', run_id: 'r', steps: [{ id: 'approval', status: 'needs-input', choices, preview }] } });
+    expect(status).toMatchObject({ run: { steps: [{ id: 'approval', preview }] } });
+    expect(typeof parseWorkflowStatus({ run: { workflow: 'w', run_id: 'r', steps: [{ id: 'approval', status: 'needs-input', choices, preview: { step: 'x' } }] } })).toBe('string');
+    expect(typeof parseWorkflowStatus({ run: { workflow: 'w', run_id: 'r', steps: [{ id: 'approval', status: 'needs-input', choices: [choices[0], choices[0]] }] } })).toBe('string');
+  });
+
+  it('reads the options, the answers and the choices of a stored record', () => {
+    const choices = [{ id: 'a', label: 'Quiet', thesis: 'Whitespace first.' }];
+    const status = parseWorkflowStatus({
+      run: {
+        workflow: 'static-site',
+        run_id: 'r',
+        options: { cms: 'none' },
+        answers: { approval: { choice: 'a', label: 'Quiet', thesis: 't', notes: 'n', answered_at: 5 }, junk: 3 },
+        steps: [{ id: 'approval', status: 'needs-input', choices }],
+      },
+    });
+    expect(status).toMatchObject({
+      run: {
+        options: { cms: 'none' },
+        answers: { approval: { choice: 'a', label: 'Quiet', notes: 'n', answered_at: 5 } },
+        steps: [{ id: 'approval', status: 'needs-input', choices }],
+      },
+    });
+    expect(Object.keys((status as { run: { answers: object } }).run.answers)).toEqual(['approval']);
+  });
+
+  it('builds `workflow answer` with every option after the two command words', () => {
+    const request = { path: '/work/my site', step: 'approval', choice: 'b', notes: 'keep it calm' };
+    expect(answerArgs(request)).toEqual(['workflow', 'answer', 'approval', '--choice', 'b', '--notes', 'keep it calm', '--path', '/work/my site']);
+    expect(answerArgs({ ...request, notes: '' })).toEqual(['workflow', 'answer', 'approval', '--choice', 'b', '--path', '/work/my site']);
+    // A note that starts with a hyphen would read as a flag.
+    const hyphen = answerArgs({ ...request, notes: '- one\n- two' });
+    expect(hyphen[hyphen.indexOf('--notes') + 1]).toBe(' - one\n- two');
+    expect(argvProblem(hyphen)).toBeNull();
+    expect(argvProblem(answerArgs(request))).toBeNull();
+  });
+
+  it('refuses a step, a choice, a path or notes that are not what they should be', () => {
+    const request = { path: '/work/site', step: 'approval', choice: 'b', notes: '' };
+    expect(answerProblem(request)).toBeNull();
+    expect(answerProblem({ ...request, step: 'Bad Step' })).not.toBeNull();
+    expect(answerProblem({ ...request, choice: '--force' })).not.toBeNull();
+    expect(answerProblem({ ...request, path: '-x' })).not.toBeNull();
+    expect(answerProblem({ ...request, notes: 'x'.repeat(2000) })).toBeNull();
+    expect(answerProblem({ ...request, notes: 'x'.repeat(2001) })).not.toBeNull();
+    // The leading space added to a note that starts with a hyphen counts against the limit.
+    expect(answerProblem({ ...request, notes: `-${'x'.repeat(1999)}` })).not.toBeNull();
+    expect(answerProblem({ ...request, notes: 'a\0b' })).not.toBeNull();
+  });
+
+  it('reads the answer document', () => {
+    expect(parseWorkflowAnswer({ step: 'approval', choice: 'b', label: 'Bold' })).toEqual({ step: 'approval', choice: 'b', label: 'Bold' });
+    expect(typeof parseWorkflowAnswer({ step: 'approval' })).toBe('string');
   });
 });
