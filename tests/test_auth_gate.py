@@ -23,9 +23,10 @@ from devteam.output import Emitter  # noqa: E402
 #: to `gate.EXEMPT`, so this list changing is a reviewed decision, not a side effect.
 EXEMPT_ROOTS = {"auth", "version", "path", "compat", "doctor", "unbind", "uninstall", "export", "tasks", "tools"}
 #: Single leaves exempt under a gated root: hook plumbing (ADR-0044), and the autopilot leaves a hook or a
-#: running autopilot run calls (ADR-0086). `start`, `resume` and the review leaves run attended and stay gated.
+#: running autopilot run calls (ADR-0086), `report` included (read-only, written unattended at the run's end).
+#: `start`, `resume` and the review leaves run attended and stay gated.
 AUTOPILOT_IN_RUN = {"arm", "pause", "stop-check", "prime", "defer", "note", "step", "park", "end", "status",
-                    "push", "merge", "draft-pr"}
+                    "push", "merge", "draft-pr", "report"}
 EXEMPT_LEAVES = {("backlog", "prime")} | {("autopilot", leaf) for leaf in AUTOPILOT_IN_RUN}
 
 
@@ -59,7 +60,7 @@ class AllowlistTest(unittest.TestCase):
         self.assertEqual(unknown, set())
 
     def test_the_attended_autopilot_leaves_are_gated(self):
-        for leaf in ("start", "resume", "report", "list", "show", "resolve"):
+        for leaf in ("start", "resume", "list", "show", "resolve"):
             self.assertFalse(gate.is_exempt(("autopilot", leaf)), leaf)
         self.assertEqual(set(gate.AUTOPILOT_IN_RUN), AUTOPILOT_IN_RUN)
 
