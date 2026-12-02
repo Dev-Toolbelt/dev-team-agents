@@ -1,4 +1,4 @@
-**Status:** In progress — steps 1–11 implemented on branch `feat/autopilot-overnight-runs` (d9b57cb..9e57873, base `main` @ 6ffc0bf); step 12 scoped review ran and its fixes are in progress (§ Scoped review outcome); the live provider checks of ADR-0086 § 10 pending
+**Status:** In progress — steps 1–11 implemented on branch `feat/autopilot-overnight-runs` (d9b57cb..9e57873, base `main` @ 6ffc0bf); step 12 scoped review and the final re-review ran, their fixes in progress (§ Scoped review outcome, § Final review outcome); the live provider checks of ADR-0086 § 10 pending
 
 ## Plan — Autopilot: autonomous overnight runs with a deferred-decisions log
 
@@ -129,6 +129,14 @@ The step 12 review found gaps; the user decided:
 - **D3 — backend, frontend and mobile offer autopilot.** After their developer's plan is approved and has three or more implementation steps, the main conversation asks the Run mode question; an `Autopilot…` choice runs the pre-flight and `start --command <backend|frontend|mobile>`.
 
 Also: no-progress counts only commits, `step --commit`, settled steps and agent-written entries; the opencode guard matches the root session; the account-gate exemption covers only hook and in-run leaves; log entries keep at most 120 characters of a command and the report escapes `<!--` and `[DEVTEAM:`; v2 `install.sh` is not wired (autopilot is unsupported there). Recorded in ADR-0086 § 12.
+
+### Final review outcome
+The final re-review left blocking items B1–B6; the user authorized one more fix round and decided:
+
+- **U1 — the guard is best-effort.** It stops an injected or mistaken one-line call, not a determined agent running as the same OS account (scripts, `make`, `npm run`, files it wrote, same-user Python). The controls that hold are server-side: branch protection on the base branch, no force-push, a repository-scoped token. Every over-strong claim was rewritten, and the pre-flight's environment checks recommend confirming those controls before a push label is chosen.
+- **U2 — multi-sprint.** Every sprint's integration branch is a run branch: `start` takes repeatable `--branch`/`--worktree` pairs, and `push`, `draft-pr` and `merge` take `--branch` from that set.
+
+B1–B6 are closed by the contract recorded in ADR-0086 § 13: the always-on refusals limited to executing the hook-only verbs and writing the run records, on a normalized token-based match with `allow_abbrev=False`; text-form consent answers ignored when a question, label or description contains `"`; the remote, push URL, slug and `gh` path recorded per branch, `remote_changed`, hook-free pushes and `gh --repo`, with the guard denying remote, `url.`, `core.hooksPath`, `core.sshCommand`, `alias.` and `credential.` writes and `.git/config`/`.git/hooks/` edits; Codex `exec_command` guarded; the narrowed raw-text exceptions; `report` exempt from the account gate; `merge` refusing `dirty_tree`, `merge_conflict` with `details.files` and `git_failed`; no-progress by high-water mark; and the wrapper reason codes and bodies. A plan approved only in chat is persisted by the autopilot skill's § Pre-flight point 1, its one home.
 
 ### Definition of Done
 - [ ] ADR-0086 Accepted and indexed, phase 2 reserved; ADR-0073 and ADR-0080 amended
