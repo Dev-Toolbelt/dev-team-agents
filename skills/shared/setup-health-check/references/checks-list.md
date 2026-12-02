@@ -784,7 +784,11 @@ Not a finding. Report `Docs layout — development` as OK and add **one** INFO l
 
 ```bash
 DP() { bash .dev-team-agents/scripts/doc-path.sh "$1" 2>/dev/null; }   # redefined: each block may run in its own shell
-SKEL=.dev-team-agents/skills/shared/docs-templates/SKILL.md
+# A skill is read where the bound version installed it: the vendored tree, then each provider's skills
+# (link and copy binds keep no skills under .dev-team-agents/).
+SKILL_FILE() { for t in ".dev-team-agents/skills/$1/$2/SKILL.md" ".claude/skills/$2/SKILL.md" ".codex/skills/dev-team-agents/$1/$2/SKILL.md" ".opencode/skills/dev-team-agents/$1/$2/SKILL.md"; do [ -f "$t" ] && { echo "$t"; return 0; }; done; return 0; }
+SKEL="$(SKILL_FILE shared docs-templates)"
+[ -n "$SKEL" ] || echo "UNKNOWN: docs-templates skill"
 T=.dev-team-agents/templates
 PROJECT_MD="$(DP project)"
 HAS_UI="$(sed -n 's/^HAS_UI: *//p' "$PROJECT_MD" 2>/dev/null | head -1)"
@@ -792,7 +796,7 @@ USES_LLM="$(sed -n 's/^USES_LLM: *//p' "$PROJECT_MD" 2>/dev/null | head -1)"
 echo "HAS_UI: ${HAS_UI:-unknown}  USES_LLM: ${USES_LLM:-unknown}"
 
 # 1. Skeleton: one row per key in docs-templates § Gated Skeleton (Key | Seed | When)
-awk -F'|' '/^### Gated Skeleton/{f=1;next} /^#/{f=0} f && $2 ~ /`[a-z-]+`/ {k=$2; w=$4; gsub(/[` ]/,"",k); gsub(/ /,"",w); print k, w}' "$SKEL" |
+awk -F'|' '/^### Gated Skeleton/{f=1;next} /^#/{f=0} f && $2 ~ /`[a-z-]+`/ {k=$2; w=$4; gsub(/[` ]/,"",k); gsub(/ /,"",w); print k, w}' "${SKEL:-/dev/null}" |
 while read -r key when; do
   case "$when" in ui) [ "$HAS_UI" = yes ] || continue ;; llm) [ "$USES_LLM" = yes ] || continue ;; esac
   p="$(DP "$key")"; [ -n "$p" ] || continue
@@ -854,6 +858,7 @@ fi
 |-------|--------|--------|
 | `SKELETON_MISSING` | Fixed, no question | Create it from its seed in § Gated Skeleton (`fix-patterns.md` § Gated skeleton) — creates only, never overwrites |
 | `SKELETON_MISSING: process` | Fixed, no question | Same fix; the `process` doc is what carries the flow for humans, so report it by name |
+| `UNKNOWN: docs-templates skill` | WARN | No installed copy of the `docs-templates` skill could be read (vendored tree, `.claude/skills`, `.codex/skills/dev-team-agents`, `.opencode/skills/dev-team-agents`): re-run `devteam sync` to restore the provider's skill links. The skeleton is not judged until it can be read |
 | `HAS_UI` or `USES_LLM` `unknown` | Asked | `AskUserQuestion` (Yes / No) and add the line to `docs/project.md` under `## Type & Config`; then run the skeleton block again for the `ui` / `llm` rows |
 | `RO_EDITED` / `RO_UNCOMMITTED` | Asked | `fix-patterns.md` § Read-only input edited — never revert without consent |
 | `GATE_STAGE_GAP` | Handed over | *Recommendations* row per key: the owner from the map and its entry point (`software-architect` → `/devteam:architect`, `ui-ux-designer` → `/devteam:design`, `product-analyst` → `/devteam:plan`) |
