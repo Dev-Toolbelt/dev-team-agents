@@ -121,12 +121,12 @@ class ShapeTest(GraphCase):
     NODE_KEYS = {
         "id", "kind", "group", "label", "agent", "description", "persona", "persona_source", "status",
         "model", "started_at", "ended_at", "duration_s", "tokens", "subtree_tokens", "usage_complete",
-        "findings", "background", "last_output", "task_key", "worktree", "pr", "todos",
+        "findings", "finding_details", "background", "last_output", "task_key", "worktree", "pr", "todos",
         "session_id", "record_id", "spawn_id",
     }
     GROUP_KEYS = {
         "id", "kind", "parent", "label", "provider", "status", "branch", "command", "at", "started_at",
-        "ended_at", "prs", "tokens", "usage_complete", "session_id",
+        "ended_at", "prs", "tokens", "usage_complete", "session_id", "prompt_excerpt", "prompt_origin",
     }
 
     def test_the_document_carries_the_schema_1_keys(self):

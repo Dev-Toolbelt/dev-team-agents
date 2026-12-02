@@ -133,9 +133,13 @@ class SessionTouchedTest(StoreTestCase):
         path = self.tmp / "stop-payload.json"
         body = payload if payload is not None else ({"session_id": session} if session else {"hook_event_name": "Stop"})
         path.write_text(json.dumps(body), encoding="utf-8")
-        env = dict(self.env, DEVTEAM_TOUCHED_COMPUTED="1", DEVTEAM_TOUCHED_PATHS="\n".join(touched),
-                   DEVTEAM_HOOK_PAYLOAD=str(path))
-        result = subprocess.run(["bash", str(SCOPE)], cwd=str(cwd or self.repo), env=env,
+        touched_file = self.tmp / "stop-touched.txt"
+        touched_file.write_text("\n".join(touched), encoding="utf-8")
+        env = dict(self.env, DEVTEAM_TOUCHED_COMPUTED="1", DEVTEAM_HOOK_PAYLOAD=str(path))
+        env.pop("DEVTEAM_TOUCHED_PATHS", None)
+        # Keep the 15,000-path stress input out of exec's per-environment-variable size limit.
+        result = subprocess.run(["bash", "-c", 'DEVTEAM_TOUCHED_PATHS="$(cat "$1")"; . "$2"',
+                                 "adr-scope-test", str(touched_file), str(SCOPE)], cwd=str(cwd or self.repo), env=env,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
         return result.returncode, result.stderr.decode()
 
