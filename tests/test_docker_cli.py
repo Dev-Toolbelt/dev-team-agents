@@ -15,6 +15,7 @@ check, redaction, port parsing) run on every platform.
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import json
@@ -67,6 +68,8 @@ def emit_output():
     for line in st.get("compose_out", []):
         sys.stdout.write(line + "\n")
         sys.stdout.flush()
+        if st.get("gap"):
+            time.sleep(st["gap"])
     for line in st.get("compose_err", []):
         sys.stderr.write(line + "\n")
         sys.stderr.flush()
@@ -114,9 +117,12 @@ elif argv[0] == "compose" and "down" in argv:
     emit_output()
     if st.get("down_exit", 0):
         fail("compose down failed", st["down_exit"])
-    st["containers"] = [c for c in containers() if c["project"] != name]
+    keep = st.get("down_keeps", [])
+    st["containers"] = [c for c in containers() if c["project"] != name or c["name"] in keep]
     save()
 elif argv[0] == "ps":
+    if st.get("ps_fail"):
+        fail("ps failed")
     if st.get("sleep_ps"):
         time.sleep(st["sleep_ps"])
     if "-q" in argv:
@@ -1399,11 +1405,13 @@ class UpDownCase(DockerCliCase):
     def compose_up_calls(self):
         return [c for c in self.log() if c["args"][:1] == ["compose"] and "up" in c["args"]]
 
-    def wt_stack(self, name="feat", **extra):
+    def wt_stack(self, name="feat", matching=False, **extra):
+        """A worktree stack; its label names the files it started with: a foreign path, or (matching) its own."""
         wt = self.worktree(name)
         self.compose_file(wt)
         (wt / "docker-compose.worktree.yml").write_text("services: {}\n", encoding="utf-8")
-        return wt, ctr("wt-" + name, "app-wt-" + name, wt, config_files="/evil/compose.yaml", **extra)
+        label = "{},{}".format(wt / "compose.yaml", wt / "docker-compose.worktree.yml") if matching else "/evil/compose.yaml"
+        return wt, ctr("wt-" + name, "app-wt-" + name, wt, config_files=label, **extra)
 
     def orphan_stack(self):
         (self.app / ".worktrees").mkdir(exist_ok=True)
@@ -1826,7 +1834,7 @@ class DownTest(UpDownCase):
     def test_only_the_named_worktree_stack_comes_down_with_its_own_files_and_data_is_kept(self):
         """[spec:docker-integration#S68]"""
         self.compose_file(self.app)
-        wt, row = self.wt_stack()
+        wt, row = self.wt_stack(matching=True)
         main = ctr("main", "app", self.app)
         self.save(containers=[row, main], volumes=[{"name": "app-wt-feat_data", "project": "app-wt-feat"}])
         body = self.down("app-wt-feat")
@@ -1848,7 +1856,7 @@ class DownTest(UpDownCase):
     def test_the_checkouts_own_stack_comes_down_too_and_the_worktree_stack_stays(self):
         """[spec:docker-integration#S68]"""
         self.compose_file(self.app)
-        wt, row = self.wt_stack()
+        wt, row = self.wt_stack(matching=True)
         self.save(containers=[row, ctr("main", "app", self.app)])
         self.down("app")
         state = json.loads(self.state_path.read_text(encoding="utf-8"))
@@ -1906,6 +1914,54 @@ class DownTest(UpDownCase):
         self.assertEqual((code, body["stopped"]), (0, [{"project": "app", "services": ["web"]}]))
 
 
+class FilesChangedTest(UpDownCase):
+    """R1: compose is never run with files other than the ones that started the stack."""
+
+    def started_with(self, *files):
+        return ",".join(str(f) for f in files)
+
+    def test_down_is_refused_when_the_files_differ_from_the_ones_the_stack_started_with(self):
+        """[spec:docker-integration#S100]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("web", "app", self.app, config_files=str(self.app / "infra" / "compose.yaml"))])
+        body = self.down("app", expect=4)
+        self.assertEqual(body["details"]["reason"], "files_changed")
+        self.assertEqual(body["details"]["project"], "app")
+        self.assertEqual(body["details"]["started_with"], [str(self.app / "infra" / "compose.yaml")])
+        self.assertEqual(body["details"]["current"], [str(self.app / "compose.yaml")])
+        self.assertEqual(self.writes(), [])
+
+    def test_down_goes_ahead_when_the_label_matches_in_any_order_or_is_absent(self):
+        """[spec:docker-integration#S100]"""
+        self.compose_file(self.app)
+        (self.app / "docker-compose.override.yml").write_text("services: {}\n", encoding="utf-8")
+        for label in (self.started_with(self.app / "docker-compose.override.yml", self.app / "compose.yaml"), ""):
+            with self.subTest(label=label):
+                self.save(containers=[ctr("web", "app", self.app, config_files=label)])
+                self.down("app")
+        self.assertEqual(len(self.writes()), 2)
+
+    def test_stop_skips_only_the_stack_whose_files_changed_and_stops_the_others(self):
+        """[spec:docker-integration#S100]"""
+        self.compose_file(self.app)
+        good = str(self.app / "compose.yaml")
+        self.save(containers=[ctr("a", "app", self.app, config_files=good),
+                              ctr("b", "other", self.app, config_files="/somewhere/else.yaml")])
+        code, body = self.cli("docker", "stop", "--path", str(self.app), "--json")
+        self.assertEqual(code, 0, body)
+        self.assertEqual([s["project"] for s in body["stopped"]], ["app"])
+        (skipped,) = body["skipped"]
+        self.assertEqual((skipped["project"], skipped["reason"], skipped["kind"]), ("other", "files_changed", "stack"))
+        self.assertEqual(len(self.writes()), 1)
+
+    def test_down_reports_only_the_services_whose_containers_are_gone(self):
+        """[spec:docker-integration#S92]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("web", "app", self.app), ctr("db", "app", self.app, service="db")], down_keeps=["db"])
+        body = self.down("app")
+        self.assertEqual(body["stopped"], ["web"])
+
+
 class StreamTest(UpDownCase):
     """`--stream`: compose's output as `output` events, then the usual body as one `result` event."""
 
@@ -1913,7 +1969,9 @@ class StreamTest(UpDownCase):
         import io
         from devteam import cli as cli_module
         out, err = io.StringIO(), io.StringIO()
-        with unittest.mock.patch.multiple(docker, **dict(patches)):
+        with contextlib.ExitStack() as stack:
+            for name, value in dict(patches).items():
+                stack.enter_context(unittest.mock.patch.object(docker, name, value))
             code = cli_module.main(list(argv) + (["--json"] if json_out else []), stdout=out, stderr=err)
         text = out.getvalue()
         events = [json.loads(line) for line in text.splitlines() if line.strip()] if json_out else []
@@ -1952,6 +2010,8 @@ class StreamTest(UpDownCase):
         self.assertEqual(code, 1)
         self.assertEqual(events[-1]["event"], "result")
         self.assertEqual(events[-1]["failed"][0]["reason"], "compose up failed (exit 1)")
+        self.assertIs(events[-1]["ok"], False)
+        self.assertTrue(all(e["ok"] is True for e in events[:-1]))
 
     def test_a_compose_up_past_its_timeout_still_delivers_what_it_wrote_and_is_killed(self):
         """[spec:docker-integration#S91]"""
@@ -1961,6 +2021,7 @@ class StreamTest(UpDownCase):
         self.assertEqual(code, 1)
         self.assertEqual(events[0]["line"], "building")
         self.assertEqual(events[-1]["failed"][0]["reason"], "timeout")
+        self.assertIs(events[-1]["ok"], False)
 
     def test_up_with_stream_needs_apply(self):
         """[spec:docker-integration#S91] [spec:docker-integration#S94]"""
@@ -1998,8 +2059,8 @@ class StreamTest(UpDownCase):
         self.compose_file(self.app)
         long = "x" * 900
         self.save(containers=[ctr("web", "app", self.app)], compose_out=[
-            "\u001b[31mred\u001b[0m text\u0007\u0000", "", "   ", "DB_PASSWORD=hunter2-not-real", long,
-            "-----BEGIN PRIVATE KEY-----", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", "-----END PRIVATE KEY-----", "after"])
+            "\u001b[31mred\u001b[0m text\u0007\u0000", "", "   ", "DB_PASSWORD=hunter2-not-real", long,  # gitleaks:allow (fake values for the redaction test)
+            "-----BEGIN PRIVATE KEY-----", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", "-----END PRIVATE KEY-----", "after"])  # gitleaks:allow (fake values for the redaction test)
         code, events, text, _ = self.down_stream()
         self.assertEqual(code, 0)
         lines = [e["line"] for e in events if e["event"] == "output"]
@@ -2050,6 +2111,51 @@ class StreamTest(UpDownCase):
         self.assertNotIn("output_lines", body)
         (call,) = self.writes()
         self.assertEqual(call["env"]["COMPOSE_PROGRESS"], None)
+
+    def test_more_than_five_thousand_lines_send_five_thousand_and_count_the_rest(self):
+        """[spec:docker-integration#S93]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("web", "app", self.app)], compose_out=["line {}".format(i) for i in range(5003)])
+        code, events, _, _ = self.down_stream()
+        self.assertEqual(code, 0)
+        self.assertEqual(sum(1 for e in events if e["event"] == "output"), docker.STREAM_MAX_EVENTS)
+        self.assertEqual((events[-1]["output_lines"], events[-1]["output_dropped"]), (5000, 3))
+
+    def test_the_first_line_arrives_while_the_child_is_still_running(self):
+        """[spec:docker-integration#S91]"""
+        self.compose_file(self.app)
+        self.save(compose_out=["first", "second"], gap=1)
+        seen = []
+        started = time.monotonic()
+        result = docker.run_stream(["compose", "-p", "app", "up", "-d"], pin=["--context", "default"], timeout=20,
+                                   cwd=str(self.app), on_line=lambda line: seen.append((line, time.monotonic() - started)))
+        total = time.monotonic() - started
+        self.assertTrue(result.ok)
+        self.assertEqual([line for line, _ in seen], ["first", "second"])
+        self.assertLess(seen[0][1], total - 0.5)
+
+
+class LineSplitterTest(unittest.TestCase):
+    def split(self, *chunks):
+        lines, overflow = [], []
+        splitter = docker._LineSplitter(lines.append, lambda: overflow.append(1))
+        for chunk in chunks:
+            splitter.feed(chunk)
+        splitter.flush()
+        return lines, len(overflow)
+
+    def test_lines_split_across_chunks_and_a_last_unterminated_line_is_flushed(self):
+        """[spec:docker-integration#S91]"""
+        self.assertEqual(self.split(b"ab", b"c\r\nd", b"e\nlast"), (["abc", "de", "last"], 0))
+
+    def test_an_endless_line_is_emitted_once_its_tail_dropped_and_counted(self):
+        """[spec:docker-integration#S93]"""
+        big = b"x" * (docker.STREAM_PENDING_LIMIT + 10)
+        lines, overflow = self.split(big, b"y" * 500, b"more\nnext\n")
+        self.assertEqual(overflow, 1)
+        self.assertEqual(len(lines), 2)
+        self.assertEqual(lines[1], "next")
+        self.assertTrue(lines[0].startswith("x"))
 
 
 class StatusPortsTest(DockerCliCase):
@@ -2330,7 +2436,7 @@ class JsonKeySetTest(DockerCliCase):
     KEYS = {
         "project": {"engine", "path", "checkout_root", "project_id", "worktree", "has_compose", "project",
                     "config_files", "working_dir", "isolated", "name_source", "conflict", "files_source", "mapped_files",
-                    "mapping_error", "candidates"},
+                    "mapping_error", "candidates", "files_in_use", "root_file"},
         "status": {"engine", "scope", "path", "checkouts", "stacks", "orphans", "warnings"},
         "doctor": {"engine", "checks"},
         "usage": {"engine", "mode", "projects", "unattributed", "totals"},

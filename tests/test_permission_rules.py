@@ -62,6 +62,8 @@ DOCKER_WRITES = [
     "devteam docker up --apply --path /tmp/x --project app --expect " + "a" * 64 + " --json",
     "devteam docker down",
     "devteam docker down --path /tmp/x --project app --json",
+    "devteam docker up --apply --path /tmp/x --project app --expect " + "a" * 64 + " --stream --json",
+    "devteam docker down --path /tmp/x --project app --stream --json",
 ]
 DOCKER_READS = [
     "devteam docker status",
@@ -75,6 +77,7 @@ DOCKER_READS = [
     "devteam docker up",
     "devteam docker up --path /tmp/x --json",
     "devteam docker up --path /tmp/x --project app",
+    "devteam docker up --stream --path /tmp/x --project app",
     "devteam docker usage --full --json",
     "devteam docker project --json",
 ]
@@ -269,6 +272,23 @@ class RuleTextTest(unittest.TestCase):
             for command in DOCKER_READS:
                 with self.subTest(provider=provider, command=command):
                     self.assertFalse(matches(command))
+
+    def test_every_provider_rule_still_matches_the_streamed_up_and_down(self):  # [spec:docker-integration#S91] [spec:docker-integration#S92]
+        streamed = [
+            "devteam docker up --apply --path /tmp/x --project app --expect " + "a" * 64 + " --stream",
+            "devteam docker up --apply --path /tmp/x --project app --expect " + "a" * 64 + " --stream --json",
+            "devteam docker down --path /tmp/x --project app --stream",
+            "devteam docker down --path /tmp/x --project app --stream --json",
+        ]
+        self.assertEqual(set(DOCKER_RULE_MATCHERS), set(providers.ALL_PROVIDERS))
+        for provider in providers.ALL_PROVIDERS:
+            for command in streamed:
+                with self.subTest(provider=provider, command=command):
+                    self.assertTrue(DOCKER_RULE_MATCHERS[provider](command))
+            with self.subTest(provider=provider, command="up --stream without --apply"):
+                self.assertFalse(DOCKER_RULE_MATCHERS[provider]("devteam docker up --stream --path /tmp/x"))
+        self.assertEqual(permissions.DOCKER_UP_APPLY_PREFIX, "devteam docker up --apply")
+        self.assertEqual(permissions.DOCKER_DOWN_PREFIX, "devteam docker down")
 
     def test_every_provider_rule_matches_the_local_writes_and_no_preview_or_read(self):  # ADR-0084, ADR-0085
         self.assertEqual(set(LOCAL_RULE_MATCHERS), set(providers.ALL_PROVIDERS))

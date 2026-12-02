@@ -162,6 +162,17 @@ class MapStackRunningTest(MapCase):
         # Assert
         self.assertEqual((body["stack_check"], body["mapped_files"]), ("checked", [rel]))
 
+    def test_an_engine_that_answers_but_cannot_list_containers_skips_the_check(self):  # [spec:docker-integration#S98]
+        # Arrange
+        self.running()
+        self.save(ps_fail=True)
+        rel = self.infra()
+        # Act
+        body = self.mapped(rel)
+        # Assert
+        self.assertEqual(body["stack_check"], "skipped")
+        self.assertEqual(read_project(self.app)["docker"]["compose_files"], [rel])
+
     def test_without_an_engine_the_write_goes_ahead_and_says_the_check_was_skipped(self):  # [spec:docker-integration#S98]
         # Arrange
         self.running()
@@ -172,6 +183,36 @@ class MapStackRunningTest(MapCase):
         # Assert
         self.assertEqual(body["stack_check"], "skipped")
         self.assertEqual(read_project(self.app)["docker"]["compose_files"], [rel])
+
+
+class RootFileIgnoredRiskTest(MapCase):
+    def preview_risks(self):
+        code, body = self.cli("docker", "up", "--path", str(self.app), "--json")
+        self.assertEqual(code, 0, body)
+        return [r for r in body["risks"] if r["flag"] == "root_file_ignored"]
+
+    def test_the_preview_says_when_a_mapping_makes_the_root_file_unused(self):  # [spec:docker-integration#S101]
+        # Arrange
+        rel = self.infra()
+        self.compose_file(self.app)
+        self.mapped(rel)
+        # Act
+        (risk,) = self.preview_risks()
+        # Assert
+        self.assertEqual(risk, {"service": None, "flag": "root_file_ignored",
+                                "detail": "project.json maps {}; compose.yaml at the root is not used".format(rel)})
+
+    def test_no_risk_without_a_root_file_or_without_a_mapping(self):  # [spec:docker-integration#S101]
+        # Arrange
+        rel = self.infra()
+        self.mapped(rel)
+        # Act
+        without_root = self.preview_risks()
+        self.mapped(clear=True)
+        self.compose_file(self.app)
+        without_mapping = self.preview_risks()
+        # Assert
+        self.assertEqual((without_root, without_mapping), ([], []))
 
 
 class MapRefusalTest(MapCase):
