@@ -20,5 +20,9 @@ export default defineConfig({
     testTimeout: 30_000,
     hookTimeout: 30_000,
     reporters: ['default'],
+    // Node >=25 defines `localStorage`/`sessionStorage` globals that are undefined without
+    // `--localstorage-file`, and vitest's jsdom environment will not overwrite an existing
+    // global. Disabling Node's Web Storage lets jsdom's Storage through; a no-op on Node 24.
+    execArgv: ['--no-experimental-webstorage'],
   },
 });
