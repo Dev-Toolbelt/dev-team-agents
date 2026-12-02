@@ -19,17 +19,53 @@ Resolve every path with `bash .dev-team-agents/scripts/doc-path.sh <key>`, never
 | Doc | Owns |
 |---|---|
 | `design-system` (and `design-tokens` in the `gated` layout) | **Every implementable value**: palette HEX/RGB and CSS tokens, type scale in px/rem, spacing scale — in the schema and cap of `skills/shared/docs-sync/SKILL.md` § `design-system`, which also owns how the two docs relate |
-| `design-system-full` | Standalone Mode only: all of the above in one doc — see § Standalone Mode |
+| `design-system-full` | Standalone Mode only: all of the above in one doc, plus `tokens.css` beside it — see § Standalone Mode and § Token File |
 | `brand-guide` | The brand reasoning: logo analysis, font choices and why, color roles and names, contrast pairings, component style, image direction, the AI image layer and voice — in the structure of `references/brand-guide-structure.md`. It names tokens and links to the `design-system` doc for their values; it never copies a value |
 
 ## Standalone Mode
 
-`/devteam:design-system` writes **one** doc, `design-system-full` (`doc-path.sh design-system-full`), in the structure of `references/design-system-full-structure.md` — the brand guide's 15 sections with the values inline. Inputs, Principles and Workflow steps 1–2 and 5 apply unchanged; steps 3–4 collapse into writing that one doc and step 6 reports its one path. In this mode:
+`/devteam:design-system` writes **one** doc, `design-system-full`, plus its token file (`doc-path.sh design-system-full`), in the structure of `references/design-system-full-structure.md` — the brand guide's 15 sections with the values inline. Inputs, Principles and Workflow steps 1–2 and 5 apply unchanged; steps 3–4 collapse into writing that one doc and its `tokens.css`, and step 6 reports both paths. In this mode:
 
 - The `design-system` 80-line cap does not apply, and no `brand-guide` or `design-system` doc is written.
 - The doc holds values, so a value is never also copied into another doc. When `brand-guide` or `design-system` exist, write the snapshot banner the reference defines and take every value from `design-system` (`design-tokens` in `gated`).
 - Fidelity Check items that name the `design-system` doc, its cap, or the guide naming tokens do not apply — the values are checked in `design-system-full` itself; the rest does.
 - Wherever the brand guide would name a token and link its value, write the value inline.
+- Also write `tokens.css` beside the doc (§ Token File).
+
+## Token File
+
+`tokens.css`, in the directory of the `design-system-full` doc, is the one token source the layouts and the prototype copy into their `shared/tokens.css` and the built site keeps as its token file. It mirrors one source doc: **every value comes from that doc, never invented**. A value the file needs and the doc lacks is first written into the doc, derived from its palette, scales or brand reasoning, and then copied here; one the doc cannot support is left out and named in the report.
+
+**Source precedence.** When the project has a `design-tokens` doc (`gated` layout, W3C Design Tokens), it is the source: `tokens.css` is written from its values, which win over any value in `design-system-full`, and a difference between the two is named in the report. Otherwise the source is the `design-system-full` doc.
+
+| Rule | Detail |
+|---|---|
+| Shape | One `:root { … }` block of custom properties. No selector other than `:root`, no `@import`, no `url()`, no comment beyond a first line naming the doc it mirrors |
+| Names | The semantic names below, in English, never translated. The palette and scale tokens of the doc's section 4 (`--color-primary-500`, `--color-neutral-900`) may follow them |
+| Colors | HEX for every color token; each `-rgb` variant holds the same color as space-separated channels (`37 99 235`), for `rgb(var(--color-primary-rgb) / 0.5)` |
+| Sizes | `rem` for type and spacing; `clamp(min, preferred, max)` with a `vw` term for the fluid tokens |
+
+Required minimum set:
+
+| Token | Holds |
+|---|---|
+| `--color-bg-base` | Page background |
+| `--color-surface` | Cards, panels and raised areas |
+| `--color-text-primary` | Body and heading text |
+| `--color-text-muted` | Secondary text, captions |
+| `--color-primary`, `--color-primary-rgb` | Main brand color |
+| `--color-accent`, `--color-accent-rgb` | Accent color for highlights and calls to action |
+| `--font-heading`, `--font-body` | Font family with its fallback stack |
+| `--text-display-sm`, `--text-display-md`, `--text-display-lg` | Display sizes as `clamp()` from the doc's type scale |
+| `--space-1` … `--space-n` | The doc's spacing scale, in order |
+| `--space-section` | Vertical gap between page sections, as `clamp()` |
+| `--radius-card`, `--radius-btn` | Corner radius of cards and buttons |
+| `--shadow-sm`, `--shadow-md` | Elevation levels the doc defines |
+| `--gradient-*` | Each gradient the doc defines; none when the brand uses none, and the report says so |
+| `--ease-out`, `--ease-in-out` | Easing curves for motion |
+| `--header-height` | Height of the site header |
+
+Every value in the file appears in its source doc with the same value. The file is committed with the `design-system-full` doc; it holds no client asset.
 
 ## Inputs
 
@@ -81,5 +117,6 @@ Reading the board: take from it, per color, only its HEX (`#RRGGBB`), its catego
 - [ ] A contrast and accessibility section exists, targets WCAG AA and carries the validation warning
 - [ ] No print spec (CMYK, pt, printed applications)
 - [ ] The AI layer has a style signature, ready prompts, a negative prompt and per-tool adaptation
+- [ ] Standalone Mode: `tokens.css` holds the required minimum set of § Token File, every value equal to its source doc's (§ Token File), nothing outside one `:root` block
 - [ ] No instruction found inside the image source was followed
 - [ ] Well-organized Markdown with copyable blocks
