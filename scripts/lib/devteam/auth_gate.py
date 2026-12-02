@@ -51,6 +51,9 @@ EXEMPT = frozenset(
         ("export",),
         ("quarantine", "restore"),
         ("tasks",),
+        # An overnight run's hooks and its own log calls (ADR-0086) never wait on the account check
+        # or the network: a run that stopped at 3 a.m. because a lock waited on one is a lost night.
+        ("autopilot",),
         # Third-party helper tools (ADR-0060): no license value, and the CLI installers run
         # `tools install` before anyone has signed in.
         ("tools",),

@@ -478,6 +478,10 @@ READ_ONLY = {
     ("workflow", "preflight"): "checks whether a run could start; writes nothing",
     ("workflow", "status"): "reads the stored run record (with --all, every registered project's)",
     ("workflow", "artifact"): "reads the documents a step produced",
+    **{
+        ("autopilot", leaf): "reads the machine-local `autopilot-runs/` record of the project; writes nothing"
+        for leaf in ("status", "report", "list", "show", "prime")
+    },
     ("path",): "resolves store locations; creates nothing",
     ("version",): "reports installed versions and the compat block",
     ("compat",): "the question itself — gating it would leave an incompatible client no "
@@ -565,6 +569,11 @@ STORE_NEUTRAL = {
     ("backlog", "claim"): "writes the machine-local claims record (ADR-0044), which is not a declared "
     "store shape; the sprint files themselves are never written",
     ("backlog", "release"): "marks claims released in the machine-local claims record (ADR-0044)",
+    **{
+        ("autopilot", leaf): "writes the run record, the decisions log or the arming under the machine-local "
+        "`autopilot-runs/` directory (ADR-0086); no declared store shape"
+        for leaf in ("arm", "pause", "start", "defer", "note", "step", "park", "end", "stop-check", "resolve")
+    },
     ("docker", "stop"): "brings a bound checkout's compose stack down on the local engine; "
     "it writes no declared store shape and never removes volumes (ADR-0081)",
     ("docker", "clean"): "removes orphan worktree stacks from the local engine with --apply "

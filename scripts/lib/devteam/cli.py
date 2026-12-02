@@ -19,7 +19,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -1200,6 +1200,146 @@ def _option_pair(text):
 
 def _workflow_options(pairs):
     return dict(pairs or []) or None
+
+
+# ── autopilot (ADR-0086) ────────────────────────────────────────────────────
+
+
+def _autopilot_root(args):
+    return project.resolve_root(getattr(args, "path", None))
+
+
+def _autopilot_hook_root(args):
+    given = getattr(args, "project_root", None) or getattr(args, "path", None)
+    try:
+        return project.resolve_root(given)
+    except DevteamError:
+        return Path(given) if given else Path.cwd()
+
+
+def _hook_line(result):
+    """A hook-only answer on stdout: one compact JSON object, the form the hook scripts parse."""
+    return json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _autopilot_fields(args):
+    return {
+        "klass": args.klass, "question": args.question, "options": args.option, "taken": args.taken,
+        "confidence": args.confidence, "reversibility": args.reversibility, "files": args.file,
+        "commits": args.commit, "revert": args.revert, "blocks": args.blocks, "step": args.step,
+        "agent": args.agent, "searched": args.searched, "context": args.context,
+    }
+
+
+def _run_line(run):
+    if run is None:
+        return "no autopilot run"
+    settled = sum(1 for s in run["steps"] if s["status"] in autopilot.SETTLED)
+    return "{} {} ({}/{} steps settled, {} decision(s))".format(
+        run["run_id"], run["status"], settled, len(run["steps"]), run["counters"].get("decisions", 0))
+
+
+def _entry_line(entry):
+    return "{} {} {}".format(entry["id"], entry.get("class") or "-", entry["question"])
+
+
+def cmd_autopilot_arm(args, emitter):
+    try:
+        result = autopilot.arm(_autopilot_hook_root(args), _hook_payload(), provider=args.provider)
+    except Exception:  # noqa: BLE001 - a hook never fails loudly
+        result = {"armed": False, "source": None}
+    return result, None
+
+
+def cmd_autopilot_pause(args, emitter):
+    try:
+        result = autopilot.pause(_autopilot_hook_root(args), _hook_payload(), provider=args.provider)
+    except Exception:  # noqa: BLE001
+        result = {"paused": False}
+    return result, _hook_line(result)
+
+
+def cmd_autopilot_start(args, emitter):
+    result = autopilot.start(
+        _autopilot_root(args), args.plan, args.command, until=args.until, hours=args.hours,
+        allow=args.allow or (), steps=args.step or ())
+    return result, "started {}".format(_run_line(result["run"]))
+
+
+def cmd_autopilot_status(args, emitter):
+    result = autopilot.status(_autopilot_root(args))
+    return result, _run_line(result["run"])
+
+
+def cmd_autopilot_defer(args, emitter):
+    if args.from_hook:
+        try:
+            result = autopilot.defer_from_hook(_autopilot_hook_root(args), _hook_payload())
+        except Exception:  # noqa: BLE001
+            result = {"id": None}
+        return result, _hook_line(result)
+    if not args.kind:
+        raise UsageError("--kind is required", hint="One of: {}.".format(", ".join(autopilot.KINDS)))
+    result = autopilot.defer(_autopilot_root(args), args.kind, _autopilot_fields(args))
+    return result, _entry_line(result["entry"])
+
+
+def cmd_autopilot_note(args, emitter):
+    result = autopilot.note(_autopilot_root(args), args.entry, _autopilot_fields(args))
+    return result, _entry_line(result["entry"])
+
+
+def cmd_autopilot_step(args, emitter):
+    result = autopilot.set_step(_autopilot_root(args), args.step_id, args.status, commits=args.commit or ())
+    return result, _run_line(result["run"])
+
+
+def cmd_autopilot_park(args, emitter):
+    result = autopilot.park(_autopilot_root(args), args.step_id, args.entry, blocks=args.blocks or ())
+    return result, _run_line(result["run"])
+
+
+def cmd_autopilot_end(args, emitter):
+    result = autopilot.end(_autopilot_root(args), reason=args.reason)
+    return result, "ended {}: {}".format(_run_line(result["run"]), result["run"]["end_reason"])
+
+
+def cmd_autopilot_stop_check(args, emitter):
+    try:
+        result = autopilot.stop_check(_autopilot_hook_root(args), _hook_payload())
+    except Exception:  # noqa: BLE001
+        result = {"block": False, "reason": ""}
+    return result, _hook_line(result)
+
+
+def cmd_autopilot_prime(args, emitter):
+    try:
+        result = autopilot.prime(_autopilot_hook_root(args), _hook_payload())
+    except Exception:  # noqa: BLE001
+        result = {"active": False, "lines": []}
+    return result, _hook_line(result)
+
+
+def cmd_autopilot_report(args, emitter):
+    result = autopilot.report(_autopilot_root(args), args.run_id)
+    body = {"run": result["run"], "summary": result["summary"]}
+    return body, lambda: autopilot.render_report(result)
+
+
+def cmd_autopilot_list(args, emitter):
+    result = autopilot.list_runs(_autopilot_root(args))
+    human = "\n".join("{} {} {}".format(r["run_id"], r["command"], r["status"]) for r in result["runs"])
+    return result, human or "no autopilot runs"
+
+
+def cmd_autopilot_show(args, emitter):
+    result = autopilot.show(_autopilot_root(args), args.run_id)
+    return result, "\n".join([_run_line(result["run"])] + ["  " + _entry_line(e) for e in result["decisions"]])
+
+
+def cmd_autopilot_resolve(args, emitter):
+    result = autopilot.resolve(_autopilot_root(args), args.run_id, args.entry, args.status, args.resolution)
+    return result, "{} {}".format(result["entry"]["id"], result["entry"]["status"])
 
 
 def cmd_workflow_list(args, emitter):
@@ -2487,6 +2627,103 @@ def build_parser():
         "--interval", type=_watch_interval, default=1.0, help="seconds between checks (>= 0.01)"
     )
     tasks_watch.set_defaults(func=cmd_tasks_watch)
+    autopilot_parser = leaf(
+        sub, "autopilot", help="unattended in-session runs with a decisions log (ADR-0086)"
+    ).add_subparsers(dest="autopilot_cmd")
+
+    def autopilot_path(parser, hook=False):
+        parser.add_argument("--path", help="the project (default: the current directory)")
+        if hook:
+            parser.add_argument("--project-root", metavar="DIR", help="the project, as the hooks pass it")
+
+    def autopilot_fields(parser):
+        parser.add_argument("--class", dest="klass", choices=autopilot.CLASSES, help="decision class A, B or C")
+        parser.add_argument("--option", action="append", help="an option the question offered (repeatable)")
+        parser.add_argument("--taken", help="what the agent did instead of asking")
+        parser.add_argument("--confidence", choices=autopilot.CONFIDENCES)
+        parser.add_argument("--reversibility", choices=autopilot.REVERSIBILITIES)
+        parser.add_argument("--file", action="append", help="a file the choice touched (repeatable)")
+        parser.add_argument("--commit", action="append", help="a commit that carries the choice (repeatable)")
+        parser.add_argument("--revert", help="how to undo the choice")
+        parser.add_argument("--blocks", action="append", metavar="STEP", help="a step this entry blocks (repeatable)")
+        parser.add_argument("--step", help="the step the entry came up in")
+        parser.add_argument("--agent", help="the agent that raised it")
+        parser.add_argument("--searched", help="the documents searched first (Documented Answer First)")
+        parser.add_argument("--context", help="the situation, in a few sentences")
+
+    ap_arm = leaf(autopilot_parser, "arm", help="hook-only: arm the session from the user's typed command or chosen option")
+    autopilot_path(ap_arm, hook=True)
+    ap_arm.add_argument("--provider", default="auto", choices=("auto",) + autopilot.PROVIDERS)
+    ap_arm.set_defaults(func=cmd_autopilot_arm)
+    ap_pause = leaf(autopilot_parser, "pause", help="hook-only: the user typed, so the session's run pauses")
+    autopilot_path(ap_pause, hook=True)
+    ap_pause.add_argument("--provider", default="auto", choices=("auto",) + autopilot.PROVIDERS)
+    ap_pause.set_defaults(func=cmd_autopilot_pause)
+    ap_start = leaf(autopilot_parser, "start", help="start the run for the armed session (after the attended pre-flight)")
+    autopilot_path(ap_start)
+    ap_start.add_argument("--plan", required=True, metavar="FILE", help="the approved plan or sprint file")
+    ap_start.add_argument("--command", required=True, choices=autopilot.COMMANDS)
+    ap_start.add_argument("--until", metavar="HH:MM", help="stop at this local time (default: 12 h from now)")
+    ap_start.add_argument("--for", dest="hours", type=float, metavar="HOURS", help="budget in hours (default 12, at most 24)")
+    ap_start.add_argument("--allow", action="append", choices=autopilot.ALLOWED, help="pre-authorize push or a draft PR (repeatable)")
+    ap_start.add_argument("--step", action="append", metavar="TITLE", help="a plan step, in order (repeatable)")
+    ap_start.set_defaults(func=cmd_autopilot_start)
+    ap_status = leaf(autopilot_parser, "status", help="the active or paused run, else null")
+    autopilot_path(ap_status)
+    ap_status.set_defaults(func=cmd_autopilot_status)
+    ap_defer = leaf(autopilot_parser, "defer", help="log a would-be interruption (agent form, or hook-only with --from-hook)")
+    autopilot_path(ap_defer, hook=True)
+    ap_defer.add_argument("--from-hook", action="store_true", help="hook-only: read a question or permission payload from stdin")
+    ap_defer.add_argument("--kind", choices=autopilot.KINDS)
+    ap_defer.add_argument("--question", help="what would have been asked")
+    autopilot_fields(ap_defer)
+    ap_defer.set_defaults(func=cmd_autopilot_defer)
+    ap_note = leaf(autopilot_parser, "note", help="enrich an entry of the current run")
+    autopilot_path(ap_note)
+    ap_note.add_argument("entry", metavar="D-ID")
+    ap_note.add_argument("--question", help="replace the entry's question text")
+    autopilot_fields(ap_note)
+    ap_note.set_defaults(func=cmd_autopilot_note)
+    ap_step = leaf(autopilot_parser, "step", help="set a step's status and record its commits")
+    autopilot_path(ap_step)
+    ap_step.add_argument("step_id", metavar="STEP")
+    ap_step.add_argument("--status", required=True, choices=autopilot.STEP_STATUSES)
+    ap_step.add_argument("--commit", action="append", help="a commit of the step (repeatable)")
+    ap_step.set_defaults(func=cmd_autopilot_step)
+    ap_park = leaf(autopilot_parser, "park", help="park a step and its dependents on a logged entry")
+    autopilot_path(ap_park)
+    ap_park.add_argument("step_id", metavar="STEP")
+    ap_park.add_argument("--entry", required=True, metavar="D-ID")
+    ap_park.add_argument("--blocks", action="append", metavar="STEP", help="a dependent step to park too (repeatable)")
+    ap_park.set_defaults(func=cmd_autopilot_park)
+    ap_end = leaf(autopilot_parser, "end", help="end the run and queue the finished notification")
+    autopilot_path(ap_end)
+    ap_end.add_argument("--reason", default="done", choices=autopilot.END_REASONS)
+    ap_end.set_defaults(func=cmd_autopilot_end)
+    ap_stop = leaf(autopilot_parser, "stop-check", help="hook-only: whether a Stop becomes continue")
+    autopilot_path(ap_stop, hook=True)
+    ap_stop.set_defaults(func=cmd_autopilot_stop_check)
+    ap_prime = leaf(autopilot_parser, "prime", help="hook-facing: lines that re-prime a session after compaction or resume")
+    autopilot_path(ap_prime, hook=True)
+    ap_prime.set_defaults(func=cmd_autopilot_prime)
+    ap_report = leaf(autopilot_parser, "report", help="the morning report of a run (Markdown, or the JSON summary)")
+    autopilot_path(ap_report)
+    ap_report.add_argument("run_id", nargs="?", metavar="RUN")
+    ap_report.set_defaults(func=cmd_autopilot_report)
+    ap_list = leaf(autopilot_parser, "list", help="the project's runs, newest first")
+    autopilot_path(ap_list)
+    ap_list.set_defaults(func=cmd_autopilot_list)
+    ap_show = leaf(autopilot_parser, "show", help="one run and its decisions")
+    autopilot_path(ap_show)
+    ap_show.add_argument("run_id", metavar="RUN")
+    ap_show.set_defaults(func=cmd_autopilot_show)
+    ap_resolve = leaf(autopilot_parser, "resolve", help="record the review verdict on one decision")
+    autopilot_path(ap_resolve)
+    ap_resolve.add_argument("run_id", metavar="RUN")
+    ap_resolve.add_argument("entry", metavar="D-ID")
+    ap_resolve.add_argument("--status", required=True, choices=autopilot.RESOLUTIONS)
+    ap_resolve.add_argument("--resolution", help="what the reviewer decided or did")
+    ap_resolve.set_defaults(func=cmd_autopilot_resolve)
     backlog_parser = leaf(
         sub, "backlog", help="the sprint backlog as a graph: ready work, computed waves, lint, claims"
     ).add_subparsers(dest="backlog_cmd")
@@ -3256,6 +3493,8 @@ def main(argv=None, stdout=None, stderr=None):
             return emitter.fail(UsageError("notifications needs a subcommand: list, ack, watch"))
         if getattr(args, "command", None) == "tasks":
             return emitter.fail(UsageError("tasks needs a subcommand: record, mark, retitle, waiting, review-open, review-result, trace-record, trace, list, watch"))
+        if getattr(args, "command", None) == "autopilot":
+            return emitter.fail(UsageError("autopilot needs a subcommand: arm, pause, start, status, defer, note, step, park, end, stop-check, prime, report, list, show, resolve"))
         if getattr(args, "command", None) == "skills":
             return emitter.fail(UsageError("skills needs a subcommand: list, show, install, remove"))
         if getattr(args, "command", None) == "tools":
