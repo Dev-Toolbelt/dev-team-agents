@@ -302,6 +302,17 @@ class CompactRoutingTest(unittest.TestCase):
                 self.assertEqual(self._run_routing_check(Path(d), 5, {"CLAUDE.md": 4}, template_path=path),
                                  ["STALE: routing v4 in CLAUDE.md"])
 
+    def test_the_check_reads_a_crlf_indented_template(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            tpl = tmp / self.TEMPLATE_PATHS["claude"]
+            tpl.parent.mkdir(parents=True)
+            tpl.write_bytes(b"```markdown\r\n## dev-team-agents\r\n  <!-- devteam:routing v5 --> \r\n```\r\n")
+            (tmp / "CLAUDE.md").write_text("## dev-team-agents\n<!-- devteam:routing v4 -->\n", encoding="utf-8")
+            out = subprocess.run(["bash", "-c", self._routing_script()], cwd=tmp,
+                                 capture_output=True, text=True, check=False)
+        self.assertEqual(out.stdout.splitlines(), ["STALE: routing v4 in CLAUDE.md"])
+
     def test_the_check_matches_a_crlf_section(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(self._run_routing_check(Path(d), 5, {"AGENTS.md": 4}, newline="\r\n"),
