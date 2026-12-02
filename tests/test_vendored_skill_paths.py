@@ -47,7 +47,7 @@ NEEDLE = ".dev-team-agents/skills"
 def _skill_file_script():
     lines = CHECKS.read_text(encoding="utf-8").splitlines()
     keep = [l for l in lines if l.startswith("SKILL_FILE() {") or l.startswith('SKEL="$(SKILL_FILE')
-            or l.startswith('[ -n "$SKEL" ] || echo')]
+            or l.startswith('[ -n "$SKEL" ] && echo')]
     return "\n".join(keep)
 
 
@@ -86,9 +86,11 @@ class VendoredSkillPathsTest(unittest.TestCase):
             with self.subTest(layout=mode), tempfile.TemporaryDirectory() as d:
                 lines = self._run(Path(d), planted, "\n" + _skeleton_awk().rstrip(" |") + " | head -1")
                 self.assertIn("SKEL=" + planted, lines)
+                # The report names the copy it read, so a shadowing copy is visible.
+                self.assertIn("SKEL: " + planted, lines)
                 self.assertNotIn("UNKNOWN: docs-templates skill", lines)
                 # The skeleton rows are read from that copy, so the check judges something.
-                self.assertEqual(len(lines), 2, lines)
+                self.assertEqual(len(lines), 3, lines)
 
     def test_the_gated_check_reports_a_missing_skill_instead_of_passing(self):
         with tempfile.TemporaryDirectory() as d:

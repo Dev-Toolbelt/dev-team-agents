@@ -788,7 +788,7 @@ DP() { bash .dev-team-agents/scripts/doc-path.sh "$1" 2>/dev/null; }   # redefin
 # (link and copy binds keep no skills under .dev-team-agents/).
 SKILL_FILE() { for t in ".dev-team-agents/skills/$1/$2/SKILL.md" ".claude/skills/$2/SKILL.md" ".codex/skills/dev-team-agents/$1/$2/SKILL.md" ".opencode/skills/dev-team-agents/$1/$2/SKILL.md"; do [ -f "$t" ] && { echo "$t"; return 0; }; done; return 0; }
 SKEL="$(SKILL_FILE shared docs-templates)"
-[ -n "$SKEL" ] || echo "UNKNOWN: docs-templates skill"
+[ -n "$SKEL" ] && echo "SKEL: $SKEL" || echo "UNKNOWN: docs-templates skill"
 T=.dev-team-agents/templates
 PROJECT_MD="$(DP project)"
 HAS_UI="$(sed -n 's/^HAS_UI: *//p' "$PROJECT_MD" 2>/dev/null | head -1)"
