@@ -3,7 +3,7 @@
 **Date:** 2026-11-10  
 **Status:** Accepted  
 **Deciders:** maintainer, software-architect review  
-**Applies to:** `skills/shared/auto-routing/SKILL.md`, `skills/shared/setup-health-check/references/legacy-routing-*.md`, `skills/shared/setup-health-check/references/checks-list.md`, `skills/shared/setup-health-check/references/fix-patterns.md`, `tests/test_planning_routing.py`
+**Applies to:** `skills/shared/auto-routing/SKILL.md`, `skills/shared/setup-health-check/references/legacy-routing-*.md`, `tests/test_planning_routing.py`
 
 ## Context
 
@@ -15,7 +15,7 @@ The Delivery Confirmation Heading (`skills/shared/output-format/SKILL.md`) is a 
 
 ## Decision
 
-A template change that installed projects must receive bumps the marker (`devteam:routing v3` → `v4`). Each bump ships:
+A template change that installed projects must receive bumps the marker (`devteam:routing v3` → `v4`). Each bump ships (as amended 2026-12-02, see below):
 
 1. `legacy-routing-vN.md` beside `fix-patterns.md`, holding every line the block carried under the old marker, including wording that changed without a bump.
 2. A `STALE: routing vN in <file>` check in `checks-list.md`, run against both `CLAUDE.md` and `AGENTS.md`.
@@ -50,9 +50,8 @@ The block's 50-line budget, fences included, still holds, and the block now has 
 
 After the second bump (v4 → v5, the autonomous-request line, ADR-0086), the per-bump check line and fix section were generalized, as the Negative consequence above foresaw:
 
-- `checks-list.md` reads the marker of the installed template (`.dev-team-agents/skills/shared/auto-routing/SKILL.md`) and reports `STALE: routing v<N> in <file>` for any section in `CLAUDE.md` or `AGENTS.md` whose marker is numerically lower. When the template cannot be read it reports `UNKNOWN: routing template version` and judges no section.
+- `checks-list.md` reads the marker of the installed template from the first readable copy (the vendored `.dev-team-agents/skills/`, then `.claude/skills/`, `.codex/skills/dev-team-agents/` and `.opencode/skills/dev-team-agents/`, which link and copy binds use) and reports `STALE: routing v<N> in <file>` for any section in `CLAUDE.md` or `AGENTS.md` whose marker is numerically lower; leading or trailing whitespace on the marker line (a CRLF file, an indent) still matches, and the lines survive `set -e`. When no copy can be read it reports `UNKNOWN: routing template version` and judges no section.
 - `fix-patterns.md` § Auto-fix for a stale routing section serves every older marker: it picks `legacy-routing-v<N>.md` by the section's marker, and with no snapshot for `<N>` it only WARNs.
-- A bump now ships two things: `legacy-routing-v<previous>.md` and an `ADDED_IN` entry in `tests/test_planning_routing.py` naming the lines it added. The tests fail until both exist, and they check every shipped snapshot line by line.
+- A bump now ships two things: `legacy-routing-v<previous>.md` and an `ADDED_IN` entry in `tests/test_planning_routing.py` naming the lines it added or reworded. The tests fail until both exist, and they check every shipped snapshot line by line.
 
 The output line `STALE: routing v<N> in <file>` keeps its form, so nothing that reads it changes. The pre-marker verbose path (`legacy-routing-v2.md`) is unchanged.
-
