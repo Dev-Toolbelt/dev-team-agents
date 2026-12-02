@@ -13,6 +13,7 @@ How Dev Team Agents works internally: one canonical source, multiple CLI targets
 - [Commands, Agents, and Skills](#commands-agents-and-skills)
 - [Model Tiers and Resolution](#model-tiers-and-resolution)
 - [Hooks and Shared Runtime](#hooks-and-shared-runtime)
+- [Autopilot (Overnight Runs)](#autopilot-overnight-runs)
 - [Coexistence and Customization](#coexistence-and-customization)
 - [Why This Structure Exists](#why-this-structure-exists)
 - [Related Documents](#related-documents)
@@ -143,6 +144,31 @@ Provider integration differs, but the runtime behavior converges on the same she
 The important design choice is that providers call the same hook logic instead of maintaining duplicate hook implementations per CLI.
 
 That is also why user state such as preferences, session summaries, and credentials are documented as project-local runtime data rather than provider-specific features.
+
+---
+
+## Autopilot (Overnight Runs)
+
+Autopilot lets an attended session execute an approved plan while the user is away. It does not widen the unattended workflow runs of ADR-0073: it is a separate mode, described in [ADR-0086](development/adrs/0086-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md). The rules live in `skills/shared/autopilot/SKILL.md`; this section is the user's view.
+
+**How a run starts.** Only the user starts one: by typing `/devteam:autopilot start`, or by typing `/devteam:sprint`, `/devteam:architect` or `/devteam:fullstack`, which continue on autopilot after you approve the plan (`--attended` opts out). Other commands offer a Run mode choice with an `Autopilot…` option. Asking in plain language for autonomous work only gets a suggestion to run `/devteam:autopilot`; it never starts a run.
+
+**Before you leave.** A short attended pre-flight ends with `Autopilot — start now` or `Run attended`. It asks what the plan will predictably ask, which authorizations you grant (push, draft PR) and how long the run may last. You set these yourself:
+
+| Check | What to set |
+|---|---|
+| Claude Code permission mode | `acceptEdits` or `auto`. In `default` every prompt is denied and parked |
+| Test, lint and build commands | Allowed, so the run can verify its work |
+| Codex hooks | Trusted in `/hooks`, and the approval policy set to `never` |
+| Machine | Kept awake for the whole budget (and Docker up when the plan needs containers) |
+
+**Questions and approval prompts.** A question the project's documents answer is answered from them and logged. A reversible choice takes the recommended option in a commit of its own, logged with its confidence and how to revert it. Anything risky is parked: that step and the steps that depend on it wait, and independent work continues. Approval prompts are denied and logged, never approved.
+
+**What a run never does.** It never merges, deploys, publishes or releases. It pushes or opens a draft PR only if you authorized that in the pre-flight.
+
+**In the morning.** The run ends with a report (`devteam autopilot report`) and a notification (`autopilot.finished`, see [Notifications](notifications.md)). `/devteam:autopilot review` walks the decisions one by one so you can accept, change or revert each. `/devteam:autopilot stop` ends a run early, and typing in the session pauses it.
+
+**Where the log lives.** The run record and decisions log are machine-local (`autopilot-runs/` in the project's machine folder of the store) and are written only through `devteam autopilot`. They are not part of project memory and are not synchronised between machines.
 
 ---
 

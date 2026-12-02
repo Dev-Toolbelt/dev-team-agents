@@ -215,7 +215,17 @@ A PR/MR created in another bound project's checkout (`cd ../other && gh pr creat
 |---|---|---|---|
 | Claude Code | `PreToolUse` on `AskUserQuestion` | `Notification` with `notification_type: permission_prompt` (about 6 s after the prompt) | `hooks.EVENTS` (`devteam bind`), `install.sh` for a v2 install |
 | Codex | `PreToolUse` on `request_user_input` / `request_user_input_async` | `PermissionRequest` | `codex_hooks_merge.MANAGED_EVENTS`; a new project hook runs only once approved in `/hooks` |
-| opencode | `tool.execute.before` on `question` (sent as `AskUserQuestion`) | bus event `permission.asked` (`permission.v2.asked` too), read from the 1.18 runtime | the plugin's `event` handler; an ask in a child session is named after its parent |
+| opencode | `tool.execute.before` on `question` (sent as `AskUserQuestion`) | bus event `permission.asked` (`permission.v2.asked` too), read from the 1.18 runtime; `permission.ask` is the plugin hook autopilot uses to deny (below) | the plugin's `event` handler; an ask in a child session is named after its parent |
+
+**Autopilot (ADR-0086 § 10).** An autopilot run denies approval prompts and logs them; it never approves one. Each provider wires the same hook logic (`autopilot-permission.sh`):
+
+| Provider | Approval prompt during a run | Status | Fallback |
+|---|---|---|---|
+| Claude Code | A `PermissionRequest` entry runs `autopilot-permission.sh` and returns a deny | Deny format unverified in a live session | The pre-flight's permission-mode check (`acceptEdits` or `auto`) |
+| Codex | One `PermissionRequest` group holds two hooks, in order: `autopilot-permission.sh`, then `session-waiting.sh`. The hooks run only once trusted in `/hooks` | Deny format unconfirmed | Set the approval policy to `never` in the pre-flight |
+| opencode | The plugin's `permission.ask` hook sits beside the `permission.asked` event in the table above | Unverified | The pre-flight's permission-config check |
+
+Two more points on opencode are unverified. The `session.idle` re-prompt that would continue a stopped turn has not been checked; without it the run stays active with no turn running until the user types (which pauses it) or the run reaches its hard maximum. Chosen arming from a `question` option (`tool.execute.after`) is also unverified, so typed arming (`/devteam:autopilot start`) is the dependable path.
 
 opencode notes (unverified against a live session): `tool.execute.before`/`after` forward `callID` as `tool_use_id`, and the plugin keeps the `task` call's `subagent_type` (keyed by `callID`, 256 entries) for the matching `after`, since `after` may not repeat the args. Whether `chat.message` delivers a slash command raw (`/devteam:review`) or already expanded into its template is not confirmed: the plugin detects the command from the raw text of the parts, or rebuilds it from `input.command`/`input.arguments` if opencode provides them; if it delivers only the expanded template, a review command is still caught when the template text carries a review keyword, but not as a command (a keyword-only window that closes unread is dismissed). The task-board hooks run with a 12 s timeout instead of 5 s because the session record lock waits up to 10 s; a shorter kill would lose the write.
 

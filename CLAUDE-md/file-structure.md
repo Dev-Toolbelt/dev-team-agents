@@ -77,6 +77,7 @@ dev-team-agents/
 │   │   ├── docs_root.py · docs-root.sh ← single resolver of the docs write root (context_paths[0])
 │   │   ├── doc-layouts.json ← docs layout map: one owning doc per fact category, per layout (ADR-0045)
 │   │   ├── provider-ownership.sh  ← which paths the opencode/Codex installers may write (ADR-0022)
+│   │   ├── autopilot_guard.py     ← the autopilot hooks' guard: active-run test and the shell-command SHAPES a run refuses (ADR-0086); `devteam/autopilot.py` owns the run record and the `devteam autopilot` commands
 │   │   └── ensure-claude-framework.sh
 │   ├── helpers/     ← SHIPS and runs in user projects — telemetry-send.sh (called by install.sh, update.sh)
 │   └── hooks/       ← session-start.sh, pre-compact.sh + pre-tool-use.sh, stop.sh (dispatchers)

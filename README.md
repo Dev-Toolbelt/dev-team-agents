@@ -146,6 +146,7 @@ Both install for your user only, put `devteam` on your PATH and install the fram
 | See cost and reliability per agent and command, or a project's dashboard aggregates, with suggestions you decide | `devteam insights report` · `devteam insights report --project <id>` |
 | See which Docker stacks belong to which checkout, start or take down one stack (a worktree's included), stop this checkout's stacks, and remove orphaned worktree stacks (preview first) | `devteam docker status` · `devteam docker up` (previews; add `--apply` to start, and `--stream` to see Compose's output as it runs) · `devteam docker down` (`--stream` likewise) · `devteam docker stop` · `devteam docker clean --orphans` (previews; add `--apply` to remove; `/devteam:down orphans` runs the same preview) |
 | Read a checkout's worktrees, branches, pull requests, staged and unstaged changes, and commit log (read-only) | `devteam git worktrees` · `devteam git status` · `devteam git branches` · `devteam git log` · `devteam git prs` (each takes `--path`; add `--json` for the app's contract) |
+| Start, resume, stop and review an autopilot run, and read its morning report and decisions log (`--json` for the app's contract) | `devteam autopilot` (`start`, `resume`, `status`, `report`, `list`, `show`, `resolve`; the rest are for the agent and hooks) |
 | Create a client site project and run its steps unattended: repository, briefing, SEO guide, content map, logo kit, design system, social share image, layouts, the client's approval, prototype, implementation plan (the app's **New project** does the same) | `devteam workflow run static-site [--option cms=nuvicms]`, then `devteam workflow answer approval --choice <id>` and `run --resume` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Compare the branch diff with the base branch's ADRs and reuse rules before a PR (`--base <ref>`, `--json`) | `devteam check` |
 | List candidate rules from past corrections and resolved PR review threads (nothing is written) | `devteam mine sessions` · `devteam mine reviews` |
@@ -237,8 +238,8 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:backend` | Backend implementation — backend-developer + database-specialist → backend-test-specialist |
 | `/devteam:frontend` | Frontend implementation — frontend-developer + ui-ux-designer → frontend-test-specialist |
 | `/devteam:mobile` | Mobile implementation — mobile-developer + ui-ux-designer (when relevant) |
-| `/devteam:fullstack` | Full-stack implementation — backend + frontend teams in parallel |
-| `/devteam:sprint` | Execute approved sprints from `/devteam:plan` — by default each sprint in its own worktree on `sprint/<scope>-<n>` with its own isolated infra when the project uses Docker, its tasks in order, and independent sprints (`Runs with`) in parallel; worktree per task remains an option for one sprint; the task's agent bound to its spec and looking in your documents before asking, each task reviewed, resumable; the dependency graph is linted, a task whose blocker is still open is held back, tasks are claimed so a second session on the same sprint is told instead of redoing work, and the active sprint is re-injected after a compaction |
+| `/devteam:fullstack` | Full-stack implementation — backend + frontend teams in parallel; after you approve the plan it continues on autopilot (`--attended` opts out) |
+| `/devteam:sprint` | Execute approved sprints from `/devteam:plan` — by default each sprint in its own worktree on `sprint/<scope>-<n>` with its own isolated infra when the project uses Docker, its tasks in order, and independent sprints (`Runs with`) in parallel; worktree per task remains an option for one sprint; the task's agent bound to its spec and looking in your documents before asking, each task reviewed, resumable; the dependency graph is linted, a task whose blocker is still open is held back, tasks are claimed so a second session on the same sprint is told instead of redoing work, and the active sprint is re-injected after a compaction; after you approve the plan it continues on autopilot (`--attended` opts out) |
 | `/devteam:orchestrate` | Runs the current session as the `orchestrator`: it routes each request to the right flow and agents, relays between them and you, and checks every result (run banner, review marker) before it counts as done. Set `orchestrator_default` to make it the session default on Claude Code; on opencode pick it in the agent switcher, on Codex run `$devteam-orchestrate` per session |
 | `/devteam:spec` | Retroactive spec — writes the spec of a feature that already exists from its code, tests and docs; qa-specialist checks every scenario against the running feature, existing tests get the scenario token, and you decide each divergence (describe it as built, or keep the intended behavior and fix it) |
 | `/devteam:brief` | Client kickoff, business-only — strategic briefing from the client's briefing files, one or several (`pdf`, `docx`, `txt`, `md`) (product-analyst) |
@@ -257,7 +258,8 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:seo-guide` | SEO guide for a site not built yet, written from the client briefing: search intents and keyword hypotheses, site architecture, guidance per page, share (Open Graph) text tags, structured data, AI answers (AEO/GEO), measurement and open items (seo-specialist) |
 | `/devteam:fix` | Bug fix — relevant developer(s) → test-specialist |
 | `/devteam:refactor` | Refactoring — software-architect plans, then developer(s) execute |
-| `/devteam:architect` | Architecture decisions and ADRs — software-architect |
+| `/devteam:architect` | Architecture decisions and ADRs — software-architect; after you approve the plan it continues on autopilot (`--attended` opts out) |
+| `/devteam:autopilot` | Run an approved plan while you are away: `start`, `resume`, `review`, `stop`. Questions are decided or parked in a log you review in the morning; nothing is merged, deployed or published |
 | `/devteam:review` | Code review — code-reviewer + software-architect + security-specialist + qa-specialist; on a PR/MR, drafts a comment for its owner — or approves it when nothing blocks — after you confirm. When you apply the findings, it re-reviews the fixes for up to 3 rounds and stops early when a round comes back clean or stops making progress |
 | `/devteam:qa` | Quality assurance — qa-specialist |
 | `/devteam:release-qa` | End-to-end QA of every feature in a release (local, staging or production) — qa-specialist |
@@ -367,6 +369,7 @@ Pick the command that matches your goal — the lifecycle handling (new project,
 | Refactor | `/devteam:refactor` |
 | Security audit / patch | `/devteam:security` |
 | Architecture decision, inherited/maintenance change | `/devteam:architect` |
+| Overnight or unattended work on an approved plan | `/devteam:autopilot` |
 | Code review before merge | `/devteam:review` |
 
 Each scope-specific concern (design, fullstack, mobile, refactor, review) is handled by its dedicated `/devteam:<scope>` command, which delegates to the right agent — no separate workflow directory.

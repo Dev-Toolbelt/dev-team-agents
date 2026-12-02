@@ -13,6 +13,7 @@ Catálogo de todas as notificações que o Dev Team Agents dispara: código, ní
 - [Fim de Turno](#fim-de-turno)
 - [Esperando por Você](#esperando-por-você)
 - [Task Board](#task-board)
+- [Autopilot](#autopilot)
 - [Banner de Resumo do Backlog](#banner-de-resumo-do-backlog)
 - [Limites](#limites)
 - [Silenciamento](#silenciamento)
@@ -122,6 +123,16 @@ Disparadas por meio de `scripts/hooks/lib/task-board.sh`. Estas mensagens identi
 | `tasks.review_findings` | warning | "Sessão "`<título>`": a revisão encontrou `<N>` problema(s); as tarefas continuam em revisão." | Uma janela de revisão terminou com `findings > 0` no marcador `review-result` | `post-tool-use/01-task-board.sh` (resultado de agent), `stop/00b-task-board.sh` (revisão por comando ou prompt) | 1x por janela de revisão |
 | `tasks.pr_created` | info | "Sessão "`<título>`": PR #`<número>` criado." (GitLab: "MR !`<número>`") | Um PR ou MR foi criado com sucesso | `stop/00b-task-board.sh` | 1x por PR/MR |
 | `tasks.session_abandoned` | warning | "A sessão "`<título>`" terminou com `<N>` tarefa(s) em aberto." | A sessão terminou com tarefas ainda abertas. Só no Claude Code e no Codex, porque o opencode não tem evento de fim de sessão | `session-end.sh` | 1x por sessão |
+
+---
+
+## Autopilot
+
+Disparada quando uma execução do autopilot termina (ADR-0086). Um clique abre o projeto.
+
+| Código | Nível | Mensagem | Evento que dispara | Disparada por | Repetição |
+|---|---|---|---|---|---|
+| `autopilot.finished` | info quando a execução terminou `done`, senão warning | "Execução do autopilot concluída (`<reason>`): `<done>`/`<total>` etapas concluídas, `<decisions>` decisão(ões) para revisar." | Uma execução do autopilot termina | `devteam autopilot end`, ou o `stop-check` do hook Stop | 1x por execução (chave de deduplicação `autopilot.finished:<run_id>`), expira em 72h. `suppress_notifications` se aplica |
 
 ---
 

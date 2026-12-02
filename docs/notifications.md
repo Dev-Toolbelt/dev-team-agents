@@ -13,6 +13,7 @@ Catalog of every notification Dev Team Agents raises: its code, level, message, 
 - [End of Turn](#end-of-turn)
 - [Waiting for You](#waiting-for-you)
 - [Task Board](#task-board)
+- [Autopilot](#autopilot)
 - [Backlog Summary Banner](#backlog-summary-banner)
 - [Thresholds](#thresholds)
 - [Suppression](#suppression)
@@ -122,6 +123,16 @@ Raised through `scripts/hooks/lib/task-board.sh`. These messages name the sessio
 | `tasks.review_findings` | warning | "Session "`<title>`": the review found `<N>` issue(s); the tasks stay in review." | A review window ended with `findings > 0` in its `review-result` marker | `post-tool-use/01-task-board.sh` (agent result), `stop/00b-task-board.sh` (command or prompt review) | Once per review window |
 | `tasks.pr_created` | info | "Session "`<title>`": PR #`<number>` created." (GitLab: "MR !`<number>`") | A PR or MR was created successfully | `stop/00b-task-board.sh` | Once per PR/MR |
 | `tasks.session_abandoned` | warning | "Session "`<title>`" ended with `<N>` task(s) still open." | The session ended with open tasks. Claude Code and Codex only: opencode has no session-end event | `session-end.sh` | Once per session |
+
+---
+
+## Autopilot
+
+Raised when an autopilot run ends (ADR-0086). A click opens the project.
+
+| Code | Level | Message | Trigger | Raised by | Repeats |
+|---|---|---|---|---|---|
+| `autopilot.finished` | info when the run ended `done`, otherwise warning | "Autopilot run finished (`<reason>`): `<done>`/`<total>` steps done, `<decisions>` decision(s) to review." | An autopilot run ends | `devteam autopilot end`, or the Stop hook's `stop-check` | Once per run (dedupe key `autopilot.finished:<run_id>`), expires after 72 h. `suppress_notifications` applies |
 
 ---
 

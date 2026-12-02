@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **Desktop app 0.8.0 adds project cost metrics.** Metrics is the first project tab, with completed-activity averages and p50/p90, all-status token and list-price cost totals, coverage, time trend, failed or interrupted cost, provider/model distribution, cache savings, the five most expensive fully priced completed activities, and usage by agent. Canvas shows the same estimated cost for an activity, its group and its session alongside tokens. Costs use public API list prices, preserve a per-request rate snapshot for new usage, label legacy current-catalog estimates, and keep partial or unknown pricing out of zero-valued totals and rankings.
+- **Autopilot: an attended session can run an approved plan while you are away (ADR-0086).** `/devteam:autopilot` has `start`, `resume`, `review` and `stop`. A short attended pre-flight sets the budget and what the run may push; during the run every question is answered from your documents, decided with the recommended option in a commit of its own, or parked with the steps that depend on it, and approval prompts are denied and logged. A run never merges, deploys, publishes or releases. It ends with a morning report and an `autopilot.finished` notification, and `/devteam:autopilot review` walks the decisions log. `devteam autopilot` is the CLI behind it; the run record and log are machine-local (`autopilot-runs/`). It works on Claude Code, Codex and opencode, with the unverified parts listed in `docs/providers.md`.
+
+### Changed
+- **Behaviour change.** `/devteam:sprint`, `/devteam:architect` and `/devteam:fullstack` now continue on autopilot after you approve the plan: a short attended pre-flight ends with `Autopilot — start now` / `Run attended`, and questions during execution are decided or parked in a decisions log you review with `/devteam:autopilot review`. Pass `--attended` (or choose `Run attended`) to keep the previous behaviour; asking in plain language for autonomous execution no longer switches modes — use `/devteam:autopilot`.
 
 ### JSON contract
 

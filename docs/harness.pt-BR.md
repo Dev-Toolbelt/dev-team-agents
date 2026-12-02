@@ -13,6 +13,7 @@ Como o Dev Team Agents funciona internamente: uma fonte canônica, múltiplos de
 - [Commands, Agents e Skills](#commands-agents-e-skills)
 - [Tiers de Modelo e Resolução](#tiers-de-modelo-e-resolução)
 - [Hooks e Runtime Compartilhado](#hooks-e-runtime-compartilhado)
+- [Autopilot (Execuções Noturnas)](#autopilot-execuções-noturnas)
 - [Coexistência e Customização](#coexistência-e-customização)
 - [Por Que Essa Estrutura Existe](#por-que-essa-estrutura-existe)
 - [Documentos Relacionados](#documentos-relacionados)
@@ -143,6 +144,31 @@ A integração por provedor difere, mas o comportamento de runtime converge para
 A escolha importante de design é que os provedores chamam a mesma lógica de hook em vez de manter implementações duplicadas por CLI.
 
 Isso também explica por que estado do usuário, como preferências, resumos de sessão e credenciais, é documentado como dado de runtime local ao projeto, e não como recurso específico de um provedor.
+
+---
+
+## Autopilot (Execuções Noturnas)
+
+O autopilot permite que uma sessão com o usuário presente execute um plano aprovado enquanto ele está fora. Ele não amplia as execuções de workflow sem supervisão do ADR-0073: é um modo separado, descrito no [ADR-0086](development/adrs/0086-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md). As regras ficam em `skills/shared/autopilot/SKILL.md`; esta seção é a visão do usuário.
+
+**Como uma execução começa.** Só o usuário inicia uma: digitando `/devteam:autopilot start`, ou digitando `/devteam:sprint`, `/devteam:architect` ou `/devteam:fullstack`, que continuam em autopilot depois que você aprova o plano (`--attended` desativa). Outros comandos oferecem uma escolha de Run mode com uma opção `Autopilot…`. Pedir trabalho autônomo em linguagem natural só gera a sugestão de rodar `/devteam:autopilot`; nunca inicia uma execução.
+
+**Antes de sair.** Um pre-flight curto, com você presente, termina em `Autopilot — start now` ou `Run attended`. Ele pergunta o que o plano vai perguntar de forma previsível, quais autorizações você concede (push, PR em rascunho) e quanto tempo a execução pode durar. Estes ajustes são seus:
+
+| Verificação | O que configurar |
+|---|---|
+| Modo de permissão do Claude Code | `acceptEdits` ou `auto`. Em `default`, cada pedido é negado e estacionado |
+| Comandos de teste, lint e build | Permitidos, para a execução verificar o próprio trabalho |
+| Hooks do Codex | Confiados em `/hooks`, com a política de aprovação em `never` |
+| Máquina | Acordada durante todo o orçamento (e o Docker ativo quando o plano precisa de containers) |
+
+**Perguntas e pedidos de aprovação.** Uma pergunta que os documentos do projeto respondem é respondida a partir deles e registrada. Uma escolha reversível adota a opção recomendada em um commit próprio, registrada com a confiança e como reverter. Tudo o que é arriscado é estacionado: aquela etapa e as que dependem dela esperam, e o trabalho independente continua. Pedidos de aprovação são negados e registrados, nunca aprovados.
+
+**O que uma execução nunca faz.** Nunca faz merge, deploy, publicação ou release. Só faz push ou abre um PR em rascunho se você autorizou isso no pre-flight.
+
+**De manhã.** A execução termina com um relatório (`devteam autopilot report`) e uma notificação (`autopilot.finished`, veja [Notificações](notifications.pt-BR.md)). `/devteam:autopilot review` percorre as decisões uma a uma para você aceitar, alterar ou reverter cada uma. `/devteam:autopilot stop` encerra uma execução antes da hora, e digitar na sessão a pausa.
+
+**Onde fica o log.** O registro da execução e o log de decisões são locais da máquina (`autopilot-runs/` na pasta da máquina do projeto no store) e são escritos apenas por `devteam autopilot`. Não fazem parte da memória do projeto e não são sincronizados entre máquinas.
 
 ---
 
