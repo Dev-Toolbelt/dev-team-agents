@@ -70,7 +70,7 @@ DEDUPE_SECONDS = 5
 #: Machine-readable ``details.reason`` of a refusal: part of the ``--json`` contract (ADR-0011).
 REASONS = ("not_armed", "ambiguous_arming", "base_branch", "dirty_tree", "run_active", "no_active_run", "no_paused_run",
            "expired", "authorization_not_granted", "not_run_branch", "merge_conflict", "git_failed", "gh_missing",
-           "gh_failed")
+           "gh_failed", "remote_changed", "no_remote")
 
 COMMANDS = ("sprint", "architect", "fullstack", "autopilot", "backend", "frontend", "mobile", "refactor")
 PROVIDERS = tasks.PROVIDERS
@@ -451,6 +451,19 @@ def _answers_to(question, answers, text, quoted_ok):
     return [s.strip() for s in found if isinstance(s, str)]
 
 
+def _quoted(value, depth=0):
+    """Whether a string inside ``value`` (a question, its options and their descriptions) holds a ``"``."""
+    if depth > 4:
+        return True
+    if isinstance(value, str):
+        return '"' in value
+    if isinstance(value, dict):
+        return any(_quoted(v, depth + 1) for v in value.values())
+    if isinstance(value, list):
+        return any(_quoted(v, depth + 1) for v in value)
+    return False
+
+
 def chosen_consent(payload, provider="auto"):
     """The user's answer, in a PostToolUse of the question tool, to every question that offered autopilot.
 
@@ -472,8 +485,9 @@ def chosen_consent(payload, provider="auto"):
     if not offered:
         return None
     answers, text = _answer_map(payload), _response_text(payload)
-    # The text form is `"<question>"="<answer>"`: a question carrying a quote could fake that shape.
-    quoted_ok = not any('"' in str(q.get("question", "")) for q in questions)
+    # The text form is `"<question>"="<answer>"`: a double quote in any question, option label or option
+    # description could fake that shape, and a structured answer map is the only answer when there is one.
+    quoted_ok = not answers and not any(_quoted(q) for q in questions)
     chosen = set()
     for question in offered:
         labels = set(_option_labels(question))
@@ -648,6 +662,114 @@ def _dirty(root):
     return [ln for ln in lines if ln.strip() and not ln[3:].startswith((".dev-team-agents/", '".dev-team-agents/'))]
 
 
+# ── run branches and their remotes ──────────────────────────────────────────
+
+
+def _git_out(cwd, *args):
+    """``git -C cwd <args>`` stdout lines through the delivery environment (``_git_run``), else ``None``."""
+    code, out, _err = _git_run(cwd, *args, timeout=30)
+    return out.splitlines() if code == 0 else None
+
+
+def _safe_url(url):
+    """``url`` without a password in its user part: a token never lands in the record."""
+    if not url:
+        return None
+    return re.sub(r"^([a-z][a-z0-9+.-]*://)[^@/]*:[^@/]*@", r"\1", url.strip(), flags=re.I)
+
+
+_REMOTE_URL = re.compile(r"^(?:[a-z][a-z0-9+.-]*://(?:[^@/]*@)?(?P<host>[^/:]+)(?::\d+)?/|(?:[^@/:]+@)?(?P<scp>[^/:]+):(?!/))?"
+                         r"(?P<path>.+)$", re.I)
+
+
+def _repo_of(url):
+    """``(owner/name, host)`` of a remote URL (``host`` is ``None`` for a local path), else ``(None, None)``."""
+    match = _REMOTE_URL.match(url or "")
+    if not match:
+        return None, None
+    path = re.sub(r"\.git$", "", match.group("path").rstrip("/"))
+    parts = [p for p in path.split("/") if p]
+    if len(parts) < 2:
+        return None, None
+    return "/".join(parts[-2:]), match.group("host") or match.group("scp")
+
+
+def remote_of(cwd, branch):
+    """Where a push of ``branch`` goes, as git resolves it now: ``{"remote", "push_url", "repo", "repo_host"}``.
+
+    The remote is ``branch.<b>.remote`` when it names a remote ``git remote`` lists, else ``origin`` when
+    listed, else none; its push URL is ``git remote get-url --push`` (URL rewrites applied).
+    """
+    names = [n.strip() for n in (_git_out(cwd, "remote") or []) if n.strip()]
+    configured = _git_out(cwd, "config", "--get", "branch.{}.remote".format(branch)) or []
+    name = configured[0].strip() if configured else ""
+    if name not in names:
+        name = "origin" if "origin" in names else ""
+    url = None
+    if name:
+        lines = _git_out(cwd, "remote", "get-url", "--push", name)
+        url = _safe_url(lines[0]) if lines else None
+    repo, host = _repo_of(url)
+    return {"remote": name or None, "push_url": url, "repo": repo, "repo_host": host}
+
+
+def _branch_record(cwd, branch):
+    record = {"branch": _line(branch), "worktree": str(cwd)}
+    record.update(remote_of(cwd, branch))
+    return record
+
+
+def run_branches(run):
+    """Every branch of ``run``, the primary one first (a record written before ``branches`` existed has one)."""
+    found = run.get("branches") if isinstance(run, dict) else None
+    if isinstance(found, list) and found and all(isinstance(b, dict) and isinstance(b.get("branch"), str) for b in found):
+        return found
+    if isinstance(run, dict) and run.get("branch"):
+        return [{"branch": run["branch"], "worktree": run.get("worktree"), "remote": None, "push_url": None,
+                 "repo": None, "repo_host": None}]
+    return []
+
+
+def _run_branch(run, branch=None):
+    """The recorded branch ``branch`` (default: the primary one); never the base branch."""
+    records, base = run_branches(run), run.get("base_branch") or ""
+    if branch is not None and (not branch.strip() or branch == base):
+        raise _refuse(EnvError, "autopilot never delivers the base branch ({})".format(base), "base_branch",
+                      branch=branch, base=base)
+    if branch is None:
+        record = records[0] if records else None
+    else:
+        record = next((r for r in records if r["branch"] == branch), None)
+        if record is None:
+            raise _refuse(EnvError, "{} is not a branch of this run".format(branch), "not_run_branch",
+                          hint="Pass one of the run's branches with --branch; `devteam autopilot status` lists them.",
+                          branch=branch, branches=[r["branch"] for r in records])
+    if record is None or not record["branch"] or record["branch"] == base or record["branch"].startswith("-"):
+        shown = record["branch"] if record else ""
+        raise _refuse(EnvError, "the run branch {!r} is the base branch".format(shown), "base_branch", branch=shown, base=base)
+    return record
+
+
+def _branch_cwd(record, run, root):
+    worktree = record.get("worktree")
+    return worktree if worktree and os.path.isdir(str(worktree)) else _run_cwd(run, root)
+
+
+def _checked_remote(record, cwd):
+    """Where ``record``'s branch pushes now, refused unless it is exactly what ``start`` recorded."""
+    if not record.get("remote") or not record.get("push_url"):
+        raise _refuse(EnvError, "no remote was recorded for {} when the run started".format(record["branch"]), "no_remote",
+                      hint="Park the delivery; the morning report lists it.", branch=record["branch"])
+    current = remote_of(cwd, record["branch"])
+    keys = ("remote", "push_url", "repo", "repo_host")
+    if any(current.get(k) != record.get(k) for k in keys):
+        raise _refuse(EnvError, "the remote of {} changed since the run started".format(record["branch"]), "remote_changed",
+                      hint="Nothing was sent. Park the delivery and log it for the morning review: a remote, a push "
+                           "URL or a URL rewrite changed during the run.",
+                      branch=record["branch"], recorded={k: record.get(k) for k in keys}, current=current)
+    return current
+
+
 # ── start ───────────────────────────────────────────────────────────────────
 
 
@@ -688,8 +810,48 @@ def _plan_info(root, plan):
     return {"path": _line(shown), "sha256": digest}
 
 
-def start(root, plan, command, until=None, hours=None, allow=(), steps=(), now=None):
-    """Create the run; the agent calls it after the attended pre-flight. Returns ``{"run": …}``."""
+def _pairs(root, branches, base):
+    """``[(branch, worktree)]`` of ``start --branch/--worktree``, each checked out, clean and of this project."""
+    found, seen = [], set()
+    main = Path(project.main_checkout(root)).resolve()
+    for branch, worktree in branches:
+        if not isinstance(branch, str) or not branch.strip() or branch.startswith("-") or _line(branch) != branch:
+            raise UsageError("--branch takes a branch name, got {!r}".format(branch))
+        if branch == base:
+            raise _refuse(EnvError, "autopilot never runs on the base branch ({})".format(base), "base_branch",
+                          hint="Each --branch is an isolated integration branch cut from the base branch.",
+                          branch=branch, base=base)
+        if branch in seen:
+            raise UsageError("--branch {} is given twice".format(branch))
+        seen.add(branch)
+        path = Path(worktree)
+        path = (path if path.is_absolute() else Path(root) / path)
+        if not path.is_dir():
+            raise UsageError("--worktree {} is not a directory".format(worktree))
+        top = _git(path, "rev-parse", "--show-toplevel")
+        if not top or Path(project.main_checkout(path)).resolve() != main:
+            raise UsageError("--worktree {} is not a checkout of this project".format(worktree))
+        head = _git(path, "symbolic-ref", "--short", "-q", "HEAD")
+        if not head or head[0].strip() != branch:
+            raise _refuse(EnvError, "{} has {} checked out, not {}".format(worktree, head[0].strip() if head else "no branch",
+                                                                          branch),
+                          "not_run_branch", hint="Pass each integration branch with the worktree that has it checked out.",
+                          target=head[0].strip() if head else None, branch=branch)
+        dirty = _dirty(path)
+        if dirty:
+            raise _refuse(EnvError, "{} has uncommitted changes".format(worktree), "dirty_tree",
+                          hint="Commit or stash them first.", entries=len(dirty), worktree=str(path))
+        found.append((branch, top[0].strip()))
+    return found
+
+
+def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branches=(), now=None):
+    """Create the run; the agent calls it after the attended pre-flight. Returns ``{"run": …}``.
+
+    ``branches`` is ``[(branch, worktree)]``, the primary first (a multi-sprint run: one integration
+    branch per sprint); empty means the branch checked out at ``root``. Each branch records the remote and
+    push URL it delivers to, and the run records the ``gh`` it opens a draft PR with.
+    """
     _require_bound(root)
     now = _now() if now is None else now
     if command not in COMMANDS:
@@ -732,18 +894,27 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), now=N
             raise _refuse(ConflictError, "autopilot run {} is already {} in this project".format(stale["run_id"], stale["status"]),
                           "run_active", hint="End it with `devteam autopilot end --reason stopped`.",
                           run_id=stale["run_id"], status=stale["status"])
-        branch_lines = _git(root, "symbolic-ref", "--short", "-q", "HEAD")
-        branch = branch_lines[0].strip() if branch_lines else ""
         base = base_branch(root)
-        if not branch or not base or branch == base:
-            raise _refuse(EnvError, "autopilot never runs on the base branch ({})".format(base or "unresolved"),
-                          "base_branch", hint="Work on an isolated branch or worktree cut from the base branch.",
-                          branch=branch or None, base=base)
+        if branches:
+            if not base:
+                raise _refuse(EnvError, "autopilot never runs on the base branch (unresolved)", "base_branch", base=base)
+            pairs = _pairs(root, branches, base)
+        else:
+            branch_lines = _git(root, "symbolic-ref", "--short", "-q", "HEAD")
+            branch = branch_lines[0].strip() if branch_lines else ""
+            if not branch or not base or branch == base:
+                raise _refuse(EnvError, "autopilot never runs on the base branch ({})".format(base or "unresolved"),
+                              "base_branch", hint="Work on an isolated branch or worktree cut from the base branch.",
+                              branch=branch or None, base=base)
+            top = _git(root, "rev-parse", "--show-toplevel")
+            pairs = [(branch, top[0].strip() if top else str(root))]
         dirty = _dirty(root)
         if dirty:
             raise _refuse(EnvError, "the working tree has uncommitted changes", "dirty_tree",
                           hint="Commit or stash them first; the plan must be committed too.", entries=len(dirty))
-        top = _git(root, "rev-parse", "--show-toplevel")
+        records = [_branch_record(worktree, name) for name, worktree in pairs]
+        branch = records[0]["branch"]
+        gh = shutil.which("gh")
         run_id = _new_run_id(now)
         run = {
             "schema": SCHEMA, "run_id": run_id, "surface": "session",
@@ -751,8 +922,10 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), now=N
             "provider": arming.get("provider") if arming.get("provider") in PROVIDERS else "claude",
             "command": command,
             "project_root": str(project.main_checkout(root)),
-            "worktree": top[0].strip() if top else str(root),
-            "branch": _line(branch), "base_branch": _line(base),
+            "worktree": records[0]["worktree"],
+            "branch": branch, "base_branch": _line(base),
+            "branches": records,
+            "gh": os.path.abspath(gh) if gh else None,
             "plan": plan_info,
             "started_at": now, "until": deadline, "ended_at": None,
             "status": "active", "end_reason": None,
@@ -761,7 +934,8 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), now=N
                       for i, t in enumerate(titles, 1)],
             "counters": {"continuations": 0, "no_progress_stops": 0, "last_progress_at": now,
                          "last_head": _branch_head(root, branch), "decisions": 0, "last_decisions": 0, "last_settled": 0,
-                         "last_agent_decisions": 0, "last_step_commits": 0},
+                         "last_agent_decisions": 0, "last_step_commits": 0, "settled_ever": [],
+                         "last_heads": {r["branch"]: _branch_head(root, r["branch"]) for r in records}},
             "caps": {"max_continuations": MAX_CONTINUATIONS, "no_progress_stops": NO_PROGRESS_STOPS,
                      "hard_max_hours": HARD_MAX_HOURS},
         }
@@ -1090,8 +1264,10 @@ def set_step(root, step_id, status, commits=(), now=None):
         run_dir, run = _need_current(root)
         item = _step(run, step_id)
         new_commits = [c for c in commit_list if c not in item["commits"]]
-        # A pending↔running flip is not progress; a new commit or a newly settled step is.
-        if new_commits or (status in SETTLED and item["status"] not in SETTLED):
+        # A pending↔running flip is not progress; a new commit or a step settled for the first time is
+        # (``settled_ever``, the high-water mark the Stop gate keeps: done→running→done is not new).
+        first = item["id"] not in (run["counters"].get("settled_ever") or ())
+        if new_commits or (status in SETTLED and item["status"] not in SETTLED and first):
             _progress(run, now)
         item["status"] = status
         item["commits"] = list(dict.fromkeys(item["commits"] + commit_list))[-MAX_LIST:]
@@ -1214,8 +1390,12 @@ def end(root, reason="done", now=None):
 # PR, pushes the base branch or forces anything. Each logs an ``action`` entry for the morning review.
 
 
+#: Config injected through the environment would change where a push goes without touching any file.
+_GIT_CONFIG_ENV = re.compile(r"^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$")
+
+
 def _git_run(cwd, *args, timeout=300):
-    env = {k: v for k, v in os.environ.items() if k not in project._GIT_ENV_OVERRIDES}
+    env = {k: v for k, v in os.environ.items() if k not in project._GIT_ENV_OVERRIDES and not _GIT_CONFIG_ENV.match(k)}
     env["GIT_TERMINAL_PROMPT"] = "0"
     try:
         done = subprocess.run(["git", "-C", str(cwd)] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -1260,73 +1440,115 @@ def _log_action(root, question, taken, commits=(), now=None):
     return entry
 
 
-def push(root, now=None):
-    """Push the run branch, and only it, to its upstream remote (else ``origin``). Returns ``{"pushed", "entry"}``."""
+def push(root, branch=None, now=None):
+    """Push one run branch (default: the primary one), and only it, to the remote recorded at ``start``.
+
+    Refused with ``remote_changed`` when the remote name or its push URL (URL rewrites applied) is not the
+    one recorded. Runs with no hooks (``core.hooksPath=/dev/null``, ``--no-verify``) and no tags. Returns
+    ``{"pushed", "entry"}``.
+    """
     _require_bound(root)
     _run_dir, run = _active_for_delivery(root, "push")
-    branch, cwd = run["branch"], _run_cwd(run, root)
+    record = _run_branch(run, branch)
+    branch, cwd = record["branch"], _branch_cwd(record, run, root)
     head = _branch_head(cwd, branch)
     if not head or not _git(cwd, "rev-parse", "--verify", "-q", "refs/heads/{}".format(branch)):
         raise _refuse(EnvError, "the run branch {} does not exist".format(branch), "git_failed")
-    configured = _git(cwd, "config", "--get", "branch.{}.remote".format(branch)) or []
-    remote = configured[0].strip() if configured else ""
-    if not remote or remote == "." or remote.startswith("-"):
-        remote = "origin"
+    current = _checked_remote(record, cwd)
+    remote = current["remote"]
     refspec = "refs/heads/{0}:refs/heads/{0}".format(branch)
-    code, _out, err = _git_run(cwd, "push", "--no-follow-tags", remote, refspec)
+    code, _out, err = _git_run(cwd, "-c", "core.hooksPath=/dev/null", "push", "--no-verify", "--no-follow-tags",
+                               remote, refspec)
     if code != 0:
         raise _refuse(EnvError, "git push of {} to {} failed: {}".format(branch, remote, _tail(err) or "no output"),
                       "git_failed", remote=remote, branch=branch)
     entry = _log_action(root, "Push the run branch {} to {}".format(branch, remote),
                         "pushed {} ({})".format(refspec, head[:12]), commits=[head], now=now)
-    return {"pushed": {"remote": remote, "branch": branch, "refspec": refspec, "head": head}, "entry": entry}
+    return {"pushed": {"remote": remote, "branch": branch, "refspec": refspec, "head": head,
+                       "push_url": current["push_url"]}, "entry": entry}
 
 
-def merge(root, source, now=None):
-    """Merge ``source`` into the run branch checked out at ``root``; never the base. Returns ``{"merged", "entry"}``."""
+def merge(root, source, branch=None, now=None):
+    """Merge ``source`` into one run branch, in the worktree that has it checked out; never the base.
+
+    The branch is ``branch``, else the one checked out at ``root`` when it is a run branch, else the
+    primary one. Refused on a dirty worktree; a failed merge is aborted, with the unmerged files in
+    ``details.files`` (``merge_conflict``) or, when there are none, ``git_failed``. Returns ``{"merged", "entry"}``.
+    """
     _require_bound(root)
     if not isinstance(source, str) or not source.strip() or source.startswith("-"):
         raise UsageError("merge takes a branch name, got {!r}".format(source))
     source = source.strip()
     _run_dir, run = _active_for_delivery(root)
     lines = _git(root, "symbolic-ref", "--short", "-q", "HEAD")
+    here = lines[0].strip() if lines else ""
+    if branch is None and here in {r["branch"] for r in run_branches(run)}:
+        branch = here
+    record = _run_branch(run, branch)
+    cwd = root if here == record["branch"] else _branch_cwd(record, run, root)
+    lines = _git(cwd, "symbolic-ref", "--short", "-q", "HEAD")
     target = lines[0].strip() if lines else ""
     if not target or target == run["base_branch"]:
         raise _refuse(EnvError, "autopilot never merges into the base branch ({})".format(run["base_branch"]), "base_branch",
                       target=target or None)
-    if target != run["branch"]:
-        raise _refuse(EnvError, "{} has {} checked out, not the run branch {}".format(root, target, run["branch"]),
-                      "not_run_branch", hint="Run it with --path pointing at the run's own worktree.",
-                      target=target, branch=run["branch"])
-    if not _git(root, "rev-parse", "--verify", "-q", "{}^{{commit}}".format(source)):
+    if target != record["branch"]:
+        raise _refuse(EnvError, "{} has {} checked out, not the run branch {}".format(cwd, target, record["branch"]),
+                      "not_run_branch", hint="Run it with --branch, or --path pointing at the run branch's own worktree.",
+                      target=target, branch=record["branch"])
+    dirty = _dirty(cwd)
+    if dirty:
+        raise _refuse(EnvError, "{} has uncommitted changes".format(cwd), "dirty_tree",
+                      hint="Commit or stash them before merging.", entries=len(dirty), branch=target)
+    if not _git(cwd, "rev-parse", "--verify", "-q", "{}^{{commit}}".format(source)):
         raise UsageError("no branch or commit {!r}".format(source))
-    code, _out, err = _git_run(root, "merge", "--no-edit", source)
+    code, _out, err = _git_run(cwd, "merge", "--no-edit", source)
     if code != 0:
-        _git_run(root, "merge", "--abort")
-        raise _refuse(EnvError, "merging {} into {} failed and was aborted: {}".format(source, target, _tail(err) or "conflict"),
-                      "merge_conflict", hint="Log it with `devteam autopilot defer --kind merge-conflict` and park the step.",
-                      source=source, target=target)
-    head = _head(root)
+        unmerged = [f for f in (_git_out(cwd, "diff", "--name-only", "--diff-filter=U") or []) if f.strip()]
+        _git_run(cwd, "merge", "--abort")
+        files = [_line(f, CAP_OTHER) for f in unmerged[:MAX_LIST]]
+        if files:
+            raise _refuse(EnvError, "merging {} into {} conflicted and was aborted: {}".format(source, target, ", ".join(files)),
+                          "merge_conflict", hint="Log it with `devteam autopilot defer --kind merge-conflict` and park the step.",
+                          source=source, target=target, files=files)
+        raise _refuse(EnvError, "merging {} into {} failed: {}".format(source, target, _tail(err) or "no output"),
+                      "git_failed", source=source, target=target, files=[])
+    head = _head(cwd)
     entry = _log_action(root, "Merge {} into the run branch {}".format(source, target), "merged ({})".format(head[:12]),
                         commits=[head], now=now)
     return {"merged": {"source": source, "into": target, "head": head}, "entry": entry}
 
 
-def draft_pr(root, title=None, body=None, now=None):
-    """Open a draft PR of the run branch against its base with ``gh``; never merges. Returns ``{"pr", "entry"}``."""
+def _repo_arg(record):
+    host = record.get("repo_host")
+    return "{}/{}".format(host, record["repo"]) if host and host.lower() != "github.com" else record["repo"]
+
+
+def draft_pr(root, title=None, body=None, branch=None, now=None):
+    """Open a draft PR of one run branch against its base with the ``gh`` recorded at ``start``; never merges.
+
+    The repository is the one recorded for the branch (``--repo``, never ``GH_REPO``/``GH_HOST``); refused
+    with ``remote_changed`` when the branch's remote no longer resolves to it. Returns ``{"pr", "entry"}``.
+    """
     _require_bound(root)
     _run_dir, run = _active_for_delivery(root, "draft-pr")
-    gh = shutil.which("gh")
-    if not gh:
-        raise _refuse(EnvError, "the GitHub CLI (gh) is not installed", "gh_missing",
+    record = _run_branch(run, branch)
+    gh = run.get("gh")
+    if not gh or not os.path.isfile(str(gh)) or not os.access(str(gh), os.X_OK):
+        raise _refuse(EnvError, "the GitHub CLI (gh) was not found when the run started", "gh_missing",
                       hint="Park the draft PR; the morning report lists it.")
-    branch, base, cwd = run["branch"], run["base_branch"], _run_cwd(run, root)
-    args = [gh, "pr", "create", "--draft", "--head={}".format(branch), "--base={}".format(base)]
+    branch, base, cwd = record["branch"], run["base_branch"], _branch_cwd(record, run, root)
+    current = _checked_remote(record, cwd)
+    if not current.get("repo"):
+        raise _refuse(EnvError, "no repository could be read from the remote of {}".format(branch), "no_remote",
+                      hint="Park the draft PR; the morning report lists it.", branch=branch)
+    repo = _repo_arg(current)
+    args = [str(gh), "pr", "create", "--repo", repo, "--draft", "--head={}".format(branch), "--base={}".format(base)]
     if title:
         args += ["--title={}".format(_line(title, CAP_OTHER)), "--body={}".format(_block(body or "", 4000))]
     else:
         args.append("--fill")
-    env = dict(os.environ, GH_PROMPT_DISABLED="1", GIT_TERMINAL_PROMPT="0")
+    env = {k: v for k, v in os.environ.items() if k not in ("GH_REPO", "GH_HOST")}
+    env.update(GH_PROMPT_DISABLED="1", GIT_TERMINAL_PROMPT="0")
     try:
         done = subprocess.run(args, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
                               env=env, timeout=120, check=False)
@@ -1339,7 +1561,7 @@ def draft_pr(root, title=None, body=None, now=None):
     url = _line(urls[-1], CAP_OTHER) if urls else ""
     entry = _log_action(root, "Open a draft PR of {} against {}".format(branch, base), "opened {}".format(url or "a draft PR"),
                         now=now)
-    return {"pr": {"url": url, "head": branch, "base": base, "draft": True}, "entry": entry}
+    return {"pr": {"url": url, "head": branch, "base": base, "draft": True, "repo": repo}, "entry": entry}
 
 
 # ── stop-check and prime ────────────────────────────────────────────────────
@@ -1357,13 +1579,18 @@ def _run_cwd(run, root):
 
 
 def _progress_marks(run_dir, run, cwd):
-    """What counts as progress, as of now: the run branch's commit, the commits recorded with
-    ``step --commit`` (any sprint worktree's), the settled steps and the entries the agent wrote. Hook-logged
-    entries do not count: a run that only gets its questions denied is not moving."""
+    """What counts as progress, as of now: each run branch's commit, the commits recorded with
+    ``step --commit`` (any sprint worktree's), the steps ever settled and the entries the agent wrote.
+    Hook-logged entries do not count: a run that only gets its questions denied is not moving. Settled
+    steps are a high-water mark (``settled_ever``): a step flipped back to running and settled again is
+    not new progress."""
     agent = sum(1 for e in read_entries(run_dir) if e.get("source") == "agent")
     commits = sum(len(s["commits"]) for s in run["steps"])
+    settled = {s["id"] for s in run["steps"] if s["status"] in SETTLED}
+    heads = {r["branch"]: _branch_head(_branch_cwd(r, run, cwd), r["branch"]) for r in run_branches(run)}
     return {"last_head": _branch_head(cwd, run.get("branch")), "last_step_commits": commits,
-            "last_settled": _settled(run), "last_agent_decisions": agent}
+            "last_settled": len(settled), "last_agent_decisions": agent,
+            "settled_ever": sorted(settled | set(run["counters"].get("settled_ever") or ())), "last_heads": heads}
 
 
 def _mark_progress_seen(run_dir, run, cwd):
@@ -1375,10 +1602,12 @@ def _mark_progress_seen(run_dir, run, cwd):
 def _progressed(run_dir, run, cwd):
     """Whether the run moved since the last Stop, and record what it is at now."""
     counters, marks = run["counters"], _progress_marks(run_dir, run, cwd)
+    seen = set(counters.get("settled_ever") or ())
     moved = (marks["last_head"] != counters.get("last_head")
+             or any(head != (counters.get("last_heads") or {}).get(name) for name, head in marks["last_heads"].items())
              or marks["last_step_commits"] != counters.get("last_step_commits")
              or marks["last_agent_decisions"] != counters.get("last_agent_decisions")
-             or marks["last_settled"] > counters.get("last_settled", -1))
+             or bool(set(marks["settled_ever"]) - seen))
     _mark_progress_seen(run_dir, run, cwd)
     return moved
 

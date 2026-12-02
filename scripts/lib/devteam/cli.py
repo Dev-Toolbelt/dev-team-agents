@@ -1255,9 +1255,13 @@ def cmd_autopilot_pause(args, emitter):
 
 
 def cmd_autopilot_start(args, emitter):
+    branches, worktrees = args.branches or [], args.worktrees or []
+    if len(branches) != len(worktrees):
+        raise UsageError("--branch and --worktree come in pairs, one --worktree per --branch",
+                         hint="Pass `--branch <b> --worktree <path>` once per integration branch, the primary first.")
     result = autopilot.start(
         _autopilot_root(args), args.plan, args.command, until=args.until, hours=args.hours,
-        allow=args.allow or (), steps=args.step or ())
+        allow=args.allow or (), steps=args.step or (), branches=list(zip(branches, worktrees)))
     return result, "started {}".format(_run_line(result["run"]))
 
 
@@ -1321,17 +1325,17 @@ def cmd_autopilot_prime(args, emitter):
 
 
 def cmd_autopilot_push(args, emitter):
-    result = autopilot.push(_autopilot_root(args))
+    result = autopilot.push(_autopilot_root(args), branch=args.branch)
     return result, "pushed {} to {}".format(result["pushed"]["refspec"], result["pushed"]["remote"])
 
 
 def cmd_autopilot_merge(args, emitter):
-    result = autopilot.merge(_autopilot_root(args), args.source)
+    result = autopilot.merge(_autopilot_root(args), args.source, branch=args.branch)
     return result, "merged {} into {}".format(result["merged"]["source"], result["merged"]["into"])
 
 
 def cmd_autopilot_draft_pr(args, emitter):
-    result = autopilot.draft_pr(_autopilot_root(args), title=args.title, body=args.body)
+    result = autopilot.draft_pr(_autopilot_root(args), title=args.title, body=args.body, branch=args.branch)
     return result, "opened a draft PR {}".format(result["pr"]["url"]).rstrip()
 
 
@@ -2642,9 +2646,14 @@ def build_parser():
         "--interval", type=_watch_interval, default=1.0, help="seconds between checks (>= 0.01)"
     )
     tasks_watch.set_defaults(func=cmd_tasks_watch)
+    # allow_abbrev=False on the group and every leaf: `--from-h` must not parse as `--from-hook`, and the
+    # always-on guard matches the literal flag and subcommand text (ADR-0086).
     autopilot_parser = leaf(
-        sub, "autopilot", help="unattended in-session runs with a decisions log (ADR-0086)"
+        sub, "autopilot", allow_abbrev=False, help="unattended in-session runs with a decisions log (ADR-0086)"
     ).add_subparsers(dest="autopilot_cmd")
+
+    def ap_leaf(name, **kwargs):
+        return leaf(autopilot_parser, name, allow_abbrev=False, **kwargs)
 
     def autopilot_path(parser, hook=False):
         parser.add_argument("--path", help="the project (default: the current directory)")
@@ -2666,15 +2675,15 @@ def build_parser():
         parser.add_argument("--searched", help="the documents searched first (Documented Answer First)")
         parser.add_argument("--context", help="the situation, in a few sentences")
 
-    ap_arm = leaf(autopilot_parser, "arm", help="hook-only: arm the session from the user's typed command or chosen option")
+    ap_arm = ap_leaf("arm", help="hook-only: arm the session from the user's typed command or chosen option")
     autopilot_path(ap_arm, hook=True)
     ap_arm.add_argument("--provider", default="auto", choices=("auto",) + autopilot.PROVIDERS)
     ap_arm.set_defaults(func=cmd_autopilot_arm)
-    ap_pause = leaf(autopilot_parser, "pause", help="hook-only: the user typed, so the session's run pauses")
+    ap_pause = ap_leaf("pause", help="hook-only: the user typed, so the session's run pauses")
     autopilot_path(ap_pause, hook=True)
     ap_pause.add_argument("--provider", default="auto", choices=("auto",) + autopilot.PROVIDERS)
     ap_pause.set_defaults(func=cmd_autopilot_pause)
-    ap_start = leaf(autopilot_parser, "start", help="start the run for the armed session (after the attended pre-flight)")
+    ap_start = ap_leaf("start", help="start the run for the armed session (after the attended pre-flight)")
     autopilot_path(ap_start)
     ap_start.add_argument("--plan", required=True, metavar="FILE", help="the approved plan or sprint file")
     ap_start.add_argument("--command", required=True, choices=autopilot.COMMANDS)
@@ -2683,74 +2692,83 @@ def build_parser():
     ap_start.add_argument("--allow", action="append", choices=autopilot.ALLOWED,
                           help="confirm an authorization the user's chosen option granted (repeatable); one it did not grant is refused")
     ap_start.add_argument("--step", action="append", metavar="TITLE", help="a plan step, in order (repeatable)")
+    ap_start.add_argument("--branch", dest="branches", action="append", metavar="BRANCH",
+                          help="a run (integration) branch, paired in order with --worktree; the first is the primary "
+                               "(repeatable; default: the branch checked out at --path)")
+    ap_start.add_argument("--worktree", dest="worktrees", action="append", metavar="PATH",
+                          help="the worktree that has the --branch of the same position checked out (repeatable)")
     ap_start.set_defaults(func=cmd_autopilot_start)
-    ap_resume = leaf(autopilot_parser, "resume", help="resume the run the user paused (needs a fresh arming from the user)")
+    ap_resume = ap_leaf("resume", help="resume the run the user paused (needs a fresh arming from the user)")
     autopilot_path(ap_resume)
     ap_resume.add_argument("--until", metavar="HH:MM", help="stop at this local time (default: keep the run's deadline)")
     ap_resume.add_argument("--for", dest="hours", type=float, metavar="HOURS", help="a new budget in hours from now (within the 24 h hard maximum of the run)")
     ap_resume.set_defaults(func=cmd_autopilot_resume)
-    ap_status = leaf(autopilot_parser, "status", help="the active or paused run, else null")
+    ap_status = ap_leaf("status", help="the active or paused run, else null")
     autopilot_path(ap_status)
     ap_status.set_defaults(func=cmd_autopilot_status)
-    ap_defer = leaf(autopilot_parser, "defer", help="log a would-be interruption (agent form, or hook-only with --from-hook)")
+    ap_defer = ap_leaf("defer", help="log a would-be interruption (agent form, or hook-only with --from-hook)")
     autopilot_path(ap_defer, hook=True)
     ap_defer.add_argument("--from-hook", action="store_true", help="hook-only: read a question or permission payload from stdin")
     ap_defer.add_argument("--kind", choices=autopilot.KINDS)
     ap_defer.add_argument("--question", help="what would have been asked")
     autopilot_fields(ap_defer)
     ap_defer.set_defaults(func=cmd_autopilot_defer)
-    ap_note = leaf(autopilot_parser, "note", help="enrich an entry of the current run")
+    ap_note = ap_leaf("note", help="enrich an entry of the current run")
     autopilot_path(ap_note)
     ap_note.add_argument("entry", metavar="D-ID")
     ap_note.add_argument("--question", help="replace the entry's question text")
     autopilot_fields(ap_note)
     ap_note.set_defaults(func=cmd_autopilot_note)
-    ap_step = leaf(autopilot_parser, "step", help="set a step's status and record its commits")
+    ap_step = ap_leaf("step", help="set a step's status and record its commits")
     autopilot_path(ap_step)
     ap_step.add_argument("step_id", metavar="STEP")
     ap_step.add_argument("--status", required=True, choices=autopilot.STEP_STATUSES)
     ap_step.add_argument("--commit", action="append", help="a commit of the step (repeatable)")
     ap_step.set_defaults(func=cmd_autopilot_step)
-    ap_park = leaf(autopilot_parser, "park", help="park a step and its dependents on a logged entry")
+    ap_park = ap_leaf("park", help="park a step and its dependents on a logged entry")
     autopilot_path(ap_park)
     ap_park.add_argument("step_id", metavar="STEP")
     ap_park.add_argument("--entry", required=True, metavar="D-ID")
     ap_park.add_argument("--blocks", action="append", metavar="STEP", help="a dependent step to park too (repeatable)")
     ap_park.set_defaults(func=cmd_autopilot_park)
-    ap_end = leaf(autopilot_parser, "end", help="end the run and queue the finished notification")
+    ap_end = ap_leaf("end", help="end the run and queue the finished notification")
     autopilot_path(ap_end)
     ap_end.add_argument("--reason", default="done", choices=autopilot.END_REASONS)
     ap_end.set_defaults(func=cmd_autopilot_end)
-    ap_stop = leaf(autopilot_parser, "stop-check", help="hook-only: whether a Stop becomes continue")
+    ap_stop = ap_leaf("stop-check", help="hook-only: whether a Stop becomes continue")
     autopilot_path(ap_stop, hook=True)
     ap_stop.set_defaults(func=cmd_autopilot_stop_check)
-    ap_prime = leaf(autopilot_parser, "prime", help="hook-facing: lines that re-prime a session after compaction or resume")
+    ap_prime = ap_leaf("prime", help="hook-facing: lines that re-prime a session after compaction or resume")
     autopilot_path(ap_prime, hook=True)
     ap_prime.set_defaults(func=cmd_autopilot_prime)
-    ap_push = leaf(autopilot_parser, "push", help="push the run branch, and only it, to its remote (needs the push authorization)")
+    ap_push = ap_leaf("push", help="push the run branch, and only it, to its remote (needs the push authorization)")
     autopilot_path(ap_push)
+    ap_push.add_argument("--branch", metavar="BRANCH", help="the run branch to push (default: the primary one)")
     ap_push.set_defaults(func=cmd_autopilot_push)
-    ap_merge = leaf(autopilot_parser, "merge", help="merge a branch into the run branch checked out at --path; never the base")
+    ap_merge = ap_leaf("merge", help="merge a branch into the run branch checked out at --path; never the base")
     autopilot_path(ap_merge)
     ap_merge.add_argument("source", metavar="BRANCH", help="the branch to merge into the run branch")
+    ap_merge.add_argument("--branch", metavar="BRANCH",
+                          help="the run branch to merge into (default: the one checked out at --path, else the primary one)")
     ap_merge.set_defaults(func=cmd_autopilot_merge)
-    ap_draft = leaf(autopilot_parser, "draft-pr", help="open a draft PR of the run branch against its base (needs the draft-pr authorization)")
+    ap_draft = ap_leaf("draft-pr", help="open a draft PR of the run branch against its base (needs the draft-pr authorization)")
     autopilot_path(ap_draft)
     ap_draft.add_argument("--title", help="the PR title (default: gh --fill from the commits)")
     ap_draft.add_argument("--body", help="the PR body, with --title")
+    ap_draft.add_argument("--branch", metavar="BRANCH", help="the run branch to open the PR of (default: the primary one)")
     ap_draft.set_defaults(func=cmd_autopilot_draft_pr)
-    ap_report = leaf(autopilot_parser, "report", help="the morning report of a run (Markdown, or the JSON summary)")
+    ap_report = ap_leaf("report", help="the morning report of a run (Markdown, or the JSON summary)")
     autopilot_path(ap_report)
     ap_report.add_argument("run_id", nargs="?", metavar="RUN")
     ap_report.set_defaults(func=cmd_autopilot_report)
-    ap_list = leaf(autopilot_parser, "list", help="the project's runs, newest first")
+    ap_list = ap_leaf("list", help="the project's runs, newest first")
     autopilot_path(ap_list)
     ap_list.set_defaults(func=cmd_autopilot_list)
-    ap_show = leaf(autopilot_parser, "show", help="one run and its decisions")
+    ap_show = ap_leaf("show", help="one run and its decisions")
     autopilot_path(ap_show)
     ap_show.add_argument("run_id", metavar="RUN")
     ap_show.set_defaults(func=cmd_autopilot_show)
-    ap_resolve = leaf(autopilot_parser, "resolve", help="record the review verdict on one decision")
+    ap_resolve = ap_leaf("resolve", help="record the review verdict on one decision")
     autopilot_path(ap_resolve)
     ap_resolve.add_argument("run_id", metavar="RUN")
     ap_resolve.add_argument("entry", metavar="D-ID")
