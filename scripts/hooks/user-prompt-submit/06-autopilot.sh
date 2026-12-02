@@ -2,8 +2,9 @@
 # UserPromptSubmit sub-script: arms and pauses autopilot (ADR-0086).
 #   1. A prompt whose first token is a typed activation (`/devteam:autopilot|sprint|architect|fullstack`,
 #      Codex `$devteam-…`) goes to `devteam autopilot arm`, which writes an arming for the session (and
-#      writes none when `--attended` is in the prompt). Only the user's own prompt arms: this hook is the
-#      sole reader of the prompt, and the CLI reads its first token only.
+#      writes none when `--attended` is in the prompt, or for a bare `/devteam:autopilot` or its `review`,
+#      `stop` and `status` forms). A typed arming records no authorization. Only the user's own prompt
+#      arms: this hook is the sole reader of the prompt, and the CLI reads its first tokens only.
 #   2. With a run that may be live, the prompt goes to `devteam autopilot pause`: the user came back, so
 #      the session's active run becomes `paused-by-user` (an activation prompt or an automation prompt,
 #      such as the `[DEVTEAM:AUTOPILOT]` continuation, does not pause). When it paused, one context
@@ -23,20 +24,20 @@ TAIL="${INPUT:$((${#BEFORE} + 8)):1024}"
 HOOK_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)" || exit 0
 # shellcheck source=scripts/hooks/lib/autopilot.sh
 . "${HOOK_LIB}/autopilot.sh"
-devteam_autopilot_init || exit 0
+devteam_autopilot_init "$INPUT" || exit 0
 [ -f "$AP_CLI" ] || exit 0
 PROVIDER="$(devteam_autopilot_provider)"
 
 # shellcheck disable=SC2016 # a regex: the `$` is literal
 ARM_RE='^[[:space:]]*:[[:space:]]*"(\\[nt]|[[:space:]])*(/devteam:|\$devteam-)(autopilot|sprint|architect|fullstack)'
 if [[ "$TAIL" =~ $ARM_RE ]]; then
-    printf '%s' "$INPUT" | python3 "$AP_CLI" autopilot arm --project-root "$AP_ROOT" --provider "$PROVIDER" >/dev/null 2>&1
+    printf '%s' "$INPUT" | python3 "$AP_CLI" autopilot arm --project-root "$AP_ROOT" --provider "$PROVIDER" --json >/dev/null 2>&1
 fi
 
 devteam_autopilot_maybe_live || exit 0
-OUT="$(printf '%s' "$INPUT" | python3 "$AP_CLI" autopilot pause --project-root "$AP_ROOT" --provider "$PROVIDER" 2>/dev/null)" || exit 0
+OUT="$(printf '%s' "$INPUT" | python3 "$AP_CLI" autopilot pause --project-root "$AP_ROOT" --provider "$PROVIDER" --json 2>/dev/null)" || exit 0
 case "$OUT" in
-    *'"paused":true'*) ;;
+    *'"paused": true'*) ;;
     *) exit 0 ;;
 esac
 

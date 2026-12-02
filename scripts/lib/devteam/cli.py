@@ -1217,11 +1217,6 @@ def _autopilot_hook_root(args):
         return Path(given) if given else Path.cwd()
 
 
-def _hook_line(result):
-    """A hook-only answer on stdout: one compact JSON object, the form the hook scripts parse."""
-    return json.dumps(result, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
-
 def _autopilot_fields(args):
     return {
         "klass": args.klass, "question": args.question, "options": args.option, "taken": args.taken,
@@ -1256,7 +1251,7 @@ def cmd_autopilot_pause(args, emitter):
         result = autopilot.pause(_autopilot_hook_root(args), _hook_payload(), provider=args.provider)
     except Exception:  # noqa: BLE001
         result = {"paused": False}
-    return result, _hook_line(result)
+    return result, "paused the run" if result.get("paused") else "nothing to pause"
 
 
 def cmd_autopilot_start(args, emitter):
@@ -1282,7 +1277,7 @@ def cmd_autopilot_defer(args, emitter):
             result = autopilot.defer_from_hook(_autopilot_hook_root(args), _hook_payload())
         except Exception:  # noqa: BLE001
             result = {"id": None}
-        return result, _hook_line(result)
+        return result, "logged as {}".format(result["id"]) if result.get("id") else "nothing logged"
     if not args.kind:
         raise UsageError("--kind is required", hint="One of: {}.".format(", ".join(autopilot.KINDS)))
     result = autopilot.defer(_autopilot_root(args), args.kind, _autopilot_fields(args))
@@ -1314,7 +1309,7 @@ def cmd_autopilot_stop_check(args, emitter):
         result = autopilot.stop_check(_autopilot_hook_root(args), _hook_payload())
     except Exception:  # noqa: BLE001
         result = {"block": False, "reason": ""}
-    return result, _hook_line(result)
+    return result, result["reason"] if result.get("block") else "no active run to continue"
 
 
 def cmd_autopilot_prime(args, emitter):
@@ -1322,7 +1317,22 @@ def cmd_autopilot_prime(args, emitter):
         result = autopilot.prime(_autopilot_hook_root(args), _hook_payload())
     except Exception:  # noqa: BLE001
         result = {"active": False, "lines": []}
-    return result, _hook_line(result)
+    return result, "\n".join(result.get("lines") or []) or "no active run"
+
+
+def cmd_autopilot_push(args, emitter):
+    result = autopilot.push(_autopilot_root(args))
+    return result, "pushed {} to {}".format(result["pushed"]["refspec"], result["pushed"]["remote"])
+
+
+def cmd_autopilot_merge(args, emitter):
+    result = autopilot.merge(_autopilot_root(args), args.source)
+    return result, "merged {} into {}".format(result["merged"]["source"], result["merged"]["into"])
+
+
+def cmd_autopilot_draft_pr(args, emitter):
+    result = autopilot.draft_pr(_autopilot_root(args), title=args.title, body=args.body)
+    return result, "opened a draft PR {}".format(result["pr"]["url"]).rstrip()
 
 
 def cmd_autopilot_report(args, emitter):
@@ -2670,7 +2680,8 @@ def build_parser():
     ap_start.add_argument("--command", required=True, choices=autopilot.COMMANDS)
     ap_start.add_argument("--until", metavar="HH:MM", help="stop at this local time (default: 12 h from now)")
     ap_start.add_argument("--for", dest="hours", type=float, metavar="HOURS", help="budget in hours (default 12, at most 24)")
-    ap_start.add_argument("--allow", action="append", choices=autopilot.ALLOWED, help="pre-authorize push or a draft PR (repeatable)")
+    ap_start.add_argument("--allow", action="append", choices=autopilot.ALLOWED,
+                          help="confirm an authorization the user's chosen option granted (repeatable); one it did not grant is refused")
     ap_start.add_argument("--step", action="append", metavar="TITLE", help="a plan step, in order (repeatable)")
     ap_start.set_defaults(func=cmd_autopilot_start)
     ap_resume = leaf(autopilot_parser, "resume", help="resume the run the user paused (needs a fresh arming from the user)")
@@ -2716,6 +2727,18 @@ def build_parser():
     ap_prime = leaf(autopilot_parser, "prime", help="hook-facing: lines that re-prime a session after compaction or resume")
     autopilot_path(ap_prime, hook=True)
     ap_prime.set_defaults(func=cmd_autopilot_prime)
+    ap_push = leaf(autopilot_parser, "push", help="push the run branch, and only it, to its remote (needs the push authorization)")
+    autopilot_path(ap_push)
+    ap_push.set_defaults(func=cmd_autopilot_push)
+    ap_merge = leaf(autopilot_parser, "merge", help="merge a branch into the run branch checked out at --path; never the base")
+    autopilot_path(ap_merge)
+    ap_merge.add_argument("source", metavar="BRANCH", help="the branch to merge into the run branch")
+    ap_merge.set_defaults(func=cmd_autopilot_merge)
+    ap_draft = leaf(autopilot_parser, "draft-pr", help="open a draft PR of the run branch against its base (needs the draft-pr authorization)")
+    autopilot_path(ap_draft)
+    ap_draft.add_argument("--title", help="the PR title (default: gh --fill from the commits)")
+    ap_draft.add_argument("--body", help="the PR body, with --title")
+    ap_draft.set_defaults(func=cmd_autopilot_draft_pr)
     ap_report = leaf(autopilot_parser, "report", help="the morning report of a run (Markdown, or the JSON summary)")
     autopilot_path(ap_report)
     ap_report.add_argument("run_id", nargs="?", metavar="RUN")

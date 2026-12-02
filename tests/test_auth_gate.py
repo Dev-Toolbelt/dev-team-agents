@@ -21,9 +21,12 @@ from devteam.output import Emitter  # noqa: E402
 
 #: The command roots ADR-0029 never gates. A new subcommand is gated unless added here AND
 #: to `gate.EXEMPT`, so this list changing is a reviewed decision, not a side effect.
-EXEMPT_ROOTS = {"auth", "version", "path", "compat", "doctor", "unbind", "uninstall", "export", "tasks", "tools", "autopilot"}
-#: Single leaves exempt under a gated root: hook plumbing (ADR-0044).
-EXEMPT_LEAVES = {("backlog", "prime")}
+EXEMPT_ROOTS = {"auth", "version", "path", "compat", "doctor", "unbind", "uninstall", "export", "tasks", "tools"}
+#: Single leaves exempt under a gated root: hook plumbing (ADR-0044), and the autopilot leaves a hook or a
+#: running autopilot run calls (ADR-0086). `start`, `resume` and the review leaves run attended and stay gated.
+AUTOPILOT_IN_RUN = {"arm", "pause", "stop-check", "prime", "defer", "note", "step", "park", "end", "status",
+                    "push", "merge", "draft-pr"}
+EXEMPT_LEAVES = {("backlog", "prime")} | {("autopilot", leaf) for leaf in AUTOPILOT_IN_RUN}
 
 
 def leaf_paths():
@@ -54,6 +57,11 @@ class AllowlistTest(unittest.TestCase):
         roots = {path[0] for path in leaf_paths()}
         unknown = {p[0] for p in gate.EXEMPT} - roots - {"quarantine"}
         self.assertEqual(unknown, set())
+
+    def test_the_attended_autopilot_leaves_are_gated(self):
+        for leaf in ("start", "resume", "report", "list", "show", "resolve"):
+            self.assertFalse(gate.is_exempt(("autopilot", leaf)), leaf)
+        self.assertEqual(set(gate.AUTOPILOT_IN_RUN), AUTOPILOT_IN_RUN)
 
     def test_a_command_added_later_is_gated_by_default(self):
         for path in (("brand-new",), ("store", "frobnicate"), ("authx",), ("quarantine", "purge")):

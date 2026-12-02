@@ -22,10 +22,14 @@ Provider payload shapes this module reads, and which are not confirmed by a live
 (``docs/providers.md`` is where step 9 records them):
 
 * UserPromptSubmit: ``prompt`` (Claude Code, Codex, and the opencode plugin's ``chat.message``).
-* PostToolUse of the question tool: Claude Code ``tool_response`` (``answers`` map, a list, or the text
-  ``User has answered your questions: "q"="a"``), Codex ``request_user_input*`` (``answers`` nested by
-  question id), opencode ``question`` forwarded as ``AskUserQuestion`` (``output`` text). Only the keys
-  that carry answers are read; the question's own options never are.
+* PostToolUse of the question tool: the questions asked are ``tool_input.questions`` on every provider
+  (the opencode plugin forwards the ``question`` tool's args as ``tool_input``). The answer to each of
+  those exact questions is read from its structured form only: Claude Code ``tool_response.answers``
+  keyed by the question text, Codex ``tool_response.answers`` keyed by the question id, or the text
+  ``User has answered your questions: "q"="a"`` (Claude Code, opencode ``output``) matched on the exact
+  question text, and only when no question text carries a double quote. Echoed question text is never
+  read as an answer; an answer arms only when it equals one of ``CHOSEN_LABELS`` that the same question
+  offered.
 * Stop: ``last_assistant_message`` (Codex, opencode plugin) or ``transcript_path`` (Claude Code).
 """
 
@@ -36,6 +40,8 @@ import json
 import os
 import re
 import secrets
+import shutil
+import subprocess
 import time
 from pathlib import Path
 
@@ -63,7 +69,8 @@ DEDUPE_SECONDS = 5
 
 #: Machine-readable ``details.reason`` of a refusal: part of the ``--json`` contract (ADR-0011).
 REASONS = ("not_armed", "ambiguous_arming", "base_branch", "dirty_tree", "run_active", "no_active_run", "no_paused_run",
-           "expired")
+           "expired", "authorization_not_granted", "not_run_branch", "merge_conflict", "git_failed", "gh_missing",
+           "gh_failed")
 
 COMMANDS = ("sprint", "architect", "fullstack", "autopilot", "backend", "frontend", "mobile", "refactor")
 PROVIDERS = tasks.PROVIDERS
@@ -72,7 +79,7 @@ END_REASONS = ("done", "blocked", "budget-exhausted", "stalled", "stopped", "exp
 STEP_STATUSES = ("pending", "running", "done", "parked", "failed")
 SETTLED = ("done", "parked", "failed")
 KINDS = ("question", "permission", "test-failure", "blocked-tool", "hook", "merge-conflict", "spec-drift",
-         "review-blocking", "policy-park")
+         "review-blocking", "policy-park", "action")
 CLASSES = ("A", "B", "C")
 CONFIDENCES = ("high", "medium", "low")
 REVERSIBILITIES = ("revert-commit", "manual", "irreversible")
@@ -87,10 +94,23 @@ ALLOWED = ("push", "draft-pr")
 TYPED_PREFIX = {"claude": "/devteam:", "opencode": "/devteam:", "codex": "$devteam-"}
 #: The commands whose typed form arms a session.
 ACTIVATION_COMMANDS = ("autopilot", "sprint", "architect", "fullstack")
+#: ``/devteam:autopilot`` with one of these (or with nothing) reads or ends a run and never arms. In the
+#: session of an active run it is the user coming back, so it pauses the run like any typed prompt.
+NON_ARMING_SUBCOMMANDS = ("review", "stop", "status")
 #: The question tools: Claude Code and the opencode plugin's alias, then Codex and its async variant.
 QUESTION_TOOLS = tasks.WAITING_QUESTION_TOOLS
-#: A chosen option arms when its label starts with this. The product name is never translated.
+#: A question offered autopilot when one of its options starts with this. The product name is never translated.
 CHOSEN_PREFIX = "Autopilot"
+#: The exact chosen-option labels that arm a session, and the authorizations each one records in the
+#: arming (``start`` takes the run's authorizations from there). Matched exactly, never by prefix, and never
+#: translated. A typed activation records none.
+CHOSEN_LABELS = {
+    "Autopilot — local commits only": (),
+    "Autopilot — push the run branch": ("push",),
+    "Autopilot — push the run branch and open a draft PR": ("push", "draft-pr"),
+    "Autopilot — resume it": (),
+    "Autopilot — resume parked steps": (),
+}
 ATTENDED_FLAG = "--attended"
 
 #: The one list of prompts that are not the user coming back: what the provider injects on its own
@@ -122,6 +142,8 @@ NOTIFY_MAX_LINES = 200
 CAP_QUESTION = 500
 CAP_CONTEXT = 1000
 CAP_OTHER = 300
+#: What a logged permission prompt or blocked tool call keeps of its command: no more than this.
+CAP_COMMAND = 120
 
 
 def _now():
@@ -185,8 +207,18 @@ def _require_bound(root):
         raise EnvError("{} is not a bound project".format(root), hint="Run `devteam bind` there first.")
 
 
+def _state_dir(root):
+    """The machine-local state dir of the project as the main checkout sees it.
+
+    On layout 1 the state dir sits inside the checkout, so a linked worktree has one of its own; the hooks
+    resolve the main checkout first, and so does every call here, so ``start --path <worktree>`` and the
+    hooks read and write the same run.
+    """
+    return Path(project.state_dir(project.main_checkout(root)))
+
+
 def runs_dir(root):
-    return Path(project.state_dir(root)) / RUNS_DIR
+    return _state_dir(root) / RUNS_DIR
 
 
 def _armed_dir(root):
@@ -194,7 +226,7 @@ def _armed_dir(root):
 
 
 def _lock(root, timeout=LOCK_TIMEOUT):
-    return lock.Lock(str(Path(project.state_dir(root)) / LOCK_NAME), timeout=timeout, stale_after=30.0)
+    return lock.Lock(str(_state_dir(root) / LOCK_NAME), timeout=timeout, stale_after=30.0)
 
 
 def _run_dirs(root):
@@ -321,8 +353,12 @@ def _prompt_command(prompt, providers):
     for provider in providers:
         prefix = TYPED_PREFIX[provider]
         first = tokens[0]
-        if first.startswith(prefix) and first[len(prefix):] in ACTIVATION_COMMANDS:
-            return provider, first[len(prefix):]
+        command = first[len(prefix):] if first.startswith(prefix) else ""
+        if command not in ACTIVATION_COMMANDS:
+            continue
+        if command == "autopilot" and (len(tokens) < 2 or tokens[1] in NON_ARMING_SUBCOMMANDS):
+            return None
+        return provider, command
     return None
 
 
@@ -357,51 +393,71 @@ def typed_activation(payload, provider="auto"):
     return _prompt_command(prompt, _typed_provider(payload, _forced(provider), first))
 
 
-def _answer_strings(value, depth=0, inside=False):
-    """Strings under the keys that carry the user's answer; never the question's own options.
-
-    Outside an answer-bearing key only those keys are followed; inside one (``answers`` maps a question
-    or its id to the answer) every value is.
-    """
-    if depth > 6:
-        return []
-    if isinstance(value, str):
-        return [value] if inside else []
-    if isinstance(value, list):
-        return [s for item in value for s in _answer_strings(item, depth + 1, inside)]
-    if isinstance(value, dict):
-        out = []
-        for key, item in value.items():
-            if inside or key in ANSWER_KEYS:
-                out.extend(_answer_strings(item, depth + 1, True))
-        return out
+def _questions_asked(payload):
+    """The questions of a question tool call, from ``tool_input`` (``args`` for an opencode payload)."""
+    for name in ("tool_input", "args"):
+        questions = _dict(payload.get(name)).get("questions")
+        if isinstance(questions, list):
+            return [q for q in questions if isinstance(q, dict)]
     return []
 
 
-ANSWER_KEYS = ("answer", "answers", "selected", "selection", "selected_options", "selectedOptions",
-               "selected_label", "label", "value", "values", "response", "choice", "choices")
-_ANSWER_PAIR = re.compile(r'"(?:[^"\\]|\\.)*"\s*=\s*"((?:[^"\\]|\\.)*)"')
+def _answer_values(value, depth=0):
+    """The answer strings in one question's structured answer: a string, a list, or ``{"answers": …}``."""
+    if depth > 3:
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [s for item in value for s in _answer_values(item, depth + 1)]
+    if isinstance(value, dict):
+        for key in ("answers", "answer", "selected", "label", "value"):
+            if key in value:
+                return _answer_values(value[key], depth + 1)
+    return []
 
 
-def _chosen_answers(payload):
-    """What the user answered to the question tool in a PostToolUse payload, as strings."""
-    found = []
-    for name in ("tool_response", "tool_output", "output", "answers", "result"):
+def _response_text(payload):
+    """The question tool's result as text, when it came as text (Claude Code string form, opencode ``output``)."""
+    parts = []
+    for name in ("tool_response", "output"):
         value = payload.get(name)
         if isinstance(value, str):
-            found.extend(m.group(1) for m in _ANSWER_PAIR.finditer(value[:8192]))
-            if value.strip().startswith(("{", "[")):
-                try:
-                    found.extend(_answer_strings(json.loads(value)))
-                except ValueError:
-                    pass
-        elif isinstance(value, (dict, list)):
-            found.extend(_answer_strings(value, inside=name == "answers"))
+            parts.append(value[:8192])
+        elif isinstance(value, list):
+            parts.extend(item["text"][:8192] for item in value if isinstance(item, dict) and isinstance(item.get("text"), str))
+    return "\n".join(parts)
+
+
+def _answer_map(payload):
+    """The structured ``answers`` map of the question tool's result, else ``{}``."""
+    response = payload.get("tool_response")
+    if isinstance(response, dict) and isinstance(response.get("answers"), dict):
+        return response["answers"]
+    return {}
+
+
+def _answers_to(question, answers, text, quoted_ok):
+    """What the user answered to ``question`` (one of the asked questions), as strings."""
+    found = []
+    for key in (question.get("id"), question.get("question")):
+        if isinstance(key, str) and key in answers:
+            found.extend(_answer_values(answers[key]))
+    label = question.get("question")
+    if not found and text and quoted_ok and isinstance(label, str) and label:
+        for offered in _option_labels(question):
+            if '"{}"="{}"'.format(label, offered) in text:
+                found.append(offered)
     return [s.strip() for s in found if isinstance(s, str)]
 
 
-def chosen_activation(payload, provider="auto"):
-    """``provider`` when a PostToolUse of the question tool carries an answer starting ``Autopilot``."""
+def chosen_consent(payload, provider="auto"):
+    """The user's answer, in a PostToolUse of the question tool, to every question that offered autopilot.
+
+    Returns ``None`` when the payload is not such an answer or no asked question offered an ``Autopilot…``
+    option; else ``(provider, label)`` where ``label`` is the one ``CHOSEN_LABELS`` entry the user chose,
+    or ``None`` when they chose anything else (which disarms the session).
+    """
     if not isinstance(payload, dict):
         return None
     event = _first(payload, "hook_event_name")
@@ -411,19 +467,41 @@ def chosen_activation(payload, provider="auto"):
     bare = tasks.codex_tool(tool) if tool else ""
     if bare not in QUESTION_TOOLS and tool not in QUESTION_TOOLS:
         return None
-    if not any(a.startswith(CHOSEN_PREFIX) for a in _chosen_answers(payload)):
+    questions = _questions_asked(payload)
+    offered = [q for q in questions if any(o.startswith(CHOSEN_PREFIX) for o in _option_labels(q))]
+    if not offered:
         return None
+    answers, text = _answer_map(payload), _response_text(payload)
+    # The text form is `"<question>"="<answer>"`: a question carrying a quote could fake that shape.
+    quoted_ok = not any('"' in str(q.get("question", "")) for q in questions)
+    chosen = set()
+    for question in offered:
+        labels = set(_option_labels(question))
+        picks = _answers_to(question, answers, text, quoted_ok)
+        chosen.update(p for p in picks if p in CHOSEN_LABELS and p in labels)
+        if not any(p in CHOSEN_LABELS and p in labels for p in picks):
+            chosen.add(None)
+    label = chosen.pop() if len(chosen) == 1 else None
     forced = _forced(provider)
     if forced:
-        return forced
-    if payload.get("turn_id") or bare.startswith("request_user_input"):
-        return "codex"
-    if payload.get("tool") and not _first(payload, "hook_event_name"):
-        return "opencode"
-    return "claude"
+        resolved = forced
+    elif payload.get("turn_id") or bare.startswith("request_user_input"):
+        resolved = "codex"
+    elif payload.get("tool") and not _first(payload, "hook_event_name"):
+        resolved = "opencode"
+    else:
+        resolved = "claude"
+    return resolved, label
+
+
+def chosen_activation(payload, provider="auto"):
+    """``provider`` when the user chose one of ``CHOSEN_LABELS`` in answer to the question tool, else ``None``."""
+    found = chosen_consent(payload, provider)
+    return found[0] if found and found[1] else None
 
 
 def _load_armings(root, now):
+    """The live armings, as ``(path, data)``. An expired arming is unlinked here (callers hold the lock)."""
     folder = _armed_dir(root)
     found = []
     try:
@@ -437,7 +515,18 @@ def _load_armings(root, now):
         if (isinstance(data, dict) and isinstance(data.get("session_id"), str)
                 and isinstance(data.get("expires_at"), (int, float)) and data["expires_at"] > now):
             found.append((folder / name, data))
+        elif isinstance(data, dict) and isinstance(data.get("expires_at"), (int, float)):
+            try:
+                os.unlink(str(folder / name))
+            except OSError:
+                pass
     return found
+
+
+def _granted(arming):
+    """The authorizations an arming records, in ``ALLOWED`` spelling; ``[]`` for a typed or older arming."""
+    value = arming.get("authorizations") if isinstance(arming, dict) else None
+    return [a for a in ALLOWED if isinstance(value, list) and a in value]
 
 
 def arm(root, payload, provider="auto", now=None):
@@ -451,23 +540,32 @@ def arm(root, payload, provider="auto", now=None):
         key = tasks.session_key(session_id)
         if key is None:
             return result
+        label = None
         found = typed_activation(payload, provider)
         if found is not None:
             source, resolved, command = "typed", found[0], found[1]
         else:
-            chosen = chosen_activation(payload, provider)
+            chosen = chosen_consent(payload, provider)
             if chosen is None:
                 return result
-            source, resolved, command = "chosen", chosen, None
+            source, resolved, command, label = "chosen", chosen[0], None, chosen[1]
         with _lock(root, HOOK_LOCK_TIMEOUT):
             path = _armed_dir(root) / "{}.json".format(key)
+            if source == "chosen" and label is None:
+                # Autopilot was offered and the user picked something else: no arming survives that answer.
+                try:
+                    os.unlink(str(path))
+                except OSError:
+                    pass
+                return result
             if command is None:
                 before = jsonio.read_json(path, default=None) if path.is_file() else None
                 if isinstance(before, dict) and before.get("expires_at", 0) > now:
                     command = before.get("command")
+            granted = list(CHOSEN_LABELS[label]) if label else []
             jsonio.write_json_atomic(path, {
                 "session_id": session_id, "provider": resolved, "source": source, "command": command,
-                "ts": now, "expires_at": now + ARMING_TTL,
+                "label": label, "authorizations": granted, "ts": now, "expires_at": now + ARMING_TTL,
             })
         result.update(armed=True, source=source)
     except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
@@ -516,6 +614,15 @@ def _git(root, *args):
 def _head(cwd):
     lines = _git(cwd, "rev-parse", "HEAD")
     return lines[0].strip() if lines else ""
+
+
+def _branch_head(cwd, branch):
+    """The commit the run branch points at (refs are shared by every worktree), else ``HEAD`` of ``cwd``."""
+    if branch:
+        lines = _git(cwd, "rev-parse", "--verify", "-q", "refs/heads/{}".format(branch))
+        if lines:
+            return lines[0].strip()
+    return _head(cwd)
 
 
 def _prefs(root):
@@ -609,6 +716,14 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), now=N
                           armed=[{"session_id": a["session_id"], "provider": a.get("provider"),
                                   "command": a.get("command"), "ts": a.get("ts")} for _, a in armings])
         arming_path, arming = armings[0]
+        granted = _granted(arming)
+        refused = [a for a in allow if a not in granted]
+        if refused:
+            raise _refuse(EnvError, "--allow {} was not granted by the user's chosen option".format(", ".join(refused)),
+                          "authorization_not_granted",
+                          hint="Authorizations come only from the option the user chose (`Autopilot — push the run "
+                               "branch`, `… and open a draft PR`); a typed command grants none.",
+                          requested=allow, granted=granted)
         stale_dir, stale = _current(root)
         if stale is not None and now >= stale["started_at"] + stale["caps"].get("hard_max_hours", HARD_MAX_HOURS) * 3600:
             _finish(root, stale_dir, stale, "expired", now)
@@ -641,11 +756,12 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), now=N
             "plan": plan_info,
             "started_at": now, "until": deadline, "ended_at": None,
             "status": "active", "end_reason": None,
-            "authorizations": {"push": "push" in allow, "draft_pr": "draft-pr" in allow},
+            "authorizations": {"push": "push" in granted, "draft_pr": "draft-pr" in granted},
             "steps": [{"id": str(i), "title": t, "status": "pending", "commits": [], "parked_by": []}
                       for i, t in enumerate(titles, 1)],
             "counters": {"continuations": 0, "no_progress_stops": 0, "last_progress_at": now,
-                         "last_head": _head(root), "decisions": 0, "last_decisions": 0, "last_settled": 0},
+                         "last_head": _branch_head(root, branch), "decisions": 0, "last_decisions": 0, "last_settled": 0,
+                         "last_agent_decisions": 0, "last_step_commits": 0},
             "caps": {"max_continuations": MAX_CONTINUATIONS, "no_progress_stops": NO_PROGRESS_STOPS,
                      "hard_max_hours": HARD_MAX_HOURS},
         }
@@ -700,9 +816,7 @@ def resume(root, until=None, hours=None, now=None):
         run["status"] = "active"
         run.pop("paused_at", None)
         run["resumed_at"] = now
-        counters = run["counters"]
-        counters.update(last_head=_head(run.get("worktree") if os.path.isdir(str(run.get("worktree") or "")) else root))
-        counters.update(last_decisions=counters.get("decisions", 0), last_settled=_settled(run))
+        _mark_progress_seen(run_dir, run, _run_cwd(run, root))
         _progress(run, now)
         _write_run(run_dir, run)
         for path, _data in mine:
@@ -883,6 +997,12 @@ def _option_labels(question):
     return labels
 
 
+def _brief(command):
+    """At most ``CAP_COMMAND`` characters of a command: the log keeps what was asked for, not the whole call."""
+    text = _line(command, CAP_OTHER)
+    return text if len(text) <= CAP_COMMAND else text[:CAP_COMMAND - 1] + "…"
+
+
 def _from_payload(payload):
     """``(kind, question, options, context)`` for a hook payload that is a question, a permission prompt or a tool."""
     event = _first(payload, "hook_event_name")
@@ -897,16 +1017,16 @@ def _from_payload(payload):
             return "question", text, _option_labels(questions[0]), context
         return "question", "A question was asked with no readable text", [], ""
     if event == "PermissionRequest":
-        detail = _first(tool_input, "command", "description")
+        detail = _brief(_first(tool_input, "command", "description"))
         return "permission", "Permission requested for {}: {}".format(tool or "a tool", detail).rstrip(": "), [], ""
     if event == "Notification":
         return "permission", _first(payload, "message") or "An approval prompt was shown", [], ""
     if event in ("permission.asked", "permission.v2.asked"):
         patterns = payload.get("patterns")
-        shown = " ".join(p for p in patterns if isinstance(p, str)) if isinstance(patterns, list) else ""
+        shown = _brief(" ".join(p for p in patterns if isinstance(p, str)) if isinstance(patterns, list) else "")
         return "permission", "Permission requested for {}: {}".format(_first(payload, "permission") or "a tool", shown).rstrip(": "), [], ""
     if tool:
-        detail = _first(tool_input, "command", "description", "file_path", "path")
+        detail = _brief(_first(tool_input, "command", "description", "file_path", "path"))
         return "blocked-tool", "Blocked {}: {}".format(tool, detail).rstrip(": "), [], ""
     return "hook", "A hook event was denied", [], ""
 
@@ -969,7 +1089,9 @@ def set_step(root, step_id, status, commits=(), now=None):
     with _lock(root):
         run_dir, run = _need_current(root)
         item = _step(run, step_id)
-        if item["status"] != status or commit_list:
+        new_commits = [c for c in commit_list if c not in item["commits"]]
+        # A pending↔running flip is not progress; a new commit or a newly settled step is.
+        if new_commits or (status in SETTLED and item["status"] not in SETTLED):
             _progress(run, now)
         item["status"] = status
         item["commits"] = list(dict.fromkeys(item["commits"] + commit_list))[-MAX_LIST:]
@@ -1037,7 +1159,7 @@ def _queue_finished(root, run, now):
                                   total=len(steps), decisions=run["counters"].get("decisions", 0))
         data = project.load(root) or {}
         dedupe = "{}:{}".format(NOTIFY_CODE, run["run_id"])
-        queue = Path(project.state_dir(root)) / notifications.QUEUE_FILE
+        queue = _state_dir(root) / notifications.QUEUE_FILE
         record = {"id": "{}-{}-{}".format(now, os.getpid(), secrets.randbelow(10 ** 8)), "ts": now,
                   "project_id": str(data.get("project_id") or ""), "session_id": run.get("session_id", ""),
                   "level": level, "code": NOTIFY_CODE, "message": message, "dedupe_key": dedupe,
@@ -1083,11 +1205,182 @@ def end(root, reason="done", now=None):
     return {"run": run, "notified": notified}
 
 
+# ── push, merge and draft-pr: the only ways a run delivers ──────────────────
+#
+# While a run is active the PreToolUse guard denies every shell command that names push, merge, publish,
+# deploy, release, upload or update-ref (``scripts/lib/autopilot_guard.py``). These three subcommands are
+# the exception it lets through, and each one does exactly one narrow thing, checked here: push only the
+# run branch to its own name, merge only into the run branch, open only a draft PR. None of them merges a
+# PR, pushes the base branch or forces anything. Each logs an ``action`` entry for the morning review.
+
+
+def _git_run(cwd, *args, timeout=300):
+    env = {k: v for k, v in os.environ.items() if k not in project._GIT_ENV_OVERRIDES}
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    try:
+        done = subprocess.run(["git", "-C", str(cwd)] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              stdin=subprocess.DEVNULL, env=env, timeout=timeout, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, "", str(exc)
+    return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+
+
+def _tail(text):
+    lines = [ln for ln in (text or "").splitlines() if ln.strip()]
+    return _line(" ".join(lines[-3:]), CAP_OTHER)
+
+
+def _active_for_delivery(root, needs=None):
+    """The active run, checked for the authorization ``needs`` and a run branch that is not the base."""
+    with _lock(root):
+        run_dir, run = _need_current(root, allow_paused=False)
+    if needs and not run["authorizations"].get(needs.replace("-", "_")):
+        raise _refuse(EnvError, "this run is not authorized to {}".format("push" if needs == "push" else "open a draft PR"),
+                      "authorization_not_granted",
+                      hint="Only the option the user chose before the run grants it; park this work instead.",
+                      needs=needs)
+    branch, base = run.get("branch") or "", run.get("base_branch") or ""
+    if not branch or branch == base or branch.startswith("-"):
+        raise _refuse(EnvError, "the run branch {!r} is the base branch".format(branch), "base_branch", branch=branch, base=base)
+    return run_dir, run
+
+
+def _log_action(root, question, taken, commits=(), now=None):
+    """Append an ``action`` entry to the current run's log; ``None`` when the run is gone by now."""
+    now = _now() if now is None else now
+    with _lock(root):
+        run_dir, run = _current(root)
+        if run is None:
+            return None
+        entry = _blank_entry(run, _next_id(run_dir), now, "action", "agent")
+        entry["question"] = _line(question, CAP_QUESTION)
+        entry["taken"] = _line(taken, CAP_OTHER)
+        entry["affected"]["commits"] = [c for c in commits if c][:MAX_LIST]
+        _append_entry(run_dir, run, entry)
+    return entry
+
+
+def push(root, now=None):
+    """Push the run branch, and only it, to its upstream remote (else ``origin``). Returns ``{"pushed", "entry"}``."""
+    _require_bound(root)
+    _run_dir, run = _active_for_delivery(root, "push")
+    branch, cwd = run["branch"], _run_cwd(run, root)
+    head = _branch_head(cwd, branch)
+    if not head or not _git(cwd, "rev-parse", "--verify", "-q", "refs/heads/{}".format(branch)):
+        raise _refuse(EnvError, "the run branch {} does not exist".format(branch), "git_failed")
+    configured = _git(cwd, "config", "--get", "branch.{}.remote".format(branch)) or []
+    remote = configured[0].strip() if configured else ""
+    if not remote or remote == "." or remote.startswith("-"):
+        remote = "origin"
+    refspec = "refs/heads/{0}:refs/heads/{0}".format(branch)
+    code, _out, err = _git_run(cwd, "push", "--no-follow-tags", remote, refspec)
+    if code != 0:
+        raise _refuse(EnvError, "git push of {} to {} failed: {}".format(branch, remote, _tail(err) or "no output"),
+                      "git_failed", remote=remote, branch=branch)
+    entry = _log_action(root, "Push the run branch {} to {}".format(branch, remote),
+                        "pushed {} ({})".format(refspec, head[:12]), commits=[head], now=now)
+    return {"pushed": {"remote": remote, "branch": branch, "refspec": refspec, "head": head}, "entry": entry}
+
+
+def merge(root, source, now=None):
+    """Merge ``source`` into the run branch checked out at ``root``; never the base. Returns ``{"merged", "entry"}``."""
+    _require_bound(root)
+    if not isinstance(source, str) or not source.strip() or source.startswith("-"):
+        raise UsageError("merge takes a branch name, got {!r}".format(source))
+    source = source.strip()
+    _run_dir, run = _active_for_delivery(root)
+    lines = _git(root, "symbolic-ref", "--short", "-q", "HEAD")
+    target = lines[0].strip() if lines else ""
+    if not target or target == run["base_branch"]:
+        raise _refuse(EnvError, "autopilot never merges into the base branch ({})".format(run["base_branch"]), "base_branch",
+                      target=target or None)
+    if target != run["branch"]:
+        raise _refuse(EnvError, "{} has {} checked out, not the run branch {}".format(root, target, run["branch"]),
+                      "not_run_branch", hint="Run it with --path pointing at the run's own worktree.",
+                      target=target, branch=run["branch"])
+    if not _git(root, "rev-parse", "--verify", "-q", "{}^{{commit}}".format(source)):
+        raise UsageError("no branch or commit {!r}".format(source))
+    code, _out, err = _git_run(root, "merge", "--no-edit", source)
+    if code != 0:
+        _git_run(root, "merge", "--abort")
+        raise _refuse(EnvError, "merging {} into {} failed and was aborted: {}".format(source, target, _tail(err) or "conflict"),
+                      "merge_conflict", hint="Log it with `devteam autopilot defer --kind merge-conflict` and park the step.",
+                      source=source, target=target)
+    head = _head(root)
+    entry = _log_action(root, "Merge {} into the run branch {}".format(source, target), "merged ({})".format(head[:12]),
+                        commits=[head], now=now)
+    return {"merged": {"source": source, "into": target, "head": head}, "entry": entry}
+
+
+def draft_pr(root, title=None, body=None, now=None):
+    """Open a draft PR of the run branch against its base with ``gh``; never merges. Returns ``{"pr", "entry"}``."""
+    _require_bound(root)
+    _run_dir, run = _active_for_delivery(root, "draft-pr")
+    gh = shutil.which("gh")
+    if not gh:
+        raise _refuse(EnvError, "the GitHub CLI (gh) is not installed", "gh_missing",
+                      hint="Park the draft PR; the morning report lists it.")
+    branch, base, cwd = run["branch"], run["base_branch"], _run_cwd(run, root)
+    args = [gh, "pr", "create", "--draft", "--head={}".format(branch), "--base={}".format(base)]
+    if title:
+        args += ["--title={}".format(_line(title, CAP_OTHER)), "--body={}".format(_block(body or "", 4000))]
+    else:
+        args.append("--fill")
+    env = dict(os.environ, GH_PROMPT_DISABLED="1", GIT_TERMINAL_PROMPT="0")
+    try:
+        done = subprocess.run(args, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                              env=env, timeout=120, check=False)
+        code, out, err = done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError) as exc:
+        code, out, err = 1, "", str(exc)
+    if code != 0:
+        raise _refuse(EnvError, "gh pr create --draft failed: {}".format(_tail(err) or "no output"), "gh_failed")
+    urls = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("http")]
+    url = _line(urls[-1], CAP_OTHER) if urls else ""
+    entry = _log_action(root, "Open a draft PR of {} against {}".format(branch, base), "opened {}".format(url or "a draft PR"),
+                        now=now)
+    return {"pr": {"url": url, "head": branch, "base": base, "draft": True}, "entry": entry}
+
+
 # ── stop-check and prime ────────────────────────────────────────────────────
 
 
 def _settled(run):
     return sum(1 for s in run["steps"] if s["status"] in SETTLED)
+
+
+def _run_cwd(run, root):
+    for candidate in (run.get("worktree"), run.get("project_root")):
+        if candidate and os.path.isdir(str(candidate)):
+            return candidate
+    return root
+
+
+def _progress_marks(run_dir, run, cwd):
+    """What counts as progress, as of now: the run branch's commit, the commits recorded with
+    ``step --commit`` (any sprint worktree's), the settled steps and the entries the agent wrote. Hook-logged
+    entries do not count: a run that only gets its questions denied is not moving."""
+    agent = sum(1 for e in read_entries(run_dir) if e.get("source") == "agent")
+    commits = sum(len(s["commits"]) for s in run["steps"])
+    return {"last_head": _branch_head(cwd, run.get("branch")), "last_step_commits": commits,
+            "last_settled": _settled(run), "last_agent_decisions": agent}
+
+
+def _mark_progress_seen(run_dir, run, cwd):
+    counters = run["counters"]
+    counters.update(_progress_marks(run_dir, run, cwd))
+    counters["last_decisions"] = counters.get("decisions", 0)
+
+
+def _progressed(run_dir, run, cwd):
+    """Whether the run moved since the last Stop, and record what it is at now."""
+    counters, marks = run["counters"], _progress_marks(run_dir, run, cwd)
+    moved = (marks["last_head"] != counters.get("last_head")
+             or marks["last_step_commits"] != counters.get("last_step_commits")
+             or marks["last_agent_decisions"] != counters.get("last_agent_decisions")
+             or marks["last_settled"] > counters.get("last_settled", -1))
+    _mark_progress_seen(run_dir, run, cwd)
+    return moved
 
 
 def _continue_reason(run, now):
@@ -1133,11 +1426,7 @@ def stop_check(root, payload, now=None):
             if counters["continuations"] >= caps["max_continuations"]:
                 _finish(root, run_dir, run, "stalled", now)
                 return result
-            cwd = run.get("worktree") if os.path.isdir(str(run.get("worktree") or "")) else run.get("project_root")
-            head, settled = _head(cwd or root), _settled(run)
-            if head != counters.get("last_head") or counters["decisions"] != counters.get("last_decisions") \
-                    or settled != counters.get("last_settled"):
-                counters.update(last_head=head, last_decisions=counters["decisions"], last_settled=settled)
+            if _progressed(run_dir, run, _run_cwd(run, root)):
                 _progress(run, now)
             else:
                 counters["no_progress_stops"] += 1
@@ -1247,43 +1536,53 @@ def _when(epoch):
     return time.strftime("%Y-%m-%d %H:%M", time.localtime(epoch)) if isinstance(epoch, (int, float)) else "-"
 
 
+def _safe(text):
+    """Text of the record as Markdown that no reader takes for a marker: an HTML comment such as
+    ``<!-- autopilot: waiting -->`` or a ``[DEVTEAM:…]`` hook line is shown, never acted on."""
+    return str(text).replace("<!--", "&lt;!--").replace("[DEVTEAM:", "&#91;DEVTEAM:")
+
+
 def _cell(text):
-    return str(text).replace("|", "\\|")
+    return _safe(text).replace("|", "\\|")
 
 
 def render_report(body):
-    """The morning report in Markdown, from the record alone."""
+    """The morning report in Markdown, from the record alone. Every recorded text passes ``_safe``."""
     run, summary, entries = body["run"], body["summary"], body["decisions"]
-    lines = ["# Autopilot report — {}".format(run["run_id"]), "",
-             "- Command: `{}` ({}) on branch `{}` (base `{}`)".format(run["command"], run["provider"], run["branch"], run["base_branch"]),
-             "- Window: {} to {} — {}{}".format(_when(run["started_at"]), _when(run.get("ended_at") or run["until"]), run["status"],
-                                              " ({})".format(run["end_reason"]) if run.get("end_reason") else ""),
-             "- Plan: `{}`".format(run["plan"]["path"]),
+    s = _safe
+    lines = ["# Autopilot report — {}".format(s(run["run_id"])), "",
+             "- Command: `{}` ({}) on branch `{}` (base `{}`)".format(s(run["command"]), s(run["provider"]), s(run["branch"]),
+                                                                  s(run["base_branch"])),
+             "- Window: {} to {} — {}{}".format(_when(run["started_at"]), _when(run.get("ended_at") or run["until"]), s(run["status"]),
+                                              " ({})".format(s(run["end_reason"])) if run.get("end_reason") else ""),
+             "- Plan: `{}`".format(s(run["plan"]["path"])),
              "- Decisions logged: {} — to review: {}".format(len(entries), sum(1 for e in entries if e.get("status") == "open")),
              "", "## Steps", "", "| # | Step | Status | Commits |", "|---|---|---|---|"]
     for item in run["steps"]:
-        lines.append("| {} | {} | {} | {} |".format(item["id"], _cell(item["title"]), item["status"],
-                                                   ", ".join(c[:9] for c in item["commits"]) or "-"))
+        lines.append("| {} | {} | {} | {} |".format(_cell(item["id"]), _cell(item["title"]), _cell(item["status"]),
+                                                   _cell(", ".join(c[:9] for c in item["commits"]) or "-")))
     if summary["parked"]:
         lines += ["", "## Parked work", ""]
-        lines += ["- Step {} — {} (see {})".format(p["id"], p["title"], ", ".join(p["parked_by"]) or "no entry") for p in summary["parked"]]
+        lines += ["- Step {} — {} (see {})".format(s(p["id"]), s(p["title"]), s(", ".join(p["parked_by"]) or "no entry"))
+                  for p in summary["parked"]]
     order = {"C": 0, None: 1, "B": 2, "A": 3}
     shown = sorted(entries, key=lambda e: (e.get("status") != "open", order.get(e.get("class"), 1), e["id"]))
     lines += ["", "## Decisions", ""]
     if not shown:
         lines.append("None.")
     for entry in shown:
-        lines += ["### {} — class {} — {} ({})".format(entry["id"], entry.get("class") or "unclassified", entry["kind"], entry["status"]),
-                  "", "- Question: {}".format(entry["question"])]
+        lines += ["### {} — class {} — {} ({})".format(s(entry["id"]), s(entry.get("class") or "unclassified"), s(entry["kind"]),
+                                                     s(entry["status"])),
+                  "", "- Question: {}".format(s(entry["question"]))]
         for key, label in (("taken", "Taken"), ("confidence", "Confidence"), ("reversibility", "Reversibility"),
                            ("revert", "Revert"), ("searched", "Searched")):
             if entry.get(key):
-                lines.append("- {}: {}".format(label, entry[key]))
+                lines.append("- {}: {}".format(label, s(entry[key])))
         if entry.get("blocks"):
-            lines.append("- Blocks steps: {}".format(", ".join(entry["blocks"])))
+            lines.append("- Blocks steps: {}".format(s(", ".join(entry["blocks"]))))
         if entry.get("resolution"):
-            lines.append("- Resolution: {}".format(entry["resolution"]))
+            lines.append("- Resolution: {}".format(s(entry["resolution"])))
         lines.append("")
     lines += ["## Review", "",
-              "Run `devteam autopilot resolve {} <D-id> --status accepted|changed|reverted|later` for each entry.".format(run["run_id"])]
+              "Run `devteam autopilot resolve {} <D-id> --status accepted|changed|reverted|later` for each entry.".format(s(run["run_id"]))]
     return "\n".join(lines)

@@ -38,6 +38,10 @@ CORE_ONLY = "core-only"
 
 GATE_MARKER = "account"
 
+#: The `devteam autopilot` leaves a hook or a running autopilot run calls (ADR-0086).
+AUTOPILOT_IN_RUN = ("arm", "pause", "stop-check", "prime", "defer", "note", "step", "park", "end", "status",
+                    "push", "merge", "draft-pr")
+
 #: Command-path prefixes that are never gated.
 EXEMPT = frozenset(
     {
@@ -51,9 +55,10 @@ EXEMPT = frozenset(
         ("export",),
         ("quarantine", "restore"),
         ("tasks",),
-        # An overnight run's hooks and its own log calls (ADR-0086) never wait on the account check
-        # or the network: a run that stopped at 3 a.m. because a lock waited on one is a lost night.
-        ("autopilot",),
+        # An overnight run's hooks and its in-run calls (ADR-0086) never wait on the account check or
+        # the network: a run that stopped at 3 a.m. because a lock waited on one is a lost night. Only
+        # those leaves: `start`, `resume`, `report`, `list`, `show` and `resolve` run attended and are gated.
+        *(("autopilot", leaf) for leaf in AUTOPILOT_IN_RUN),
         # Third-party helper tools (ADR-0060): no license value, and the CLI installers run
         # `tools install` before anyone has signed in.
         ("tools",),

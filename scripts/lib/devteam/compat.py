@@ -574,6 +574,12 @@ STORE_NEUTRAL = {
         "`autopilot-runs/` directory (ADR-0086); no declared store shape"
         for leaf in ("arm", "pause", "start", "resume", "defer", "note", "step", "park", "end", "stop-check", "resolve")
     },
+    **{
+        ("autopilot", leaf): "pushes the run branch, merges into it or opens a draft PR of it, as the user's chosen "
+        "option authorized, and logs the action in the machine-local `autopilot-runs/` log (ADR-0086); no declared "
+        "store shape"
+        for leaf in ("push", "merge", "draft-pr")
+    },
     ("docker", "stop"): "brings a bound checkout's compose stack down on the local engine; "
     "it writes no declared store shape and never removes volumes (ADR-0081)",
     ("docker", "clean"): "removes orphan worktree stacks from the local engine with --apply "
