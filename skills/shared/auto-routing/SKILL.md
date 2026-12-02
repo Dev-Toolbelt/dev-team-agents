@@ -65,7 +65,7 @@ A new system in the `gated` docs layout follows `skills/shared/doc-flow/SKILL.md
 
 ## Autonomous Requests
 
-A request to work autonomously, overnight or without being asked is not a route: suggest the devteam `autopilot` command in one line (`/devteam:autopilot` on Claude Code and opencode, `$devteam-autopilot` on Codex), per `skills/shared/autopilot/SKILL.md` § When It Applies. The suggestion never starts a run; only the user's own typed command does.
+A request to work autonomously, overnight or without being asked is not a route: suggest the devteam `autopilot` command in one line (`/devteam:autopilot` on Claude Code and opencode, `$devteam-autopilot` on Codex), per `skills/shared/autopilot/SKILL.md` § When It Applies. The suggestion never starts a run; only the user's own typed command does. This section is outside the `devteam:routing v4` block above, so it is not delivered every turn: it reaches a session only where this skill is loaded, until the routing block v5 follow-up carries it.
 
 ## Test Gate
 

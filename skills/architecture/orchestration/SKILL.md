@@ -39,19 +39,21 @@ Load `skills/shared/interaction-patterns/SKILL.md` for the quiz structure.
    `worktree_base_branch`, `worktree_path`, and `worktree_docker_isolate` values into the
    recommended option's description.
 
-   **Run mode** — a second question in the same `AskUserQuestion` call, with two options:
-   **Attended** and **Autopilot — start after the pre-flight**. The option label starts with the word
-   `Autopilot`, never translated (the hooks arm a run on that prefix); the rest of both labels follows
-   the user's language. Ask it only when all hold: the approved plan has three or more implementation
-   steps, `devteam autopilot status --json` returns no run, and the command does not already default to
+   **Run mode** — a second question in the same `AskUserQuestion` call, offering **Attended** and the
+   three run labels of `skills/shared/autopilot/SKILL.md` § When It Applies, written as that section
+   says. Ask it only when all hold: the approved plan has three or more implementation steps,
+   `devteam autopilot status --json` returns no run, and the command does not already default to
    autopilot (`/devteam:sprint`, `/devteam:architect` and `/devteam:fullstack` run their own pre-flight).
+   `/devteam:backend`, `/devteam:frontend` and `/devteam:mobile` ask it alone once their developer's
+   plan is approved; `/devteam:refactor` on broad scope. Never in `/devteam:plan`, `/devteam:fix`,
+   `/devteam:review`, `/devteam:release-qa` or `/devteam:orchestrate`.
 
 4. Act on the choice:
    - **Isolated worktree** → execute the full worktree setup flow (`skills/shared/worktree/SKILL.md`)
    - **New branch** → ask for a branch name, run `git checkout -b <name>`
    - **Current branch** → proceed directly
    - **Other** → ask the user to describe their approach
-   - **Autopilot** (Run mode) → once the worktree or branch exists, run `skills/shared/autopilot/SKILL.md`
+   - **`Autopilot…`** (Run mode) → once the worktree or branch exists, run `skills/shared/autopilot/SKILL.md`
      § Pre-flight, then its § Start with `--command <the command running this gate>`; execution then
      follows the Autonomous Sprint Protocol below. `Attended` or `Run attended` → continue here
 
