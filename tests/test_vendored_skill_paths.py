@@ -148,16 +148,60 @@ class VendoredSkillPathsTest(unittest.TestCase):
             check = subprocess.run(["bash", "-eo", "pipefail", "-c", self._commit_rule_check()], cwd=tmp,
                                    capture_output=True, text=True, check=False)
             self.assertEqual(check.stdout.splitlines(), ["STALE: commit-rule path"])
-            (tmp / "quarantine").mkdir()
-            fix = subprocess.run(["bash", "-eo", "pipefail", "-c", self._commit_rule_fix()], cwd=tmp,
-                                 env={"QUARANTINE": str(tmp / "quarantine"), "PATH": "/usr/bin:/bin"},
-                                 capture_output=True, text=True, check=False)
+            fix = self._run_fix(tmp, {"QUARANTINE": str(tmp / "quarantine")})
             self.assertEqual(fix.returncode, 0, fix.stderr)
+            self.assertEqual(list((tmp / "sys-tmp").iterdir()), [])  # the temp file is removed
             lines = (tmp / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
             self.assertIn(NEW_COMMIT_LINE, lines)
             self.assertNotIn(OLD_COMMIT_LINE, lines)
             self.assertIn("2. Defer to the project's own pattern first", lines)
             self.assertIn(OLD_COMMIT_LINE, (tmp / "quarantine/CLAUDE.md-commit-rule-path.md").read_text(encoding="utf-8"))
+
+    def _run_fix(self, tmp, env_extra=None):
+        env = {"PATH": "/usr/bin:/bin", "TMPDIR": str(tmp / "sys-tmp")}
+        (tmp / "sys-tmp").mkdir(exist_ok=True)
+        env.update(env_extra or {})
+        return subprocess.run(["bash", "-c", self._commit_rule_fix()], cwd=tmp, env=env,
+                              capture_output=True, text=True, check=False)
+
+    def test_the_fix_never_writes_through_a_planted_temp_link(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self._project(tmp, OLD_COMMIT_LINE)
+            victim = tmp / "victim.txt"
+            victim.write_text("untouched\n", encoding="utf-8")
+            (tmp / "CLAUDE.md.tmp").symlink_to(victim)
+            self._run_fix(tmp)
+            self.assertEqual(victim.read_text(encoding="utf-8"), "untouched\n")
+            self.assertIn(NEW_COMMIT_LINE, (tmp / "CLAUDE.md").read_text(encoding="utf-8").splitlines())
+
+    def test_the_fix_keeps_a_symlinked_claude_md_and_its_mode(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / "AGENTS.md").write_text(
+                "# Project\n<!-- dev-team-agents: commit-rule -->\n" + OLD_COMMIT_LINE + "\n", encoding="utf-8")
+            (tmp / "AGENTS.md").chmod(0o640)
+            (tmp / "CLAUDE.md").symlink_to("AGENTS.md")
+            self._run_fix(tmp)
+            self.assertTrue((tmp / "CLAUDE.md").is_symlink())
+            self.assertIn(NEW_COMMIT_LINE, (tmp / "AGENTS.md").read_text(encoding="utf-8").splitlines())
+            self.assertEqual((tmp / "AGENTS.md").stat().st_mode & 0o777, 0o640)
+
+    def test_the_fix_quarantines_by_default_and_never_rewrites_without_a_copy(self):
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self._project(tmp, OLD_COMMIT_LINE)
+            out = self._run_fix(tmp)  # QUARANTINE unset: the canonical default is used
+            copies = list((tmp / ".dev-team-agents/user-data/legacy").glob("*/CLAUDE.md-commit-rule-path.md"))
+            self.assertEqual(len(copies), 1, out.stderr)
+            self.assertIn("QUARANTINED: ", out.stdout)
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            self._project(tmp, OLD_COMMIT_LINE)
+            (tmp / "blocked").write_text("a file, so mkdir -p under it fails", encoding="utf-8")
+            self._run_fix(tmp, {"QUARANTINE": str(tmp / "blocked" / "q")})
+            self.assertIn(OLD_COMMIT_LINE, (tmp / "CLAUDE.md").read_text(encoding="utf-8").splitlines())
+            self.assertEqual(list((tmp / "sys-tmp").iterdir()), [])
 
     def test_a_vendored_bind_or_an_edited_line_is_left_alone(self):
         for vendored, first in ((True, OLD_COMMIT_LINE), (False, OLD_COMMIT_LINE + " (and our style guide)")):
@@ -182,6 +226,7 @@ class VendoredSkillPathsTest(unittest.TestCase):
 
     def test_no_shipped_file_relies_on_the_vendored_skills_tree_alone(self):
         offenders = []
+        used = set()
         for root in SHIPPED_ROOTS:
             for path in sorted((REPO_ROOT / root).rglob("*")):
                 rel = path.relative_to(REPO_ROOT).as_posix()
@@ -194,9 +239,13 @@ class VendoredSkillPathsTest(unittest.TestCase):
                 for n, line in enumerate(text.splitlines(), 1):
                     if NEEDLE not in line or all(root in line for root in PROVIDER_ROOTS):
                         continue
-                    if not any(rel == f and sub in line for f, sub in ALLOWED):
+                    hits = {(f, sub) for f, sub in ALLOWED if rel == f and sub in line}
+                    used |= hits
+                    if not hits:
                         offenders.append(f"{rel}:{n}")
         self.assertEqual(offenders, [])
+        # An entry that no longer matches anything would silently widen the allowance later.
+        self.assertEqual(ALLOWED - used, set())
 
 
 if __name__ == "__main__":
