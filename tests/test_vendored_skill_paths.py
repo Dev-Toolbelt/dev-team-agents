@@ -16,7 +16,7 @@ from devteam_support import REPO_ROOT
 
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
 
-from devteam import providers  # noqa: E402
+from devteam import providers, versions  # noqa: E402
 
 CHECKS = REPO_ROOT / "skills/shared/setup-health-check/references/checks-list.md"
 DOCS_TEMPLATES = REPO_ROOT / "skills/shared/docs-templates/SKILL.md"
@@ -34,14 +34,18 @@ VENDORED_PATH = ".dev-team-agents/skills/{category}/{name}/SKILL.md"
 # migrations (always vendored), a resolver that only uses the path when it exists, and a
 # protected-path list. A line elsewhere passes only when it is a fallback list naming every
 # provider's own skills path too (see PROVIDER_ROOTS).
+# Keyed on (file, a substring of the allowed line), so a new bad line in the same file still fails.
 ALLOWED = {
-    "skills/shared/migration-v1-to-v2/SKILL.md",
-    "scripts/migrate-to-root.sh",
-    "scripts/install.sh",
-    "scripts/lib/provider-ownership.sh",
-    "scripts/lib/devteam/workflow.py",
+    ("skills/shared/migration-v1-to-v2/SKILL.md", ""),  # the whole v1→v2 migration describes v2
+    ("scripts/migrate-to-root.sh", "# New target:"),
+    ("scripts/install.sh", "conventional-commits/SKILL.md"),  # v2 Commit Rule block
+    ("scripts/lib/provider-ownership.sh", "vendored copy (<project>/.dev-team-agents/skills)"),
+    ("scripts/lib/provider-ownership.sh", '[[ -d "$root/.dev-team-agents/skills" ]]'),
+    ("scripts/lib/provider-ownership.sh", 'target="$root/.dev-team-agents/skills"'),
+    ("scripts/lib/devteam/workflow.py", '".dev-team-agents/skills/",'),  # protected-path entry
+    ("CLAUDE-md/cli.md", "skills link is relative (`../../.dev-team-agents/skills`)"),  # vendored mode
 }
-SHIPPED_ROOTS = ("agents", "commands", "skills", "scripts", "templates", "plugins", "opencode")
+SHIPPED_ROOTS = versions.CORE_TREES + versions.OPTIONAL_TREES
 NEEDLE = ".dev-team-agents/skills"
 # The provider roots of SKILL_PATHS: a line naming the vendored tree is a fallback list only when it
 # names all of them, so a list that forgets one provider still fails the scan.
@@ -110,23 +114,31 @@ class VendoredSkillPathsTest(unittest.TestCase):
                 self.assertIn(path.format(category="shared", name="auto-routing"), cur)
         self.assertIn(VENDORED_PATH.format(category="shared", name="auto-routing"), cur)
 
-    def test_codex_loads_skills_from_its_own_tree(self):
-        notes = json.dumps(json.loads((REPO_ROOT / "scripts/lib/tool-map.json").read_text(encoding="utf-8")))
-        self.assertIn(".codex/skills/dev-team-agents/<category>/<name>/SKILL.md", notes)
+    def test_every_delegated_provider_loads_skills_from_its_own_tree(self):
+        tool_map = json.loads((REPO_ROOT / "scripts/lib/tool-map.json").read_text(encoding="utf-8"))
+        delegated = [p for p in providers.ALL_PROVIDERS if p != "claude"]  # Claude needs no idiom note
+        for provider in delegated:
+            with self.subTest(provider=provider):
+                notes = " ".join(tool_map["providers"][provider]["idiom_notes"])
+                root = SKILL_PATHS[provider].split("{")[0]
+                self.assertIn(root, notes)
+                self.assertNotIn(NEEDLE + "/", notes)
 
     def test_no_shipped_file_relies_on_the_vendored_skills_tree_alone(self):
         offenders = []
         for root in SHIPPED_ROOTS:
             for path in sorted((REPO_ROOT / root).rglob("*")):
                 rel = path.relative_to(REPO_ROOT).as_posix()
-                if not path.is_file() or rel.startswith("skills/third-party/") or rel in ALLOWED:
+                if not path.is_file() or rel.startswith("skills/third-party/"):
                     continue
                 try:
                     text = path.read_text(encoding="utf-8")
                 except (UnicodeDecodeError, OSError):
                     continue
                 for n, line in enumerate(text.splitlines(), 1):
-                    if NEEDLE in line and not all(root in line for root in PROVIDER_ROOTS):
+                    if NEEDLE not in line or all(root in line for root in PROVIDER_ROOTS):
+                        continue
+                    if not any(rel == f and sub in line for f, sub in ALLOWED):
                         offenders.append(f"{rel}:{n}")
         self.assertEqual(offenders, [])
 
