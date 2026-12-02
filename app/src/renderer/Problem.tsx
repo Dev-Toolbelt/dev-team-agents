@@ -77,6 +77,16 @@ export function Loading({ what }: { what: string }) {
   );
 }
 
+/** The `Suspense` fallback of a screen whose code is split into its own chunk. */
+export function LoadingScreen({ what }: { what: string }) {
+  return (
+    <p className="flex items-center gap-2 py-8 text-sm text-muted-foreground" role="status">
+      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+      Loading {what}…
+    </p>
+  );
+}
+
 export function Empty({ children }: { children: React.ReactNode }) {
   return <p className="py-8 text-sm text-muted-foreground">{children}</p>;
 }

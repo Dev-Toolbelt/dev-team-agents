@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { Suspense, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import {
   Activity,
   Bot,
@@ -30,13 +30,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Hint } from '@/components/ui/tooltip';
-import { Empty } from '../Problem.js';
+import { ErrorBoundary, lazyScreen } from '../ErrorBoundary.js';
+import { Empty, LoadingScreen } from '../Problem.js';
 import { destinationOf, openTaskLink as openLink } from '../taskLinks.js';
 import { LINK_BUTTON_CLASS, PrBadge } from './PrBadge.js';
 import { useOnDeactivate } from '../useOnDeactivate.js';
 import { NO_TABS, closeTab, moveTab, openTab, pruneTabs, type BoardTabs as TabsState } from '../boardTabs.js';
 import { BoardTabs, panelId, tabId } from './BoardTabs.js';
-import { Canvas, type BoardCardRef } from './Canvas.js';
+import type { BoardCardRef } from './Canvas.js';
 import {
   PERIODS,
   basename,
@@ -81,6 +82,9 @@ import {
   type BoardWorktree,
   type OpenTaskLinkRequest,
 } from '../../shared/api.js';
+
+// Split into its own chunk with React Flow: the canvas mounts only after its first open.
+const Canvas = lazyScreen(() => import('./Canvas.js').then((module) => module.Canvas));
 
 const EMPTY_FEED: BoardFeed = { status: 'starting', detail: null, projects: [] };
 const DEFAULT_SETTINGS: BoardSettings = {
@@ -745,17 +749,22 @@ function ProjectPanel({
       </div>
       {canvasMounted ? (
         <div hidden={mode !== 'canvas'}>
-          <Canvas
-            project={project}
-            period={period}
-            retentionHours={settings.doneRetentionHours}
-            clock={clock}
-            active={active && mode === 'canvas'}
-            onShowOnBoard={(card) => {
-              setReveal((was) => ({ ...card, nonce: (was?.nonce ?? 0) + 1 }));
-              setMode('board');
-            }}
-          />
+          {/* Its own boundary: a canvas chunk that fails to load costs the canvas, not the board. */}
+          <ErrorBoundary label="The canvas">
+            <Suspense fallback={<LoadingScreen what="the canvas" />}>
+              <Canvas
+                project={project}
+                period={period}
+                retentionHours={settings.doneRetentionHours}
+                clock={clock}
+                active={active && mode === 'canvas'}
+                onShowOnBoard={(card) => {
+                  setReveal((was) => ({ ...card, nonce: (was?.nonce ?? 0) + 1 }));
+                  setMode('board');
+                }}
+              />
+            </Suspense>
+          </ErrorBoundary>
         </div>
       ) : null}
     </div>

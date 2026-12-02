@@ -1,4 +1,4 @@
-import { Component, createRef, type ErrorInfo, type ReactNode } from 'react';
+import { Component, createRef, lazy, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -16,6 +16,31 @@ import { Button } from '@/components/ui/button';
  * `resetKey` does the same automatically when it changes, so a boundary does not stay
  * failed after the user has moved on to something else.
  */
+/**
+ * `React.lazy` for a screen split into its own chunk, rendered inside an `ErrorBoundary`.
+ *
+ * React caches a rejected import, so with plain `lazy` a chunk that failed to load (its
+ * hashed file replaced by an update) would fail again on every "Try again". A failure here
+ * swaps in a fresh `lazy`, so the next render imports again.
+ */
+export function lazyScreen<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
+  const fresh = () =>
+    lazy(() =>
+      load().then(
+        (component) => ({ default: component }),
+        (error: unknown) => {
+          current = fresh();
+          throw error;
+        },
+      ),
+    );
+  let current = fresh();
+  return function LazyScreen(props: P) {
+    const Current = current as ComponentType<P>;
+    return <Current {...props} />;
+  };
+}
+
 interface Props {
   readonly children: ReactNode;
   /** Names what failed, in the fallback: "The Skills screen" reads better than "Something". */

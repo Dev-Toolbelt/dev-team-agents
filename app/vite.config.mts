@@ -32,11 +32,15 @@ export default defineConfig({
       output: {
         // Vendor code changes on a dependency bump, app code on every commit: separate
         // chunks keep each one under the 500 kB warning limit instead of raising it.
+        // Screens that mount only on demand (canvas, new-project flow, Catalog, Skills) are
+        // `React.lazy` imports, and React Flow, which only the canvas uses, gets its own
+        // chunk so it loads with the canvas rather than at startup.
         manualChunks(id) {
           if (!id.includes('/node_modules/')) return undefined;
           if (/\/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react';
           if (/\/node_modules\/(radix-ui|@radix-ui|@floating-ui)\//.test(id)) return 'vendor-radix';
           if (id.includes('/node_modules/lucide-react/')) return 'vendor-icons';
+          if (/\/node_modules\/(@xyflow|d3-[a-z-]+|classcat|zustand)\//.test(id)) return 'vendor-flow';
           return 'vendor';
         },
       },

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FolderSync, Plus, RefreshCw } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -17,7 +17,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Hint } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { Empty, Loading, Problem } from '../Problem.js';
+import { ErrorBoundary, lazyScreen } from '../ErrorBoundary.js';
+import { Empty, Loading, LoadingScreen, Problem } from '../Problem.js';
 import { ProjectList, useProjectSyncs } from './ProjectList.js';
 import { basename, displayName, settingsButtonId } from './ProjectRow.js';
 import { ProjectSettings } from './ProjectSettings.js';
@@ -26,7 +27,6 @@ import { runToolsInstall } from '../toolsInstall.js';
 import { toastFailure, toastInfo, toastPartialFailure, toastResult } from '../toasts.js';
 import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon, providerChoiceLabel } from '../providers/ProviderIcon.js';
-import { NewProjectFlow } from '../newProject/NewProjectFlow.js';
 import { NewProjectMenu } from '../newProject/NewProjectMenu.js';
 import { RunBanner } from '../newProject/RunBanner.js';
 import { COPY as NEW_PROJECT_COPY } from '../newProject/copy.js';
@@ -52,6 +52,9 @@ import type {
   SyncAllReport,
   ProjectRecord,
 } from '../../shared/api.js';
+
+// Split into its own chunk: the new-project flow loads only when it is opened.
+const NewProjectFlow = lazyScreen(() => import('../newProject/NewProjectFlow.js').then((module) => module.NewProjectFlow));
 
 /** A bound project as the bind dialog needs it: where it is, and what the list calls it. */
 interface BoundDirectory {
@@ -206,25 +209,31 @@ export function Projects({
 
   if (flow !== null) {
     return (
-      <NewProjectFlow
-        view={flow}
-        list={workflows}
-        runs={runs}
-        onClose={() => {
-          setFlow(null);
-          returnFocus.current = true;
-          reload();
-        }}
-        onStarted={openRun}
-        onOpenIntegrations={
-          onOpenIntegrations === undefined
-            ? undefined
-            : () => {
-                setFlow(null);
-                onOpenIntegrations();
-              }
-        }
-      />
+      // Its own boundary: a flow chunk that fails to load must not unmount Projects and
+      // drop the runs it is tracking.
+      <ErrorBoundary label="The new-project flow">
+        <Suspense fallback={<LoadingScreen what="the new-project flow" />}>
+          <NewProjectFlow
+            view={flow}
+            list={workflows}
+            runs={runs}
+            onClose={() => {
+              setFlow(null);
+              returnFocus.current = true;
+              reload();
+            }}
+            onStarted={openRun}
+            onOpenIntegrations={
+              onOpenIntegrations === undefined
+                ? undefined
+                : () => {
+                    setFlow(null);
+                    onOpenIntegrations();
+                  }
+            }
+          />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
 

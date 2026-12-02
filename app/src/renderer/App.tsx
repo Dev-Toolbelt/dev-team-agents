@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { CircleAlert, Lock, ShieldAlert } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import { Hint } from '@/components/ui/tooltip';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Board } from './screens/Board.js';
-import { Catalog } from './screens/Catalog.js';
 import { Integrations } from './screens/Integrations.js';
 import { Projects } from './screens/Projects.js';
 import { NavMenu, type NavMenuItem } from './NavMenu.js';
@@ -18,9 +17,8 @@ import { AccountGate, useAppUnlocked } from './account/AccountGate.js';
 import { AccountMenu } from './account/AccountMenu.js';
 import { AccountProvider } from './account/AccountContext.js';
 import { Profile } from './account/Profile.js';
-import { Skills } from './screens/Skills.js';
-import { ErrorBoundary } from './ErrorBoundary.js';
-import { Loading } from './Problem.js';
+import { ErrorBoundary, lazyScreen } from './ErrorBoundary.js';
+import { Loading, LoadingScreen } from './Problem.js';
 import { InstallCliButton } from './InstallCliButton.js';
 import { Onboarding } from './onboarding/Onboarding.js';
 import { shouldRun } from './onboarding/steps.js';
@@ -42,6 +40,10 @@ import type {
   HandshakeView,
   OperationResult,
 } from '../shared/api.js';
+
+// Split into their own chunks: neither tab is mounted until it is opened.
+const Catalog = lazyScreen(() => import('./screens/Catalog.js').then((module) => module.Catalog));
+const Skills = lazyScreen(() => import('./screens/Skills.js').then((module) => module.Skills));
 
 /**
  * The shell: which CLI was resolved, what the compatibility handshake said, and the
@@ -301,12 +303,16 @@ export function App() {
                     named here, since Radix would label it by a trigger that does not exist. */}
                 <TabsContent value="catalog" aria-label="Catalog" className="pt-4">
                   <ErrorBoundary label="The Catalog screen">
-                    <Catalog />
+                    <Suspense fallback={<LoadingScreen what="the Catalog" />}>
+                      <Catalog />
+                    </Suspense>
                   </ErrorBoundary>
                 </TabsContent>
                 <TabsContent value="skills" aria-label="Global Skills" className="pt-4">
                   <ErrorBoundary label="The Global Skills screen">
-                    <Skills environment={environment} />
+                    <Suspense fallback={<LoadingScreen what="Global Skills" />}>
+                      <Skills environment={environment} />
+                    </Suspense>
                   </ErrorBoundary>
                 </TabsContent>
                 {/* Kept mounted: a typed token or an edited account field is a draft. */}
