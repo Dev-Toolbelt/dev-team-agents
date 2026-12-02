@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { CheckCircle2, ChevronRight, CircleSlash, Loader2, XCircle, type LucideIcon } from 'lucide-react';
+import { CheckCircle2, ChevronRight, CircleSlash, Loader2, Lock, XCircle, type LucideIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -47,50 +47,53 @@ export const StepCard = memo(function StepCard({
   onRetryDocuments: (stepId: string) => void;
 }) {
   const bodyId = `step-body-${step.id}`;
-  // A step that has not started reads as inactive: a dashed, flat card with a muted title. It is
-  // still a control, so its text keeps a readable contrast (no opacity on the card), and it comes
-  // back to full strength under the pointer, with keyboard focus, and while the reader has it open.
-  const inactive = step.status === 'pending' && !open;
+  // A step that has not started is locked: there is nothing in it to open yet. It reads as a
+  // dashed, flat card with a lock in place of the chevron and a muted title, and it is not a
+  // control (no button, so no tab stop and nothing announced as expandable).
+  const locked = step.status === 'pending';
+  const expanded = open && !locked;
+  const header = (
+    <>
+      {locked ? (
+        <Lock className="size-4 shrink-0 text-muted-foreground opacity-60" aria-hidden="true" />
+      ) : (
+        <ChevronRight className={cn('size-4 shrink-0 motion-safe:transition-transform', expanded && 'rotate-90')} aria-hidden="true" />
+      )}
+      <span className="w-5 shrink-0 text-sm text-muted-foreground">{index + 1}.</span>
+      <span className={cn('min-w-0 flex-1 text-sm font-medium', locked && 'text-muted-foreground')}>{step.title}</span>
+      {step.approx_minutes !== null && !isApproval ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{COPY.run.minutes(step.approx_minutes)}</span> : null}
+      <Elapsed step={step} />
+      <StepStatus status={step.status} approval={isApproval} />
+    </>
+  );
   return (
     <li
       className={cn(
         'group rounded-md border bg-card motion-safe:transition-colors',
         step.status === 'running' && 'border-primary/50',
         step.status === 'done' && 'border-emerald-600/50 dark:border-emerald-400/50',
-        inactive && 'border-dashed bg-transparent hover:bg-card focus-within:bg-card',
+        locked && 'border-dashed bg-transparent',
       )}
     >
       <h3>
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={open ? bodyId : undefined}
-          onClick={() => onToggle(step.id, !open)}
-          className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
-          <ChevronRight
-            className={cn(
-              'size-4 shrink-0 motion-safe:transition-transform',
-              open && 'rotate-90',
-              inactive && 'opacity-50 group-hover:opacity-100 group-focus-within:opacity-100',
-            )}
-            aria-hidden="true"
-          />
-          <span className="w-5 shrink-0 text-sm text-muted-foreground">{index + 1}.</span>
-          <span
-            className={cn(
-              'min-w-0 flex-1 text-sm font-medium',
-              inactive && 'text-muted-foreground group-hover:text-foreground group-focus-within:text-foreground',
-            )}
+        {locked ? (
+          <div className="flex w-full cursor-not-allowed items-center gap-3 px-3 py-2.5 text-left select-none">
+            {header}
+            <span className="sr-only">{COPY.run.locked}</span>
+          </div>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={expanded ? bodyId : undefined}
+            onClick={() => onToggle(step.id, !open)}
+            className="flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
-            {step.title}
-          </span>
-          {step.approx_minutes !== null && !isApproval ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{COPY.run.minutes(step.approx_minutes)}</span> : null}
-          <Elapsed step={step} />
-          <StepStatus status={step.status} approval={isApproval} />
-        </button>
+            {header}
+          </button>
+        )}
       </h3>
-      {open ? (
+      {expanded ? (
         <div id={bodyId} className="space-y-4 border-t px-4 py-3">
           {step.message !== null && step.message !== '' ? <p className="text-sm whitespace-pre-wrap break-words">{step.message}</p> : null}
           {step.substeps.length > 0 ? (

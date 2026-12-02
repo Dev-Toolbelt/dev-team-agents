@@ -25,7 +25,7 @@ import { Loading, Problem } from '../Problem.js';
 import { PinDialog, UnbindDialog } from './ProjectDialogs.js';
 import { HealthCheckButton, HealthCheckResult, useProjectHealthCheck } from './ProjectHealthCheck.js';
 import { ProjectIntegrations } from './ProjectIntegrations.js';
-import { ProjectNameField } from './ProjectNameField.js';
+import { EditableProjectTitle } from './EditableProjectTitle.js';
 import { basename } from './ProjectRow.js';
 import { ProjectPlugins } from './ProjectPlugins.js';
 import { ProjectDockerEnvironment } from './ProjectDockerEnvironment.js';
@@ -412,9 +412,15 @@ export function ProjectSettings({
       <BackNav to="Projects" onBack={requestBack} />
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="settings-heading" ref={headingRef} tabIndex={-1} className="text-base font-semibold outline-none">
-            {name} <span className="font-normal text-muted-foreground">· Settings</span>
-          </h2>
+          <EditableProjectTitle
+            projectId={projectId}
+            folderName={basename(project.path)}
+            storedName={storedName}
+            onRenamed={onRenamed ?? (() => undefined)}
+            headingId="settings-heading"
+            headingRef={headingRef}
+            suffix={<span className="font-normal text-muted-foreground"> · Settings</span>}
+          />
           <p className="truncate font-mono text-xs text-muted-foreground" title={project.path}>
             {project.path}
           </p>
@@ -454,7 +460,6 @@ export function ProjectSettings({
           </WriteButton>
         </div>
       </div>
-      <ProjectNameField projectId={projectId} folderName={basename(project.path)} storedName={storedName} onRenamed={onRenamed ?? (() => undefined)} />
       <HealthCheckResult running={healthCheck.running} result={healthCheck.result} />
     </header>
   );

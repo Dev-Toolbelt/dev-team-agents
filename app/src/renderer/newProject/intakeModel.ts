@@ -31,6 +31,8 @@ export function repositoryProblem(value: string): 'empty' | 'invalid' | null {
 /** Everything the person has filled in so far. */
 export interface IntakeDraft {
   readonly path: string | null;
+  /** The project's name in this app (`renameProject`), saved once the run has bound the folder; blank means the folder's name. */
+  readonly name: string;
   readonly provider: Provider | null;
   readonly repository: string;
   readonly visibility: WorkflowVisibility;
@@ -44,6 +46,7 @@ export interface IntakeDraft {
 
 export const EMPTY_DRAFT: IntakeDraft = {
   path: null,
+  name: '',
   provider: null,
   repository: '',
   visibility: 'private',

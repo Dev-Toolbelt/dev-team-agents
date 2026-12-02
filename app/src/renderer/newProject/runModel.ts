@@ -101,7 +101,7 @@ export function snapshotFromRecord(projectPath: string, record: WorkflowRunRecor
       : needsInput !== undefined
         ? { reason: 'needs-input' as const, failed_step: needsInput.id }
         : { reason: 'stdin-closed' as const, failed_step: null };
-  return {
+  const base: WorkflowSnapshot = {
     projectPath,
     workflow: record.workflow,
     run_id: record.run_id,
@@ -112,6 +112,10 @@ export function snapshotFromRecord(projectPath: string, record: WorkflowRunRecor
     approval: waiting?.choices !== undefined ? { step: waiting.id, choices: waiting.choices, ...(waiting.preview !== undefined ? { preview: waiting.preview } : {}) } : null,
     problem: null,
   };
+  // What each step reported while it ran, kept by the record: replayed through the live reducer so
+  // a reopened run reads like the one that was watched. A step the definition dropped is skipped.
+  const replayed = record.steps.flatMap((step) => step.events);
+  return replayed.reduce((snapshot, event) => applyEvent(snapshot, event), base);
 }
 
 /**

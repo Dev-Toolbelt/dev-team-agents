@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { FolderOpen, Loader2, Play } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import { WORKFLOW_INPUT_LIMITS, type WorkflowDefinition, type WorkflowSnapshot, type WorkflowVisibility } from '../../shared/api.js';
+import { PROJECT_NAME_MAX_LENGTH, WORKFLOW_INPUT_LIMITS, projectNameProblem, type WorkflowDefinition, type WorkflowSnapshot, type WorkflowVisibility } from '../../shared/api.js';
 import { BackNav } from '../BackNav.js';
+import { basename as basenameOf } from '../screens/ProjectRow.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { toastRefusal } from '../toasts.js';
 import { InputPicker } from './InputPicker.js';
@@ -54,7 +56,8 @@ export function IntakeScreen({
 }: {
   definition: WorkflowDefinition;
   onBack: () => void;
-  onStarted: (snapshot: WorkflowSnapshot) => void;
+  /** `name` is what the person typed for the project, trimmed; `''` keeps the folder's name. */
+  onStarted: (snapshot: WorkflowSnapshot, name: string) => void;
   onOpenIntegrations: (() => void) | undefined;
 }) {
   const [draft, setDraft] = useState<IntakeDraft>(EMPTY_DRAFT);
@@ -64,6 +67,10 @@ export function IntakeScreen({
 
   const owners = useRepositoryOwners();
   const request = toRequest(definition, draft);
+  const nameId = useId();
+  const nameErrorId = useId();
+  const trimmedName = draft.name.trim();
+  const nameProblem = trimmedName === '' ? null : projectNameProblem(draft.name);
   const [detectAttempt, setDetectAttempt] = useState(0);
   const asking = toPreflightRequest(definition, draft);
   const preflight = usePreflight(asking);
@@ -131,11 +138,11 @@ export function IntakeScreen({
   }
 
   async function start() {
-    if (request === null || starting) return;
+    if (request === null || nameProblem !== null || starting) return;
     setStarting(true);
     try {
       const answer = await window.devteam.workflowStart(request);
-      if (answer.started) onStarted(answer.snapshot);
+      if (answer.started) onStarted(answer.snapshot, trimmedName);
       else toastRefusal(COPY.intake.startRefused, answer.message, 'workflow-start');
     } catch (error) {
       toastRefusal(COPY.intake.startRefused, String(error), 'workflow-start');
@@ -171,6 +178,25 @@ export function IntakeScreen({
               {draft.path ?? COPY.intake.folder.none}
             </p>
           </div>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={nameId}>{COPY.intake.name.label}</Label>
+          <Input
+            id={nameId}
+            value={draft.name}
+            maxLength={PROJECT_NAME_MAX_LENGTH}
+            disabled={starting}
+            placeholder={draft.path === null ? undefined : basenameOf(draft.path)}
+            aria-invalid={nameProblem !== null}
+            aria-describedby={nameErrorId}
+            onChange={(event) => {
+              const name = event.target.value;
+              setDraft((previous) => ({ ...previous, name }));
+            }}
+          />
+          <p id={nameErrorId} className={nameProblem !== null ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
+            {nameProblem ?? COPY.intake.name.note}
+          </p>
         </div>
         <div className="flex flex-wrap items-start gap-4">
           <RepositoryField
@@ -306,7 +332,7 @@ export function IntakeScreen({
         <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">
           {waiting === 0 ? '' : COPY.intake.checks.summary(waiting)}
         </p>
-        <Button type="button" disabled={request === null || !preflight.ready || starting} onClick={() => void start()}>
+        <Button type="button" disabled={request === null || nameProblem !== null || !preflight.ready || starting} onClick={() => void start()}>
           {starting ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
           {starting ? COPY.intake.starting : COPY.intake.start}
         </Button>
