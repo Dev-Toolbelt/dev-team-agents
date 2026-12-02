@@ -181,8 +181,14 @@
       "artifacts": [
         {
           "beside": "brand-guide",
-          "path": "og-image/og-image.png",
+          "path": "og-image",
           "key": "og-image"
+        },
+        {
+          "beside": "brand-guide",
+          "path": "og-image/og-image.png",
+          "key": "og-image-png",
+          "show": false
         },
         {
           "beside": "brand-guide",
@@ -223,7 +229,8 @@
       ],
       "artifacts": [
         {
-          "doc": "layout-proposals"
+          "doc": "layout-proposals",
+          "inline": false
         },
         {
           "beside": "layout-proposals",

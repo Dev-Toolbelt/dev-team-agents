@@ -1271,6 +1271,18 @@ def cmd_workflow_answer(args, emitter):
 
 
 def cmd_workflow_status(args, emitter):
+    if args.all:
+        if args.path:
+            raise UsageError("--all and --path cannot be combined", hint="devteam workflow status --all")
+        result = workflow.status_all(registry.entries())
+        if not result["runs"]:
+            return result, "no workflow run recorded in a registered project"
+        return result, "\n".join(
+            "{:<40} {:<12} {:<12} {}/{}{}".format(row["path"], row["workflow"] or "?", row["status"] or "?",
+                                                 row["steps_done"], row["steps_total"],
+                                                 "  resumable" if row["resumable"] else "")
+            for row in result["runs"]
+        )
     result = workflow.status(project.resolve_root(args.path))
     run = result["run"]
     if run is None:
@@ -2390,6 +2402,8 @@ def build_parser():
     workflow_answer.set_defaults(func=cmd_workflow_answer)
     workflow_status = leaf(workflow_parser, "status", help="the stored run record of a project")
     workflow_status.add_argument("--path", help="the project (default: the current directory)")
+    workflow_status.add_argument("--all", action="store_true",
+                                 help="one row per registered project that holds a run record")
     workflow_status.set_defaults(func=cmd_workflow_status)
     workflow_artifact = leaf(workflow_parser, "artifact", help="the documents a finished step produced")
     workflow_artifact.add_argument("step", help="a step id")
