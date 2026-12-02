@@ -2216,6 +2216,8 @@ export interface DevteamBridge {
   readonly workflowSnapshot: (projectPath: string) => Promise<WorkflowSnapshot | null>;
   /** `workflow status`: the stored record of the folder's last run, across app launches. */
   readonly workflowStatus: (projectPath: string) => Promise<OperationResult<WorkflowStatus>>;
+  /** `workflow status --all`: the registered projects that hold a run, each folder offered for the workflow calls. */
+  readonly workflowRuns: () => Promise<OperationResult<WorkflowRunRows>>;
   /** `workflow artifact`: the documents a step produced. */
   readonly workflowArtifact: (projectPath: string, step: string) => Promise<OperationResult<WorkflowArtifacts>>;
   /** Shows one artifact in the OS file manager. */
@@ -3040,6 +3042,8 @@ export interface WorkflowRecordStep {
   /** On an approval step: what the person may choose from. */
   readonly choices?: readonly WorkflowApprovalChoice[];
   readonly preview?: WorkflowApprovalPreview;
+  /** What the step reported while it ran (activity, substeps, findings), kept by the record; empty when it kept none. */
+  readonly events: readonly WorkflowEvent[];
 }
 
 /** The stored record of a folder's last run. Holds no token and no file content. */
@@ -3056,6 +3060,27 @@ export interface WorkflowRunRecord {
   /** The decision recorded for each approval step, by step id. */
   readonly answers: Readonly<Record<string, WorkflowRecordedAnswer>>;
   readonly steps: readonly WorkflowRecordStep[];
+  /** Whether `workflow run --resume` continues this run: not finished, or recorded by an older version of the workflow. */
+  readonly resumable: boolean;
+}
+
+/** One registered project that holds a run record (`workflow status --all`). */
+export interface WorkflowRunRow {
+  readonly project_id: string;
+  readonly path: string;
+  readonly workflow: string | null;
+  readonly run_id: string | null;
+  readonly status: string | null;
+  readonly resumable: boolean;
+  readonly steps_done: number;
+  readonly steps_total: number;
+  readonly started_at: number | null;
+  readonly finished_at: number | null;
+}
+
+/** `workflow status --all`. */
+export interface WorkflowRunRows {
+  readonly runs: readonly WorkflowRunRow[];
 }
 
 /** What `workflow answer` stored for an approval step. */
@@ -3224,6 +3249,7 @@ export const CHANNELS = {
   workflowAnswer: 'devteam:workflow-answer',
   workflowSnapshot: 'devteam:workflow-snapshot',
   workflowStatus: 'devteam:workflow-status',
+  workflowRuns: 'devteam:workflow-runs',
   workflowArtifact: 'devteam:workflow-artifact',
   revealWorkflowArtifact: 'devteam:reveal-workflow-artifact',
   openWorkflowArtifact: 'devteam:open-workflow-artifact',

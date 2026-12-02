@@ -3,7 +3,11 @@
  *
  * Same door as `ipc.ts`: every channel goes through `trustedHandler`, every argument from the
  * renderer is re-checked here (a type is a compile-time claim, and this is a process boundary),
- * and **the renderer never names a path**. A folder is one `chooseWorkflowFolder` handed back; a
+ * and **the renderer never names a path**. A folder is one `chooseWorkflowFolder` handed back, or,
+ * for the calls on an existing run only (status, snapshot, resume, answer, stop and the artifact
+ * actions), a resumable run's folder `workflowRuns` listed from the CLI's registry (ADR-0086 § 4):
+ * starting a new run (detect, preflight, start) still needs the dialog, the one choice a renderer
+ * cannot make by itself. A
  * client file is an id `chooseWorkflowInputs` handed back, resolved to its path here and checked
  * again (a regular file, the input's extension, the size caps) at the moment it is used; an
  * artifact is opened only at a path the CLI itself returned for that project's step, proven to be
@@ -27,6 +31,7 @@ import {
   workflowAnswer,
   workflowPreflight,
   workflowStatus,
+  workflowRuns,
   WORKFLOW_INPUT_KEY,
   WORKFLOW_NAME,
   WORKFLOW_OPTION_KEY,
@@ -60,6 +65,7 @@ import {
   type WorkflowSnapshot,
   type WorkflowStartAnswer,
   type WorkflowStatus,
+  type WorkflowRunRows,
 } from '../shared/api.js';
 import { filePreviewKind, kindOfName, wantsThumbnail, type FilePreviewKind } from '../shared/fileKinds.js';
 import { PROVIDERS, type Provider } from '../shared/providers.js';
@@ -330,6 +336,7 @@ export interface WorkflowHandlers {
   readonly workflowAnswer: (projectPath: unknown, step: unknown, choice: unknown, notes: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowSnapshot: (projectPath: unknown) => Promise<WorkflowSnapshot | null>;
   readonly workflowStatus: (projectPath: unknown) => Promise<OperationResult<WorkflowStatus>>;
+  readonly workflowRuns: () => Promise<OperationResult<WorkflowRunRows>>;
   readonly workflowArtifact: (projectPath: unknown, step: unknown) => Promise<OperationResult<WorkflowArtifacts>>;
   readonly revealWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown) => Promise<WorkflowActionAnswer>;
   readonly openWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown) => Promise<WorkflowActionAnswer>;
@@ -342,6 +349,8 @@ export interface WorkflowHandlers {
 export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers {
   /** Folders `chooseWorkflowFolder` has handed back this session, by resolved path. */
   const offered = new Set<string>();
+  /** Folders of resumable runs `workflowRuns` listed this session: accepted for an existing run only. */
+  const listed = new Set<string>();
   const files = new Map<string, RememberedFile>();
   let definitions: readonly WorkflowDefinition[] | null = null;
   const thumbnailSlot = limiter(WORKFLOW_THUMBNAIL_CONCURRENCY, WORKFLOW_PREVIEW_MAX_QUEUED);
@@ -362,7 +371,11 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     return dataUrl === QUEUE_FULL ? null : dataUrl;
   };
 
+  /** A folder for the calls on an existing run: one the dialog handed back, or a listed resumable run's. */
   const folderOf = (path: unknown): string | null =>
+    typeof path === 'string' && path !== '' && (offered.has(resolve(path)) || listed.has(resolve(path))) ? resolve(path) : null;
+  /** A folder a new run may start in: only one the dialog handed back. */
+  const pickedFolderOf = (path: unknown): string | null =>
     typeof path === 'string' && path !== '' && offered.has(resolve(path)) ? resolve(path) : null;
 
   function remember(entry: RememberedFile): string {
@@ -691,7 +704,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     // The tools on this machine, for a folder this flow's own picker handed back. `detectProject`
     // answers the same question for the bind flow and checks that flow's folders, not these.
     workflowDetect: async (projectPath) => {
-      const folder = folderOf(projectPath);
+      const folder = pickedFolderOf(projectPath);
       if (folder === null) return refusedResult('detect', NOT_OFFERED);
       const ctx = await deps.context();
       if (ctx === null) return NO_CLI;
@@ -701,7 +714,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     workflowPreflight: async (raw) => {
       const request = parseWorkflowRequest(raw, true);
       if (typeof request === 'string') return refusedResult('workflow preflight', request);
-      const folder = folderOf(request.path);
+      const folder = pickedFolderOf(request.path);
       if (folder === null) return refusedResult('workflow preflight', NOT_OFFERED);
       const ctx = await deps.context();
       if (ctx === null) return NO_CLI;
@@ -713,7 +726,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     workflowStart: async (raw): Promise<WorkflowStartAnswer> => {
       const request = parseWorkflowRequest(raw);
       if (typeof request === 'string') return { started: false, message: request };
-      const folder = folderOf(request.path);
+      const folder = pickedFolderOf(request.path);
       if (folder === null) return { started: false, message: NOT_OFFERED };
       if (deps.supervisor.isRunning(folder))
         return {
@@ -798,6 +811,16 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     workflowSnapshot: (projectPath) => {
       const folder = folderOf(projectPath);
       return Promise.resolve(folder === null ? null : deps.supervisor.snapshot(folder));
+    },
+
+    workflowRuns: async () => {
+      const ctx = await deps.context();
+      if (ctx === null) return NO_CLI;
+      const result = await workflowRuns(ctx);
+      // The CLI's own registry named these folders. A resumable run's becomes one the calls on an
+      // existing run accept; a new run still needs the dialog. The renderer never names a path itself.
+      if (result.ok) for (const row of result.data.runs) if (row.resumable && isAbsolute(row.path)) listed.add(resolve(row.path));
+      return result;
     },
 
     workflowStatus: async (projectPath) => {
@@ -889,6 +912,7 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   );
   handle(CHANNELS.workflowSnapshot, (_event, path: unknown) => handlers.workflowSnapshot(path));
   handle(CHANNELS.workflowStatus, (_event, path: unknown) => handlers.workflowStatus(path));
+  handle(CHANNELS.workflowRuns, () => handlers.workflowRuns());
   handle(CHANNELS.workflowArtifact, (_event, path: unknown, step: unknown) => handlers.workflowArtifact(path, step));
   handle(CHANNELS.revealWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown) =>
     handlers.revealWorkflowArtifact(path, step, key),

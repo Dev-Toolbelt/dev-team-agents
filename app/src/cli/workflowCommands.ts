@@ -65,7 +65,8 @@ export const WORKFLOW_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
   },
   // The operand is the approval step's id; `--choice` is one of the ids the `approval` event listed.
   'workflow answer': { operands: 1, flags: { '--choice': 'value', '--notes': 'value', '--path': 'value' } },
-  'workflow status': { operands: 0, flags: { '--path': 'value' } },
+  // `--all`: one row per registered project that holds a run record (the resume picker).
+  'workflow status': { operands: 0, flags: { '--path': 'value', '--all': 'bare' } },
   // The operand is a step id.
   'workflow artifact': { operands: 1, flags: { '--path': 'value' } },
   // The operand is a step id. `--to` is the absolute destination; it never leaves the main process.
