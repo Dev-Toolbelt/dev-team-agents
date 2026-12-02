@@ -496,7 +496,7 @@ for f in CLAUDE.md AGENTS.md; do grep -qF '<!-- devteam:routing v4 -->' "$f" 2>/
 | `<!-- dev-team-agents: commit-rule -->` marker present | Auto-fix: append the Commit Rule block (see fix-patterns.md) — without it, direct-prompt commits never load `conventional-commits` or show the Work Summary Table, since only `/devteam:commit` wires that in directly |
 | No `STALE: planning-routing in <file>` (`CLAUDE.md` or `AGENTS.md`) — the v1 `### Auto-Routing: Planning` section that spawns three planning agents in parallel | Auto-fix when the section is unedited, else WARN with the merge (see fix-patterns.md) — left alone, a plain-language planning request skips the `/devteam:plan` sequence |
 | No `STALE: verbose routing in <file>` — a pre-v3 section with per-agent `####` keyword/file lists (~100 lines loaded on every turn) instead of the compact v3 tables | Auto-fix when unedited, else WARN with the merge (see fix-patterns.md § compact routing). Run after the planning-routing fix, so a v1 section is first brought to v2 |
-| No `STALE: routing v3 in <file>` — a v3 section, which lacks the delivery-confirmation line of v4 | Auto-fix when unedited, else WARN with the merge (see fix-patterns.md § v3 routing) |
+| No `STALE: routing v3 in <file>` — a v3 section, which lacks the delivery-confirmation line of v4 and the autonomous-request line of v5 | Auto-fix when unedited, else WARN with the merge (see fix-patterns.md § v3 routing) |
 | No `STALE: routing v4 in <file>` — a v4 section, which lacks the autonomous-request line of v5 | Auto-fix when unedited, else WARN with the merge (see fix-patterns.md § v4 routing) |
 
 ## Category 7 — .gitignore
