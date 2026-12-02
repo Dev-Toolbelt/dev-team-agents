@@ -10,6 +10,9 @@ specialized subagents via the Task tool. The orchestrator never writes implement
 Whoever runs the main session applies it: a command that orchestrates, or the `orchestrator`
 persona (`agents/orchestrator.md`), which is never itself a spawn target.
 
+While an autopilot run is active (`devteam autopilot status --json` returns a run), also load
+`skills/shared/autopilot/SKILL.md`: it decides every interruption the sections below would ask about.
+
 ---
 
 ## Execution Strategy Gate
@@ -36,11 +39,21 @@ Load `skills/shared/interaction-patterns/SKILL.md` for the quiz structure.
    `worktree_base_branch`, `worktree_path`, and `worktree_docker_isolate` values into the
    recommended option's description.
 
+   **Run mode** — a second question in the same `AskUserQuestion` call, with two options:
+   **Attended** and **Autopilot — start after the pre-flight**. The option label starts with the word
+   `Autopilot`, never translated (the hooks arm a run on that prefix); the rest of both labels follows
+   the user's language. Ask it only when all hold: the approved plan has three or more implementation
+   steps, `devteam autopilot status --json` returns no run, and the command does not already default to
+   autopilot (`/devteam:sprint`, `/devteam:architect` and `/devteam:fullstack` run their own pre-flight).
+
 4. Act on the choice:
    - **Isolated worktree** → execute the full worktree setup flow (`skills/shared/worktree/SKILL.md`)
    - **New branch** → ask for a branch name, run `git checkout -b <name>`
    - **Current branch** → proceed directly
    - **Other** → ask the user to describe their approach
+   - **Autopilot** (Run mode) → once the worktree or branch exists, run `skills/shared/autopilot/SKILL.md`
+     § Pre-flight, then its § Start with `--command <the command running this gate>`; execution then
+     follows the Autonomous Sprint Protocol below. `Attended` or `Run attended` → continue here
 
 5. Announce the chosen strategy, then proceed to execution.
 
@@ -48,9 +61,10 @@ Load `skills/shared/interaction-patterns/SKILL.md` for the quiz structure.
 
 ## Autonomous Sprint Protocol
 
-Activates when the user signals fully autonomous execution — "execute everything autonomously",
-"don't ask me", "just tell me when it's done", "autonomous sprint", or equivalent in any language.
-In this mode the Execution Strategy Gate quiz is **skipped entirely** — resolve everything silently.
+Runs while an autopilot run is active (`skills/shared/autopilot/SKILL.md`). A natural-language request
+to work autonomously, overnight or without being asked activates nothing: answer it with the
+suggestion in that skill's § When It Applies. Steps 1 and 2 apply only when no strategy step already
+created the worktree or branch.
 
 1. **Auto-resolve the worktree** — read `preferences.json` (same command as above) without asking:
    - `worktree_active` is `true` or absent → create an isolated worktree + Docker stack
@@ -79,10 +93,12 @@ In this mode the Execution Strategy Gate quiz is **skipped entirely** — resolv
    asked for one in this session — and then say so explicitly in the spawn prompt.
 
 5. **Automatic review cycle** — after all implementation subagents finish, spawn `code-reviewer`
-   then `qa-specialist`. Resolve any findings in a new round autonomously; do not ask the user.
+   then `qa-specialist`, and apply their findings per `skills/shared/review-result/SKILL.md`
+   § Review Loop without asking. What the loop leaves open is handled by the autopilot skill
+   § Interruption Handling, never asked.
 
-6. **Final notification** — notify only when implementation, review, QA, and the consolidated
-   summary are all complete.
+6. **Morning report** — the run closes with the autopilot skill § Morning Report once
+   implementation, review and QA are done, or when the run ends earlier.
 
 > **Critical**: a subagent cannot ask the user, so the worktree/branch decision is not its to make. The
 > worktree/branch MUST exist in the orchestrator's context before any subagent is spawned, and the
@@ -93,10 +109,10 @@ In this mode the Execution Strategy Gate quiz is **skipped entirely** — resolv
 ## Progress Visibility
 
 A silent orchestrator running many sequential steps unattended is indistinguishable, from the
-user's side, from one that has stalled or died. "Notify only at the end" (step 6 above) governs
+user's side, from one that has stalled or died. The morning report (step 6 above) governs
 the *final* handoff — it does not license silence in between.
 
-**After every subagent in an autonomous sprint returns, emit one short visible line before
+**After every subagent under the Autonomous Sprint Protocol returns, emit one short visible line before
 continuing to the next step**: `<agent> — <step> done (<one-clause result>). Continuing to
 <next step>.` This is a log line, not a report — it must not repeat the subagent's full summary
 or dump file contents (see *Subagent Report Economy*). Its only job is to give the user a

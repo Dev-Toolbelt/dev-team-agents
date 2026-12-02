@@ -63,6 +63,10 @@ The final reply reporting a deploy, release, publish, push, merge or environment
 
 A new system in the `gated` docs layout follows `skills/shared/doc-flow/SKILL.md` § Stages through the devteam `plan` command — the planning trigger above already routes it there; nothing is added to the routing block.
 
+## Autonomous Requests
+
+A request to work autonomously, overnight or without being asked is not a route: suggest the devteam `autopilot` command in one line (`/devteam:autopilot` on Claude Code and opencode, `$devteam-autopilot` on Codex), per `skills/shared/autopilot/SKILL.md` § When It Applies. The suggestion never starts a run; only the user's own typed command does.
+
 ## Test Gate
 
 `TESTS_REQUIRED` is the only key commands branch on, and the one most often read wrong. Resolve it this way, everywhere it is read:

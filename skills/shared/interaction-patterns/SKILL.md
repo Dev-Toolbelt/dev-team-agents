@@ -51,6 +51,8 @@ An answer counts only when it is explicit and current: an Accepted ADR, or a doc
 
 Every question that survives carries `Searched:` with the documents consulted, so the reader sees why the documents did not settle it. The orchestrator shows the user each task's `Assumptions` and `Answered from`; those lists are how a wrong default or citation gets caught.
 
+Under an active autopilot run, a Question row goes to `skills/shared/autopilot/SKILL.md` § Decision Policy instead of the user.
+
 ---
 
 ## Sub-agent Question Relay
@@ -62,6 +64,7 @@ A spawned sub-agent cannot reach the user: on Claude Code the question tool is a
 | **Sub-agent** | When the question tool is not in its tool list, stop at the decision point and end the report with an `## Open Decisions` block: one numbered item per question, each with its options, a recommended default and, during approved work, the `Searched:` line of § Documented Answer First. Write nothing that depends on the answers — except gated stage 1 drafts with `[A<n>]` assumptions (`skills/shared/doc-flow/SKILL.md` § Stages → Stages 0 and 1). An approval gate (scope, plan, document review) is an Open Decision with Approve / Change options and no `Searched:` line; a `PLAN_APPROVED:` line removes the plan gate (`skills/shared/plan-mode/SKILL.md`) |
 | **Orchestrator** | During approved work, check each item that is not an approval gate against § Documented Answer First. An item a document explicitly answers goes back to the sub-agent with the file and section, and the user sees one line saying so. Ask every other item with `AskUserQuestion` in as few calls as the question tool allows, then continue the **same** sub-agent with the answers (`SendMessage` where available); without a continuation mechanism, re-spawn it with the original task plus the answered decisions. Outside that case, never answer an item on the user's behalf, and never answer an approval gate at all; a recommended default or existing code is not a source |
 | **Loop** | Repeat until a report carries no `## Open Decisions` block. A report that asked in plain text instead is relayed the same way, never treated as approved |
+| **Autopilot** | Under an active autopilot run, the orchestrator applies `skills/shared/autopilot/SKILL.md` § Decision Policy to each item instead of `AskUserQuestion`; an approval gate is class C |
 
 ---
 
@@ -77,7 +80,7 @@ A workflow started by `devteam workflow run` (ADR-0073) runs a command with nobo
 | **Scope** | Only the command named in the prompt runs. Never commit, push, publish or run a follow-up command the report would normally suggest. The command's session-close steps are skipped: the session summary is not written, because the workflow's run record is the trace and the session cannot write outside the project (the Stop and pre-compact hooks do not ask for one in this session). Never edit an instruction or configuration file (`CLAUDE.md`, `AGENTS.md`, `.agents/`, `.mcp.json`, settings, hooks, agents, commands, skills) or remove a `.gitignore` line: the workflow fails a step that does |
 | **Result marker** | The last line of the final message is `<!-- unattended-result: done -->` when every output was written, or `<!-- unattended-result: needs-input -->` when the run stopped on a decision. A run that failed says why in one paragraph and carries no marker |
 
-Outside an unattended session none of this applies: the Plan Gate and every question stay as written.
+Outside an unattended session none of this applies: the Plan Gate and every question stay as written. An attended session's autopilot run is a different mode (`skills/shared/autopilot/SKILL.md`); this section stays workflow-only.
 
 ---
 
@@ -247,7 +250,7 @@ Presented after plan approval, before execution begins:
 }
 ```
 
-The first option MUST be the recommended one based on preferences. See `plan-mode/SKILL.md` → Execution Strategy Gate for the full protocol.
+The first option MUST be the recommended one based on preferences. See `plan-mode/SKILL.md` → Execution Strategy Gate for the full protocol; its Run mode question, when shown, joins this call (`skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate).
 
 ### Plan approval gate
 
@@ -288,7 +291,7 @@ A flow that would otherwise hand commands to the user, or that changes the machi
 | **Failure** | Stop at the failing row, show the error with secrets redacted, ask: retry / skip / stop. A permission failure is one: never retry it with a different escalation (root shell, another `sudo` form) — that row becomes an interactive step |
 | **Skip** | A skipped row also skips every later row that depends on it; say which |
 | **Sub-agent** | Does not ask: returns the summary and list as an item under `## Open Decisions` (§ Sub-agent Question Relay); `One by one` and each flagged row's own question are asked of the user by the orchestrator, row by row, never answered by it. Once continued with approval, it runs only the approved rows, verbatim apart from the Elevation row's `-n`, in order, up to the first `you` row, and returns there with that step as an Open Decision and each row's result so far. A new or changed command, or a failure of an approved row, also ends the run and returns as an Open Decision — it never retries on its own. The orchestrator walks the step with the user and continues the sub-agent from the next row; a re-spawn carries the per-row results so no row runs twice |
-| **Autonomous run** | Never approves a run plan or a flagged row's question: those rows wait for the user and are listed in the final report |
+| **Autonomous run** | Never approves a run plan or a flagged row's question: under an active autopilot run, the step that needs them is parked per `skills/shared/autopilot/SKILL.md` § Park |
 | **End** | After the last row, report each row's result in one line: ran / done by you / skipped / failed |
 
 ```json
@@ -326,7 +329,7 @@ Canonical close for any flow that changed code and whose recommended next step i
 | `auto` | Do not ask: say in one line that the review runs per `review_gate_mode`, then act as if `Review <scope> (Recommended)` was picked |
 | `skip` | Do not ask: go to the command's hand-off and prefix it with `review skipped (review_gate_mode=skip)` |
 
-The mode covers this gate and, for `auto` only, the findings question of `/devteam:sprint` Step 5 — a command's mandatory review phase and a project rule that requires a review still run.
+Under an active autopilot run (`skills/shared/autopilot/SKILL.md`) the gate is not asked: it behaves as `auto`. The mode covers this gate and, for `auto` only, the findings question of `/devteam:sprint` Step 5 — a command's mandatory review phase and a project rule that requires a review still run.
 
 **Build the options from the session, not a fixed list** (max 4 incl. Other, in the user's language):
 
@@ -368,7 +371,8 @@ Canonical close for any flow that changed UI or reviewed a UI change, on every p
 **Ask it when** the changed paths include web UI code: the review-router's frontend classification (components, pages, styles, assets) plus server-rendered and email templates. **Skip it when** any of these holds:
 - a browser already drove the changed screens this session (`qa-specialist` reported them under **Screens checked**), or the gate was already asked this session (an outer orchestrator owns it);
 - the reviewed target is not the current checkout — a PR/MR link or another branch — unless the user confirms that branch is checked out here and trusts its scripts;
-- the change is mobile-only — a simulator/emulator check is out of scope for this gate.
+- the change is mobile-only — a simulator/emulator check is out of scope for this gate;
+- an autopilot run is active — the changed screens go under **Screens to check** in its morning report (`skills/shared/autopilot/SKILL.md` § Morning Report).
 
 **Who asks.** Only the main conversation. A sub-agent never prints the plain-text reminder either: it ends its report with a `**Screens to check:**` list (route or screen per line), and the orchestrator builds the gate from those lists. **Order:** after the Review Next-Step Gate and after any findings were applied, before the commit/PR hand-off.
 
