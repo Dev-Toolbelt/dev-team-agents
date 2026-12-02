@@ -502,6 +502,11 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - When `up` previews
 - Then `risks` holds `{service: null, flag: "root_file_ignored"}` with a detail naming the mapped files and the root file, and the app's Up dialog shows it as a project-level line before the service risks
 
+**Scenario S102: the disk view shows only this project**
+- Given an engine with disk used by other projects, by resources no project owns, and by the build cache
+- When the Docker tab shows Disk usage
+- Then it lists only this project's containers, images built by Compose, volumes and reclaimable space, and shows no unattributed or engine-wide total, while `devteam docker usage` still returns `unattributed` and `totals`
+
 #### Chat surface
 
 **Scenario S50: `/devteam:up` reuses a running stack**
@@ -608,3 +613,4 @@ Any Docker-compatible CLI with Compose v2 (Docker Desktop, OrbStack, Colima, Ran
 - 2026-12-01 | software-architect | Added F11 (S85 subfolder attribution through the mapping, S86 deepest worktree wins, S87 `no_compose_files` skip on `stop` and `down`, S88 subfolder candidates, S89 `docker map --apply`, S90 invalid mapping reported); Terms gain the compose file mapping, the deepest-root attribution and `map --apply` as a write command | ADR-0085; scoped-review `[SPEC-DRIFT]` finding on the implemented CLI
 - 2026-12-01 | software-architect | Added F12 (S91 `up --apply --stream`, S92 `down --stream`, S93 sanitized, capped and counted lines, S94 a refusal before Compose starts is one line, S95 the log panel below the card until closed) and F13 (S96 compose files strip, S97 a valid mapping wins over the root file, S98 `stack_running` refusal on `map --apply`, S99 root files in `candidates`); Terms gain files in use and live output and the mapping term follows the new precedence; two safety invariants (sanitized live output, no file change under a running stack); Out of Scope adds `stop`/`clean` streaming, cancel, log persistence and named file sets | User decisions 2026-12-01: the mapping wins over the root file (amends ADR-0085 § 3), the log stays below the card until closed; ADR-0081 and ADR-0085 amendments of the same date
 - 2026-12-01 | software-architect | Added S100 (`down` refused and `stop` skipping a stack with `files_changed` when its `config_files` label differs from the files Discovery would pass; `clean` unaffected) and S101 (`root_file_ignored` risk on the `up` preview when a mapping wins over a root compose file) | User decisions R1 and R2 of the 2026-12-01 scoped-review fix round; ADR-0085 amendment of the same date
+- 2026-12-02 | main conversation | Added S102 (the app's disk view shows only this project; the CLI body is unchanged) | User request: Disk usage showed sizes that are not the project's
