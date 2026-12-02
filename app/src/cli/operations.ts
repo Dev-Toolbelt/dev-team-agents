@@ -54,9 +54,13 @@ import type {
   GraphEdgeKind,
   GraphGroup,
   GraphGroupKind,
+  GraphFindingDetail,
+  GraphFindingDisposition,
+  GraphFindingSeverity,
   GraphNode,
   GraphNodeKind,
   GraphNodeStatus,
+  GraphPromptOrigin,
   GraphTodo,
   TaskGraph,
   BindProvider,
@@ -3239,12 +3243,19 @@ export const MAX_GRAPH_NODES = 5_000;
 export const MAX_GRAPH_EDGES = 10_000;
 const MAX_GRAPH_NOTICES = 50;
 const MAX_GRAPH_TODOS = 100;
+const MAX_GRAPH_FINDINGS = 100;
 const MAX_GRAPH_LABEL = 512;
 const MAX_GRAPH_DESCRIPTION = 100;
 const MAX_GRAPH_LAST_OUTPUT = 140;
+const MAX_GRAPH_PROMPT_EXCERPT = 140;
+const MAX_GRAPH_FINDING_TITLE = 180;
+const MAX_GRAPH_FINDING_LOCATION = 160;
 const GRAPH_GROUP_KINDS: readonly GraphGroupKind[] = ['session', 'turn'];
 const GRAPH_NODE_KINDS: readonly GraphNodeKind[] = ['main', 'agent', 'review', 'builtin'];
 const GRAPH_EDGE_KINDS: readonly GraphEdgeKind[] = ['spawn', 'produced', 'reviewed'];
+const GRAPH_PROMPT_ORIGINS: readonly GraphPromptOrigin[] = ['user', 'model', 'unknown'];
+const GRAPH_FINDING_SEVERITIES: readonly GraphFindingSeverity[] = ['BLOCKING', 'SUGGESTION', 'NITPICK', 'QUESTION'];
+const GRAPH_FINDING_DISPOSITIONS: readonly GraphFindingDisposition[] = ['open', 'resolved', 'deferred', 'not_done', 'unknown'];
 const GRAPH_NODE_STATUSES: readonly GraphNodeStatus[] = ['running', 'idle', 'completed', 'failed', 'interrupted'];
 
 /**
@@ -3300,6 +3311,29 @@ function asGraphTodos(raw: unknown): GraphTodo[] {
   return todos;
 }
 
+function asGraphFindingDetails(raw: unknown): GraphFindingDetail[] {
+  if (!Array.isArray(raw)) return [];
+  const details: GraphFindingDetail[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw.slice(0, MAX_GRAPH_FINDINGS)) {
+    if (!isRecord(entry)) continue;
+    const id = boundedString(entry['id'], MAX_ID);
+    const severity = entry['severity'];
+    const disposition = entry['disposition'];
+    const title = graphLine(entry['title'], MAX_GRAPH_FINDING_TITLE);
+    if (id === null || seen.has(id) || title === null || typeof severity !== 'string' || !(GRAPH_FINDING_SEVERITIES as readonly string[]).includes(severity)) continue;
+    seen.add(id);
+    details.push({
+      id,
+      severity: severity as GraphFindingSeverity,
+      disposition: typeof disposition === 'string' && (GRAPH_FINDING_DISPOSITIONS as readonly string[]).includes(disposition) ? disposition as GraphFindingDisposition : 'unknown',
+      title,
+      location: graphLine(entry['location'], MAX_GRAPH_FINDING_LOCATION),
+    });
+  }
+  return details;
+}
+
 /** A group, or null when it has no id or a kind this app does not know (it frames nothing honestly). */
 function asGraphGroup(raw: unknown): GraphGroup | null {
   if (!isRecord(raw)) return null;
@@ -3317,6 +3351,11 @@ function asGraphGroup(raw: unknown): GraphGroup | null {
     branch: boundedString(raw['branch'], MAX_ID),
     command: boundedString(raw['command'], MAX_ID),
     at: nonNegative(raw['at']),
+    prompt_excerpt: graphLine(raw['prompt_excerpt'], MAX_GRAPH_PROMPT_EXCERPT),
+    prompt_origin:
+      typeof raw['prompt_origin'] === 'string' && (GRAPH_PROMPT_ORIGINS as readonly string[]).includes(raw['prompt_origin'])
+        ? (raw['prompt_origin'] as GraphPromptOrigin)
+        : 'unknown',
     started_at: nonNegative(raw['started_at']),
     ended_at: nonNegative(raw['ended_at']),
     prs: asBoardSessionPrs(raw['prs']),
@@ -3355,6 +3394,7 @@ function asGraphNode(raw: unknown): GraphNode | null {
     subtree_tokens: graphCount(raw['subtree_tokens']),
     usage_complete: raw['usage_complete'] === true,
     findings: typeof findings === 'number' && Number.isSafeInteger(findings) && findings >= 0 ? findings : null,
+    finding_details: asGraphFindingDetails(raw['finding_details']),
     background: raw['background'] === true,
     last_output: graphLine(raw['last_output'], MAX_GRAPH_LAST_OUTPUT),
     task_key: boundedString(raw['task_key'], MAX_ID),

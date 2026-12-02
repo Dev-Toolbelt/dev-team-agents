@@ -8,7 +8,7 @@
  * tidy tree with depth along y, siblings ordered by (started_at, id). Positions of a frame's
  * children are relative to that frame, which is what React Flow expects of child nodes.
  */
-import type { GraphEdge, GraphGroup, GraphNode, GraphNodeKind, GraphNodeStatus, TaskGraph } from '../shared/api.js';
+import type { GraphEdge, GraphGroup, GraphNode, GraphNodeKind, GraphNodeStatus, GraphPromptOrigin, TaskGraph } from '../shared/api.js';
 
 export const NODE_WIDTH = 264;
 export const NODE_HEIGHT = 132;
@@ -769,7 +769,30 @@ export interface OutlineItem {
   readonly id: string;
   readonly kind: LayoutKind;
   readonly label: string;
+  readonly searchText: string;
+  readonly provider: string | null;
+  readonly status: string | null;
+  readonly role: RoleFamily | null;
+  readonly promptOrigin: GraphPromptOrigin | null;
   readonly children: readonly OutlineItem[];
+}
+
+/** A compact, readable turn title while retaining the complete source on the graph group. */
+export function turnTitle(group: GraphGroup): string {
+  if (group.prompt_excerpt === null) return group.label;
+  const prefix = group.command ?? group.label;
+  return `${prefix} · ${group.prompt_excerpt}`;
+}
+
+/** Keeps matching descendants visible and retains their session/turn ancestors for context. */
+export function filterOutlineTree(items: readonly OutlineItem[], query: string): readonly OutlineItem[] {
+  const needle = query.trim().toLocaleLowerCase();
+  if (needle === '') return items;
+  const filter = (item: OutlineItem): OutlineItem | null => {
+    const children = item.children.map(filter).filter((child): child is OutlineItem => child !== null);
+    return item.searchText.toLocaleLowerCase().includes(needle) || children.length > 0 ? { ...item, children } : null;
+  };
+  return items.map(filter).filter((item): item is OutlineItem => item !== null);
 }
 
 /**
@@ -784,18 +807,62 @@ export function outlineTree(graph: TaskGraph, index: GraphIndex = indexGraph(gra
       seen.add(id);
       const node = index.nodes.get(id)!;
       const kids = (index.children.get(id) ?? []).filter((each) => members.has(each) && !seen.has(each));
-      return { id, kind: 'node', label: nodeTitle(node), children: kids.map((each) => build(each, seen)) };
+      return {
+        id,
+        kind: 'node',
+        label: nodeTitle(node),
+        searchText: [id, node.agent, node.status, node.description, nodeTitle(node)].filter((value): value is string => value !== null).join(' '),
+        provider: null,
+        status: node.status,
+        role: roleFamily(node.agent, node.kind),
+        promptOrigin: null,
+        children: kids.map((each) => build(each, seen)),
+      };
     };
     const seen = new Set<string>();
     return nodes.filter((each) => !members.has(index.parent.get(each.id) ?? '')).map((each) => build(each.id, seen));
   };
   return view.sessions.map((session) => {
     const children: OutlineItem[] = [];
-    if (session.main !== null) children.push({ id: session.main.id, kind: 'node', label: nodeTitle(session.main), children: [] });
+    if (session.main !== null) {
+      children.push({
+        id: session.main.id,
+        kind: 'node',
+        label: nodeTitle(session.main),
+        searchText: [session.main.id, session.main.agent, session.main.status, session.main.description, nodeTitle(session.main)]
+          .filter((value): value is string => value !== null)
+          .join(' '),
+        provider: null,
+        status: session.main.status,
+        role: roleFamily(session.main.agent, session.main.kind),
+        promptOrigin: null,
+        children: [],
+      });
+    }
     children.push(...spanItems(session.loose));
     for (const turn of session.turns) {
-      children.push({ id: turn.group.id, kind: 'turn', label: turn.group.label, children: spanItems(turn.nodes) });
+      children.push({
+        id: turn.group.id,
+        kind: 'turn',
+        label: turnTitle(turn.group),
+        searchText: [turn.group.id, turn.group.command, turn.group.label, turn.group.prompt_excerpt].filter((value): value is string => value !== null).join(' '),
+        provider: null,
+        status: null,
+        role: null,
+        promptOrigin: turn.group.prompt_origin,
+        children: spanItems(turn.nodes),
+      });
     }
-    return { id: session.group.id, kind: 'session', label: session.group.label, children };
+    return {
+      id: session.group.id,
+      kind: 'session',
+      label: session.group.label,
+      searchText: [session.group.id, session.group.label, session.group.provider, session.group.status].filter((value): value is string => value !== null).join(' '),
+      provider: session.group.provider,
+      status: session.group.status,
+      role: null,
+      promptOrigin: null,
+      children,
+    };
   });
 }

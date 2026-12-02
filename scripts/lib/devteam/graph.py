@@ -77,7 +77,7 @@ def _node(**fields):
         "id": None, "kind": None, "group": None, "label": None, "agent": None, "description": None,
         "persona": None, "persona_source": None, "status": None, "model": None,
         "started_at": None, "ended_at": None, "duration_s": 0, "tokens": 0, "subtree_tokens": 0,
-        "usage_complete": False, "findings": None, "background": False, "last_output": None,
+        "usage_complete": False, "findings": None, "finding_details": [], "background": False, "last_output": None,
         "task_key": None, "worktree": None, "pr": None, "todos": [],
         "session_id": None, "record_id": None, "spawn_id": None,
     }
@@ -88,7 +88,7 @@ def _node(**fields):
 def _group(**fields):
     group = {
         "id": None, "kind": None, "parent": None, "label": None, "provider": None, "status": None,
-        "branch": None, "command": None, "at": None, "started_at": None, "ended_at": None,
+        "branch": None, "command": None, "prompt_excerpt": None, "prompt_origin": "unknown", "at": None, "started_at": None, "ended_at": None,
         "prs": [], "tokens": 0, "usage_complete": False, "session_id": None,
     }
     group.update(fields)
@@ -274,6 +274,7 @@ def _span_node(sid, built, board, group, todos_by_owner):
         subtree_tokens=built["subtree_tokens"],
         usage_complete=built["usage_complete"],
         findings=findings if _number(findings) and isinstance(findings, int) else None,
+        finding_details=built.get("finding_details") if isinstance(built.get("finding_details"), list) else [],
         background=built["background"],
         last_output=built["last_output"],
         task_key=view["key"] if view else None,
@@ -394,7 +395,7 @@ def _draw(canvas, session, now):
         canvas.add_group(_group(
             id=turn_group, kind="turn", parent=session_group,
             label="/devteam:{}".format(command) if command else "Prompt",
-            command=command, at=_int(at), started_at=_int(at),
+            command=command, prompt_excerpt=turn.get("prompt_excerpt"), prompt_origin=turn.get("prompt_origin"), at=_int(at), started_at=_int(at),
             tokens=turn["tokens"], usage_complete=turn["usage_complete"], session_id=sid,
         ))
         for node in turn["spans"]:

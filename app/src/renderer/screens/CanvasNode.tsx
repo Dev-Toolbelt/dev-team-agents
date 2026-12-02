@@ -184,14 +184,14 @@ function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
       </div>
       <div className="flex min-w-0 shrink-0 items-center gap-2 overflow-hidden border-t border-border/70 bg-card/60 px-2.5 py-1 text-[11px] text-muted-foreground">
         {node.model !== null ? (
-          <span className="max-w-24 truncate rounded-sm border px-1 font-medium text-foreground" title={`Model: ${node.model}`}>
+          <span className="min-w-0 max-w-24 truncate rounded-sm border px-1 font-medium text-foreground" title={`Model: ${node.model}`}>
             <span className="sr-only">Model </span>
             {node.model}
           </span>
         ) : null}
         <span className="sr-only">{ROLE_FAMILY_LABEL[family]}</span>
-        {node.background ? <span className="rounded-sm border border-dashed px-1">Background</span> : null}
-        <span className="inline-flex items-center gap-0.5 tabular-nums" title="Tokens">
+        {node.background ? <span className="min-w-0 truncate rounded-sm border border-dashed px-1" title="Background">Background</span> : null}
+        <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap tabular-nums" title="Tokens">
           <Coins className="size-3" aria-hidden="true" />
           <span className="sr-only">Tokens: </span>
           {nodeTokensLabel(node)}
@@ -199,7 +199,7 @@ function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
         {heat !== null ? <span className="sr-only">{`, ${HEAT_LABEL[heat]}`}</span> : null}
         {status.tone === 'running' ? <RunningElapsed node={node} /> : <Elapsed node={node} now={0} />}
         {node.findings !== null && node.findings > 0 ? (
-          <span className="inline-flex items-center gap-0.5 text-destructive">
+          <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-destructive">
             <TriangleAlert className="size-3" aria-hidden="true" />
             {node.findings} {node.findings === 1 ? 'finding' : 'findings'}
           </span>
@@ -235,7 +235,7 @@ function Elapsed({ node, now }: { node: GraphNode; now: number }) {
   if (elapsed === null) return null;
   const running = node.status === 'running';
   return (
-    <span className="inline-flex items-center gap-0.5 tabular-nums" title={running ? 'Running for' : 'Took'}>
+    <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap tabular-nums" title={running ? 'Running for' : 'Took'}>
       <Clock className="size-3" aria-hidden="true" />
       <span className="sr-only">{running ? 'Running for ' : 'Took '}</span>
       {formatDuration(elapsed)}

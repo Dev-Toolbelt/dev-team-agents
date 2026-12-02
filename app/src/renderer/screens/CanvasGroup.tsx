@@ -1,10 +1,10 @@
 import { memo } from 'react';
 import type { Node, NodeProps } from '@xyflow/react';
-import { Activity, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Pause } from 'lucide-react';
+import { Activity, Bot, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Pause, UserRound } from 'lucide-react';
 
 import { Hint } from '@/components/ui/tooltip';
 import { formatDateTime } from '../boardModel.js';
-import { frameTokensLabel, type TraceProblem } from '../canvasModel.js';
+import { frameTokensLabel, turnTitle, type TraceProblem } from '../canvasModel.js';
 import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
 import { PrBadge } from './PrBadge.js';
 import type { BoardSessionStatus, GraphGroup } from '../../shared/api.js';
@@ -36,7 +36,7 @@ interface SessionStatusStyle {
 
 export const IDLE_SESSION_HINT = 'Idle: the session is waiting for input or has paused — it may need your answer to continue';
 
-const SESSION_STATUS: Readonly<Record<BoardSessionStatus, SessionStatusStyle>> = {
+export const SESSION_STATUS: Readonly<Record<BoardSessionStatus, SessionStatusStyle>> = {
   active: { icon: Activity, label: 'Active', border: 'border-info/60', text: 'text-info', hint: null },
   idle: { icon: Pause, label: 'Idle · waiting', border: 'border-warning', text: 'text-[var(--canvas-warning-text)]', hint: IDLE_SESSION_HINT },
   ended: { icon: CircleCheck, label: 'Ended', border: 'border-success/70', text: 'text-[var(--canvas-success-text)]', hint: null },
@@ -79,15 +79,19 @@ function SessionStatusChip({ status, icon: Icon }: { status: SessionStatusStyle;
 function CanvasGroupView({ data }: NodeProps<CanvasFlowGroup>) {
   const { group, collapsed, hidden, traceProblem, dimmed, onToggle, projectId, sessionId } = data;
   if (group.kind === 'turn') {
+    const title = turnTitle(group);
+    const OriginIcon = group.prompt_origin === 'user' ? UserRound : group.prompt_origin === 'model' ? Bot : CircleHelp;
+    const originLabel = group.prompt_origin === 'user' ? 'User prompt' : group.prompt_origin === 'model' ? 'Model prompt' : 'Prompt origin unknown';
     return (
       <div
         className={`h-full w-full rounded-md border border-border/80 bg-[var(--canvas-frame-turn)] ${dimmed ? 'opacity-40' : ''}`}
         data-kind="turn"
       >
         <div className="flex h-10 items-center gap-2 px-3 text-xs">
-          <ToggleButton collapsed={collapsed} name={`turn ${group.label}`} onClick={() => onToggle(group.id, collapsed)} />
-          <span className="min-w-0 truncate font-semibold" title={group.label}>
-            {group.label}
+          <ToggleButton collapsed={collapsed} name={`turn ${title}`} onClick={() => onToggle(group.id, collapsed)} />
+          <OriginIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label={originLabel} />
+          <span className="min-w-0 truncate font-semibold" title={title}>
+            {title}
           </span>
           {group.at !== null ? (
             <time className="shrink-0 text-muted-foreground tabular-nums" dateTime={new Date(group.at * 1000).toISOString()}>

@@ -25,12 +25,14 @@ const SAMPLE: Record<Kind, Record<string, unknown>> = {
   group: {
     id: 'turn:s1:5', kind: 'turn', parent: 'session:s1', label: '/devteam:sprint', provider: 'claude', status: 'active',
     branch: 'feat/x', command: 'sprint', at: 5, started_at: 5, ended_at: 8, tokens: 40, usage_complete: true,
+    prompt_excerpt: 'Fix the checkout validation', prompt_origin: 'user',
     session_id: 's1',
   },
   node: {
     id: 'span:s1:a', kind: 'agent', group: 'turn:s1:5', label: 'backend-developer', agent: 'backend-developer',
     description: 'Build the API', persona: 'orchestrator', persona_source: 'command', status: 'completed', model: 'opus',
     started_at: 5, ended_at: 7, duration_s: 2, tokens: 10, subtree_tokens: 12, usage_complete: true, findings: 3,
+    finding_details: [{ id: 'review-1', severity: 'BLOCKING', disposition: 'open', title: 'Checkout validation is missing', location: 'src/checkout.ts:42' }],
     background: true, last_output: 'Done: 3 files', task_key: 't4',
     session_id: 's1', record_id: 's1-child', spawn_id: 'a',
   },
@@ -42,7 +44,7 @@ const SAMPLE: Record<Kind, Record<string, unknown>> = {
 const NESTED: Record<Kind, readonly string[]> = {
   graph: ['groups', 'nodes', 'edges'],
   group: ['prs'],
-  node: ['worktree', 'pr', 'todos'],
+  node: ['worktree', 'pr', 'todos', 'finding_details'],
   edge: [],
   todo: [],
 };
@@ -93,6 +95,21 @@ function parsed(): Record<Kind, Record<string, unknown>[]> {
 const KINDS = Object.keys(KEYS) as Kind[];
 
 describe('graph JSON contract', () => {
+  it('preserves safe finding details with an unknown or future disposition', () => {
+    const raw = payload();
+    const nodes = raw['nodes'] as Record<string, unknown>[];
+    nodes[1]!['finding_details'] = [
+      { id: 'known-unknown', severity: 'QUESTION', disposition: 'unknown', title: 'Confirm retention policy', location: null },
+      { id: 'future', severity: 'SUGGESTION', disposition: 'future_state', title: 'Clarify the response copy', location: 'ui.tsx:9' },
+    ];
+    const graph = asTaskGraph(raw);
+    if (typeof graph === 'string') throw new Error(graph);
+    expect(graph.nodes[1]!.finding_details).toEqual([
+      { id: 'known-unknown', severity: 'QUESTION', disposition: 'unknown', title: 'Confirm retention policy', location: null },
+      { id: 'future', severity: 'SUGGESTION', disposition: 'unknown', title: 'Clarify the response copy', location: 'ui.tsx:9' },
+    ]);
+  });
+
   it('knows every kind the fixture lists', () => {
     expect([...KINDS].sort()).toEqual(Object.keys(SAMPLE).sort());
     expect(Object.keys(IGNORED).sort()).toEqual(Object.keys(SAMPLE).sort());

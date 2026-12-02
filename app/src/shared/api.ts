@@ -2544,13 +2544,25 @@ export type GraphNodeKind = 'main' | 'agent' | 'review' | 'builtin';
 export type GraphEdgeKind = 'spawn' | 'produced' | 'reviewed';
 /** `idle`: only a main node, for a session that is open but doing nothing. */
 export type GraphNodeStatus = 'running' | 'idle' | 'completed' | 'failed' | 'interrupted';
+export type GraphPromptOrigin = 'user' | 'model' | 'unknown';
+export type GraphFindingSeverity = 'BLOCKING' | 'SUGGESTION' | 'NITPICK' | 'QUESTION';
+export type GraphFindingDisposition = 'open' | 'resolved' | 'deferred' | 'not_done' | 'unknown';
 
 export interface GraphTodo { readonly key: string; readonly content: string; readonly status: string; }
+export interface GraphFindingDetail {
+  readonly id: string;
+  readonly severity: GraphFindingSeverity;
+  readonly disposition: GraphFindingDisposition;
+  readonly title: string;
+  readonly location: string | null;
+}
 
 export interface GraphGroup {
   readonly id: string; readonly kind: GraphGroupKind; readonly parent: string | null; readonly label: string;
   readonly provider: string | null; readonly status: BoardSessionStatus | null; readonly branch: string | null;
   readonly command: string | null; readonly at: number | null;
+  /** Redacted and bounded by the CLI; never a full prompt. */
+  readonly prompt_excerpt: string | null; readonly prompt_origin: GraphPromptOrigin;
   readonly started_at: number | null; readonly ended_at: number | null;
   readonly prs: readonly BoardSessionPr[]; readonly tokens: number; readonly usage_complete: boolean;
   /** The top session this frame belongs to; null from a CLI that predates the field. */
@@ -2564,6 +2576,8 @@ export interface GraphNode {
   readonly started_at: number | null; readonly ended_at: number | null; readonly duration_s: number;
   readonly tokens: number; readonly subtree_tokens: number; readonly usage_complete: boolean;
   readonly findings: number | null; readonly background: boolean; readonly last_output: string | null;
+  /** Structured review findings when the provider supplied them; absent details are never inferred. */
+  readonly finding_details: readonly GraphFindingDetail[];
   readonly task_key: string | null; readonly worktree: BoardWorktree | null; readonly pr: BoardTaskPr | null;
   readonly todos: readonly GraphTodo[];
   /** The top session the node is drawn in; null from a CLI that predates the field. */

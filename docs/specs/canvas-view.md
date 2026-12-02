@@ -120,6 +120,30 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - When a session ended longer ago than the retention and holds no open PR/MR, or a turn of a still-open session is not its latest, holds no open PR/MR, has no running or idle agent, and its last agent ended longer ago than the retention
 - Then that session or turn is not drawn, the toggle's tooltip says how many are hidden, turning the toggle off draws them again, and when every session in the period is hidden the canvas says so and offers "Show finished sessions"; nothing is deleted
 
+**Scenario S21: The outline carries the graph's visual identity and can be searched**
+- Given sessions, turns and nodes with provider, status and role metadata
+- When the outline is open
+- Then its rows reuse the Canvas provider, status and role icons and tones, always pair color with an icon or word, and place a search field before the first session
+- And a case-insensitive search matches the visible session, provider, command, prompt, agent, status and description text, preserves every matching row's ancestors and keyboard tree metadata, and reports an empty result without changing the saved collapsed state
+
+**Scenario S22: Card timing stays on one line**
+- Given a node whose model, mode, tokens, duration and findings compete for the fixed card width
+- When the node renders a duration such as `6m 4s`
+- Then tokens, duration and finding count neither wrap nor split, while the model and secondary mode text truncate first and remain available in the details or a tooltip
+
+**Scenario S23: Findings are summarized without inventing their outcome**
+- Given a review span whose report carries structured finding details
+- When its details open
+- Then findings are listed by canonical severity (`BLOCKING`, `SUGGESTION`, `NITPICK`, `QUESTION`) and explicit disposition (`open`, `resolved`, `deferred`, `not_done`), with blocking items first and concise title/location text
+- And `resolved` requires an explicit re-review confirmation, `deferred` an explicit decision to do the work later, and `not_done` an explicit decision not to implement it
+- And a count-only or malformed legacy result shows the count with `details unavailable`, never an inferred disposition
+
+**Scenario S24: A turn identifies its prompt and origin**
+- Given a turn whose provider capture exposes a user or model prompt
+- When its frame and outline row render
+- Then the command (when present), a bounded redacted prompt excerpt and a user/model origin icon identify it
+- And an old trace or a source with no evidence uses origin `unknown` and retains a safe `Prompt` fallback
+
 ### Out of Scope
 - Node actions (stop, re-run, open terminal, open worktree) — only the empty extension point ships
 - Editing the board or trace from the canvas
@@ -138,3 +162,4 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - 2026-11-05 | frontend-developer (canvas toolbar) | S7–S9 and S12 name the in-canvas toolbar; the outline opens by default on the right; added S16 (full screen), S17 (ended and idle session highlights) and S18 (vertical icon toolbar inside the canvas) | Canvas toolbar plan approved by the user
 - 2026-11-05 | main conversation (canvas detail polish) | S16 covers the app window instead of the system full screen, which the session's permission policy refuses; added S19 (agent name not repeated in the node text, details panel order and badges) | User report: full screen did nothing; detail panel order requested by the user
 - 2026-11-06 | main conversation (24-hour retention) | Added S20: ended sessions and finished turns older than the board's done retention are hidden, behind a toolbar toggle | User asked for finished tasks and sessions to be hidden after 24 hours on the board and the canvas
+- 2026-12-02 | software-architect (Canvas readability) | Added S21-S24: searchable status-aware outline, single-line timing, structured finding dispositions and prompt identity | Approved Canvas readability plan

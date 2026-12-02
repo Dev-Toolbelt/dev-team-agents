@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Bot, ChevronDown, ChevronRight, CircleHelp, Search, UserRound } from 'lucide-react';
 
-import type { OutlineItem } from '../canvasModel.js';
+import { filterOutlineTree, ROLE_FAMILY_LABEL, statusTone, type OutlineItem } from '../canvasModel.js';
+import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
+import { SESSION_STATUS } from './CanvasGroup.js';
+import { ROLE_BG_CLASS, STATUS_ICON, STATUS_TEXT_CLASS } from './CanvasNode.js';
 
 interface Row {
   readonly item: OutlineItem;
@@ -40,7 +43,11 @@ export function CanvasOutline({
   onSelect: (id: string) => void;
 }) {
   const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
-  const rows = useMemo(() => flatten(items, closed), [items, closed]);
+  const [query, setQuery] = useState('');
+  const filtering = query.trim() !== '';
+  const filteredItems = useMemo(() => filterOutlineTree(items, query), [items, query]);
+  // Search reveals matching descendants without overwriting the user's saved collapse choices.
+  const rows = useMemo(() => flatten(filteredItems, filtering ? new Set() : closed), [filteredItems, closed, filtering]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const refs = useRef(new Map<string, HTMLLIElement>());
   const moved = useRef(false);
@@ -53,8 +60,6 @@ export function CanvasOutline({
     refs.current.get(current.item.id)?.focus();
   }, [current]);
 
-  if (rows.length === 0) return <p className="p-3 text-sm text-muted-foreground">Nothing to list.</p>;
-
   const focus = (id: string | undefined) => {
     if (id === undefined) return;
     moved.current = true;
@@ -62,6 +67,7 @@ export function CanvasOutline({
   };
   const setOpen = (id: string, open: boolean) =>
     setClosed((was) => {
+      if (filtering) return was;
       const next = new Set(was);
       if (open) next.delete(id);
       else next.add(id);
@@ -72,7 +78,7 @@ export function CanvasOutline({
     if (current === undefined) return;
     const at = rows.indexOf(current);
     const hasChildren = current.item.children.length > 0;
-    const open = hasChildren && !closed.has(current.item.id);
+    const open = hasChildren && (filtering || !closed.has(current.item.id));
     let handled = true;
     switch (event.key) {
       case 'ArrowDown':
@@ -109,11 +115,23 @@ export function CanvasOutline({
   };
 
   return (
-    <ul role="tree" aria-label="Canvas outline" className="space-y-px p-2 text-sm" onKeyDown={onKeyDown}>
+    <div className="flex min-h-0 flex-col">
+      <label className="relative m-2 block shrink-0">
+        <span className="sr-only">Search canvas hierarchy</span>
+        <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search sessions and tasks"
+          className="h-8 w-full rounded-md border bg-background pr-2 pl-7 text-xs outline-hidden placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          aria-label="Search canvas hierarchy"
+        />
+      </label>
+      {rows.length === 0 ? <p className="p-3 text-sm text-muted-foreground">No matching sessions or tasks.</p> : <ul role="tree" aria-label="Canvas outline" className="space-y-px px-2 pb-2 text-sm" onKeyDown={onKeyDown}>
       {rows.map((row) => {
         const { item } = row;
         const hasChildren = item.children.length > 0;
-        const open = hasChildren && !closed.has(item.id);
+        const open = hasChildren && (filtering || !closed.has(item.id));
         const selected = item.id === selectedId;
         const word = KIND_WORD[item.kind];
         return (
@@ -155,6 +173,7 @@ export function CanvasOutline({
             ) : (
               <span aria-hidden="true" className="inline-block size-3.5 shrink-0" />
             )}
+            <OutlineIdentity item={item} />
             <span className="min-w-0 truncate" title={item.label}>
               {word !== '' ? <span className="text-muted-foreground">{word}: </span> : null}
               {item.label}
@@ -162,6 +181,35 @@ export function CanvasOutline({
           </li>
         );
       })}
-    </ul>
+      </ul>}
+    </div>
+  );
+}
+
+function OutlineIdentity({ item }: { item: OutlineItem }) {
+  if (item.kind === 'session') {
+    const status = item.status === null ? null : SESSION_STATUS[item.status as keyof typeof SESSION_STATUS];
+    const StatusIcon = status?.icon;
+    return (
+      <>
+        {item.provider !== null ? <ProviderIcon provider={item.provider} decorative /> : null}
+        {item.provider !== null ? <span className="sr-only">{providerLabel(item.provider)}</span> : null}
+        {StatusIcon !== undefined && status !== null ? <StatusIcon className={`size-3.5 shrink-0 ${status.text}`} aria-label={status.label} /> : null}
+      </>
+    );
+  }
+  if (item.kind === 'turn') {
+    const OriginIcon = item.promptOrigin === 'user' ? UserRound : item.promptOrigin === 'model' ? Bot : CircleHelp;
+    const label = item.promptOrigin === 'user' ? 'User prompt' : item.promptOrigin === 'model' ? 'Model prompt' : 'Prompt origin unknown';
+    return <OriginIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label={label} />;
+  }
+  const tone = statusTone(item.status as Parameters<typeof statusTone>[0]);
+  const StatusIcon = STATUS_ICON[tone.tone];
+  const family = item.role ?? 'builtin';
+  return (
+    <>
+      <StatusIcon className={`size-3.5 shrink-0 ${STATUS_TEXT_CLASS[tone.tone]}`} aria-label={tone.label} />
+      <Bot className={`size-3 shrink-0 rounded-sm ${ROLE_BG_CLASS[family]}`} aria-label={ROLE_FAMILY_LABEL[family]} />
+    </>
   );
 }

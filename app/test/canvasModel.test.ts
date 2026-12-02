@@ -11,6 +11,7 @@ import {
   explicitlyExpanded,
   filterGraphByPeriod,
   filterGraphByRetention,
+  filterOutlineTree,
   focusSet,
   frameTokensLabel,
   heatTone,
@@ -341,6 +342,22 @@ describe('outlineTree', () => {
     expect(turn.children.map((each) => each.id)).toEqual(['span:s1:b', 'span:s1:a']);
     expect(turn.children[1]!.children.map((each) => each.id)).toEqual(['span:s1:a1', 'span:s1:a2']);
     expect(turn.children[1]!.label).toBe('backend-developer: Build the cart API');
+  });
+
+  it('[spec:canvas-view#S21] [spec:canvas-view#S24] keeps ancestors while searching prompt text and retains review role metadata', () => {
+    const graph = sampleGraph();
+    const groups = graph.groups.map((group) =>
+      group.id === TURN ? { ...group, prompt_excerpt: 'Repair checkout validation', prompt_origin: 'user' as const } : group,
+    );
+    const tree = outlineTree({ ...graph, groups });
+    const matched = filterOutlineTree(tree, 'checkout validation');
+    expect(matched).toHaveLength(1);
+    expect(matched[0]!.id).toBe('session:s1');
+    expect(matched[0]!.children.map((item) => item.id)).toEqual([TURN]);
+    expect(matched[0]!.children[0]!.label).toContain('Repair checkout validation');
+    expect(matched[0]!.children[0]!.promptOrigin).toBe('user');
+    const review = tree[0]!.children[1]!.children[1]!.children[0]!;
+    expect(review.role).toBe('review-qa');
   });
 });
 

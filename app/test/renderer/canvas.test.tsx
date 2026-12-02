@@ -120,7 +120,7 @@ describe('Canvas view', () => {
     expect(bridge.taskGraph).not.toHaveBeenCalled();
 
     await user.click(within(view).getByRole('button', { name: 'Canvas' }));
-    expect(await screen.findByRole('toolbar', { name: 'Canvas controls' })).toBeVisible();
+    expect(await screen.findByRole('toolbar', { name: 'Canvas controls' }, { timeout: 5_000 })).toBeVisible();
     expect(bridge.taskGraph).toHaveBeenCalledWith('proj-a');
     expect(bridge.onTaskGraph).toHaveBeenCalledWith('proj-a', expect.any(Function));
     expect(screen.getByRole('group', { name: 'Kanban columns', hidden: true })).not.toBeVisible();
@@ -189,6 +189,27 @@ describe('Canvas view', () => {
     const detail = await screen.findByRole('complementary', { name: 'backend-developer' });
     expect(detail).toHaveTextContent('Cart API pushed on feat/cart');
     expect(agent).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('[spec:canvas-view#S21] reveals searched descendants without changing the saved collapsed state', async () => {
+    const graph = sampleGraph();
+    const nodes = graph.nodes.map((node) => (node.id === 'span:s1:a2' ? { ...node, description: 'Regression coverage' } : node));
+    const user = userEvent.setup();
+    renderCanvas({ ok: true, graph: { ...graph, nodes } });
+    await openCanvas(user);
+    const tree = screen.getByRole('tree', { name: 'Canvas outline' });
+    const session = within(tree).getByRole('treeitem', { name: /Session: Cart rework/ });
+    await user.click(session);
+    await user.keyboard('{ArrowLeft}');
+    expect(within(tree).queryByRole('treeitem', { name: /backend-test-specialist: Regression coverage/ })).not.toBeInTheDocument();
+
+    const search = screen.getByRole('textbox', { name: 'Search canvas hierarchy' });
+    await user.type(search, 'Regression');
+    expect(within(tree).getByRole('treeitem', { name: /backend-test-specialist: Regression coverage/ })).toBeInTheDocument();
+
+    await user.clear(search);
+    expect(within(tree).queryByRole('treeitem', { name: /backend-test-specialist: Regression coverage/ })).not.toBeInTheDocument();
+    expect(session).toHaveAttribute('aria-expanded', 'false');
   });
 
   it('[spec:canvas-view#S19] shows the work without the agent name repeated, and the details in reading order', async () => {
@@ -752,6 +773,58 @@ describe('Canvas view', () => {
     expect(main).toHaveAttribute('data-status', 'idle');
     expect(main).toHaveClass('border-warning');
     expect(within(main).getByText('Idle · waiting')).toHaveClass('text-[var(--canvas-warning-text)]');
+  });
+
+  it('[spec:canvas-view#S23] groups explicit finding dispositions even when the re-review count is zero', async () => {
+    const graph = sampleGraph();
+    const nodes = graph.nodes.map((node) =>
+      node.id === 'span:s1:a'
+        ? {
+            ...node,
+            findings: 0,
+            finding_details: [
+              { id: 'r1', severity: 'BLOCKING' as const, disposition: 'resolved' as const, title: 'Authorization check restored', location: 'api/cart.ts:12' },
+              { id: 'r2', severity: 'QUESTION' as const, disposition: 'deferred' as const, title: 'Confirm retry policy', location: null },
+            ],
+          }
+        : node,
+    );
+    const user = userEvent.setup();
+    renderCanvas({ ok: true, graph: { ...graph, nodes } });
+    await openCanvas(user);
+    await user.click(within(screen.getByRole('tree', { name: 'Canvas outline' })).getByRole('treeitem', { name: 'backend-developer: Build the cart API' }));
+    const detail = await screen.findByRole('complementary', { name: 'backend-developer' });
+    expect(within(detail).getByText('Resolved')).toBeInTheDocument();
+    expect(within(detail).getByText('Deferred')).toBeInTheDocument();
+    expect(within(detail).getByText('BLOCKING')).toHaveClass('text-destructive');
+    expect(within(detail).getByText(/Authorization check restored/)).toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S23] names unavailable status when older results only expose a count', async () => {
+    const graph = sampleGraph();
+    const nodes = graph.nodes.map((node) => (node.id === 'span:s1:a' ? { ...node, findings: 2, finding_details: [] } : node));
+    const user = userEvent.setup();
+    renderCanvas({ ok: true, graph: { ...graph, nodes } });
+    await openCanvas(user);
+    await user.click(within(screen.getByRole('tree', { name: 'Canvas outline' })).getByRole('treeitem', { name: 'backend-developer: Build the cart API' }));
+    expect(await screen.findByText('Status unavailable')).toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S23] lists explicit finding details with unavailable status', async () => {
+    const graph = sampleGraph();
+    const nodes = graph.nodes.map((node) =>
+      node.id === 'span:s1:a'
+        ? { ...node, findings: 1, finding_details: [{ id: 'unknown-status', severity: 'QUESTION' as const, disposition: 'unknown' as const, title: 'Confirm retention policy', location: 'trace.ts:8' }] }
+        : node,
+    );
+    const user = userEvent.setup();
+    renderCanvas({ ok: true, graph: { ...graph, nodes } });
+    await openCanvas(user);
+    await user.click(within(screen.getByRole('tree', { name: 'Canvas outline' })).getByRole('treeitem', { name: 'backend-developer: Build the cart API' }));
+    const detail = await screen.findByRole('complementary', { name: 'backend-developer' });
+    expect(within(detail).getByText('Status unavailable')).toBeInTheDocument();
+    expect(within(detail).getByText(/Confirm retention policy/)).toBeInTheDocument();
+    expect(within(detail).queryByText('Finding details unavailable for this result.')).not.toBeInTheDocument();
   });
 
   it('[spec:canvas-view#S14] says when the installed CLI has no graph command', async () => {

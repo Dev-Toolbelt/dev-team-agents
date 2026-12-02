@@ -51,7 +51,7 @@ import { CanvasClock, CanvasNode, STATUS_ICON, STATUS_TEXT_CLASS, WorktreeChip, 
 import { CanvasOutline } from './CanvasOutline.js';
 import { CanvasToolbar } from './CanvasToolbar.js';
 import { PrBadge } from './PrBadge.js';
-import type { BoardProject, GraphNode, TaskGraph, TaskGraphResult } from '../../shared/api.js';
+import type { BoardProject, GraphFindingDetail, GraphFindingDisposition, GraphNode, TaskGraph, TaskGraphResult } from '../../shared/api.js';
 
 const NODE_TYPES: NodeTypes = { canvasNode: CanvasNode, canvasGroup: CanvasGroup };
 
@@ -679,6 +679,7 @@ function NodeDetail({
           </DetailRow>
         ) : null}
       </dl>
+      {node.finding_details.length > 0 || (node.findings !== null && node.findings > 0) ? <FindingSummary findings={node.finding_details} total={node.findings ?? 0} /> : null}
       {node.last_output !== null && node.last_output !== '' ? (
         <div className="space-y-1">
           <h5 className="text-xs font-medium text-muted-foreground">Last output</h5>
@@ -704,5 +705,48 @@ function NodeDetail({
         </Button>
       ) : null}
     </aside>
+  );
+}
+
+const FINDING_DISPOSITIONS: readonly { readonly value: GraphFindingDisposition; readonly label: string }[] = [
+  { value: 'open', label: 'Open' },
+  { value: 'resolved', label: 'Resolved' },
+  { value: 'deferred', label: 'Deferred' },
+  { value: 'not_done', label: 'Not done' },
+  { value: 'unknown', label: 'Status unavailable' },
+];
+
+function FindingSummary({ findings, total }: { findings: readonly GraphFindingDetail[]; total: number }) {
+  if (findings.length === 0) {
+    return (
+      <section aria-label="Finding details" className="space-y-1 rounded-md border border-dashed p-2 text-xs text-muted-foreground">
+        <h5 className="font-medium text-foreground">Status unavailable</h5>
+        <p>Finding details unavailable for this result.</p>
+      </section>
+    );
+  }
+  return (
+    <section aria-label="Finding details" className="space-y-2">
+      <h5 className="text-xs font-medium text-muted-foreground">Finding details</h5>
+      {FINDING_DISPOSITIONS.map(({ value, label }) => {
+        const grouped = findings.filter((finding) => finding.disposition === value);
+        if (grouped.length === 0) return null;
+        return (
+          <div key={value} className="space-y-1">
+            <p className="text-xs font-medium">{label}</p>
+            <ul className="space-y-1 text-xs">
+              {grouped.map((finding) => (
+                <li key={finding.id} className={`rounded-md border p-2 ${finding.severity === 'BLOCKING' ? 'border-destructive bg-destructive/10' : 'border-border'}`}>
+                  <span className={finding.severity === 'BLOCKING' ? 'font-semibold text-destructive' : 'font-medium'}>{finding.severity}</span>
+                  <span>{`: ${finding.title}`}</span>
+                  {finding.location !== null ? <span className="text-muted-foreground"> · {finding.location}</span> : null}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+      {findings.length < total ? <p className="text-xs text-muted-foreground">Some finding details are unavailable.</p> : null}
+    </section>
   );
 }

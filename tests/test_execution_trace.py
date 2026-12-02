@@ -181,6 +181,68 @@ class SpanCycleTest(TraceCase):
                 trace.capture(self.root, end, now=T0 + 5)
                 self.assertEqual(self.spans(session)["r1"]["findings"], 3)
 
+    def test_review_detail_lifecycle_is_captured_for_every_provider(self):
+        details = ('<!-- review-details: {"findings":[{"id":"review:7","severity":"BLOCKING",'
+                   '"disposition":"resolved","title":"Token leaked","location":"a.py:7"},'
+                   '{"id":"review:8","severity":"SUGGESTION","disposition":"deferred",'
+                   '"title":"Later cleanup"},{"id":"review:9","severity":"NITPICK",'
+                   '"disposition":"not_done","title":"Style"}]} -->')
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertEqual([item["disposition"] for item in trace._finding_details(details + "\n<!-- review-result: findings=0 -->")],
+                                 ["resolved", "deferred", "not_done"])
+
+        open_report = ('<!-- review-details: {"findings":[{"id":"review:7","severity":"BLOCKING",'
+                       '"disposition":"open","title":"Token leaked"}]} -->\n<!-- review-result: findings=1 -->')
+        resolved_report = details + "\n<!-- review-result: findings=0 -->"
+        self.assertEqual(trace._finding_details(open_report)[0]["id"], trace._finding_details(resolved_report)[0]["id"])
+
+    def test_malformed_or_secret_review_detail_is_ignored_without_losing_count(self):
+        report = ('<!-- review-details: {"findings":[{"id":"x","severity":"BAD","disposition":"open",'
+                  '"title":"no"},{"id":"secret","severity":"BLOCKING","disposition":"open",'
+                  '"title":"AKIAABCDEFGHIJKLMNOP"}]} -->\n<!-- review-result: findings=2 -->')
+        spawn, (end,) = claude_cycle("detail-malformed", "code-reviewer", "r1")
+        end = dict(end, tool_response=dict(end["tool_response"], content=[{"type": "text", "text": report}]))
+        trace.capture(self.root, spawn, now=T0)
+        trace.capture(self.root, end, now=T0 + 5)
+        span = self.spans("detail-malformed")["r1"]
+        self.assertEqual(span["findings"], 2)
+        self.assertEqual(span["finding_details"], [])
+
+    def test_trace_build_redacts_legacy_detail_before_returning_it(self):
+        data = {"session_id": "s1", "provider": "claude", "spans": [{
+            "id": "x", "agent": AGENT, "kind": "review", "status": "completed", "started_at": T0,
+            "turn_at": T0, "prompt_origin": "unknown", "finding_details": [{"id": "x", "severity": "BLOCKING",
+            "disposition": "open", "title": "AKIAABCDEFGHIJKLMNOP"}], "children": []}]}
+        item = trace.build(data, now=T0 + 1)["turns"][0]["spans"][0]["finding_details"][0]
+        self.assertEqual(item["title"], "[redacted]")
+
+    def test_trace_build_keeps_large_supported_legacy_detail_lists(self):
+        details = [{"id": "r:{}".format(i), "severity": "SUGGESTION", "disposition": "open",
+                    "title": "x" * 200} for i in range(20)]
+        data = {"session_id": "s1", "provider": "claude", "spans": [{
+            "id": "x", "agent": AGENT, "kind": "review", "status": "completed", "started_at": T0,
+            "turn_at": T0, "finding_details": details}]}
+        found = trace.build(data, now=T0 + 1)["turns"][0]["spans"][0]["finding_details"]
+        self.assertEqual(len(found), 20)
+
+    def test_details_require_adjacent_matching_final_marker_outside_code(self):
+        detail = '<!-- review-details: {"findings":[{"id":"r:1","severity":"BLOCKING","disposition":"open","title":"x"}]} -->'
+        cases = (detail, detail + "\n<!-- review-result: findings=2 -->",
+                 "```\n" + detail + "\n<!-- review-result: findings=1 -->\n```\n<!-- review-result: findings=0 -->",
+                 "`" + detail + "`\n<!-- review-result: findings=1 -->")
+        for report in cases:
+            self.assertEqual(trace._finding_details(report), [])
+
+    def test_details_count_open_and_unknown_findings(self):
+        mixed = ('<!-- review-details: {"findings":[{"id":"o","severity":"BLOCKING","disposition":"open","title":"open"},'
+                 '{"id":"r","severity":"SUGGESTION","disposition":"resolved","title":"resolved"},'
+                 '{"id":"d","severity":"NITPICK","disposition":"deferred","title":"deferred"},'
+                 '{"id":"u","severity":"QUESTION","disposition":"unknown","title":"unknown"},'
+                 '{"id":"n","severity":"QUESTION","disposition":"not_done","title":"not done"}]} -->')
+        self.assertEqual(len(trace._finding_details(mixed + "\n<!-- review-result: findings=2 -->")), 5)
+        self.assertEqual(trace._finding_details(mixed + "\n<!-- review-result: findings=3 -->"), [])
+
     def test_a_payload_cannot_make_a_top_session_someones_child(self):
         self.run_cycle("claude", "top-a", AGENT, "a1")
         # Only opencode's plugin names a parent; elsewhere `parent_id` is ignored.

@@ -4,7 +4,7 @@
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md) (the app is a CLI client), [ADR-0018](0018-the-task-board-is-captured-by-hooks-into-a-machine-local-per-session-record.md) (the board record), [ADR-0041](0041-execution-trace-kept-beside-the-task-board-record-as-one-span-per-agent-spawn.md) (the trace tree), [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md) (JSON contract policy), [ADR-0025](0025-the-desktop-app-opens-allow-listed-tracker-links-from-the-main-process.md) (allow-listed links)  
-**Applies to:** `scripts/lib/devteam/graph.py`, `app/src/renderer/canvas*`, `app/src/renderer/screens/Canvas*`, `app/src/main/taskGraph*`
+**Applies to:** `skills/shared/review-result/SKILL.md`, `scripts/lib/devteam/trace.py`, `scripts/lib/devteam/graph.py`, `app/src/shared/api.ts`, `app/src/cli/operations.ts`, `app/src/renderer/canvas*`, `app/src/renderer/screens/Canvas*`, `app/src/main/taskGraph*`
 
 Spec: [`docs/specs/canvas-view.md`](../../specs/canvas-view.md).
 
@@ -144,3 +144,19 @@ session is kept or hidden whole. A
 toolbar toggle (on by default) turns it off. The filter removes whole frames after the period
 filter, so the deterministic layout is computed from what remains; the CLI graph and its JSON
 contract are unchanged.
+
+## Amendment — 2026-12-02: prompt identity and finding detail remain CLI-owned additive data
+
+The Canvas outline and details may show a turn's prompt identity and a review span's individual
+findings, but the renderer does not parse reports or inspect provider records. Trace capture redacts
+and caps prompt text before persistence and records an evidenced origin (`user`, `model`, or
+`unknown`). Review reports keep their existing count marker and may add bounded structured detail:
+canonical severity plus an explicit `open`, `resolved`, `deferred`, or `not_done` disposition.
+Missing or invalid detail degrades to the existing count and `details unavailable`; absence never
+means resolved, deferred or not done. These fields extend schema 1 under ADR-0014. The existing
+machine-local trace storage and Canvas retention continue to apply.
+
+The outline reuses the graph's provider/status/role presentation maps and filters a derived tree,
+preserving matching ancestors and ARIA tree metadata. Card duration, token and finding figures are
+non-wrapping; lower-priority model and mode text truncate first. No new dependency or graph layout
+algorithm is introduced.

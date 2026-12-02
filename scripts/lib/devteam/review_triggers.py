@@ -11,6 +11,7 @@ cannot match.
 
 from __future__ import annotations
 
+import json
 import re
 
 #: Agents that review or test other agents' work. Their final report ends with the marker.
@@ -194,3 +195,74 @@ def markers(value):
         if n is not None:
             found.append(n)
     return found
+
+
+_DETAIL_SEVERITIES = frozenset(("BLOCKING", "SUGGESTION", "NITPICK", "QUESTION"))
+_DETAIL_DISPOSITIONS = frozenset(("open", "unknown", "resolved", "deferred", "not_done"))
+_DETAIL_LIMIT = 50
+_DETAIL_TEXT_LIMIT = 240
+_DETAIL_RAW_MAX = 4096
+
+
+def finding_details(value):
+    """Validated structured findings from reports in ``value``, in report order.
+
+    A report may place ``<!-- review-details: {\"findings\":[...]} -->`` before its
+    required final result marker.  The optional payload is intentionally ignored unless every
+    useful field is explicit and bounded; the result count remains authoritative otherwise.
+    """
+    found = []
+    for text in _strings(value):
+        if not isinstance(text, str) or "review-details" not in text.lower() or report_marker(text) is None:
+            continue
+        cleaned = _INLINE_CODE_RE.sub("", _FENCE_RE.sub("", text))
+        lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+        if len(lines) < 2 or not _MARKER_RE.fullmatch(lines[-1]):
+            continue
+        marker = int(_MARKER_RE.fullmatch(lines[-1]).group(1))
+        detail_line = lines[-2]
+        if not detail_line.lower().startswith("<!-- review-details:") or not detail_line.endswith("-->"):
+            continue
+        payload = detail_line[len("<!-- review-details:"):-3].strip()
+        if not payload or len(payload) > _DETAIL_RAW_MAX:
+            continue
+        try:
+            raw = json.loads(payload)
+        except (TypeError, ValueError):
+            continue
+        items = raw.get("findings") if isinstance(raw, dict) else None
+        if not isinstance(items, list) or len(items) > _DETAIL_LIMIT:
+            continue
+        details = [_finding_detail(item) for item in items]
+        if any(detail is None for detail in details):
+            continue
+        if sum(detail["disposition"] in ("open", "unknown") for detail in details) != marker:
+            continue
+        found.extend(details)
+    return found[:_DETAIL_LIMIT]
+
+
+def _finding_detail(item):
+    if not isinstance(item, dict):
+        return None
+    severity = item.get("severity")
+    disposition = item.get("disposition")
+    title = item.get("title")
+    ident = item.get("id")
+    if (severity not in _DETAIL_SEVERITIES or disposition not in _DETAIL_DISPOSITIONS
+            or not isinstance(title, str) or not isinstance(ident, str)):
+        return None
+    ident = " ".join(ident.split())
+    if not ident or len(ident) > _DETAIL_TEXT_LIMIT:
+        return None
+    title = " ".join(title.split())
+    if not title or len(title) > _DETAIL_TEXT_LIMIT:
+        return None
+    detail = {"id": ident, "severity": severity, "disposition": disposition, "title": title}
+    for key in ("location",):
+        value = item.get(key)
+        if isinstance(value, str):
+            value = " ".join(value.split())
+            if value and len(value) <= _DETAIL_TEXT_LIMIT:
+                detail[key] = value
+    return detail
