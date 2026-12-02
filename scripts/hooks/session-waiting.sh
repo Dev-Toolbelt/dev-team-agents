@@ -32,6 +32,15 @@ case "$INPUT" in
     *) exit 0 ;;
 esac
 
+# Nobody waits on a prompt an autopilot run denies (ADR-0080 amended by ADR-0086): while a run is active
+# for this session, `pre-tool-use/05b-autopilot-guard.sh` and `autopilot-permission.sh` already deny the
+# question or the approval and log it, so nothing is raised.
+# shellcheck source=scripts/hooks/lib/autopilot.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/autopilot.sh"
+if devteam_autopilot_init && devteam_autopilot_maybe_live; then
+    printf '%s' "$INPUT" | devteam_autopilot_guard active && exit 0
+fi
+
 # shellcheck source=scripts/hooks/lib/task-board.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/lib" && pwd)/task-board.sh"
 SESSION="$(devteam_task_board_session_id "$INPUT")"

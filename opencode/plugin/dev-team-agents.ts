@@ -20,14 +20,21 @@
  *     every `bash` call, with its `exit_code` when the metadata carries one: the repair ledger
  *     reads the result and the board records a PR/MR the RESULT confirms; the MCP tools ending in
  *     `create_pull_request` / `merge_pull_request`; the edit tools `edit`, `write`, `multiedit`,
- *     `patch` with their path args: the branch-overlap hint. Every other tool stays free.)
+ *     `patch` with their path args: the branch-overlap hint; the `question` tool, as `AskUserQuestion`
+ *     with the answer text in `output`, so a chosen `Autopilot…` option arms a run. Every other tool stays free.)
  *   `chat.message`                    → scripts/hooks/user-prompt-submit.sh
  *     (the user's prompt text, for review commands and requests and issue references on the task board;
  *     its `[DEVTEAM:LANGUAGE]`, `[DEVTEAM:RECALL]` and `[DEVTEAM:HINT]` stdout lines are re-emitted by
  *     `experimental.chat.system.transform`)
  *   `experimental.session.compacting` → scripts/hooks/pre-compact.sh, then
- *                                       scripts/hooks/backlog-prime.sh (active sprint work)
+ *                                       scripts/hooks/backlog-prime.sh (active sprint work) and
+ *                                       scripts/hooks/autopilot-prime.sh (an active autopilot run)
  *   `session.idle` (event bus)        → scripts/hooks/stop.sh
+ *     (an autopilot continuation, which stop/98-autopilot-continue.sh prints on stderr with exit 2,
+ *     is sent back to the session as a prompt: `client.session.promptAsync`, else `prompt`)
+ *   `permission.ask`                  → scripts/hooks/autopilot-permission.sh (ADR-0086): while an
+ *                                       autopilot run is active the prompt is logged and denied
+ *                                       (`output.status = "deny"`); otherwise nothing changes
  *   `session.updated` (a rename)      → scripts/hooks/session-retitle.sh
  *   `permission.asked` (event bus)    → scripts/hooks/session-waiting.sh (ADR-0080)
  *     (stdin carries a synthetic transcript_path built from the SDK's
@@ -194,6 +201,22 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
     try {
       await client.app.log({ body: { service: "dev-team-agents", level: "warn", message } })
     } catch {}
+  }
+
+  // Autopilot (ADR-0086): a Stop that stop/98-autopilot-continue.sh turned into "continue" is sent back to
+  // the session as a prompt, because opencode's `session.idle` cannot continue a turn by itself. The text
+  // starts `[DEVTEAM:AUTOPILOT]`, which `devteam autopilot pause` reads as an automation prompt, not the
+  // user. UNVERIFIED against a live session: `promptAsync` is used when the SDK has it (it returns before
+  // the turn ends), else `prompt`, not awaited. Returns false when the SDK offers neither, which is the
+  // degraded mode: nothing continues the turn and the run waits for the user, who pauses it by typing.
+  const continueRun = (sessionID: string, text: string): boolean => {
+    const api: any = client.session
+    const send = typeof api?.promptAsync === "function" ? api.promptAsync : typeof api?.prompt === "function" ? api.prompt : null
+    if (!send || !sessionID) return false
+    Promise.resolve()
+      .then(() => send.call(api, { path: { id: sessionID }, body: { parts: [{ type: "text", text }] } }))
+      .catch((err: unknown) => warn(`autopilot continuation failed: ${String(err)}`))
+    return true
   }
 
   const runHook = async (script: string, stdin?: string, timeoutMs?: number): Promise<HookResult> => {
@@ -521,6 +544,11 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
             const message = (r.stderr.trim() || r.stdout.trim()).slice(0, 4000)
             if (r.code === 2 && message) {
               await client.app.log({ body: { service: "dev-team-agents", level: "warn", message: `stop hook: ${message}` } })
+              // An autopilot continuation is the one Stop message that does continue the turn.
+              const autopilot = message.split("\n").filter((l) => l.startsWith("[DEVTEAM:AUTOPILOT]")).join("\n")
+              if (autopilot && !continueRun(event.properties.sessionID, autopilot)) {
+                await warn("autopilot cannot continue a turn with this opencode SDK: the run waits for you")
+              }
             }
           } finally {
             if (cleanup) await cleanup()
@@ -604,6 +632,20 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, isPrCall ? TASK_BOARD_HOOK_TIMEOUT_MS : HOOK_TIMEOUT_MS))
         return
       }
+      // The user's answer to the question tool: a chosen `Autopilot…` option arms a run (ADR-0086). Sent
+      // as `AskUserQuestion` (the name the hooks gate on) with the answer text in `output`.
+      if (input.tool === "question") {
+        const answer = typeof output.output === "string" ? output.output : JSON.stringify(output.output ?? "")
+        const payload = JSON.stringify({
+          sessionID: input.sessionID,
+          tool: input.tool,
+          tool_name: "AskUserQuestion",
+          cwd: directory,
+          output: answer.slice(-OUTPUT_KEPT),
+        })
+        await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, HOOK_TIMEOUT_MS))
+        return
+      }
       // Only a subagent's report can carry a review result; every other tool stays free.
       if (input.tool !== "task") return
       const args: any = { ...((input as any).args ?? {}) }
@@ -624,6 +666,34 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         ...(await childAgent((output as any).metadata)),
       })
       await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, TASK_BOARD_HOOK_TIMEOUT_MS))
+    },
+
+    // ADR-0086: while an autopilot run is active an approval prompt is logged and denied, never allowed.
+    // autopilot-permission.sh prints {"status":"deny",…} then and nothing otherwise; only a deny is ever
+    // applied, so a missing or broken script leaves the prompt as it was. An ask in a child session is
+    // sent under the top session, which owns the run. UNVERIFIED against a live opencode: whether this
+    // hook runs before the prompt is shown, and whether `output.status = "deny"` is honoured.
+    "permission.ask": async (input: any, output: any) => {
+      await safe("autopilot-permission", async () => {
+        const asked = typeof input?.sessionID === "string" ? input.sessionID : ""
+        if (!asked) return
+        const sid = await rootSessionOf(asked)
+        const pattern = input?.pattern
+        const payload = JSON.stringify({
+          sessionID: sid,
+          session_id: sid,
+          hook_event_name: "permission.asked",
+          request_id: typeof input?.id === "string" ? input.id : "",
+          permission: typeof input?.type === "string" ? input.type : "",
+          patterns: (Array.isArray(pattern) ? pattern : [pattern]).filter((x: unknown) => typeof x === "string"),
+        })
+        const r = await runHook(`${hooksDir()}/autopilot-permission.sh`, payload, TASK_BOARD_HOOK_TIMEOUT_MS)
+        const line = r.stdout.split("\n").find((l) => l.trimStart().startsWith("{"))
+        if (!line) return
+        try {
+          if (JSON.parse(line)?.status === "deny") output.status = "deny"
+        } catch {}
+      })
     },
 
     "chat.message": async (input, output) => {
@@ -677,6 +747,13 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
       const prime = (await runHook(`${hooksDir()}/backlog-prime.sh`)).stdout.trim()
       if (prime) {
         output.context.push(`## dev-team-agents active sprint work\n${prime}`)
+      }
+      // Likewise an active autopilot run (ADR-0086): what it told the agent is gone after a compaction.
+      const sessionID: unknown = (_input as any)?.sessionID
+      const runPayload = typeof sessionID === "string" ? JSON.stringify({ sessionID, session_id: sessionID }) : undefined
+      const autopilot = (await runHook(`${hooksDir()}/autopilot-prime.sh`, runPayload)).stdout.trim()
+      if (autopilot) {
+        output.context.push(`## dev-team-agents autopilot run\n${autopilot}`)
       }
     },
   }

@@ -69,6 +69,9 @@ SUBSCRIPT_RE='^[0-9]{2}[a-z]?-[a-z0-9]([a-z0-9-]*[a-z0-9])?\.sh$'
 # hook: a shell the agent starts cannot set it for the dispatcher.
 UNATTENDED_RUN=0
 [ "${DEVTEAM_UNATTENDED_RUN:-}" = "1" ] && UNATTENDED_RUN=1
+# An autopilot continuation (stop/98-autopilot-continue.sh, ADR-0086) is the one block that survives
+# `stop_hook_active`: `devteam autopilot stop-check` owns that loop and ends the run at its caps.
+AUTOPILOT_BLOCK=0
 
 for script in "$HOOKS_DIR"/*.sh; do
     [ -f "$script" ] || continue
@@ -86,6 +89,7 @@ for script in "$HOOKS_DIR"/*.sh; do
     [ -n "${DEVTEAM_HOOK_DEBUG:-}" ] && echo "[devteam:stop] running: $(basename "$script")" >&2
     env -u BASH_ENV -u ENV bash "$script" || SCRIPT_EXIT=$?
     [ -n "${DEVTEAM_HOOK_DEBUG:-}" ] && echo "[devteam:stop] exit ${SCRIPT_EXIT}: $(basename "$script")" >&2
+    [ "$SCRIPT_EXIT" -eq 2 ] && [ "$(basename "$script")" = "98-autopilot-continue.sh" ] && AUTOPILOT_BLOCK=1
     # First non-zero exit wins, except that exit 2 (a refusal) is never masked by an earlier
     # exit 1 from another sub-script.
     if [ "$SCRIPT_EXIT" -ne 0 ] && { [ "$EXIT_CODE" -eq 0 ] || { [ "$SCRIPT_EXIT" -eq 2 ] && [ "$EXIT_CODE" -ne 2 ]; }; }; then
@@ -95,7 +99,7 @@ done
 
 # A Stop block re-runs the turn with `stop_hook_active: true`. The sub-scripts still run and
 # still print their message, but a condition the turn cannot clear must not block again forever.
-if [ "$EXIT_CODE" -eq 2 ] && grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]*true' "$HOOK_TMP" 2>/dev/null; then
+if [ "$EXIT_CODE" -eq 2 ] && [ "$AUTOPILOT_BLOCK" = "0" ] && grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]*true' "$HOOK_TMP" 2>/dev/null; then
     EXIT_CODE=0
 fi
 

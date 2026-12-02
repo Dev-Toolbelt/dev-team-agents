@@ -381,6 +381,30 @@ case "$_SS_SOURCE" in
         ;;
 esac
 
+# ── Autopilot run after a compaction or resume (ADR-0086) ─────────
+# The same two events lose what an autopilot run told the agent (never ask, log, park). The run's own
+# re-prime lines (`devteam autopilot prime`, at most five) go on the context-hints channel, delivered
+# with the next prompt (ADR-0048); every Stop continuation repeats the run's state in its reason, so a
+# session that gets no prompt is re-primed there. The opencode plugin runs the same autopilot-prime.sh
+# from `experimental.session.compacting`. Silent without a run active for this session.
+case "$_SS_SOURCE" in
+    compact|resume)
+        _ss_ap="$(printf '%s' "${_SS_PAYLOAD:-}" | bash "${SCRIPT_DIR}/autopilot-prime.sh" 2>/dev/null)" || _ss_ap=""
+        if [ -n "$_ss_ap" ]; then
+            # shellcheck source=scripts/hooks/lib/context-hints.sh
+            . "${SCRIPT_DIR}/lib/context-hints.sh" 2>/dev/null || true
+            _ss_ap_session="$(devteam_hints_session_id "${_SS_PAYLOAD:-}" 2>/dev/null)"
+            if [ -n "$_ss_ap_session" ]; then
+                _ss_ap_n=0
+                while IFS= read -r _ss_ap_line && [ "$_ss_ap_n" -lt 5 ]; do
+                    devteam_hints_enqueue "$_ss_ap_session" "$_ss_ap_line" 2>/dev/null || true
+                    _ss_ap_n=$(( _ss_ap_n + 1 ))
+                done <<< "$_ss_ap"
+            fi
+        fi
+        ;;
+esac
+
 # ── Check: health check never run ─────────────────────────────────
 # `last_health_check` is written by /devteam:health-check and by `devteam doctor`
 # (the desktop app's Health check button runs the latter). Only nag once the

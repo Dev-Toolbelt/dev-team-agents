@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# autopilot.sh — the gates every autopilot hook shares (ADR-0086).
+#
+# Not a hook. Source it, then:
+#   devteam_autopilot_init          resolve AP_ROOT (the main checkout), AP_STATE_DIR, AP_CLI and AP_GUARD; 1 outside a project
+#   devteam_autopilot_maybe_live    0 when a run record in this project was written in the last 48 hours
+#   devteam_autopilot_guard <mode>  run scripts/lib/autopilot_guard.py (stdin passes through); prints nothing on failure
+#   devteam_autopilot_provider      the provider the process names (DEVTEAM_PROVIDER), else `auto`
+#
+# `maybe_live` is a cheap superset test, not a parse: a run lives at most 24 hours past its start and its
+# record is rewritten whenever it changes, so a project with no run.json touched in 48 hours has no live
+# run and the hook returns before forking python. Whether a run is really live is the guard's answer.
+#
+# `devteam_autopilot_guard active` returns the guard's answer (0 active for the payload's session, else 1);
+# the other modes return 0 whatever happens. A hook never disturbs the provider and prints only what its
+# caller asked.
+
+_AP_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+# shellcheck source=scripts/hooks/lib/data-dirs.sh
+. "${_AP_LIB_DIR}/data-dirs.sh"
+# shellcheck source=scripts/lib/python.sh
+[ -f "${_AP_LIB_DIR}/../../lib/python.sh" ] && . "${_AP_LIB_DIR}/../../lib/python.sh"
+
+# shellcheck disable=SC2034 # AP_CLI is read by the scripts that source this file
+AP_CLI="${_AP_LIB_DIR}/../../cli/devteam"
+AP_GUARD="${_AP_LIB_DIR}/../../lib/autopilot_guard.py"
+AP_ROOT=""
+AP_STATE_DIR=""
+
+devteam_autopilot_init() {
+    local roots common main
+    # Inherited git overrides would read another repository's state (ADR-0043).
+    unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+    roots="$(git rev-parse --show-toplevel --git-common-dir 2>/dev/null)" || return 1
+    common="$(printf '%s\n' "$roots" | sed -n 2p)"
+    common="$(cd "$common" 2>/dev/null && pwd -P)" || return 1
+    main="$(cd "${common}/.." 2>/dev/null && pwd -P)" || return 1
+    AP_ROOT="$main"
+    AP_STATE_DIR="$(devteam_state_dir "$AP_ROOT")"
+    [ -d "$AP_STATE_DIR" ] || return 1
+    command -v python3 >/dev/null 2>&1 || return 1
+    return 0
+}
+
+devteam_autopilot_maybe_live() {
+    local runs="${AP_STATE_DIR}/autopilot-runs"
+    [ -d "$runs" ] || return 1
+    [ -n "$(find "$runs" -maxdepth 2 -name run.json -mmin -2880 2>/dev/null | head -n 1)" ]
+}
+
+devteam_autopilot_guard() {
+    [ -f "$AP_GUARD" ] || return 0
+    python3 -I "$AP_GUARD" "$1" "$AP_ROOT" 2>/dev/null
+}
+
+# The opencode plugin sets DEVTEAM_PROVIDER on every script it spawns; Claude Code and Codex set nothing we
+# can trust (a Codex run can inherit CLAUDECODE from the terminal that started it), so they are told apart by
+# their payloads.
+devteam_autopilot_provider() {
+    case "${DEVTEAM_PROVIDER:-}" in
+        claude|codex|opencode) printf '%s' "$DEVTEAM_PROVIDER" ;;
+        *) printf 'auto' ;;
+    esac
+}
