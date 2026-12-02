@@ -355,13 +355,18 @@ fi
 `STALE: commit-rule path` means the Commit Rule block still carries its earlier first item, which names `.dev-team-agents/skills/shared/conventional-commits/SKILL.md`, a file only a vendored bind has. Replace that one line, matched whole, and touch nothing else in the file:
 
 ```bash
-cp CLAUDE.md "$QUARANTINE/CLAUDE.md-commit-rule-path.md"   # § Quarantine in ../SKILL.md; report the path
+QUARANTINE="${QUARANTINE:-.dev-team-agents/user-data/legacy/$(date +%Y-%m-%d)}"   # § Quarantine in ../SKILL.md
 OLD='1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before writing the commit message'
 NEW='1. Load the `conventional-commits` skill before writing the commit message'
-awk -v old="$OLD" -v new="$NEW" '$0 == old { print new; next } { print }' CLAUDE.md > CLAUDE.md.tmp && mv CLAUDE.md.tmp CLAUDE.md
+_tmp=""
+mkdir -p "$QUARANTINE" && cp CLAUDE.md "$QUARANTINE/CLAUDE.md-commit-rule-path.md" \
+  && _tmp="$(mktemp "${TMPDIR:-/tmp}/devteam-claude-md.XXXXXX")" \
+  && awk -v old="$OLD" -v new="$NEW" '$0 == old { print new; next } { print }' CLAUDE.md > "$_tmp" \
+  && cat "$_tmp" > CLAUDE.md && echo "QUARANTINED: $QUARANTINE/CLAUDE.md-commit-rule-path.md"
+[ -n "$_tmp" ] && rm -f "$_tmp"
 ```
 
-A line the user edited is not the earlier text, so it is never reported and never rewritten.
+The new text is built outside the project (`mktemp`) and copied back with `cat >`, so a file or link the repository placed beside `CLAUDE.md` is never written through, and a `CLAUDE.md` that is itself a link keeps its link, mode and inode. Nothing is rewritten unless the quarantine copy succeeded. A line the user edited is not the earlier text, so it is never reported and never rewritten.
 
 ## Auto-fix for missing Codex session-banner rule in AGENTS.md
 
