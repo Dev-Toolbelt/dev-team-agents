@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliContext } from '../src/cli/operations.js';
 import { argvProblem } from '../src/cli/operations.js';
@@ -18,6 +18,17 @@ import { cleanupDialog, createGitHandlers } from '../src/main/gitIpc.js';
 import type { GitCleanup } from '../src/shared/api.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-devteam-git.mjs', import.meta.url));
+
+// This fixture is JavaScript, while the installed CLI is Python on Windows.
+vi.mock(import('../src/cli/launch.js'), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    launchCommand: (...args: Parameters<typeof actual.launchCommand>) => args[0] === FAKE
+      ? { command: process.execPath, args: [args[0], ...args[1]] }
+      : actual.launchCommand(...args),
+  };
+});
 const DIGEST = 'a'.repeat(64);
 const OTHER_DIGEST = 'b'.repeat(64);
 const WT_PATH = '/work/proj one/.worktrees/stale';

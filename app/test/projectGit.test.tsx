@@ -243,7 +243,7 @@ describe('what is shown', () => {
 
   it('names a detached HEAD in the repo bar', async () => {
     await open({ gitStatus: vi.fn((_id: string, path: string) => Promise.resolve(ok(statusOf(path, { head: { branch: null, sha: SHA_A, detached: true } })))) });
-    expect(screen.getAllByText('detached at c0ffee1').length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('detached at c0ffee1')).length).toBeGreaterThan(0);
   });
 
   it('disables the picker for one worktree and leaves a prunable one out of it', async () => {

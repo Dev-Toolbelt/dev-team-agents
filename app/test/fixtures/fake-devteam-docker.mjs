@@ -30,7 +30,8 @@ function streamed(body) {
   for (const line of lines) out({ event: 'output', line, ok: true });
   const failed = Array.isArray(body.failed) ? body.failed : [];
   out({ event: 'result', ...body, output_lines: lines.length, output_dropped: env('FAKE_DOCKER_STREAM_DROPPED', 0), ok: failed.length === 0 });
-  process.exit(env('FAKE_DOCKER_STREAM_EXIT', 0));
+  // Let the pipe drain before exiting: a large stream can exceed its buffered capacity.
+  process.exitCode = env('FAKE_DOCKER_STREAM_EXIT', 0);
 }
 
 const words = args.filter((word) => !word.startsWith('--'));
@@ -74,7 +75,10 @@ switch (args[1]) {
       out({ ...(streaming ? { event: 'error' } : {}), ok: false, error: failure.error, exit_code: failure.exit_code, ...(failure.details ? { details: failure.details } : {}) });
       process.exit(failure.exit_code);
     }
-    if (streaming) streamed(env('FAKE_DOCKER_UP_APPLY', {}));
+    if (streaming) {
+      streamed(env('FAKE_DOCKER_UP_APPLY', {}));
+      break;
+    }
     out({ ok: true, ...env(args.includes('--apply') ? 'FAKE_DOCKER_UP_APPLY' : 'FAKE_DOCKER_UP', {}) });
     break;
   case 'map':
@@ -92,7 +96,10 @@ switch (args[1]) {
       out({ ...(streaming ? { event: 'error' } : {}), ok: false, error: failure.error, exit_code: failure.exit_code, ...(failure.details ? { details: failure.details } : {}) });
       process.exit(failure.exit_code);
     }
-    if (streaming) streamed(env('FAKE_DOCKER_DOWN', {}));
+    if (streaming) {
+      streamed(env('FAKE_DOCKER_DOWN', {}));
+      break;
+    }
     out({ ok: true, ...env('FAKE_DOCKER_DOWN', {}) });
     break;
   default:

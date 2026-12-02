@@ -74,6 +74,8 @@ const GATED_ARGV: Readonly<Record<string, readonly string[]>> = {
   update: ['update'],
   start: ['start', '--path', '/p', '--provider', 'claude', '--type', 'new', '--no-tools'],
   'workflow run': ['workflow', 'run', 'static-site', '--path', '/p', '--provider', 'claude', '--repo', 'acme/site'],
+  'workflow answer': ['workflow', 'answer', 'approve-layout', '--choice', 'layout-1', '--path', '/p'],
+  'docker map': ['docker', 'map', '--apply', '--path', '/p', '--file', 'compose.yaml'],
 };
 
 describe('run() deadlines', () => {

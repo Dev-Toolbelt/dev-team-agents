@@ -17,6 +17,17 @@ import { createDockerHandlers } from '../src/main/dockerIpc.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-devteam-docker.mjs', import.meta.url));
 
+// This fixture is JavaScript, while the installed CLI is Python on Windows.
+vi.mock(import('../src/cli/launch.js'), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    launchCommand: (...args: Parameters<typeof actual.launchCommand>) => args[0] === FAKE
+      ? { command: process.execPath, args: [args[0], ...args[1]] }
+      : actual.launchCommand(...args),
+  };
+});
+
 let root: string;
 let logFile: string;
 beforeEach(async () => {
