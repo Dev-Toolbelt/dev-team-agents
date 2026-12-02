@@ -39,7 +39,7 @@ Read the first word of $ARGUMENTS:
    - no file, no task: the latest plan approved in this session;
    - a task, or nothing approved yet: run the PLAN GATE below, attended, on the task — with an empty task, ask what to run and stop until the user answers.
 
-   A plan approved only in chat is written to `docs/development/plan-<slug>.md` with its `**Status:**` line before the pre-flight, which checks point 1 on that file. Plan approval is always attended; it is never part of a run.
+   Plan approval is always attended; it is never part of a run. Autopilot § Pre-flight point 1 covers a plan approved only in chat.
 2. **Existing run.** `devteam autopilot status --json`. A run `active` → say so with its run id and `/devteam:autopilot stop`, and stop. A run `paused-by-user` → ask **Autopilot — resume it** (recommended, § Resume) / **End it first** (§ Stop, then continue here) / **Cancel**.
 3. **Pre-flight.** Autopilot § Pre-flight, every point, attended. A budget flag in the arguments answers point 4 without asking. This command has no strategy step of its own, so point 6 isolates the run and every spawn of it carries that `WORKTREE_PATH` and `BRANCH`.
 4. **An `Autopilot…` label of point 7** → from the run's worktree, with `--allow` exactly as the label grants (autopilot § When It Applies):
