@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [2.53.0] - 2026-12-02
+
 ### Added
+- **Desktop app 0.6.0 makes Canvas activity easier to inspect.** The hierarchy shares provider, status and origin icons with cards and has a search that reveals matching descendants temporarily. Turn labels include a bounded prompt excerpt. Task details group findings by severity and explicit open, resolved, deferred, not-done or unknown disposition, while older records keep their count-only fallback. Card durations stay on one line. The optional review-detail signal is bounded, redacted and accepted only beside a valid final review marker outside quoted code.
 - **The static-site workflow ends at an approved prototype and an implementation plan (ADR-0086).** It has eleven steps: a content map after the SEO guide, then after the layouts an approval step, the prototype of the chosen direction and the plan. The layout proposals are now high fidelity: real HTML, CSS and JS of each direction's home page on the design system's tokens, in a portable structure (`skills/design/site-prototype/`) that maps one to one onto the Astro boilerplate. The logo kit adds the favicon set and the design system writes a semantic `tokens.css`. The plan's first sprint sets up the project and closes the gaps the existing client sites share (lint in CI, one Node version, accessibility and per-page visual checks against the prototype, a post-deploy check); with NuviCMS it also installs the SDK at an exact version and wires it.
 - **`devteam workflow status --all` lists the registered projects that hold a run (ADR-0086 § 4).** One row each, with `resumable`, the CLI's answer to whether `run --resume` continues it. `workflow status` adds `run.resumable` and, per step, `events`: the `activity`, `substep` and `finding` lines the step reported (at most 300 per step). All additive (ADR-0011).
 - **The app's Resume a workflow… lists the registered projects whose run can continue**, by their name in the app, instead of opening a folder dialog. A reopened run shows each step's activity, parts and findings. The intake screen has a **Project name** field, saved for the project once the run has bound it, and the run screen's title is that name. A step that has not started is locked. The social share image step shows its images as a gallery, and the layouts step no longer renders its Markdown summary. A run the CLI refuses before its first step shows the CLI's reason, not only its exit code.
@@ -35,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **The governed-path ADR reminder no longer blames a session for another session's files.** A new PostToolUse hook, `05-session-touched.sh`, records each edit's path under the session id in the machine-local state dir. `03h-adr-scope-check.sh` removes from the checkout's touched set the paths that only other sessions recorded for the same tree, so files another session left dirty or committed in the same checkout no longer trigger the reminder, and its later edits no longer re-trigger it: the warn-once marker is now per session. A path nobody recorded (a shell edit) still counts, and a Stop payload without a session id keeps the previous checkout-wide behavior. Applies to Claude Code, opencode and Codex; a sub-agent's edits count for the conversation that started it (the opencode plugin now sends `root_session_id` on an edit's post-tool-use payload; refresh the copied plugin with `devteam sync`), while a session id that changes mid-work (`/clear`, a resumed session) is a known gap (ADR-0039 amendment).
+
+### JSON contract
+
+**Contract version: `1` → `1` (unchanged).** Task graphs and execution traces add optional prompt excerpts, evidenced prompt origins and structured finding details. The existing finding count remains the actionable count; explicit resolution history does not increase it. The Git, Docker and workflow additions described above preserve their existing read contracts and provide additive fields and commands.
 
 ---
 
