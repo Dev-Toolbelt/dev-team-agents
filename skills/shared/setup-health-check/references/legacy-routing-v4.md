@@ -1,5 +1,5 @@
 <!--
-Reference data for setup-health-check fix-patterns.md § Auto-fix for a v4 routing section.
+Reference data for setup-health-check fix-patterns.md § Auto-fix for a stale routing section.
 Every line the `## dev-team-agents` block carried while its marker was
 `devteam:routing v4`, with its `[placeholder]` values: the last v4 block, then
 the earlier wording of the lines that changed without a marker bump. A line of a project's

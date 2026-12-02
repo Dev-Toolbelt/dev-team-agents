@@ -282,25 +282,16 @@ Rewrite it only when it is **unedited**, judged by content, not by line type: ap
 
 An edited section is not rewritten: report WARN and show the current block so the user merges it by hand.
 
-## Auto-fix for a v3 routing section
+## Auto-fix for a stale routing section
 
-A section carrying `<!-- devteam:routing v3 -->` lacks the delivery-confirmation line that v4 added and the autonomous-request line that v5 added. The section is bounded as in § compact routing above.
+`STALE: routing v<N> in <file>` means the section carries `<!-- devteam:routing v<N> -->`, older than the installed template's marker, so it lacks every line added since. The section is bounded as in § compact routing above. The same steps serve every older marker; only the snapshot changes.
 
-Rewrite it only when it is **unedited**: apart from the config `KEY: value` lines (`AUTO_ROUTING: disabled` included) and blank lines, every line must appear verbatim in `legacy-routing-v3.md` (beside this file). Then:
+Judge it against `legacy-routing-v<N>.md` (beside this file), the snapshot of every line the block carried under that marker. When no snapshot exists for `<N>`, do not rewrite: report WARN and show the current block so the user merges it by hand.
 
-1. Copy the old section to `$QUARANTINE/<file>-routing-v3.md` (§ Quarantine in `../SKILL.md`) and report the path.
+Rewrite it only when it is **unedited**: apart from the config `KEY: value` lines (`AUTO_ROUTING: disabled` included) and blank lines, every line must appear verbatim, as a whole line, in that snapshot. Then:
+
+1. Copy the old section to `$QUARANTINE/<file>-routing-v<N>.md` (§ Quarantine in `../SKILL.md`) and report the path.
 2. Replace the section in place, in one write, with the current block from `skills/shared/auto-routing/SKILL.md`, carrying over every config value the old one had, `AUTO_ROUTING: disabled` included. `GRAPHIFY` is not carried over: the Graphify plugin is retired and nothing reads the key (ADR-0075).
-
-An edited section is not rewritten: report WARN and show the current block so the user merges it by hand.
-
-## Auto-fix for a v4 routing section
-
-A section carrying `<!-- devteam:routing v4 -->` lacks the autonomous-request line that v5 added, so a request to work overnight is pointed at the devteam `autopilot` command only where a skill that carries the suggestion is loaded, not on every turn. The section is bounded as in § compact routing above.
-
-Rewrite it only when it is **unedited**: apart from the config `KEY: value` lines (`AUTO_ROUTING: disabled` included) and blank lines, every line must appear verbatim in `legacy-routing-v4.md` (beside this file). Then:
-
-1. Copy the old section to `$QUARANTINE/<file>-routing-v4.md` (§ Quarantine in `../SKILL.md`) and report the path.
-2. Replace the section in place, in one write, with the current block from `skills/shared/auto-routing/SKILL.md`, carrying over every config value the old one had, `AUTO_ROUTING: disabled` included. `GRAPHIFY` is not carried over (ADR-0075).
 
 An edited section is not rewritten: report WARN and show the current block so the user merges it by hand.
 
