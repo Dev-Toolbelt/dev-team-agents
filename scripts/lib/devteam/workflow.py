@@ -4,8 +4,8 @@ A workflow is ``scripts/lib/devteam/workflows/<name>.json``. This module loads a
 step arguments, runs the steps in order and keeps the last run of a project as
 ``workflow-run.json`` in the project's machine-local state directory (a machine-local record, see
 ``paths.MACHINE_LOCAL_RECORDS``): step states, timestamps, provider, repository, the bind ``mode`` (a record
-written without it means ``auto``) and the input paths as
-copied into the project. It holds no token and no file content.
+written without it means ``auto``), the resolved intake ``options``, the ``answers`` given to approval
+steps (ADR-0086) and the input paths as copied into the project. It holds no token and no file content.
 
 Three seams belong to other modules and are reached through ``Seams``:
 
@@ -19,7 +19,7 @@ Three seams belong to other modules and are reached through ``Seams``:
 definition) and ``inputs`` (project-relative paths per input key, empty until intake).
 
 Events go to ``emit(event)`` as the ADR describes them: ``run``, ``step``, ``substep``, ``finding``,
-``activity`` and ``end``. ``should_stop()`` turns true when the run's stdin closes; a step that did not complete is then
+``activity`` and ``end``, plus ``approval`` (the validated choices of an approval step, ADR-0086). ``should_stop()`` turns true when the run's stdin closes; a step that did not complete is then
 marked ``interrupted`` (a step that came back ``done`` stays ``done``) and the run ends with reason
 ``stdin-closed`` before the next step. One run holds a per-project lock for its whole length.
 
@@ -29,6 +29,7 @@ Placeholders in a step's ``args`` are documented in the ``_comment`` of each def
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -66,7 +67,17 @@ EXPORT_FILE_BYTES = 20 * 1024 * 1024
 EXPORT_EXTENSIONS = ("png", "jpg", "jpeg", "webp", "svg", "gif", "md", "txt", "pdf", "html", "css", "json")
 ZIP_DATE = (1980, 1, 1, 0, 0, 0)
 ZIP_MODE = 0o100644
-STEP_KINDS = ("builtin", "command")
+STEP_KINDS = ("builtin", "command", "approval")
+#: An approval step's choices file (ADR-0086 § 1): model output written from the client's briefing.
+CHOICES_SCHEMA = 1
+MIN_CHOICES = 2
+MAX_CHOICES = 4
+MAX_CHOICES_BYTES = 64 * 1024
+MAX_CHOICE_LABEL = 60
+MAX_CHOICE_THESIS = 240
+MAX_ANSWER_NOTES = 2000
+_CHOICE_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")  # used with fullmatch: `$` would let a trailing newline in
+_OPTION_VALUE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 VISIBILITIES = ("private", "public")
 DEFAULT_MODE = "auto"
 
@@ -126,7 +137,7 @@ _EXT = re.compile(r"^[a-z0-9]+$")
 _NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _ID = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _TOKEN = re.compile(
-    r"^\{(?P<kind>inputs|doc|inputs_dir|beside)(?::(?P<key>[a-z0-9-]+))?(?::(?P<mode>[A-Za-z0-9._/-]+))?\}$"
+    r"^\{(?P<kind>inputs|doc|inputs_dir|beside|option|answer)(?::(?P<key>[a-z0-9-]+))?(?::(?P<mode>[A-Za-z0-9._/-]+))?\}$"
 )
 _BESIDE_PATH = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
 _REPOSITORY = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
@@ -166,18 +177,51 @@ def _validate_definition(data, name):
         if not isinstance(item.get("min", 0), int) or not isinstance(item.get("extensions", []), list):
             bad("input {!r} has a bad `min` or `extensions`".format(key))
         input_keys.add(key)
+    option_keys = set()
+    for item in data.get("options") or []:
+        key = item.get("key") if isinstance(item, dict) else None
+        if not isinstance(key, str) or not _ID.match(key) or key in option_keys:
+            bad("each option needs a unique `key`")
+        choices = item.get("choices")
+        values = [c.get("value") if isinstance(c, dict) else None for c in choices or []] if isinstance(choices, list) else []
+        if (len(values) < 2 or len(set(values)) != len(values)
+                or not all(isinstance(v, str) and _OPTION_VALUE.fullmatch(v) for v in values)
+                or not all(isinstance(c.get("label"), str) for c in choices)):
+            bad("option {!r} needs at least two `choices` with a unique `value` and a `label`".format(key))
+        if item.get("default") not in values or not isinstance(item.get("label"), str):
+            bad("option {!r} needs a `label` and a `default` that is one of its values".format(key))
+        option_keys.add(key)
     steps = data.get("steps")
     if not isinstance(steps, list) or not steps:
         bad("`steps` must be a non-empty list")
     docs = docs_root.layouts_map()["docs"]
     seen = set()
+    approvals = set()
     for step in steps:
         sid = step.get("id") if isinstance(step, dict) else None
         if not isinstance(sid, str) or not _ID.match(sid) or sid in seen:
             bad("each step needs a unique `id`")
         seen.add(sid)
         if step.get("kind") not in STEP_KINDS or not isinstance(step.get("title"), str):
-            bad("step {!r} needs a `title` and a `kind` of builtin or command".format(sid))
+            bad("step {!r} needs a `title` and a `kind` of builtin, command or approval".format(sid))
+        if step["kind"] == "approval":
+            for field in ("choices", "record"):
+                spec = step.get(field)
+                if not (isinstance(spec, dict) and spec.get("beside") in docs and _safe_relative(spec.get("path"))
+                        and spec["path"].endswith(".json")):
+                    bad("approval step {!r} needs `{}` as {{beside, path}} naming a .json file beside a document"
+                        .format(sid, field))
+            if step["choices"] == step["record"]:
+                bad("approval step {!r} cannot record into its choices file".format(sid))
+            preview = step.get("preview")
+            if preview is not None:
+                wanted = preview.get("step") if isinstance(preview, dict) else None
+                source = next((s for s in steps if isinstance(s, dict) and s.get("id") == wanted), None)
+                keys = [_artifact_key(a) for a in (source or {}).get("artifacts") or [] if isinstance(a, dict)
+                        and ("beside" in a or "doc" in a)] if source else []
+                if not isinstance(preview, dict) or preview.get("step") not in seen or preview.get("key") not in keys:
+                    bad("approval step {!r} has a `preview` that is not an artifact of an earlier step".format(sid))
+            approvals.add(sid)
         if step["kind"] == "command":
             if not isinstance(step.get("command"), str) or not _ID.match(step["command"]) or not isinstance(step.get("args"), list):
                 bad("command step {!r} needs `command` and `args`".format(sid))
@@ -189,8 +233,12 @@ def _validate_definition(data, name):
                     bad("step {!r} names the unknown input {!r}".format(sid, match["key"]))
                 if match and match["kind"] in ("doc", "beside") and match["key"] not in docs:
                     bad("step {!r} names the unknown document {!r}".format(sid, match["key"]))
-                if match and match["kind"] in ("inputs", "doc", "beside") and not match["key"]:
+                if match and match["kind"] in ("inputs", "doc", "beside", "option", "answer") and not match["key"]:
                     bad("step {!r} has a placeholder without a key".format(sid))
+                if match and match["kind"] == "option" and match["key"] not in option_keys:
+                    bad("step {!r} names the unknown option {!r}".format(sid, match["key"]))
+                if match and match["kind"] == "answer" and match["key"] not in approvals:
+                    bad("step {!r} names {!r}, which is not an earlier approval step".format(sid, match["key"]))
                 if match and match["kind"] == "inputs_dir" and (match["key"] or match["mode"]):
                     bad("step {!r}: {{inputs_dir}} takes no key or mode".format(sid))
                 if match and not _mode_ok(match):
@@ -251,7 +299,7 @@ def _mode_ok(match):
         return mode in (None, "first-image")
     if match["kind"] == "beside":
         return _safe_relative(mode)
-    return mode is None
+    return mode is None  # {option:KEY} and {answer:STEP} take no suffix
 
 
 def _artifact_key(artifact):
@@ -304,7 +352,33 @@ def _summary(definition):
             }
             for i in definition.get("inputs", [])
         ],
+        "options": [
+            {
+                "key": o["key"],
+                "label": o["label"],
+                "default": o["default"],
+                "choices": [{"value": c["value"], "label": c["label"]} for c in o["choices"]],
+            }
+            for o in definition.get("options", [])
+        ],
     }
+
+
+def resolve_options(definition, given):
+    """The value of every option of ``definition``: ``given`` (``{key: value}``) over each default.
+
+    Raises ``UsageError`` on a key the definition does not declare or a value outside its choices.
+    """
+    declared = {o["key"]: o for o in definition.get("options") or []}
+    for key, value in (given or {}).items():
+        if key not in declared:
+            raise UsageError("the {} workflow has no option {!r}".format(definition["name"], key),
+                             hint="Options: {}".format(", ".join(declared) or "none"))
+        values = [c["value"] for c in declared[key]["choices"]]
+        if value not in values:
+            raise UsageError("{!r} is not a value of the option {!r}".format(value, key),
+                             hint="Values: {}".format(", ".join(values)))
+    return {key: (given or {}).get(key, option["default"]) for key, option in declared.items()}
 
 
 def list_workflows():
@@ -316,17 +390,29 @@ def doc_relative_path(root, key):
     return docs_root.doc_path(str(root), key)
 
 
-def expand_args(args, inputs, inputs_dir, doc_path):
+def expand_args(args, inputs, inputs_dir, doc_path, options=None, answers=None):
     """The concrete argument list for a step.
 
     ``inputs`` maps a key to its project-relative paths, ``inputs_dir`` is the project-relative
-    client-inputs directory and ``doc_path(key)`` resolves a document key.
+    client-inputs directory and ``doc_path(key)`` resolves a document key. ``options`` maps an
+    option key to its value and ``answers`` an approval step id to its recorded answer.
     """
     out = []
     for arg in args:
         match = _TOKEN.match(arg)
         if not match:
             out.append(arg)
+        elif match["kind"] == "option":
+            value = (options or {}).get(match["key"])
+            if not value:
+                raise UsageError("the option {!r} has no value in this run".format(match["key"]))
+            out.append(value)
+        elif match["kind"] == "answer":
+            answer = (answers or {}).get(match["key"])
+            if not isinstance(answer, dict) or not answer.get("choice"):
+                raise UsageError("the approval step {!r} has no answer yet".format(match["key"]),
+                                 hint="devteam workflow answer {} --choice <id>".format(match["key"]))
+            out.append(answer["choice"])
         elif match["kind"] == "inputs_dir":
             out.append(inputs_dir)
         elif match["kind"] == "doc":
@@ -470,7 +556,7 @@ def _folder_check(root, name):
 
 
 def preflight(root, name, provider=None, repository=None, visibility="private", inputs=None, seams=None,
-              skip_inputs=False, mode=None):
+              skip_inputs=False, mode=None, options=None):
     """The checks a run needs; writes nothing. ``ready`` is true only when every check is ok."""
     seams = seams or default_seams()
     definition = load_definition(name)
@@ -478,6 +564,13 @@ def preflight(root, name, provider=None, repository=None, visibility="private", 
     checks = [_folder_check(root, name)]
     if not skip_inputs:
         checks.extend(seams.inputs.check(definition, inputs or {}))
+    if definition.get("options") or options:
+        try:
+            resolved = resolve_options(definition, options)
+            checks.append(_check("options", True, ", ".join(
+                "{}={}".format(k, v) for k, v in sorted(resolved.items())) or "no options"))
+        except UsageError as exc:
+            checks.append(_check("options", False, exc.message, exc.hint))
     if not provider:
         checks.append(_check("provider", False, "No provider chosen.", "Pass --provider."))
     else:
@@ -516,7 +609,7 @@ def preflight(root, name, provider=None, repository=None, visibility="private", 
 # ── run ─────────────────────────────────────────────────────────────────────
 
 
-def _new_record(definition, provider, repository, visibility, mode=DEFAULT_MODE):
+def _new_record(definition, provider, repository, visibility, mode=DEFAULT_MODE, options=None):
     return {
         "schema": SCHEMA,
         "run_id": secrets.token_hex(8),
@@ -525,6 +618,8 @@ def _new_record(definition, provider, repository, visibility, mode=DEFAULT_MODE)
         "repository": repository,
         "visibility": visibility,
         "mode": mode,
+        "options": dict(options or {}),
+        "answers": {},
         "inputs": {},
         "started_at": _now(),
         "finished_at": None,
@@ -636,7 +731,7 @@ def refuse_while_running(root, action):
 
 
 def run(root, name, provider, repository, visibility="private", inputs=None, resume=False, emit=None,
-        should_stop=None, watch_stdin=True, seams=None, mode=None):
+        should_stop=None, watch_stdin=True, seams=None, mode=None, options=None):
     """Run the workflow; returns ``{"reason", "failed_step", "run_id"}``.
 
     Raises ``UsageError`` before the first event when a preflight check fails and ``ConflictError``
@@ -645,7 +740,9 @@ def run(root, name, provider, repository, visibility="private", inputs=None, res
     from the record: the repository already exists with it). ``mode=None`` means not given: the stored
     mode, else ``auto``. A given mode replaces the stored one only while the ``project`` step is not
     done; after that the stored mode stays and one warn ``activity`` says so. A stored mode outside
-    ``bind.MODES`` is a ``UsageError`` before any step runs.
+    ``bind.MODES`` is a ``UsageError`` before any step runs. ``options`` (``{key: value}``) are
+    resolved against the definition's defaults on a new run; a resumed run keeps its stored values
+    and one warn ``activity`` says so when different ones were given (ADR-0086 § 2).
     """
     seams = seams or default_seams()
     emit = emit or (lambda event: None)
@@ -661,13 +758,13 @@ def run(root, name, provider, repository, visibility="private", inputs=None, res
         ) from exc
     try:
         return _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop,
-                           watch_stdin, seams, mode)
+                           watch_stdin, seams, mode, options)
     finally:
         held.release()
 
 
 def _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop, watch_stdin,
-                seams, mode=None):
+                seams, mode=None, options=None):
     definition = load_definition(name)
     if should_stop is None:
         stop = StopFlag()
@@ -701,8 +798,14 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         mode_locked = bool(mode and mode != stored_mode and _is_bound(root))
         mode = stored_mode if mode_locked or not mode else mode
     mode = mode or DEFAULT_MODE
+    options_kept = False
+    if resuming and isinstance(stored.data.get("options"), dict):
+        if options:
+            resolve_options(definition, options)  # a bad key or value is refused, resumed or not
+        options_kept = bool(options) and any(stored.data["options"].get(k) != v for k, v in options.items())
+        options = stored.data["options"]
     report = preflight(root, name, provider, repository, visibility, inputs, seams,
-                       skip_inputs=resuming and bool(stored.data.get("inputs")), mode=mode)
+                       skip_inputs=resuming and bool(stored.data.get("inputs")), mode=mode, options=options)
     if not report["ready"]:
         failing = [c for c in report["checks"] if not c["ok"]]
         raise UsageError(
@@ -719,8 +822,11 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         data["provider"] = provider
         data["repository"] = repository
         data["mode"] = mode
+        data.setdefault("options", resolve_options(definition, options))
+        data.setdefault("answers", {})
     else:
-        record = RunRecord(root, _new_record(definition, provider, repository, visibility, mode))
+        record = RunRecord(root, _new_record(definition, provider, repository, visibility, mode,
+                                             resolve_options(definition, options)))
         data = record.data
     ctx = Context(root, data["provider"], data["repository"], data["visibility"], record, definition,
                   data.get("inputs") or {}, data["mode"])
@@ -730,6 +836,10 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
     if mode_locked:
         emit({"event": "activity", "level": "warn",
               "message": "The bind type cannot change after the project was set up; keeping {}.".format(mode)})
+    if options_kept:
+        emit({"event": "activity", "level": "warn",
+              "message": "A resumed run keeps the options it started with: {}.".format(", ".join(
+                  "{}={}".format(k, v) for k, v in sorted(data["options"].items())))})
 
     def finish(reason, failed_step=None):
         data["status"] = {"completed": "completed", "failed": "failed", "needs-input": "needs-input",
@@ -758,6 +868,8 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             if step["kind"] == "builtin":
                 if seams.project_step.run(ctx, tagged, should_stop) == "stopped":
                     status = "interrupted"
+            elif step["kind"] == "approval":
+                status, message = _approval_step(root, step, entry, data, tagged)
             else:
                 status, message = _command_step(seams, ctx, root, definition, step, entry, inputs, tagged,
                                                 should_stop)
@@ -802,7 +914,8 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
         data["inputs"] = ctx.inputs
         ctx.record.save()
     inputs_rel = _inputs_relative(seams, root)
-    args = expand_args(step["args"], ctx.inputs, inputs_rel, lambda key: doc_relative_path(root, key))
+    args = expand_args(step["args"], ctx.inputs, inputs_rel, lambda key: doc_relative_path(root, key),
+                       data.get("options"), data.get("answers"))
     options = {"profile": step["profile"]} if step.get("profile") else {}
     baseline = data.get("protected_baseline")
     if baseline is None:
@@ -844,6 +957,143 @@ def _command_step(seams, ctx, root, definition, step, entry, inputs, emit, shoul
             return "done", "The run was stopped before the files were committed."
         return "done", _commit_step(seams, ctx, root, step, emit, inputs_rel)
     return "done", message
+
+
+def _approval_path(root, spec):
+    """The project-relative and checked full path of an approval step's ``choices`` or ``record`` file."""
+    from .bind import require_inside
+
+    rel = _beside(lambda key: doc_relative_path(root, key), spec["beside"], spec["path"])
+    full = Path(require_inside(Path(root) / rel, Path(root), "approval file"))
+    return rel, full
+
+
+def _plain(text, allow=""):
+    """True when ``text`` has no control, format, private-use or surrogate character (bar ``allow``).
+
+    Escape sequences reach a terminal through the CLI's human output, and a bidi override makes a label
+    read as something else in the app.
+    """
+    return not any(ch not in allow and unicodedata.category(ch) in ("Cc", "Cf", "Co", "Cs") for ch in text)
+
+
+def _clean_text(value, limit):
+    """``value`` as a one-line plain string of at most ``limit`` characters, or None."""
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    if not text or len(text) > limit or "<" in text or ">" in text or not _plain(text):
+        return None
+    return text
+
+
+def _choices_digest(choices):
+    return hashlib.sha256(json.dumps(choices, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def read_choices(root, spec):
+    """The validated choices an earlier step wrote: ``[{"id", "label", "thesis"}]``.
+
+    Raises ``UsageError`` naming what is wrong. The file is model output written from the client's
+    briefing (ADR-0086 § 1), so nothing of it reaches the stream before it passes these checks.
+    """
+    rel, full = _approval_path(root, spec)
+    if os.path.islink(str(full)) or not full.is_file() or not _inside_real(root, full):
+        raise UsageError("the step that offers the choices did not write {}".format(rel))
+    text = _read_text_artifact(full)
+    if text is None or len(text.encode("utf-8")) > MAX_CHOICES_BYTES:
+        raise UsageError("{} could not be read or is larger than {} bytes".format(rel, MAX_CHOICES_BYTES))
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise UsageError("{} is not valid JSON".format(rel)) from None
+    entries = data.get("directions") if isinstance(data, dict) and data.get("schema") == CHOICES_SCHEMA else None
+    if not isinstance(entries, list) or not MIN_CHOICES <= len(entries) <= MAX_CHOICES:
+        raise UsageError("{} must be schema {} with {} to {} directions".format(
+            rel, CHOICES_SCHEMA, MIN_CHOICES, MAX_CHOICES))
+    choices, seen = [], set()
+    for item in entries:
+        cid = item.get("id") if isinstance(item, dict) else None
+        label = _clean_text(item.get("label"), MAX_CHOICE_LABEL) if isinstance(item, dict) else None
+        thesis = _clean_text(item.get("thesis"), MAX_CHOICE_THESIS) if isinstance(item, dict) else None
+        if not isinstance(cid, str) or not _CHOICE_ID.fullmatch(cid) or cid in seen or not label or not thesis:
+            raise UsageError("{} has a direction without a unique id, a plain label of at most {} characters "
+                             "or a plain thesis of at most {}".format(rel, MAX_CHOICE_LABEL, MAX_CHOICE_THESIS))
+        seen.add(cid)
+        choices.append({"id": cid, "label": label, "thesis": thesis})
+    return choices
+
+
+def _approval_step(root, step, entry, data, emit):
+    """An ``approval`` step: ``needs-input`` with its choices, or done once an answer is recorded.
+
+    An answer holds the digest of the choices it was given. When the choices file changed since (the
+    step that writes it ran again), the answer no longer refers to what the user saw: it is dropped
+    and the step asks again.
+    """
+    choices = read_choices(root, step["choices"])
+    answers = data.setdefault("answers", {})
+    answer = answers.get(step["id"])
+    if isinstance(answer, dict) and answer.get("choice"):
+        if answer.get("choices_digest") == _choices_digest(choices):
+            rel, full = _approval_path(root, step["record"])
+            if os.path.islink(str(full)) or not _inside_real(root, full.parent):
+                return "failed", "{} is a link or leaves the project; the answer was not written.".format(rel)
+            jsonio.ensure_dir(full.parent)
+            jsonio.write_json_atomic(full, {"schema": CHOICES_SCHEMA, "step": step["id"], **{
+                k: answer.get(k) for k in ("choice", "label", "thesis", "notes", "answered_at")}})
+            return "done", "Approved: {}.".format(answer.get("label") or answer["choice"])
+        answers.pop(step["id"])
+        emit({"event": "activity", "level": "warn",
+              "message": "The options changed after the answer was given; choose again."})
+    entry["choices"] = choices
+    event = {"event": "approval", "choices": choices}
+    if step.get("preview"):
+        entry["preview"] = event["preview"] = {"step": step["preview"]["step"], "key": step["preview"]["key"]}
+    emit(event)
+    return "needs-input", "Choose one of the {} options to continue.".format(len(choices))
+
+
+def answer(root, step_id, choice, notes=None):
+    """Record the user's answer to an approval step that is waiting for one (ADR-0086 § 1).
+
+    Holds the project's run lock while it writes, so no run starts or reads the record halfway.
+    """
+    root = Path(root).resolve()
+    if os.environ.get("DEVTEAM_UNATTENDED_RUN") == "1":
+        # Defense in depth beside the ask rules and the run lock: an unattended session of one project
+        # must not answer the approval another project is waiting on (ADR-0086 § 1).
+        raise UsageError("an unattended session cannot answer an approval; only the user can")
+    if notes is not None and (not isinstance(notes, str) or len(notes) > MAX_ANSWER_NOTES
+                              or not _plain(notes, allow="\n\t")):
+        raise UsageError("the notes must be plain text of at most {} characters".format(MAX_ANSWER_NOTES))
+    held = lock.store_lock(run_lock_name(root), timeout=0)
+    try:
+        held.acquire()
+    except ConflictError as exc:
+        raise ConflictError("a workflow run is in progress for {}".format(root),
+                            hint="Answer once the run has stopped at the approval step.") from exc
+    try:
+        record, step = _step_of_run(root, step_id)
+        if step["kind"] != "approval":
+            raise UsageError("{!r} is not an approval step".format(step_id))
+        entry = next(s for s in record.data["steps"] if s["id"] == step_id)
+        choices = entry.get("choices") if isinstance(entry.get("choices"), list) else []
+        if entry.get("status") != "needs-input" or not choices:
+            raise UsageError("the step {!r} is not waiting for an answer (it is {})".format(
+                step_id, entry.get("status")), hint="devteam workflow status")
+        picked = next((c for c in choices if isinstance(c, dict) and c.get("id") == choice), None)
+        if picked is None:
+            raise UsageError("{!r} is not one of the choices".format(choice),
+                             hint="Choices: {}".format(", ".join(str(c.get("id")) for c in choices if isinstance(c, dict))))
+        record.data.setdefault("answers", {})[step_id] = {
+            "choice": picked["id"], "label": picked.get("label"), "thesis": picked.get("thesis"),
+            "notes": (notes or "").strip(), "answered_at": _now(), "choices_digest": _choices_digest(choices),
+        }
+        record.save()
+    finally:
+        held.release()
+    return {"step": step_id, "choice": picked["id"], "label": picked.get("label")}
 
 
 def _drift_message(paths, what):
@@ -1379,7 +1629,7 @@ def _zip_walk(directory, prefix, depth, zf, copy, seen):
         if copy.files >= MAX_EXPORT_FILES:
             os.close(fd)
             raise UsageError("the folder holds more than {} files".format(MAX_EXPORT_FILES))
-        data = copy.read(fd, name)
+        data = copy.read(fd, rel)  # the path inside the folder: a check may depend on it (shared/fonts.css)
         if data is None:
             copy.skipped += 1
             continue
@@ -1426,8 +1676,9 @@ def export(root, step_id, to, key=None, file=None, overwrite=False):
     def vet(file_name, data):
         if Path(file_name).suffix.lower() == ".svg" and checks.svg_problem(data):
             return "is an SVG with {}".format(checks.svg_problem(data))
-        if commit.get("html") and Path(file_name).suffix.lower() == ".html" and checks.html_problem(data, commit["html"]):
-            return "is an HTML file with {}".format(checks.html_problem(data, commit["html"]))
+        problem = checks.file_problem(file_name, data, commit["html"]) if commit.get("html") else None
+        if problem:
+            return "is a file with {}".format(problem)
         return "was flagged by the secret scan" if scan.flags(file_name, data) else None
 
     copy = _Copy(frozenset(commit.get("extensions") or EXPORT_EXTENSIONS),
@@ -1445,7 +1696,7 @@ def export(root, step_id, to, key=None, file=None, overwrite=False):
                     if opened is not None:
                         os.close(opened[0])
                     raise UsageError("{!r} is not an exportable file of {}".format(file, rel))
-                data = copy.read(opened[0], file)
+                data = copy.read(opened[0], "{}/{}".format(rel, file))
                 if data is None:
                     raise UsageError("{!r} did not pass the checks an exported file must pass".format(file),
                                      hint="An SVG must be a plain drawing, and no file may hold a secret.")

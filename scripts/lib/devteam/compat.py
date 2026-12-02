@@ -396,6 +396,7 @@ def client_declaration(flag_value=None, environ=None):
 #: the next person to re-decide them from the name alone.
 MUTATING = {
     ("workflow", "run"): "creates the project folder, binds it, writes client inputs and the run record",
+    ("workflow", "answer"): "records the user's answer to an approval step in the run record",
     ("store", "install"): "writes a new version into the core store",
     ("store", "use"): "rewrites the `current` pointer every bound project resolves through",
     ("store", "gc"): "removes installed versions with --apply; classified by what the "

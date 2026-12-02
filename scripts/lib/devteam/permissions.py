@@ -3,8 +3,9 @@
 Several kinds of command are covered: a write through `devteam integration call`, `devteam workflow run`
 (ADR-0073), which creates a GitHub repository and pushes through the stored token, the four Docker
 writes of ADR-0081 (`devteam docker stop`, `docker clean --apply`, `docker up --apply` and `docker down`,
-which stop, remove and start containers), `devteam git cleanup --apply` (ADR-0084) and
-`devteam docker map --apply` (ADR-0085). A Docker read (`status`, `logs`, `doctor`), a `clean` preview and
+which stop, remove and start containers), `devteam git cleanup --apply` (ADR-0084),
+`devteam docker map --apply` (ADR-0085) and `devteam workflow answer` (ADR-0086), which records the
+user's approval of a workflow step. A Docker read (`status`, `logs`, `doctor`), a `clean` preview and
 an `up` preview match no rule. The other
 workflow subcommands never prompt: `list`, `preflight`, `status` and `artifact` only read, and
 `export` writes one local file where the user said, with no effect outside this machine.
@@ -57,7 +58,9 @@ DOCKER_WRITE_PREFIXES = (DOCKER_STOP_PREFIX, DOCKER_CLEAN_APPLY_PREFIX, DOCKER_U
 #: `project.json`. Without `--apply` both only preview or read and match nothing.
 GIT_CLEANUP_APPLY_PREFIX = "devteam git cleanup --apply"
 DOCKER_MAP_APPLY_PREFIX = "devteam docker map --apply"
-LOCAL_WRITE_PREFIXES = (GIT_CLEANUP_APPLY_PREFIX, DOCKER_MAP_APPLY_PREFIX)
+#: `workflow answer` records the user's approval of a workflow step (ADR-0086): only the user may give it.
+WORKFLOW_ANSWER_PREFIX = "devteam workflow answer"
+LOCAL_WRITE_PREFIXES = (GIT_CLEANUP_APPLY_PREFIX, DOCKER_MAP_APPLY_PREFIX, WORKFLOW_ANSWER_PREFIX)
 #: The workflow subcommands no rule matches. `export` is not read-only; see the module docstring.
 UNPROMPTED_WORKFLOW = ("list", "preflight", "status", "artifact", "export")
 
@@ -68,7 +71,12 @@ def is_canonical_workflow_run(argv):
     The same reasoning as :func:`integrations.is_canonical_call`: the rules match the command
     text, and Codex's only by prefix, so the form they match is the only one the CLI runs.
     """
-    return list(argv[:2]) == WORKFLOW_RUN_PREFIX.split()[1:]
+    return is_canonical_workflow(argv, "run")
+
+
+def is_canonical_workflow(argv, subcommand):
+    """True when ``argv`` (the words after ``devteam``) starts ``workflow <subcommand>``."""
+    return list(argv[:2]) == ["workflow", subcommand]
 
 
 def command_patterns():
@@ -273,6 +281,8 @@ def codex_rules(callable_names):
          "devteam git cleanup --apply --json", ("devteam git cleanup --path /example", "devteam git branches")),
         (DOCKER_MAP_APPLY_PREFIX, "Applying a Docker compose mapping writes the committed project.json, which needs your approval.",
          "devteam docker map --apply --json", ("devteam docker map --path /example", "devteam docker project")),
+        (WORKFLOW_ANSWER_PREFIX, "Answering a workflow approval records your decision for the client project, which only you can give.",
+         "devteam workflow answer approval --choice a --json", ("devteam workflow status", "devteam workflow artifact approval")),
     ):
         lines += [
             "prefix_rule(",

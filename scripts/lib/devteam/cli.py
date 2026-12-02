@@ -1191,6 +1191,17 @@ def _input_pair(text):
     return key, value
 
 
+def _option_pair(text):
+    key, sep, value = text.partition("=")
+    if not sep or not key or not value:
+        raise argparse.ArgumentTypeError("expected key=value, got {!r}".format(text))
+    return key, value
+
+
+def _workflow_options(pairs):
+    return dict(pairs or []) or None
+
+
 def cmd_workflow_list(args, emitter):
     items = workflow.list_workflows()
     human = "\n".join(
@@ -1202,7 +1213,7 @@ def cmd_workflow_list(args, emitter):
 def cmd_workflow_preflight(args, emitter):
     report = workflow.preflight(
         Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
-        _workflow_inputs(args.input), mode=args.mode,
+        _workflow_inputs(args.input), mode=args.mode, options=_workflow_options(args.option),
     )
     human = "\n".join(
         "{} {}{}".format("ok  " if c["ok"] else "FAIL", c["message"], "" if c["ok"] or not c["fix"] else " -> " + c["fix"])
@@ -1219,6 +1230,8 @@ def _workflow_line(event):
         return "  {} {}".format(event["id"], event["status"])
     if kind == "activity":
         return "  {}".format(event["message"])
+    if kind == "approval":
+        return "\n".join("  [{}] {}: {}".format(c["id"], c["label"], c["thesis"]) for c in event["choices"])
     if kind == "end":
         return "workflow {}".format(event["reason"])
     return None
@@ -1239,8 +1252,22 @@ def cmd_workflow_run(args, emitter):
     result = workflow.run(
         Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
         _workflow_inputs(args.input), resume=args.resume, emit=emit, mode=args.mode,
+        options=_workflow_options(args.option),
     )
     return {"reason": result["reason"], "failed_step": result["failed_step"]}, None
+
+
+def cmd_workflow_answer(args, emitter):
+    # An ask rule matches `devteam workflow answer` as a prefix (ADR-0086 § 1): the user approves, never an agent.
+    if not permissions.is_canonical_workflow(getattr(args, "raw_argv", None) or [], "answer"):
+        raise UsageError(
+            "an answer must be written as `devteam workflow answer <step> ...`",
+            hint="Every option goes after `workflow answer`: that is the form the provider's approval "
+            "prompt recognises (ADR-0032).",
+        )
+    result = workflow.answer(project.resolve_root(args.path), args.step, args.choice, args.notes)
+    return result, "{} answered: {} — resume with `devteam workflow run <name> --path <project> --resume`".format(
+        result["step"], result["label"] or result["choice"])
 
 
 def cmd_workflow_status(args, emitter):
@@ -2328,7 +2355,7 @@ def build_parser():
     notif_watch.set_defaults(func=cmd_notifications_watch)
 
     workflow_parser = leaf(
-        sub, "workflow", help="project workflows: list, preflight, run unattended with a JSON Lines stream, status, artifact, export"
+        sub, "workflow", help="project workflows: list, preflight, run unattended with a JSON Lines stream, answer an approval, status, artifact, export"
     ).add_subparsers(dest="workflow_cmd")
     leaf(workflow_parser, "list", help="every workflow with its steps and inputs").set_defaults(func=cmd_workflow_list)
 
@@ -2342,6 +2369,8 @@ def build_parser():
                             help="how the project is bound (default: auto; a resumed run keeps its own)")
         parser.add_argument("--input", action="append", type=_input_pair, metavar="KEY=PATH",
                             help="a client file for the input KEY (repeatable)")
+        parser.add_argument("--option", action="append", type=_option_pair, metavar="KEY=VALUE",
+                            help="an intake option of the workflow (repeatable; a resumed run keeps its own)")
 
     workflow_pre = leaf(workflow_parser, "preflight", help="whether a run can start; writes nothing")
     workflow_run_args(workflow_pre, True)
@@ -2352,6 +2381,13 @@ def build_parser():
     workflow_run_args(workflow_run_cmd, True)
     workflow_run_cmd.add_argument("--resume", action="store_true", help="continue at the first step that is not done")
     workflow_run_cmd.set_defaults(func=cmd_workflow_run)
+    workflow_answer = leaf(workflow_parser, "answer",
+                           help="answer an approval step a run stopped at; resume the run afterwards")
+    workflow_answer.add_argument("step", help="the approval step id")
+    workflow_answer.add_argument("--choice", required=True, help="the id of the chosen option")
+    workflow_answer.add_argument("--notes", help="what the client asked to change, kept with the answer")
+    workflow_answer.add_argument("--path", help="the project (default: the current directory)")
+    workflow_answer.set_defaults(func=cmd_workflow_answer)
     workflow_status = leaf(workflow_parser, "status", help="the stored run record of a project")
     workflow_status.add_argument("--path", help="the project (default: the current directory)")
     workflow_status.set_defaults(func=cmd_workflow_status)
