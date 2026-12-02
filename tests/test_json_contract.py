@@ -71,6 +71,18 @@ SKIP_INVOCATION = {
 }
 
 
+# Hook-only commands whose human-mode stdout **is** one compact JSON line, because a hook script
+# parses it (ADR-0086): `{"paused": …}`, `{"block": …, "reason": …}`, `{"active": …, "lines": …}`.
+# Their `--json` mode still honours the contract in full (one document, `ok`), which the sweep checks;
+# only the "human mode never writes a JSON document" rule does not apply to them. Pinned in
+# `test_autopilot_cli.py`.
+HOOK_JSON_LINE = {
+    ("autopilot", "pause"),
+    ("autopilot", "stop-check"),
+    ("autopilot", "prime"),
+}
+
+
 def discover_commands(parser=None):
     """Walk the real parser's subparsers tree. Never a hardcoded command list.
 
@@ -275,7 +287,8 @@ class ContractSweepTest(StoreTestCase):
                     VALID_EXIT_CODES,
                     "{}: human-mode exit code {} outside the documented set".format(label, human_code),
                 )
-                self._assert_stdout_not_json_document(label, "human", human_out)
+                if path not in HOOK_JSON_LINE:
+                    self._assert_stdout_not_json_document(label, "human", human_out)
 
         for path, reason in SKIP_INVOCATION.items():
             self.assertIn(path, leaves, "{} was expected to still be discoverable ({})".format(path, reason))
