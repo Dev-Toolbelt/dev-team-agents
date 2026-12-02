@@ -13,7 +13,7 @@ Load `skills/shared/current-context/SKILL.md` and restrict all work to the activ
 
 The Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
-This command writes one self-contained `design-system-full` doc: values, reasoning and the AI image layer together. `/devteam:brand` is the split alternative (`brand-guide` plus a capped `design-system`); the business briefing is `/devteam:brief`. This command runs neither.
+This command writes one self-contained `design-system-full` doc — values, reasoning and the AI image layer together — and `tokens.css` beside it, the token file the layouts, the prototype and the built site start from. `/devteam:brand` is the split alternative (`brand-guide` plus a capped `design-system`); the business briefing is `/devteam:brief`. This command runs neither.
 
 ## Step 1 — Resolve paths and inputs
 
@@ -22,23 +22,23 @@ Load `skills/design/brand-design-system/SKILL.md` § Inputs and § Standalone Mo
 1. Output path: `bash .dev-team-agents/scripts/doc-path.sh design-system-full`.
 2. Find the image (the first path in $ARGUMENTS) per § Inputs and run its git-ignore check on it. Not found → ask with `AskUserQuestion`: **file is in place** (re-run this step) or **cancel**, naming the file and the directory it goes in. Never guess, never invent a palette.
 3. Briefing: a second path in $ARGUMENTS (checked the same way) or the `client-briefing` doc from `doc-path.sh client-briefing`; it is supporting context, and the command continues without it.
-4. Existing output: when the `design-system-full` doc exists, ask with `AskUserQuestion`: **overwrite** or **cancel**.
+4. Existing output: when the `design-system-full` doc exists, ask with `AskUserQuestion`: **overwrite** (the doc and `tokens.css` together) or **cancel**. When the doc exists and `tokens.css` beside it does not, add a third option: **write `tokens.css` only**, from the existing doc, which stays untouched.
 5. Owners: when the `brand-guide` or `design-system` doc already exists, ask with `AskUserQuestion`: **derived snapshot** (banner and values per the reference named in § Standalone Mode) or **cancel**.
 
 ## Step 2 — Design system (ui-ux-designer)
 
-Spawn `ui-ux-designer` in **Design Mode** with: the image path, the briefing path (when there is one), the output path and whether this is a snapshot. Instruct it to load the `brand-design-system` skill, follow § Standalone Mode exactly — the image primary, the briefing supporting — and return every value it marked as an approximation. It must not edit the input image.
+Spawn `ui-ux-designer` in **Design Mode** with: the image path, the briefing path (when there is one), the output path and whether this is a snapshot. Instruct it to load the `brand-design-system` skill, follow § Standalone Mode and § Token File exactly — the image primary, the briefing supporting — write the doc and `tokens.css` in the doc's directory, and return every value it marked as an approximation and every required token it left out. For **write `tokens.css` only**, it writes the file from the existing doc and edits nothing else. It must not edit the input image.
 
 Spawn integrity follows `skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran.
 
 ## Step 3 — Report
 
-Report the generated path and the approximations (what to confirm with the client). Name the image as a file that stays uncommitted.
+Report the doc path, the `tokens.css` path, the approximations (what to confirm with the client) and any required token left out. Name the image as a file that stays uncommitted.
 
 ## Session close (mandatory)
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): a `### ui-ux-designer` sub-heading with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
-2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` to commit the generated doc — never the image, which stays ignored and unstaged.
+2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` to commit the generated doc and `tokens.css` — never the image, which stays ignored and unstaged.
 
 ## Unattended run
 
@@ -48,7 +48,7 @@ When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unat
 |---|---|
 | An input file is not git-ignored | No default — stop with an Open Decision |
 | No brand image found | No default — stop and name what is missing |
-| The `design-system-full` doc already exists | **cancel** — the existing doc is never overwritten |
+| The `design-system-full` doc already exists | **cancel** — the existing doc is never overwritten; when `tokens.css` is missing beside it, **write `tokens.css` only** from the existing doc |
 | `brand-guide` or `design-system` already exists | **derived snapshot** — the owners stay untouched |
 
 ---

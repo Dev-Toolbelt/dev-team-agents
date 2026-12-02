@@ -32,7 +32,7 @@ Load `skills/design/logo-kit/SKILL.md` § Inputs and § Output; the git-ignore a
 
 This command works in the main conversation and spawns no agent: the session's own model does the drawing. Before starting, output exactly one line, in the user's language, saying that this command gives its best results with the session on the most capable model at high effort, then continue; never change the model or effort yourself.
 
-Follow the `logo-kit` skill exactly, § Workflow steps 2 to 8: inspect the source, build the vector master and the single color table, derive the applicable variants, write the SVGs, render the PNGs, compose the board, verify, and only then move the files into the kit directory. Work in a temporary directory; the kit directory receives finished files only.
+Follow the `logo-kit` skill exactly, § Workflow steps 2 to 9: inspect the source, build the vector master and the single color table, derive the applicable variants, write the SVGs, render the PNGs, build the favicon set in `favicon/` (§ Favicon Set), compose the board, verify, and only then move the files into the kit directory. Work in a temporary directory; the kit directory receives finished files only.
 
 A reference with text that cannot be read → ask for its transcription in plain text and wait, before finishing.
 
