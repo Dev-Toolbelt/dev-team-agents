@@ -69,7 +69,7 @@ class SprintFindingsGateTest(unittest.TestCase):
         for provider, body in self.bodies.items():
             with self.subTest(provider=provider):
                 gate = body[body.index("Findings → when `review_gate_mode`"):]
-                self.assertIn("is `auto`, apply them as **Apply all**", gate)
+                self.assertIn("is `auto`, or a run is active, apply them as **Apply all**", gate)
                 self.assertIn("asking only about QUESTION rows", gate)
                 self.assertIn("Review Loop); otherwise one ", gate)
                 self.assertIn("`[SPEC-DRIFT]` or a BLOCKING still open after that pass", gate)
