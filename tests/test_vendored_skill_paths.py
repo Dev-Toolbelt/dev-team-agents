@@ -1,0 +1,121 @@
+"""A shipped file never relies on `.dev-team-agents/skills/` alone.
+
+Only a vendored bind keeps skills there. Link and copy binds (the default) keep `scripts`,
+`templates` and `plugins` under `.dev-team-agents/` and put each provider's skills in that
+provider's own folder, so a path into `.dev-team-agents/skills/` read on its own finds nothing.
+"""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from devteam_support import REPO_ROOT
+
+sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
+
+from devteam import providers  # noqa: E402
+
+CHECKS = REPO_ROOT / "skills/shared/setup-health-check/references/checks-list.md"
+DOCS_TEMPLATES = REPO_ROOT / "skills/shared/docs-templates/SKILL.md"
+
+# Where a bound project holds a skill, per provider, in link and copy binds. A provider added to
+# ALL_PROVIDERS without a row fails `test_every_provider_has_a_skill_path`.
+SKILL_PATHS = {
+    "claude": ".claude/skills/{name}/SKILL.md",
+    "codex": ".codex/skills/dev-team-agents/{category}/{name}/SKILL.md",
+    "opencode": ".opencode/skills/dev-team-agents/{category}/{name}/SKILL.md",
+}
+VENDORED_PATH = ".dev-team-agents/skills/{category}/{name}/SKILL.md"
+
+# Files that may name `.dev-team-agents/skills/` on its own: the deprecated v2 install and its
+# migrations (always vendored), a resolver that only uses the path when it exists, a protected-path
+# list, and health checks that fall back to every provider's path.
+ALLOWED = {
+    "skills/shared/migration-v1-to-v2/SKILL.md",
+    "scripts/migrate-to-root.sh",
+    "scripts/install.sh",
+    "scripts/lib/provider-ownership.sh",
+    "scripts/lib/devteam/workflow.py",
+}
+SHIPPED_ROOTS = ("agents", "commands", "skills", "scripts", "templates", "plugins", "opencode")
+NEEDLE = ".dev-team-agents/skills"
+
+
+def _skill_file_script():
+    lines = CHECKS.read_text(encoding="utf-8").splitlines()
+    keep = [l for l in lines if l.startswith("SKILL_FILE() {") or l.startswith('SKEL="$(SKILL_FILE')
+            or l.startswith('[ -n "$SKEL" ] || echo')]
+    return "\n".join(keep)
+
+
+def _skeleton_awk():
+    return next(l for l in CHECKS.read_text(encoding="utf-8").splitlines()
+                if l.startswith("awk -F'|' '/^### Gated Skeleton/"))
+
+
+class VendoredSkillPathsTest(unittest.TestCase):
+
+    def test_every_provider_has_a_skill_path(self):
+        self.assertEqual(set(SKILL_PATHS), set(providers.ALL_PROVIDERS))
+        script = _skill_file_script()
+        for provider, path in SKILL_PATHS.items():
+            with self.subTest(provider=provider):
+                probe = path.format(category="$1", name="$2")
+                self.assertIn(probe, script)
+        self.assertIn(VENDORED_PATH.format(category="$1", name="$2"), script)
+
+    def _run(self, tmp, planted, extra=""):
+        if planted:
+            target = tmp / planted
+            target.parent.mkdir(parents=True)
+            target.write_text(DOCS_TEMPLATES.read_text(encoding="utf-8"), encoding="utf-8")
+        script = _skill_file_script()
+        self.assertEqual(script.count("\n"), 2, "SKILL_FILE, SKEL and the UNKNOWN line")
+        out = subprocess.run(["bash", "-eo", "pipefail", "-c", script + '\necho "SKEL=$SKEL"' + extra],
+                             cwd=tmp, capture_output=True, text=True, check=False)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        return out.stdout.splitlines()
+
+    def test_the_gated_check_finds_docs_templates_in_every_bind_mode(self):
+        layouts = {**SKILL_PATHS, "vendored": VENDORED_PATH}
+        for mode, path in layouts.items():
+            planted = path.format(category="shared", name="docs-templates")
+            with self.subTest(layout=mode), tempfile.TemporaryDirectory() as d:
+                lines = self._run(Path(d), planted, "\n" + _skeleton_awk().rstrip(" |") + " | head -1")
+                self.assertIn("SKEL=" + planted, lines)
+                self.assertNotIn("UNKNOWN: docs-templates skill", lines)
+                # The skeleton rows are read from that copy, so the check judges something.
+                self.assertEqual(len(lines), 2, lines)
+
+    def test_the_gated_check_reports_a_missing_skill_instead_of_passing(self):
+        with tempfile.TemporaryDirectory() as d:
+            lines = self._run(Path(d), None, "\n" + _skeleton_awk().rstrip(" |") + " | head -1")
+        self.assertEqual(lines, ["UNKNOWN: docs-templates skill", "SKEL="])
+
+    def test_codex_loads_skills_from_its_own_tree(self):
+        notes = json.dumps(json.loads((REPO_ROOT / "scripts/lib/tool-map.json").read_text(encoding="utf-8")))
+        self.assertIn(".codex/skills/dev-team-agents/<category>/<name>/SKILL.md", notes)
+
+    def test_no_shipped_file_relies_on_the_vendored_skills_tree_alone(self):
+        offenders = []
+        for root in SHIPPED_ROOTS:
+            for path in sorted((REPO_ROOT / root).rglob("*")):
+                rel = path.relative_to(REPO_ROOT).as_posix()
+                if not path.is_file() or rel.startswith("skills/third-party/") or rel in ALLOWED:
+                    continue
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except (UnicodeDecodeError, OSError):
+                    continue
+                for n, line in enumerate(text.splitlines(), 1):
+                    # A line that also names a provider's own skills path is a fallback list.
+                    if NEEDLE in line and ".claude/skills/" not in line:
+                        offenders.append(f"{rel}:{n}")
+        self.assertEqual(offenders, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
