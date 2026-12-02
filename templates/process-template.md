@@ -55,6 +55,7 @@ Paths are relative to the docs root (`context_paths[0]`, `docs` by default).
 | `nfr` | `nfr.md` | `product-analyst` | no |
 | `client-briefing` | `briefing.md` | `product-analyst` | no |
 | `seo-guide` | `seo-guide.md` | `seo-specialist` | no |
+| `content-map` | `content-map.md` | `product-analyst` | no |
 | `trd` | `trd.md` | `software-architect` | no |
 | `architecture` | `architecture.md` | `software-architect` | no |
 | `tech-stack` | `tech-stack.md` | `software-architect` | no |
@@ -70,6 +71,7 @@ Paths are relative to the docs root (`context_paths[0]`, `docs` by default).
 | `brand-guide` | `design/brand-guide.md` | `ui-ux-designer` | no |
 | `design-system-full` | `design/design-system-full.md` | `ui-ux-designer` | no |
 | `layout-proposals` | `design/layout-proposals.md` | `ui-ux-designer` | no |
+| `site-prototype` | `design/site-prototype.md` | `frontend-developer` | no |
 | `design-prototypes` | `design/prototypes/` | `ui-ux-designer` | yes |
 | `design-screens` | `design/screens/` | `ui-ux-designer` | no |
 | `design-flows` | `design/flows/` | `ui-ux-designer` | no |

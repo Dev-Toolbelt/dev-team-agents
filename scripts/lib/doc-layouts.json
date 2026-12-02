@@ -48,6 +48,13 @@
       "gated": "seo-guide.md",
       "readonly": false
     },
+    "content-map": {
+      "owns": "Every page, section and field of the client's site, with a stable field id and where each value will live (CMS, config or a content collection); written from the client briefing and the SEO guide before any layout",
+      "owner": "product-analyst",
+      "development": "product/content-map.md",
+      "gated": "content-map.md",
+      "readonly": false
+    },
     "trd": {
       "owns": "Index of the technical documents — links only, no rule-level detail",
       "owner": "software-architect",
@@ -147,10 +154,17 @@
       "readonly": false
     },
     "layout-proposals": {
-      "owns": "Record of the three flow-only layout proposals for client approval — source map, directions, assumptions, approval; the wireframe page sits beside it as layout-proposals.html, and earlier runs are kept as layout-proposals-v<N>",
+      "owns": "Record of the three high-fidelity layout proposals for client approval — source map, directions, assumptions, approval; the layouts/ folder and layout-directions.json sit beside it, and earlier runs are kept as layout-proposals-v<N>",
       "owner": "ui-ux-designer",
       "development": "design/layout-proposals.md",
       "gated": "design/layout-proposals.md",
+      "readonly": false
+    },
+    "site-prototype": {
+      "owns": "Record of the approved direction's high-fidelity prototype — approval, pages, field index and port notes; the prototype/ folder sits beside it",
+      "owner": "frontend-developer",
+      "development": "design/site-prototype.md",
+      "gated": "design/site-prototype.md",
       "readonly": false
     },
     "design-prototypes": {

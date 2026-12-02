@@ -41,9 +41,11 @@ _devteam_doc_rel() {
         conformance-report) printf '%s' "development/conformance-report.md" ;;
         client-briefing) printf '%s' "product/briefing.md" ;;
         seo-guide) printf '%s' "product/seo-guide.md" ;;
+        content-map) printf '%s' "product/content-map.md" ;;
         design-system) printf '%s' "design/design-system.md" ;;
         brand-guide) printf '%s' "design/brand-guide.md" ;;
         layout-proposals) printf '%s' "design/layout-proposals.md" ;;
+        site-prototype) printf '%s' "design/site-prototype.md" ;;
         design-system-full) printf '%s' "design/design-system-full.md" ;;
         specs) printf '%s' "specs/" ;;
         testing) printf '%s' "tests/testing-strategy.md" ;;
