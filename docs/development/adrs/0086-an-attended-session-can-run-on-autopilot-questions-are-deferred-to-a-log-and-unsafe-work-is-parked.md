@@ -86,31 +86,39 @@ While a run is active:
   chooses a push label; autopilot does not verify them.
 - **Always on, in every session.** The guard refuses the agent the execution of the hook-only verbs
   of `devteam autopilot` (`arm`, `pause`, `stop-check`, `prime`, `defer --from-hook`; section 9) and
-  writes to the run records. Both are matched on a copy of the call normalized for quotes and
-  backslashes, by tokens: options between `autopilot` and the verb do not hide it, and a Python call
-  of the CLI module is matched too. A write is a shell write shape, or an Edit/Write-family path
-  naming `autopilot-runs`, globs included. Reads, diffs and `git add` of the autopilot source files
-  pass. The CLI rejects abbreviated options (`allow_abbrev=False`), so a prefix never stands in for
-  an option.
+  writes to the run records, by coarse text rules on a copy of the call normalized for quotes and
+  backslashes. A line that names `devteam` or `autopilot` and a hook-only verb (or any `--from-h…`)
+  is refused, through variables, `xargs`, `find -exec`, `watch`, aliases and Python alike, unless it
+  is one simple literal call of an agent subcommand (where `--question arm` is only an argument). A
+  line that names `autopilot-` and holds any write indicator (a redirection, `tee`, `cp`, `mv`, `ln`,
+  `rm`, `mkdir`, `sed -i`, `open(`, `shutil` and the like) is refused, as is an Edit/Write-family
+  path naming `autopilot-runs` or resolving into the run directory. Reads, diffs and `git add` of the
+  autopilot source files pass; a read whose text names the CLI with a verb word (a `grep` for
+  `devteam autopilot arm`) is refused too, the accepted false positive of a coarse rule. The CLI
+  rejects abbreviated options (`allow_abbrev=False`), so a prefix never stands in for an option.
 - **Remote actions go only through the run's own commands.** While a run is active the guard also
   denies and logs, by the text of the call (the normalized copy) and not by a parse of its intent: a
   shell command that mentions push, merge, publish, deploy, release, upload or `update-ref`
   (`git-push`, `git-merge`, `send-pack` and `http-push` included), or runs `branch -f`; a chained
   recursive delete; a `git config` or `git remote` write to a remote, a branch's remote, or a `url.`,
   `core.hooksPath`, `core.sshCommand`, `alias.` or `credential.` key, and an Edit/Write to
-  `.git/config` or `.git/hooks/`; an MCP tool that merges, pushes, releases, publishes, deploys,
-  writes files or opens a PR. A Codex `exec_command` call (`tool_input.cmd`) is checked like
-  `command`. What a run is allowed to do remotely it does through `devteam autopilot push`, `merge`
+  `.git/config` or `.git/hooks/`; a write, by shell or file tool, to the global or system git config
+  (`~/.gitconfig`, `~/.config/git/`, `$XDG_CONFIG_HOME/git/`, `$GIT_CONFIG_GLOBAL`, `/etc/gitconfig`);
+  a git, gh, package or deploy command with a substitution (`$(…)`, a backtick, `${…}`) in it, which
+  cannot be shown safe; an MCP tool that merges, pushes, releases, publishes, deploys, writes files or
+  opens a PR. Every command a call carries is judged and one refusal refuses the call: `command`, a
+  Codex `exec_command`'s `cmd` (a string, or an argv whose shell script and later arguments are each
+  judged) and a Codex `write_stdin`'s `chars`. What a run is allowed to do remotely it does through `devteam autopilot push`, `merge`
   and `draft-pr` (section 9), which check the run's authorizations themselves. A text match has
   false positives; each one becomes a class-C entry and parks its step, which is the intended cost:
   a narrower parser is one more shape an injected command can slip past. The exceptions are one
   simple call (no `$`, backtick, newline or shell operator) of an agent-facing `devteam autopilot`
-  leaf or of `devteam backlog claim`, `release`, `prime` or `status` (a sprint's own claims), where
+  leaf or of `devteam backlog claim`, `release`, `prime` or `ready` (a sprint's own claims), where
   only a bare `devteam` or the installed CLI path counts as the CLI; and the non-delivering forms
   `git stash push`, `merge-base`, `--release` and `--publish`.
 - **The guard fails open until it finds a run, then closed.** Before it has found an active run for
   the session, an error in the guard lets the call through, so a broken guard never blocks an
-  ordinary session. Once a run is found, an error denies the shell or MCP call. The always-on
+  ordinary session. Once a run is found, an error denies the shell, file or MCP call. The always-on
   refusals hold whatever the run state.
 - **An early `Stop` continues, within caps.** `stop/98-autopilot-continue.sh` asks
   `devteam autopilot stop-check` and blocks the stop with its reason. It lets the session stop when
@@ -132,8 +140,13 @@ While a run is active:
   harness itself sends (a scheduled wake-up). The user is back; the session is attended again until
   the user resumes the run.
 
-Every autopilot hook is silent and exits 0 when no run is active and nothing matches, so an ordinary
-session pays one file check per event.
+Every autopilot hook is silent and exits 0 when no run is active and nothing matches. The guard gates
+in bash before any Python starts: the command value is cut at the end of its JSON string (a
+`description` beside it is never read), a shell call starts Python only when that value names
+`autopilot`, or `devteam` with a verb fragment, or a shape word while a run is live; a file write
+only while a run is live. "Live" is a `run.json` written in the last 48 hours whose status is
+`active` or `paused-by-user`, found with `find` and `grep`. An ordinary session with no live run
+therefore runs no Python for its ordinary calls.
 
 ### 5. Only the user's own command or choice arms a session
 
@@ -235,21 +248,26 @@ one.
 **Run branches.** `start` takes repeatable `--branch <b> --worktree <path>` pairs, the first being
 the primary; a multi-sprint run passes one pair per sprint's integration branch, so every sprint's
 branch is covered. For each run branch it records the remote name (one `git remote` lists, else
-`origin`), that remote's push URL, the repository slug and the absolute path of `gh`. Three
+`origin`), that remote's push URL (credentials stripped), the repository slug and a hash of its
+delivery config (`git config --show-origin --get-regexp` over `remote.`, `url.`, `include`,
+`core.sshCommand`/`askPass`/`gitProxy`, `credential.` and `protocol.`; values never stored), and for
+the run the absolute path of `gh`. The wrappers run git without `GIT_CONFIG_GLOBAL`,
+`GIT_CONFIG_SYSTEM` or `GIT_CONFIG_COUNT`-style variables, and with `GIT_CONFIG_NOSYSTEM=1`. Three
 agent-facing wrappers are the only way a run acts on a remote or merges; each takes an optional
 `--branch <b>` from the run's set (default the primary, never the base branch):
 
 | Subcommand | Needs | Does |
 |---|---|---|
-| `push [--branch <b>]` | `push` | Pushes one run branch to its recorded remote, with an explicit refspec and the repository's hooks disabled (`core.hooksPath=/dev/null`, `--no-verify`); never to the base branch, never forced. Refuses `remote_changed` when the recorded remote name, push URL, slug or `gh` path changed |
-| `merge <source-branch> [--branch <b>]` | — | Merges `<source-branch>` into a run branch, checked out at `--path` (a sprint's task branches into its integration branch); never into the base branch, never pushes. Refuses `dirty_tree`; a conflict returns `merge_conflict` with `details.files`, the unmerged files collected before `--abort`; any other failure is `git_failed` |
-| `draft-pr [--branch <b>]` | `draft-pr` | Runs the recorded `gh` with `--repo <slug>` and without `GH_REPO`/`GH_HOST`: `gh pr create --draft` for one run branch; never marks it ready, never merges |
+| `push [--branch <b>]` | `push` | Pushes one run branch to its recorded remote, with an explicit refspec, the repository's hooks disabled (`core.hooksPath=/dev/null`, `--no-verify`), the stock `--receive-pack`, no tags and no system config; never to the base branch, never forced. Refuses `remote_changed` when the recorded remote name, push URL or slug changed, and `config_changed` when the delivery config changed |
+| `merge <source-branch> [--branch <b>]` | — | Merges `<source-branch>` into a run branch, checked out at `--path` (a sprint's task branches into its integration branch), with hooks disabled (`core.hooksPath=/dev/null`, `--no-verify`); never into the base branch, never pushes. With two or more run branches it needs `--branch` or a `--path` on one of them (`not_run_branch`). Refuses `dirty_tree`; a conflict returns `merge_conflict` with `details.files`, the unmerged files collected before `--abort`; any other failure is `git_failed` |
+| `draft-pr [--branch <b>]` | `draft-pr` | Runs the recorded `gh` with `--repo <slug>` and without `GH_REPO`/`GH_HOST`: `gh pr create --draft` for one run branch; never marks it ready, never merges. Refuses `remote_changed` and `config_changed` like `push` |
 
 Their `--json` bodies are `{pushed: {remote, branch, refspec, head, push_url}, entry}`, `{merged:
 {source, into, head}, entry}` and `{pr: {url, head, base, draft: true, repo}, entry}`. A refusal exits 3 with
 `details.reason`: `no_active_run`, `authorization_not_granted`, `base_branch`, `not_run_branch`,
-`merge_conflict`, `dirty_tree`, `git_failed`, `gh_missing`, `gh_failed`, `remote_changed` or `no_remote`
-(a branch with no remote at `start`, or a remote with no readable repository for `draft-pr`).
+`merge_conflict`, `dirty_tree`, `git_failed`, `gh_missing`, `gh_failed`, `remote_changed`, `no_remote`
+(a branch with no remote at `start`, or a remote with no readable repository for `draft-pr`) or
+`config_changed` (the delivery config hash differs from the one `start` recorded).
 
 `start --allow` for an authorization the arming does not record is refused with
 `authorization_not_granted`, and a wrapper refuses a run that lacks its authorization. Log entries keep at most 120 characters
@@ -281,6 +299,7 @@ checked, its fallback is the behavior to plan for.
 | Re-prime after compaction | `SessionStart` with source `compact` or `resume` queues the `prime` lines on the context-hints channel. Tested. Live: the lines reach the model with the next prompt | Same; Codex documents the `compact` and `resume` sources (ADR-0044) | `experimental.session.compacting` pushes the lines to `output.context`. Tested in the plugin. Live: the input carries `sessionID` (without it the prime is not filtered by session, which one run per project keeps safe) | Every Stop continuation restates the run (section 4); the guard hooks hold whatever the model remembers |
 | Pause on user prompt | `UserPromptSubmit` → `pause`. Tested, including the automation prefixes it ignores | Same. Tested | `chat.message` → `pause`. Tested with the plugin's payload. Live: the `[DEVTEAM:AUTOPILOT]` re-prompt reaches `chat.message` with that prefix first, so it does not pause the run | A harness prompt that pauses the run by mistake leaves it `paused-by-user` until `/devteam:autopilot resume`; a typed prompt that does not pause it leaves `/devteam:autopilot stop` |
 | No `session.waiting` during a run | `session-waiting.sh` stays silent for a session with an active run. Tested | Same. Tested | Same, on the `permission.asked` event. Tested | none needed |
+| Guard `write_stdin` | none (no such tool) | `write_stdin` is a guarded shell tool: its `chars` are judged as a command. Tested with the payload. Live: whether Codex fires `PreToolUse` for `write_stdin` at all | none (no such tool) | A command typed into a running `exec_command` session is not seen; the shape words of the session's own `cmd` were judged when it started |
 | Guard a sub-agent's calls | A sub-agent's hook payload carries the main session's `session_id`, so the guard finds the run. Live: that this holds for every sub-agent tool call | The guard matches the run by the payload's session id. Live: whether a sub-agent's `PreToolUse` payload carries the parent thread's session id or its own | The plugin sends each call's root session (it follows the parent links), so children and grandchildren of the run's session are guarded. Tested in the plugin | A call the guard cannot tie to the run passes (the guard fails open until it finds a run); the permission-prompt deny and the pre-flight's approval policy still apply |
 
 Two live points cross providers. Whether a Stop continuation reaches `UserPromptSubmit` at all on
@@ -347,7 +366,7 @@ them. Each is recorded in the section named.
    (sections 4 and 9).
 4. Codex `exec_command` (`tool_input.cmd`) is guarded like `command` (section 4).
 5. The raw-text exceptions are one simple call of an agent-facing `devteam autopilot` leaf or of
-   `devteam backlog claim|release|prime|status`, with only a bare `devteam` or the installed CLI path
+   `devteam backlog claim|release|prime|ready`, with only a bare `devteam` or the installed CLI path
    counting as the CLI, plus `git stash push`, `merge-base`, `--release` and `--publish`; the shape
    words also catch `git-push`, `git-merge`, `send-pack` and `http-push` (section 4).
 6. `report` is exempt from the account gate; `start`, `resume`, `list`, `show` and `resolve` are
@@ -358,6 +377,29 @@ them. Each is recorded in the section named.
 9. `start` takes repeatable `--branch`/`--worktree` pairs; `push`, `draft-pr` and `merge` take
    `--branch` from that set (section 9).
 10. Refusals carry the reason codes and the wrappers return the bodies listed in section 9.
+
+### 14. Known limits (2026-12-02)
+
+A last fix round made the always-on rules coarse (a line naming `devteam` or `autopilot` with a
+hook-only verb; a line naming `autopilot-` with a write indicator), refused global and system git
+config writes and substitutions in delivery commands during a run, pinned `--receive-pack`, hashed the
+delivery config at `start` (`config_changed`), disabled hooks in `merge`, judged every command of a
+Codex call (`write_stdin` included) and corrected the backlog exception to `claim|release|prime|ready`
+(sections 4, 9 and 10). After it, the guard is still best effort (section 4). It does **not** stop:
+
+- commands in a script or file the agent wrote and then runs (`bash ./x.sh`, `python3 x.py`,
+  `python3 -c "exec(open(…).read())"`);
+- `make`, `npm run` and other task runners whose targets push, publish or deploy;
+- a same-user Python, Node or other process that writes the run records, the git config or the
+  global config, or calls the CLI's functions, without naming them in the command line;
+- the agent forging or editing the run records by a means other than a shell or file-tool call the
+  guard sees (an MCP server with file access, a tool a provider adds later);
+- any shape found after this round that the text rules do not name.
+
+What holds against those is server-side: branch protection on the base branch, no force-push, and a
+token scoped to the repository (section 4). The wrappers' own checks (recorded remote, push URL,
+slug and config hash, the recorded `gh`, hooks disabled) still bound what `push`, `merge` and
+`draft-pr` do, whatever ran before them.
 
 ## Consequences
 
