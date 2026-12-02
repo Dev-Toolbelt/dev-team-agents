@@ -1,5 +1,6 @@
 import type {
   WorkflowActivityEntry,
+  WorkflowApproval,
   WorkflowDefinition,
   WorkflowEvent,
   WorkflowRunRecord,
@@ -37,6 +38,17 @@ export function endKind(snapshot: WorkflowSnapshot): EndKind | null {
     case undefined:
       return 'failed';
   }
+}
+
+/**
+ * The decision the run is waiting for, or `null`: only a run that ended asking for input, at the
+ * step the decision belongs to, is waiting for one.
+ */
+export function pendingApproval(snapshot: WorkflowSnapshot): WorkflowApproval | null {
+  const { approval, end } = snapshot;
+  if (approval === undefined || approval === null || snapshot.state !== 'ended' || end?.reason !== 'needs-input') return null;
+  const step = snapshot.steps.find((entry) => entry.id === approval.step);
+  return step !== undefined && step.status === 'needs-input' && approval.choices.length > 0 ? approval : null;
 }
 
 /** The step to say is current: the running one, else the first not done, else the last. */
@@ -81,6 +93,7 @@ export function snapshotFromRecord(projectPath: string, record: WorkflowRunRecor
   const failed = steps.find((step) => step.status === 'failed');
   const needsInput = steps.find((step) => step.status === 'needs-input');
   const allDone = steps.length > 0 && steps.every((step) => step.status === 'done');
+  const waiting = record.steps.find((step) => step.status === 'needs-input' && step.choices !== undefined && step.choices.length > 0);
   const end = allDone
     ? { reason: 'completed' as const, failed_step: null }
     : failed !== undefined
@@ -96,6 +109,7 @@ export function snapshotFromRecord(projectPath: string, record: WorkflowRunRecor
     steps,
     activity: [],
     end,
+    approval: waiting?.choices !== undefined ? { step: waiting.id, choices: waiting.choices, ...(waiting.preview !== undefined ? { preview: waiting.preview } : {}) } : null,
     problem: null,
   };
 }

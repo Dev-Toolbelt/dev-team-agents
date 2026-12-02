@@ -24,10 +24,13 @@ import {
   workflowArtifacts,
   workflowExport,
   workflowList,
+  workflowAnswer,
   workflowPreflight,
   workflowStatus,
   WORKFLOW_INPUT_KEY,
   WORKFLOW_NAME,
+  WORKFLOW_OPTION_KEY,
+  WORKFLOW_OPTION_VALUE,
   WORKFLOW_REPOSITORY,
   WORKFLOW_STEP_ID,
   isPlainFileName,
@@ -168,7 +171,7 @@ export function parseWorkflowRequest(raw: unknown): WorkflowRequest | string;
 export function parseWorkflowRequest(raw: unknown, partial: true): WorkflowPreflightRequest | string;
 export function parseWorkflowRequest(raw: unknown, partial = false): WorkflowPreflightRequest | string {
   if (!isRecord(raw)) return 'a workflow request must be an object';
-  const { workflow, path, provider, repository, visibility, mode, inputs } = raw;
+  const { workflow, path, provider, repository, visibility, mode, inputs, options } = raw;
   if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return 'that is not a workflow name';
   if (typeof path !== 'string') return 'a workflow request must name a string `path`';
   const noProvider = partial && provider === null;
@@ -192,6 +195,13 @@ export function parseWorkflowRequest(raw: unknown, partial = false): WorkflowPre
     }
     rebuilt[key] = [...new Set(ids)];
   }
+  if (options !== undefined && !isRecord(options)) return '`options` must be an object';
+  const chosen: Record<string, string> = {};
+  for (const [key, value] of Object.entries(options ?? {})) {
+    if (!WORKFLOW_OPTION_KEY.test(key)) return 'an option key is lowercase letters, digits, hyphens and underscores';
+    if (typeof value !== 'string' || !WORKFLOW_OPTION_VALUE.test(value)) return `\`${key}\` has a value that is not a plain token`;
+    chosen[key] = value;
+  }
   return {
     workflow,
     path,
@@ -200,6 +210,7 @@ export function parseWorkflowRequest(raw: unknown, partial = false): WorkflowPre
     visibility,
     mode,
     inputs: rebuilt,
+    options: chosen,
   };
 }
 
@@ -316,6 +327,7 @@ export interface WorkflowHandlers {
   readonly workflowStart: (request: unknown) => Promise<WorkflowStartAnswer>;
   readonly workflowResume: (projectPath: unknown) => Promise<WorkflowStartAnswer>;
   readonly workflowStop: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
+  readonly workflowAnswer: (projectPath: unknown, step: unknown, choice: unknown, notes: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowSnapshot: (projectPath: unknown) => Promise<WorkflowSnapshot | null>;
   readonly workflowStatus: (projectPath: unknown) => Promise<OperationResult<WorkflowStatus>>;
   readonly workflowArtifact: (projectPath: unknown, step: unknown) => Promise<OperationResult<WorkflowArtifacts>>;
@@ -421,6 +433,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       visibility: request.visibility,
       mode: request.mode,
       inputs,
+      options: request.options,
     };
   }
 
@@ -770,6 +783,18 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       return Promise.resolve({ ok: true });
     },
 
+    workflowAnswer: async (projectPath, step, choice, notes): Promise<WorkflowActionAnswer> => {
+      const folder = folderOf(projectPath);
+      if (folder === null) return refusedAction(NOT_OFFERED);
+      if (typeof step !== 'string' || typeof choice !== 'string' || typeof notes !== 'string') return refusedAction('That is not an answer.');
+      // The CLI refuses an answer while a run is live; saying so here spares a spawn and words it for the screen.
+      if (deps.supervisor.isRunning(folder)) return refusedAction('That folder has a run in progress. Stop it before answering.');
+      const ctx = await deps.gatedContext('workflow answer');
+      if (ctx === null) return refusedAction('Answering is withheld until the app has declared its schemas to the CLI.');
+      const answered = await workflowAnswer(ctx, { path: folder, step, choice, notes });
+      return answered.ok ? { ok: true } : refusedAction(answered.message);
+    },
+
     workflowSnapshot: (projectPath) => {
       const folder = folderOf(projectPath);
       return Promise.resolve(folder === null ? null : deps.supervisor.snapshot(folder));
@@ -859,6 +884,9 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   handle(CHANNELS.workflowStart, (_event, request: unknown) => handlers.workflowStart(request));
   handle(CHANNELS.workflowResume, (_event, path: unknown) => handlers.workflowResume(path));
   handle(CHANNELS.workflowStop, (_event, path: unknown) => handlers.workflowStop(path));
+  handle(CHANNELS.workflowAnswer, (_event, path: unknown, step: unknown, choice: unknown, notes: unknown) =>
+    handlers.workflowAnswer(path, step, choice, notes),
+  );
   handle(CHANNELS.workflowSnapshot, (_event, path: unknown) => handlers.workflowSnapshot(path));
   handle(CHANNELS.workflowStatus, (_event, path: unknown) => handlers.workflowStatus(path));
   handle(CHANNELS.workflowArtifact, (_event, path: unknown, step: unknown) => handlers.workflowArtifact(path, step));

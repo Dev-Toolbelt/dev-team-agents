@@ -1,17 +1,18 @@
 import type { ReactNode } from 'react';
-import { CheckCircle2, Circle, CircleAlert, FileText, FolderGit2, Image, Loader2, Plug } from 'lucide-react';
+import { CheckCircle2, Circle, CircleAlert, FileText, FolderGit2, Image, Loader2, Plug, SlidersHorizontal } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import { COPY } from './copy.js';
 import type { SectionState } from './intakeModel.js';
 
-export type SectionIcon = 'document' | 'image' | 'folder' | 'tool';
+export type SectionIcon = 'document' | 'image' | 'folder' | 'tool' | 'options';
 
 const ICONS = {
   document: FileText,
   image: Image,
   folder: FolderGit2,
   tool: Plug,
+  options: SlidersHorizontal,
 } as const;
 
 /**

@@ -68,6 +68,8 @@ const text = (value: unknown): string | null => (typeof value === 'string' ? val
 function workflowRequest(request: WorkflowRequest | WorkflowPreflightRequest): Record<string, unknown> {
   const inputs: Record<string, string[]> = {};
   for (const [key, ids] of Object.entries(request.inputs)) inputs[String(key)] = [...ids].map(String);
+  const options: Record<string, string> = {};
+  for (const [key, value] of Object.entries(request.options ?? {})) options[String(key)] = String(value);
   return {
     workflow: String(request.workflow),
     path: String(request.path),
@@ -77,6 +79,7 @@ function workflowRequest(request: WorkflowRequest | WorkflowPreflightRequest): R
     visibility: String(request.visibility),
     mode: String(request.mode),
     inputs,
+    options,
   };
 }
 
@@ -397,6 +400,8 @@ const bridge: DevteamBridge = {
   workflowStart: (request: WorkflowRequest) => ipcRenderer.invoke(CHANNELS.workflowStart, workflowRequest(request)),
   workflowResume: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowResume, text(projectPath)),
   workflowStop: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowStop, text(projectPath)),
+  workflowAnswer: (projectPath: string, step: string, choice: string, notes: string) =>
+    ipcRenderer.invoke(CHANNELS.workflowAnswer, text(projectPath), text(step), text(choice), text(notes)),
   workflowSnapshot: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowSnapshot, text(projectPath)),
   workflowStatus: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowStatus, text(projectPath)),
   workflowArtifact: (projectPath: string, step: string) => ipcRenderer.invoke(CHANNELS.workflowArtifact, text(projectPath), text(step)),

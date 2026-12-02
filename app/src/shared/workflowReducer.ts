@@ -44,6 +44,7 @@ export function reduceWorkflowEvent(snapshot: WorkflowSnapshot, event: WorkflowE
         run_id: event.run_id,
         state: 'running',
         end: null,
+        approval: null,
         problem: null,
         steps: event.steps.map((step) => ({ ...step, ...BLANK_STEP })),
       };
@@ -63,6 +64,8 @@ export function reduceWorkflowEvent(snapshot: WorkflowSnapshot, event: WorkflowE
       });
     case 'finding':
       return withStep(snapshot, event.step, (step) => ({ ...step, findings: [...step.findings, event.finding].slice(-limits.findings) }));
+    case 'approval':
+      return { ...snapshot, approval: { step: event.step, choices: event.choices, ...(event.preview !== undefined ? { preview: event.preview } : {}) } };
     case 'activity': {
       const last = snapshot.activity.at(-1)?.seq ?? 0;
       if (event.seq !== undefined && event.seq <= last) return snapshot;

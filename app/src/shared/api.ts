@@ -2210,6 +2210,8 @@ export interface DevteamBridge {
   readonly workflowResume: (projectPath: string) => Promise<WorkflowStartAnswer>;
   /** Closes the run's stream; the CLI ends it as `stdin-closed`. A no-op without a live run. */
   readonly workflowStop: (projectPath: string) => Promise<WorkflowActionAnswer>;
+  /** `workflow answer`: records the choice at an approval step. The caller then resumes the run with `workflowResume`. */
+  readonly workflowAnswer: (projectPath: string, step: string, choice: string, notes: string) => Promise<WorkflowActionAnswer>;
   /** The latest state of the folder's run in this session, or `null` when none ran. */
   readonly workflowSnapshot: (projectPath: string) => Promise<WorkflowSnapshot | null>;
   /** `workflow status`: the stored record of the folder's last run, across app launches. */
@@ -2761,12 +2763,28 @@ export interface WorkflowInputDefinition {
   readonly extensions: readonly string[];
 }
 
+/** One value an option may take. The label is the CLI's own text, shown as text. */
+export interface WorkflowOptionChoice {
+  readonly value: string;
+  readonly label: string;
+}
+
+/** A choice the workflow asks before it runs (ADR-0086), sent as `--option key=value`. */
+export interface WorkflowOptionDefinition {
+  readonly key: string;
+  readonly label: string;
+  readonly default: string;
+  readonly choices: readonly WorkflowOptionChoice[];
+}
+
 export interface WorkflowDefinition {
   readonly name: string;
   readonly title: string;
   readonly description: string | null;
   readonly steps: readonly WorkflowStepDefinition[];
   readonly inputs: readonly WorkflowInputDefinition[];
+  /** Absent from a CLI that predates ADR-0086; the parser always fills it, so a reader may rely on it. */
+  readonly options: readonly WorkflowOptionDefinition[];
 }
 
 export interface WorkflowList {
@@ -2807,6 +2825,8 @@ export interface WorkflowRequest {
   readonly mode: BindMode;
   /** Input key to the file ids chosen for it. */
   readonly inputs: Readonly<Record<string, readonly string[]>>;
+  /** Option key to the chosen value, one entry per option the definition lists. */
+  readonly options: Readonly<Record<string, string>>;
 }
 
 /**
@@ -2860,6 +2880,30 @@ export type WorkflowActivityLevel = 'info' | 'warn' | 'error';
  */
 export type WorkflowEndReason = 'completed' | 'failed' | 'needs-input' | 'stdin-closed';
 
+/** One layout the person may approve (ADR-0086). Label and thesis are plain text, never HTML or Markdown. */
+export interface WorkflowApprovalChoice {
+  readonly id: string;
+  readonly label: string;
+  readonly thesis: string;
+}
+
+/** The document the person can open to compare the choices: an artifact of some step. */
+export interface WorkflowApprovalPreview {
+  readonly step: string;
+  readonly key: string;
+}
+
+/** The decision an `approval` step is waiting for. */
+export interface WorkflowApproval {
+  readonly step: string;
+  readonly choices: readonly WorkflowApprovalChoice[];
+  /** Absent when the CLI names no document to open. */
+  readonly preview?: WorkflowApprovalPreview;
+}
+
+/** Longest note `workflow answer` accepts. */
+export const WORKFLOW_NOTES_MAX = 2000;
+
 export interface WorkflowStepSummary {
   readonly id: string;
   readonly title: string;
@@ -2902,6 +2946,12 @@ export type WorkflowEvent =
       readonly message: string | null;
     }
   | { readonly event: 'finding'; readonly step: string; readonly finding: WorkflowFinding }
+  | {
+      readonly event: 'approval';
+      readonly step: string;
+      readonly choices: readonly WorkflowApprovalChoice[];
+      readonly preview?: WorkflowApprovalPreview;
+    }
   | {
       readonly event: 'activity';
       readonly step: string;
@@ -2968,6 +3018,8 @@ export interface WorkflowSnapshot {
   readonly activity: readonly WorkflowActivityEntry[];
   /** `null` while running. */
   readonly end: { readonly reason: WorkflowEndReason; readonly failed_step: string | null } | null;
+  /** The decision the run stopped at, or absent / `null` when it waits for none. */
+  readonly approval?: WorkflowApproval | null;
   /** Why the run ended without the CLI saying so (it could not start, or died); otherwise `null`. */
   readonly problem: string | null;
 }
@@ -2985,6 +3037,9 @@ export interface WorkflowRecordStep {
   readonly started_at: number | null;
   readonly finished_at: number | null;
   readonly message: string | null;
+  /** On an approval step: what the person may choose from. */
+  readonly choices?: readonly WorkflowApprovalChoice[];
+  readonly preview?: WorkflowApprovalPreview;
 }
 
 /** The stored record of a folder's last run. Holds no token and no file content. */
@@ -2996,7 +3051,20 @@ export interface WorkflowRunRecord {
   readonly visibility: WorkflowVisibility | null;
   /** The bind mode the run used; `null` when the record predates the field or names an unknown one. */
   readonly mode: BindMode | null;
+  /** The options the run started with; empty for a record that predates them. */
+  readonly options: Readonly<Record<string, string>>;
+  /** The decision recorded for each approval step, by step id. */
+  readonly answers: Readonly<Record<string, WorkflowRecordedAnswer>>;
   readonly steps: readonly WorkflowRecordStep[];
+}
+
+/** What `workflow answer` stored for an approval step. */
+export interface WorkflowRecordedAnswer {
+  readonly choice: string;
+  readonly label: string;
+  readonly thesis: string;
+  readonly notes: string;
+  readonly answered_at: number | null;
 }
 
 /** `workflow status`: `run` is `null` when the folder never ran one. */
@@ -3153,6 +3221,7 @@ export const CHANNELS = {
   workflowStart: 'devteam:workflow-start',
   workflowResume: 'devteam:workflow-resume',
   workflowStop: 'devteam:workflow-stop',
+  workflowAnswer: 'devteam:workflow-answer',
   workflowSnapshot: 'devteam:workflow-snapshot',
   workflowStatus: 'devteam:workflow-status',
   workflowArtifact: 'devteam:workflow-artifact',

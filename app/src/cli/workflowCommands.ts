@@ -3,8 +3,8 @@
  * for the reason `onboardingCommands.ts` is.
  *
  * `list`, `preflight`, `status` and `artifact` only read; `export` is store-neutral (below); `run` creates a folder's repository,
- * binds it and runs provider commands, which the framework classifies in `compat.MUTATING`, so
- * it joins `GATED_COMMANDS`. `test/operations.test.ts` checks both lists against `compat.py`.
+ * binds it and runs provider commands, and `answer` records a decision in the run record; the framework
+ * classifies both in `compat.MUTATING`, so they join `GATED_COMMANDS`. `test/operations.test.ts` checks both lists against `compat.py`.
  *
  * `run` is the one command here that never completes on its own; it goes through
  * `streamDevteam`, which consults the same shapes (`workflowOperations.ts`).
@@ -24,7 +24,11 @@ export const WORKFLOW_READ_ONLY_COMMANDS: readonly (readonly string[])[] = Objec
  */
 export const WORKFLOW_STORE_NEUTRAL_COMMANDS: readonly (readonly string[])[] = Object.freeze([['workflow', 'export']]);
 
-export const WORKFLOW_GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([['workflow', 'run']]);
+export const WORKFLOW_GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([
+  ['workflow', 'run'],
+  // ADR-0086: records the user's decision at an approval step in the run record (`compat.MUTATING`).
+  ['workflow', 'answer'],
+]);
 
 type Shape = {
   readonly operands: 0 | 1 | 2 | 3;
@@ -43,6 +47,7 @@ export const WORKFLOW_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
       '--repo': 'value',
       '--mode': 'value',
       '--input': 'repeatable',
+      '--option': 'repeatable',
     },
   },
   'workflow run': {
@@ -54,9 +59,12 @@ export const WORKFLOW_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
       '--visibility': 'value',
       '--mode': 'value',
       '--input': 'repeatable',
+      '--option': 'repeatable',
       '--resume': 'bare',
     },
   },
+  // The operand is the approval step's id; `--choice` is one of the ids the `approval` event listed.
+  'workflow answer': { operands: 1, flags: { '--choice': 'value', '--notes': 'value', '--path': 'value' } },
   'workflow status': { operands: 0, flags: { '--path': 'value' } },
   // The operand is a step id.
   'workflow artifact': { operands: 1, flags: { '--path': 'value' } },

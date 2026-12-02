@@ -58,7 +58,7 @@ export function workflowRunKey(projectPath: string): string {
 }
 
 function emptySnapshot(projectPath: string): WorkflowSnapshot {
-  return { projectPath, workflow: null, run_id: null, state: 'starting', steps: [], activity: [], end: null, problem: null };
+  return { projectPath, workflow: null, run_id: null, state: 'starting', steps: [], activity: [], end: null, approval: null, problem: null };
 }
 
 export function copySnapshot(snapshot: WorkflowSnapshot): WorkflowSnapshot {

@@ -19,13 +19,17 @@ import type {
   BindMode,
   OperationResult,
   WorkflowArtifact,
+  WorkflowApprovalChoice,
+  WorkflowApprovalPreview,
   WorkflowArtifactFile,
   WorkflowArtifacts,
   WorkflowDefinition,
   WorkflowEvent,
   WorkflowFinding,
   WorkflowList,
+  WorkflowOptionDefinition,
   WorkflowPreflight,
+  WorkflowRecordedAnswer,
   WorkflowRecordStep,
   WorkflowRunRecord,
   WorkflowStatus,
@@ -33,6 +37,7 @@ import type {
   WorkflowSubstepStatus,
   WorkflowVisibility,
 } from '../shared/api.js';
+import { WORKFLOW_NOTES_MAX } from '../shared/api.js';
 import { PROVIDERS } from '../shared/providers.js';
 import { folderProblem } from './onboardingOperations.js';
 import { argvProblem, run, type CliContext } from './operations.js';
@@ -44,6 +49,12 @@ export const WORKFLOW_NAME = /^[a-z][a-z0-9-]{0,63}$/;
 export const WORKFLOW_STEP_ID = /^[a-z][a-z0-9_-]{0,63}$/;
 /** An input key; it is also the left side of `--input key=path`, so it never holds `=`. */
 export const WORKFLOW_INPUT_KEY = /^[a-z][a-z0-9_-]{0,63}$/;
+/** An option key, and the left side of `--option key=value`, so it never holds `=`. */
+export const WORKFLOW_OPTION_KEY = /^[a-z][a-z0-9_-]{0,63}$/;
+/** An option value: what the CLI lists as a choice, so a short token that cannot be read as a flag. */
+export const WORKFLOW_OPTION_VALUE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** An approval choice id, the value of `--choice`. */
+export const WORKFLOW_CHOICE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** `owner/name` on GitHub: an owner of up to 39 letters, digits and inner hyphens, a name of up to 100. */
 export const WORKFLOW_REPOSITORY = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 
@@ -52,6 +63,7 @@ const SUBSTEP_STATUSES: readonly WorkflowSubstepStatus[] = ['running', 'done', '
 const ACTIVITY_LEVELS = ['info', 'warn', 'error'] as const;
 const END_REASONS = ['completed', 'failed', 'needs-input', 'stdin-closed'] as const;
 const MAX_TEXT = 2_000;
+const MAX_CHOICES = 12;
 const MAX_ID = 128;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -78,6 +90,60 @@ function oneOf<T extends string>(list: readonly T[], value: unknown): T | null {
 function seconds(value: unknown): number | null | undefined {
   if (value === undefined || value === null) return null;
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function parseChoices(raw: unknown): readonly WorkflowApprovalChoice[] | string {
+  if (!Array.isArray(raw)) return '`choices` is not an array';
+  if (raw.length > MAX_CHOICES) return '`choices` lists too many entries';
+  const choices: WorkflowApprovalChoice[] = [];
+  for (const entry of raw as unknown[]) {
+    if (!isRecord(entry)) return 'a choice is not an object';
+    const choiceId = entry['id'];
+    if (typeof choiceId !== 'string' || !WORKFLOW_CHOICE_ID.test(choiceId)) return 'a choice has no valid `id`';
+    if (choices.some((known) => known.id === choiceId)) return `choice \`${choiceId}\` is listed twice`;
+    if (typeof entry['label'] !== 'string' || typeof entry['thesis'] !== 'string') return `choice \`${choiceId}\` has no string \`label\` and \`thesis\``;
+    // Plain text only: the screen draws these as text and never as markup.
+    choices.push({ id: choiceId, label: entry['label'].slice(0, 120), thesis: entry['thesis'].slice(0, 400) });
+  }
+  return choices;
+}
+
+/** `undefined` when absent; a problem when it is there and not two ids. */
+function parsePreview(raw: unknown): WorkflowApprovalPreview | undefined | string {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isRecord(raw)) return '`preview` is not an object';
+  const { step, key } = raw;
+  if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step)) return '`preview` has no valid `step`';
+  if (typeof key !== 'string' || !WORKFLOW_INPUT_KEY.test(key)) return '`preview` has no valid `key`';
+  return { step, key };
+}
+
+function parseOptions(name: string, raw: unknown): readonly WorkflowOptionDefinition[] | string {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) return `\`${name}\`: \`options\` is not an array`;
+  const options: WorkflowOptionDefinition[] = [];
+  for (const option of raw as unknown[]) {
+    if (!isRecord(option)) return `an option of \`${name}\` is not an object`;
+    const key = option['key'];
+    if (typeof key !== 'string' || !WORKFLOW_OPTION_KEY.test(key)) return `an option of \`${name}\` has no valid \`key\``;
+    if (typeof option['label'] !== 'string') return `option \`${key}\` has no string \`label\``;
+    if (!Array.isArray(option['choices']) || option['choices'].length === 0 || option['choices'].length > MAX_CHOICES) {
+      return `option \`${key}\` has no usable \`choices\``;
+    }
+    const choices: WorkflowOptionDefinition['choices'][number][] = [];
+    for (const choice of option['choices'] as unknown[]) {
+      if (!isRecord(choice) || typeof choice['value'] !== 'string' || !WORKFLOW_OPTION_VALUE.test(choice['value']) || typeof choice['label'] !== 'string') {
+        return `option \`${key}\` has a choice without a valid \`value\` and string \`label\``;
+      }
+      choices.push({ value: choice['value'], label: choice['label'] });
+    }
+    const fallback = option['default'];
+    if (typeof fallback !== 'string' || !choices.some((choice) => choice.value === fallback)) {
+      return `option \`${key}\` has a \`default\` that is not one of its choices`;
+    }
+    options.push({ key, label: option['label'], default: fallback, choices });
+  }
+  return options;
 }
 
 function refused<T>(command: string, message: string): Promise<OperationResult<T>> {
@@ -136,12 +202,15 @@ export function parseWorkflowList(body: Record<string, unknown>): WorkflowList |
         extensions: strings(input['extensions']).map((extension) => extension.replace(/^\./, '').toLowerCase()),
       });
     }
+    const options = parseOptions(name, entry['options']);
+    if (typeof options === 'string') return options;
     workflows.push({
       name,
       title: typeof entry['title'] === 'string' && entry['title'] !== '' ? entry['title'] : name,
       description: text(entry['description']),
       steps,
       inputs,
+      options,
     });
   }
   return { workflows };
@@ -179,13 +248,44 @@ function recordStep(raw: unknown): WorkflowRecordStep | string {
   const started = seconds(raw['started_at']);
   const finished = seconds(raw['finished_at']);
   if (started === undefined || finished === undefined) return `step \`${stepId}\` has a non-numeric timestamp`;
+  const choices = raw['choices'] === undefined ? undefined : parseChoices(raw['choices']);
+  if (typeof choices === 'string') return `step \`${stepId}\`: ${choices}`;
+  const preview = parsePreview(raw['preview']);
+  if (typeof preview === 'string') return `step \`${stepId}\`: ${preview}`;
   return {
     id: stepId,
     status,
     started_at: started,
     finished_at: finished,
     message: text(raw['message']),
+    ...(choices !== undefined ? { choices } : {}),
+    ...(preview !== undefined ? { preview } : {}),
   };
+}
+
+function stringMap(raw: unknown): Readonly<Record<string, string>> {
+  const out: Record<string, string> = {};
+  if (!isRecord(raw)) return out;
+  for (const [key, value] of Object.entries(raw)) if (typeof value === 'string') out[key] = value;
+  return out;
+}
+
+/** An answer with no usable `choice` is left out: the record is shown, not repaired. */
+function recordedAnswers(raw: unknown): Readonly<Record<string, WorkflowRecordedAnswer>> {
+  const out: Record<string, WorkflowRecordedAnswer> = {};
+  if (!isRecord(raw)) return out;
+  for (const [step, entry] of Object.entries(raw)) {
+    if (!isRecord(entry) || typeof entry['choice'] !== 'string') continue;
+    const answered = seconds(entry['answered_at']);
+    out[step] = {
+      choice: entry['choice'],
+      label: text(entry['label']) ?? '',
+      thesis: text(entry['thesis']) ?? '',
+      notes: text(entry['notes']) ?? '',
+      answered_at: answered === undefined ? null : answered,
+    };
+  }
+  return out;
 }
 
 export function parseWorkflowStatus(body: Record<string, unknown>): WorkflowStatus | string {
@@ -213,6 +313,8 @@ export function parseWorkflowStatus(body: Record<string, unknown>): WorkflowStat
     repository: text(repository),
     visibility: visibility === 'private' || visibility === 'public' ? visibility : null,
     mode: isBindMode(mode) ? mode : null,
+    options: stringMap(raw['options']),
+    answers: recordedAnswers(raw['answers']),
     steps,
   };
   return { run: record };
@@ -381,6 +483,15 @@ export function parseWorkflowEvent(raw: Record<string, unknown>): WorkflowEvent 
       if (typeof finding === 'string') return finding;
       return { event: 'finding', step, finding };
     }
+    case 'approval': {
+      const step = id(raw['step']);
+      if (step === null) return '`approval` has no `step`';
+      const choices = parseChoices(raw['choices']);
+      if (typeof choices === 'string') return `\`approval\`: ${choices}`;
+      const preview = parsePreview(raw['preview']);
+      if (typeof preview === 'string') return `\`approval\`: ${preview}`;
+      return { event: 'approval', step, choices, ...(preview !== undefined ? { preview } : {}) };
+    }
     case 'activity': {
       const step = id(raw['step']);
       const level = raw['level'] === undefined ? 'info' : oneOf(ACTIVITY_LEVELS, raw['level']);
@@ -417,6 +528,8 @@ export interface WorkflowInvocation {
   /** Sent on a start and a preflight; a resume omits it, the CLI reads it from the stored record. */
   readonly mode?: BindMode;
   readonly inputs: readonly WorkflowInputPath[];
+  /** Option key to value, sent as `--option key=value`. A resume omits it; the CLI keeps the stored ones. */
+  readonly options?: Readonly<Record<string, string>>;
   readonly resume?: boolean;
 }
 
@@ -442,6 +555,10 @@ export function invocationProblem(invocation: WorkflowInvocation): string | null
     const problem = folderProblem(input.path);
     if (problem !== null) return `an input file: ${problem}`;
   }
+  for (const [key, value] of Object.entries(invocation.options ?? {})) {
+    if (!WORKFLOW_OPTION_KEY.test(key)) return 'an option key is lowercase letters, digits, hyphens and underscores';
+    if (!WORKFLOW_OPTION_VALUE.test(value)) return `\`${key}\` has a value that is not a plain token`;
+  }
   return null;
 }
 
@@ -457,14 +574,18 @@ function inputFlags(invocation: WorkflowInvocation): string[] {
   return invocation.inputs.flatMap((input) => ['--input', `${input.key}=${input.path}`]);
 }
 
+function optionFlags(invocation: WorkflowInvocation): string[] {
+  return Object.entries(invocation.options ?? {}).flatMap(([key, value]) => ['--option', `${key}=${value}`]);
+}
+
 export function preflightArgs(invocation: WorkflowInvocation): string[] {
-  return ['workflow', 'preflight', ...commonFlags(invocation), ...inputFlags(invocation)];
+  return ['workflow', 'preflight', ...commonFlags(invocation), ...inputFlags(invocation), ...optionFlags(invocation)];
 }
 
 export function runArgs(invocation: WorkflowInvocation): string[] {
   const args = ['workflow', 'run', ...commonFlags(invocation)];
   if (invocation.visibility !== undefined) args.push('--visibility', invocation.visibility);
-  args.push(...inputFlags(invocation));
+  args.push(...inputFlags(invocation), ...optionFlags(invocation));
   if (invocation.resume === true) args.push('--resume');
   return args;
 }
@@ -492,6 +613,52 @@ export function workflowArtifacts(context: CliContext, path: string, step: strin
   if (problem !== null) return refused('workflow artifact', problem);
   if (!WORKFLOW_STEP_ID.test(step)) return refused('workflow artifact', 'that is not a step id');
   return run(context, ['workflow', 'artifact', step, '--path', path], parseWorkflowArtifacts);
+}
+
+export interface WorkflowAnswerRequest {
+  readonly path: string;
+  readonly step: string;
+  readonly choice: string;
+  readonly notes: string;
+}
+
+export interface WorkflowAnswerDocument {
+  readonly step: string;
+  readonly choice: string;
+  readonly label: string;
+}
+
+export function parseWorkflowAnswer(body: Record<string, unknown>): WorkflowAnswerDocument | string {
+  const { step, choice, label } = body;
+  if (typeof step !== 'string' || typeof choice !== 'string') return 'no string `step` and `choice`';
+  return { step, choice, label: typeof label === 'string' ? label : '' };
+}
+
+/** The argv of `workflow answer`: the subcommand first, every option after it, the folder last. */
+export function answerArgs(request: WorkflowAnswerRequest): string[] {
+  const args = ['workflow', 'answer', request.step, '--choice', request.choice];
+  // A value that starts with a hyphen would be read as another flag; one leading space keeps it a value, and the CLI trims notes.
+  if (request.notes !== '') args.push('--notes', request.notes.startsWith('-') ? ` ${request.notes}` : request.notes);
+  args.push('--path', request.path);
+  return args;
+}
+
+/** Why this answer may not be built into an argv, or `null`. */
+export function answerProblem(request: WorkflowAnswerRequest): string | null {
+  const folder = folderProblem(request.path);
+  if (folder !== null) return folder;
+  if (!WORKFLOW_STEP_ID.test(request.step)) return 'that is not a step id';
+  if (!WORKFLOW_CHOICE_ID.test(request.choice)) return 'that is not a choice';
+  if (request.notes.length + (request.notes.startsWith('-') ? 1 : 0) > WORKFLOW_NOTES_MAX) return `notes are at most ${String(WORKFLOW_NOTES_MAX)} characters`;
+  if (request.notes.includes('\0')) return 'notes cannot hold a NUL character';
+  return null;
+}
+
+/** `devteam workflow answer`, as an array; the caller resumes the run afterwards. */
+export function workflowAnswer(context: CliContext, request: WorkflowAnswerRequest): Promise<OperationResult<WorkflowAnswerDocument>> {
+  const problem = answerProblem(request);
+  if (problem !== null) return refused('workflow answer', problem);
+  return run(context, answerArgs(request), parseWorkflowAnswer);
 }
 
 export interface WorkflowExportRequest {

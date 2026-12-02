@@ -18,8 +18,10 @@ import { SectionTitle } from './SectionTitle.js';
 import { COPY } from './copy.js';
 import {
   EMPTY_DRAFT,
+  effectiveOptions,
   LIMIT_MEGABYTES,
   inputSection,
+  optionsSection,
   overLimits,
   preselectProvider,
   projectSection,
@@ -34,8 +36,8 @@ import {
 } from './intakeModel.js';
 import { usePreflight } from './usePreflight.js';
 
-/** The Project and AI tool cards come first; the file inputs follow. */
-const FIRST_INPUT_NUMBER = 3;
+/** The Project and AI tool cards come first, then Options when the workflow has any; the file inputs follow. */
+const FIRST_SECTION_AFTER_TOOL = 3;
 
 /**
  * The one screen the person fills in before a workflow runs: the folder, the AI tool, the bind type, the GitHub
@@ -75,11 +77,15 @@ export function IntakeScreen({
   };
   const project = projectSection(draft, checks);
   const tool = toolSection(draft, checks);
+  const hasOptions = definition.options.length > 0;
+  const chosenOptions = effectiveOptions(definition, draft);
+  const optionView = hasOptions ? optionsSection(draft, checks) : null;
+  const firstInputNumber = FIRST_SECTION_AFTER_TOOL + (hasOptions ? 1 : 0);
   const inputViews = definition.inputs.map((input) => inputSection(input, draft.inputs[input.key] ?? [], checks, draft.path !== null));
   // Failed checks no section shows (an id from a step this screen does not know), from the last
   // answer. Listed above Start so that button never stays off in silence.
   const unclaimed = checks.checks !== null ? unclaimedProblems(definition, checks.checks) : [];
-  const counted = sectionsWaiting([project, tool, ...inputViews]) + (unclaimed.length > 0 ? 1 : 0);
+  const counted = sectionsWaiting([project, tool, ...(optionView !== null ? [optionView] : []), ...inputViews]) + (unclaimed.length > 0 ? 1 : 0);
   // The count holds still while a check runs: a section that is only being checked again would
   // otherwise move it up and back on every pause in typing, and the line would be read out each time.
   const settled = useRef(counted);
@@ -221,11 +227,46 @@ export function IntakeScreen({
         <SectionProblems problems={tool.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
       </section>
 
+      {optionView !== null ? (
+        <section aria-labelledby="options-heading" className="space-y-4 rounded-md border p-3">
+          <SectionTitle id="options-heading" number={FIRST_SECTION_AFTER_TOOL} icon="options" state={optionView.state}>
+            {COPY.intake.sections.options}
+          </SectionTitle>
+          <p className="text-sm text-muted-foreground">{COPY.intake.options.hint}</p>
+          {definition.options.map((option) => {
+            const value = chosenOptions[option.key] ?? option.default;
+            return (
+              <div key={option.key} className="space-y-2">
+                {/* The label and each choice are the CLI's own text, drawn as text. */}
+                <Label asChild>
+                  <h4 id={`workflow-option-${option.key}`}>{option.label}</h4>
+                </Label>
+                <RadioGroup
+                  aria-labelledby={`workflow-option-${option.key}`}
+                  value={value}
+                  disabled={starting}
+                  onValueChange={(next) => setDraft((previous) => ({ ...previous, options: { ...previous.options, [option.key]: next } }))}
+                  className="flex flex-wrap items-center gap-4"
+                >
+                  {option.choices.map((choice) => (
+                    <div key={choice.value} className="flex items-center gap-2">
+                      <RadioGroupItem id={`workflow-option-${option.key}-${choice.value}`} value={choice.value} />
+                      <Label htmlFor={`workflow-option-${option.key}-${choice.value}`}>{choice.label}</Label>
+                    </div>
+                  ))}
+                </RadioGroup>
+              </div>
+            );
+          })}
+          <SectionProblems problems={optionView.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
+        </section>
+      ) : null}
+
       <div className="space-y-3">
         {definition.inputs.map((input, index) => (
           <InputPicker
             key={input.key}
-            number={FIRST_INPUT_NUMBER + index}
+            number={firstInputNumber + index}
             workflow={definition.name}
             input={input}
             files={draft.inputs[input.key] ?? []}

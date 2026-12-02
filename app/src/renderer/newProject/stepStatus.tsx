@@ -14,12 +14,14 @@ const ICONS: Readonly<Record<WorkflowStepStatus, { readonly Icon: typeof Circle;
 };
 
 /** The status as an icon and as a word: colour is never the only cue. */
-export function StepStatus({ status }: { status: WorkflowStepStatus }) {
+export function StepStatus({ status, approval = false }: { status: WorkflowStepStatus; approval?: boolean }) {
   const { Icon, tone, spin } = ICONS[status];
+  // A decision step that has not been answered says it waits for the person, not that it is queued or stuck.
+  const waiting = approval && (status === 'pending' || status === 'needs-input');
   return (
     <span className={cn('inline-flex items-center gap-1.5 text-xs font-medium', tone)}>
       <Icon className={cn('size-4', spin === true && 'motion-safe:animate-spin')} aria-hidden="true" />
-      {COPY.run.status[status]}
+      {waiting ? COPY.run.approval.waiting : COPY.run.status[status]}
     </span>
   );
 }

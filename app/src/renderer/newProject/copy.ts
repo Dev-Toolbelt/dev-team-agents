@@ -72,6 +72,10 @@ export const COPY = {
     sections: {
       project: 'Project',
       tool: 'AI tool and bind type',
+      options: 'Options',
+    },
+    options: {
+      hint: 'These choices shape what the workflow builds. The first one is the usual pick.',
     },
     mode: {
       label: 'Bind type',
@@ -105,6 +109,26 @@ export const COPY = {
     resume: 'Resume',
     resuming: 'Resuming…',
     resumeRefused: 'The workflow was not resumed',
+    approval: {
+      title: 'Choose a layout to continue',
+      intro: 'Compare the proposals, pick one, and the workflow builds on it.',
+      openPage: 'Open the proposals page',
+      pageOpened: 'Opened in a preview window',
+      pageRefused: 'The proposals page could not be opened',
+      choices: 'Layout proposals',
+      notes: 'Notes for the next step (optional)',
+      notesHint: 'Anything the prototype should keep, change or avoid.',
+      notesCount: (used: number, max: number) => `${used} of ${max} characters`,
+      approve: 'Approve and continue',
+      approving: 'Saving your choice…',
+      resumingAfter: 'Continuing the workflow…',
+      pick: 'Pick one layout first.',
+      answerRefused: 'Your choice was not saved',
+      savedNotResumed: 'Your choice was saved, but the workflow did not continue',
+      notesLimit: 'You reached the limit for notes.',
+      waiting: 'Waiting for your choice',
+      chosen: (label: string) => `You chose: ${label}`,
+    },
     stopRefused: 'The workflow was not stopped',
     stopping: 'Stopping the workflow…',
     status: {

@@ -29,6 +29,7 @@ export const StepCard = memo(function StepCard({
   activity,
   artifacts,
   runsAgent,
+  isApproval,
   onRetryDocuments,
 }: {
   projectPath: string;
@@ -41,6 +42,8 @@ export const StepCard = memo(function StepCard({
   artifacts: ArtifactsState | undefined;
   /** False for a step the CLI runs by itself (the project setup): it has parts, but no agent activity and no documents. */
   runsAgent: boolean;
+  /** A step that waits for the person's decision: no agent, no estimate, no clock. */
+  isApproval: boolean;
   onRetryDocuments: (stepId: string) => void;
 }) {
   const bodyId = `step-body-${step.id}`;
@@ -82,9 +85,9 @@ export const StepCard = memo(function StepCard({
           >
             {step.title}
           </span>
-          {step.approx_minutes !== null ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{COPY.run.minutes(step.approx_minutes)}</span> : null}
+          {step.approx_minutes !== null && !isApproval ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{COPY.run.minutes(step.approx_minutes)}</span> : null}
           <Elapsed step={step} />
-          <StepStatus status={step.status} />
+          <StepStatus status={step.status} approval={isApproval} />
         </button>
       </h3>
       {open ? (

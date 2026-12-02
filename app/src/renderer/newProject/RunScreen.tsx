@@ -8,9 +8,10 @@ import type { WorkflowActivityEntry, WorkflowDefinition, WorkflowSnapshot, Workf
 import { BackNav } from '../BackNav.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { toastAnswer, toastRefusal } from '../toasts.js';
+import { ApprovalPanel } from './ApprovalPanel.js';
 import { StepCard } from './StepCard.js';
 import { COPY } from './copy.js';
-import { currentStep, endKind, groupActivity, type EndKind } from './runModel.js';
+import { currentStep, endKind, groupActivity, pendingApproval, type EndKind } from './runModel.js';
 import { useStepArtifacts, type ArtifactsState } from './useStepArtifacts.js';
 
 /** Whether a step starts open: the one that is running or stopped, and a finished one that left a document to read or files to look at. */
@@ -30,7 +31,12 @@ const NO_ACTIVITY: readonly WorkflowActivityEntry[] = [];
 
 /** Whether an AI tool runs the step, with activity to follow and documents at the end: a built-in step has neither, and a step the definition does not know might. */
 function runsAgent(definition: WorkflowDefinition | undefined, stepId: string): boolean {
-  return definition?.steps.find((step) => step.id === stepId)?.kind !== 'builtin';
+  const kind = definition?.steps.find((step) => step.id === stepId)?.kind;
+  return kind !== 'builtin' && kind !== 'approval';
+}
+
+function isApprovalStep(definition: WorkflowDefinition | undefined, stepId: string): boolean {
+  return definition?.steps.find((step) => step.id === stepId)?.kind === 'approval';
 }
 
 /**
@@ -65,6 +71,7 @@ export function RunScreen({
   const current = currentStep(snapshot);
   const title = definition?.title ?? snapshot.workflow ?? COPY.resume.title;
   const live = kind === null;
+  const approval = pendingApproval(snapshot);
   const failedStep = snapshot.steps.find((step) => step.id === snapshot.end?.failed_step);
 
   async function stop() {
@@ -132,7 +139,10 @@ export function RunScreen({
         {current === null ? '' : COPY.run.currentStatus(current.step.title, COPY.run.status[current.step.status])}
       </p>
 
-      <EndNotice kind={kind} failedStep={failedStep} resumeButton={resumeButton} />
+      {/* Resuming without an answer would stop at the same step again, so the panel's own button replaces Resume. */}
+      <EndNotice kind={kind} failedStep={failedStep} resumeButton={approval === null ? resumeButton : null} />
+
+      {approval !== null ? <ApprovalPanel key={approval.step} projectPath={snapshot.projectPath} approval={approval} onResumed={onResumed} /> : null}
 
       {snapshot.problem !== null ? (
         <Alert variant="destructive" role="alert">
@@ -156,6 +166,7 @@ export function RunScreen({
             activity={activityByStep.get(step.id) ?? NO_ACTIVITY}
             artifacts={artifacts[step.id]}
             runsAgent={runsAgent(definition, step.id)}
+            isApproval={isApprovalStep(definition, step.id)}
             onRetryDocuments={retry}
           />
         ))}
@@ -215,7 +226,7 @@ function EndNotice({
         {message !== null && message !== '' ? <p className="whitespace-pre-wrap break-words">{message}</p> : null}
         {kind === 'needs-input' ? <p>{end.needsInputBody}</p> : null}
         {kind === 'stopped' ? <p>{end.stoppedBody}</p> : null}
-        <div className="mt-2">{resumeButton}</div>
+        {resumeButton !== null ? <div className="mt-2">{resumeButton}</div> : null}
       </AlertDescription>
     </Alert>
   );

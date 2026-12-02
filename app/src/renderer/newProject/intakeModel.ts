@@ -38,6 +38,8 @@ export interface IntakeDraft {
   readonly mode: BindMode;
   /** Input key to the files chosen for it, in the order they were added. */
   readonly inputs: Readonly<Record<string, readonly WorkflowInputFile[]>>;
+  /** Option key to the value picked; a key not here takes the definition's default. */
+  readonly options: Readonly<Record<string, string>>;
 }
 
 export const EMPTY_DRAFT: IntakeDraft = {
@@ -47,7 +49,18 @@ export const EMPTY_DRAFT: IntakeDraft = {
   visibility: 'private',
   mode: RECOMMENDED_MODE,
   inputs: {},
+  options: {},
 };
+
+/** The value each option of the definition has: what the person picked, else the CLI's default. */
+export function effectiveOptions(definition: WorkflowDefinition, draft: IntakeDraft): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    definition.options.map((option) => {
+      const picked = draft.options[option.key];
+      return [option.key, picked !== undefined && option.choices.some((choice) => choice.value === picked) ? picked : option.default];
+    }),
+  );
+}
 
 export function isProvider(name: string): name is Provider {
   return (PROVIDERS as readonly string[]).includes(name);
@@ -112,6 +125,7 @@ export function toRequest(definition: WorkflowDefinition, draft: IntakeDraft): W
     visibility: draft.visibility,
     mode: draft.mode,
     inputs: Object.fromEntries(definition.inputs.map((input) => [input.key, (draft.inputs[input.key] ?? []).map((file) => file.id)])),
+    options: effectiveOptions(definition, draft),
   };
 }
 
@@ -130,6 +144,7 @@ export function toPreflightRequest(definition: WorkflowDefinition, draft: Intake
     visibility: draft.visibility,
     mode: draft.mode,
     inputs: Object.fromEntries(definition.inputs.map((input) => [input.key, (draft.inputs[input.key] ?? []).map((file) => file.id)])),
+    options: effectiveOptions(definition, draft),
   };
 }
 
@@ -176,6 +191,7 @@ function judge(filled: boolean, ids: readonly string[], view: ChecksView, slice:
 const PROJECT_CHECKS = ['folder', 'git', 'git-identity', 'github'] as const;
 const REPOSITORY_CHECKS = ['repository', 'visibility'] as const;
 const TOOL_CHECKS = ['provider', 'provider-auth'] as const;
+const OPTION_CHECKS = ['options'] as const;
 const inputCheck = (key: string): string => `input:${key}`;
 
 const projectSlice: Slice = (request) => [request.path, request.repository, request.visibility];
@@ -190,6 +206,12 @@ export function projectSection(draft: IntakeDraft, view: ChecksView): SectionVie
   if (draft.path === null) return { state: 'empty', problems: [] };
   const named = repositoryProblem(draft.repository) === null;
   return judge(named, [...PROJECT_CHECKS, ...(named ? REPOSITORY_CHECKS : [])], view, projectSlice);
+}
+
+/** The Options section: ready as soon as the CLI accepts the values; it always has a value, so it is never empty. */
+export function optionsSection(draft: IntakeDraft, view: ChecksView): SectionView {
+  if (draft.path === null) return { state: 'empty', problems: [] };
+  return judge(true, OPTION_CHECKS, view, (request) => [request.path, request.options]);
 }
 
 export function toolSection(draft: IntakeDraft, view: ChecksView): SectionView {
@@ -215,7 +237,7 @@ export function inputSection(input: WorkflowInputDefinition, files: readonly Wor
  * screen, and a new workflow needs no change here to say what it is waiting for.
  */
 export function unclaimedProblems(definition: WorkflowDefinition, checks: readonly WorkflowCheck[]): readonly WorkflowCheck[] {
-  const claimed = new Set<string>([...PROJECT_CHECKS, ...REPOSITORY_CHECKS, ...TOOL_CHECKS, ...definition.inputs.map((input) => inputCheck(input.key))]);
+  const claimed = new Set<string>([...PROJECT_CHECKS, ...REPOSITORY_CHECKS, ...TOOL_CHECKS, ...(definition.options.length > 0 ? OPTION_CHECKS : []), ...definition.inputs.map((input) => inputCheck(input.key))]);
   return checks.filter((check) => !check.ok && !claimed.has(check.id));
 }
 
@@ -253,7 +275,10 @@ export function requestSignature(request: WorkflowPreflightRequest | null): stri
   const inputs = Object.keys(request.inputs)
     .sort()
     .map((key) => [key, [...(request.inputs[key] ?? [])].sort()]);
-  return JSON.stringify([request.workflow, request.path, request.provider, request.repository, request.visibility, request.mode, inputs]);
+  const options = Object.keys(request.options)
+    .sort()
+    .map((key) => [key, request.options[key]]);
+  return JSON.stringify([request.workflow, request.path, request.provider, request.repository, request.visibility, request.mode, inputs, options]);
 }
 
 /** ".pdf, .docx" for the accepted extensions. */
