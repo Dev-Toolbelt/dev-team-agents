@@ -57,7 +57,7 @@ INACTIVE_AGENTS: [none|comma-separated agent names]
 
 All generated documents are in English unless a document says otherwise.
 The final reply reporting a deploy, release, publish, push, merge or environment update opens with `## ✅ <what was delivered>` (`## ⚠️` delivered with something pending, `## ❌` not done), in the user's language — `output-format` skill § Delivery Confirmation Heading. A reply presenting review or QA findings opens with an overview table and groups them under severity headings (🔴 🟠 🟡 🔵) — `review-result` skill § Findings Presentation.
-A request to work autonomously or overnight starts nothing by itself: suggest the devteam `autopilot` command (`/devteam:autopilot` on Claude Code and opencode, `$devteam-autopilot` on Codex); only the user's own command or choice starts a run.
+A request to work autonomously, overnight or without being asked starts nothing by itself: suggest the devteam `autopilot` command (`/devteam:autopilot` on Claude Code and opencode, `$devteam-autopilot` on Codex) — `autopilot` skill § When It Applies.
 ```
 
 ## Gated Layout

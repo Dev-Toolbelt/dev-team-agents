@@ -228,7 +228,7 @@ class CompactRoutingTest(unittest.TestCase):
                             and l.endswith("`output-format` skill § Delivery Confirmation Heading.")
                             for l in legacy_lines))
 
-    AUTONOMOUS_LINE_START = "A request to work autonomously or overnight"
+    AUTONOMOUS_LINE_START = "A request to work autonomously"
 
     def _added_in_v5(self, line):
         return line == self.V5_MARKER or line.startswith(self.AUTONOMOUS_LINE_START)
@@ -238,7 +238,8 @@ class CompactRoutingTest(unittest.TestCase):
 
     def test_block_suggests_autopilot_for_autonomous_requests(self):
         line = next((l for l in _template_block().splitlines() if l.startswith(self.AUTONOMOUS_LINE_START)), "")
-        for needle in ("/devteam:autopilot", "$devteam-autopilot", "starts nothing by itself"):
+        for needle in ("/devteam:autopilot", "$devteam-autopilot", "starts nothing by itself",
+                       "without being asked", "`autopilot` skill § When It Applies"):
             with self.subTest(needle=needle):
                 self.assertIn(needle, line)
         self.assertTrue((REPO_ROOT / "commands/autopilot.md").is_file())
