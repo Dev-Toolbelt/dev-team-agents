@@ -7,8 +7,11 @@ phrases the health check and the setup step depend on.
 """
 
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from devteam_support import REPO_ROOT
 
@@ -99,8 +102,6 @@ class CompactRoutingTest(unittest.TestCase):
     """The section is loaded on every turn, by every provider: it stays small and neutral."""
 
     V5_MARKER = "<!-- devteam:routing v5 -->"
-    V4_MARKER = "<!-- devteam:routing v4 -->"
-    V3_MARKER = "<!-- devteam:routing v3 -->"
     VERBOSE_NEEDLE = "#### `backend-developer`"
 
     ROUTED = {
@@ -187,54 +188,92 @@ class CompactRoutingTest(unittest.TestCase):
         output_format = (REPO_ROOT / "skills/shared/output-format/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("§ Findings Presentation", output_format)
 
-    def test_health_check_upgrades_a_v3_section(self):
-        self.assertNotIn(self.V3_MARKER, _template_block())
-        self.assertIn("STALE: routing v3 in", CHECKS.read_text(encoding="utf-8"))
-        fixes = FIXES.read_text(encoding="utf-8")
-        self.assertIn("## Auto-fix for a v3 routing section", fixes)
-        self.assertIn("legacy-routing-v3.md", fixes)
-        legacy = (FIXES.parent / "legacy-routing-v3.md").read_text(encoding="utf-8")
-        self.assertIn(self.V3_MARKER, legacy)
-        legacy_lines = set(legacy.splitlines())
-        # Every line the current block kept from v3 must appear as a whole line, or no v3 section
-        # ever upgrades (the fix pattern compares line by line).
-        for line in _template_block().splitlines():
-            if line.strip() and not self._added_since_v3(line):
-                with self.subTest(line=line[:40]):
-                    self.assertIn(line, legacy_lines)
+    AUTONOMOUS_LINE_START = "A request to work autonomously"
+    FIRST_MARKED_VERSION = 3  # v2 and earlier had no marker: the verbose path handles them
 
-    def test_health_check_upgrades_a_v4_section(self):
-        self.assertNotIn(self.V4_MARKER, _template_block())
-        checks = CHECKS.read_text(encoding="utf-8")
-        self.assertIn("STALE: routing v4 in", checks)
-        # One check line covers both instruction files, so every provider's section is caught.
-        line = next(l for l in checks.splitlines() if "STALE: routing v4 in" in l and l.startswith("for f in"))
-        self.assertIn("CLAUDE.md AGENTS.md", line)
-        fixes = FIXES.read_text(encoding="utf-8")
-        self.assertIn("## Auto-fix for a v4 routing section", fixes)
-        self.assertIn("legacy-routing-v4.md", fixes)
-        legacy = (FIXES.parent / "legacy-routing-v4.md").read_text(encoding="utf-8")
-        self.assertIn(self.V4_MARKER, legacy)
-        legacy_lines = set(legacy.splitlines())
-        # Every line v5 kept from v4 must appear as a whole line, or no v4 section ever upgrades.
-        for line in _template_block().splitlines():
-            if line.strip() and not self._added_in_v5(line):
-                with self.subTest(line=line[:40]):
-                    self.assertIn(line, legacy_lines)
-        # Lines v4 changed without a marker bump keep their earlier wording, so an older
-        # unedited v4 section still upgrades.
+    # Lines each marker bump added to the block. A bump adds its entry here and ships
+    # legacy-routing-v<previous>.md; the tests below fail until both exist.
+    ADDED_IN = {
+        4: lambda line: line.startswith("The final reply reporting"),
+        5: lambda line: line.startswith(CompactRoutingTest.AUTONOMOUS_LINE_START),
+    }
+
+    def _template_version(self):
+        return int(re.search(r"^<!-- devteam:routing v(\d+) -->$", _template_block(), re.M).group(1))
+
+    def _added_since(self, version, line):
+        if re.fullmatch(r"<!-- devteam:routing v\d+ -->", line):
+            return True
+        return any(added(line) for v, added in self.ADDED_IN.items() if v > version)
+
+    def test_every_bump_declares_its_lines(self):
+        current = self._template_version()
+        self.assertEqual(sorted(self.ADDED_IN), list(range(self.FIRST_MARKED_VERSION + 1, current + 1)))
+        for version, added in self.ADDED_IN.items():
+            with self.subTest(version=version):
+                self.assertTrue(any(added(l) for l in _template_block().splitlines()))
+
+    def test_every_older_marker_ships_a_snapshot_of_its_unchanged_lines(self):
+        # Every line the current block kept from v<N> must appear as a whole line in
+        # legacy-routing-v<N>.md, or no unedited v<N> section ever upgrades.
+        block = _template_block().splitlines()
+        for version in range(self.FIRST_MARKED_VERSION, self._template_version()):
+            with self.subTest(version=version):
+                snapshot = FIXES.parent / f"legacy-routing-v{version}.md"
+                self.assertTrue(snapshot.is_file(), snapshot.name)
+                legacy_lines = set(snapshot.read_text(encoding="utf-8").splitlines())
+                self.assertIn(f"<!-- devteam:routing v{version} -->", legacy_lines)
+                for line in block:
+                    if line.strip() and not self._added_since(version, line):
+                        self.assertIn(line, legacy_lines, f"v{version}: {line[:60]}")
+
+    def test_v4_snapshot_keeps_lines_changed_without_a_bump(self):
+        legacy_lines = set((FIXES.parent / "legacy-routing-v4.md").read_text(encoding="utf-8").splitlines())
         self.assertIn("GRAPHIFY: [enabled|disabled]", legacy_lines)
         self.assertTrue(any(l.startswith("The final reply reporting")
                             and l.endswith("`output-format` skill § Delivery Confirmation Heading.")
                             for l in legacy_lines))
 
-    AUTONOMOUS_LINE_START = "A request to work autonomously"
+    def test_one_fix_section_serves_every_older_marker(self):
+        fixes = FIXES.read_text(encoding="utf-8")
+        self.assertIn("## Auto-fix for a stale routing section", fixes)
+        self.assertIn("legacy-routing-v<N>.md", fixes)
+        self.assertIn("$QUARANTINE/<file>-routing-v<N>.md", fixes)
+        self.assertNotRegex(fixes, r"## Auto-fix for a v\d+ routing section")
+        checks = CHECKS.read_text(encoding="utf-8")
+        self.assertIn("fix-patterns.md § stale routing", checks)
+        self.assertNotRegex(checks, r"devteam:routing v\d+ -->' ")
 
-    def _added_in_v5(self, line):
-        return line == self.V5_MARKER or line.startswith(self.AUTONOMOUS_LINE_START)
+    def _run_routing_check(self, tmp, template_version, sections):
+        script = "\n".join(l for l in CHECKS.read_text(encoding="utf-8").splitlines()
+                            if l.startswith("CUR=") or ("routing template version" in l and l.startswith("[ "))
+                            or ("STALE: routing v$v" in l and l.startswith("for f in")))
+        self.assertEqual(script.count("\n"), 2, "the routing check is three shell lines")
+        if template_version is not None:
+            tpl = tmp / ".dev-team-agents/skills/shared/auto-routing"
+            tpl.mkdir(parents=True)
+            (tpl / "SKILL.md").write_text(f"```markdown\n## dev-team-agents\n<!-- devteam:routing v{template_version} -->\n```\n",
+                                          encoding="utf-8")
+        for name, version in sections.items():
+            (tmp / name).write_text(f"# Project\n\n## dev-team-agents\n<!-- devteam:routing v{version} -->\n",
+                                    encoding="utf-8")
+        out = subprocess.run(["bash", "-c", script], cwd=tmp, capture_output=True, text=True, check=False)
+        return out.stdout.splitlines()
 
-    def _added_since_v3(self, line):
-        return self._added_in_v5(line) or line.startswith("The final reply reporting")
+    def test_the_check_flags_every_older_marker_in_both_instruction_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            lines = self._run_routing_check(Path(d), 5, {"CLAUDE.md": 3, "AGENTS.md": 4})
+        self.assertEqual(lines, ["STALE: routing v3 in CLAUDE.md", "STALE: routing v4 in AGENTS.md"])
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self._run_routing_check(Path(d), 5, {"CLAUDE.md": 5, "AGENTS.md": 5}), [])
+        with tempfile.TemporaryDirectory() as d:
+            # A bump beyond two digits still compares as a number, not as text.
+            self.assertEqual(self._run_routing_check(Path(d), 12, {"CLAUDE.md": 9}), ["STALE: routing v9 in CLAUDE.md"])
+
+    def test_the_check_reports_an_unreadable_template_instead_of_guessing(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(self._run_routing_check(Path(d), None, {"CLAUDE.md": 3}),
+                             ["UNKNOWN: routing template version"])
 
     def test_block_suggests_autopilot_for_autonomous_requests(self):
         line = next((l for l in _template_block().splitlines() if l.startswith(self.AUTONOMOUS_LINE_START)), "")
