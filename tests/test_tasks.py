@@ -1245,7 +1245,7 @@ class HooksWiringTest(StoreTestCase):
         hooks.wire(self.root)
         data = self.read()
         (post,) = self.ours(data, "PostToolUse")
-        self.assertEqual(post["matcher"], "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request")
+        self.assertEqual(post["matcher"], "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion")
         self.assertIn("post-tool-use.sh", post["hooks"][0]["command"])
         (end,) = self.ours(data, "SessionEnd")
         self.assertNotIn("matcher", end)
@@ -1379,7 +1379,7 @@ class InstallInjectHookTest(StoreTestCase):
         post = data["hooks"]["PostToolUse"]
         self.assertEqual(post[0], foreign)
         self.assertEqual(len(post), 2)
-        self.assertEqual(post[1]["matcher"], "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request")
+        self.assertEqual(post[1]["matcher"], "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion")
         self.assertEqual(post[1]["hooks"][0]["command"], self.POST)
         self.assertEqual(data["hooks"]["SessionEnd"], [{"hooks": [{"type": "command", "command": self.END}]}])
         self.assertTrue(data["other"])
@@ -1396,7 +1396,7 @@ class InstallInjectHookTest(StoreTestCase):
 
     def test_our_entry_with_a_matcher_we_shipped_before_is_widened(self):
         post, _ = self.widen("TodoWrite|TaskCreate|TaskUpdate")
-        self.assertEqual([e["matcher"] for e in post], ["TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request"])
+        self.assertEqual([e["matcher"] for e in post], ["TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion"])
 
     def test_our_entry_with_the_users_own_matcher_is_left_alone_and_warned_about(self):
         for custom in (".*", "TodoWrite", "Bash|Edit"):

@@ -18,7 +18,7 @@ const makeProject = () => {
   const dir = mkdtempSync(join(tmpdir(), "devteam-plugin-"))
   const hooks = join(dir, ".dev-team-agents", "scripts", "hooks")
   mkdirSync(hooks, { recursive: true })
-  for (const name of ["session-start", "pre-tool-use", "post-tool-use", "user-prompt-submit", "pre-compact", "backlog-prime", "stop"]) {
+  for (const name of ["session-start", "pre-tool-use", "post-tool-use", "user-prompt-submit", "pre-compact", "backlog-prime", "autopilot-prime", "autopilot-permission", "stop"]) {
     writeFileSync(
       join(hooks, `${name}.sh`),
       [
@@ -38,11 +38,11 @@ const control = (dir, name, { code = 0, out = "", err = "" }) =>
   writeFileSync(join(dir, `${name}.ctl`), `CODE=${code}\nOUT='${out}'\nERR='${err}'\n`)
 const stdinOf = (dir, name) => JSON.parse(readFileSync(join(dir, `${name}.stdin`), "utf8"))
 
-const load = async (dir, messages = async () => ({ data: [] }), get = async () => ({ data: { title: "t" } })) => {
+const load = async (dir, messages = async () => ({ data: [] }), get = async () => ({ data: { title: "t" } }), extra = {}) => {
   const logs = []
   const client = {
     app: { log: async ({ body }) => void logs.push(body) },
-    session: { messages, get },
+    session: { messages, get, ...extra },
   }
   return { logs, plugin: await DevTeamAgents({ client, directory: dir }) }
 }
@@ -472,4 +472,102 @@ test("a tool that is neither shell, edit, task nor PR stays free", async () => {
   const { plugin } = await load(dir)
   await plugin["tool.execute.after"]({ tool: "read", sessionID: "ses_top", callID: "r1", args: { filePath: "a" } }, { output: "x" })
   assert.equal(existsSync(join(dir, "post-tool-use.stdin")), false)
+})
+
+// ADR-0086: autopilot. Every hook below is a stub; the scripts themselves are covered by test_autopilot_hooks.py.
+test("compaction carries the autopilot run's re-prime lines beside the sprint work, for that session", async () => {
+  const dir = makeProject()
+  control(dir, "autopilot-prime", { code: 0, out: "[DEVTEAM:AUTOPILOT] Run ap-1 is active" })
+  const { plugin } = await load(dir)
+  const output = { context: [] }
+  await plugin["experimental.session.compacting"]({ sessionID: "ses_1" }, output)
+  assert.equal(output.context.length, 1)
+  assert.match(output.context[0], /autopilot run\n\[DEVTEAM:AUTOPILOT\] Run ap-1 is active/)
+  const sent = stdinOf(dir, "autopilot-prime")
+  assert.equal(sent.sessionID, "ses_1")
+  assert.equal(sent.session_id, "ses_1")
+})
+
+test("an autopilot continuation from stop.sh is sent back to the session as a prompt", async () => {
+  const dir = makeProject()
+  control(dir, "stop", { code: 2, err: "[DEVTEAM:AUTOPILOT] Autopilot run ap-1 is active" })
+  const prompts = []
+  const { plugin } = await load(dir, undefined, undefined, { promptAsync: async (req) => void prompts.push(req) })
+  await plugin.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(prompts.length, 1)
+  assert.equal(prompts[0].path.id, "s1")
+  assert.match(prompts[0].body.parts[0].text, /^\[DEVTEAM:AUTOPILOT\] Autopilot run ap-1 is active/)
+})
+
+test("without a prompt API the continuation is only logged, and any other Stop message is never sent back", async () => {
+  const dir = makeProject()
+  control(dir, "stop", { code: 2, err: "[DEVTEAM:AUTOPILOT] Autopilot run ap-1 is active" })
+  const { plugin, logs } = await load(dir)
+  await plugin.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } })
+  assert.ok(logs.some((l) => /cannot continue a turn/.test(l.message)))
+  const other = makeProject()
+  control(other, "stop", { code: 2, err: "SESSION SUMMARY REQUIRED" })
+  const prompts = []
+  const loaded = await load(other, undefined, undefined, { prompt: async (req) => void prompts.push(req) })
+  await loaded.plugin.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } })
+  assert.equal(prompts.length, 0)
+})
+
+test("a failing continuation prompt is logged, never thrown", async () => {
+  const dir = makeProject()
+  control(dir, "stop", { code: 2, err: "[DEVTEAM:AUTOPILOT] go on" })
+  const { plugin, logs } = await load(dir, undefined, undefined, { promptAsync: async () => { throw new Error("boom") } })
+  await plugin.event({ event: { type: "session.idle", properties: { sessionID: "s1" } } })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.ok(logs.some((l) => /continuation failed: Error: boom/.test(l.message)))
+})
+
+test("permission.ask applies a deny from autopilot-permission.sh, under the top session", async () => {
+  const dir = makeProject()
+  control(dir, "autopilot-permission", { code: 0, out: '{"status":"deny","id":"D-001","message":"[DEVTEAM:AUTOPILOT] Logged as D-001."}' })
+  const { plugin } = await load(dir)
+  await plugin.event({ event: { type: "session.updated", properties: { info: { id: "child", title: "sub", parentID: "parent" } } } })
+  const output = { status: "ask" }
+  await plugin["permission.ask"]({ id: "per_1", type: "bash", pattern: ["git push", 7], sessionID: "child" }, output)
+  assert.equal(output.status, "deny")
+  const sent = stdinOf(dir, "autopilot-permission")
+  assert.equal(sent.session_id, "parent")
+  assert.equal(sent.hook_event_name, "permission.asked")
+  assert.equal(sent.permission, "bash")
+  assert.deepEqual(sent.patterns, ["git push"])
+})
+
+test("permission.ask never changes the prompt when the script prints nothing or fails, and never allows", async () => {
+  for (const control_ of [{ code: 0, out: "" }, { code: 1, err: "boom" }, { code: 0, out: "not json" }, { code: 0, out: '{"status":"allow"}' }]) {
+    const dir = makeProject()
+    control(dir, "autopilot-permission", control_)
+    const { plugin } = await load(dir)
+    const output = { status: "ask" }
+    await plugin["permission.ask"]({ id: "per_1", type: "edit", pattern: "src/*", sessionID: "s1" }, output)
+    assert.equal(output.status, "ask", JSON.stringify(control_))
+  }
+})
+
+test("the question tool's answer reaches the post-tool hook as AskUserQuestion, with the answer text in output", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  const answer = 'User has answered your questions: "Run mode?"="Autopilot — start now (Recommended)".'
+  await plugin["tool.execute.after"]({ tool: "question", sessionID: "s1", callID: "q1", args: { questions: [] } }, { output: answer })
+  const sent = stdinOf(dir, "post-tool-use")
+  assert.equal(sent.tool, "question")
+  assert.equal(sent.tool_name, "AskUserQuestion")
+  assert.equal(sent.sessionID, "s1")
+  assert.equal(sent.output, answer)
+})
+
+test("a refusal from the autopilot guard blocks the tool by throwing the logged reason", async () => {
+  const dir = makeProject()
+  control(dir, "pre-tool-use", { code: 2, err: "[DEVTEAM:AUTOPILOT] Logged as D-001. Nobody is at the keyboard" })
+  const { plugin } = await load(dir)
+  await assert.rejects(
+    plugin["tool.execute.before"]({ tool: "question", sessionID: "s1", callID: "q1" }, { args: { questions: [{ question: "Which db?" }] } }),
+    /\[DEVTEAM:AUTOPILOT\] Logged as D-001/,
+  )
+  assert.equal(stdinOf(dir, "pre-tool-use").tool_name, "AskUserQuestion")
 })

@@ -327,6 +327,107 @@ class PauseTest(AutopilotCase):
         self.assertEqual(self.reason(self.start)[0], "run_active")
 
 
+class ResumeTest(AutopilotCase):
+    """`resume`: a paused run continues on a fresh arming from the user's own prompt."""
+
+    LATER = 3600
+
+    def paused(self, **kwargs):
+        run = self.started(**kwargs)
+        self.assertTrue(autopilot.pause(self.root, PROMPT_PAYLOADS["claude"]("hello"), now=self.t0 + 60)["paused"])
+        return run
+
+    def arm_resume(self, provider="claude", session=SESSION):
+        text = autopilot.TYPED_PREFIX[provider] + "autopilot resume"
+        return autopilot.arm(self.root, PROMPT_PAYLOADS[provider](text, session), provider=provider, now=self.t0 + self.LATER - 10)
+
+    def resume(self, **kwargs):
+        return autopilot.resume(self.root, now=self.t0 + self.LATER, **kwargs)["run"]
+
+    def test_resume_needs_a_fresh_arming_from_the_user(self):
+        self.paused()
+        reason, error = self.reason(autopilot.resume, self.root, now=self.t0 + self.LATER)
+        self.assertEqual((reason, error.exit_code), ("not_armed", 3))
+        autopilot.arm(self.root, PROMPT_PAYLOADS["claude"]("/devteam:autopilot resume"), provider="claude", now=self.t0 - 4000)
+        self.assertEqual(self.reason(autopilot.resume, self.root, now=self.t0 + self.LATER)[0], "not_armed")
+
+    def test_another_sessions_arming_does_not_resume_this_run(self):
+        self.paused()
+        self.arm_resume(session="stranger")
+        self.assertEqual(self.reason(autopilot.resume, self.root, now=self.t0 + self.LATER)[0], "not_armed")
+
+    def test_resume_without_a_paused_run_is_refused_and_keeps_the_arming(self):
+        self.started()
+        self.arm_resume()
+        self.assertEqual(self.reason(autopilot.resume, self.root, now=self.t0 + self.LATER)[0], "no_paused_run")
+        self.assertEqual(len(autopilot._load_armings(self.root, self.t0 + self.LATER)), 1)
+        autopilot.end(self.root, now=self.t0 + 100)
+        self.assertEqual(self.reason(autopilot.resume, self.root, now=self.t0 + self.LATER)[0], "no_paused_run")
+
+    def test_resume_activates_the_run_resets_no_progress_and_consumes_the_arming_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                if autopilot.status(self.root)["run"]:
+                    autopilot.end(self.root, now=self.t0 + 1)
+                self.arm(provider)
+                run = self.start()
+                autopilot.pause(self.root, PROMPT_PAYLOADS[provider]("back"), provider=provider, now=self.t0 + 60)
+                stored = self.stored(run)
+                stored["counters"].update(no_progress_stops=2, continuations=7)
+                jsonio.write_json_atomic(self.run_dir(run) / "run.json", stored)
+                self.arm_resume(provider)
+                resumed = self.resume()
+                self.assertEqual(resumed["status"], "active")
+                self.assertEqual(self.stored(run), resumed)
+                self.assertEqual((resumed["counters"]["no_progress_stops"], resumed["counters"]["continuations"]), (0, 7))
+                self.assertEqual(resumed["counters"]["last_progress_at"], self.t0 + self.LATER)
+                self.assertNotIn("paused_at", resumed)
+                self.assertEqual(autopilot._load_armings(self.root, self.t0 + self.LATER), [])
+                self.assertTrue(autopilot.stop_check(self.root, {"session_id": SESSION}, now=self.t0 + self.LATER + 5)["block"])
+
+    def test_the_deadline_stays_when_ahead_and_a_new_budget_replaces_it(self):
+        run = self.paused()
+        self.arm_resume()
+        self.assertEqual(self.resume()["until"], run["until"])
+        autopilot.pause(self.root, PROMPT_PAYLOADS["claude"]("again"), now=self.t0 + self.LATER + 1)
+        self.arm_resume()
+        self.assertEqual(self.resume(hours=2)["until"], self.t0 + self.LATER + 2 * 3600)
+
+    def test_a_lapsed_deadline_gets_a_default_budget_within_the_hard_maximum(self):
+        run = self.paused(hours=1)
+        self.arm_resume()
+        resumed = self.resume()
+        self.assertGreater(resumed["until"], self.t0 + self.LATER)
+        self.assertLessEqual(resumed["until"], run["started_at"] + 24 * 3600)
+
+    def test_a_budget_past_the_hard_maximum_is_refused_and_the_run_stays_paused(self):
+        run = self.paused()
+        self.arm_resume()
+        self.assertEqual(self.reason(autopilot.resume, self.root, hours=24, now=self.t0 + self.LATER)[1].exit_code, 2)
+        self.assertEqual(self.reason(autopilot.resume, self.root, hours=2, until="03:00", now=self.t0 + self.LATER)[1].exit_code, 2)
+        self.assertEqual(self.stored(run)["status"], "paused-by-user")
+
+    def test_a_run_past_its_hard_maximum_ends_expired_instead_of_resuming(self):
+        run = self.paused()
+        self.arm_resume()
+        late = self.t0 + 25 * 3600
+        autopilot.arm(self.root, PROMPT_PAYLOADS["claude"]("/devteam:autopilot resume"), provider="claude", now=late - 10)
+        reason, _error = self.reason(autopilot.resume, self.root, now=late)
+        self.assertEqual(reason, "expired")
+        self.assertEqual(self.stored(run)["end_reason"], "expired")
+
+    def test_the_cli_resumes_and_prints_the_contract_run(self):
+        run = self.paused()
+        autopilot.arm(self.root, PROMPT_PAYLOADS["claude"]("/devteam:autopilot resume"), provider="claude")
+        code, out, err = self.run_cli("autopilot", "resume", "--path", str(self.root), "--for", "2", "--json")
+        self.assertEqual(code, 0, err)
+        body = json.loads(out)
+        self.assertEqual(body["run"]["run_id"], run["run_id"])
+        self.assertEqual(body["run"]["status"], "active")
+        code, _out, err = self.run_cli("autopilot", "resume", "--path", str(self.root), "--json")
+        self.assertEqual(code, 3, err)
+
+
 class DecisionLogTest(AutopilotCase):
     def test_defer_note_step_park_end_resolve(self):
         run = self.started()
