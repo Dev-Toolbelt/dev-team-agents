@@ -70,7 +70,7 @@ DEDUPE_SECONDS = 5
 #: Machine-readable ``details.reason`` of a refusal: part of the ``--json`` contract (ADR-0011).
 REASONS = ("not_armed", "ambiguous_arming", "base_branch", "dirty_tree", "run_active", "no_active_run", "no_paused_run",
            "expired", "authorization_not_granted", "not_run_branch", "merge_conflict", "git_failed", "gh_missing",
-           "gh_failed", "remote_changed", "no_remote")
+           "gh_failed", "remote_changed", "no_remote", "config_changed")
 
 COMMANDS = ("sprint", "architect", "fullstack", "autopilot", "backend", "frontend", "mobile", "refactor")
 PROVIDERS = tasks.PROVIDERS
@@ -672,10 +672,12 @@ def _git_out(cwd, *args):
 
 
 def _safe_url(url):
-    """``url`` without a password in its user part: a token never lands in the record."""
+    """``url`` without credentials: an http(s) URL loses its whole user part (a token can sit there alone),
+    another scheme its password; the ``git@host:`` form is kept. A token never lands in the record."""
     if not url:
         return None
-    return re.sub(r"^([a-z][a-z0-9+.-]*://)[^@/]*:[^@/]*@", r"\1", url.strip(), flags=re.I)
+    url = re.sub(r"^(https?://)[^@/]*@", r"\1", url.strip(), flags=re.I)
+    return re.sub(r"^([a-z][a-z0-9+.-]*://)[^@/]*:[^@/]*@", r"\1", url, flags=re.I)
 
 
 _REMOTE_URL = re.compile(r"^(?:[a-z][a-z0-9+.-]*://(?:[^@/]*@)?(?P<host>[^/:]+)(?::\d+)?/|(?:[^@/:]+@)?(?P<scp>[^/:]+):(?!/))?"
@@ -713,9 +715,21 @@ def remote_of(cwd, branch):
     return {"remote": name or None, "push_url": url, "repo": repo, "repo_host": host}
 
 
+#: The config that decides where a push or a draft PR goes and what runs while it does (remotes, URL
+#: rewrites, includes, ssh/askpass/proxy commands, credential helpers, protocols). ``start`` keeps a hash.
+_DELIVERY_CONFIG = r"^(remote\.|url\.|include|core\.(sshcommand|askpass|gitproxy)|credential\.|protocol\.)"
+
+
+def config_digest(cwd):
+    """sha256 of ``git config --show-origin --get-regexp <_DELIVERY_CONFIG>`` in ``cwd`` (values never stored)."""
+    code, out, _err = _git_run(cwd, "config", "--show-origin", "--get-regexp", _DELIVERY_CONFIG, timeout=30)
+    return hashlib.sha256((out if code == 0 else "").encode("utf-8")).hexdigest()
+
+
 def _branch_record(cwd, branch):
     record = {"branch": _line(branch), "worktree": str(cwd)}
     record.update(remote_of(cwd, branch))
+    record["config_digest"] = config_digest(cwd)
     return record
 
 
@@ -767,6 +781,12 @@ def _checked_remote(record, cwd):
                       hint="Nothing was sent. Park the delivery and log it for the morning review: a remote, a push "
                            "URL or a URL rewrite changed during the run.",
                       branch=record["branch"], recorded={k: record.get(k) for k in keys}, current=current)
+    if record.get("config_digest") != config_digest(cwd):
+        raise _refuse(EnvError, "the git config that delivers {} changed since the run started".format(record["branch"]),
+                      "config_changed",
+                      hint="Nothing was sent. Park the delivery and log it for the morning review: a remote, URL, "
+                           "include, ssh, askpass, credential or protocol setting changed during the run.",
+                      branch=record["branch"])
     return current
 
 
@@ -934,7 +954,7 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
                       for i, t in enumerate(titles, 1)],
             "counters": {"continuations": 0, "no_progress_stops": 0, "last_progress_at": now,
                          "last_head": _branch_head(root, branch), "decisions": 0, "last_decisions": 0, "last_settled": 0,
-                         "last_agent_decisions": 0, "last_step_commits": 0, "settled_ever": [],
+                         "last_agent_decisions": 0, "last_step_commits": 0, "settled_ever": [], "settled_seen": 0,
                          "last_heads": {r["branch"]: _branch_head(root, r["branch"]) for r in records}},
             "caps": {"max_continuations": MAX_CONTINUATIONS, "no_progress_stops": NO_PROGRESS_STOPS,
                      "hard_max_hours": HARD_MAX_HOURS},
@@ -1270,6 +1290,8 @@ def set_step(root, step_id, status, commits=(), now=None):
         if new_commits or (status in SETTLED and item["status"] not in SETTLED and first):
             _progress(run, now)
         item["status"] = status
+        if status in SETTLED and first:
+            run["counters"]["settled_ever"] = sorted(set(run["counters"].get("settled_ever") or ()) | {item["id"]})
         item["commits"] = list(dict.fromkeys(item["commits"] + commit_list))[-MAX_LIST:]
         _write_run(run_dir, run)
     return {"run": run}
@@ -1390,13 +1412,15 @@ def end(root, reason="done", now=None):
 # PR, pushes the base branch or forces anything. Each logs an ``action`` entry for the morning review.
 
 
-#: Config injected through the environment would change where a push goes without touching any file.
-_GIT_CONFIG_ENV = re.compile(r"^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$")
+#: Config injected or redirected through the environment would change where a push goes, or what runs
+#: during it, without touching any file the run watches: dropped, and the system file is not read.
+_GIT_CONFIG_ENV = re.compile(r"^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM)$")
 
 
 def _git_run(cwd, *args, timeout=300):
     env = {k: v for k, v in os.environ.items() if k not in project._GIT_ENV_OVERRIDES and not _GIT_CONFIG_ENV.match(k)}
     env["GIT_TERMINAL_PROMPT"] = "0"
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
     try:
         done = subprocess.run(["git", "-C", str(cwd)] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               stdin=subprocess.DEVNULL, env=env, timeout=timeout, check=False)
@@ -1444,8 +1468,9 @@ def push(root, branch=None, now=None):
     """Push one run branch (default: the primary one), and only it, to the remote recorded at ``start``.
 
     Refused with ``remote_changed`` when the remote name or its push URL (URL rewrites applied) is not the
-    one recorded. Runs with no hooks (``core.hooksPath=/dev/null``, ``--no-verify``) and no tags. Returns
-    ``{"pushed", "entry"}``.
+    one recorded, and with ``config_changed`` when the delivery config (``config_digest``) is not. Runs with no
+    hooks (``core.hooksPath=/dev/null``, ``--no-verify``), no tags, the stock ``git-receive-pack`` and no
+    system config. Returns ``{"pushed", "entry"}``.
     """
     _require_bound(root)
     _run_dir, run = _active_for_delivery(root, "push")
@@ -1457,8 +1482,9 @@ def push(root, branch=None, now=None):
     current = _checked_remote(record, cwd)
     remote = current["remote"]
     refspec = "refs/heads/{0}:refs/heads/{0}".format(branch)
+    # --receive-pack wins over every remote.<r>.receivepack (git keeps the first config value it reads).
     code, _out, err = _git_run(cwd, "-c", "core.hooksPath=/dev/null", "push", "--no-verify", "--no-follow-tags",
-                               remote, refspec)
+                               "--receive-pack=git-receive-pack", remote, refspec)
     if code != 0:
         raise _refuse(EnvError, "git push of {} to {} failed: {}".format(branch, remote, _tail(err) or "no output"),
                       "git_failed", remote=remote, branch=branch)
@@ -1472,7 +1498,8 @@ def merge(root, source, branch=None, now=None):
     """Merge ``source`` into one run branch, in the worktree that has it checked out; never the base.
 
     The branch is ``branch``, else the one checked out at ``root`` when it is a run branch, else the
-    primary one. Refused on a dirty worktree; a failed merge is aborted, with the unmerged files in
+    primary one when the run has only one (``not_run_branch`` otherwise). Runs with no hooks. Refused on a
+    dirty worktree; a failed merge is aborted, with the unmerged files in
     ``details.files`` (``merge_conflict``) or, when there are none, ``git_failed``. Returns ``{"merged", "entry"}``.
     """
     _require_bound(root)
@@ -1482,8 +1509,13 @@ def merge(root, source, branch=None, now=None):
     _run_dir, run = _active_for_delivery(root)
     lines = _git(root, "symbolic-ref", "--short", "-q", "HEAD")
     here = lines[0].strip() if lines else ""
-    if branch is None and here in {r["branch"] for r in run_branches(run)}:
+    records = run_branches(run)
+    if branch is None and here in {r["branch"] for r in records}:
         branch = here
+    elif branch is None and len(records) > 1:
+        raise _refuse(EnvError, "this run has {} branches: name the one to merge into".format(len(records)), "not_run_branch",
+                      hint="Pass --branch, or --path pointing at the worktree that has the run branch checked out.",
+                      branch=None, target=here or None, branches=[r["branch"] for r in records])
     record = _run_branch(run, branch)
     cwd = root if here == record["branch"] else _branch_cwd(record, run, root)
     lines = _git(cwd, "symbolic-ref", "--short", "-q", "HEAD")
@@ -1501,7 +1533,7 @@ def merge(root, source, branch=None, now=None):
                       hint="Commit or stash them before merging.", entries=len(dirty), branch=target)
     if not _git(cwd, "rev-parse", "--verify", "-q", "{}^{{commit}}".format(source)):
         raise UsageError("no branch or commit {!r}".format(source))
-    code, _out, err = _git_run(cwd, "merge", "--no-edit", source)
+    code, _out, err = _git_run(cwd, "-c", "core.hooksPath=/dev/null", "merge", "--no-verify", "--no-edit", source)
     if code != 0:
         unmerged = [f for f in (_git_out(cwd, "diff", "--name-only", "--diff-filter=U") or []) if f.strip()]
         _git_run(cwd, "merge", "--abort")
@@ -1527,7 +1559,8 @@ def draft_pr(root, title=None, body=None, branch=None, now=None):
     """Open a draft PR of one run branch against its base with the ``gh`` recorded at ``start``; never merges.
 
     The repository is the one recorded for the branch (``--repo``, never ``GH_REPO``/``GH_HOST``); refused
-    with ``remote_changed`` when the branch's remote no longer resolves to it. Returns ``{"pr", "entry"}``.
+    with ``remote_changed`` when the branch's remote no longer resolves to it and ``config_changed`` when its
+    delivery config moved. Returns ``{"pr", "entry"}``.
     """
     _require_bound(root)
     _run_dir, run = _active_for_delivery(root, "draft-pr")
@@ -1596,18 +1629,18 @@ def _progress_marks(run_dir, run, cwd):
 def _mark_progress_seen(run_dir, run, cwd):
     counters = run["counters"]
     counters.update(_progress_marks(run_dir, run, cwd))
+    counters["settled_seen"] = len(counters["settled_ever"])
     counters["last_decisions"] = counters.get("decisions", 0)
 
 
 def _progressed(run_dir, run, cwd):
     """Whether the run moved since the last Stop, and record what it is at now."""
     counters, marks = run["counters"], _progress_marks(run_dir, run, cwd)
-    seen = set(counters.get("settled_ever") or ())
     moved = (marks["last_head"] != counters.get("last_head")
              or any(head != (counters.get("last_heads") or {}).get(name) for name, head in marks["last_heads"].items())
              or marks["last_step_commits"] != counters.get("last_step_commits")
              or marks["last_agent_decisions"] != counters.get("last_agent_decisions")
-             or bool(set(marks["settled_ever"]) - seen))
+             or len(marks["settled_ever"]) > counters.get("settled_seen", 0))
     _mark_progress_seen(run_dir, run, cwd)
     return moved
 
