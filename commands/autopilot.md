@@ -40,9 +40,9 @@ Read the first word of $ARGUMENTS:
    - a task, or nothing approved yet: run the PLAN GATE below, attended, on the task — with an empty task, ask what to run and stop until the user answers.
 
    A plan approved only in chat is written to `docs/development/plan-<slug>.md` with its `**Status:**` line before the pre-flight, which checks point 1 on that file. Plan approval is always attended; it is never part of a run.
-2. **Existing run.** `devteam autopilot status --json`. A run `active` → say so with its run id and `/devteam:autopilot stop`, and stop. A run `paused-by-user` → ask **Autopilot — resume it (Recommended)** (§ Resume) / **End it first** (§ Stop, then continue here) / **Cancel**.
+2. **Existing run.** `devteam autopilot status --json`. A run `active` → say so with its run id and `/devteam:autopilot stop`, and stop. A run `paused-by-user` → ask **Autopilot — resume it** (recommended, § Resume) / **End it first** (§ Stop, then continue here) / **Cancel**.
 3. **Pre-flight.** Autopilot § Pre-flight, every point, attended. A budget flag in the arguments answers point 4 without asking. This command has no strategy step of its own, so point 6 isolates the run and every spawn of it carries that `WORKTREE_PATH` and `BRANCH`.
-4. **`Autopilot — start now`** → from the run's worktree:
+4. **An `Autopilot…` label of point 7** → from the run's worktree, with `--allow` exactly as the label grants (autopilot § When It Applies):
 
    ```bash
    devteam autopilot start --path <worktree> --plan <plan file> --command autopilot [--until HH:MM | --for <hours>] [--allow push] [--allow draft-pr] --step "<title>" … --json
@@ -60,7 +60,7 @@ Read the first word of $ARGUMENTS:
 devteam autopilot resume --path <run worktree> [--until HH:MM | --for <hours>] --json
 ```
 
-`no_paused_run` → show `status` and stop. On success, announce the run id and its new end time in one line, then continue § Start point 5 from the first step that is neither `done` nor `parked` (autopilot § Progress and Checkpoints → Resume). Never redo a `done` step.
+`no_paused_run` → show `status` and stop. `not_armed` (resuming needs the user's typed `/devteam:autopilot resume` or a chosen `Autopilot — resume it`, autopilot § When It Applies) → ask **Autopilot — resume it** / **Cancel**, and run it again on the first. On success, announce the run id and its new end time in one line, then continue § Start point 5 from the first step that is neither `done` nor `parked` (autopilot § Progress and Checkpoints → Resume). Never redo a `done` step.
 
 ## Review
 
@@ -83,7 +83,7 @@ Then autopilot § Morning Report for that run id (the run already ended, so its 
 | State | Next action |
 |---|---|
 | `active` | No question: in the run's own session the guard would deny it and log it as a decision. Output exactly one line naming `/devteam:autopilot stop` and `/devteam:autopilot review <run-id>` |
-| `paused-by-user` | Ask **Autopilot — resume it (Recommended)** (§ Resume) / **Stop it** (§ Stop) / **Review it now** (§ Review) |
+| `paused-by-user` | Ask **Autopilot — resume it** (recommended, § Resume) / **Stop it** (§ Stop) / **Review it now** (§ Review) |
 | No run | Read `devteam autopilot list --json`. Ask **Review <latest run-id>** (offered when a run exists, recommended when it has decisions) / **Start a run** (§ Start, latest approved plan) / **Nothing now** |
 
 ---
