@@ -350,6 +350,19 @@ CLAUDEEOF
 fi
 ```
 
+## Auto-fix for a stale commit-rule path in CLAUDE.md
+
+`STALE: commit-rule path` means the Commit Rule block still carries its earlier first item, which names `.dev-team-agents/skills/shared/conventional-commits/SKILL.md`, a file only a vendored bind has. Replace that one line, matched whole, and touch nothing else in the file:
+
+```bash
+cp CLAUDE.md "$QUARANTINE/CLAUDE.md-commit-rule-path.md"   # § Quarantine in ../SKILL.md; report the path
+OLD='1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before writing the commit message'
+NEW='1. Load the `conventional-commits` skill before writing the commit message'
+awk -v old="$OLD" -v new="$NEW" '$0 == old { print new; next } { print }' CLAUDE.md > CLAUDE.md.tmp && mv CLAUDE.md.tmp CLAUDE.md
+```
+
+A line the user edited is not the earlier text, so it is never reported and never rewritten.
+
 ## Auto-fix for missing Codex session-banner rule in AGENTS.md
 
 Append the managed rule block to `AGENTS.md` (idempotent — marker prevents duplicates):
