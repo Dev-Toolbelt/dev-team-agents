@@ -12,20 +12,20 @@
  * without Electron; `registerDockerIpc` only binds it to the channels.
  */
 
-import { BrowserWindow, dialog, shell, type NativeImage } from 'electron';
+import { BrowserWindow, dialog, shell, type NativeImage, type WebContents } from 'electron';
 
 import {
   clampTail,
   dockerCleanApply,
   dockerCleanPreview,
-  dockerDown,
+  dockerDownStream,
   dockerLogs,
   dockerMap,
   mappablePath,
   dockerProject,
   dockerStatus,
   dockerStop,
-  dockerUpApply,
+  dockerUpApplyStream,
   dockerUpPreview,
   dockerUsage,
   DOCKER_PROJECT_NAME,
@@ -34,12 +34,15 @@ import {
 import type { CliContext } from '../cli/operations.js';
 import {
   CHANNELS,
+  DOCKER_OPERATION_ID,
   type DockerActionAnswer,
   type DockerCleanBody,
   type DockerDownBody,
   type DockerLogs,
   type DockerMapBody,
   type DockerOpenPortAnswer,
+  type DockerOutputMessage,
+  type DockerProject,
   type DockerStack,
   type DockerStatus,
   type DockerStatusAnswer,
@@ -256,6 +259,12 @@ function stackFacts(rawFolder: string | null, files: readonly string[], services
 export function riskLine(risk: DockerUpBody['risks'][number]): string {
   const detail = risk.detail ?? '';
   if (risk.service === null) {
+    if (risk.flag === 'root_file_ignored') {
+      const parts = /^project\.json maps (.+); (.+) at the root is not used$/.exec(detail);
+      return parts !== null
+        ? `project.json maps ${plain(parts[1] ?? '')}; the root ${plain(parts[2] ?? '')} is not used`
+        : `The root compose file is not used because project.json maps other files${detail !== '' ? ` (${plain(detail)})` : ''}`;
+    }
     return risk.flag === 'reuses_volumes'
       ? `Reuses existing volumes or networks under this project name (${plain(detail)}); they may hold another checkout's data`
       : `${plain(risk.flag)}${detail !== '' ? `: ${plain(detail)}` : ''}`;
@@ -329,14 +338,17 @@ export interface DockerIpcDeps {
   readonly log?: (message: string) => void;
 }
 
+/** Where the output lines of one run go: the window that started it. Absent, the lines are not pushed anywhere. */
+export type OutputSink = (message: DockerOutputMessage) => void;
+
 export interface DockerHandlers {
-  readonly status: (projectId: unknown) => Promise<OperationResult<DockerStatusAnswer>>;
+  readonly status: (projectId: unknown, refreshProject?: unknown) => Promise<OperationResult<DockerStatusAnswer>>;
   readonly usage: (projectId: unknown) => Promise<OperationResult<DockerUsage>>;
   readonly logs: (projectId: unknown, service: unknown, tail: unknown, errorsOnly: unknown) => Promise<OperationResult<DockerLogs>>;
   readonly stop: (projectId: unknown) => Promise<OperationResult<DockerActionAnswer<DockerStopBody>>>;
   readonly cleanOrphans: (projectId: unknown, wantVolumes: unknown) => Promise<OperationResult<DockerActionAnswer<DockerCleanBody>>>;
-  readonly up: (projectId: unknown, stackProject: unknown) => Promise<OperationResult<DockerActionAnswer<DockerUpBody>>>;
-  readonly down: (projectId: unknown, stackProject: unknown) => Promise<OperationResult<DockerActionAnswer<DockerDownBody>>>;
+  readonly up: (projectId: unknown, stackProject: unknown, operationId?: unknown, sink?: OutputSink) => Promise<OperationResult<DockerActionAnswer<DockerUpBody>>>;
+  readonly down: (projectId: unknown, stackProject: unknown, operationId?: unknown, sink?: OutputSink) => Promise<OperationResult<DockerActionAnswer<DockerDownBody>>>;
   readonly openPort: (projectId: unknown, service: unknown, hostPort: unknown) => Promise<DockerOpenPortAnswer>;
   readonly map: (projectId: unknown, request: unknown) => Promise<OperationResult<DockerMapBody>>;
 }
@@ -344,8 +356,19 @@ export interface DockerHandlers {
 export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
   /** The last `status` body per project: what service names and port links are checked against. */
   const lastStatus = new Map<string, DockerStatus>();
+  /** The last `docker project` read per project (`null` when it failed): read when the tab asks, never on a poll. */
+  const lastProject = new Map<string, DockerProject | null>();
   /** Projects with a stop, clean, up or down in flight, so a second click cannot open a second dialog. */
   const busy = new Set<string>();
+
+  /** The line sink of one streamed run, or the refusal when the renderer sent an id that is not a UUID. */
+  function outputFor(command: string, projectId: string, operationId: unknown, sink: OutputSink | undefined): ((line: string) => void) | Failure {
+    if (operationId === undefined) return () => undefined;
+    if (typeof operationId !== 'string' || !DOCKER_OPERATION_ID.test(operationId)) {
+      return refusal(command, `\`devteam ${command}\` was not given an argument this app recognises.`);
+    }
+    return (line) => sink?.({ projectId, operationId, line });
+  }
 
   async function target(projectId: unknown, command: string): Promise<{ id: string; ctx: CliContext; root: string } | Failure> {
     if (typeof projectId !== 'string' || projectId === '' || projectId.length > 128) {
@@ -385,23 +408,19 @@ export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
   });
 
   return {
-    async status(projectId) {
+    async status(projectId, refreshProject) {
       const found = await target(projectId, 'docker status');
       if ('ok' in found) return found;
       const status = await dockerStatus(found.ctx, found.root);
       if (!status.ok) return status;
       lastStatus.set(found.id, status.data);
-      let project: DockerStatusAnswer['project'] = null;
-      // Read when nothing runs (to tell "no compose file" from "nothing running"), or when one of this
-      // checkout's own stacks has no compose files recorded (so the mapping control can be offered).
-      // Not on every poll: a checkout whose own stacks all carry compose files never needs it.
-      const ownUnmapped = status.data.stacks.some((stack) => stack.worktree === null && stack.config_files.length === 0);
-      if (status.data.engine.available && (status.data.stacks.length === 0 || ownUnmapped)) {
-        // A failure here leaves it unknown.
+      // The compose files in use change only when the tab opens, a mapping is saved, or an Up or Down ends: the renderer
+      // says so with `refreshProject`, and a poll reuses the last read. A failed read is remembered as unknown until then.
+      if (refreshProject === true || !lastProject.has(found.id)) {
         const read = await dockerProject(found.ctx, found.root);
-        if (read.ok) project = read.data;
+        lastProject.set(found.id, read.ok ? read.data : null);
       }
-      return { ...status, data: { status: status.data, project } };
+      return { ...status, data: { status: status.data, project: lastProject.get(found.id) ?? null } };
     },
 
     async usage(projectId) {
@@ -472,9 +491,11 @@ export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
       });
     },
 
-    async up(projectId, stackProject) {
+    async up(projectId, stackProject, operationId, sink) {
       const found = await target(projectId, 'docker up');
       if ('ok' in found) return found;
+      const onLine = outputFor('docker up', found.id, operationId, sink);
+      if (typeof onLine !== 'function') return onLine;
       if (stackProject !== null && knownStack(lastStatus.get(found.id), stackProject) === null) {
         return refusal('docker up', 'That is not a stack of this project in the last status. Refresh the Docker tab.', 'refused', 'unknown_project');
       }
@@ -501,14 +522,16 @@ export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
           return refusal('docker up', 'The installed devteam did not return a configuration digest. Update devteam, then try again.', 'refused', 'expect_required');
         }
         if ((await deps.showMessageBox(upDialog(preview.data, previewed))).response !== 0) return cancelled('docker up');
-        const started = await dockerUpApply(found.ctx, found.root, previewed, digest);
+        const started = await dockerUpApplyStream(found.ctx, found.root, previewed, digest, onLine);
         return started.ok ? done(started, started.data) : started;
       });
     },
 
-    async down(projectId, stackProject) {
+    async down(projectId, stackProject, operationId, sink) {
       const found = await target(projectId, 'docker down');
       if ('ok' in found) return found;
+      const onLine = outputFor('docker down', found.id, operationId, sink);
+      if (typeof onLine !== 'function') return onLine;
       if (knownStack(lastStatus.get(found.id), stackProject) === null) {
         return refusal('docker down', 'That is not a stack of this project in the last status. Refresh the Docker tab.', 'refused', 'unknown_project');
       }
@@ -525,7 +548,7 @@ export function createDockerHandlers(deps: DockerIpcDeps): DockerHandlers {
           return refusal('docker down', 'Another checkout uses this compose project name, so devteam refuses to bring it down.', 'conflict', 'shared_project_name');
         }
         if ((await deps.showMessageBox(downDialog(stack))).response !== 0) return cancelled('docker down');
-        const stopped = await dockerDown(found.ctx, found.root, stack.project);
+        const stopped = await dockerDownStream(found.ctx, found.root, stack.project, onLine);
         return stopped.ok ? done(stopped, stopped.data) : stopped;
       });
     },
@@ -585,6 +608,14 @@ export interface DockerRegistration {
   readonly log?: DockerIpcDeps['log'];
 }
 
+/** Output goes only to the webContents that invoked the Up or Down, and only while it is alive. */
+export function sinkFor(event: unknown): OutputSink {
+  const sender = (event as { sender?: WebContents } | null)?.sender;
+  return (message) => {
+    if (sender !== undefined && !sender.isDestroyed()) sender.send(CHANNELS.dockerOutput, message);
+  };
+}
+
 export function registerDockerIpc(deps: DockerRegistration): DockerHandlers {
   const handlers = createDockerHandlers({
     context: deps.context,
@@ -610,13 +641,17 @@ export function registerDockerIpc(deps: DockerRegistration): DockerHandlers {
       }),
     log: deps.log ?? ((message) => process.stderr.write(`dev-team-agents: ${message}\n`)),
   });
-  deps.handle(CHANNELS.dockerStatus, (_event, projectId) => handlers.status(projectId));
+  deps.handle(CHANNELS.dockerStatus, (_event, projectId, refreshProject) => handlers.status(projectId, refreshProject));
   deps.handle(CHANNELS.dockerUsage, (_event, projectId) => handlers.usage(projectId));
   deps.handle(CHANNELS.dockerLogs, (_event, projectId, service, tail, errorsOnly) => handlers.logs(projectId, service, tail, errorsOnly));
   deps.handle(CHANNELS.dockerStop, (_event, projectId) => handlers.stop(projectId));
   deps.handle(CHANNELS.dockerCleanOrphans, (_event, projectId, wantVolumes) => handlers.cleanOrphans(projectId, wantVolumes));
-  deps.handle(CHANNELS.dockerUp, (_event, projectId, stackProject) => handlers.up(projectId, stackProject));
-  deps.handle(CHANNELS.dockerDown, (_event, projectId, stackProject) => handlers.down(projectId, stackProject));
+  deps.handle(CHANNELS.dockerUp, (event, projectId, stackProject, operationId) =>
+    handlers.up(projectId, stackProject, operationId, sinkFor(event)),
+  );
+  deps.handle(CHANNELS.dockerDown, (event, projectId, stackProject, operationId) =>
+    handlers.down(projectId, stackProject, operationId, sinkFor(event)),
+  );
   deps.handle(CHANNELS.dockerOpenPort, (_event, projectId, service, hostPort) => handlers.openPort(projectId, service, hostPort));
   deps.handle(CHANNELS.dockerMap, (_event, projectId, request) => handlers.map(projectId, request));
   return handlers;

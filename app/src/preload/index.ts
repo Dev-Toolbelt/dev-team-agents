@@ -30,6 +30,7 @@ import {
   type MigrateRequest,
   type DevteamBridge,
   type DockerMapRequest,
+  type DockerOutputMessage,
   type GitCleanupSelection,
   type GitDiffTarget,
   type GitLogRequest,
@@ -412,16 +413,25 @@ const bridge: DevteamBridge = {
   saveWorkflowArtifactZip: (projectPath: string, step: string, key: string) =>
     ipcRenderer.invoke(CHANNELS.saveWorkflowArtifactZip, text(projectPath), text(step), text(key)),
   // Local Docker (ADR-0081). Ids and names are coerced here; `main/dockerIpc.ts` re-checks all of them.
-  dockerStatus: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.dockerStatus, String(projectId)),
+  dockerStatus: (projectId: ProjectId, refreshProject?: boolean) =>
+    ipcRenderer.invoke(CHANNELS.dockerStatus, String(projectId), refreshProject === true),
   dockerUsage: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.dockerUsage, String(projectId)),
   dockerLogs: (projectId: ProjectId, service: string, tail: number, errorsOnly: boolean) =>
     ipcRenderer.invoke(CHANNELS.dockerLogs, String(projectId), String(service), Number(tail), errorsOnly === true),
   dockerStop: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.dockerStop, String(projectId)),
   dockerCleanOrphans: (projectId: ProjectId, wantVolumes: boolean) =>
     ipcRenderer.invoke(CHANNELS.dockerCleanOrphans, String(projectId), wantVolumes === true),
-  dockerUp: (projectId: ProjectId, stackProject: string | null) =>
-    ipcRenderer.invoke(CHANNELS.dockerUp, String(projectId), stackProject === null ? null : String(stackProject)),
-  dockerDown: (projectId: ProjectId, stackProject: string) => ipcRenderer.invoke(CHANNELS.dockerDown, String(projectId), String(stackProject)),
+  dockerUp: (projectId: ProjectId, stackProject: string | null, operationId: string) =>
+    ipcRenderer.invoke(CHANNELS.dockerUp, String(projectId), stackProject === null ? null : String(stackProject), String(operationId)),
+  dockerDown: (projectId: ProjectId, stackProject: string, operationId: string) =>
+    ipcRenderer.invoke(CHANNELS.dockerDown, String(projectId), String(stackProject), String(operationId)),
+  onDockerOutput: (listener: (message: DockerOutputMessage) => void) => {
+    const handler = (_event: unknown, message: DockerOutputMessage): void => listener(message);
+    ipcRenderer.on(CHANNELS.dockerOutput, handler);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.dockerOutput, handler);
+    };
+  },
   dockerOpenPort: (projectId: ProjectId, service: string, hostPort: number) =>
     ipcRenderer.invoke(CHANNELS.dockerOpenPort, String(projectId), String(service), Number(hostPort)),
   dockerMap: (projectId: ProjectId, request: DockerMapRequest) =>

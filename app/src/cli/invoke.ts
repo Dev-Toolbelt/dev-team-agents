@@ -209,7 +209,7 @@ export function childEnvironment(
   return { ...env, ...extra };
 }
 
-function describe(binary: string, args: readonly string[]): CommandDescription {
+export function describe(binary: string, args: readonly string[]): CommandDescription {
   return {
     binary,
     args,

@@ -9,10 +9,10 @@ import { Input } from '@/components/ui/input';
 import type { DockerMapBody, DockerProject, OperationResult } from '../../shared/api.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
-import { composePathProblem } from './format.js';
+import { composePathProblem, filesChecked, MAP_STACK_RUNNING } from './format.js';
 
 function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: string; compose: DockerProject; onSaved: (result: OperationResult<DockerMapBody>) => void; onClose: () => void; onBusy: (busy: boolean) => void }) {
-  const [chosen, setChosen] = useState<readonly string[]>(compose.mapped_files);
+  const [chosen, setChosen] = useState<readonly string[]>(filesChecked(compose));
   const [typed, setTyped] = useState('');
   const [typedProblem, setTypedProblem] = useState<string | null>(null);
   const save = useAction((request: Parameters<typeof window.devteam.dockerMap>[1]) => window.devteam.dockerMap(projectId, request));
@@ -23,8 +23,9 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
     onBusy(pending);
     return () => onBusy(false);
   }, [pending, onBusy]);
-  // Candidates first, then anything already mapped or typed that the scan did not list.
-  const rows = [...new Set([...compose.candidates, ...compose.mapped_files, ...chosen])];
+  // Candidates first (the root's own files lead them), then anything in use, mapped or typed that the scan did not list.
+  const rows = [...new Set([...compose.candidates, ...(compose.root_file !== null ? [compose.root_file] : []), ...compose.mapped_files, ...chosen])];
+  const hasMapping = compose.files_source === 'mapped' || compose.files_source === 'invalid';
 
   function addTyped() {
     const problem = composePathProblem(typed);
@@ -100,13 +101,20 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
         <p className="text-xs text-muted-foreground">
           This changes <code className="rounded bg-muted px-1 font-mono">.dev-team-agents/project.json</code>. Commit it so your team and every worktree use the same files. devteam does not commit it for you.
         </p>
-        {failed !== null ? <Problem problem={failed} /> : null}
+        {failed !== null && failed.reason === 'stack_running' ? (
+          <Alert className="border-warning text-foreground" role="alert">
+            <AlertTitle>The stack is running</AlertTitle>
+            <AlertDescription>{MAP_STACK_RUNNING}, then try again.</AlertDescription>
+          </Alert>
+        ) : failed !== null ? (
+          <Problem problem={failed} />
+        ) : null}
       </DialogBody>
       <DialogFooter className="sm:justify-between">
         <div>
-          {compose.files_source === 'mapped' || compose.files_source === 'invalid' ? (
+          {hasMapping ? (
             <Button variant="outline" disabled={pending} onClick={() => void run({ clear: true })}>
-              Clear mapping
+              {compose.root_file !== null ? 'Use the project root file' : 'Clear mapping'}
             </Button>
           ) : null}
         </div>

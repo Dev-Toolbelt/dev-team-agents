@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Hint } from '@/components/ui/tooltip';
 import type { DockerStack, DockerStatusAnswer, ProjectRecord } from '../../shared/api.js';
+import { ComposeFilesStrip } from '../docker/ComposeFilesStrip.js';
 import { DiskUsageCard } from '../docker/DiskUsageCard.js';
 import {
   cleanDisabledReason,
@@ -13,7 +14,9 @@ import {
   downFeedback,
   ENGINE_ALERTS,
   engineLine,
+  feedbackSummary,
   logServices,
+  MAP_STACK_RUNNING,
   orderStacks,
   stopDisabledReason,
   stopFeedback,
@@ -27,6 +30,8 @@ import { MapComposeDialog } from '../docker/MapComposeDialog.js';
 import { OrphansSection } from '../docker/OrphansSection.js';
 import { DockerStarting, isStartingFailure, STARTING_RETRIES, STARTING_RETRY_MS } from '../docker/DockerStarting.js';
 import { StackCard } from '../docker/StackCard.js';
+import { StackRunLog } from '../docker/StackRunLog.js';
+import { useRunLog } from '../docker/useRunLog.js';
 import { WorktreeGroup } from '../docker/WorktreeGroup.js';
 import { pathUnderRoot } from '../pathDisplay.js';
 import { Loading, Problem } from '../Problem.js';
@@ -91,11 +96,36 @@ export function ProjectDockerEnvironment({
   onMapCompose?: (() => void) | undefined;
 }) {
   const projectId = project.project_id;
-  const { state, refreshing, reload } = useOperation(() => window.devteam.dockerStatus(projectId), [projectId]);
+  // The compose files in use are read when the tab opens, after a mapping is saved and after each Up or Down, never on a poll:
+  // the next status call carries the request, and the flag is taken so the one after it does not.
+  const refreshProject = useRef(true);
+  const { state, refreshing, reload } = useOperation(() => {
+    const again = refreshProject.current;
+    refreshProject.current = false;
+    // A read that did not land has not refreshed the project either: ask again with the next one.
+    return window.devteam.dockerStatus(projectId, again).then(
+      (result) => {
+        if (again && !result.ok) refreshProject.current = true;
+        return result;
+      },
+      (error: unknown) => {
+        if (again) refreshProject.current = true;
+        throw error;
+      },
+    );
+  }, [projectId]);
+  const runLog = useRunLog(projectId);
+  const { frame, close: closeRunLog } = runLog;
+  const root = useRef<HTMLDivElement>(null);
+  const closeLog = useCallback(() => {
+    closeRunLog();
+    // The Close button leaves with the panel: hand focus to the section heading.
+    root.current?.querySelector<HTMLElement>('[data-docker-heading]')?.focus();
+  }, [closeRunLog]);
   const stop = useAction(() => window.devteam.dockerStop(projectId));
   const clean = useAction((wantVolumes: boolean) => window.devteam.dockerCleanOrphans(projectId, wantVolumes));
-  const up = useAction((name: string | null) => window.devteam.dockerUp(projectId, name));
-  const down = useAction((name: string) => window.devteam.dockerDown(projectId, name));
+  const up = useAction((name: string | null, operationId: string) => window.devteam.dockerUp(projectId, name, operationId));
+  const down = useAction((name: string, operationId: string) => window.devteam.dockerDown(projectId, name, operationId));
   /** Which Up or Down is running, so only that button shows its pending label. */
   const [busy, setBusy] = useState<{ readonly kind: 'up' | 'down'; readonly project: string | null } | null>(null);
   const [wantVolumes, setWantVolumes] = useState(false);
@@ -108,7 +138,6 @@ export function ProjectDockerEnvironment({
   const [announce, setAnnounce] = useState('');
   const stopButton = useRef<HTMLButtonElement>(null);
   const cleanButton = useRef<HTMLButtonElement>(null);
-  const root = useRef<HTMLDivElement>(null);
   const visible = useDocumentVisible();
 
   const lastGood = useRef<DockerStatusAnswer | null>(null);
@@ -164,6 +193,7 @@ export function ProjectDockerEnvironment({
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
   const reloadAll = useCallback(() => {
+    refreshProject.current = true;
     reloadRef.current();
     setUsageKey((key) => key + 1);
   }, []);
@@ -266,9 +296,13 @@ export function ProjectDockerEnvironment({
 
   async function runUp(name: string | null) {
     setBusy({ kind: 'up', project: name });
-    const result = await up.run(name);
+    const operationId = runLog.begin('up', name);
+    const result = await up.run(name, operationId);
     setBusy(null);
-    applyFeedback(upFeedback(result, name), 'docker-up');
+    const feedback = upFeedback(result, name);
+    const done = result.ok && result.data.outcome === 'done' ? result.data.body : null;
+    runLog.finish(operationId, feedbackSummary(feedback), done?.output_dropped ?? 0, done?.project ?? name);
+    applyFeedback(feedback, 'docker-up');
     const reloading = !(result.ok && result.data.outcome === 'cancelled');
     if (reloading) reloadAll();
     refocus(`up:${name ?? ''}`, reloading);
@@ -276,9 +310,13 @@ export function ProjectDockerEnvironment({
 
   async function runDown(name: string) {
     setBusy({ kind: 'down', project: name });
-    const result = await down.run(name);
+    const operationId = runLog.begin('down', name);
+    const result = await down.run(name, operationId);
     setBusy(null);
-    applyFeedback(downFeedback(result, name), 'docker-down');
+    const feedback = downFeedback(result, name);
+    const done = result.ok && result.data.outcome === 'done' ? result.data.body : null;
+    runLog.finish(operationId, feedbackSummary(feedback), done?.output_dropped ?? 0, name);
+    applyFeedback(feedback, 'docker-down');
     const reloading = !(result.ok && result.data.outcome === 'cancelled');
     if (reloading) reloadAll();
     refocus(`down:${name}`, reloading);
@@ -329,6 +367,11 @@ export function ProjectDockerEnvironment({
     onMapCompose?.();
     setMapOpen(true);
   };
+  // The strip names the files a root or mapped source uses; an invalid or missing mapping keeps its own card.
+  const stripSource = compose !== null && (compose.files_source === 'root' || compose.files_source === 'mapped') ? compose.files_source : null;
+  // The CLI refuses a new mapping while one of this checkout's own stacks has running containers (S98): say so before the click.
+  const ownRunning = ownStacks.some((stack) => stack.services.some((service) => service.state === 'running'));
+  const changeReason = ownRunning ? MAP_STACK_RUNNING : pending ? 'An action is running' : null;
 
 
   const renderStack = (stack: DockerStack) => (
@@ -451,6 +494,10 @@ export function ProjectDockerEnvironment({
         </Alert>
       ) : null}
 
+      {!noDocker && compose !== null && stripSource !== null ? (
+        <ComposeFilesStrip compose={compose} source={stripSource} disabledReason={changeReason} onChange={openMap} />
+      ) : null}
+
       {!noDocker ? (
       <section aria-labelledby="docker-stacks-heading" className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -536,6 +583,10 @@ export function ProjectDockerEnvironment({
               </>
             )}
           </div>
+        ) : null}
+
+        {frame !== null && (frame.hasOutput || (frame.finished && frame.summary !== null)) ? (
+          <StackRunLog key={frame.operationId} frame={frame} store={runLog.store} onClose={closeLog} />
         ) : null}
       </section>
       ) : null}

@@ -165,6 +165,13 @@ export type Feedback =
 
 const stacksWord = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
+const FILES_CHANGED = 'the compose files changed since this stack started; restore them or stop it from its own folder';
+
+/** Why the CLI left a stack alone, in words; an unknown reason is shown as the CLI wrote it. */
+export function skippedReason(reason: string): string {
+  return reason === 'files_changed' ? FILES_CHANGED : reason;
+}
+
 /** What the page tells the user once a Stop settles. A dismissed dialog says nothing. */
 export function stopFeedback(result: OperationResult<DockerActionAnswer<DockerStopBody>>): Feedback {
   if (!result.ok) return { kind: 'failure', result };
@@ -175,6 +182,14 @@ export function stopFeedback(result: OperationResult<DockerActionAnswer<DockerSt
       kind: 'partial',
       title: `${stacksWord(body.failed.length, 'stack')} could not be stopped`,
       notice: body.failed.map((entry) => `${entry.project || entry.name}: ${entry.reason}`).join('\n'),
+    };
+  }
+  const skipped = body.skipped ?? [];
+  if (skipped.length > 0) {
+    return {
+      kind: 'partial',
+      title: `${stacksWord(skipped.length, 'stack')} not stopped`,
+      notice: skipped.map((entry) => `${entry.project}: ${skippedReason(entry.reason)}`).join('\n'),
     };
   }
   if (body.nothing_running) return { kind: 'info', message: 'Nothing was running.' };
@@ -199,7 +214,7 @@ export function cleanFeedback(result: OperationResult<DockerActionAnswer<DockerC
     (body.volumes ? ` Volumes removed: ${volumes}.` : '') +
     (body.skipped.length > 0 ? ` ${body.skipped.length} skipped.` : '');
   if (body.skipped.length > 0) {
-    return { kind: 'partial', title: sentence, notice: body.skipped.map((entry) => `${entry.project}: ${entry.reason}`).join('\n') };
+    return { kind: 'partial', title: sentence, notice: body.skipped.map((entry) => `${entry.project}: ${skippedReason(entry.reason)}`).join('\n') };
   }
   return { kind: 'success', message: sentence };
 }
@@ -240,8 +255,15 @@ export function upFeedback(result: OperationResult<DockerActionAnswer<DockerUpBo
   return { kind: 'success', message: `Started ${project}: ${stacksWord(body.started.length, 'service')} running.` };
 }
 
+/** The words for the refusal `docker down` can answer with; any other failure keeps the CLI's own message. */
+export function downRefusalMessage(reason: string | undefined, fallback: string): string {
+  return reason === 'files_changed'
+    ? 'The compose files changed since this stack started, so devteam will not bring it down from them. Restore the files (or undo the mapping in project.json), then try again.'
+    : fallback;
+}
+
 export function downFeedback(result: OperationResult<DockerActionAnswer<DockerDownBody>>, name: string): Feedback {
-  if (!result.ok) return { kind: 'failure', result };
+  if (!result.ok) return { kind: 'failure', result: { ...result, message: downRefusalMessage(result.reason, result.message) } };
   if (result.data.outcome === 'cancelled') return { kind: 'none' };
   const body = result.data.body;
   const project = body.project || name;
@@ -267,3 +289,34 @@ export function composePathProblem(raw: string): string | null {
   if (!/\.ya?ml$/i.test(path)) return 'A compose file ends in .yml or .yaml.';
   return null;
 }
+
+/** The one-line result a finished run shows under its output. */
+export interface RunSummary {
+  readonly tone: 'success' | 'failure' | 'info';
+  readonly text: string;
+}
+
+/** The words of a settled Up or Down for the log panel, from the same `Feedback` the toast uses; `null` for a dismissed dialog. */
+export function feedbackSummary(feedback: Feedback): RunSummary | null {
+  switch (feedback.kind) {
+    case 'none':
+      return null;
+    case 'info':
+      return { tone: 'info', text: feedback.message };
+    case 'success':
+      return { tone: 'success', text: feedback.message };
+    case 'partial':
+      return { tone: 'failure', text: `${feedback.title}. ${feedback.notice}`.replace(/\n/g, ' ') };
+    case 'failure':
+      return { tone: 'failure', text: feedback.result.message };
+  }
+}
+
+/** The files a mapping dialog starts with checked: the mapped ones, or the root file when that is what is in use. */
+export function filesChecked(compose: { readonly files_source: string | null; readonly mapped_files: readonly string[]; readonly root_file: string | null }): readonly string[] {
+  if (compose.files_source === 'root' && compose.root_file !== null) return [compose.root_file];
+  return compose.mapped_files;
+}
+
+export const COMPOSE_SOURCE_LABELS = { root: 'Project root', mapped: 'Mapped in project.json' } as const;
+export const MAP_STACK_RUNNING = "Take this checkout's stack down before changing its compose files";

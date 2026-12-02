@@ -33,7 +33,10 @@ import type {
   DockerUsageProject,
   OperationResult,
 } from '../shared/api.js';
-import { GATED_TIMEOUT_MS, run, type CliContext } from './operations.js';
+import { OUTCOME_BY_EXIT, type CliDocument, type CliResult } from './contract.js';
+import { describe } from './invoke.js';
+import { argvProblem, GATED_TIMEOUT_MS, run, toOperationResult, type CliContext } from './operations.js';
+import { streamDevteam, type StreamEnd } from './stream.js';
 
 /** A service name, as the CLI accepts one (`devteam docker logs`). */
 export const DOCKER_SERVICE_NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
@@ -203,6 +206,9 @@ export function parseDockerProject(body: Record<string, unknown>): DockerProject
     mapped_files: relativeFiles(body['mapped_files']),
     mapping_error: typeof body['mapping_error'] === 'string' ? body['mapping_error'].slice(0, 500) : null,
     candidates: relativeFiles(body['candidates']),
+    // A CLI that predates these keys reports none: the strip is then drawn from `files_source` alone.
+    files_in_use: relativeFiles(body['files_in_use']),
+    root_file: typeof body['root_file'] === 'string' && body['root_file'] !== '' ? body['root_file'].slice(0, 500) : null,
   };
 }
 
@@ -285,9 +291,20 @@ export function parseDockerStop(body: Record<string, unknown>): DockerStopBody |
       services: Array.isArray(entry['services']) ? entry['services'].length : (count(entry['services']) ?? 0),
     })),
     failed: parseFailures(body['failed']),
+    skipped: (Array.isArray(body['skipped']) ? (body['skipped'] as unknown[]) : []).slice(0, MAX_STACKS).filter(isRecord).map((entry) => ({
+      project: text(entry['project']) ?? text(entry['name']) ?? '',
+      reason: text(entry['reason']) ?? '',
+    })),
     volumes_kept: body['volumes_kept'] !== false,
     nothing_running: body['nothing_running'] === true,
   };
+}
+
+/** The line counts a streamed run's `result` event carries; absent keys stay absent. */
+function outputCounts(body: Record<string, unknown>): { output_lines?: number; output_dropped?: number } {
+  const lines = count(body['output_lines']);
+  const dropped = count(body['output_dropped']);
+  return { ...(lines !== null ? { output_lines: lines } : {}), ...(dropped !== null ? { output_dropped: dropped } : {}) };
 }
 
 export function parseDockerUp(body: Record<string, unknown>): DockerUpBody | string {
@@ -315,6 +332,7 @@ export function parseDockerUp(body: Record<string, unknown>): DockerUpBody | str
     ),
     started: names(body['started']),
     failed: parseFailures(body['failed']),
+    ...outputCounts(body),
   };
 }
 
@@ -331,6 +349,7 @@ export function parseDockerDown(body: Record<string, unknown>): DockerDownBody |
     stopped: names(body['stopped']),
     failed: parseFailures(body['failed']),
     volumes_kept: body['volumes_kept'] !== false,
+    ...outputCounts(body),
   };
 }
 
@@ -488,4 +507,184 @@ export function dockerUpApply(context: CliContext, root: string, project: string
 export function dockerDown(context: CliContext, root: string, project: string): Promise<OperationResult<DockerDownBody>> {
   if (!DOCKER_PROJECT_NAME.test(project)) return refused('docker down', 'a project name is lowercase letters, digits, underscores and hyphens');
   return run({ ...context, timeoutMs: GATED_TIMEOUT_MS }, ['docker', 'down', '--path', root, '--project', project], parseDockerDown);
+}
+
+// ── streamed up and down ─────────────────────────────────────────────────────
+
+/** The longest line a streamed run hands on; the CLI caps at 500 too, and this is the app's own bound. */
+export const DOCKER_OUTPUT_LINE_MAX = 500;
+/** The most `output` events forwarded to the window; the CLI caps at the same number, and this holds if it does not. */
+export const DOCKER_OUTPUT_EVENTS_MAX = 5000;
+/** What an older CLI answers a flag it does not know with. */
+const STREAM_REJECTED = /unrecognized arguments:.*--stream/;
+
+/**
+ * Runs `args` (an Up apply or a Down with `--stream`) and hands every `output` event's line to `onLine`, in order.
+ * The `result` event, or the one error line a refusal prints, is read as the document the non-stream run printed, and the
+ * end is translated by `toOperationResult` exactly as `run()` does, so a refusal, a timeout and a contract breach read the same.
+ * The deadline is the app's: the child is asked to stop when it passes.
+ */
+function runStreamed<T>(
+  context: CliContext,
+  args: readonly string[],
+  validate: (body: Record<string, unknown>) => T | string,
+  timeoutMs: number,
+  onLine: (line: string) => void,
+  spawnStream: typeof streamDevteam,
+): Promise<OperationResult<T>> {
+  const problem = argvProblem(args);
+  if (problem !== null) {
+    return Promise.resolve({
+      ok: false,
+      kind: 'refused',
+      message: `this app refused to run it: ${problem}`,
+      hint: 'Add the command to `COMMAND_SHAPES` deliberately, or fix the caller.',
+      exitCode: null,
+      command: `devteam ${args.join(' ')}`,
+      durationMs: 0,
+    });
+  }
+  const command = describe(context.binary, [...args, '--json']);
+  const started = Date.now();
+  let document: { readonly event: Record<string, unknown>; readonly error: boolean } | null = null;
+  let timedOut = false;
+  let emitted = 0;
+  let overflow = 0;
+
+  return new Promise((resolve) => {
+    const settle = (end: StreamEnd): void => {
+      clearTimeout(timer);
+      const result = toOperationResult(cliResult(end), validate);
+      // Lines past the app's own cap were not forwarded: they are counted with the ones the CLI dropped.
+      if (result.ok && overflow > 0 && typeof result.data === 'object' && result.data !== null) {
+        const body = result.data as { output_dropped?: number };
+        resolve({ ...result, data: { ...result.data, output_dropped: (body.output_dropped ?? 0) + overflow } });
+        return;
+      }
+      // A failed run carries no body to count them in, so the log itself says how many were not shown.
+      if (!result.ok && overflow > 0) onLine(`… ${overflow} more line${overflow === 1 ? '' : 's'} not shown`);
+      resolve(result);
+    };
+    const cliResult = (end: StreamEnd): CliResult => {
+      const durationMs = Date.now() - started;
+      const stderr = end.kind === 'exited' ? end.stderr : '';
+      if (timedOut) return { outcome: 'timeout', timeoutMs, signal: 'SIGTERM', stdout: '', stderr, command, durationMs };
+      if (end.kind === 'spawn-failed') {
+        return { outcome: 'unavailable', reason: end.detail.startsWith('ENOENT') ? 'not-found' : 'spawn-failed', detail: end.detail, command, durationMs };
+      }
+      const breach = (reason: 'not-json' | 'empty-stdout' | 'undocumented-exit-code', detail: string, exitCode: number | null): CliResult => ({
+        outcome: 'contract-breach',
+        reason,
+        detail,
+        exitCode,
+        stdout: '',
+        stderr,
+        command,
+        durationMs,
+      });
+      if (end.kind === 'protocol') return breach('not-json', end.detail, null);
+      const code = end.code;
+      if (code === null || !(code in OUTCOME_BY_EXIT)) return breach('undocumented-exit-code', `the process ended with ${code ?? end.signal ?? 'no exit code'}`, code);
+      // An older CLI rejects the flag with an argparse message on stderr: the same refusal an error line would carry.
+      if (document === null && code === 2 && STREAM_REJECTED.test(stderr)) {
+        document = { event: { ok: false, error: stderr.trim().split('\n').pop() ?? stderr, exit_code: 2 }, error: true };
+      }
+      if (document === null) return breach('empty-stdout', 'the stream ended without a result', code);
+      const exitCode = code as keyof typeof OUTCOME_BY_EXIT;
+      const body = document.event;
+      const doc: CliDocument = document.error
+        ? {
+            kind: 'error',
+            ok: false,
+            error: String(body['error']),
+            exitCode: typeof body['exit_code'] === 'number' ? body['exit_code'] : exitCode,
+            ...(typeof body['hint'] === 'string' ? { hint: body['hint'] } : {}),
+            ...(typeof body['details'] === 'object' && body['details'] !== null && !Array.isArray(body['details'])
+              ? { details: body['details'] as Record<string, unknown> }
+              : {}),
+            body,
+          }
+        : { kind: 'payload', ok: true, body };
+      return { outcome: OUTCOME_BY_EXIT[exitCode], exitCode, document: doc, stderr, command, durationMs };
+    };
+
+    const handle = spawnStream({
+      binary: context.binary,
+      cwd: context.cwd,
+      ...(context.env !== undefined ? { env: context.env } : {}),
+      ...(context.declarationFile !== undefined ? { declarationFile: context.declarationFile } : {}),
+      args,
+      onEvent: (event) => {
+        if (event['event'] === 'output') {
+          if (typeof event['line'] !== 'string') return;
+          if (emitted >= DOCKER_OUTPUT_EVENTS_MAX) {
+            overflow += 1;
+            return;
+          }
+          emitted += 1;
+          // Format characters (bidi overrides, zero-width joiners) are never meaningful in a build log and can reorder text.
+          onLine(event['line'].replace(/\p{Cf}/gu, '').slice(0, DOCKER_OUTPUT_LINE_MAX));
+        } else if (event['event'] === 'result') {
+          document = { event, error: false };
+        } else if ((event['event'] === undefined || event['event'] === 'error') && event['ok'] === false && typeof event['error'] === 'string') {
+          document = { event, error: true };
+        }
+      },
+      onEnd: settle,
+    });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      handle.stop();
+    }, timeoutMs);
+  });
+}
+
+/** A CLI that predates `--stream` answers exit 2 naming the flag: the plain call still works, without live output. */
+function streamRejected(result: OperationResult<unknown>): boolean {
+  return !result.ok && result.kind === 'usage' && STREAM_REJECTED.test(result.message);
+}
+
+/**
+ * `devteam docker up --apply --path <root> --project <name> --expect <digest> --stream`: the canonical form with the compose
+ * output streamed to `onLine`. Same checks as `dockerUpApply`.
+ */
+export async function dockerUpApplyStream(
+  context: CliContext,
+  root: string,
+  project: string,
+  digest: string,
+  onLine: (line: string) => void,
+  spawnStream: typeof streamDevteam = streamDevteam,
+): Promise<OperationResult<DockerUpBody>> {
+  if (!DOCKER_PROJECT_NAME.test(project)) return refused('docker up', 'a project name is lowercase letters, digits, underscores and hyphens');
+  if (!CONFIG_DIGEST.test(digest)) return refused('docker up', 'the configuration digest is 64 hex characters');
+  const streamed = await runStreamed(
+    context,
+    ['docker', 'up', '--apply', '--path', root, '--project', project, '--expect', digest, '--stream'],
+    parseDockerUp,
+    context.timeoutMs ?? DOCKER_UP_APPLY_TIMEOUT_MS,
+    onLine,
+    spawnStream,
+  );
+  return streamRejected(streamed) ? dockerUpApply(context, root, project, digest) : streamed;
+}
+
+/** `devteam docker down --path <root> --project <name> --stream`: one stack, the compose output streamed to `onLine`. */
+export async function dockerDownStream(
+  context: CliContext,
+  root: string,
+  project: string,
+  onLine: (line: string) => void,
+  spawnStream: typeof streamDevteam = streamDevteam,
+): Promise<OperationResult<DockerDownBody>> {
+  if (!DOCKER_PROJECT_NAME.test(project)) return refused('docker down', 'a project name is lowercase letters, digits, underscores and hyphens');
+  const streamed = await runStreamed(
+    context,
+    ['docker', 'down', '--path', root, '--project', project, '--stream'],
+    parseDockerDown,
+    context.timeoutMs ?? GATED_TIMEOUT_MS,
+    onLine,
+    spawnStream,
+  );
+  return streamRejected(streamed) ? dockerDown(context, root, project) : streamed;
 }

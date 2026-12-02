@@ -1400,8 +1400,12 @@ export interface DockerProject {
   readonly mapped_files: readonly string[];
   /** Why a mapping is unusable (`files_source === 'invalid'`); sanitized by the CLI. */
   readonly mapping_error: string | null;
-  /** Relative paths of compose files found in subfolders; filled when nothing is used yet or the mapping is invalid. */
+  /** Relative paths of the compose files that can be mapped: the root's own files first, then those found in subfolders. */
   readonly candidates: readonly string[];
+  /** Relative paths of the discovery files in use (the mapped or the root file, plus a root override or worktree file); `[]` when none. */
+  readonly files_in_use: readonly string[];
+  /** The compose file at the project root, or `null`. A valid mapping wins over it. */
+  readonly root_file: string | null;
 }
 
 export type DockerFilesSource = 'root' | 'mapped' | 'invalid' | 'none';
@@ -1418,7 +1422,10 @@ export interface DockerMapBody {
   readonly config_files: readonly string[];
 }
 
-/** `docker:status`: `project` is read only when no stack runs, and is `null` otherwise or when it could not be read. */
+/**
+ * `docker:status`: `project` is the main process's cached `docker project` read of this checkout. It is read when the tab asks
+ * (`refreshProject`), not on every poll, and is `null` when it could not be read.
+ */
 export interface DockerStatusAnswer {
   readonly status: DockerStatus;
   readonly project: DockerProject | null;
@@ -1479,6 +1486,8 @@ export interface DockerStopBody {
   readonly failed: readonly DockerFailure[];
   readonly volumes_kept: boolean;
   readonly nothing_running: boolean;
+  /** Stacks left alone, with the CLI's reason (`files_changed`: the compose files differ from the ones the stack started with). */
+  readonly skipped?: readonly { readonly project: string; readonly reason: string }[];
 }
 
 export interface DockerCleanBody {
@@ -1527,6 +1536,9 @@ export interface DockerUpBody {
   readonly included_files: readonly string[];
   readonly started: readonly string[];
   readonly failed: readonly DockerFailure[];
+  /** Output lines the streamed run emitted, and the lines it counted without emitting; absent for a CLI that does not stream. */
+  readonly output_lines?: number;
+  readonly output_dropped?: number;
 }
 
 /** `docker down --json`. */
@@ -1539,7 +1551,21 @@ export interface DockerDownBody {
   readonly stopped: readonly string[];
   readonly failed: readonly DockerFailure[];
   readonly volumes_kept: boolean;
+  /** See `DockerUpBody`. */
+  readonly output_lines?: number;
+  readonly output_dropped?: number;
 }
+
+/** One line of `docker compose` output pushed on `devteam:docker-output` while an Up or Down runs. Plain text: never HTML. */
+export interface DockerOutputMessage {
+  readonly projectId: string;
+  /** The id the renderer sent with the Up or Down, so a late line of an earlier run is not shown under a later one. */
+  readonly operationId: string;
+  readonly line: string;
+}
+
+/** What `docker:up` and `docker:down` accept as `operationId`: a UUID, as `crypto.randomUUID()` makes one. */
+export const DOCKER_OPERATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** What `docker:stop`, `docker:cleanOrphans`, `docker:up` and `docker:down` resolve to inside an `OperationResult`: a dismissed native dialog is not a failure. */
 export type DockerActionAnswer<T> = { readonly outcome: 'cancelled' } | { readonly outcome: 'done'; readonly body: T };
@@ -2195,8 +2221,11 @@ export interface DevteamBridge {
 
   // Local Docker (ADR-0081). The renderer names a registered project id; the main process resolves its
   // folder, runs the `devteam docker` leaf, asks for confirmation in native dialogs, and starts a stack only through `dockerUp` after one.
-  /** `docker status --orphans`, plus `docker project` when no stack runs. Read-only. */
-  readonly dockerStatus: (projectId: ProjectId) => Promise<OperationResult<DockerStatusAnswer>>;
+  /**
+   * `docker status --orphans`, plus the main process's cached `docker project` read. `refreshProject` reads it again (when the tab
+   * opens, after a map save, after each Up or Down); a poll leaves it out. Read-only.
+   */
+  readonly dockerStatus: (projectId: ProjectId, refreshProject?: boolean) => Promise<OperationResult<DockerStatusAnswer>>;
   /** `docker usage`. Read-only. */
   readonly dockerUsage: (projectId: ProjectId) => Promise<OperationResult<DockerUsage>>;
   /** `docker logs <service>`; `service` must be one of this checkout's services from the last status, `tail` is clamped to 1-2000. */
@@ -2209,9 +2238,14 @@ export interface DevteamBridge {
    * `docker up`: `stackProject` is `null` (this checkout's own stack, or a new one) or a stack of the last status. Main runs the
    * preview, asks in a native dialog listing the folder, compose files, services and risks, then applies the previewed name.
    */
-  readonly dockerUp: (projectId: ProjectId, stackProject: string | null) => Promise<OperationResult<DockerActionAnswer<DockerUpBody>>>;
-  /** `docker down` for one stack of the last status, after a native dialog naming it. Volumes and images are kept. */
-  readonly dockerDown: (projectId: ProjectId, stackProject: string) => Promise<OperationResult<DockerActionAnswer<DockerDownBody>>>;
+  readonly dockerUp: (projectId: ProjectId, stackProject: string | null, operationId: string) => Promise<OperationResult<DockerActionAnswer<DockerUpBody>>>;
+  /**
+   * `docker down` for one stack of the last status, after a native dialog naming it. Volumes and images are kept. Like `dockerUp`,
+   * the compose output is pushed on `onDockerOutput` under the `operationId` the renderer made (a UUID); the call resolves with the result.
+   */
+  readonly dockerDown: (projectId: ProjectId, stackProject: string, operationId: string) => Promise<OperationResult<DockerActionAnswer<DockerDownBody>>>;
+  /** Called with every output line of the Up or Down this window started, in order, until unsubscribed. */
+  readonly onDockerOutput: (listener: (message: DockerOutputMessage) => void) => () => void;
   /** Opens `http://localhost:<hostPort>` of a port in the last status, in the OS browser; anything else is refused. */
   readonly dockerOpenPort: (projectId: ProjectId, service: string, hostPort: number) => Promise<DockerOpenPortAnswer>;
   /** `docker map --apply`: relative compose paths (ADR-0085) or `{ clear: true }`. Edits `.dev-team-agents/project.json`, which the user commits. */
@@ -3121,6 +3155,7 @@ export const CHANNELS = {
   dockerDown: 'devteam:docker-down',
   dockerOpenPort: 'devteam:docker-open-port',
   dockerMap: 'devteam:docker-map',
+  dockerOutput: 'devteam:docker-output',
   gitWorktrees: 'git:worktrees',
   gitStatus: 'git:status',
   gitBranches: 'git:branches',

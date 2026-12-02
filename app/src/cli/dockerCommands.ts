@@ -52,8 +52,12 @@ export const DOCKER_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
   },
   // `--project` is the previewed stack name (apply) or a stack name main checked against the last status; one only.
   // `--expect` is the config digest the preview returned (64 hex characters).
-  'docker up': { operands: 0, flags: { '--apply': 'bare', '--path': 'value', '--project': 'value', '--expect': 'value' } },
-  'docker down': { operands: 0, flags: { '--path': 'value', '--project': 'value' } },
+  // `--stream` (with `--apply` for `up`) makes the CLI print the compose output as JSON Lines events, ending with the result.
+  'docker up': {
+    operands: 0,
+    flags: { '--apply': 'bare', '--path': 'value', '--project': 'value', '--expect': 'value', '--stream': 'bare' },
+  },
+  'docker down': { operands: 0, flags: { '--path': 'value', '--project': 'value', '--stream': 'bare' } },
   // `--file` is a relative path main checked; `--apply` is always present and `--file` or `--clear`, never both.
   'docker map': { operands: 0, flags: { '--apply': 'bare', '--path': 'value', '--file': 'repeatable', '--clear': 'bare' } },
 });
