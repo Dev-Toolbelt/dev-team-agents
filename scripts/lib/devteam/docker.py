@@ -25,12 +25,14 @@ import json
 import ntpath
 import os
 import posixpath
+import queue
 import re
 import shutil
 import signal
 import socket
 import stat
 import subprocess
+import threading
 import time
 from pathlib import PurePosixPath, PureWindowsPath
 from urllib.parse import urlsplit
@@ -131,14 +133,8 @@ def _kill_group(proc):
         pass
 
 
-def run(args, *, pin=(), timeout=DEFAULT_TIMEOUT, env=None, deadline=None, merge_stderr=False, cwd=None):
-    """Run ``docker [pin…] args…`` once and return a :class:`Result`; it never raises for a failed call.
-
-    ``args`` and ``pin`` are argv lists (no shell). ``env`` overlays the process environment (a ``None``
-    value removes the key). ``deadline`` is an absolute ``time.monotonic()`` instant shared by several calls;
-    at it the child's whole process group is killed. A ``docker compose`` call always carries
-    ``COMPOSE_REMOVE_ORPHANS=false``. The ``docker`` executable is looked up on ``PATH`` at each call.
-    """
+def _child_env(args, env):
+    """The process environment overlaid with ``env`` (``None`` removes a key); a compose call never removes orphans."""
     child_env = dict(os.environ)
     for key, value in (env or {}).items():
         if value is None:
@@ -147,6 +143,27 @@ def run(args, *, pin=(), timeout=DEFAULT_TIMEOUT, env=None, deadline=None, merge
             child_env[key] = value
     if args and args[0] == "compose":
         child_env["COMPOSE_REMOVE_ORPHANS"] = "false"
+    return child_env
+
+
+def _popen_options(child_env, cwd, stderr):
+    popen = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": stderr, "env": child_env, "cwd": cwd}
+    if _is_windows():
+        popen["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        popen["start_new_session"] = True
+    return popen
+
+
+def run(args, *, pin=(), timeout=DEFAULT_TIMEOUT, env=None, deadline=None, merge_stderr=False, cwd=None):
+    """Run ``docker [pin…] args…`` once and return a :class:`Result`; it never raises for a failed call.
+
+    ``args`` and ``pin`` are argv lists (no shell). ``env`` overlays the process environment (a ``None``
+    value removes the key). ``deadline`` is an absolute ``time.monotonic()`` instant shared by several calls;
+    at it the child's whole process group is killed. A ``docker compose`` call always carries
+    ``COMPOSE_REMOVE_ORPHANS=false``. The ``docker`` executable is looked up on ``PATH`` at each call.
+    """
+    child_env = _child_env(args, env)
     exe = shutil.which("docker", path=child_env.get("PATH"))
     if exe is None:
         return Result(127, missing=True)
@@ -155,12 +172,7 @@ def run(args, *, pin=(), timeout=DEFAULT_TIMEOUT, env=None, deadline=None, merge
         remaining = min(timeout, deadline - time.monotonic())
         if remaining <= 0:
             return Result(-1, timed_out=True)
-    popen = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "env": child_env, "cwd": cwd}
-    popen["stderr"] = subprocess.STDOUT if merge_stderr else subprocess.PIPE
-    if _is_windows():
-        popen["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    else:
-        popen["start_new_session"] = True
+    popen = _popen_options(child_env, cwd, subprocess.STDOUT if merge_stderr else subprocess.PIPE)
     try:
         # nosemgrep: dangerous-subprocess-use-tainted-env-args -- an argv list, no shell (ADR-0081 § 3); whoever sets PATH already runs code as this user
         proc = subprocess.Popen([exe, *pin, *args], **popen)
@@ -180,6 +192,130 @@ def run(args, *, pin=(), timeout=DEFAULT_TIMEOUT, env=None, deadline=None, merge
         (out or b"").decode("utf-8", "replace"),
         (err or b"").decode("utf-8", "replace"),
     )
+
+
+STREAM_READ = 8192
+STREAM_POLL = 0.25
+STREAM_PENDING_LIMIT = STREAM_READ * 4
+_LINE_BREAK = re.compile(rb"\r\n|\r|\n")
+
+
+class _LineSplitter:
+    """Cuts a byte stream into lines; a line longer than the pending limit is emitted once, its tail dropped and counted."""
+
+    def __init__(self, on_line, on_overflow):
+        self.on_line = on_line
+        self.on_overflow = on_overflow
+        self.pending = b""
+        self.skipping = False
+
+    def feed(self, chunk):
+        if self.skipping:
+            match = re.search(rb"[\r\n]", chunk)
+            if match is None:
+                return
+            chunk, self.skipping = chunk[match.end():], False
+        *whole, self.pending = _LINE_BREAK.split(self.pending + chunk)
+        for raw in whole:
+            self.on_line(raw.decode("utf-8", "replace"))
+        if len(self.pending) > STREAM_PENDING_LIMIT:
+            self.on_line(self.pending.decode("utf-8", "replace"))
+            self.pending, self.skipping = b"", True
+            self.on_overflow()
+
+    def flush(self):
+        if self.pending:
+            self.on_line(self.pending.decode("utf-8", "replace"))
+        self.pending = b""
+
+
+def run_stream(args, *, pin=(), timeout, on_line, on_overflow=lambda: None, env=None, cwd=None):
+    """Like :func:`run`, but stdout and stderr are merged and handed to ``on_line`` one line at a time while the process runs.
+
+    ``on_line`` is called from the calling thread only; ``on_overflow`` once for each line cut because it never ended.
+    At ``timeout`` the child's whole process group is killed, exactly as :func:`run` does, and what it had written
+    is still delivered. The returned :class:`Result` carries the exit code and no output.
+    """
+    child_env = _child_env(args, env)
+    exe = shutil.which("docker", path=child_env.get("PATH"))
+    if exe is None:
+        return Result(127, missing=True)
+    popen = _popen_options(child_env, cwd, subprocess.STDOUT)
+    try:
+        # nosemgrep: dangerous-subprocess-use-tainted-env-args -- an argv list, no shell (ADR-0081 § 3); whoever sets PATH already runs code as this user
+        proc = subprocess.Popen([exe, *pin, *args], **popen)
+    except OSError:
+        return Result(127, missing=True)
+    chunks = queue.Queue()
+
+    def read():
+        try:
+            for chunk in iter(lambda: proc.stdout.read1(STREAM_READ), b""):
+                chunks.put(chunk)
+        except (OSError, ValueError):
+            pass
+        finally:
+            chunks.put(None)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        return _follow(proc, chunks, timeout, _LineSplitter(on_line, on_overflow))
+    finally:
+        reader.join(2)
+        if not reader.is_alive():
+            try:
+                proc.stdout.close()
+            except (OSError, ValueError):
+                pass
+
+
+def _follow(proc, chunks, timeout, lines):
+    end = time.monotonic() + timeout
+    timed_out = False
+    while True:
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            timed_out = True
+            break
+        try:
+            chunk = chunks.get(timeout=min(STREAM_POLL, remaining))
+        except queue.Empty:
+            continue
+        if chunk is None:
+            break
+        lines.feed(chunk)
+    if timed_out:
+        _kill_group(proc)
+        try:
+            proc.wait(timeout=2)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        # The reader may still hold a last chunk: wait (bounded) for its end-of-pipe sentinel.
+        drain_end = time.monotonic() + 2
+        while True:
+            left = drain_end - time.monotonic()
+            if left <= 0:
+                break
+            try:
+                chunk = chunks.get(timeout=left)
+            except queue.Empty:
+                break
+            if chunk is None:
+                break
+            lines.feed(chunk)
+        lines.flush()
+        return Result(-1, timed_out=True)
+    lines.flush()
+    try:
+        return Result(proc.wait(timeout=max(end - time.monotonic(), 0.1)))
+    except subprocess.TimeoutExpired:
+        _kill_group(proc)
+        try:
+            proc.wait(timeout=2)
+        except (subprocess.TimeoutExpired, OSError):
+            pass
+        return Result(-1, timed_out=True)
 
 
 def _git_lines(path, args, deadline=None):
@@ -585,7 +721,7 @@ def list_containers(deadline=None, pin=(), size=False):
             "id": cells[0], "name": _safe(cells[1].split(",")[0], 200), "state": _safe(cells[2], 40),
             "status": _safe(cells[3], 200), "ports": cells[4], "project": cells[5],
             "working_dir": _safe(cells[6], 500), "service": cells[7],
-            "wd_norm": norm(cells[6]),
+            "wd_norm": norm(cells[6]), "config_label": cells[8],
             "size_bytes": _first_size(cells[9]) if size else None,
         })
     return rows
@@ -849,21 +985,35 @@ def _remote_warning(engine):
 # ── project ──────────────────────────────────────────────────────────────────
 
 def discover(root, isolated=False):
-    """``{source, files, mapped, error}`` for ``root``: the root compose file, then ``docker.compose_files`` (ADR-0085).
+    """``{source, files, mapped, error}`` for ``root``: a valid ``docker.compose_files`` mapping, then the root compose file (ADR-0085).
 
-    ``source`` is ``root``, ``mapped``, ``invalid`` or ``none``; ``files`` are absolute and empty unless
-    ``root`` or ``mapped``; ``mapped`` lists the ``project.json`` entries as written; ``error`` says why an
-    invalid mapping was refused. An invalid mapping never falls back to anything.
+    ``source`` is ``mapped``, ``invalid``, ``root`` or ``none``; ``files`` are absolute and empty unless
+    ``mapped`` or ``root``; ``mapped`` lists the ``project.json`` entries as written; ``error`` says why an
+    invalid mapping was refused. A mapping wins over the root file, and an invalid one never falls back.
     """
-    base = next((f for f in COMPOSE_FILES if os.path.isfile(os.path.join(root, f))), None)
-    if base is not None:
-        return {"source": "root", "files": _with_extras(root, [os.path.join(root, base)], isolated), "mapped": [], "error": None}
     state, relative, absolute, reason = project.compose_files_mapping(root)
     if state == "mapped":
         return {"source": "mapped", "files": _with_extras(root, absolute, isolated), "mapped": relative, "error": None}
     if state == "invalid":
         return {"source": "invalid", "files": [], "mapped": _raw_mapping(root), "error": _safe(reason, 300)}
+    base = _root_file(root)
+    if base is not None:
+        return {"source": "root", "files": _with_extras(root, [os.path.join(root, base)], isolated), "mapped": [], "error": None}
     return {"source": "none", "files": [], "mapped": [], "error": None}
+
+
+def _root_file(root):
+    """The name of the compose file at the top of ``root``, or ``None``."""
+    return next((f for f in COMPOSE_FILES if os.path.isfile(os.path.join(root, f))), None)
+
+
+def _relative_files(root, files):
+    """``files`` relative to ``root`` with forward slashes (the path itself when it is not under ``root``)."""
+    out = []
+    for f in files:
+        rel = os.path.relpath(f, root)
+        out.append(f if rel.startswith("..") else rel.replace(os.sep, "/"))
+    return out
 
 
 def _with_extras(root, files, isolated):
@@ -891,11 +1041,11 @@ def discovery_files(root, isolated=False):
 
 
 def scan_candidates(root):
-    """Compose files one level inside ``infra/``, ``docker/``, ``.docker/``, ``deploy/`` and ``ops/``, relative to ``root``.
+    """Compose files at the top of ``root``, then one level inside ``infra/``, ``docker/``, ``.docker/``, ``deploy/`` and ``ops/``.
 
-    Suggestions only: nothing here is ever used until the user maps it. No recursion, and no symlink is followed.
+    Relative to ``root``. Suggestions only: nothing here is used until the user maps it. No recursion, and no symlink is followed.
     """
-    found = []
+    found = [name for name in COMPOSE_FILES if os.path.isfile(os.path.join(root, name))]
     for name in CANDIDATE_DIRS:
         folder = os.path.join(root, name)
         try:
@@ -963,6 +1113,26 @@ def cmd_project(args, emitter):
     return _project_body(ctx, rows)
 
 
+def _map_stack_check(ctx, args, changes):
+    """``"checked"`` or ``"skipped"`` (no engine to ask); refuses a change of files while this checkout's own stack runs."""
+    ctx.engine = probe()
+    if not ctx.engine.available:
+        return "skipped"
+    try:
+        rows = list_containers(pin=ctx.engine.pin)
+        stacks = ctx.build(rows, remote=ctx.engine.remote, pin=ctx.engine.pin)
+    except EnvError:
+        return "skipped"
+    running = sorted({s.project for s in ctx.own(stacks) if any(r["state"] == "running" for r in s.rows)})
+    if changes and running:
+        raise ConflictError(
+            "a stack of this checkout is running; its compose files cannot change now",
+            hint="take the stack down first: devteam docker down --path {} --project {}".format(_safe(str(ctx.root), 200), running[0]),
+            details={"reason": "stack_running", "projects": running},
+        )
+    return "checked"
+
+
 def cmd_map(args, emitter):
     """Write or clear ``docker.compose_files`` in ``project.json`` (ADR-0085). Never commits the file."""
     path_text = _safe(args.path or "<dir>", 200)
@@ -979,12 +1149,21 @@ def cmd_map(args, emitter):
         raise UsageError("pass either --file (one or more) or --clear", details={"reason": "file_or_clear"})
     ctx = _open(args, need_bound=True, probe_engine=False)
     root = str(ctx.root)
+    if files:
+        _, absolute, reason = project.check_compose_files(root, files)
+        if reason is not None:
+            raise UsageError(reason, details={"reason": "invalid_mapping"})
+        after = _with_extras(root, absolute, False)
+    else:
+        base = _root_file(root)
+        after = _with_extras(root, [os.path.join(root, base)], False) if base else []
+    stack_check = _map_stack_check(ctx, args, discover(root)["files"] != after)
     project.set_compose_files(root, None if args.clear else files)
     found = discover(root)
     body = {
         "path": root, "project_file": project.PROJECT_DIR + "/" + project.PROJECT_FILE, "applied": True,
         "cleared": bool(args.clear), "committed": False, "files_source": found["source"],
-        "mapped_files": found["mapped"], "config_files": found["files"],
+        "mapped_files": [_safe(f, 500) for f in found["mapped"]], "config_files": found["files"], "stack_check": stack_check,
     }
     if args.clear:
         return body, "cleared the compose file mapping in {} (not committed)".format(body["project_file"])
@@ -1008,8 +1187,9 @@ def _project_body(ctx, rows):
         "engine": engine.body(), "path": root, "checkout_root": checkout.path, "project_id": ctx.project_id,
         "worktree": root if in_worktree else None, "has_compose": has_compose, "project": None,
         "config_files": None, "working_dir": root, "isolated": False, "name_source": "default", "conflict": None,
-        "files_source": found["source"], "mapped_files": found["mapped"], "mapping_error": found["error"],
-        "candidates": scan_candidates(root) if found["source"] in ("none", "invalid") else [],
+        "files_source": found["source"], "mapped_files": [_safe(f, 500) for f in found["mapped"]], "mapping_error": found["error"],
+        "candidates": [_safe(c, 500) for c in scan_candidates(root)],
+        "files_in_use": [_safe(f, 500) for f in _relative_files(root, files)], "root_file": _root_file(root),
     }
     if not has_compose:
         return body, "{}: no compose project".format(root)
@@ -1019,7 +1199,8 @@ def _project_body(ctx, rows):
         has_stack = any(r["project"] == iso_name and r["wd_norm"] in own_wds for r in rows)
         if os.path.isfile(os.path.join(root, WORKTREE_FILE)) or has_stack:
             files = discovery_files(root, isolated=True)
-            body.update(project=iso_name, config_files=files, isolated=True, name_source="isolated")
+            body.update(project=iso_name, config_files=files, isolated=True, name_source="isolated",
+                        files_in_use=[_safe(f, 500) for f in _relative_files(root, files)])
             return body, "{}  (isolated)".format(iso_name)
     folder = _default_name(os.path.basename(root.rstrip("/\\")))
     digest = hashlib.sha256((root_norm or root).encode("utf-8")).hexdigest()[:8]
@@ -1406,22 +1587,26 @@ def _usage_full(engine, owner, per, body):
 
 # ── logs ─────────────────────────────────────────────────────────────────────
 
+def _mask_line(line, inside, limit=LINE_LIMIT):
+    """``(text or None, inside, redacted)`` for one log line; ``inside`` carries a PEM block across calls."""
+    if inside or _PEM_BEGIN.search(line):
+        return "[redacted]", not _PEM_END.search(line), True
+    cleaned = tasks.clean_line(line, limit)
+    if cleaned is None:
+        return None, False, False
+    masked = _KEY_VALUE.sub(r"\1[redacted]", cleaned)
+    return masked, False, "[redacted]" in masked and "[redacted]" not in line
+
+
 def mask_log_lines(lines):
     """Redact ``lines``: PEM blocks first, then ``clean_line``, then ``KEY=value``. Returns ``(lines, count)``."""
     out, count, inside = [], 0, False
     for line in lines:
-        if inside or _PEM_BEGIN.search(line):
-            inside = not _PEM_END.search(line)
-            out.append("[redacted]")
-            count += 1
+        text, inside, redacted = _mask_line(line, inside)
+        if text is None:
             continue
-        cleaned = tasks.clean_line(line, LINE_LIMIT)
-        if cleaned is None:
-            continue
-        masked = _KEY_VALUE.sub(r"\1[redacted]", cleaned)
-        if "[redacted]" in masked and "[redacted]" not in line:
-            count += 1
-        out.append(masked)
+        count += int(redacted)
+        out.append(text)
     return out, count
 
 
@@ -1488,6 +1673,34 @@ NO_COMPOSE_FILES = "no_compose_files"
 NO_COMPOSE_FILES_HUMAN = "the stack was started from files devteam cannot match; stop it from its own folder"
 
 
+FILES_CHANGED = "files_changed"
+FILES_CHANGED_HUMAN = "the compose files changed since this stack started; restore them or stop it from its own folder"
+
+
+def _files_changed(stack, files):
+    """The files the stack's containers were started with when they differ from ``files``, else ``None``.
+
+    Compared as normalised sets (order does not matter) against the ``config_files`` label; with no label on any
+    container there is nothing to compare and the answer is ``None``.
+    """
+    current = frozenset(norm(f) or f for f in files)
+    started = [frozenset(norm(p) or p for p in row["config_label"].split(",") if p)
+               for row in stack.rows if row.get("config_label")]
+    differing = [labels for labels in started if labels and labels != current]
+    return sorted(differing[0]) if differing and files else None
+
+
+def _stopped_services(engine, stack):
+    """Services of ``stack`` that no longer have a container after a successful ``compose down`` (read afresh)."""
+    services = {r["service"] for r in stack.rows if r["service"]}
+    try:
+        left = {r["service"] for r in list_containers(pin=engine.pin)
+                if r["project"] == stack.project and r["wd_norm"] == stack.wd_norm}
+    except EnvError:
+        return sorted(services)
+    return sorted(services - left)
+
+
 def _unmatched(stack):
     """A stack below its root whose directory no discovery file of the root explains (ADR-0081: never act on it)."""
     return not stack.orphan and stack.wd_norm != stack.root_norm and not stack.config_files()
@@ -1528,19 +1741,23 @@ def cmd_stop(args, emitter):
                 body["failed"].append({"project": stack.project, "kind": "stack", "name": stack.project,
                                        "reason": _safe("no compose file found in the working directory")})
             continue
+        if _files_changed(stack, files) is not None:
+            body["skipped"].append({"project": stack.project, "kind": "stack", "name": stack.project, "reason": FILES_CHANGED,
+                                    "message": FILES_CHANGED_HUMAN})
+            continue
         args_ = ["compose", "-p", stack.project]
         for f in files:
             args_ += ["-f", f]
         done = run(args_ + ["down"], pin=engine.pin, timeout=DOWN_TIMEOUT, cwd=stack.wd_norm)
         if done.ok:
-            body["stopped"].append({"project": stack.project, "services": sorted({r["service"] for r in stack.rows if r["service"]})})
+            body["stopped"].append({"project": stack.project, "services": _stopped_services(engine, stack)})
         else:
             body["failed"].append({"project": stack.project, "kind": "stack", "name": stack.project,
                                    "reason": _safe("timeout" if done.timed_out else "compose down failed (exit {})".format(done.returncode))})
     human = "stopped: {}{}".format(", ".join(s["project"] for s in body["stopped"]) or "nothing",
                                    "; volumes kept" if body["stopped"] else "")
     if body["skipped"]:
-        human += "\nskipped: {}".format("; ".join("{} ({})".format(s["project"], NO_COMPOSE_FILES_HUMAN) for s in body["skipped"]))
+        human += "\nskipped: {}".format("; ".join("{} ({})".format(s["project"], s["message"]) for s in body["skipped"]))
     return body, human
 
 
@@ -2253,6 +2470,16 @@ def _prepare_up(ctx, engine, args):
     return target, config, digest, included
 
 
+def _root_file_risk(root):
+    """The ``root_file_ignored`` risk (no service): a mapping is in use while a compose file also sits at the root."""
+    found = discover(str(root))
+    base = _root_file(str(root))
+    if found["source"] != "mapped" or base is None:
+        return []
+    return [{"service": None, "flag": "root_file_ignored",
+             "detail": _safe("project.json maps {}; {} at the root is not used".format(", ".join(found["mapped"]), base), 500)}]
+
+
 def _reuse_risks(names):
     """The ``reuses_volumes`` risk (no service, listed first) for leftover volumes and networks of the name."""
     if not names:
@@ -2275,11 +2502,72 @@ def _config_changed():
                          details={"reason": "config_changed"})
 
 
+STREAM_LINE_LIMIT = 500
+STREAM_MAX_EVENTS = 5000
+STREAM_ENV = {"COMPOSE_PROGRESS": "plain", "COMPOSE_ANSI": "never", "BUILDKIT_PROGRESS": "plain"}
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+class _OutputSink:
+    """Turns the lines compose writes into ``output`` events: cleaned, redacted, cut, blank ones skipped, at most 5000 sent."""
+
+    def __init__(self, emitter):
+        self.emitter = emitter
+        self.emitted = 0
+        self.dropped = 0
+        self._inside = False
+
+    def overflow(self):
+        self.dropped += 1
+
+    def add(self, raw):
+        if not raw.strip():
+            return
+        if self.emitted >= STREAM_MAX_EVENTS:
+            self.dropped += 1
+            return
+        text = _CONTROL.sub("", _ANSI.sub("", raw))
+        line, self._inside, _ = _mask_line(text, self._inside, STREAM_LINE_LIMIT)
+        if line is None:
+            return
+        self.emitted += 1
+        self.emitter.stream({"event": "output", "line": line}, human=line)
+
+
+def _streamed(args, emitter, command):
+    """Run ``command(args, emitter, sink)``; with ``--stream`` its body is sent as the closing ``result`` event."""
+    if not getattr(args, "stream", False):
+        return command(args, emitter, None)
+    sink = _OutputSink(emitter)
+    body, human = command(args, emitter, sink)
+    body = dict(body, event="result", output_lines=sink.emitted, output_dropped=sink.dropped, ok=not body.get("failed"))
+    emitter.stream(body, human)
+    return body, human
+
+
+def _compose_call(sink, args_, *, pin, timeout, cwd):
+    if sink is None:
+        return run(args_, pin=pin, timeout=timeout, cwd=cwd)
+    return run_stream(args_, pin=pin, timeout=timeout, cwd=cwd, env=STREAM_ENV, on_line=sink.add, on_overflow=sink.overflow)
+
+
 def cmd_up(args, emitter):
+    if getattr(args, "stream", False) and not args.apply:
+        raise UsageError("--stream needs --apply: only a started stack has output to follow",
+                         hint="devteam docker up --apply --stream ...", details={"reason": "stream_requires_apply"})
+    return _streamed(args, emitter, _cmd_up)
+
+
+def cmd_down(args, emitter):
+    return _streamed(args, emitter, _cmd_down)
+
+
+def _cmd_up(args, emitter, sink):
     apply = bool(args.apply)
     if apply:
         _canonical_or_refuse(args, "up", True,
-                             "devteam docker up --apply --path {} --project <name> --expect <digest>".format(_safe(args.path or "<dir>", 200)))
+                             "devteam docker up --apply --path {} --project <name> --expect <digest> [--stream]".format(_safe(args.path or "<dir>", 200)))
         expect = _expect_digest(args)
     if args.project is not None and not PROJECT_RE.match(args.project):
         raise UsageError("invalid --project name {!r}".format(_safe(args.project, 60)))
@@ -2299,7 +2587,8 @@ def cmd_up(args, emitter):
                 working_dir=_safe(target["working_dir"], 500), worktree=target["worktree"],
                 config_files=[_safe(f, 500) for f in target["files"]], included_files=[_safe(f, 500) for f in included],
                 services=_up_services(config, target["rows"], target["project"], wd_norm),
-                risks=_reuse_risks(target["reused"]) + compose_risks(config, target["root"]), config_digest=digest)
+                risks=_reuse_risks(target["reused"]) + _root_file_risk(ctx.root) + compose_risks(config, target["root"]),
+                config_digest=digest)
     if not apply:
         return body, "{}: would start {} service(s) from {}".format(
             target["project"], len(body["services"]), target["working_dir"])
@@ -2308,8 +2597,8 @@ def cmd_up(args, emitter):
         raise _unknown_project(target["project"], [again["project"]])
     if digest_again != expect:
         raise _config_changed()
-    done = run(_compose_args(target["project"], target["files"]) + ["up", "-d"], pin=engine.pin,
-               timeout=UP_TIMEOUT, cwd=target["working_dir"])
+    done = _compose_call(sink, _compose_args(target["project"], target["files"]) + ["up", "-d"], pin=engine.pin,
+                         timeout=UP_TIMEOUT, cwd=target["working_dir"])
     if not done.ok:
         body["failed"].append({"project": target["project"], "kind": "stack", "name": target["project"],
                                "reason": _safe("timeout" if done.timed_out else "compose up failed (exit {})".format(done.returncode))})
@@ -2325,9 +2614,9 @@ def cmd_up(args, emitter):
     return body, "started: {}".format(", ".join(body["started"]) or "nothing")
 
 
-def cmd_down(args, emitter):
+def _cmd_down(args, emitter, sink):
     _canonical_or_refuse(args, "down", False,
-                         "devteam docker down --path {} --project <name>".format(_safe(args.path or "<dir>", 200)))
+                         "devteam docker down --path {} --project <name> [--stream]".format(_safe(args.path or "<dir>", 200)))
     if not PROJECT_RE.match(args.project):
         raise UsageError("invalid --project name {!r}".format(_safe(args.project, 60)))
     ctx = _open(args, need_bound=True)
@@ -2351,9 +2640,18 @@ def cmd_down(args, emitter):
     if fresh is None:
         return body, "{}: already down".format(stack.project)
     _refuse_shared(fresh.project, fresh.wd_norm, list_containers(pin=engine.pin))
-    done = run(_compose_args(stack.project, files) + ["down"], pin=engine.pin, timeout=DOWN_TIMEOUT, cwd=stack.wd_norm)
+    started_with = _files_changed(stack, files)
+    if started_with is not None:
+        raise ConflictError(
+            "the compose files changed since {} started; nothing was brought down".format(_safe(stack.project, 60)),
+            hint="Take it down from the files that started it, or restore the mapping in project.json.",
+            details={"reason": FILES_CHANGED, "project": stack.project,
+                     "started_with": [_safe(f, 500) for f in started_with], "current": [_safe(f, 500) for f in files]},
+        )
+    done = _compose_call(sink, _compose_args(stack.project, files) + ["down"], pin=engine.pin, timeout=DOWN_TIMEOUT,
+                         cwd=stack.wd_norm)
     if done.ok:
-        body["stopped"] = sorted({r["service"] for r in stack.rows if r["service"]})
+        body["stopped"] = _stopped_services(engine, stack)
     else:
         body["failed"].append({"project": stack.project, "kind": "stack", "name": stack.project,
                                "reason": _safe("timeout" if done.timed_out else "compose down failed (exit {})".format(done.returncode))})

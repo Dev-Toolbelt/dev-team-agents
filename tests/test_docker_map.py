@@ -113,6 +113,67 @@ class MapWriteTest(MapCase):
         self.assertEqual(project.load(self.app)["docker"]["compose_files"], ["infra/compose.yaml"])
 
 
+class MapStackRunningTest(MapCase):
+    def running(self):
+        self.compose_file(self.app)
+        self.save(containers=[ctr("web", "app", self.app)])
+
+    def test_changing_the_files_is_refused_while_this_checkouts_stack_runs_and_nothing_is_written(self):  # [spec:docker-integration#S98]
+        # Arrange
+        self.running()
+        rel = self.infra()
+        before = read_project(self.app)
+        # Act
+        body = self.mapped(rel, expect=4)
+        # Assert
+        self.assertEqual((body["details"]["reason"], body["details"]["projects"]), ("stack_running", ["app"]))
+        self.assertIn("devteam docker down", body["hint"])
+        self.assertEqual(read_project(self.app), before)
+
+    def test_clearing_is_refused_the_same_way_when_it_would_change_the_files(self):  # [spec:docker-integration#S98]
+        # Arrange
+        self.compose_file(self.app)
+        rel = self.infra()
+        self.mapped(rel)
+        self.save(containers=[ctr("web", "app", self.app, config_files=str(self.app / rel))])
+        # Act
+        body = self.mapped(clear=True, expect=4)
+        # Assert
+        self.assertEqual(body["details"]["reason"], "stack_running")
+        self.assertEqual(read_project(self.app)["docker"]["compose_files"], [rel])
+
+    def test_a_mapping_that_changes_nothing_is_written_even_while_the_stack_runs(self):  # [spec:docker-integration#S98]
+        # Arrange
+        self.compose_file(self.app)
+        self.save(containers=[ctr("web", "app", self.app)])
+        # Act
+        body = self.mapped("compose.yaml")
+        # Assert
+        self.assertEqual(body["stack_check"], "checked")
+
+    def test_a_worktree_stack_or_a_stopped_stack_does_not_block_the_write(self):  # [spec:docker-integration#S98]
+        # Arrange
+        self.compose_file(self.app)
+        wt = self.worktree()
+        rel = self.infra()
+        self.save(containers=[ctr("w", "app-wt-feat", wt), ctr("web", "app", self.app, state="exited")])
+        # Act
+        body = self.mapped(rel)
+        # Assert
+        self.assertEqual((body["stack_check"], body["mapped_files"]), ("checked", [rel]))
+
+    def test_without_an_engine_the_write_goes_ahead_and_says_the_check_was_skipped(self):  # [spec:docker-integration#S98]
+        # Arrange
+        self.running()
+        self.save(mode="down")
+        rel = self.infra()
+        # Act
+        body = self.mapped(rel)
+        # Assert
+        self.assertEqual(body["stack_check"], "skipped")
+        self.assertEqual(read_project(self.app)["docker"]["compose_files"], [rel])
+
+
 class MapRefusalTest(MapCase):
     def test_exit_2_reasons(self):
         # Arrange
@@ -192,12 +253,12 @@ class FilesSourceTest(MapCase):
     def test_root(self):
         # Arrange
         self.compose_file(self.app)
-        self.mapped(self.infra())
         # Act
         body = self.project_body()
         # Assert
-        self.assertEqual((body["files_source"], body["mapped_files"], body["candidates"]), ("root", [], []))
+        self.assertEqual((body["files_source"], body["mapped_files"], body["candidates"]), ("root", [], ["compose.yaml"]))
         self.assertEqual(body["config_files"], [str(self.app / "compose.yaml")])
+        self.assertEqual((body["files_in_use"], body["root_file"]), (["compose.yaml"], "compose.yaml"))
 
     def test_mapped(self):
         # Arrange
@@ -208,7 +269,7 @@ class FilesSourceTest(MapCase):
         # Assert
         self.assertEqual((body["files_source"], body["mapped_files"], body["has_compose"]), ("mapped", [rel], True))
         self.assertEqual(body["config_files"], [str(self.app / rel)])
-        self.assertEqual(body["candidates"], [])
+        self.assertEqual((body["files_in_use"], body["root_file"], body["candidates"]), ([rel], None, [rel]))
 
     def test_invalid_reports_the_error_and_never_falls_back(self):
         # Arrange
@@ -248,21 +309,48 @@ class FilesSourceTest(MapCase):
         self.assertEqual(plain, [str(self.app / rel), str(self.app / "docker-compose.override.yml")])
         self.assertEqual(isolated, plain + [str(self.app / "docker-compose.worktree.yml")])
 
-    def test_a_root_file_wins_over_the_mapping_and_an_invalid_mapping_yields_nothing(self):
+    def test_a_mapping_wins_over_the_root_file_and_an_invalid_mapping_never_falls_back(self):  # [spec:docker-integration#S97]
         # Arrange
-        self.mapped(self.infra())
+        rel = self.infra()
+        self.mapped(rel)
         self.compose_file(self.app)
         # Act
+        found = docker.discover(str(self.app))
+        body = self.project_body()
         # Assert
-        self.assertEqual(docker.discovery_files(str(self.app)), [str(self.app / "compose.yaml")])
-        (self.app / "compose.yaml").unlink()
+        self.assertEqual((found["source"], found["files"]), ("mapped", [str(self.app / rel)]))
+        self.assertEqual((body["files_source"], body["files_in_use"], body["root_file"]), ("mapped", [rel], "compose.yaml"))
         data = read_project(self.app)
         data["docker"] = {"compose_files": ["nope.yml"]}
         project.project_file(self.app).write_text(json.dumps(data), encoding="utf-8")
         self.assertEqual(docker.discovery_files(str(self.app)), [])
+        self.assertEqual(docker.discover(str(self.app))["source"], "invalid")
+        self.assertEqual(self.project_body()["files_in_use"], [])
+
+    def test_clearing_the_mapping_returns_to_the_root_file(self):  # [spec:docker-integration#S97]
+        # Arrange
+        self.mapped(self.infra())
+        self.compose_file(self.app)
+        # Act
+        self.mapped(clear=True)
+        # Assert
+        self.assertEqual(docker.discovery_files(str(self.app)), [str(self.app / "compose.yaml")])
 
 
 class CandidateTest(MapCase):
+    def test_root_files_come_first_and_are_listed_even_when_a_file_is_in_use(self):  # [spec:docker-integration#S99]
+        # Arrange
+        self.compose_file(self.app, name="docker-compose.yml")
+        self.compose_file(self.app)
+        rel = self.infra()
+        # Act
+        found = docker.scan_candidates(str(self.app))
+        body = self.project_body()
+        # Assert
+        self.assertEqual(found, ["compose.yaml", "docker-compose.yml", rel])
+        self.assertEqual(body["candidates"], found)
+        self.assertEqual(body["files_source"], "root")
+
     def test_candidates_are_found_one_level_deep_and_never_used(self):
         # Arrange
         a = self.infra(folder="infra")

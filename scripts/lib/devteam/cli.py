@@ -2659,9 +2659,11 @@ def build_parser():
     docker_up.add_argument("--apply", action="store_true", help="start; written as `docker up --apply ...`")
     docker_up.add_argument("--project", metavar="NAME", help="the stack to start (a worktree stack, or the previewed name)")
     docker_up.add_argument("--expect", metavar="DIGEST", help="with --apply: the config_digest of the preview just reviewed")
+    docker_up.add_argument("--stream", action="store_true", help="with --apply: send compose's output as it is written")
     docker_up.set_defaults(func=docker_module.cmd_up)
     docker_down = docker_leaf("down", help="bring one attributed stack down; volumes and images are kept")
     docker_down.add_argument("--project", required=True, metavar="NAME", help="the stack to bring down")
+    docker_down.add_argument("--stream", action="store_true", help="send compose's output as it is written")
     docker_down.set_defaults(func=docker_module.cmd_down)
     docker_clean = docker_leaf("clean", help="remove orphan worktree stacks (preview unless --apply)")
     docker_clean.add_argument("--apply", action="store_true", help="remove; written as `docker clean --apply ...`")
@@ -3002,11 +3004,16 @@ def build_parser():
 #: a failure included, is then one compact object (`Emitter.lines`).
 STREAMING_COMMANDS = frozenset({("notifications", "watch"), ("tasks", "watch"), ("workflow", "run")})
 
+#: Streaming only with `--stream`: `docker up --apply` and `docker down` send compose's output as JSON Lines.
+STREAM_FLAG_COMMANDS = frozenset({("docker", "up"), ("docker", "down")})
+
 
 def _looks_streaming(raw):
     """Whether argv names a streaming command, for failures raised before parsing ends."""
     words = [word for word in raw if not word.startswith("-")]
-    return any(tuple(words[i : i + 2]) in STREAMING_COMMANDS for i in range(len(words)))
+    pairs = [tuple(words[i : i + 2]) for i in range(len(words))]
+    return any(pair in STREAMING_COMMANDS for pair in pairs) or (
+        "--stream" in raw and any(pair in STREAM_FLAG_COMMANDS for pair in pairs))
 
 
 def resolved_command_path(parser, args):
@@ -3103,7 +3110,8 @@ def main(argv=None, stdout=None, stderr=None):
     # *write* removes the window where the gate silently is not there. The refusal
     # itself applies only to a command that writes.
     command_path = resolved_command_path(parser, args)
-    emitter.lines = command_path in STREAMING_COMMANDS
+    emitter.lines = command_path in STREAMING_COMMANDS or (
+        command_path in STREAM_FLAG_COMMANDS and bool(getattr(args, "stream", False)))
     try:
         declaration = compat.client_declaration(
             getattr(args, "client_schemas", None), os.environ

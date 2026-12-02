@@ -43,7 +43,8 @@ if argv[:1] in (["--context"], ["--host"]):
     pin, argv = argv[:2], argv[2:]
 with open(log_path, "a") as fh:
     fh.write(json.dumps({{"pin": pin, "args": argv, "cwd": os.getcwd(),
-                         "compose_orphans": os.environ.get("COMPOSE_REMOVE_ORPHANS")}}) + "\n")
+                         "compose_orphans": os.environ.get("COMPOSE_REMOVE_ORPHANS"),
+                         "env": {{k: os.environ.get(k) for k in ("COMPOSE_PROGRESS", "COMPOSE_ANSI", "BUILDKIT_PROGRESS")}}}}) + "\n")
 with open(state_path) as fh:
     st = json.load(fh)
 
@@ -60,6 +61,17 @@ def fail(message, code=1):
 
 def containers():
     return st.get("containers", [])
+
+
+def emit_output():
+    for line in st.get("compose_out", []):
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
+    for line in st.get("compose_err", []):
+        sys.stderr.write(line + "\n")
+        sys.stderr.flush()
+    if st.get("hang_after_output"):
+        time.sleep(st["hang_after_output"])
 
 
 head = argv[:2]
@@ -86,6 +98,7 @@ elif argv[0] == "compose" and "config" in argv:
     print(json.dumps(st["config"]))
 elif argv[0] == "compose" and "up" in argv:
     name = argv[argv.index("-p") + 1]
+    emit_output()
     if st.get("sleep_up"):
         time.sleep(st["sleep_up"])
     if st.get("up_exit", 0):
@@ -98,6 +111,7 @@ elif argv[0] == "compose" and "up" in argv:
     save()
 elif argv[0] == "compose" and "down" in argv:
     name = argv[argv.index("-p") + 1]
+    emit_output()
     if st.get("down_exit", 0):
         fail("compose down failed", st["down_exit"])
     st["containers"] = [c for c in containers() if c["project"] != name]
@@ -196,6 +210,12 @@ class CanonicalFormTest(unittest.TestCase):
         self.assertTrue(no(["docker", "clean", "--orphans", "--apply"], "clean", True))
         self.assertTrue(no(["docker", "clean"], "clean", True))
         self.assertTrue(no([], "stop", False))
+
+    def test_a_trailing_stream_flag_keeps_the_literal_forms(self):
+        """[spec:docker-integration#S91] [spec:docker-integration#S92]"""
+        self.assertTrue(docker.is_canonical_docker_write(["docker", "up", "--apply", "--path", "x", "--stream", "--json"], "up", True))
+        self.assertTrue(docker.is_canonical_docker_write(["docker", "down", "--path", "x", "--project", "a", "--stream"], "down", False))
+        self.assertFalse(docker.is_canonical_docker_write(["docker", "up", "--stream", "--apply"], "up", True))
 
 
 class EndpointTest(unittest.TestCase):
@@ -1884,6 +1904,152 @@ class DownTest(UpDownCase):
         self.save(containers=[ctr("main", "app", self.app)])
         code, body = self.cli("docker", "stop", "--path", str(self.app), "--json")
         self.assertEqual((code, body["stopped"]), (0, [{"project": "app", "services": ["web"]}]))
+
+
+class StreamTest(UpDownCase):
+    """`--stream`: compose's output as `output` events, then the usual body as one `result` event."""
+
+    def stream(self, *argv, json_out=True, patches=()):
+        import io
+        from devteam import cli as cli_module
+        out, err = io.StringIO(), io.StringIO()
+        with unittest.mock.patch.multiple(docker, **dict(patches)):
+            code = cli_module.main(list(argv) + (["--json"] if json_out else []), stdout=out, stderr=err)
+        text = out.getvalue()
+        events = [json.loads(line) for line in text.splitlines() if line.strip()] if json_out else []
+        return code, events, text, err.getvalue()
+
+    def up_stream(self, *extra, project="app", **kw):
+        return self.stream("docker", "up", "--apply", "--path", str(self.app), "--project", project,
+                           "--expect", self.digest(), "--stream", *extra, **kw)
+
+    def down_stream(self, project="app", **kw):
+        return self.stream("docker", "down", "--path", str(self.app), "--project", project, "--stream", **kw)
+
+    def test_up_sends_each_line_compose_writes_then_the_up_body_as_the_result(self):
+        """[spec:docker-integration#S91]"""
+        self.compose_file(self.app)
+        self.save(compose_out=["Creating network", "Container web Started"], compose_err=["warning: slow disk"],
+                  up_creates=[ctr("web", "app", self.app)])
+        code, events, _, _ = self.up_stream()
+        self.assertEqual(code, 0, events)
+        self.assertEqual([e["event"] for e in events], ["output", "output", "output", "result"])
+        self.assertEqual([e["line"] for e in events[:3]], ["Creating network", "Container web Started", "warning: slow disk"])
+        self.assertTrue(all(e["ok"] is True for e in events))
+        result = events[-1]
+        self.assertEqual((result["started"], result["applied"], result["project"]), (["web"], True, "app"))
+        self.assertEqual((result["output_lines"], result["output_dropped"]), (3, 0))
+        (call,) = self.compose_up_calls()
+        self.assertEqual(call["args"], ["compose", "-p", "app", "-f", str(self.app / "compose.yaml"), "up", "-d"])
+        self.assertEqual(call["env"], {"COMPOSE_PROGRESS": "plain", "COMPOSE_ANSI": "never", "BUILDKIT_PROGRESS": "plain"})
+        self.assertEqual(call["compose_orphans"], "false")
+
+    def test_a_failed_up_streams_its_output_and_keeps_the_exit_code_of_the_plain_run(self):
+        """[spec:docker-integration#S91]"""
+        self.compose_file(self.app)
+        self.save(compose_out=["pulling"], up_exit=1)
+        code, events, _, _ = self.up_stream()
+        self.assertEqual(code, 1)
+        self.assertEqual(events[-1]["event"], "result")
+        self.assertEqual(events[-1]["failed"][0]["reason"], "compose up failed (exit 1)")
+
+    def test_a_compose_up_past_its_timeout_still_delivers_what_it_wrote_and_is_killed(self):
+        """[spec:docker-integration#S91]"""
+        self.compose_file(self.app)
+        self.save(compose_out=["building"], hang_after_output=5)
+        code, events, _, _ = self.up_stream(patches={"UP_TIMEOUT": 1})
+        self.assertEqual(code, 1)
+        self.assertEqual(events[0]["line"], "building")
+        self.assertEqual(events[-1]["failed"][0]["reason"], "timeout")
+
+    def test_up_with_stream_needs_apply(self):
+        """[spec:docker-integration#S91] [spec:docker-integration#S94]"""
+        self.compose_file(self.app)
+        code, events, text, _ = self.stream("docker", "up", "--path", str(self.app), "--stream")
+        self.assertEqual(code, 2)
+        self.assertEqual(len(text.splitlines()), 1)
+        self.assertEqual(events[0]["details"]["reason"], "stream_requires_apply")
+        self.assertFalse(events[0]["ok"])
+        self.assertEqual(self.writes(), [])
+
+    def test_down_sends_each_line_compose_writes_then_the_down_body_as_the_result(self):
+        """[spec:docker-integration#S92]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("web", "app", self.app)], compose_out=["Container web Stopping", "Container web Removed"])
+        code, events, _, _ = self.down_stream()
+        self.assertEqual(code, 0, events)
+        self.assertEqual([e["event"] for e in events], ["output", "output", "result"])
+        self.assertEqual(events[-1]["stopped"], ["web"])
+        self.assertTrue(events[-1]["volumes_kept"])
+        (call,) = self.writes()
+        self.assertEqual(call["args"][-1], "down")
+        self.assertEqual(call["env"]["COMPOSE_PROGRESS"], "plain")
+
+    def test_without_json_the_lines_are_plain_text_then_the_summary(self):
+        """[spec:docker-integration#S91] [spec:docker-integration#S92]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("web", "app", self.app)], compose_out=["Container web Stopping"])
+        code, _, text, _ = self.down_stream(json_out=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(text.splitlines(), ["Container web Stopping", "stopped: web; volumes kept"])
+
+    def test_lines_lose_escapes_and_controls_hide_secrets_are_cut_and_blank_ones_skipped(self):
+        """[spec:docker-integration#S93]"""
+        self.compose_file(self.app)
+        long = "x" * 900
+        self.save(containers=[ctr("web", "app", self.app)], compose_out=[
+            "\u001b[31mred\u001b[0m text\u0007\u0000", "", "   ", "DB_PASSWORD=hunter2-not-real", long,
+            "-----BEGIN PRIVATE KEY-----", "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC", "-----END PRIVATE KEY-----", "after"])
+        code, events, text, _ = self.down_stream()
+        self.assertEqual(code, 0)
+        lines = [e["line"] for e in events if e["event"] == "output"]
+        self.assertEqual(lines[0], "red text")
+        self.assertEqual(lines[1], "DB_PASSWORD=[redacted]")
+        self.assertEqual(len(lines[2]), docker.STREAM_LINE_LIMIT)
+        self.assertEqual(lines[3:], ["[redacted]"] * 3 + ["after"])
+        for leaked in ("hunter2", "MIIEvQ", "\u001b"):
+            self.assertNotIn(leaked, text)
+
+    def test_more_than_the_cap_is_counted_not_sent(self):
+        """[spec:docker-integration#S93]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("web", "app", self.app)], compose_out=["l{}".format(i) for i in range(7)])
+        code, events, _, _ = self.down_stream(patches={"STREAM_MAX_EVENTS": 3})
+        self.assertEqual(code, 0)
+        self.assertEqual([e["line"] for e in events if e["event"] == "output"], ["l0", "l1", "l2"])
+        self.assertEqual((events[-1]["output_lines"], events[-1]["output_dropped"]), (3, 4))
+
+    def test_a_refusal_before_compose_starts_is_one_compact_line_with_the_plain_exit_code(self):
+        """[spec:docker-integration#S94]"""
+        self.compose_file(self.app)
+        for argv, expected, reason in (
+            (("docker", "down", "--path", str(self.app), "--project", "nope", "--stream"), 2, "unknown_project"),
+            (("docker", "up", "--apply", "--path", str(self.app), "--project", "app", "--expect", "0" * 64, "--stream"), 4, "config_changed"),
+        ):
+            with self.subTest(reason=reason):
+                code, events, text, _ = self.stream(*argv)
+                self.assertEqual(code, expected, text)
+                self.assertEqual(len(text.splitlines()), 1)
+                self.assertEqual((events[0]["ok"], events[0]["details"]["reason"]), (False, reason))
+        self.assertEqual(self.writes(), [])
+
+    def test_a_non_canonical_stream_write_is_still_refused(self):
+        """[spec:docker-integration#S94]"""
+        self.compose_file(self.app)
+        code, events, text, _ = self.stream("--json", "docker", "down", "--path", str(self.app), "--project", "app", "--stream", json_out=False)
+        self.assertEqual(code, 2, text)
+        self.assertEqual(self.writes(), [])
+
+    def test_the_stream_flag_changes_nothing_when_absent(self):
+        """[spec:docker-integration#S91]"""
+        self.compose_file(self.app)
+        self.save(containers=[ctr("web", "app", self.app)], compose_out=["noise"])
+        code, body = self.cli("docker", "down", "--path", str(self.app), "--project", "app", "--json")
+        self.assertEqual(code, 0)
+        self.assertNotIn("event", body)
+        self.assertNotIn("output_lines", body)
+        (call,) = self.writes()
+        self.assertEqual(call["env"]["COMPOSE_PROGRESS"], None)
 
 
 class StatusPortsTest(DockerCliCase):
