@@ -3,6 +3,7 @@ parsers, the outcome rules and the child-process handling."""
 
 import json
 import os
+import signal
 import shutil
 import subprocess
 import sys
@@ -287,10 +288,14 @@ class LaunchMapTests(unittest.TestCase):
             self.assertTrue(rule.startswith("Read("), "nothing but reading is ever allowed ahead of an approval")
 
     def test_a_store_path_the_rule_syntax_could_misread_gets_no_rule_at_all(self):
+        # The secrets directory sits under the same home and would stop the run
+        # (tests/test_headless_secrets_rule.py); a plain one keeps this test on the core's rules.
+        plain = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, plain, ignore_errors=True)
         for name in ("a*b", "a)b", "a[b]", "a?b", "a{b}"):
             home = Path(tempfile.mkdtemp()) / name
             self.addCleanup(shutil.rmtree, home.parent, ignore_errors=True)
-            with self.subTest(home=name):
+            with self.subTest(home=name), mock.patch.object(headless, "_secrets_dir", return_value=plain / "secrets"):
                 permissions, _, _ = self._claude_permissions(home)
                 self.assertNotIn("allow", permissions, "narrower, never broader: the read stays refused")
                 self.assertNotIn("additionalDirectories", permissions)
@@ -942,11 +947,112 @@ class RunCommandTests(unittest.TestCase):
             return headless._spawn_process([sys.executable, script], cwd, env)
         return spawn
 
-    def _run(self, script, should_stop=lambda: False, timeout=30, provider="claude"):
+    def _run(self, script, should_stop=lambda: False, timeout=30, provider="claude", spawn=None):
         return headless.run_command(
             provider, "layout", ["docs/a b.md"], self.cwd, self.events.append, should_stop,
-            spawn=self._spawn_for(script), timeout=timeout,
+            spawn=spawn or self._spawn_for(script), timeout=timeout,
         )
+
+    def _terminate_process(self, pid):
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+            kernel32.OpenProcess.restype = wintypes.HANDLE
+            kernel32.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
+            kernel32.TerminateProcess.restype = wintypes.BOOL
+            kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+            kernel32.CloseHandle.restype = wintypes.BOOL
+            handle = kernel32.OpenProcess(0x0001, False, pid)
+            if handle:
+                try:
+                    kernel32.TerminateProcess(handle, 1)
+                finally:
+                    kernel32.CloseHandle(handle)
+            return
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+    def _assert_process_stopped(self, pid, timeout=5):
+        """Assert that a descendant no longer runs without using os.kill on Windows."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if os.name == "nt":
+                import ctypes
+                from ctypes import wintypes
+
+                kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+                kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+                kernel32.OpenProcess.restype = wintypes.HANDLE
+                kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+                kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+                kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+                kernel32.CloseHandle.restype = wintypes.BOOL
+                handle = kernel32.OpenProcess(0x1000, False, pid)
+                if not handle:
+                    if ctypes.get_last_error() == 87:  # ERROR_INVALID_PARAMETER: PID no longer exists.
+                        return
+                    self.fail("could not query descendant process %s" % pid)
+                try:
+                    code = wintypes.DWORD()
+                    if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != 259:
+                        return
+                finally:
+                    kernel32.CloseHandle(handle)
+            else:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    return
+                proc_state = Path("/proc/%s/stat" % pid)
+                try:
+                    if proc_state.exists() and proc_state.read_text().split()[2] == "Z":
+                        return
+                except OSError:
+                    return
+            time.sleep(0.05)
+        self.fail("descendant process %s is still running" % pid)
+
+    def _run_with_descendant(self, body, stop_when_ready=False, **kwargs):
+        pid_file = Path(self.cwd) / "descendant.pid"
+        script = _child_script(self.cwd, body % repr(str(pid_file)))
+        cleanup = {"pid": None}
+
+        def cleanup_descendant():
+            if cleanup["pid"] is not None:
+                self._terminate_process(cleanup["pid"])
+
+        def spawn(argv, cwd, env):
+            proc = headless._spawn_process([sys.executable, script], cwd, env)
+            deadline = time.monotonic() + 5
+            try:
+                while time.monotonic() < deadline:
+                    try:
+                        pid = int(pid_file.read_text())
+                    except (OSError, ValueError):
+                        time.sleep(0.01)
+                        continue
+                    cleanup["pid"] = pid
+                    self.addCleanup(cleanup_descendant)
+                    return proc
+            except Exception:
+                headless._terminate(proc)
+                raise
+            headless._terminate(proc)
+            self.fail("provider process did not publish its descendant PID")
+
+        if stop_when_ready:
+            kwargs["should_stop"] = lambda: cleanup["pid"] is not None
+        result = self._run(script, spawn=spawn, **kwargs)
+        pid = cleanup["pid"]
+        self.assertIsNotNone(pid, "provider process did not record its descendant")
+        self._assert_process_stopped(pid)
+        cleanup["pid"] = None
+        return result
 
     def test_a_session_that_fails_on_sign_in_ends_with_the_steps_to_sign_in(self):
         script = _child_script(self.cwd, """
@@ -1027,6 +1133,68 @@ class RunCommandTests(unittest.TestCase):
             result = self._run(script, timeout=120)
         self.assertEqual(result["status"], "done")
         self.assertLess(time.monotonic() - began, 20)
+
+    def test_normal_completion_terminates_a_pipe_holding_descendant(self):
+        result = self._run_with_descendant("""
+            import json, os, subprocess, sys
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            pid_path = %s
+            with open(pid_path + ".tmp", "w") as handle:
+                handle.write(str(child.pid))
+            os.replace(pid_path + ".tmp", pid_path)
+            print(json.dumps({"type": "result", "is_error": False,
+                              "result": "<!-- unattended-result: done -->"}), flush=True)
+        """)
+        self.assertEqual(result["status"], "done")
+
+    @unittest.skipUnless(os.name == "nt", "Job Object cleanup after normal completion is Windows-specific")
+    def test_normal_completion_terminates_a_pipe_releasing_descendant_on_windows(self):
+        result = self._run_with_descendant("""
+            import json, os, subprocess, sys
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            pid_path = %s
+            with open(pid_path + ".tmp", "w") as handle:
+                handle.write(str(child.pid))
+            os.replace(pid_path + ".tmp", pid_path)
+            print(json.dumps({"type": "result", "is_error": False,
+                              "result": "<!-- unattended-result: done -->"}), flush=True)
+        """)
+        self.assertEqual(result["status"], "done")
+
+    def test_timeout_terminates_a_descendant(self):
+        result = self._run_with_descendant("""
+            import os, subprocess, sys, time
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            pid_path = %s
+            with open(pid_path + ".tmp", "w") as handle:
+                handle.write(str(child.pid))
+            os.replace(pid_path + ".tmp", pid_path)
+            time.sleep(60)
+        """, timeout=5)
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("time limit", result["message"])
+
+    def test_cancellation_terminates_a_descendant(self):
+        result = self._run_with_descendant("""
+            import os, subprocess, sys, time
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            pid_path = %s
+            with open(pid_path + ".tmp", "w") as handle:
+                handle.write(str(child.pid))
+            os.replace(pid_path + ".tmp", pid_path)
+            time.sleep(60)
+        """, stop_when_ready=True)
+        self.assertEqual(result, {"status": "failed", "message": "stopped"})
+
+    def test_descendant_check_rejects_a_running_process(self):
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        try:
+            with self.assertRaises(AssertionError):
+                self._assert_process_stopped(process.pid, timeout=0.1)
+        finally:
+            self._terminate_process(process.pid)
+            process.wait(timeout=5)
 
     def test_timeout_terminates_the_child(self):
         script = _child_script(self.cwd, """
