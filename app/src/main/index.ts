@@ -31,6 +31,7 @@ import { hardenContents, hardenSession, resolveDevServer, trustedHandler, window
 import { createFileLog, describeError, type FileLog } from './logFile.js';
 import { CODE_SIGNED } from './build-info.js';
 import { NotificationCenter, type NativeNotice } from './notifications.js';
+import { registerAppLanguageIpc } from './appLanguageIpc.js';
 import { registerNotificationIpc } from './notificationIpc.js';
 import { TaskBoard, saveBoardSettings } from './taskBoard.js';
 import { registerTaskBoardIpc } from './taskBoardIpc.js';
@@ -806,6 +807,8 @@ function onReady(): void {
     writeClipboard: (text) => clipboard.writeText(text),
     log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
   });
+
+  registerAppLanguageIpc({ trustedRenderer: RENDERER_TARGET, userDataDir: app.getPath('userData') });
 
   registerNotificationIpc({
     trustedRenderer: RENDERER_TARGET,

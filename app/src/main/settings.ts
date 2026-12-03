@@ -21,6 +21,7 @@ import { join } from 'node:path';
 
 import { replaceFile } from '../cli/replaceFile.js';
 import { BOARD_SETTING_BOUNDS, type BoardSettings } from '../shared/api.js';
+import { APP_LANGUAGE_CHOICES, type AppLanguageChoice } from '../shared/i18n/index.js';
 import { isEmptyFolders, normalizeProjectFolders, NO_FOLDERS, type ProjectFolders } from '../shared/projectFolders.js';
 
 export const SETTINGS_FILE_NAME = 'settings.json';
@@ -62,6 +63,8 @@ export interface AppSettings {
    * preference: it says what this app has shown this user, not how the framework behaves.
    */
   readonly onboardingCompleted: boolean;
+  /** The interface language the user picked; anything unusable reads as auto and is never a problem. */
+  readonly appLanguage: AppLanguageChoice;
 }
 
 export const DEFAULT_BOARD_SETTINGS: BoardSettings = Object.freeze({
@@ -115,6 +118,10 @@ function readProjectNames(value: unknown): Readonly<Record<string, string>> {
   return out;
 }
 
+function readAppLanguage(value: unknown): AppLanguageChoice {
+  return APP_LANGUAGE_CHOICES.find((choice) => choice === value) ?? 'auto';
+}
+
 export async function readSettings(userDataDir: string): Promise<AppSettings> {
   const path = join(userDataDir, SETTINGS_FILE_NAME);
   let raw: string;
@@ -131,16 +138,17 @@ export async function readSettings(userDataDir: string): Promise<AppSettings> {
       board: DEFAULT_BOARD_SETTINGS,
       projectFolders: NO_FOLDERS,
       onboardingCompleted: false,
+      appLanguage: 'auto',
     };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    return { cliPath: undefined, path, problem: `is not valid JSON: ${String(error)}`, projectNames: NO_NAMES, openAtLogin: false, board: DEFAULT_BOARD_SETTINGS, projectFolders: NO_FOLDERS, onboardingCompleted: false };
+    return { cliPath: undefined, path, problem: `is not valid JSON: ${String(error)}`, projectNames: NO_NAMES, openAtLogin: false, board: DEFAULT_BOARD_SETTINGS, projectFolders: NO_FOLDERS, onboardingCompleted: false, appLanguage: 'auto' };
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { cliPath: undefined, path, problem: 'is not a JSON object', projectNames: NO_NAMES, openAtLogin: false, board: DEFAULT_BOARD_SETTINGS, projectFolders: NO_FOLDERS, onboardingCompleted: false };
+    return { cliPath: undefined, path, problem: 'is not a JSON object', projectNames: NO_NAMES, openAtLogin: false, board: DEFAULT_BOARD_SETTINGS, projectFolders: NO_FOLDERS, onboardingCompleted: false, appLanguage: 'auto' };
   }
   const record = parsed as Record<string, unknown>;
   // Read independently of the `cliPath` checks below, so a bad `cliPath` never costs the
@@ -153,12 +161,14 @@ export async function readSettings(userDataDir: string): Promise<AppSettings> {
   // Same rule as `openAtLogin`: only a literal `true` is "done", so a damaged value runs the wizard again.
   const onboardingCompleted = record['onboardingCompleted'] === true;
 
+  const appLanguage = readAppLanguage(record['appLanguage']);
+
   const value = record['cliPath'];
-  if (value === undefined) return { cliPath: undefined, path, problem: undefined, projectNames, openAtLogin, board, projectFolders, onboardingCompleted };
+  if (value === undefined) return { cliPath: undefined, path, problem: undefined, projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage };
   if (typeof value !== 'string' || value.trim() === '') {
-    return { cliPath: undefined, path, problem: '`cliPath` is not a non-empty string', projectNames, openAtLogin, board, projectFolders, onboardingCompleted };
+    return { cliPath: undefined, path, problem: '`cliPath` is not a non-empty string', projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage };
   }
-  return { cliPath: value.trim(), path, problem: undefined, projectNames, openAtLogin, board, projectFolders, onboardingCompleted };
+  return { cliPath: value.trim(), path, problem: undefined, projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage };
 }
 
 /**
@@ -210,6 +220,11 @@ export async function writeOnboardingCompleted(userDataDir: string): Promise<voi
   await writeSettings(userDataDir, () => ({ onboardingCompleted: true }));
 }
 
+/** Record the interface language choice. The caller validates the value first. */
+export async function writeAppLanguage(userDataDir: string, appLanguage: AppLanguageChoice): Promise<void> {
+  await writeSettings(userDataDir, () => ({ appLanguage }));
+}
+
 /** Record the board's thresholds. The caller validates with `boardSettingsProblem` first. */
 export async function writeBoardSettings(userDataDir: string, board: BoardSettings): Promise<void> {
   await writeSettings(userDataDir, () => ({ board }));
@@ -240,7 +255,7 @@ let writeChain: Promise<unknown> = Promise.resolve();
  */
 function writeSettings(
   userDataDir: string,
-  patchFrom: (current: AppSettings) => Partial<Pick<AppSettings, 'projectNames' | 'openAtLogin' | 'board' | 'projectFolders' | 'onboardingCompleted'>>,
+  patchFrom: (current: AppSettings) => Partial<Pick<AppSettings, 'projectNames' | 'openAtLogin' | 'board' | 'projectFolders' | 'onboardingCompleted' | 'appLanguage'>>,
 ): Promise<void> {
   const run = writeChain.then(() => writeSettingsNow(userDataDir, patchFrom));
   // The chain continues past a failure; the failure itself still reaches this caller.
@@ -250,7 +265,7 @@ function writeSettings(
 
 async function writeSettingsNow(
   userDataDir: string,
-  patchFrom: (current: AppSettings) => Partial<Pick<AppSettings, 'projectNames' | 'openAtLogin' | 'board' | 'projectFolders' | 'onboardingCompleted'>>,
+  patchFrom: (current: AppSettings) => Partial<Pick<AppSettings, 'projectNames' | 'openAtLogin' | 'board' | 'projectFolders' | 'onboardingCompleted' | 'appLanguage'>>,
 ): Promise<void> {
   const path = join(userDataDir, SETTINGS_FILE_NAME);
   const current = await readSettings(userDataDir);
@@ -258,20 +273,34 @@ async function writeSettingsNow(
     throw new Error(`${path} ${current.problem}; not overwriting it`);
   }
   const patch = patchFrom(current);
-  const payload: Record<string, unknown> = {};
-  if (current.cliPath !== undefined) payload['cliPath'] = current.cliPath;
-  payload['projectNames'] = patch.projectNames ?? current.projectNames;
-  const openAtLogin = patch.openAtLogin ?? current.openAtLogin;
-  if (openAtLogin) payload['openAtLogin'] = true;
+  // Start from the file as found so keys this build does not know survive the write.
+  const payload = await readRawRecord(path);
+  const setOrDrop = (key: string, keep: boolean, value: unknown): void => {
+    if (keep) payload[key] = value;
+    else delete payload[key];
+  };
+  setOrDrop('projectNames', true, patch.projectNames ?? current.projectNames);
+  setOrDrop('openAtLogin', patch.openAtLogin ?? current.openAtLogin, true);
   // Only a departure from the default is written, so a file that never customised the
   // board stays exactly as it was.
   const board = patch.board ?? current.board;
-  if (board.staleAfterMinutes !== DEFAULT_BOARD_SETTINGS.staleAfterMinutes) payload['boardStaleAfterMinutes'] = board.staleAfterMinutes;
-  if (board.doneRetentionHours !== DEFAULT_BOARD_SETTINGS.doneRetentionHours) payload['boardDoneRetentionHours'] = board.doneRetentionHours;
-  if (board.directTodoTtlHours !== DEFAULT_BOARD_SETTINGS.directTodoTtlHours) payload['boardDirectTodoTtlHours'] = board.directTodoTtlHours;
+  setOrDrop('boardStaleAfterMinutes', board.staleAfterMinutes !== DEFAULT_BOARD_SETTINGS.staleAfterMinutes, board.staleAfterMinutes);
+  setOrDrop('boardDoneRetentionHours', board.doneRetentionHours !== DEFAULT_BOARD_SETTINGS.doneRetentionHours, board.doneRetentionHours);
+  setOrDrop('boardDirectTodoTtlHours', board.directTodoTtlHours !== DEFAULT_BOARD_SETTINGS.directTodoTtlHours, board.directTodoTtlHours);
   const projectFolders = patch.projectFolders ?? current.projectFolders;
-  if (!isEmptyFolders(projectFolders)) payload['projectFolders'] = projectFolders;
-  if (patch.onboardingCompleted ?? current.onboardingCompleted) payload['onboardingCompleted'] = true;
+  setOrDrop('projectFolders', !isEmptyFolders(projectFolders), projectFolders);
+  setOrDrop('onboardingCompleted', patch.onboardingCompleted ?? current.onboardingCompleted, true);
+  const appLanguage = patch.appLanguage ?? current.appLanguage;
+  setOrDrop('appLanguage', appLanguage !== 'auto', appLanguage);
 
   await replaceFile(path, `${JSON.stringify(payload, null, 2)}\n`);
+}
+
+/** The file's top-level object as found, or empty when there is none. Only called once readSettings found no problem. */
+async function readRawRecord(path: string): Promise<Record<string, unknown>> {
+  try {
+    return { ...(JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>) };
+  } catch {
+    return {};
+  }
 }

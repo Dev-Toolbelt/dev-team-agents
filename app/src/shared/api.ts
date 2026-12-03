@@ -15,6 +15,7 @@ import type { ProjectFolders, ProjectFoldersAnswer } from './projectFolders.js';
 import type { Provider } from './providers.js';
 import type { FileOpenMode } from './fileKinds.js';
 import type { AuthGateMode, AuthProvider } from './accountRules.js';
+import type { AppLanguageChoice, UiLanguage } from './i18n/index.js';
 
 export type { ProjectFolders, ProjectFoldersAnswer, AuthGateMode, AuthProvider };
 
@@ -3225,6 +3226,22 @@ export interface WorkflowArtifacts {
   readonly artifacts: readonly WorkflowArtifact[];
 }
 
+/** The app language as the main process holds it (app-language-setting contract). */
+export interface AppLanguageState {
+  readonly choice: AppLanguageChoice;
+  readonly resolved: UiLanguage;
+  /** The first preferred system language, or an empty string when the system lists none. */
+  readonly systemLanguage: string;
+  /** The system locale, for regional formats and never for the translator. */
+  readonly regionalLocale: string;
+  /** The build-time launch lock. */
+  readonly enabled: boolean;
+}
+
+export type AppLanguageAnswer =
+  | { readonly ok: true; readonly state: AppLanguageState }
+  | { readonly ok: false; readonly message: string };
+
 /** The channel names, shared so main and preload cannot disagree about a string. */
 export const CHANNELS = {
   buildInfo: 'devteam:build-info',
@@ -3245,6 +3262,9 @@ export const CHANNELS = {
   startProject: 'devteam:start-project',
   launchFirstTask: 'devteam:launch-first-task',
   installTools: 'devteam:install-tools',
+  appLanguage: 'devteam:app-language',
+  setAppLanguage: 'devteam:set-app-language',
+  appLanguageChanged: 'devteam:app-language-changed',
   onboardingState: 'devteam:onboarding-state',
   completeOnboarding: 'devteam:complete-onboarding',
   projectNames: 'devteam:project-names',

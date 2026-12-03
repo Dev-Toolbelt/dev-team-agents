@@ -20,6 +20,7 @@ import * as shell from './shell.js';
 import * as tray from './tray.js';
 
 export type AppLanguageChoice = 'auto' | 'en' | 'pt-BR';
+export const APP_LANGUAGE_CHOICES: readonly AppLanguageChoice[] = ['auto', 'en', 'pt-BR'];
 export type UiLanguage = 'en' | 'pt-BR';
 
 /** Build-time launch lock: while false the interface stays English whatever the choice. */
