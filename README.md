@@ -139,11 +139,11 @@ Both install for your user only, put `devteam` on your PATH and install the fram
 | Manage your global Claude / Codex / opencode skills | `devteam skills list\|show\|install\|remove` |
 | Connect GitHub, Jira and Cloudflare accounts | `devteam integration connect github\|jira\|cloudflare`, test, disconnect, config |
 | See every agent task across bound projects (the app's Board reads the same) | `devteam tasks list\|watch` |
-| See one session's agent tree with duration, model, tokens, bounded prompt excerpts and available review detail | `devteam tasks trace <session>` |
-| Search a project's sessions, turns and agent tree as one graph, including explicit review dispositions when recorded (the app's Canvas reads the same) | `devteam tasks graph --project <id>` |
+| See one session's agent tree with duration, model, tokens, estimated list-price cost, bounded prompt excerpts and available review detail | `devteam tasks trace <session>` |
+| Search a project's sessions, turns and agent tree as one graph, including tokens, estimated list-price cost and explicit review dispositions when recorded (the app's Canvas reads the same) | `devteam tasks graph --project <id>` |
 | See which sprint tasks are ready, blocked or claimed, and the waves their dependencies imply | `devteam backlog ready` |
 | Check a sprint file's dependency graph (cycles, unknown ids, out-of-order waves) | `devteam backlog lint` |
-| See cost and reliability per agent and command, with suggestions you decide | `devteam insights report` |
+| See cost and reliability per agent and command, or a project's dashboard aggregates, with suggestions you decide | `devteam insights report` · `devteam insights report --project <id>` |
 | See which Docker stacks belong to which checkout, start or take down one stack (a worktree's included), stop this checkout's stacks, and remove orphaned worktree stacks (preview first) | `devteam docker status` · `devteam docker up` (previews; add `--apply` to start, and `--stream` to see Compose's output as it runs) · `devteam docker down` (`--stream` likewise) · `devteam docker stop` · `devteam docker clean --orphans` (previews; add `--apply` to remove; `/devteam:down orphans` runs the same preview) |
 | Read a checkout's worktrees, branches, pull requests, staged and unstaged changes, and commit log (read-only) | `devteam git worktrees` · `devteam git status` · `devteam git branches` · `devteam git log` · `devteam git prs` (each takes `--path`; add `--json` for the app's contract) |
 | Create a client site project and run its steps unattended: repository, briefing, SEO guide, content map, logo kit, design system, social share image, layouts, the client's approval, prototype, implementation plan (the app's **New project** does the same) | `devteam workflow run static-site [--option cms=nuvicms]`, then `devteam workflow answer approval --choice <id>` and `run --resume` (`list`, `preflight`, `status`, `artifact`, `export`) |

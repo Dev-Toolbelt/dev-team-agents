@@ -44,3 +44,11 @@ The execution trace (ADR-0041) records, per agent spawn, its status, duration, t
 | Ask an LLM to read raw traces and propose improvements | Costly, not reproducible, and its claims carry no evidence the user can check |
 | Apply low-risk suggestions automatically (e.g. effort `low`) | Effort overrides the session's level and changes cost and quality for every user (CLAUDE.md, Effort is deliberately sparse); it must stay a reviewed change |
 | Store dismissals per project, machine-local | A dismissal is a user decision about a shared agent; it would reappear on every other machine and project |
+
+## Amendment — 2026-12-02: project metrics are a bounded read projection
+
+Under ADR-0088, `insights report --project` may add a `project_metrics` projection for the desktop
+app: summary, bounded rankings, adaptive trend buckets, status/provider/model/agent aggregates,
+percentiles, cache savings and coverage. It does not change optimization suggestions, store a new
+record or send data away. Unknown and partial pricing stays out of fully priced rankings, and the
+projection returns aggregates instead of the raw trace history.

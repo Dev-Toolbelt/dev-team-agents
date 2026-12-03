@@ -48,3 +48,11 @@ The task board was the obvious base, since it already captures every agent spawn
 | Store the tree (parent pointers resolved at write time) | A parent's runtime id often arrives after its children's spawns (background launches); deriving on read is order-independent, like the board's own derived state |
 | Count tokens on every tool call | Adds a write to the hottest hook path; the provider already keeps cumulative usage per agent |
 | A `trace/` directory at the state-dir root | Would need a new `MACHINE_LOCAL_RECORDS` entry with a name no user directory carries; nesting under `task-board/` inherits the classification |
+
+## Amendment — 2026-12-02: request-level model usage can carry a price snapshot
+
+ADR-0088 extends a span additively with provider-qualified request/model usage segments and the
+effective API-list rates captured when usage settles. The existing aggregate model and usage fields
+remain readable and writable for compatibility. A legacy span is never mutated by a read; current
+catalog pricing is an explicitly approximate projection. Trace location, lock discipline, retention
+and provider-owned usage sources are unchanged.

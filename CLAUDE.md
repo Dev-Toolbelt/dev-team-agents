@@ -388,6 +388,10 @@ The CLI's `--json` output is the desktop app's public API (ADR-0011); an output 
 breaking change. The contract is swept across every subcommand by `tests/test_json_contract.py`,
 discovering commands from the real parser rather than a hardcoded list.
 
+Project cost estimates, their coverage states and the bounded desktop projection are defined in
+[`docs/specs/project-cost-metrics-contract.md`](docs/specs/project-cost-metrics-contract.md) and
+recorded by ADR-0088; keep provider-specific capture additive to that contract.
+
 → See [`CLAUDE-md/cli.md`](CLAUDE-md/cli.md) for the store layout, bind modes, the command table,
 the `--json` contract and exit codes, and the contributor rules.
 **Accounts** ([ADR-0029](docs/development/adrs/0029-mandatory-accounts-owned-by-the-cli-licensed-through-a-signed-offline-entitlement.md)): a signed-in account gates the CLI, `warn` then `enforce`; see [`CLAUDE-md/cli.md`](CLAUDE-md/cli.md) § Account.

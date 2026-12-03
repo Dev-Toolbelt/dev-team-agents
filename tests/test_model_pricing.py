@@ -27,7 +27,7 @@ class ModelPricingTests(unittest.TestCase):
     def test_snapshot_is_decimal_string_and_cache_savings_is_explicit(self):
         """[spec:project-cost-metrics#S2]"""
         value = {"model": "gpt-test", "usage": {"input": 1000000, "output": 0, "cache_read": 1000000, "cache_write": 0},
-                 "usage_segments": [{"provider": "codex", "model": "gpt-test", "usage": {"input": 1000000, "output": 0, "cache_read": 1000000, "cache_write": 0}, "price_snapshot": model_pricing.snapshot("codex", "gpt-test")}]} 
+                 "usage_segments": [{"provider": "codex", "model": "gpt-test", "usage": {"input": 1000000, "output": 0, "cache_read": 1000000, "cache_write": 0}, "price_snapshot": model_pricing.snapshot("codex", "gpt-test")}]}
         cost = model_pricing.cost(value, "codex")
         self.assertEqual(cost["state"], "known")
         self.assertIsInstance(cost["known_usd"], str)
@@ -131,4 +131,3 @@ class ModelPricingTests(unittest.TestCase):
                 "tiers": [{}] * (model_pricing.MAX_PRICE_TIERS + 1)}}}}, handle)
         os.utime(path, (time.time() + 2, time.time() + 2))
         self.assertIsNone(model_pricing.snapshot("codex", "gpt-test", 1000))
-

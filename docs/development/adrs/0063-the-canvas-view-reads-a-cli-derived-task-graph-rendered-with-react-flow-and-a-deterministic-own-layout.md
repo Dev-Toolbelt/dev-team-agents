@@ -160,3 +160,11 @@ The outline reuses the graph's provider/status/role presentation maps and filter
 preserving matching ancestors and ARIA tree metadata. Card duration, token and finding figures are
 non-wrapping; lower-priority model and mode text truncate first. No new dependency or graph layout
 algorithm is introduced.
+
+## Amendment — 2026-12-02: estimated cost remains CLI-owned graph data
+
+Under ADR-0088 and `docs/specs/project-cost-metrics.md`, activity, turn and session graph records may
+carry additive list-price estimates, coverage and bounded model breakdowns. The renderer formats and
+explains those fields but never resolves a tariff or sums business totals. Missing, partial and legacy
+pricing remain explicit states and never render as an exact zero. The existing subscription, debounce,
+polling, retention and deterministic layout are unchanged.

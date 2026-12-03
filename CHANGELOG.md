@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Desktop app 0.8.0 adds project cost metrics.** Metrics is the first project tab, with completed-activity averages and p50/p90, all-status token and list-price cost totals, coverage, time trend, failed or interrupted cost, provider/model distribution, cache savings, the five most expensive fully priced completed activities, and usage by agent. Canvas shows the same estimated cost for an activity, its group and its session alongside tokens. Costs use public API list prices, preserve a per-request rate snapshot for new usage, label legacy current-catalog estimates, and keep partial or unknown pricing out of zero-valued totals and rankings.
+
+### JSON contract
+
+**Contract version: `1` → `1` (unchanged).** Execution traces add optional provider/model usage segments and list-rate snapshots; task graphs add optional cost aggregates at activity, group and session levels; `devteam insights report --project <id> --json` adds the bounded `project_metrics` projection. Existing fields and commands are unchanged.
+
 ---
 
 ## [2.53.0] - 2026-12-02

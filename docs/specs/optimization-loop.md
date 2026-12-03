@@ -88,7 +88,7 @@ Runs `devteam --json insights report` and presents the metrics and suggestions. 
 ### Out of Scope
 - Applying any change automatically
 - Judging answer quality (LLM-as-judge)
-- A desktop-app view; it can consume `--json` later
+- Applying optimization suggestions from the desktop dashboard; project metrics consume additive `--json` only
 - Sending metrics off the machine
 
 ### Dependencies
@@ -97,3 +97,4 @@ Runs `devteam --json insights report` and presents the metrics and suggestions. 
 
 ### Amendment Log
 - 2026-10-19 | main conversation | Review windows grouped per provider; accepted suggestions land in a project override or upstream feedback in a bound project; the dismissal lock is machine-local | Branch review findings (architect A1, A2, A6)
+- 2026-12-02 | software-architect (project cost metrics) | `insights report --project` gains an additive bounded `project_metrics` projection; optimization suggestions and existing aggregates remain unchanged | Approved `project-cost-metrics.md` S4-S10 and ADR-0087
