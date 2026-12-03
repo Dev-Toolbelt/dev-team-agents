@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shutil
 import time
@@ -65,11 +66,13 @@ RULE_ENTRIES = "entries"
 RULE_LINES = "lines"
 RULE_KEYS = "keys"
 RULE_REPLACE = "replace"
+RULE_NEWER = "newer"
 _RULE_LABELS = {
     RULE_ENTRIES: "entries joined",
     RULE_LINES: "lines joined",
     RULE_KEYS: "keys joined",
     RULE_REPLACE: "replaced",
+    RULE_NEWER: "newer record kept",
 }
 
 #: Dated ``## `` entries, newest first: both sides' entries are kept.
@@ -83,6 +86,21 @@ LINE_SUFFIXES = (".jsonl",)
 #: decisions (``preferences.json``) joined key by key would be a third document neither
 #: side wrote. Anything not named here still refuses.
 KEY_RECORDS = ("state.json", "notifications-seen.json", "command-usage.json")
+#: One record per session directly under the memory root's ``task-board/``
+#: (``tasks.py``), each holding the whole state of its session, so the copy with the
+#: later stamp supersedes the other and nothing is lost by keeping only it. The
+#: comparison is ``updated_at``, then ``last_seen_at`` (missing counts as 0). An exact
+#: tie keeps the project's copy. A missing, non-numeric or non-finite ``updated_at``,
+#: or a non-numeric or non-finite ``last_seen_at``, refuses.
+NEWER_RECORD_DIRS = ("task-board",)
+#: The live copy replaces the stale one. The queue holds only unsent anonymous events
+#: and a flush stamp; the anonymous ID is persisted in ``state.json``
+#: (``telemetry_anon_id``, joined by RULE_KEYS), so replacing the queue loses at most
+#: events that were never sent.
+REPLACE_RECORDS = ("telemetry-queue.json",)
+#: The queue's event cap: ``QUEUE_MAX_EVENTS`` in ``scripts/helpers/telemetry-send.sh``.
+#: A project copy holding more is not a queue that script wrote, so it is not replaced.
+QUEUE_MAX_EVENTS = 100
 #: A file larger than this on either side is not merged. The project directory is a
 #: checkout, so its sizes are whatever a repository put there, and a merge holds both
 #: files in memory.
@@ -237,7 +255,11 @@ def _merge_rule(rel, source, target):
             # A dot directory is not a marker: `.git/config` or `.obsidian/app.json`
             # under the memory directory is somebody's tree, and nothing here knows it.
             return None
-        if paths.is_marker_record(name):
+        if len(parts) == 1 and name in REPLACE_RECORDS:
+            if not _valid_queue(source):
+                return None
+            rule = RULE_REPLACE
+        elif paths.is_marker_record(name):
             # A cache, a stamp or a session marker: the live copy replaces the stale one.
             rule = RULE_REPLACE
         elif name in ENTRY_RECORDS:
@@ -250,6 +272,13 @@ def _merge_rule(rel, source, target):
             rule = RULE_LINES
         elif name in KEY_RECORDS:
             rule = RULE_KEYS
+        elif (
+            tuple(part.lower() for part in parts[:-1]) == NEWER_RECORD_DIRS
+            and name.endswith(".json")
+        ):
+            if _newer_side(source, target) is None:
+                return None
+            rule = RULE_NEWER
         else:
             return None
         _merged(rule, source, target)
@@ -260,10 +289,65 @@ def _merge_rule(rel, source, target):
     return rule
 
 
+def _is_finite_number(value):
+    """Whether ``value`` is a real, finite number (an int too large for a float is not)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _stamps(path):
+    """``(updated_at, last_seen_at)`` of a task-board record, or raise ``ValueError``."""
+    data = _object(path)
+    values = []
+    for key in ("updated_at", "last_seen_at"):
+        value = data.get(key, 0 if key == "last_seen_at" else None)
+        if not _is_finite_number(value):
+            raise ValueError("no usable {}".format(key))
+        values.append(value)
+    return tuple(values)
+
+
+def _valid_queue(path):
+    """Whether ``path`` is shaped like the queue ``telemetry-send.sh`` writes."""
+    try:
+        data = _object(path)
+    except (OSError, ValueError, RecursionError):
+        return False
+    events = data.get("events")
+    if not isinstance(events, list) or len(events) > QUEUE_MAX_EVENTS:
+        return False
+    if not all(isinstance(event, dict) for event in events):
+        return False
+    if "last_flush" in data:
+        if not _is_finite_number(data["last_flush"]):
+            return False
+    return True
+
+
+def _newer_side(source, target):
+    """``"source"`` or ``"target"`` for the later record, ``None`` when a record is unusable.
+
+    An exact tie keeps the project's copy (``source``): it is the live one (ADR-0072)."""
+    try:
+        mine, theirs = _stamps(source), _stamps(target)
+    except ValueError:
+        return None
+    return "target" if theirs > mine else "source"
+
+
 def _merged(rule, source, target):
     """The bytes ``target`` holds after ``source`` is merged into it under ``rule``."""
     if rule == RULE_REPLACE:
         return Path(source).read_bytes()
+    if rule == RULE_NEWER:
+        side = _newer_side(source, target)
+        if side is None:
+            raise ValueError("no later record")
+        return Path(source if side == "source" else target).read_bytes()
     if rule == RULE_ENTRIES:
         return _join_entries(_text(source), _text(target)).encode("utf-8")
     if rule == RULE_LINES:
