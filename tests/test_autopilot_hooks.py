@@ -808,15 +808,22 @@ class AlwaysOnGuardTest(HookCase):
         "grep -n x scripts/hooks/pre-tool-use/05b-autopilot-guard.sh 2>/dev/null",
         "cd /work/.worktrees/feat/autopilot-demo && python3 -m unittest x 2>&1",
         "git -C /work/.worktrees/feat/autopilot-demo worktree add -b x ../y main 2>&1",
+        "cp f /work/.worktrees/feat/autopilot-overnight-runs/x.txt", "ls scripts/hooks/autopilot-permission.sh 2>&1",
+        "cp a.md docs/autopilot-guide.md",
     )
     STILL_REFUSED = (
         "echo x > {state}/autopilot-runs/r.json", "rm -r {state}/autopilot-runs", "cp f autopilot-runs/",
         "echo x | tee autopilot-runs/x",
+        # a name built after `autopilot-` once quotes are stripped, and a glob split across words
+        "python3 -c \"open(base+'/autopilot-'+'runs/r.json','w')\"", "echo x > /st/'autopilot-' 'runs'/r.json",
+        "python3 -c \"open('/st/autopilot-%s/r.json' % x, 'w')\"", "D=runs; echo x > /st/autopilot-$D/r.json",
+        "d=autopilot-; rm -r ${{d}}runs", "rm -rf $(echo autopilot-)runs", "x=autopilot-; cp f ${{x}}runs/",
+        "cd /st/autopilot-r* && echo x > run.json", "find /st -name 'autopilot-r*' -exec cp f {{}}/run.json \\;",
+        "ls -d /st/autopilot-r* | xargs -I{{}} cp f {{}}/run.json", "cp f /st/autopilot-ru?/r.json",
     )
 
     def test_commands_that_only_name_an_autopilot_path_pass_and_the_records_stay_refused_with_and_without_a_run(self):
-        fixtures = dict.fromkeys(providers.ALL_PROVIDERS, True)
-        self.assertEqual(set(fixtures), set(SHELL_SHAPES))
+        self.assertEqual(set(providers.ALL_PROVIDERS), set(SHELL_SHAPES))
         for active in (False, True):
             if active:
                 self.started()
