@@ -60,6 +60,42 @@ class NewAdrTitleEscapingTest(unittest.TestCase):
             self.assertEqual(len(created), 1, res.stdout)
             self.assertIn(title, created[0].read_text(encoding="utf-8"))
 
+    def _slug(self, title: str) -> tuple[str, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp)
+            scripts = proj / "scripts"
+            (proj / "templates").mkdir()
+            scripts.mkdir()
+            shutil.copy(ROOT / "scripts" / "new-adr.sh", scripts / "new-adr.sh")
+            shutil.copy(ROOT / "templates" / "adr-template.md", proj / "templates")
+            res = subprocess.run(
+                ["bash", str(scripts / "new-adr.sh"), title], cwd=proj,
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            created = list(proj.rglob("0*-*.md"))
+            self.assertEqual(len(created), 1, res.stdout)
+            stem = created[0].stem
+            return stem.split("-", 1)[1], created[0].read_text(encoding="utf-8")
+
+    def test_long_multiword_title_is_capped_on_a_word_boundary(self) -> None:
+        title = " ".join(["decision"] * 30)
+        slug, body = self._slug(title)
+        self.assertLessEqual(len(slug), 80)
+        self.assertFalse(slug.endswith("-"))
+        self.assertEqual(set(slug.split("-")), {"decision"})
+        self.assertIn(title, body)
+
+    def test_single_long_word_is_hard_cut_at_80(self) -> None:
+        title = "a" * 120
+        slug, body = self._slug(title)
+        self.assertEqual(slug, "a" * 80)
+        self.assertIn(title, body)
+
+    def test_short_title_slug_is_unchanged(self) -> None:
+        slug, _ = self._slug("Use Postgres")
+        self.assertEqual(slug, "use-postgres")
+
 
 class PreferencesMirrorTest(unittest.TestCase):
     def setUp(self) -> None:
