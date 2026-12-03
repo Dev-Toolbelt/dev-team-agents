@@ -1,5 +1,12 @@
 import js from '@eslint/js';
+import { readFileSync } from 'node:fs';
+
 import tseslint from 'typescript-eslint';
+
+import i18n from './eslint-rules/index.mjs';
+
+// Areas whose text is not in the catalog yet; a task removes its area's line when it migrates it.
+const i18nBaseline = JSON.parse(readFileSync(new URL('./i18n-baseline.json', import.meta.url), 'utf8')).areas;
 
 export default tseslint.config(
   { ignores: ['dist/**', 'release/**', 'node_modules/**'] },
@@ -50,6 +57,11 @@ export default tseslint.config(
       '@typescript-eslint/no-unsafe-assignment': 'off',
       '@typescript-eslint/no-unnecessary-type-assertion': 'off',
     },
+  },
+  {
+    files: ['src/**/*.ts', 'src/**/*.tsx'],
+    plugins: { i18n },
+    rules: { 'i18n/no-untranslated-text': ['error', { baseline: i18nBaseline }] },
   },
   {
     files: ['test/**/*.ts', 'test/fixtures/**/*.mjs', 'scripts/**/*.mjs'],

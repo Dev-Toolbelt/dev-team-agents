@@ -1,4 +1,4 @@
-/** The preferences screens' text. Portuguese is empty until its sprint fills it; the translator shows English meanwhile. */
+/** The preferences screens' text. An empty `ptBR` value falls back to the `en` text. */
 
 export const en = {
   'preferences.appLanguage.unavailable': 'The app language cannot be changed in this build.',
