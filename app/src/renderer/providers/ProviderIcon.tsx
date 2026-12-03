@@ -5,6 +5,8 @@ import { cn } from '@/lib/utils';
 import type { Provider } from '../../shared/providers.js';
 import claudeLogo from '../logo/providers/claude.svg';
 import codexLogo from '../logo/providers/codex.svg';
+import githubLogo from '../logo/providers/github.svg';
+import googleLogo from '../logo/providers/google.svg';
 import opencodeLogo from '../logo/providers/opencode.svg';
 
 // Keyed by `Provider` so a provider added to the CLI fails the typecheck here; looked up by
@@ -86,5 +88,33 @@ export function ProviderIcon({
       )}
       {withLabel ? <span>{label}</span> : null}
     </span>
+  );
+}
+
+// The sign-in providers of the account screens (ADR-0029): not AI providers, so they are
+// deliberately outside `Provider`; the account screens print the name beside the mark.
+const AUTH_PROVIDER_LABELS: Readonly<Record<string, string>> = { google: 'Google', github: 'GitHub' };
+
+/** Brand name of a sign-in provider; anything else comes back as given. */
+export function authProviderLabel(provider: string): string {
+  return Object.hasOwn(AUTH_PROVIDER_LABELS, provider) ? (AUTH_PROVIDER_LABELS[provider] as string) : provider;
+}
+
+const AUTH_PROVIDER_MARKS: Readonly<Record<'google' | 'github', { readonly url: string; readonly invertInDark: boolean }>> = {
+  google: { url: googleLogo, invertInDark: false },
+  github: { url: githubLogo, invertInDark: true },
+};
+
+/** The official mark of a sign-in provider, decorative: the button next to it carries the name. */
+export function AuthProviderMark({ provider, className }: { provider: 'google' | 'github'; className?: string }) {
+  const mark = AUTH_PROVIDER_MARKS[provider];
+  return (
+    <img
+      src={mark.url}
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      className={cn('size-[18px] shrink-0 object-contain', mark.invertInDark && 'dark:invert', className)}
+    />
   );
 }

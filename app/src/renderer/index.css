@@ -66,6 +66,8 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-brand-panel: var(--brand-panel);
+  --color-brand-warm-grey: var(--brand-warm-grey);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-info: var(--info);
@@ -110,6 +112,9 @@
   --brand-orange-dark: oklch(0.483 0.125 44.2);   /* #964217 */
   --brand-ivory: oklch(0.962 0.007 80.7);         /* #F5F2ED */
   --brand-warm-grey: oklch(0.827 0.015 74.4);     /* #CCC5BC */
+
+  /* The login screen's brand panel: graphite, and darker than the window in the dark scheme. */
+  --brand-panel: var(--brand-graphite);
 
   --background: oklch(0.985 0 0);
   --foreground: var(--brand-graphite);
@@ -164,6 +169,7 @@
        eyeballed: at the brand's own L 0.601 it reaches only 4.35:1 on this background,
        while 0.72 gives 7.14:1 against it and 7.43:1 for the near-black text on top.
        L 0.78 would be brighter still but falls outside the sRGB gamut at this chroma. */
+    --brand-panel: oklch(0.15 0.008 304);
     --primary: oklch(0.72 0.149 45.5);
     --primary-foreground: oklch(0.16 0 0);
     --secondary: oklch(0.27 0 0);
@@ -267,5 +273,60 @@
 
   .no-drag {
     -webkit-app-region: no-drag;
+  }
+}
+
+/* Account screens: the login brand panel's waves. Three layers of one path, each twice as
+   wide as the panel and slid by half its width (a seamless loop), moved with translate3d only. */
+@keyframes account-wave {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.account-wave {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 200%;
+  fill: var(--brand-orange);
+  animation: account-wave 34s linear infinite;
+  will-change: transform;
+}
+
+.account-wave-1 {
+  height: 38%;
+  opacity: 0.14;
+}
+
+.account-wave-2 {
+  height: 30%;
+  opacity: 0.2;
+  animation-duration: 26s;
+  animation-direction: reverse;
+}
+
+.account-wave-3 {
+  height: 22%;
+  opacity: 0.3;
+  animation-duration: 20s;
+}
+
+/* Spinners on the account screens keep turning under reduced motion, only slowly; the
+   waves are decoration and stop. */
+.account-spin {
+  animation: spin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-wave {
+    animation: none;
+  }
+
+  .account-spin {
+    animation-duration: 3s;
   }
 }
