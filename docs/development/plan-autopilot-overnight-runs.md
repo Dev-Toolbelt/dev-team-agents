@@ -1,4 +1,4 @@
-**Status:** In progress — steps 1–11 implemented on branch `feat/autopilot-overnight-runs` (d9b57cb..9e57873, base `main` @ 6ffc0bf); step 12 scoped review and the final re-review ran, their fixes in progress (§ Scoped review outcome, § Final review outcome); the live provider checks of ADR-0089 § 10 pending
+**Status:** In progress — steps 1–11 implemented on branch `feat/autopilot-overnight-runs` and the three review-fix rounds done (§ Scoped review outcome, § Final review outcome); the branch is rebased onto `main` @ 8b5f29d (HEAD 219f11e, 60 commits; evidence 89b44ca, f788c0a, ceb103c, fa2bbe5, 219f11e); the autopilot ADR is ADR-0089 (main took 0086, 0087 and 0088); a guard fix (always-on refusal of read-only commands on paths containing `autopilot-`) and a scoped review are in progress; the live Claude Code overnight check is pending and blocks the merge
 
 ## Plan — Autopilot: autonomous overnight runs with a deferred-decisions log
 
@@ -140,13 +140,19 @@ B1–B6 are closed by the contract recorded in ADR-0089 § 13: the always-on ref
 
 ### Definition of Done
 - [ ] ADR-0089 Accepted and indexed, phase 2 reserved; ADR-0073 and ADR-0080 amended
-- [ ] Autopilot rules live only in the autopilot skill; the Canonical Rule Homes row added
+- [x] Autopilot rules live only in the autopilot skill; the Canonical Rule Homes row added
 - [ ] sprint, architect and fullstack enter autopilot after the attended approval and pre-flight; `--attended` and `Run attended` keep today's behaviour
 - [ ] A question, an approval prompt or an early `Stop` yields a log entry and continued work on each provider, or is documented as degraded
 - [ ] Class C is never auto-answered; push/merge/publish refused unless pre-authorized; merge/deploy/release always
 - [ ] Only the user's typed command or chosen option arms a session; tests cover both and refuse injected markers
 - [ ] `devteam autopilot report` works from the record alone; `review` accepts, changes and reverts entries
-- [ ] `autopilot-runs` in `MACHINE_LOCAL_RECORDS` and mirrors; `--json` contract test passes
-- [ ] Lints and scoped tests pass; tests iterate `ALL_PROVIDERS`
-- [ ] README, README.pt-BR, `docs/`, `CLAUDE-md/`, CHANGELOG updated
+- [x] `autopilot-runs` in `MACHINE_LOCAL_RECORDS` and mirrors; `--json` contract test passes
+- [x] Lints and scoped tests pass; tests iterate `ALL_PROVIDERS` (review run: 827 Python and 40 JS tests passed before the rebase)
+- [x] README, README.pt-BR, `docs/`, `CLAUDE-md/`, CHANGELOG updated
 - [ ] Scoped review returned and its fixes landed
+
+### Deviations
+- **Routing block v5.** The always-loaded routing block was bumped to v5 because it is how "work overnight" requests reach `/devteam:autopilot`.
+- **Generic routing-marker version check.** The check is generalized and ADR-0065 is amended to match. This is a general cleanup, kept on this branch by the user's choice.
+- **Moved to `fix/vendored-only-skill-paths`.** Sixteen commits fix vendored-only `.dev-team-agents/skills/` paths, opencode protected paths, the Commit Rule upgrade and the CLAUDE.md temp-file rewrite. They live on that branch, not here. The test "routing loop lists every provider" moved back into `tests/test_planning_routing.py` because it checks the routing work.
+- **ADR renumbered 0086 → 0089.** Main took 0086, 0087 and 0088 in the meantime; commit fa2bbe5 carries the renumber.
