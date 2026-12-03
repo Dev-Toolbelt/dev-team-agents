@@ -824,7 +824,7 @@ def _plan_info(root, plan):
     except OSError as exc:
         raise UsageError("cannot read the plan {}: {}".format(plan, exc)) from exc
     try:
-        shown = str(path.resolve().relative_to(Path(root).resolve()))
+        shown = path.resolve().relative_to(Path(root).resolve()).as_posix()
     except ValueError:
         shown = str(path.resolve())
     return {"path": _line(shown), "sha256": digest}
