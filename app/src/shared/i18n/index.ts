@@ -45,18 +45,38 @@ export function resolveUiLanguage(
   return (systemLanguages[0] ?? '').toLowerCase().startsWith('pt') ? 'pt-BR' : 'en';
 }
 
-const AREAS: readonly { en: Readonly<Record<string, string>>; ptBR: Readonly<Record<string, string>> }[] = [
+interface AreaTables {
+  readonly en: Readonly<Record<string, string>>;
+  readonly ptBR: Readonly<Record<string, string>>;
+}
+
+const AREAS: readonly AreaTables[] = [
   about, account, board, catalog, dialog, git, integrations, menu,
   notification, onboarding, preferences, projects, shell, tray,
 ];
+
+/** Key to the area that owns it. A key in two areas is a mistake, caught when the module loads. */
+const OWNERS: ReadonlyMap<string, AreaTables> = (() => {
+  const owners = new Map<string, AreaTables>();
+  for (const area of AREAS) {
+    for (const key of Object.keys(area.en)) {
+      if (owners.has(key)) throw new Error('Translation key "' + key + '" is defined in two areas');
+      owners.set(key, area);
+    }
+  }
+  return owners;
+})();
+
+/** Shown for a key no area defines: visible, English, and neither blank nor a raw key (S9). */
+const MISSING_TEXT = '[missing text]';
 
 export function createTranslator(language: UiLanguage): Translate {
   return (key, vars) => {
     const count = vars?.['count'];
     const form = typeof count === 'number' ? new Intl.PluralRules(language).select(count) : undefined;
     const name = form !== undefined && form !== 'one' ? 'other' : form;
-    const picked = name !== undefined && findText(`${key}.${name}`) !== undefined ? `${key}.${name}` : key;
-    return fill(findText(picked, language) ?? '', vars);
+    const picked = name !== undefined && OWNERS.has(`${key}.${name}`) ? `${key}.${name}` : key;
+    return fill(findText(picked, language) ?? MISSING_TEXT, vars);
   };
 }
 
@@ -68,7 +88,7 @@ function fill(value: string, vars: Readonly<Record<string, string | number>> | u
 }
 
 function findText(key: string, language: UiLanguage = 'en'): string | undefined {
-  const area = AREAS.find((a) => key in a.en);
+  const area = OWNERS.get(key);
   if (area === undefined) return undefined;
   const translated = language === 'pt-BR' ? area.ptBR[key] : undefined;
   return translated !== undefined && translated !== '' ? translated : area.en[key];

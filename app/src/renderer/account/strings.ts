@@ -5,12 +5,12 @@
  */
 
 import { CODE_LENGTH, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS } from '../../shared/accountRules.js';
-import { createTranslator } from '../../shared/i18n/index.js';
+import { createTranslator, type UiLanguage } from '../../shared/i18n/index.js';
 import type { en } from '../../shared/i18n/account.js';
 
 export type StringKey = keyof typeof en;
 
-export type Locale = 'en' | 'pt-BR';
+export type Locale = UiLanguage;
 
 export function localeFrom(language: string | undefined): Locale {
   return (language ?? '').toLowerCase().startsWith('pt') ? 'pt-BR' : 'en';

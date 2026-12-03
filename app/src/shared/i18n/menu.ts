@@ -1,4 +1,4 @@
-/** The app-defined native menu items' text. Portuguese is empty until its sprint fills it; the translator shows English meanwhile. */
+/** The app-defined native menu items' text. An empty `ptBR` value falls back to the `en` text. */
 
 export const en = {
   'menu.about': 'About {app}',

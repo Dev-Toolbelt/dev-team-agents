@@ -1,4 +1,4 @@
-/** The tray menu's text. Portuguese is empty until its sprint fills it; the translator shows English meanwhile. */
+/** The tray menu's text. An empty `ptBR` value falls back to the `en` text. */
 
 export const en = {
   'tray.open': 'Open {app}',
