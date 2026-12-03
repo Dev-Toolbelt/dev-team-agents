@@ -2,7 +2,8 @@
 
 **Date:** 2026-10-02  
 **Status:** Accepted  
-**Deciders:** dev-team-agents maintainers
+**Deciders:** dev-team-agents maintainers  
+**Applies to:** `app/src/renderer/App.tsx`, `app/src/renderer/account/AccountGate.tsx`, `app/src/renderer/account/AccountContext.tsx`, `scripts/lib/devteam/auth_oauth.py`, `scripts/lib/devteam/auth_oauth_page.py`  
 
 ## Context
 
@@ -625,3 +626,58 @@ access control.
   seam set in the default store sees the real record as signed out instead of reaching the real session.
   Signing in under that seam replaces the default store's `account-session.json`; the real token stays
   under the plain reference, untouched, and the real CLI then needs one new sign-in.
+
+### 2026-12-03 — the desktop app enforces the account gate in every `gate_mode`
+
+**Decision.** The desktop app blocks access without an active account in every `gate_mode`, `warn`
+included. Only signed-up, active users use the desktop tool; this is a product decision. The CLI's own
+gate is unchanged: in `warn` it still announces and lets the command run (§ 3).
+
+**What changed.**
+- Signed out: the app shows only the sign-in screen, full-window, with no header, tabs, banner or footer.
+- Not entitled (`trial_expired`, `banned`, an invalid entitlement): the Blocked screen, in the same
+  full-window layout, with **Check again** and **Sign out**.
+- Offline with a valid cached entitlement: the app opens as before; the CLI answers from its cache (§ 4).
+- Offline with no valid token, or past the offline window: the Blocked screen, because only an online
+  check can clear it.
+- The status could not be checked (the CLI failed, a lock conflict, an unreadable config): the Blocked
+  screen with **Check again** only. There is no account state to sign out of, so it offers no
+  **Sign out**.
+- A single failed background re-check keeps the previous entitled view; the initial check fails closed.
+- The app's `warn` banner is removed; a user who reaches the app has a usable entitlement.
+- The header controls (notification bell, account menu) render only when the app is unlocked.
+- The app's own startup, no-CLI and load-error screens show while no CLI is resolved. Once the CLI is
+  found, the gate takes precedence over them.
+
+**Consequences.**
+- A failed initial status check now locks the app until **Check again** succeeds, where `warn` used to
+  let it open. A CLI bug in `auth check` therefore blocks app users at start-up; the CLI itself still
+  runs in `warn`.
+- A load step that fails after the CLI is found is not reported by the load-error screen while the
+  gate is closed; **Check again** retries the account check only.
+- The app and the CLI now differ in `warn`: the CLI announces, the app blocks. The bullet in § 3 that
+  says the app renders its own banner in `warn` no longer holds for the app.
+- This is client-side enforcement like the rest of the gate, so § 8 applies unchanged: it makes the
+  default path licensed and can be removed by a determined user.
+
+### 2026-12-03 — the OAuth callback page is branded and localized
+
+**Decision.** The page the loopback listener returns to the browser (§ A, item 6) carries the brand and
+speaks the user's language. It stays static and inert; item 6 is amended accordingly.
+
+**What changed.**
+- The response's CSP is `default-src 'none'; style-src 'sha256-<hash of its own style block>';
+  img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`, replacing
+  `default-src 'none'`. `Cache-Control: no-store`, `Referrer-Policy: no-referrer` and
+  `X-Content-Type-Options: nosniff` are unchanged.
+- The logo is embedded as a data URI. The page has no script and loads no external resource.
+- The language is `en` or `pt`, picked from `Accept-Language` against a fixed whitelist (default `en`).
+  The text comes from a fixed catalog; nothing from the request is echoed into the page. It still
+  contains no token and no code.
+- The page lives in `scripts/lib/devteam/auth_oauth_page.py`; `auth_oauth.py` sends it with the
+  headers above. *Test:* header assertions on the response, including the style hash.
+
+**Consequences.**
+- The style hash is computed from the style block, so an edit to the style cannot fall out of the CSP.
+- security-specialist reviewed the change with no blocking findings.
+- Provider-neutral: the page is served by the CLI, the same for every provider.
