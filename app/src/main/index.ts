@@ -23,6 +23,7 @@ import { GATED_COMMANDS, ackNotification, collectOldVersions, listTasks, project
 import { registerIpc } from './ipc.js';
 import { createSecretClipboard, settleSecretClipboard } from './secretClipboard.js';
 import { installCli, runBrewProcess, runInstallerProcess } from './cliInstaller.js';
+import { parseProjectMetricsRequest } from './projectMetricsRequest.js';
 import { launchInTerminal, startDetached } from './firstTaskLauncher.js';
 import { runMachineFix } from './machineFix.js';
 import { windowSize } from './windowSize.js';
@@ -719,13 +720,15 @@ function onReady(): void {
   ipcMain.handle(
     CHANNELS.projectMetrics,
     trustedHandler(RENDERER_TARGET, async (_event, raw: unknown) => {
-      if (typeof raw !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(raw)) {
+      const request = parseProjectMetricsRequest(raw);
+      if (request === 'project') {
         return { ok: false, kind: 'usage', message: 'That project id is not valid.', exitCode: null, command: 'devteam insights report', durationMs: 0 };
       }
+      if (request === 'range') return { ok: false, kind: 'usage', message: 'The trend dates are not valid.', exitCode: null, command: 'devteam insights report', durationMs: 0 };
       const ctx = await ipc.context();
       return ctx === null
         ? { ok: false, kind: 'unavailable', message: 'No devteam CLI was found.', exitCode: null, command: 'devteam insights report', durationMs: 0 }
-        : projectMetrics(ctx, raw);
+        : projectMetrics(ctx, request.projectId, request.range);
     }),
   );
 

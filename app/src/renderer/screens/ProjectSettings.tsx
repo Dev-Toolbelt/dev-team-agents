@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Info, RotateCcw, Undo2 } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -19,9 +19,10 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Hint } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { ErrorBoundary, lazyScreen } from '../ErrorBoundary.js';
 import { SaveBar } from '../SaveBar.js';
 import { SELECT_CLASS } from '../formStyles.js';
-import { Loading, Problem } from '../Problem.js';
+import { Loading, LoadingScreen, Problem } from '../Problem.js';
 import { PinDialog, UnbindDialog } from './ProjectDialogs.js';
 import { HealthCheckButton, HealthCheckResult, useProjectHealthCheck } from './ProjectHealthCheck.js';
 import { ProjectIntegrations } from './ProjectIntegrations.js';
@@ -32,7 +33,6 @@ import { ProjectPlugins } from './ProjectPlugins.js';
 import { ProjectDockerEnvironment } from './ProjectDockerEnvironment.js';
 import { ProjectGit } from './ProjectGit.js';
 import { ProjectCredentials } from '../credentials/ProjectCredentials.js';
-import { ProjectMetrics } from './ProjectMetrics.js';
 import { useAction, useOperation } from '../useOperation.js';
 import { isWithheld, type Withheld } from '../writeActionGating.js';
 import { BackNav } from '../BackNav.js';
@@ -99,6 +99,8 @@ interface AwaitingReload {
 
 const SETTINGS_TABS = ['metrics', 'preferences', 'plugins', 'integrations', 'credentials', 'docker', 'git'] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number];
+
+const ProjectMetrics = lazyScreen(() => import('./ProjectMetrics.js').then((module) => module.ProjectMetrics));
 
 function isSettingsTab(value: string): value is SettingsTab {
   return (SETTINGS_TABS as readonly string[]).includes(value);
@@ -517,7 +519,11 @@ export function ProjectSettings({
 
         {/* Both panels stay mounted (`forceMount`) so switching tabs keeps every draft. */}
         <TabsContent value="metrics" forceMount className="mt-3 space-y-5 data-[state=inactive]:hidden">
-          <ProjectMetrics projectId={projectId} active={active && tab === 'metrics'} />
+          <ErrorBoundary label="The project metrics dashboard">
+            <Suspense fallback={<LoadingScreen what="the project metrics dashboard" />}>
+              <ProjectMetrics projectId={projectId} active={active && tab === 'metrics'} />
+            </Suspense>
+          </ErrorBoundary>
         </TabsContent>
         <TabsContent value="preferences" forceMount className="mt-3 space-y-5 data-[state=inactive]:hidden">
           {/* Mounted for the screen's whole life, so a change of text is announced; a region

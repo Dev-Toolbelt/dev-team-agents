@@ -365,7 +365,7 @@ const bridge: DevteamBridge = {
   // The canvas. A subscription tells the main process to keep this project's graph fresh;
   // every push names its project, and only that project's listener hears it.
   taskGraph: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.taskGraph, String(projectId)),
-  projectMetrics: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.projectMetrics, String(projectId)),
+  projectMetrics: (projectId: ProjectId, range?: { readonly from: string; readonly to: string }) => ipcRenderer.invoke(CHANNELS.projectMetrics, { projectId: String(projectId), range }),
   onTaskGraph: (projectId: ProjectId, listener: (result: TaskGraphResult) => void) => {
     const id = String(projectId);
     const handler = (_event: unknown, update: TaskGraphUpdate): void => {

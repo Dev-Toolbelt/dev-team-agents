@@ -1,49 +1,807 @@
-import { BarChart3, RefreshCw } from 'lucide-react';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { formatTokens } from '../canvasModel.js';
-import { Loading, Problem } from '../Problem.js';
-import { useOperation } from '../useOperation.js';
-import type { CostEstimate, ProjectMetricCoverage, ProjectMetricCostRow, ProjectMetricDistribution, ProjectMetrics } from '../../shared/api.js';
+import { useEffect, useRef, useState } from "react";
+import { BarChart3, RefreshCw } from "lucide-react";
+
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { formatTokens } from "../canvasModel.js";
+import { Loading, Problem } from "../Problem.js";
+import { unreachable } from "../useOperation.js";
+import type {
+  CostEstimate,
+  OperationResult,
+  ProjectMetricCoverage,
+  ProjectMetricCostRow,
+  ProjectMetricDistribution,
+  ProjectMetricRange,
+  ProjectMetrics,
+} from "../../shared/api.js";
+
+type DateRange = ProjectMetricRange;
+type LoadedMetrics = {
+  readonly projectId: string;
+  readonly range: DateRange;
+  readonly result: OperationResult<ProjectMetrics>;
+};
 
 function money(value: string | null): string {
-  if (value === null) return 'n/a';
+  if (value === null) return "n/a";
   const amount = Number(value);
-  return Number.isFinite(amount) ? amount.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 4 }) : 'n/a';
+  return Number.isFinite(amount)
+    ? amount.toLocaleString(undefined, {
+        style: "currency",
+        currency: "USD",
+        maximumFractionDigits: 4,
+      })
+    : "n/a";
 }
 function averageTokens(value: number | null): string {
-  return value !== null && value < 1000 ? value.toLocaleString(undefined, { maximumFractionDigits: 2 }) : formatTokens(value);
+  return value !== null && value < 1000
+    ? value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+    : formatTokens(value);
 }
 function cost(value: CostEstimate): string {
-  if (value.state === 'unknown' || value.known_usd === null) return 'n/a';
-  return value.state === 'partial' ? `${money(value.known_usd)} (partial)` : money(value.known_usd);
+  if (value.state === "unknown" || value.known_usd === null) return "n/a";
+  return value.state === "partial"
+    ? `${money(value.known_usd)} (partial)`
+    : money(value.known_usd);
 }
-function coverage(label: string, value: ProjectMetricCoverage) {
-  return <p className="text-xs text-muted-foreground">{label}: {value.priced}/{value.total}{value.percent === null ? '' : ` (${Math.round(value.percent)}%)`}</p>;
+function utcDate(value: Date): string {
+  return value.toISOString().slice(0, 10);
 }
-function agentLabel(name: string): string {
-  const [provider, kind, ...rest] = name.split(':');
-  if (rest.length === 0) return name;
-  const providerLabel = provider === undefined || provider.length === 0 ? 'Provider' : `${provider[0]!.toUpperCase()}${provider.slice(1)}`;
-  return `${rest.join(':')} · ${providerLabel} ${kind ?? 'agent'}`;
+export function currentMonthRange(now = new Date()): DateRange {
+  return { from: `${utcDate(now).slice(0, 7)}-01`, to: utcDate(now) };
 }
-function CostTable({ title, rows }: { title: string; rows: readonly ProjectMetricCostRow[] }) {
-  return <section className="rounded-xl border bg-card p-4 shadow-sm"><h3 className="mb-3 font-semibold">{title}</h3><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="border-b text-left text-muted-foreground"><tr><th className="pb-2 font-medium">Activity</th><th className="pb-2 font-medium">Tokens</th><th className="pb-2 text-right font-medium">List-rate estimate</th></tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={3} className="py-4 text-muted-foreground">No activities available.</td></tr> : null}{rows.map((row) => <tr key={row.id} className="border-b last:border-0"><td className="py-2"><span className="font-medium">{row.label}</span><span className="ml-2 text-xs text-muted-foreground">{row.status}</span></td><td className="py-2">{formatTokens(row.tokens)}</td><td className="py-2 text-right tabular-nums">{cost(row)}</td></tr>)}</tbody></table></div></section>;
+function validDate(value: string): boolean {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return (
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().slice(0, 10) === value
+  );
 }
-function DistributionTable({ title, rows, agents = false }: { title: string; rows: readonly ProjectMetricDistribution[]; agents?: boolean }) {
-  return <section className="rounded-xl border bg-card p-4 shadow-sm"><h3 className="mb-3 font-semibold">{title}</h3><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="border-b text-left text-muted-foreground"><tr><th className="pb-2 font-medium">Name</th><th className="pb-2 font-medium">Activities</th>{agents ? <th className="pb-2 font-medium">Sessions</th> : null}<th className="pb-2 font-medium">Tokens</th><th className="pb-2 text-right font-medium">Estimate</th></tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={agents ? 5 : 4} className="py-4 text-muted-foreground">No data available.</td></tr> : null}{rows.map((row) => <tr key={row.name} className="border-b last:border-0"><td className="py-2 font-medium">{agents ? agentLabel(row.name) : row.name}{agents ? <span className="block text-xs font-normal text-muted-foreground">Average completed: {row.average_tokens_completed === null ? 'n/a' : averageTokens(row.average_tokens_completed)} · {cost(row.average_cost_completed)}; pricing {row.pricing_coverage.priced}/{row.pricing_coverage.total}</span> : null}</td><td className="py-2">{row.activities}</td>{agents ? <td className="py-2">{row.sessions}</td> : null}<td className="py-2">{formatTokens(row.tokens)}</td><td className="py-2 text-right tabular-nums">{cost(row)}</td></tr>)}</tbody></table></div></section>;
+export function validRange(value: DateRange): boolean {
+  return validDate(value.from) && validDate(value.to) && value.from <= value.to;
 }
-function Trend({ metrics }: { metrics: ProjectMetrics }) {
-  const maximum = Math.max(1, ...metrics.trend.map((item) => item.tokens ?? 0));
-  return <section className="rounded-xl border bg-card p-4 shadow-sm"><h3 className="mb-1 font-semibold">Usage trend</h3><p className="mb-3 text-xs text-muted-foreground">Adaptive periods; bars represent tokens and text preserves cost state.</p><ol className="space-y-2">{metrics.trend.length === 0 ? <li className="text-sm text-muted-foreground">No trend data yet.</li> : null}{metrics.trend.map((item) => <li key={item.label} className="grid grid-cols-[7rem_1fr_auto] items-center gap-2 text-xs"><span>{item.label}</span><div className="h-2 overflow-hidden rounded bg-muted"><div className="h-full rounded bg-primary" style={{ width: `${Math.max(2, ((item.tokens ?? 0) / maximum) * 100)}%` }} /></div><span className="tabular-nums">{formatTokens(item.tokens)} · {cost(item)}</span></li>)}</ol></section>;
+function sameRange(left: DateRange, right: DateRange): boolean {
+  return left.from === right.from && left.to === right.to;
 }
-function Dashboard({ metrics }: { metrics: ProjectMetrics }) {
+function sortByTokens(
+  rows: readonly ProjectMetricDistribution[],
+): readonly ProjectMetricDistribution[] {
+  return [...rows].sort((left, right) => {
+    if (left.tokens === null && right.tokens !== null) return 1;
+    if (left.tokens !== null && right.tokens === null) return -1;
+    return (
+      (right.tokens ?? 0) - (left.tokens ?? 0) ||
+      left.name.localeCompare(right.name)
+    );
+  });
+}
+function coverageProgress(value: ProjectMetricCoverage): number {
+  return value.percent === null ? 0 : Math.max(0, Math.min(100, value.percent));
+}
+function formatDate(value: string | null): string {
+  if (value === null) return "n/a";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime())
+    ? "n/a"
+    : parsed.toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        timeZone: "UTC",
+      });
+}
+function calendarDate(year: number, month: number, day: number): Date {
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(day, lastDay)));
+}
+
+export function elapsedHistory(
+  value: string | null,
+): { readonly calendar: string; readonly days: number } | null {
+  if (value === null) return null;
+  const recorded = new Date(value);
+  const now = new Date();
+  if (Number.isNaN(recorded.getTime())) return null;
+  const start = calendarDate(
+    recorded.getUTCFullYear(),
+    recorded.getUTCMonth(),
+    recorded.getUTCDate(),
+  );
+  const end = calendarDate(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  if (end < start) return null;
+  let years = end.getUTCFullYear() - start.getUTCFullYear();
+  let cursor = calendarDate(
+    start.getUTCFullYear() + years,
+    start.getUTCMonth(),
+    start.getUTCDate(),
+  );
+  if (cursor > end) {
+    years -= 1;
+    cursor = calendarDate(
+      start.getUTCFullYear() + years,
+      start.getUTCMonth(),
+      start.getUTCDate(),
+    );
+  }
+  let months =
+    (end.getUTCFullYear() - cursor.getUTCFullYear()) * 12 +
+    end.getUTCMonth() -
+    cursor.getUTCMonth();
+  let monthCursor = calendarDate(
+    cursor.getUTCFullYear(),
+    cursor.getUTCMonth() + months,
+    cursor.getUTCDate(),
+  );
+  if (monthCursor > end) {
+    months -= 1;
+    monthCursor = calendarDate(
+      cursor.getUTCFullYear(),
+      cursor.getUTCMonth() + months,
+      cursor.getUTCDate(),
+    );
+  }
+  const days = Math.floor((end.getTime() - monthCursor.getTime()) / 86_400_000);
+  return {
+    calendar: [years ? `${years}y` : "", months ? `${months}m` : "", `${days}d`]
+      .filter(Boolean)
+      .join(" "),
+    days: Math.floor((end.getTime() - start.getTime()) / 86_400_000),
+  };
+}
+
+async function loadProjectMetrics(
+  projectId: string,
+  range: DateRange,
+): Promise<OperationResult<ProjectMetrics>> {
+  const ranged = await window.devteam.projectMetrics(projectId, range);
+  // A pre-range CLI reports unknown flags as usage. Keep the rest of Metrics useful and
+  // make the unavailable date filtering explicit in the chart instead of blanking the page.
+  return !ranged.ok && ranged.kind === "usage"
+    ? window.devteam.projectMetrics(projectId)
+    : ranged;
+}
+
+function useProjectMetrics(projectId: string) {
+  const [range, setRange] = useState<DateRange>(() => currentMonthRange());
+  const [loaded, setLoaded] = useState<LoadedMetrics | null>(null);
+  const [refreshNonce, setRefreshNonce] = useState(0);
+  const [refreshing, setRefreshing] = useState(true);
+  const request = useRef(0);
+  useEffect(() => {
+    const requestId = request.current + 1;
+    request.current = requestId;
+    setRefreshing(true);
+    void loadProjectMetrics(projectId, range).then(
+      (result) => {
+        if (request.current !== requestId) return;
+        setLoaded({ projectId, range, result });
+        setRefreshing(false);
+      },
+      (error: unknown) => {
+        if (request.current !== requestId) return;
+        setLoaded({ projectId, range, result: unreachable(error) });
+        setRefreshing(false);
+      },
+    );
+  }, [projectId, range.from, range.to, refreshNonce]);
+  return {
+    range,
+    setRange,
+    visible: loaded?.projectId === projectId ? loaded : null,
+    refreshing,
+    reload: () => setRefreshNonce((value) => value + 1),
+  };
+}
+
+function MetricCard({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: string;
+  detail?: string | undefined;
+}) {
+  return (
+    <section className="rounded-xl border bg-card p-4 shadow-sm">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p>
+      {detail ? (
+        <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+      ) : null}
+    </section>
+  );
+}
+
+function CostTable({
+  title,
+  rows,
+  compact = false,
+}: {
+  title: string;
+  rows: readonly ProjectMetricCostRow[];
+  compact?: boolean;
+}) {
+  return (
+    <section className="rounded-xl border bg-card p-4 shadow-sm">
+      <h3 className="mb-3 font-semibold">{title}</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="border-b text-left text-muted-foreground">
+            <tr>
+              <th className="pb-2 font-medium">Activity</th>
+              <th className="pb-2 font-medium">Tokens</th>
+              <th className="pb-2 text-right font-medium">
+                List-rate estimate
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td colSpan={3} className="py-4 text-muted-foreground">
+                  No activities available.
+                </td>
+              </tr>
+            ) : null}
+            {rows.map((row) => (
+              <tr key={row.id} className="border-b last:border-0">
+                <td className="py-2 font-medium">
+                  {row.label}
+                  {compact ? null : (
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">
+                      {row.status}
+                    </span>
+                  )}
+                </td>
+                <td className="py-2">{formatTokens(row.tokens)}</td>
+                <td className="py-2 text-right tabular-nums">{cost(row)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function DistributionTable({
+  title,
+  rows,
+  agents = false,
+}: {
+  title: string;
+  rows: readonly ProjectMetricDistribution[];
+  agents?: boolean;
+}) {
+  return (
+    <section className="rounded-xl border bg-card p-4 shadow-sm">
+      <h3 className="mb-3 font-semibold">{title}</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="border-b text-left text-muted-foreground">
+            <tr>
+              <th className="pb-2 font-medium">Name</th>
+              <th className="pb-2 font-medium">Activities</th>
+              {agents ? <th className="pb-2 font-medium">Sessions</th> : null}
+              <th className="pb-2 font-medium">Tokens</th>
+              <th className="pb-2 text-right font-medium">Estimate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={agents ? 5 : 4}
+                  className="py-4 text-muted-foreground"
+                >
+                  No data available.
+                </td>
+              </tr>
+            ) : null}
+            {rows.map((row) => (
+              <tr key={row.name} className="border-b last:border-0">
+                <td className="py-2 font-medium">
+                  {row.name}
+                  {agents ? (
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      Completed average:{" "}
+                      {row.average_tokens_completed === null
+                        ? "n/a"
+                        : averageTokens(row.average_tokens_completed)}{" "}
+                      · {cost(row.average_cost_completed)}
+                    </span>
+                  ) : null}
+                </td>
+                <td className="py-2">{row.activities}</td>
+                {agents ? <td className="py-2">{row.sessions}</td> : null}
+                <td className="py-2">{formatTokens(row.tokens)}</td>
+                <td className="py-2 text-right tabular-nums">{cost(row)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function CoveragePanel({ metrics }: { metrics: ProjectMetrics }) {
   const summary = metrics.summary;
-  const kpis = [['Average tokens / completed activity', summary.average_tokens_completed === null ? 'n/a' : averageTokens(summary.average_tokens_completed)], ['Average cost / completed activity', cost(summary.average_cost_completed)], ['Total tokens', formatTokens(summary.total_tokens)], ['Total estimated cost', cost(summary.total_cost)]] as const;
-  const failed = metrics.status_costs.filter((row) => ['failed', 'interrupted', 'cancelled', 'canceled'].includes(row.status));
-  return <div className="space-y-5"><Alert><BarChart3 className="size-4" /><AlertTitle>List-rate estimates, not your invoice</AlertTitle><AlertDescription>Costs use the provider/model price catalogue captured by the CLI. Subscription billing, discounts and taxes are not included{metrics.pricing.source ? `. Source: ${metrics.pricing.source}` : ''}{metrics.pricing.as_of ? ` (as of ${metrics.pricing.as_of})` : ''}.{metrics.pricing.basis === 'legacy_current_catalog' ? ' Legacy records use the current catalogue, not a historical price snapshot.' : ''}</AlertDescription></Alert>{metrics.trace_coverage.excluded > 0 ? <Alert><AlertTitle>Some traces were excluded</AlertTitle><AlertDescription>{metrics.trace_coverage.excluded} traces exceeded the report size or activity limit, so their token and cost data are not included.</AlertDescription></Alert> : null}<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{kpis.map(([label, value]) => <section key={label} className="rounded-xl border bg-card p-4 shadow-sm"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></section>)}</div><div className="grid gap-4 lg:grid-cols-2"><Trend metrics={metrics} /><section className="rounded-xl border bg-card p-4 shadow-sm"><h3 className="mb-2 font-semibold">Coverage and completed population</h3>{coverage('Token activity coverage', metrics.coverage.usage)}{coverage('Fully priced activity coverage', metrics.coverage.pricing)}<p className="mt-3 text-sm">Completed activities: {summary.completed_activities}/{summary.all_activities}</p><p className="mt-2 text-sm">Average denominators (completed): tokens {summary.average_token_denominator}, cost {summary.average_cost_denominator}</p><p className="mt-2 text-sm">p50 / p90 tokens (completed, n={metrics.percentiles.denominator}): {metrics.percentiles.p50_tokens === null ? 'n/a' : formatTokens(metrics.percentiles.p50_tokens)} / {metrics.percentiles.p90_tokens === null ? 'n/a' : formatTokens(metrics.percentiles.p90_tokens)}</p><p className="mt-1 text-sm">p50 / p90 cost (completed): {cost(metrics.percentiles.p50_cost)} / {cost(metrics.percentiles.p90_cost)}</p><p className="mt-3 text-sm">Cache savings: {metrics.cache_savings.saved_usd === null ? 'n/a' : cost(metrics.cache_savings)}{(metrics.cache_savings.cached_tokens ?? 0) > 0 ? ` (${formatTokens(metrics.cache_savings.cached_tokens)} cached tokens)` : ''}</p></section></div><CostTable title="Top 5 completed activities by cost" rows={metrics.top_completed} />{metrics.top_completed_excluded > 0 ? <p className="-mt-3 text-xs text-muted-foreground">{metrics.top_completed_excluded} completed activities excluded because their pricing was incomplete or unavailable.</p> : null}<div className="grid gap-4 xl:grid-cols-2"><CostTable title="Failed, interrupted or cancelled cost" rows={failed} /><DistributionTable title="Agents used" rows={metrics.agents} agents /><DistributionTable title="Provider distribution" rows={metrics.providers} /><DistributionTable title="Model distribution" rows={metrics.models} /></div></div>;
+  const coverageRows = [
+    ["Token records", metrics.coverage.usage],
+    ["Fully priced records", metrics.coverage.pricing],
+  ] as const;
+  return (
+    <section className="rounded-xl border bg-card p-5 shadow-sm">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <div>
+          <h3 className="font-semibold">Coverage and completed population</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            What the local history can support without filling gaps.
+          </p>
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {summary.completed_activities}/{summary.all_activities} completed
+        </p>
+      </div>
+      <div className="mt-5 grid gap-5 lg:grid-cols-2">
+        <div className="space-y-4">
+          {coverageRows.map(([label, value]) => (
+            <div key={label}>
+              <div className="mb-1 flex justify-between gap-3 text-sm">
+                <span>{label}</span>
+                <span className="tabular-nums text-muted-foreground">
+                  {value.priced}/{value.total}
+                  {value.percent === null
+                    ? ""
+                    : ` · ${Math.round(value.percent)}%`}
+                </span>
+              </div>
+              <div
+                {...(value.percent === null
+                  ? { role: "status", "aria-label": `${label}: unavailable` }
+                  : {
+                      role: "progressbar",
+                      "aria-label": label,
+                      "aria-valuemin": 0,
+                      "aria-valuemax": 100,
+                      "aria-valuenow": Math.round(coverageProgress(value)),
+                    })}
+                className={`overflow-hidden rounded-full bg-muted ${value.percent === null ? "h-5" : "h-2"}`}
+              >
+                {value.percent === null ? (
+                  <span className="block px-2 text-[10px] leading-5 text-muted-foreground">
+                    n/a
+                  </span>
+                ) : (
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width]"
+                    style={{ width: `${coverageProgress(value)}%` }}
+                  />
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-l-0 lg:border-l lg:pl-6">
+          <div>
+            <dt className="text-xs text-muted-foreground">Completed samples</dt>
+            <dd className="mt-1 font-medium tabular-nums">
+              tokens {summary.average_token_denominator} · cost{" "}
+              {summary.average_cost_denominator}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Percentiles</dt>
+            <dd className="mt-1 font-medium tabular-nums">
+              p50{" "}
+              {metrics.percentiles.p50_tokens === null
+                ? "n/a"
+                : formatTokens(metrics.percentiles.p50_tokens)}{" "}
+              · p90{" "}
+              {metrics.percentiles.p90_tokens === null
+                ? "n/a"
+                : formatTokens(metrics.percentiles.p90_tokens)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Cost percentiles</dt>
+            <dd className="mt-1 font-medium tabular-nums">
+              p50 {cost(metrics.percentiles.p50_cost)} · p90{" "}
+              {cost(metrics.percentiles.p90_cost)}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">Cache savings</dt>
+            <dd className="mt-1 font-medium tabular-nums">
+              {metrics.cache_savings.saved_usd === null
+                ? "n/a"
+                : cost(metrics.cache_savings)}
+              {(metrics.cache_savings.cached_tokens ?? 0) > 0
+                ? ` · ${formatTokens(metrics.cache_savings.cached_tokens)}`
+                : ""}
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  );
 }
-export function ProjectMetrics({ projectId, active }: { projectId: string; active: boolean }) {
-  const { state, refreshing, reload } = useOperation(() => window.devteam.projectMetrics(projectId), [projectId]);
-  return <section aria-labelledby="project-metrics-heading" className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 id="project-metrics-heading" className="text-lg font-semibold">Project metrics</h2><p className="text-sm text-muted-foreground">Token usage and cost estimates across all activity states.</p></div><Button variant="outline" size="sm" onClick={reload} disabled={refreshing || !active}><RefreshCw className="mr-2 size-4" aria-hidden="true" />Refresh</Button></div>{state.phase === 'loading' ? <Loading what="devteam insights report" /> : null}{state.phase === 'done' && !state.result.ok ? <Problem problem={state.result} /> : null}{state.phase === 'done' && state.result.ok ? <Dashboard metrics={state.result.data} /> : null}</section>;
+
+function Trend({
+  metrics,
+  range,
+  draft,
+  onDraft,
+  onApply,
+  onCurrentMonth,
+  loading,
+}: {
+  metrics: ProjectMetrics;
+  range: DateRange;
+  draft: DateRange;
+  onDraft: (value: DateRange) => void;
+  onApply: () => void;
+  onCurrentMonth: () => void;
+  loading: boolean;
+}) {
+  const [detail, setDetail] = useState<ProjectMetrics["trend"][number] | null>(
+    null,
+  );
+  const matchingPeriod =
+    metrics.trend_period !== null && sameRange(metrics.trend_period, range);
+  const maximum = Math.max(1, ...metrics.trend.map((item) => item.tokens ?? 0));
+  const selected =
+    detail ?? metrics.trend.find((item) => item.tokens !== null) ?? null;
+  const invalid = !validRange(draft);
+  const tickIndexes = new Set(
+    Array.from({ length: 5 }, (_, index) =>
+      Math.round((Math.max(metrics.trend.length - 1, 0) * index) / 4),
+    ),
+  );
+  const tickLabels = [...tickIndexes]
+    .map((index) => metrics.trend[index]?.label)
+    .filter((label): label is string => label !== undefined);
+  return (
+    <section className="rounded-xl border bg-card p-5 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h3 className="font-semibold">Usage trend</h3>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Token volume by UTC calendar period. The project totals above stay
+            unchanged.
+          </p>
+        </div>
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!invalid) onApply();
+          }}
+        >
+          <div className="grid gap-1">
+            <Label htmlFor="trend-from" className="text-xs">
+              From (UTC)
+            </Label>
+            <Input
+              id="trend-from"
+              type="date"
+              value={draft.from}
+              onChange={(event) =>
+                onDraft({ ...draft, from: event.target.value })
+              }
+            />
+          </div>
+          <div className="grid gap-1">
+            <Label htmlFor="trend-to" className="text-xs">
+              To (UTC)
+            </Label>
+            <Input
+              id="trend-to"
+              type="date"
+              value={draft.to}
+              onChange={(event) =>
+                onDraft({ ...draft, to: event.target.value })
+              }
+            />
+          </div>
+          <Button type="submit" size="sm" disabled={invalid || loading}>
+            Apply
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            onClick={onCurrentMonth}
+          >
+            Current month
+          </Button>
+        </form>
+      </div>
+      {invalid ? (
+        <p role="alert" className="mt-3 text-sm text-destructive">
+          Choose valid dates with the start on or before the end.
+        </p>
+      ) : null}
+      <div className="mt-4 rounded-lg border bg-muted/20 p-4">
+        <div className="flex flex-wrap justify-between gap-2 text-sm">
+          <span className="font-medium">
+            {range.from} to {range.to} · UTC
+          </span>
+          <span className="text-muted-foreground">
+            {metrics.trend_period?.granularity ?? "adaptive"} buckets
+          </span>
+        </div>
+        {loading || !matchingPeriod ? (
+          <div className="flex h-60 items-center justify-center text-sm text-muted-foreground">
+            {metrics.trend_period === null && !loading
+              ? "Update the CLI to filter this chart by date."
+              : "Updating the selected period…"}
+          </div>
+        ) : metrics.trend.length === 0 ||
+          metrics.trend.every((item) => item.activities === 0) ? (
+          <div className="flex h-60 items-center justify-center text-sm text-muted-foreground">
+            No activities in selected period.
+          </div>
+        ) : (
+          <>
+            <div
+              className="relative mt-4 h-60 border-b border-border"
+              aria-label="Usage trend chart"
+            >
+              <span
+                className="absolute -left-1 -top-5 text-[10px] text-muted-foreground"
+                aria-hidden="true"
+              >
+                {formatTokens(maximum)}
+              </span>
+              {[25, 50, 75].map((percent) => (
+                <span
+                  key={percent}
+                  aria-hidden="true"
+                  className="absolute inset-x-0 border-t border-dashed border-border/70"
+                  style={{ bottom: `${percent}%` }}
+                />
+              ))}
+              <div
+                className="relative grid h-full items-end gap-1"
+                style={{
+                  gridTemplateColumns: `repeat(${metrics.trend.length}, minmax(0, 1fr))`,
+                }}
+              >
+                {metrics.trend.map((item) => {
+                  const unknown = item.tokens === null;
+                  const height = unknown
+                    ? 12
+                    : item.tokens === 0
+                      ? 0
+                      : Math.max(3, ((item.tokens ?? 0) / maximum) * 100);
+                  const label = `${item.label}: ${unknown ? "token usage unavailable" : `${formatTokens(item.tokens)} tokens`}, ${item.activities} activities, ${cost(item)}`;
+                  return (
+                    <button
+                      key={item.label}
+                      type="button"
+                      aria-label={label}
+                      title={label}
+                      className="group flex h-full min-w-0 items-end justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      onFocus={() => setDetail(item)}
+                      onMouseEnter={() => setDetail(item)}
+                    >
+                      <span
+                        className={
+                          unknown
+                            ? "w-full max-w-12 rounded-t bg-muted-foreground/50"
+                            : "w-full max-w-12 rounded-t bg-primary/85 group-hover:bg-primary"
+                        }
+                        style={{ height: `${height}%` }}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="mt-2 flex justify-between gap-2 text-[10px] text-muted-foreground">
+              {tickLabels.map((label) => (
+                <span key={label} className="min-w-0 truncate text-center">
+                  {label}
+                </span>
+              ))}
+            </div>
+            <div className="mt-2 text-center text-xs text-muted-foreground">
+              {selected === null
+                ? "n/a"
+                : `${selected.label} · ${selected.tokens === null ? "n/a" : formatTokens(selected.tokens)} · ${cost(selected)}`}
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function Dashboard({
+  metrics,
+  range,
+  setRange,
+  refreshing,
+}: {
+  metrics: ProjectMetrics;
+  range: DateRange;
+  setRange: (value: DateRange) => void;
+  refreshing: boolean;
+}) {
+  const [draft, setDraft] = useState(range);
+  const history = elapsedHistory(metrics.history_started_at);
+  const summary = metrics.summary;
+  const kpis = [
+    [
+      "Average tokens / completed activity",
+      summary.average_tokens_completed === null
+        ? "n/a"
+        : averageTokens(summary.average_tokens_completed),
+      undefined,
+    ],
+    [
+      "Average cost / completed activity",
+      cost(summary.average_cost_completed),
+      undefined,
+    ],
+    ["Total tokens", formatTokens(summary.total_tokens), undefined],
+    ["Total estimated cost", cost(summary.total_cost), undefined],
+    [
+      "Records since",
+      formatDate(metrics.history_started_at),
+      history === null
+        ? undefined
+        : `${history.calendar} · ${history.days.toLocaleString()} total days`,
+    ],
+  ] as const;
+  const failed = metrics.status_costs.filter((row) =>
+    ["failed", "interrupted", "cancelled", "canceled"].includes(row.status),
+  );
+  const apply = () => {
+    if (validRange(draft)) setRange(draft);
+  };
+  const currentMonth = () => {
+    const next = currentMonthRange();
+    setDraft(next);
+    setRange(next);
+  };
+  return (
+    <div className="space-y-5">
+      <Alert>
+        <BarChart3 className="size-4" />
+        <AlertTitle>List-rate estimates, not your invoice</AlertTitle>
+        <AlertDescription>
+          Costs use the provider/model price catalogue captured by the CLI.
+          Subscription billing, discounts and taxes are not included
+          {metrics.pricing.source ? `. Source: ${metrics.pricing.source}` : ""}
+          {metrics.pricing.as_of ? ` (as of ${metrics.pricing.as_of})` : ""}.
+          {metrics.pricing.basis === "legacy_current_catalog"
+            ? " Legacy records use the current catalogue, not a historical price snapshot."
+            : ""}
+        </AlertDescription>
+      </Alert>
+      {metrics.trace_coverage.excluded > 0 ? (
+        <Alert>
+          <AlertTitle>Some traces were excluded</AlertTitle>
+          <AlertDescription>
+            {metrics.trace_coverage.excluded} traces exceeded the report size or
+            activity limit, so their token and cost data are not included.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        {kpis.map(([label, value, detail]) => (
+          <MetricCard key={label} label={label} value={value} detail={detail} />
+        ))}
+      </div>
+      <Trend
+        metrics={metrics}
+        range={range}
+        draft={draft}
+        onDraft={setDraft}
+        onApply={apply}
+        onCurrentMonth={currentMonth}
+        loading={refreshing}
+      />
+      <CoveragePanel metrics={metrics} />
+      <CostTable
+        title="Top 5 completed activities by cost"
+        rows={metrics.top_completed}
+        compact
+      />
+      {metrics.top_completed_excluded > 0 ? (
+        <p className="-mt-3 text-xs text-muted-foreground">
+          {metrics.top_completed_excluded} completed activities excluded because
+          their pricing was incomplete or unavailable.
+        </p>
+      ) : null}
+      <div className="grid gap-4 xl:grid-cols-2">
+        <CostTable
+          title="Failed, interrupted or cancelled cost"
+          rows={failed}
+        />
+        <DistributionTable
+          title="Agents used"
+          rows={
+            metrics.devteam_agents === null
+              ? []
+              : sortByTokens(metrics.devteam_agents).slice(0, 10)
+          }
+          agents
+        />
+        <DistributionTable
+          title="Provider distribution"
+          rows={sortByTokens(metrics.providers)}
+        />
+        <DistributionTable
+          title="Model distribution"
+          rows={sortByTokens(metrics.models)}
+        />
+      </div>
+      {metrics.devteam_agents === null ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Update the Dev Team Agents CLI to list canonical agents separately
+          from provider built-ins.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function ProjectMetrics({
+  projectId,
+  active,
+}: {
+  projectId: string;
+  active: boolean;
+}) {
+  const { range, setRange, visible, refreshing, reload } =
+    useProjectMetrics(projectId);
+  return (
+    <section aria-labelledby="project-metrics-heading" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 id="project-metrics-heading" className="text-lg font-semibold">
+            Project metrics
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Token usage and cost estimates across all activity states.
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={reload}
+          disabled={refreshing || !active}
+        >
+          <RefreshCw className="mr-2 size-4" aria-hidden="true" />
+          Refresh
+        </Button>
+      </div>
+      {visible === null ? <Loading what="devteam insights report" /> : null}
+      {visible?.result.ok === false ? (
+        <Problem problem={visible.result} />
+      ) : null}
+      {visible?.result.ok === true ? (
+        <Dashboard
+          metrics={visible.result.data}
+          range={range}
+          setRange={setRange}
+          refreshing={refreshing}
+        />
+      ) : null}
+    </section>
+  );
 }

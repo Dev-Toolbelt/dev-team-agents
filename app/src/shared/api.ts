@@ -2182,7 +2182,7 @@ export interface DevteamBridge {
   /** The project's latest graph; runs the command when nothing is cached yet. */
   readonly taskGraph: (projectId: ProjectId) => Promise<TaskGraphResult>;
   /** Published-rate token and activity aggregates for a project. */
-  readonly projectMetrics: (projectId: ProjectId) => Promise<OperationResult<ProjectMetrics>>;
+  readonly projectMetrics: (projectId: ProjectId, range?: ProjectMetricRange) => Promise<OperationResult<ProjectMetrics>>;
   /** Subscribe to one project's graph; `listener` hears every new result. Returns the unsubscribe. */
   readonly onTaskGraph: (projectId: ProjectId, listener: (result: TaskGraphResult) => void) => () => void;
 
@@ -2614,6 +2614,8 @@ export interface CostEstimate {
 export interface ModelCost extends CostEstimate { readonly provider: string; readonly model: string; }
 export interface ProjectMetricCoverage { readonly priced: number; readonly total: number; readonly percent: number | null; }
 export interface ProjectMetricTrend extends CostEstimate { readonly label: string; readonly tokens: number | null; readonly activities: number; }
+export interface ProjectMetricTrendPeriod { readonly from: string; readonly to: string; readonly granularity: 'day' | 'month' | 'year'; readonly timezone: 'UTC'; }
+export interface ProjectMetricRange { readonly from: string; readonly to: string; }
 export interface ProjectMetricCostRow extends CostEstimate {
   readonly id: string; readonly label: string; readonly status: string; readonly tokens: number | null; readonly agent?: string | null;
 }
@@ -2624,15 +2626,18 @@ export interface ProjectMetricDistribution extends CostEstimate {
 }
 export interface ProjectMetrics {
   readonly as_of: string | null;
+  readonly history_started_at: string | null;
   readonly summary: { readonly average_tokens_completed: number | null; readonly average_cost_completed: CostEstimate; readonly average_cost_denominator: number; readonly average_token_denominator: number; readonly total_tokens: number | null; readonly total_cost: CostEstimate; readonly completed_activities: number; readonly all_activities: number; };
   readonly coverage: { readonly usage: ProjectMetricCoverage; readonly pricing: ProjectMetricCoverage };
   readonly trend: readonly ProjectMetricTrend[];
+  readonly trend_period: ProjectMetricTrendPeriod | null;
   readonly status_costs: readonly ProjectMetricCostRow[];
   readonly providers: readonly ProjectMetricDistribution[];
   readonly models: readonly ProjectMetricDistribution[];
   readonly top_completed: readonly ProjectMetricCostRow[];
   readonly top_completed_excluded: number;
   readonly agents: readonly ProjectMetricDistribution[];
+  readonly devteam_agents: readonly ProjectMetricDistribution[] | null;
   readonly percentiles: { readonly p50_tokens: number | null; readonly p90_tokens: number | null; readonly p50_cost: CostEstimate; readonly p90_cost: CostEstimate; readonly denominator: number; };
   readonly cache_savings: CostEstimate & { readonly saved_usd: string | null; readonly cached_tokens: number | null; };
   readonly pricing: { readonly source: string | null; readonly as_of: string | null; readonly basis: string | null; };

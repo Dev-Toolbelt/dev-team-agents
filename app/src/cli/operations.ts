@@ -474,7 +474,7 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   // The canvas (ADR-0015, ADR-0041): a read of one project's records and traces. `--project` is a
   // project id the app's own registry returned, never a path.
   'tasks graph': { operands: 0, flags: { '--project': 'value', '--since': 'value' } },
-  'insights report': { operands: 0, flags: { '--project': 'value' } },
+  'insights report': { operands: 0, flags: { '--project': 'value', '--trend-from': 'value', '--trend-to': 'value' } },
   // ADR-0029: the account. No flag carries a secret; a code or password goes over stdin.
   // ADR-0060. `tools install` and `tools list` take no operand: every missing tool, never a named one.
   'tools list': { operands: 0, flags: {} },
@@ -3522,8 +3522,9 @@ export function taskGraph(
 }
 
 /** Project metrics are an additive insights projection; old CLIs omit it and are handled by IPC. */
-export function projectMetrics(context: CliContext, projectId: string): Promise<OperationResult<ProjectMetrics>> {
-  return run(context, ['insights', 'report', '--project', projectId], (body) => {
+export function projectMetrics(context: CliContext, projectId: string, range?: { readonly from: string; readonly to: string }): Promise<OperationResult<ProjectMetrics>> {
+  const dates = range === undefined ? [] : ['--trend-from', range.from, '--trend-to', range.to];
+  return run(context, ['insights', 'report', '--project', projectId, ...dates], (body) => {
     return asProjectMetrics(body);
   });
 }
