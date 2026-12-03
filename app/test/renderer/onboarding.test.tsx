@@ -261,7 +261,9 @@ describe('who skips the wizard', () => {
     installBridge(bridge);
     render(<App />);
 
-    expect(await wizard().findByText('Get started')).toBeInTheDocument();
+    // Nothing of the app, wizard included, shows before the account is usable.
+    expect(await screen.findByRole('heading', { name: /a connection is needed/i })).toBeInTheDocument();
+    expect(screen.queryByText('Get started')).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: /check again/i }));
 
     expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
@@ -280,8 +282,9 @@ describe('who skips the wizard', () => {
     render(<App />);
 
     await user.click(await screen.findByRole('button', { name: /check again/i }));
-    await waitFor(() => expect(bridge.listProjects).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('heading', { name: 'Choose your project folder' })).toBeInTheDocument();
+    // The list was answered before sign-in, so it is not asked for again.
+    expect(bridge.listProjects).toHaveBeenCalledTimes(1);
     expect(bridge.completeOnboarding).not.toHaveBeenCalled();
   });
 
@@ -342,14 +345,15 @@ describe('the steps before the project', () => {
     expect(screen.getByRole('button', { name: 'Copy command' })).toBeInTheDocument();
   });
 
-  it('asks for sign-in through the existing sign-in screen, and nothing about the project yet', async () => {
+  it('shows the full-window sign-in before the wizard, and nothing about the project yet', async () => {
     installBridge(
       freshBridge({ authCheck: vi.fn(() => Promise.resolve(ok(signedOutState({ gate_mode: 'enforce' }), { outcome: 'findings' }))) }),
     );
     render(<App />);
 
-    expect(await screen.findByText('Sign in to dev-team-agents')).toBeInTheDocument();
-    expect(wizard().getByRole('listitem', { current: 'step' })).toHaveTextContent('Sign in');
+    expect(await screen.findByRole('heading', { name: 'Sign in to Dev Team Agents' })).toBeInTheDocument();
+    expect(screen.queryByText('Get started')).not.toBeInTheDocument();
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Choose a folder' })).not.toBeInTheDocument();
   });
 

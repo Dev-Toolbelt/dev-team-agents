@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { NotificationBell } from '../../src/renderer/NotificationBell.js';
 import type { NotificationFeed } from '../../src/shared/api.js';
-import { appNotification, backgroundSettings, fakeBridge, installBridge, notificationFeed } from './support.js';
+import { appNotification, fakeBridge, installBridge, notificationFeed } from './support.js';
 
 afterEach(() => {
   cleanup();
@@ -29,8 +29,9 @@ function renderBell(feed: NotificationFeed, overrides: Parameters<typeof fakeBri
   installBridge(bridge);
   const onOpenProject = vi.fn();
   const onIntent = vi.fn();
-  render(<NotificationBell onOpenProject={onOpenProject} onIntent={onIntent} />);
-  return { bridge, onOpenProject, onIntent };
+  const onOpenSettings = vi.fn();
+  render(<NotificationBell onOpenProject={onOpenProject} onIntent={onIntent} onOpenSettings={onOpenSettings} />);
+  return { bridge, onOpenProject, onIntent, onOpenSettings };
 }
 
 describe('NotificationBell', () => {
@@ -98,82 +99,13 @@ describe('NotificationBell', () => {
     expect(onOpenProject).not.toHaveBeenCalled();
   });
 
-  it('shows the login item as the OS reports it, including a registration macOS refused', async () => {
+  it('points to the notification settings in the Account screen and no longer holds the switches', async () => {
     const user = userEvent.setup();
-    renderBell(notificationFeed(), {
-      backgroundSettings: vi.fn(() =>
-        Promise.resolve(
-          backgroundSettings({
-            openAtLogin: true,
-            loginItemStatus: 'not-registered',
-            detail: 'macOS did not register it. This build is not signed.',
-          }),
-        ),
-      ),
-    });
+    const { onOpenSettings } = renderBell(notificationFeed());
     await user.click(await screen.findByRole('button', { name: 'Notifications' }));
-    expect(await screen.findByRole('switch', { name: /start at login/i })).toBeChecked();
-    expect(screen.getByText(/did not register it/)).toBeInTheDocument();
-  });
-
-  it('disables the login switch on a development build, and says why', async () => {
-    const user = userEvent.setup();
-    renderBell(notificationFeed(), {
-      backgroundSettings: vi.fn(() =>
-        Promise.resolve(backgroundSettings({ loginItemStatus: 'unsupported', detail: 'A development build runs the stock Electron binary.' })),
-      ),
-    });
-    await user.click(await screen.findByRole('button', { name: 'Notifications' }));
-    expect(await screen.findByRole('switch', { name: /start at login/i })).toBeDisabled();
-  });
-
-  it('pausing goes to the main process', async () => {
-    const user = userEvent.setup();
-    const { bridge } = renderBell(notificationFeed());
-    await user.click(await screen.findByRole('button', { name: 'Notifications' }));
-    await user.click(await screen.findByRole('switch', { name: /pause system notifications/i }));
-    expect(bridge.setNotificationsPaused).toHaveBeenCalledWith(true);
-  });
-
-  it('shows a refused login-item change, keeps the previous state, and leaves no unhandled rejection', async () => {
-    const user = userEvent.setup();
-    const unhandled = vi.fn();
-    process.on('unhandledRejection', unhandled);
-    const { bridge } = renderBell(notificationFeed(), {
-      backgroundSettings: vi.fn(() => Promise.resolve(backgroundSettings({ openAtLogin: false }))),
-      setOpenAtLogin: vi.fn(() => Promise.reject(new Error('settings.json is corrupt'))),
-    });
-    await user.click(await screen.findByRole('button', { name: 'Notifications' }));
-    await user.click(await screen.findByRole('switch', { name: /start at login/i }));
-    expect(await screen.findByText(/settings\.json is corrupt/)).toBeInTheDocument();
-    expect(bridge.setOpenAtLogin).toHaveBeenCalledWith(true);
-    expect(screen.getByRole('switch', { name: /start at login/i })).not.toBeChecked();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    process.off('unhandledRejection', unhandled);
-    expect(unhandled).not.toHaveBeenCalled();
-  });
-
-  it('says so when the login setting cannot be read, and survives failing reads', async () => {
-    const user = userEvent.setup();
-    const { bridge } = renderBell(notificationFeed(), {
-      notificationFeed: vi.fn(() => Promise.reject(new Error('untrusted sender'))),
-      markNotificationsRead: vi.fn(() => Promise.reject(new Error('untrusted sender'))),
-      backgroundSettings: vi.fn(() => Promise.reject(new Error('untrusted sender'))),
-    });
-    await user.click(await screen.findByRole('button', { name: 'Notifications' }));
-    expect(await screen.findByText(/could not read the start-at-login setting/i)).toBeInTheDocument();
-    expect(bridge.markNotificationsRead).toHaveBeenCalled();
-    expect(screen.getByRole('switch', { name: /pause system notifications/i })).not.toBeChecked();
-  });
-
-  it('keeps the pause switch where it was when the change is refused', async () => {
-    const user = userEvent.setup();
-    renderBell(notificationFeed(), {
-      setNotificationsPaused: vi.fn(() => Promise.reject(new Error('refused'))),
-    });
-    await user.click(await screen.findByRole('button', { name: 'Notifications' }));
-    const toggle = await screen.findByRole('switch', { name: /pause system notifications/i });
-    await user.click(toggle);
-    expect(toggle).not.toBeChecked();
+    expect(screen.queryByRole('switch')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /notification settings/i }));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: /notification settings/i })).not.toBeInTheDocument();
   });
 });

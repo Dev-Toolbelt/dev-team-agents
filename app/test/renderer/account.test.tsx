@@ -9,7 +9,7 @@
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,7 +19,7 @@ import { AccountMenu } from '../../src/renderer/account/AccountMenu.js';
 import { AccountGate } from '../../src/renderer/account/AccountGate.js';
 import { Profile } from '../../src/renderer/account/Profile.js';
 import { SignIn } from '../../src/renderer/account/SignIn.js';
-import { authProfile, authState, blockedState, deferred, fail, fakeBridge, installBridge, ok, signedOutState } from './support.js';
+import { authProfile, authState, blockedState, cliResolutionNotFound, deferred, fail, fakeBridge, installBridge, ok, signedOutState } from './support.js';
 import type { AuthState, DevteamBridge } from '../../src/shared/api.js';
 
 afterEach(() => {
@@ -29,16 +29,15 @@ afterEach(() => {
 
 const GOOD_CODE = '12345678';
 
-function mountGate(bridge: DevteamBridge, onOpenAccount = vi.fn()) {
+function mountGate(bridge: DevteamBridge) {
   installBridge(bridge);
   render(
     <AccountProvider enabled>
-      <AccountGate onOpenAccount={onOpenAccount}>
+      <AccountGate>
         <p>the app itself</p>
       </AccountGate>
     </AccountProvider>,
   );
-  return { onOpenAccount };
 }
 
 const checkReturning = (state: AuthState) =>
@@ -62,7 +61,7 @@ describe('the gate', () => {
 
   it('in enforce mode shows only the sign-in screen when signed out', async () => {
     mountGate(fakeBridge({ authCheck: checkReturning(signedOutState({ gate_mode: 'enforce' })) }));
-    expect(await screen.findByRole('heading', { name: /sign in to dev-team-agents/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /sign in to dev team agents/i })).toBeInTheDocument();
     expect(screen.queryByText('the app itself')).not.toBeInTheDocument();
   });
 
@@ -101,82 +100,121 @@ describe('the gate', () => {
     mountGate(fakeBridge({ authCheck, authLogout }));
     await user.click(await screen.findByRole('button', { name: /sign out/i }));
     expect(authLogout).toHaveBeenCalledOnce();
-    expect(await screen.findByRole('heading', { name: /sign in to dev-team-agents/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /sign in to dev team agents/i })).toBeInTheDocument();
   });
 
-  it('in warn mode keeps the app and shows a banner that can be dismissed and opens the account', async () => {
-    const user = userEvent.setup();
-    const { onOpenAccount } = mountGate(fakeBridge({ authCheck: checkReturning(blockedState('trial_expired')) }));
-    expect(await screen.findByText('the app itself')).toBeInTheDocument();
-    const banner = screen.getByRole('alert');
-    expect(banner).toHaveTextContent(/your trial has ended/i);
-    await user.click(within(banner).getByRole('button', { name: /open account/i }));
-    expect(onOpenAccount).toHaveBeenCalledOnce();
-    await user.click(within(banner).getByRole('button', { name: /dismiss/i }));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('the app itself')).toBeInTheDocument();
+  it('in warn mode a not-entitled account still sees only the blocked screen, with no banner', async () => {
+    mountGate(fakeBridge({ authCheck: checkReturning(blockedState('trial_expired', { gate_mode: 'warn' })) }));
+    expect(await screen.findByRole('heading', { name: /your trial has ended/i })).toBeInTheDocument();
+    expect(screen.queryByText('the app itself')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /open account|dismiss/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /check again/i })).toBeInTheDocument();
   });
 
-  it('in warn mode a signed-out person is offered "Sign in"', async () => {
-    mountGate(fakeBridge({ authCheck: checkReturning(signedOutState()) }));
-    expect(await screen.findByRole('button', { name: /^sign in$/i })).toBeInTheDocument();
-    expect(screen.getByText('the app itself')).toBeInTheDocument();
+  it('in warn mode a signed-out person gets the sign-in screen and nothing of the app', async () => {
+    mountGate(fakeBridge({ authCheck: checkReturning(signedOutState({ gate_mode: 'warn' })) }));
+    expect(await screen.findByRole('heading', { name: /sign in to dev team agents/i })).toBeInTheDocument();
+    expect(screen.queryByText('the app itself')).not.toBeInTheDocument();
+    expect(screen.queryByText(/you are not signed in/i)).not.toBeInTheDocument();
   });
 
-  it('treats a failed check as unknown, never as entitled: banner in warn, blocked screen in enforce', async () => {
+  it('treats a failed check as unknown, never as entitled: the blocked screen with Check again', async () => {
     mountGate(fakeBridge({ authCheck: vi.fn(() => Promise.resolve(fail('boom', { reason: 'not_configured' }))) }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be checked/i);
-    cleanup();
-    // `gate_mode` only arrives in a document, so an unknown account stays on the warn default.
+    expect(await screen.findByRole('heading', { name: /could not be checked/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /check again/i })).toBeInTheDocument();
+    expect(screen.queryByText('the app itself')).not.toBeInTheDocument();
     expect(screen.queryByText('boom')).not.toBeInTheDocument();
   });
 
   it('survives a rejected bridge call', async () => {
     mountGate(fakeBridge({ authCheck: vi.fn(() => Promise.reject(new Error('ipc down'))) }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be checked/i);
+    expect(await screen.findByRole('heading', { name: /could not be checked/i })).toBeInTheDocument();
+    expect(screen.queryByText('the app itself')).not.toBeInTheDocument();
   });
 });
 
-describe('the gate: warn versus enforce', () => {
+describe('background re-checks and reloads', () => {
+  const entitled = () => ok(authState(), { outcome: 'success' });
+
+  async function backgroundRecheck() {
+    const real = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(real + 5 * 60_000);
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+
+  it('keeps the app mounted when a background re-check fails after an entitled answer', async () => {
+    const authCheck = vi.fn().mockResolvedValueOnce(entitled()).mockResolvedValue(fail('boom', { reason: 'not_configured' }));
+    mountGate(fakeBridge({ authCheck }));
+    expect(await screen.findByText('the app itself')).toBeInTheDocument();
+    await backgroundRecheck();
+    expect(authCheck).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('the app itself')).toBeInTheDocument();
+  });
+
+  it('still locks when a background re-check answers that the account is not entitled', async () => {
+    const authCheck = vi.fn().mockResolvedValueOnce(entitled()).mockResolvedValue(ok(blockedState('banned'), { outcome: 'findings' }));
+    mountGate(fakeBridge({ authCheck }));
+    expect(await screen.findByText('the app itself')).toBeInTheDocument();
+    await backgroundRecheck();
+    expect(await screen.findByRole('heading', { name: /this account is blocked/i })).toBeInTheDocument();
+    expect(screen.queryByText('the app itself')).not.toBeInTheDocument();
+  });
+
+  it('the first check still fails closed', async () => {
+    mountGate(fakeBridge({ authCheck: vi.fn(() => Promise.resolve(fail('boom', { reason: 'not_configured' }))) }));
+    expect(await screen.findByRole('heading', { name: /could not be checked/i })).toBeInTheDocument();
+    expect(screen.queryByText('the app itself')).not.toBeInTheDocument();
+  });
+
+  it('does not reuse a stale entitled answer when the provider is disabled and enabled again', async () => {
+    const pending = deferred<ReturnType<typeof ok<AuthState>>>();
+    const authCheck = vi.fn().mockResolvedValueOnce(entitled()).mockReturnValueOnce(pending.promise);
+    installBridge(fakeBridge({ authCheck }));
+    const tree = (enabled: boolean) => (
+      <AccountProvider enabled={enabled}>
+        <AccountGate enabled={enabled}>
+          <p>the app itself</p>
+        </AccountGate>
+      </AccountProvider>
+    );
+    const view = render(tree(true));
+    expect(await screen.findByText('the app itself')).toBeInTheDocument();
+    view.rerender(tree(false));
+    view.rerender(tree(true));
+    expect(await screen.findByRole('status')).toHaveTextContent(/checking your account/i);
+    expect(screen.queryByText('the app itself')).not.toBeInTheDocument();
+    pending.resolve(entitled());
+    expect(await screen.findByText('the app itself')).toBeInTheDocument();
+  });
+});
+
+describe('the gate holds in every gate_mode', () => {
   it.each([
     ['trial_expired', /your trial has ended/i],
     ['banned', /this account is blocked/i],
-    ['needs_online_check', /needs an online check/i],
+    ['needs_online_check', /connection is needed/i],
     ['invalid', /could not be verified/i],
-  ] as const)('warn mode never locks out: %s shows its own banner above the app', async (status, title) => {
-    mountGate(fakeBridge({ authCheck: checkReturning(blockedState(status, { gate_mode: 'warn' })) }));
-    expect(await screen.findByText('the app itself')).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent(title);
-    expect(screen.queryByRole('button', { name: /check again/i })).not.toBeInTheDocument();
-  });
-
-  it('banner titles differ per reason, so the person is told what is actually wrong', async () => {
-    const seen = new Set<string>();
-    for (const status of ['trial_expired', 'banned', 'needs_online_check', 'invalid'] as const) {
-      mountGate(fakeBridge({ authCheck: checkReturning(blockedState(status)) }));
-      seen.add((await screen.findByRole('alert')).textContent ?? '');
+  ] as const)('%s locks the app in warn mode and in enforce mode alike', async (status, title) => {
+    for (const mode of ['warn', 'enforce'] as const) {
+      mountGate(fakeBridge({ authCheck: checkReturning(blockedState(status, { gate_mode: mode })) }));
+      expect(await screen.findByRole('heading', { name: title })).toBeInTheDocument();
+      expect(screen.queryByText('the app itself')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       cleanup();
     }
-    expect(seen.size).toBe(4);
   });
 
-  it('a document without gate_mode is treated as warn: the app stays, nothing is locked', async () => {
+  it('a document without gate_mode locks the app too: the app never follows the warn default', async () => {
     const withoutMode: Record<string, unknown> = { ...blockedState('trial_expired') };
     Reflect.deleteProperty(withoutMode, 'gate_mode');
     mountGate(fakeBridge({ authCheck: checkReturning(withoutMode as unknown as AuthState) }));
-    expect(await screen.findByText('the app itself')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /check again/i })).not.toBeInTheDocument();
-  });
-
-  it('enforce with an account that is not entitled shows only account screens, never the app', async () => {
-    mountGate(fakeBridge({ authCheck: checkReturning(blockedState('banned', { gate_mode: 'enforce' })) }));
-    expect(await screen.findByRole('heading', { name: /this account is blocked/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /your trial has ended/i })).toBeInTheDocument();
     expect(screen.queryByText('the app itself')).not.toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('an entitled account passes even in enforce mode', async () => {
-    mountGate(fakeBridge({ authCheck: checkReturning(authState({ gate_mode: 'enforce' })) }));
+  it.each(['warn', 'enforce'] as const)('an entitled account passes in %s mode, from the CLI cache too', async (mode) => {
+    mountGate(fakeBridge({ authCheck: checkReturning(authState({ gate_mode: mode, online_ok: false })) }));
     expect(await screen.findByText('the app itself')).toBeInTheDocument();
   });
 });
@@ -248,7 +286,7 @@ describe('sign-up confirmation code retry', () => {
     await screen.findByRole('alert');
     await user.click(screen.getByRole('button', { name: /^cancel$/i }));
     expect(bridge.authPasswordSignUpCancel).toHaveBeenCalledOnce();
-    expect(screen.getByRole('heading', { name: /sign in to dev-team-agents/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /sign in to dev team agents/i })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /confirm your email/i })).not.toBeInTheDocument();
   });
 });
@@ -386,7 +424,7 @@ describe('sign-in', () => {
     await user.click(screen.getByRole('button', { name: /create account/i }));
     await user.click(await screen.findByRole('button', { name: /^cancel$/i }));
     expect(authPasswordSignUpCancel).toHaveBeenCalledOnce();
-    expect(screen.getByRole('heading', { name: /sign in to dev-team-agents/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /sign in to dev team agents/i })).toBeInTheDocument();
   });
 
   it('leaving the screen while a sign-up waits also forgets it', async () => {
@@ -457,7 +495,7 @@ describe('sign-in', () => {
   it('speaks Portuguese when the OS language is pt-BR', () => {
     vi.spyOn(window.navigator, 'language', 'get').mockReturnValue('pt-BR');
     mount();
-    expect(screen.getByRole('heading', { name: /entre no dev-team-agents/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /entre no dev team agents/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /continuar com o google/i })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /código por e-mail/i })).toBeInTheDocument();
   });
@@ -710,7 +748,7 @@ describe('profile', () => {
         <Profile />
       </AccountProvider>,
     );
-    await screen.findByLabelText(/display name/i);
+    await screen.findByRole('button', { name: /edit display name/i });
     return { bridge, user: userEvent.setup() };
   }
 
@@ -740,6 +778,7 @@ describe('profile', () => {
   it('updates the display name, validating first', async () => {
     const authProfileUpdate = vi.fn((name: string) => Promise.resolve(ok({ display_name: name })));
     const { user } = await mount({ authProfileUpdate });
+    await user.click(screen.getByRole('button', { name: /edit display name/i }));
     const field = screen.getByLabelText(/display name/i);
     await user.clear(field);
     await user.click(screen.getByRole('button', { name: /save name/i }));
@@ -871,7 +910,7 @@ describe('profile', () => {
     expect(screen.queryByRole('heading', { name: /^password$/i })).not.toBeInTheDocument();
   });
 
-  it('signs out through the CLI and falls back to the sign-in screen', async () => {
+  it('signs out through the CLI and the profile is gone, the gate showing the sign-in next', async () => {
     const authCheck = vi
       .fn()
       .mockResolvedValueOnce(ok(authState()))
@@ -880,7 +919,7 @@ describe('profile', () => {
     const { user } = await mount({ authCheck, authLogout });
     await user.click(screen.getAllByRole('button', { name: /^sign out$/i })[0]!);
     expect(authLogout).toHaveBeenCalledOnce();
-    expect(await screen.findByRole('heading', { name: /sign in to dev-team-agents/i })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Ana Souza' })).not.toBeInTheDocument());
   });
 
   describe('double submit', () => {
@@ -923,7 +962,7 @@ describe('profile', () => {
       expect(authDeleteConfirm).toHaveBeenCalledTimes(1);
       expect(screen.getByDisplayValue(GOOD_CODE)).toBeInTheDocument();
       pending.resolve(ok({ deleted: true as const }));
-      expect(await screen.findByRole('heading', { name: /sign in to dev-team-agents/i })).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Ana Souza' })).not.toBeInTheDocument());
       expect(authDeleteConfirm).toHaveBeenCalledTimes(1);
     });
 
@@ -980,7 +1019,7 @@ describe('profile', () => {
       await user.type(await screen.findByLabelText(/confirmation code/i), GOOD_CODE);
       await user.click(screen.getByRole('button', { name: /delete account permanently/i }));
       expect(authDeleteConfirm).toHaveBeenCalledWith(GOOD_CODE);
-      expect(await screen.findByRole('heading', { name: /sign in to dev-team-agents/i })).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: 'Ana Souza' })).not.toBeInTheDocument());
     });
 
     it('can be cancelled before anything is sent', async () => {
@@ -1009,7 +1048,7 @@ describe('profile', () => {
 });
 
 describe('the shell', () => {
-  it('shows the initials in the header, opens the Account screen from them, which has no tab of its own', async () => {
+  it('shows the initials in the header and opens the Account page, a screen of its own with a way back', async () => {
     installBridge(fakeBridge());
     const user = userEvent.setup();
     render(<App />);
@@ -1018,14 +1057,115 @@ describe('the shell', () => {
     await user.click(avatar);
     expect(await screen.findByRole('heading', { level: 2, name: 'Ana Souza' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Account' })).not.toBeInTheDocument();
-    // The app's own tab strip; the Board keeps its project tabs mounted, Overview selected.
-    expect(within(screen.getAllByRole('tablist')[0]!).queryByRole('tab', { selected: true })).not.toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Back' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /back to projects/i }));
+    expect(screen.queryByRole('heading', { level: 2, name: 'Ana Souza' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+  });
+
+  it('the Account page keeps the tabs mounted underneath: going back returns to the screen it came from', async () => {
+    installBridge(fakeBridge());
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('tab', { name: 'Board' }));
+    await user.click(await screen.findByRole('button', { name: /account: ana souza/i }));
+    await user.click(await screen.findByRole('button', { name: /back to board/i }));
+    expect(screen.getByRole('tab', { name: 'Board', selected: true })).toBeInTheDocument();
+  });
+
+  it('opening the Account page focuses its heading, and Back focuses the avatar', async () => {
+    installBridge(fakeBridge());
+    const user = userEvent.setup();
+    render(<App />);
+    const avatar = await screen.findByRole('button', { name: /account: ana souza/i });
+    await user.click(avatar);
+    const heading = await screen.findByRole('heading', { level: 2, name: 'Ana Souza' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    await user.click(screen.getByRole('button', { name: /back to projects/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /account: ana souza/i })).toHaveFocus());
+  });
+
+  it('the Account page does not survive a sign-out: signing in again lands on the tabs', async () => {
+    const authCheck = vi
+      .fn()
+      .mockResolvedValueOnce(ok(authState(), { outcome: 'success' }))
+      .mockResolvedValue(ok(signedOutState(), { outcome: 'findings' }));
+    installBridge(
+      fakeBridge({
+        authCheck,
+        authLogout: vi.fn(() => Promise.resolve(ok({ signed_in: false, server_revoked: true }))),
+        authOtpStart: vi.fn(() => Promise.resolve(ok({ sent: true }))),
+        authOtpVerify: vi.fn(() => Promise.resolve(ok(authState()))),
+      }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /account: ana souza/i }));
+    await user.click(await screen.findByRole('button', { name: /sign out/i }));
+    expect(await screen.findByRole('heading', { name: /sign in to dev team agents/i })).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/email address/i), 'ana@example.com');
+    await user.click(screen.getByRole('button', { name: /send me a code/i }));
+    await user.type(await screen.findByLabelText(/^code/i), GOOD_CODE);
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+    expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Back' })).not.toBeInTheDocument();
+  });
+
+  it('shows no notification bell and no account button before the account is entitled', async () => {
+    installBridge(fakeBridge({ resolveCli: vi.fn(() => Promise.resolve(cliResolutionNotFound())) }));
+    render(<App />);
+    expect(await screen.findByText(/no devteam cli on this host/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^notifications/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /account|sign in/i })).not.toBeInTheDocument();
+  });
+
+  it('a failed re-check after a profile edit keeps the app mounted', async () => {
+    const authCheck = vi
+      .fn()
+      .mockResolvedValueOnce(ok(authState(), { outcome: 'success' }))
+      .mockResolvedValue(fail('boom', { reason: 'not_configured' }));
+    installBridge(fakeBridge({ authCheck, authProfileUpdate: vi.fn((name: string) => Promise.resolve(ok({ display_name: name }))) }));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /account: ana souza/i }));
+    await user.click(await screen.findByRole('button', { name: /edit display name/i }));
+    await user.type(screen.getByLabelText(/display name/i), 'x');
+    await user.click(screen.getByRole('button', { name: /save name/i }));
+    expect(await screen.findByText('Name saved.')).toBeInTheDocument();
+    await waitFor(() => expect(authCheck).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('heading', { name: /could not be checked/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /back to projects/i }));
+    expect(screen.getByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+  });
+
+  it('a deep link lands on the notification settings group, which holds both switches', async () => {
+    installBridge(fakeBridge());
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    render(
+      <AccountProvider enabled>
+        <Profile group="account-prefs" />
+      </AccountProvider>,
+    );
+    expect(await screen.findByRole('switch', { name: /start at login/i })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: /pause system notifications/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /notifications and startup/i })).toBeInTheDocument();
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalled());
+    expect(scrollIntoView.mock.contexts.some((el: unknown) => (el as HTMLElement).id === 'account-prefs')).toBe(true);
+  });
+
+  it('with the check failing in warn mode the app is not shown: the blocked screen, with no header', async () => {
+    installBridge(fakeBridge({ authCheck: vi.fn(() => Promise.resolve(fail('boom', { reason: 'not_configured' }))) }));
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: /could not be checked/i })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Projects' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
   });
 
   it('shows only the sign-in screen, no tabs, when the gate enforces and the account is signed out', async () => {
     installBridge(fakeBridge({ authCheck: checkReturning(signedOutState({ gate_mode: 'enforce' })) }));
     render(<App />);
-    expect(await screen.findByRole('heading', { name: /sign in to dev-team-agents/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /sign in to dev team agents/i })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Projects' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument();
   });

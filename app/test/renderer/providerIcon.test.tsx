@@ -6,7 +6,7 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ProviderIcon, providerChoiceLabel, providerLabel } from '../../src/renderer/providers/ProviderIcon.js';
+import { AuthProviderMark, ProviderIcon, authProviderLabel, providerChoiceLabel, providerLabel } from '../../src/renderer/providers/ProviderIcon.js';
 import { PROVIDERS } from '../../src/shared/providers.js';
 
 afterEach(cleanup);
@@ -87,5 +87,29 @@ describe('ProviderIcon', () => {
     render(<ProviderIcon provider="newtool" />);
     const mark = screen.getByRole('img', { name: 'newtool' });
     expect(mark.tagName.toLowerCase()).toBe('svg');
+  });
+});
+
+describe('AuthProviderMark', () => {
+  it('is decorative, has a source of its own per provider, and inverts only GitHub in dark', () => {
+    const { container } = render(
+      <>
+        <AuthProviderMark provider="google" />
+        <AuthProviderMark provider="github" />
+      </>,
+    );
+    const [google, github] = Array.from(container.querySelectorAll('img'));
+    expect(google).toHaveAttribute('aria-hidden', 'true');
+    expect(google).toHaveAttribute('alt', '');
+    expect(google?.getAttribute('src')).toBeTruthy();
+    expect(google?.getAttribute('src')).not.toBe(github?.getAttribute('src'));
+    expect(github).toHaveClass('dark:invert');
+    expect(google).not.toHaveClass('dark:invert');
+  });
+
+  it('names the sign-in providers by brand and leaves an unknown one as it is', () => {
+    expect(authProviderLabel('google')).toBe('Google');
+    expect(authProviderLabel('github')).toBe('GitHub');
+    expect(authProviderLabel('constructor')).toBe('constructor');
   });
 });
