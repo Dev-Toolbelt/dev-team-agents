@@ -1,0 +1,16 @@
+{
+  "_comment": "Product names that are never translated. The completeness lint skips a text that is exactly one of them; GLOSSARY.md lists the same names.",
+  "names": [
+    "dev-team-agents",
+    "devteam",
+    "Claude Code",
+    "OpenAI Codex",
+    "opencode",
+    "Docker",
+    "Git",
+    "GitHub",
+    "GitLab",
+    "Jira",
+    "Linear"
+  ]
+}

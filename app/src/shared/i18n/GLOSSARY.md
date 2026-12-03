@@ -11,25 +11,38 @@ Reference for every Brazilian Portuguese text in the catalog. Keep it next to th
 
 ## Terms kept in English
 
-These stay in English in every Portuguese text, because they are what the user types, reads in Git and the CLI, or finds in documentation:
+Same list as the Terminology section of `docs/backlog/overview-app-i18n.md`. These stay in English in every Portuguese text, because Brazilian developers use them as-is:
 
 - sprint
+- backlog
 - branch
 - commit
 - merge
-- worktree
 - pull request
-- push
-- stash
+- worktree
+- deploy
+- plugin
+- hook
+- skill
+- prompt
+
+"push" and "stash" are not on that list, so they are translated like any other verb until the overview adds them.
 
 ## Product names never translated
+
+The lint skips a text that is exactly one of these names. The list lives in `productNames.json` next to this file and must match this section.
 
 - dev-team-agents
 - devteam
 - Claude Code
 - OpenAI Codex
 - opencode
-- GitHub, GitLab, Docker, Jira, Linear
+- Docker
+- Git
+- GitHub
+- GitLab
+- Jira
+- Linear
 
 ## Not translated at all
 

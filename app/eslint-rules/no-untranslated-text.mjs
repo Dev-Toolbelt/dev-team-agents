@@ -1,28 +1,68 @@
 /**
- * Reports visible interface text written outside the translation catalog: JSX text and visible
- * JSX attributes, native menu labels, notification texts and dialog texts. Files under a
- * baseline prefix (areas not migrated yet) are skipped. Content passed through expressions,
- * technical text (code, pre, kbd) and technical attributes are never reported.
+ * Reports visible interface text written outside the translation catalog.
+ *
+ * Seen: JSX text; string, template, ternary and logical-branch values in JSX expression
+ * children and in visible JSX attributes; visible-text keys in object literals under
+ * src/renderer and src/main; native menu, tray, notification and dialog texts; toast helper
+ * arguments. Not seen: letterless text, single tokens that are paths or identifiers, product
+ * names (src/shared/i18n/productNames.json), technical tags (code, pre, kbd), technical
+ * attributes, and files under a baseline prefix (areas not migrated yet).
  */
+
+import { readFileSync } from 'node:fs';
+
+const PRODUCT_NAMES = new Set(
+  JSON.parse(readFileSync(new URL('../src/shared/i18n/productNames.json', import.meta.url), 'utf8')).names,
+);
 
 const VISIBLE_ATTRIBUTES = new Set([
   'title', 'placeholder', 'aria-label', 'aria-description', 'aria-placeholder', 'alt', 'label',
   'description', 'helperText', 'tooltip', 'summary', 'heading', 'text', 'caption',
 ]);
+const TEXT_KEYS = new Set(['label', 'help', 'title', 'description', 'message', 'placeholder', 'hint', 'detail', 'note']);
 const TECHNICAL_TAGS = new Set(['code', 'pre', 'kbd']);
 const NOTIFICATION_KEYS = new Set(['title', 'body', 'subtitle']);
 const DIALOG_KEYS = new Set(['title', 'message', 'detail', 'buttons', 'checkboxLabel', 'buttonLabel', 'okLabel']);
+const NATIVE_TEXT_SETTERS = new Set(['setToolTip', 'setTitle']);
+const TOAST_HELPER = /^toast[A-Z]\w*$/;
+const TOAST_METHODS = new Set(['error', 'success', 'message', 'warning', 'info', 'loading']);
 
 const hasLetters = (text) => /\p{L}/u.test(text);
 
-/** The text of a string literal or an expression-free template literal, else undefined. */
+/** A single token holding a path or identifier punctuation, or a kebab-case id, is a technical value, not prose. */
+const isTechnicalToken = (text) =>
+  /^\S+$/.test(text) && (/[/\\_:#@]|\w\.\w/.test(text) || /^[a-z0-9]+(-[a-z0-9]+)+$/.test(text));
+
+function isUserText(text) {
+  const trimmed = text.trim();
+  return hasLetters(trimmed) && !PRODUCT_NAMES.has(trimmed) && !isTechnicalToken(trimmed);
+}
+
+/** The text of a string literal or a template literal (expressions shown as an ellipsis). */
 function staticText(node) {
-  if (!node) return undefined;
   if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
-  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
-    return node.quasis.map((q) => q.value.cooked ?? '').join('');
-  }
+  if (node.type === 'TemplateLiteral') return node.quasis.map((q) => q.value.cooked ?? '').join('…');
   return undefined;
+}
+
+/** Every literal that can become the visible text of an expression: branches of ternaries and logicals. */
+function textNodes(node) {
+  if (!node) return [];
+  switch (node.type) {
+    case 'Literal':
+    case 'TemplateLiteral':
+      return staticText(node) === undefined ? [] : [node];
+    case 'ConditionalExpression':
+      return [...textNodes(node.consequent), ...textNodes(node.alternate)];
+    case 'LogicalExpression':
+      return [...(node.operator === '&&' ? [] : textNodes(node.left)), ...textNodes(node.right)];
+    case 'TSAsExpression':
+    case 'TSNonNullExpression':
+    case 'TSSatisfiesExpression':
+      return textNodes(node.expression);
+    default:
+      return [];
+  }
 }
 
 function propertyName(property) {
@@ -36,6 +76,10 @@ function tagName(element) {
   const name = element.openingElement.name;
   return name.type === 'JSXIdentifier' ? name.name : undefined;
 }
+
+const isDialogObject = (object) =>
+  (object.type === 'Identifier' && object.name === 'dialog') ||
+  (object.type === 'MemberExpression' && object.property.type === 'Identifier' && object.property.name === 'dialog');
 
 /** @type {import('eslint').Rule.RuleModule} */
 export default {
@@ -63,13 +107,26 @@ export default {
       : context.filename.replaceAll('\\', '/');
     if (prefixes.some((prefix) => relative.startsWith(prefix))) return {};
 
+    const inUiSources = relative.startsWith('src/renderer/') || relative.startsWith('src/main/');
     const sourceCode = context.sourceCode;
+    const reported = new Set();
+
     const report = (node, text, loc) => {
+      if (reported.has(node)) return;
+      reported.add(node);
       context.report({ node, loc, messageId: 'untranslated', data: { text: text.trim() } });
     };
-    const checkLiteral = (node) => {
-      const text = staticText(node);
-      if (text !== undefined && hasLetters(text)) report(node, text);
+    const checkExpression = (expression) => {
+      for (const node of textNodes(expression)) {
+        const text = staticText(node);
+        if (text !== undefined && isUserText(text)) report(node, text);
+      }
+    };
+    const insideTechnicalTag = (node) => {
+      for (let parent = node.parent; parent; parent = parent.parent) {
+        if (parent.type === 'JSXElement' && TECHNICAL_TAGS.has(tagName(parent))) return true;
+      }
+      return false;
     };
 
     const checkMenuItems = (array) => {
@@ -78,54 +135,68 @@ export default {
         if (item?.type !== 'ObjectExpression') continue;
         for (const property of item.properties) {
           const name = propertyName(property);
-          if (name === 'label') checkLiteral(property.value);
+          if (name === 'label') checkExpression(property.value);
           else if (name === 'submenu') checkMenuItems(property.value);
         }
       }
     };
-
     const checkOptions = (object, keys) => {
       if (object?.type !== 'ObjectExpression') return;
       for (const property of object.properties) {
         const name = propertyName(property);
         if (name === undefined || !keys.has(name)) continue;
-        if (property.value.type === 'ArrayExpression') property.value.elements.forEach((el) => checkLiteral(el));
-        else checkLiteral(property.value);
+        if (property.value.type === 'ArrayExpression') property.value.elements.forEach((el) => checkExpression(el));
+        else checkExpression(property.value);
       }
     };
 
     return {
       JSXText(node) {
-        if (!hasLetters(node.value)) return;
-        for (let parent = node.parent; parent; parent = parent.parent) {
-          if (parent.type === 'JSXElement' && TECHNICAL_TAGS.has(tagName(parent))) return;
-        }
+        if (!isUserText(node.value) || insideTechnicalTag(node)) return;
         const offset = node.value.search(/\S/);
         const start = sourceCode.getLocFromIndex(node.range[0] + offset);
         report(node, node.value, { start, end: sourceCode.getLocFromIndex(node.range[1]) });
       },
+      JSXExpressionContainer(node) {
+        const parent = node.parent;
+        if (parent.type !== 'JSXElement' && parent.type !== 'JSXFragment') return;
+        if (insideTechnicalTag(node)) return;
+        checkExpression(node.expression);
+      },
       JSXAttribute(node) {
         if (node.name.type !== 'JSXIdentifier' || !VISIBLE_ATTRIBUTES.has(node.name.name)) return;
         const value = node.value?.type === 'JSXExpressionContainer' ? node.value.expression : node.value;
-        checkLiteral(value);
+        checkExpression(value);
+      },
+      Property(node) {
+        if (!inUiSources || !TEXT_KEYS.has(propertyName(node) ?? '')) return;
+        checkExpression(node.value);
       },
       CallExpression(node) {
         const callee = node.callee;
+        if (callee.type === 'Identifier' && TOAST_HELPER.test(callee.name)) {
+          node.arguments.forEach((argument) => checkExpression(argument));
+          return;
+        }
         if (callee.type !== 'MemberExpression' || callee.property.type !== 'Identifier') return;
         const method = callee.property.name;
-        if (method === 'buildFromTemplate' && callee.object.type === 'Identifier' && callee.object.name === 'Menu') {
+        if (callee.object.type === 'Identifier' && callee.object.name === 'toast' && TOAST_METHODS.has(method)) {
+          checkExpression(node.arguments[0]);
+        } else if (method === 'buildFromTemplate' && callee.object.type === 'Identifier' && callee.object.name === 'Menu') {
           checkMenuItems(node.arguments[0]);
-        } else if (callee.object.type === 'Identifier' && callee.object.name === 'dialog' && method.startsWith('show')) {
+        } else if (NATIVE_TEXT_SETTERS.has(method)) {
+          checkExpression(node.arguments[0]);
+        } else if (isDialogObject(callee.object) && method.startsWith('show')) {
           for (const argument of node.arguments) {
             if (argument.type === 'ObjectExpression') checkOptions(argument, DIALOG_KEYS);
-            else checkLiteral(argument);
+            else checkExpression(argument);
           }
         }
       },
       NewExpression(node) {
-        if (node.callee.type === 'Identifier' && node.callee.name === 'Notification') {
-          checkOptions(node.arguments[0], NOTIFICATION_KEYS);
-        }
+        if (node.callee.type !== 'Identifier') return;
+        if (node.callee.name === 'Notification') checkOptions(node.arguments[0], NOTIFICATION_KEYS);
+        else if (node.callee.name === 'MenuItem') checkOptions(node.arguments[0], new Set(['label']));
       },
     };
   },
