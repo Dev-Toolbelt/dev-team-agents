@@ -7,6 +7,7 @@ import shutil
 import stat
 import subprocess
 import tarfile
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,6 +16,8 @@ from devteam_support import POSIX_MODES, REPO_ROOT, StoreTestCase, requires_posi
 
 from devteam import bind, gitignore, jsonio, paths, prefs, project, quarantine, registry, store, upgrade, versions
 from devteam.errors import ConflictError, EnvError, UsageError
+
+HUGE_INT = "1" + "0" * 400
 
 
 class CascadeTest(StoreTestCase):
@@ -756,6 +759,186 @@ class UpgradeMergeTest(StoreTestCase):
         root, _pid, portable, machine = self._returned()
         (machine / "state.json").write_text("[1, 2]\n", encoding="utf-8")
         self._assert_refused(root, ["state.json"], portable, machine)
+
+    def _both_sides(self, root, machine, rel, store_payload, project_payload):
+        jsonio.write_json_atomic(machine / rel, store_payload)
+        jsonio.write_json_atomic(project.legacy_memory_dir(root) / rel, project_payload)
+
+    def test_a_task_board_record_the_project_updated_later_wins_and_the_store_copy_is_quarantined(self):
+        root, _pid, _portable, machine = self._returned()
+        older = {"session": "s1", "updated_at": 100, "last_seen_at": 100, "tasks": ["store"]}
+        newer = {"session": "s1", "updated_at": 200, "last_seen_at": 200, "tasks": ["project"]}
+        self._both_sides(root, machine, "task-board/s1.json", older, newer)
+
+        preview = upgrade.plan(root)
+        self.assertEqual(preview["collisions"], [])
+        self.assertIn("task-board/s1.json", preview["merges"])
+        merge_line = [a for a in preview["actions"] if a.startswith("merge ")]
+        self.assertIn("task-board/s1.json (newer record kept)", merge_line[0])
+
+        result = upgrade.apply(root)
+
+        self.assertIn("task-board/s1.json", result["merged"])
+        self.assertEqual(jsonio.read_json(machine / "task-board" / "s1.json"), newer)
+        backup = Path(result["merged_backup"])
+        self.assertEqual(jsonio.read_json(backup / "task-board" / "s1.json"), older)
+
+    def test_a_task_board_record_the_store_updated_later_is_kept(self):
+        root, _pid, _portable, machine = self._returned()
+        newer = {"session": "s1", "updated_at": 300, "tasks": ["store"]}
+        older = {"session": "s1", "updated_at": 250, "tasks": ["project"]}
+        self._both_sides(root, machine, "task-board/s1.json", newer, older)
+
+        result = upgrade.apply(root)
+
+        self.assertIn("task-board/s1.json", result["merged"])
+        self.assertEqual(jsonio.read_json(machine / "task-board" / "s1.json"), newer)
+
+    def test_last_seen_at_breaks_an_updated_at_tie_in_favour_of_the_later_one(self):
+        root, _pid, _portable, machine = self._returned()
+        store_side = {"updated_at": 100, "last_seen_at": 5, "tasks": ["store"]}
+        project_side = {"updated_at": 100, "last_seen_at": 9, "tasks": ["project"]}
+        self._both_sides(root, machine, "task-board/s1.json", store_side, project_side)
+
+        upgrade.apply(root)
+
+        self.assertEqual(jsonio.read_json(machine / "task-board" / "s1.json"), project_side)
+
+    def test_a_task_board_record_with_equal_stamps_keeps_the_project_copy(self):
+        root, _pid, _portable, machine = self._returned()
+        store_side = {"updated_at": 100, "tasks": ["store"]}
+        project_side = {"updated_at": 100, "tasks": ["project"]}
+        self._both_sides(root, machine, "task-board/s1.json", store_side, project_side)
+
+        result = upgrade.apply(root)
+
+        self.assertIn("task-board/s1.json", result["merged"])
+        self.assertEqual(jsonio.read_json(machine / "task-board" / "s1.json"), project_side)
+        backup = Path(result["merged_backup"])
+        self.assertEqual(jsonio.read_json(backup / "task-board" / "s1.json"), store_side)
+
+    def test_a_task_board_record_without_a_usable_updated_at_refuses(self):
+        for label, store_side, project_side in (
+            ("missing", {"tasks": []}, {"updated_at": 5}),
+            ("bool", {"updated_at": 5}, {"updated_at": True}),
+            ("string", {"updated_at": "7"}, {"updated_at": 9}),
+        ):
+            with self.subTest(label):
+                root, _pid, portable, machine = self._returned("returned-" + label)
+                self._both_sides(root, machine, "task-board/s1.json", store_side, project_side)
+                self._assert_refused(root, ["task-board/s1.json"], portable, machine)
+
+    def test_an_int_too_large_for_a_float_refuses_end_to_end(self):
+        huge = {"updated_at": int(HUGE_INT)}
+        for label, store_side, project_side in (
+            ("project", {"updated_at": 1}, huge),
+            ("store", huge, {"updated_at": 1}),
+        ):
+            with self.subTest(label):
+                root, _pid, portable, machine = self._returned("huge-" + label)
+                self._both_sides(root, machine, "task-board/s1.json", store_side, project_side)
+                self._assert_refused(root, ["task-board/s1.json"], portable, machine)
+
+    def test_json_nested_below_task_board_is_not_a_newer_record(self):
+        rel = "task-board/sub/x.json"
+        root, _pid, portable, machine = self._returned()
+        self._both_sides(root, machine, rel, {"updated_at": 1}, {"updated_at": 2})
+        self._assert_refused(root, [rel], portable, machine)
+
+    def test_merge_rule_names_newer_only_for_a_stamped_task_board_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.json"
+            target = Path(tmp) / "target.json"
+            jsonio.write_json_atomic(source, {"updated_at": 2})
+            jsonio.write_json_atomic(target, {"updated_at": 1})
+
+            self.assertEqual(upgrade._merge_rule("task-board/a.json", source, target), upgrade.RULE_NEWER)
+            self.assertIsNone(upgrade._merge_rule("task-board/sub/a.json", source, target))
+            self.assertIsNone(upgrade._merge_rule("other/a.json", source, target))
+            self.assertIsNone(upgrade._merge_rule("x/task-board/s.json", source, target))
+            self.assertEqual(upgrade._merge_rule("Task-Board/s.json", source, target), upgrade.RULE_NEWER)
+
+    def _rule_for(self, rel, source_text, target_text):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.json"
+            target = Path(tmp) / "target.json"
+            source.write_text(source_text, encoding="utf-8")
+            target.write_text(target_text, encoding="utf-8")
+            return upgrade._merge_rule(rel, source, target)
+
+    def test_non_finite_or_malformed_stamps_refuse_on_either_side(self):
+        good = '{"updated_at": 1}'
+        for label, bad in (
+            ("nan updated_at", '{"updated_at": NaN}'),
+            ("inf updated_at", '{"updated_at": Infinity}'),
+            ("-inf updated_at", '{"updated_at": -Infinity}'),
+            ("nan last_seen_at", '{"updated_at": 1, "last_seen_at": NaN}'),
+            ("inf last_seen_at", '{"updated_at": 1, "last_seen_at": Infinity}'),
+            ("-inf last_seen_at", '{"updated_at": 1, "last_seen_at": -Infinity}'),
+            ("non-object", "[1, 2]"),
+            ("invalid json", "{not json"),
+            ("huge updated_at", '{"updated_at": %s}' % HUGE_INT),
+            ("huge last_seen_at", '{"updated_at": 1, "last_seen_at": %s}' % HUGE_INT),
+        ):
+            for side, (src, tgt) in (("project", (bad, good)), ("store", (good, bad))):
+                with self.subTest(label=label, side=side):
+                    self.assertIsNone(self._rule_for("task-board/s.json", src, tgt))
+
+    def test_equal_updated_at_keeps_the_side_with_the_later_last_seen_at(self):
+        mine = '{"updated_at": 5, "last_seen_at": 1}'
+        theirs = '{"updated_at": 5, "last_seen_at": 9}'
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.json"
+            target = Path(tmp) / "target.json"
+            source.write_text(mine, encoding="utf-8")
+            target.write_text(theirs, encoding="utf-8")
+            self.assertEqual(upgrade._newer_side(source, target), "target")
+            self.assertEqual(upgrade._merged(upgrade.RULE_NEWER, source, target), theirs.encode("utf-8"))
+
+    def test_telemetry_queue_replaces_only_a_well_shaped_root_queue(self):
+        stale = '{"events": [], "last_flush": 1}'
+        full = json.dumps({"events": [{"i": n} for n in range(upgrade.QUEUE_MAX_EVENTS)], "last_flush": 2.5})
+        over = json.dumps({"events": [{"i": n} for n in range(upgrade.QUEUE_MAX_EVENTS + 1)]})
+        cases = (
+            ("valid", "telemetry-queue.json", full, upgrade.RULE_REPLACE),
+            ("101 events", "telemetry-queue.json", over, None),
+            ("events not a list", "telemetry-queue.json", '{"events": {}}', None),
+            ("event not an object", "telemetry-queue.json", '{"events": [1]}', None),
+            ("non-object", "telemetry-queue.json", "[]", None),
+            ("bad last_flush", "telemetry-queue.json", '{"events": [], "last_flush": NaN}', None),
+            ("huge last_flush", "telemetry-queue.json", '{"events": [], "last_flush": %s}' % HUGE_INT, None),
+            ("nested", "sub/telemetry-queue.json", full, None),
+        )
+        for label, rel, live, expected in cases:
+            with self.subTest(label):
+                self.assertEqual(self._rule_for(rel, live, stale), expected)
+
+    def test_a_telemetry_queue_both_sides_hold_is_replaced_by_the_project_copy(self):
+        root, _pid, _portable, machine = self._returned()
+        stale = {"events": [{"id": "store"}]}
+        live = {"events": [{"id": "project"}]}
+        self._both_sides(root, machine, "telemetry-queue.json", stale, live)
+
+        preview = upgrade.plan(root)
+        self.assertEqual(preview["collisions"], [])
+        self.assertIn("telemetry-queue.json (replaced)", " ".join(preview["actions"]))
+
+        result = upgrade.apply(root)
+
+        self.assertIn("telemetry-queue.json", result["merged"])
+        self.assertEqual(jsonio.read_json(machine / "telemetry-queue.json"), live)
+        self.assertEqual(jsonio.read_json(Path(result["merged_backup"]) / "telemetry-queue.json"), stale)
+
+    def test_an_upgrade_with_both_collisions_succeeds_and_json_lists_the_merges(self):
+        root, _pid, _portable, machine = self._returned()
+        self._both_sides(root, machine, "task-board/s1.json", {"updated_at": 1}, {"updated_at": 2})
+        self._both_sides(root, machine, "telemetry-queue.json", {"events": []}, {"events": [{"id": 1}]})
+
+        result = upgrade.apply(root)
+
+        self.assertEqual(project.layout(root), project.CURRENT_LAYOUT)
+        self.assertIn("task-board/s1.json", result["merged"])
+        self.assertIn("telemetry-queue.json", result["merged"])
 
     @unittest.skipIf(os.name == "nt", "symlink fixture")
     def test_a_link_at_the_destination_is_a_collision_and_is_never_written_through(self):
