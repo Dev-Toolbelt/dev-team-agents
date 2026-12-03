@@ -50,6 +50,25 @@ class _HelpRequested(Exception):
     """``--help`` printed its text; exit cleanly without an error payload."""
 
 
+_WINDOWS_MAX_PATH = 260
+_OS_ERROR_DEFAULT_HINT = "Check permissions and that every path involved is reachable."
+
+
+def _os_error_hint(exc, platform=os.name):
+    if platform == "nt":
+        for name in (exc.filename, exc.filename2):
+            if name is not None and len(str(name)) >= _WINDOWS_MAX_PATH:
+                return (
+                    "A path is {} characters long, over Windows' {}-character path limit "
+                    "(MAX_PATH). Enable long paths (set "
+                    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem\\LongPathsEnabled=1, "
+                    "which needs admin and a long-path-aware python build). If the path is "
+                    "under the temp directory, point TMPDIR, TEMP and TMP at a short "
+                    "directory such as C:\\t and retry."
+                ).format(len(str(name)), _WINDOWS_MAX_PATH)
+    return _OS_ERROR_DEFAULT_HINT
+
+
 def _short(project_id):
     return project_id.split("-")[0]
 
@@ -3574,7 +3593,7 @@ def main(argv=None, stdout=None, stderr=None):
         return emitter.fail(
             EnvError(
                 "{}: {}".format(type(exc).__name__, exc),
-                hint="Check permissions and that every path involved is reachable.",
+                hint=_os_error_hint(exc),
             )
         )
     except Exception as exc:  # noqa: BLE001 - the contract outranks a clean traceback
