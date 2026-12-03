@@ -96,6 +96,37 @@ describe('createTranslator', () => {
   });
 });
 
+describe('plural selection and unknown keys [spec:app-language-setting#S9]', () => {
+  async function withMock() {
+    vi.resetModules();
+    vi.doMock('../../src/shared/i18n/account.js', async (original) => {
+      const real = await original<typeof account>();
+      return {
+        ...real,
+        en: { ...real.en, 'x.one': '{count} file', 'x.other': '{count} files' },
+        ptBR: { ...real.ptBR, 'x.one': '', 'x.other': '{count} arquivos' },
+      };
+    });
+    return import('../../src/shared/i18n/index.js');
+  }
+
+  it('picks one or other from count in English and Portuguese, falling back per form', async () => {
+    const { createTranslator: create } = await withMock();
+    const key = 'x' as never;
+    expect(create('en')(key, { count: 1 })).toBe('1 file');
+    expect(create('en')(key, { count: 2 })).toBe('2 files');
+    expect(create('pt-BR')(key, { count: 2 })).toBe('2 arquivos');
+    expect(create('pt-BR')(key, { count: 1 })).toBe('1 file');
+  });
+
+  it('shows a visible English placeholder for a key no area defines, never blank or the key', () => {
+    const text = createTranslator('pt-BR')('nowhere.key' as never);
+    expect(text).not.toBe('');
+    expect(text).not.toBe('nowhere.key');
+    expect(createTranslator('en')('toString' as never)).toBe(text);
+  });
+});
+
 describe('catalog modules', () => {
   it('give every area module an English table and a Portuguese table of the same keys', () => {
     for (const mod of [account, menu, tray]) {
