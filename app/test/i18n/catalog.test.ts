@@ -1,0 +1,110 @@
+/**
+ * The shared translation catalog's core: Auto resolution, the launch lock, and the per-text
+ * English fallback. Contract: docs/specs/app-language-setting-contract.md (§ Interfaces / Types).
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  APP_LANGUAGE_ENABLED,
+  createTranslator,
+  resolveUiLanguage,
+} from '../../src/shared/i18n/index.js';
+import * as account from '../../src/shared/i18n/account.js';
+import * as menu from '../../src/shared/i18n/menu.js';
+import * as tray from '../../src/shared/i18n/tray.js';
+
+afterEach(() => {
+  vi.doUnmock('../../src/shared/i18n/account.js');
+  vi.resetModules();
+});
+
+describe('launch lock [spec:app-language-setting#S12]', () => {
+  it('ships disabled', () => {
+    expect(APP_LANGUAGE_ENABLED).toBe(false);
+  });
+
+  it.each([
+    ['auto', ['pt-BR']],
+    ['pt-BR', ['pt-BR']],
+    ['pt-BR', ['en-US']],
+    ['auto', ['pt-PT']],
+  ] as const)('shows English whatever the choice (%s) or computer language (%j) while disabled', (choice, systems) => {
+    expect(resolveUiLanguage(choice, systems, false)).toBe('en');
+  });
+});
+
+describe('resolveUiLanguage once enabled', () => {
+  it.each([
+    [['pt-BR'], 'pt-BR'],
+    [['pt-PT'], 'pt-BR'],
+    [['PT'], 'pt-BR'],
+    [['en-US'], 'en'],
+    [['fr-FR', 'pt-BR'], 'en'],
+    [[], 'en'],
+  ] as const)('Auto with system languages %j resolves to %s', (systems, expected) => {
+    expect(resolveUiLanguage('auto', systems, true)).toBe(expected);
+  });
+
+  it('an explicit choice wins over the computer language', () => {
+    expect(resolveUiLanguage('en', ['pt-BR'], true)).toBe('en');
+    expect(resolveUiLanguage('pt-BR', ['en-US'], true)).toBe('pt-BR');
+  });
+});
+
+describe('createTranslator', () => {
+  it('replaces {name} placeholders and leaves an unknown one as written', () => {
+    const t = createTranslator('en');
+    expect(t('account.avatar', { who: 'Ana' })).toBe('Account: Ana');
+    expect(t('account.avatar')).toBe('Account: {who}');
+  });
+
+  it('translates account texts to Portuguese', () => {
+    expect(createTranslator('pt-BR')('account.tab')).toBe('Conta');
+    expect(createTranslator('en')('account.tab')).toBe('Account');
+  });
+
+  it('shows English for a text with no Portuguese translation, never blank or a key [spec:app-language-setting#S9]', () => {
+    // Arrange: native areas ship with `ptBR` empty at this point, so their texts are untranslated
+    const english: Record<string, string> = { ...menu.en, ...tray.en };
+    const portuguese: Record<string, string> = { ...menu.ptBR, ...tray.ptBR };
+    const untranslated = Object.keys(english).filter((k) => (portuguese[k] ?? '') === '');
+    expect(untranslated.length).toBeGreaterThan(0);
+    const t = createTranslator('pt-BR');
+    for (const key of untranslated) {
+      // Act
+      const text = t(key as never);
+      // Assert
+      expect(text).not.toBe('');
+      expect(text).not.toBe(key);
+      expect(text).toBe(english[key]);
+    }
+  });
+
+  it('keeps the translated texts of a screen in Portuguese while an untranslated one falls back [spec:app-language-setting#S9]', async () => {
+    // Arrange: one account text loses its Portuguese
+    vi.resetModules();
+    vi.doMock('../../src/shared/i18n/account.js', async (original) => {
+      const real = await original<typeof account>();
+      return { ...real, ptBR: { ...real.ptBR, 'account.tab': '' } };
+    });
+    const { createTranslator: create } = await import('../../src/shared/i18n/index.js');
+    // Act
+    const t = create('pt-BR');
+    // Assert
+    expect(t('account.tab')).toBe('Account');
+    expect(t('account.loading')).toBe('Verificando sua conta…');
+  });
+});
+
+describe('catalog modules', () => {
+  it('give every area module an English table and a Portuguese table of the same keys', () => {
+    for (const mod of [account, menu, tray]) {
+      expect(Object.keys(mod.ptBR).sort()).toEqual(Object.keys(mod.en).sort());
+    }
+  });
+
+  it('keep keys unique across areas', () => {
+    const keys = [account, menu, tray].flatMap((m) => Object.keys(m.en));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
