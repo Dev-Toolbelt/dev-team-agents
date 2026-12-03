@@ -313,6 +313,15 @@ residual risk is a session that reads a file outside the project and writes its 
 document; what limits it is that nothing leaves the machine except through the kit commit below. Each
 entry records in `_unverified` what was not confirmed against a live session.
 
+**Amended 2026-12-01.** The secrets denial fails closed. The core store's rules may be left out when
+its path holds a character the rule syntax gives a meaning to, because a missing allow rule only keeps
+a read refused. A missing deny rule opens the directory, so the secrets denial is written once per
+spelling of its path (the resolved one and the one given, as for the core), and a spelling that cannot
+be written safely, or a store whose machines folder cannot be listed, stops the run before the session
+starts (`_with_store_rules` in `headless.py`). Every machine's secrets directory found in the store is
+denied, not this machine's alone: `data/` can be reached from more than one machine, and a re-issued
+machine id leaves the previous host's subtree in place.
+
 A step may name a `profile`. `max` asks for the provider's most capable model at high reasoning effort
 (on Claude Code: `--model fable --effort high`), which is what drawing a logo needs. The alias lives in
 the launch map and not in `tiers.json` on purpose: a tier is the model an agent role runs on, while a
