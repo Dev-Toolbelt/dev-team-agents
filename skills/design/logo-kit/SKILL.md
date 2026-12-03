@@ -35,7 +35,7 @@ The kit is the client's own brand material, so it is **committed**; the referenc
 | Kit directory | `kit-logomarca/` beside the `brand-guide` doc: the directory of `bash .dev-team-agents/scripts/doc-path.sh brand-guide`. Never a literal path |
 | Existing kit | Never overwritten. Move the current directory to `kit-logomarca-v<N>/`, N being the next free number, then write the new one |
 | Zip, on request | `kit-logomarca.zip` beside the directory, holding exactly the directory's files. It duplicates them, so it is git-ignored through the check of `client-briefing` § Inputs |
-| Working files | Traces, crops, scripts and drafts live in a temporary directory outside the kit and are never delivered |
+| Working files | Traces, crops, scripts and drafts live in a temporary directory outside the kit and are never delivered. In a workflow run it is the one `interaction-patterns` § Unattended Run names |
 
 File names are a fixed standard and are not translated — the Portuguese words are identifiers:
 

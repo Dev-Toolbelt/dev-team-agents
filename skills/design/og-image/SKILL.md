@@ -30,7 +30,7 @@ Inputs come from the paths given. `bash .dev-team-agents/scripts/doc-path.sh` re
 | Replace | The three files below are replaced on every run. No versions: git history keeps a committed previous version |
 | Dirty directory | `git status --porcelain -- <og-image dir>` lists a change (uncommitted or hand-edited file) → attended: ask with `AskUserQuestion` (overwrite, or keep and stop). Unattended: stop with an Open Decision, no default |
 | Foreign files | Any other file in `og-image/` is left alone and named in the report |
-| Working files | Drafts, renders and scripts live in a temporary directory, never in `og-image/` |
+| Working files | Drafts, renders and scripts live in a temporary directory, never in `og-image/`. In a workflow run it is the one `interaction-patterns` § Unattended Run names |
 
 | File | Content |
 |---|---|
