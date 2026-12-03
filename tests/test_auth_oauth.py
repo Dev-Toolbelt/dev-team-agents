@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import socket
 import sys
 import threading
@@ -21,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from auth_support import AuthTestCase  # noqa: E402
 
 from devteam import auth_oauth as oauth  # noqa: E402
+from devteam import auth_oauth_page as page  # noqa: E402
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -210,11 +212,12 @@ class ListenerRejectionTest(BrowserTestCase):
         for status, headers, body in (captured["bad"], captured["ok"]):
             self.assertEqual(headers["Cache-Control"], "no-store")
             self.assertEqual(headers["Referrer-Policy"], "no-referrer")
-            self.assertEqual(headers["Content-Security-Policy"], "default-src 'none'")
+            self.assertEqual(headers["Content-Security-Policy"], page.content_security_policy())
+            self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
             self.assertNotIn("SECRETCODE", body)
             self.assertNotIn("pkce-", body)
             self.assertNotIn("<script", body.lower())
-            self.assertNotIn("http", body.lower().replace("<!doctype html>", ""))
+            self.assertNotIn("http", re.sub(r"data:image/png;base64,[A-Za-z0-9+/=]+", "", body).lower())
         self.assertEqual(captured["ok"][0], 200)
 
     def test_timeout_is_an_environment_error_and_frees_the_port(self):
@@ -237,6 +240,61 @@ class ListenerRejectionTest(BrowserTestCase):
         self.assertEqual(code, 3)
         self.assertIn("/auth/v1/authorize", err)
         json.loads(out)
+
+
+class CallbackPageTest(unittest.TestCase):
+    def test_the_csp_hash_matches_the_style_block_and_nothing_else_is_allowed(self):
+        body = page.render("ok")
+        style = re.search(r"<style>(.*?)</style>", body, re.S).group(1)
+        digest = base64.b64encode(hashlib.sha256(style.encode("utf-8")).digest()).decode("ascii")
+        self.assertEqual(
+            page.content_security_policy(),
+            "default-src 'none'; style-src 'sha256-{}'; img-src data:; "
+            "frame-ancestors 'none'; base-uri 'none'; form-action 'none'".format(digest),
+        )
+        self.assertEqual(body.count("<style"), 1)
+
+    def test_the_embedded_logo_carries_no_metadata_chunks(self):
+        raw = base64.b64decode(page._LOGO_PNG_BASE64)
+        self.assertEqual(raw[:8], b"\x89PNG\r\n\x1a\n")
+        pos, kinds = 8, []
+        while pos < len(raw):
+            length = int.from_bytes(raw[pos : pos + 4], "big")
+            kinds.append(raw[pos + 4 : pos + 8])
+            pos += 12 + length
+        self.assertEqual(pos, len(raw))
+        self.assertEqual(kinds[0], b"IHDR")
+        self.assertEqual(kinds[-1], b"IEND")
+        for kind in (b"iTXt", b"tEXt", b"zTXt", b"eXIf"):
+            self.assertNotIn(kind, kinds)
+
+    def test_every_state_is_self_contained_in_every_language(self):
+        for lang in page.LANGUAGES:
+            for state in ("ok", "failed", "bad"):
+                body = page.render(state, lang)
+                stripped = re.sub(r"data:image/png;base64,[A-Za-z0-9+/=]+", "", body)
+                self.assertIn('lang="{}"'.format(lang), body)
+                self.assertIn('class="{}"'.format(state), body)
+                self.assertIn("<svg", body)
+                self.assertIsNone(re.search(r"<[^>]*\son\w+=", body), "event handler attribute")
+                self.assertIn("data:image/png;base64,", body)
+                for forbidden in ("<script", "http", "//", "@import", "url(", "<link"):
+                    self.assertNotIn(forbidden, stripped.lower().replace("<!doctype html>", ""), forbidden)
+
+    def test_the_language_is_picked_from_a_fixed_whitelist(self):
+        self.assertEqual(page.pick_language(None), "en")
+        self.assertEqual(page.pick_language(""), "en")
+        self.assertEqual(page.pick_language("pt-BR,pt;q=0.9,en;q=0.8"), "pt")
+        self.assertEqual(page.pick_language("fr-CH, en;q=0.7"), "en")
+        self.assertEqual(page.pick_language("de, pt"), "pt")
+        self.assertEqual(page.pick_language("xx-<script>"), "en")
+        self.assertIn("Dev Team Agents", page.render("ok", "pt-BR"))
+        self.assertIn("Você pode fechar", page.render("ok", "pt-BR"))
+        self.assertIn("You can close this tab", page.render("ok", "en-US"))
+
+    def test_the_success_and_failure_wording_differs(self):
+        self.assertIn("You're signed in", page.render("ok"))
+        self.assertNotIn("You're signed in", page.render("failed"))
 
 
 class ListenerBindingTest(unittest.TestCase):

@@ -26,7 +26,7 @@ import time
 import urllib.parse
 import webbrowser
 
-from . import paths
+from . import auth_oauth_page, paths
 from .errors import EnvError
 
 HOST = "127.0.0.1"
@@ -44,21 +44,10 @@ PROVIDER_SCOPES = {"github": "user:email"}
 _SECURITY_HEADERS = (
     ("Cache-Control", "no-store"),
     ("Referrer-Policy", "no-referrer"),
-    ("Content-Security-Policy", "default-src 'none'"),
+    ("Content-Security-Policy", auth_oauth_page.content_security_policy()),
     ("X-Content-Type-Options", "nosniff"),
     ("Connection", "close"),
 )
-
-_PAGE = (
-    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-    "<title>{title}</title></head><body><main><h1>{title}</h1><p>{body}</p></main></body></html>"
-)
-_PAGES = {
-    "ok": ("Signed in", "You can close this tab and return to your terminal."),
-    "failed": ("Sign-in did not complete", "Return to your terminal and try again."),
-    "bad": ("Request not recognised", "This page only answers the sign-in redirect."),
-}
 
 
 def _b64url(raw):
@@ -102,8 +91,7 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass
 
     def _reply(self, code, page):
-        title, body = _PAGES[page]
-        raw = _PAGE.format(title=title, body=body).encode("utf-8")
+        raw = auth_oauth_page.render(page, self.headers.get("Accept-Language")).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
