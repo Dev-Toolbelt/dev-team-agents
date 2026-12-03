@@ -90,9 +90,13 @@ While a run is active:
   backslashes. A line that names `devteam` or `autopilot` and a hook-only verb (or any `--from-h…`)
   is refused, through variables, `xargs`, `find -exec`, `watch`, aliases and Python alike, unless it
   is one simple literal call of an agent subcommand (where `--question arm` is only an argument). A
-  line that names `autopilot-runs` and holds any write indicator (a redirection, `tee`, `cp`, `mv`, `ln`,
-  `rm`, `mkdir`, `sed -i`, `open(`, `shutil` and the like) is refused (a bare `autopilot-` elsewhere,
-  such as a worktree path or a hook file name, does not count), as is an Edit/Write-family
+  line that names the records (`autopilot-runs`; `autopilot-` followed by a character that cannot
+  continue a plain name, which is what a built name looks like once quotes are stripped; or a glob or
+  brace form of it) and holds any write indicator (a redirection, `tee`, `cp`, `mv`, `ln`, `rm`,
+  `mkdir`, `sed -i`, `open(`, `shutil` and the like) is refused, while a bare `autopilot-<name>` (a
+  worktree path, a hook script) passes. Accepted false positive: a read naming the records with any
+  `>` (`2>&1` too) is refused. Not caught, best effort (§ 13 U1): a `cd` into the records in one call
+  and a relative write in a later one. An Edit/Write-family
   path naming `autopilot-runs` or resolving into the run directory. Reads, diffs and `git add` of the
   autopilot source files pass; a read whose text names the CLI with a verb word (a `grep` for
   `devteam autopilot arm`) is refused too, the accepted false positive of a coarse rule. The CLI

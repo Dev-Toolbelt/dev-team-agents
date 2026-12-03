@@ -1,4 +1,4 @@
-**Status:** In progress — steps 1–11 implemented on branch `feat/autopilot-overnight-runs` and the three review-fix rounds done (§ Scoped review outcome, § Final review outcome); the branch is rebased onto `main` @ 8b5f29d (HEAD 219f11e, 60 commits; evidence 89b44ca, f788c0a, ceb103c, fa2bbe5, 219f11e); the autopilot ADR is ADR-0089 (main took 0086, 0087 and 0088); a guard fix (always-on refusal of read-only commands on paths containing `autopilot-`) and a scoped review are in progress; the live Claude Code overnight check is pending and blocks the merge
+**Status:** In progress — steps 1–11 implemented on branch `feat/autopilot-overnight-runs` and the three review-fix rounds done (§ Scoped review outcome, § Final review outcome); the branch is rebased onto `main` @ 8b5f29d (HEAD is the docs commit that carries this line, 66 commits over 8b5f29d; evidence 89b44ca, f788c0a, ceb103c, fa2bbe5, 219f11e, f3a17b6); the autopilot ADR is ADR-0089 (main took 0086, 0087 and 0088); the guard fix landed (the always-on write check now fires only on a line naming the run records: 72b1ab7, 95f7ffa, then 92ebb34 and 7cdfa87 for built and globbed names) and the scoped review is done with its fixes applied (code-reviewer, security-specialist, software-architect; no BLOCKING); the live Claude Code overnight check is pending and blocks the merge
 
 ## Plan — Autopilot: autonomous overnight runs with a deferred-decisions log
 
@@ -139,7 +139,7 @@ The final re-review left blocking items B1–B6; the user authorized one more fi
 B1–B6 are closed by the contract recorded in ADR-0089 § 13: the always-on refusals limited to executing the hook-only verbs and writing the run records, on a normalized token-based match with `allow_abbrev=False`; text-form consent answers ignored when a question, label or description contains `"`; the remote, push URL, slug and `gh` path recorded per branch, `remote_changed`, hook-free pushes and `gh --repo`, with the guard denying remote, `url.`, `core.hooksPath`, `core.sshCommand`, `alias.` and `credential.` writes and `.git/config`/`.git/hooks/` edits; Codex `exec_command` guarded; the narrowed raw-text exceptions; `report` exempt from the account gate; `merge` refusing `dirty_tree`, `merge_conflict` with `details.files` and `git_failed`; no-progress by high-water mark; and the wrapper reason codes and bodies. A plan approved only in chat is persisted by the autopilot skill's § Pre-flight point 1, its one home.
 
 ### Definition of Done
-- [ ] ADR-0089 Accepted and indexed, phase 2 reserved; ADR-0073 and ADR-0080 amended
+- [x] ADR-0089 Accepted and indexed (index row), phase 2 reserved (§ 11); ADR-0073 and ADR-0080 amended
 - [x] Autopilot rules live only in the autopilot skill; the Canonical Rule Homes row added
 - [ ] sprint, architect and fullstack enter autopilot after the attended approval and pre-flight; `--attended` and `Run attended` keep today's behaviour
 - [ ] A question, an approval prompt or an early `Stop` yields a log entry and continued work on each provider, or is documented as degraded
@@ -147,12 +147,12 @@ B1–B6 are closed by the contract recorded in ADR-0089 § 13: the always-on ref
 - [ ] Only the user's typed command or chosen option arms a session; tests cover both and refuse injected markers
 - [ ] `devteam autopilot report` works from the record alone; `review` accepts, changes and reverts entries
 - [x] `autopilot-runs` in `MACHINE_LOCAL_RECORDS` and mirrors; `--json` contract test passes
-- [x] Lints and scoped tests pass; tests iterate `ALL_PROVIDERS` (review run: 827 Python and 40 JS tests passed before the rebase)
+- [x] Lints and scoped tests pass; tests iterate `ALL_PROVIDERS` (post-rebase run at 219f11e: 528 Python tests OK with 2 skipped and 42 of 42 JS; final run after the guard fix at 7cdfa87: the hooks, CLI and dispatcher suites 219 tests OK, 42 of 42 JS, agent-lint, size-limits and canonical-facts clean)
 - [x] README, README.pt-BR, `docs/`, `CLAUDE-md/`, CHANGELOG updated
-- [ ] Scoped review returned and its fixes landed
+- [x] Scoped review returned and its fixes landed (guard fix 72b1ab7, 95f7ffa, 92ebb34, 7cdfa87)
 
 ### Deviations
 - **Routing block v5.** The always-loaded routing block was bumped to v5 because it is how "work overnight" requests reach `/devteam:autopilot`.
 - **Generic routing-marker version check.** The check is generalized and ADR-0065 is amended to match. This is a general cleanup, kept on this branch by the user's choice.
-- **Moved to `fix/vendored-only-skill-paths`.** Sixteen commits fix vendored-only `.dev-team-agents/skills/` paths, opencode protected paths, the Commit Rule upgrade and the CLAUDE.md temp-file rewrite. They live on that branch, not here. The test "routing loop lists every provider" moved back into `tests/test_planning_routing.py` because it checks the routing work.
+- **Moved to `fix/vendored-only-skill-paths`.** The split branch holds 18 commits: 16 moved, a CHANGELOG placement fix and the removal of the cross-dependent test. The sixteen moved commits fix vendored-only `.dev-team-agents/skills/` paths, opencode protected paths, the Commit Rule upgrade and the CLAUDE.md temp-file rewrite. They live on that branch, not here. The test "routing loop lists every provider" moved back into `tests/test_planning_routing.py` because it checks the routing work.
 - **ADR renumbered 0086 → 0089.** Main took 0086, 0087 and 0088 in the meantime; commit fa2bbe5 carries the renumber.
