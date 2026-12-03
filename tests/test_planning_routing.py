@@ -266,6 +266,13 @@ class CompactRoutingTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertIn(path, script)
 
+    def test_the_routing_check_lists_every_provider_too(self):
+        cur = next(l for l in CHECKS.read_text(encoding="utf-8").splitlines() if l.startswith("CUR=; for t in"))
+        for provider, path in self.TEMPLATE_PATHS.items():
+            with self.subTest(provider=provider):
+                self.assertIn(path, cur)
+        self.assertIn(self.VENDORED_TEMPLATE, cur)
+
     def _routing_script(self):
         script = "\n".join(l for l in CHECKS.read_text(encoding="utf-8").splitlines()
                             if l.startswith("CUR=") or ("routing template version" in l and l.startswith("[ "))
