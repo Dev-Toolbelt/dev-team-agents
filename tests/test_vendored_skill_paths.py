@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from devteam_support import REPO_ROOT
+from devteam_support import REPO_ROOT, requires_bash
 
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
 
@@ -95,6 +95,7 @@ class VendoredSkillPathsTest(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr)
         return out.stdout.splitlines()
 
+    @requires_bash()
     def test_the_gated_check_finds_docs_templates_in_every_bind_mode(self):
         layouts = {**SKILL_PATHS, "vendored": VENDORED_PATH}
         for mode, path in layouts.items():
@@ -108,6 +109,7 @@ class VendoredSkillPathsTest(unittest.TestCase):
                 # The skeleton rows are read from that copy, so the check judges something.
                 self.assertEqual(len(lines), 3, lines)
 
+    @requires_bash()
     def test_the_gated_check_reports_a_missing_skill_instead_of_passing(self):
         with tempfile.TemporaryDirectory() as d:
             lines = self._run(Path(d), None, "\n" + _skeleton_awk().rstrip(" |") + " | head -1")
@@ -132,6 +134,7 @@ class VendoredSkillPathsTest(unittest.TestCase):
         if vendored:
             (tmp / ".dev-team-agents/skills").mkdir(parents=True)
 
+    @requires_bash()
     def test_the_stale_commit_rule_path_is_found_and_replaced_in_link_and_copy_binds(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
@@ -155,6 +158,7 @@ class VendoredSkillPathsTest(unittest.TestCase):
         return subprocess.run(["bash", "-c", self._commit_rule_fix()], cwd=tmp, env=env,
                               capture_output=True, text=True, check=False)
 
+    @requires_bash()
     def test_the_fix_never_writes_through_a_planted_temp_link(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
@@ -166,6 +170,7 @@ class VendoredSkillPathsTest(unittest.TestCase):
             self.assertEqual(victim.read_text(encoding="utf-8"), "untouched\n")
             self.assertIn(NEW_COMMIT_LINE, (tmp / "CLAUDE.md").read_text(encoding="utf-8").splitlines())
 
+    @requires_bash()
     def test_the_fix_keeps_a_symlinked_claude_md_and_its_mode(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
@@ -178,6 +183,7 @@ class VendoredSkillPathsTest(unittest.TestCase):
             self.assertIn(NEW_COMMIT_LINE, (tmp / "AGENTS.md").read_text(encoding="utf-8").splitlines())
             self.assertEqual((tmp / "AGENTS.md").stat().st_mode & 0o777, 0o640)
 
+    @requires_bash()
     def test_the_fix_quarantines_by_default_and_never_rewrites_without_a_copy(self):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
@@ -194,6 +200,7 @@ class VendoredSkillPathsTest(unittest.TestCase):
             self.assertIn(OLD_COMMIT_LINE, (tmp / "CLAUDE.md").read_text(encoding="utf-8").splitlines())
             self.assertEqual(list((tmp / "sys-tmp").iterdir()), [])
 
+    @requires_bash()
     def test_a_vendored_bind_or_an_edited_line_is_left_alone(self):
         for vendored, first in ((True, OLD_COMMIT_LINE), (False, OLD_COMMIT_LINE + " (and our style guide)")):
             with self.subTest(vendored=vendored), tempfile.TemporaryDirectory() as d:

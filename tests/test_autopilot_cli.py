@@ -21,6 +21,10 @@ from devteam import autopilot, jsonio, notifications, project, providers
 from devteam.errors import ConflictError, DevteamError, EnvError, UsageError
 
 SESSION = "sess-1"
+
+#: These cases drive a `#!/bin/sh` stand-in for gh or git-receive-pack, or read a POSIX-style local remote path back
+#: as `owner/repo`: neither exists on a Windows runner (the product code under test is not Windows-specific there).
+posix_only = unittest.skipUnless(os.name == "posix", "needs a #!/bin/sh stand-in and POSIX remote paths")
 GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e")
 
 #: A typed activation as each provider's user writes it, and the payload shape each provider's
@@ -538,7 +542,8 @@ class DecisionLogTest(AutopilotCase):
         leftovers = [p.name for p in self.run_dir(run).iterdir() if p.name.endswith(".tmp")]
         self.assertEqual(leftovers, [])
         self.assertEqual(self.stored(run)["counters"]["decisions"], 5)
-        self.assertEqual(oct(os.stat(self.run_dir(run) / "run.json").st_mode & 0o777), oct(jsonio.STORE_FILE_MODE))
+        if os.name == "posix":
+            self.assertEqual(oct(os.stat(self.run_dir(run) / "run.json").st_mode & 0o777), oct(jsonio.STORE_FILE_MODE))
 
     def test_every_write_holds_the_lock(self):
         self.started()
@@ -1209,6 +1214,7 @@ class DraftPrTest(DeliveryCase):
             run = self.run_with(label)
         return run, log
 
+    @posix_only
     def test_start_records_the_gh_path_and_each_branchs_repository(self):
         run, _log = self.run_with_gh()
         self.assertEqual(run["gh"], str(self.tmp / "bin" / "gh"))
@@ -1216,6 +1222,7 @@ class DraftPrTest(DeliveryCase):
         self.assertEqual((record["branch"], record["remote"], record["push_url"]), ("feat/overnight", "origin", str(self.remote)))
         self.assertEqual(record["repo"], "{}/origin".format(self.tmp.name))
 
+    @posix_only
     def test_draft_pr_runs_the_recorded_gh_with_repo_draft_head_and_base_and_no_gh_repo(self):
         _run, log = self.run_with_gh()
         # A PATH or GH_REPO/GH_HOST set later changes nothing: the recorded gh and repository are used.
@@ -1243,6 +1250,7 @@ class DraftPrTest(DeliveryCase):
         self.assertIsNone(run["gh"])
         self.assertEqual(self.reason(autopilot.draft_pr, self.root)[0], "gh_missing")
 
+    @posix_only
     def test_draft_pr_refuses_when_the_repository_changed(self):
         _run, log = self.run_with_gh()
         other = self.tmp / "elsewhere" / "fork.git"
@@ -1354,6 +1362,7 @@ class RemoteHijackTest(DeliveryCase):
             self.assertIn(reason, autopilot.REASONS)
 
 
+@posix_only
 class DeliveryConfigTest(DeliveryCase):
     """F3: what runs during a push is pinned, and a change of the delivery config refuses the push.
 

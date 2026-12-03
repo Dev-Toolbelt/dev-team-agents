@@ -293,6 +293,8 @@ class LaunchMapTests(unittest.TestCase):
         plain = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, plain, ignore_errors=True)
         for name in ("a*b", "a)b", "a[b]", "a?b", "a{b}"):
+            if os.name == "nt" and set(name) & set("*?"):
+                continue  # Windows cannot create a directory named with * or ?: the spelling cannot occur there
             home = Path(tempfile.mkdtemp()) / name
             self.addCleanup(shutil.rmtree, home.parent, ignore_errors=True)
             with self.subTest(home=name), mock.patch.object(headless, "_secrets_dir", return_value=plain / "secrets"):

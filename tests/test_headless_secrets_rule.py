@@ -61,6 +61,8 @@ class SecretsDenialTests(unittest.TestCase):
 
     def test_a_secrets_path_the_rule_syntax_could_misread_stops_the_run(self):
         for name in ("a*b", "a)b", "a(b", "a[b]", "a?b", "a{b}"):
+            if os.name == "nt" and set(name) & set('*?'):
+                continue  # Windows cannot create a directory named with * or ?: the spelling cannot occur there
             home = self._home(name)
             with self.subTest(home=name), mock.patch.dict(os.environ, {"DEVTEAM_HOME": str(home)}):
                 with self.assertRaises(ValueError) as caught:

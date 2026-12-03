@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from devteam_support import REPO_ROOT
+from devteam_support import REPO_ROOT, requires_bash
 
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
 
@@ -98,6 +98,7 @@ def _template_block():
     return text[start:end + 4]
 
 
+@requires_bash()
 class CompactRoutingTest(unittest.TestCase):
     """The section is loaded on every turn, by every provider: it stays small and neutral."""
 
