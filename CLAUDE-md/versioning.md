@@ -40,3 +40,9 @@ keep `app/package-lock.json` in step.
 An app release is tagged **`app-v<version>`**, never `v<version>`: `.github/workflows/release.yml` runs on
 `v*.*.*` and would treat the tag as a framework release. `npm run dist:beta` refuses to build unless HEAD
 carries exactly `app-v<version>` for the `version` in `app/package.json` (ADR-0027).
+
+The About window checks only `app-v*` releases; it never derives application status from the latest
+framework `v*` release or from `devteam update`. Automatic download and restart use the updater
+metadata that the app release workflow publishes only after the matching platform signature gate
+passes (ADR-0087). An unsigned packaged build may report a newer app release, but installs it only
+through the manual beta path.

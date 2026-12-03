@@ -3,6 +3,7 @@
 **Date:** 2026-10-02
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
+**Amended by:** ADR-0087 (signed packaged builds may update through verified platform metadata; unsigned beta builds remain manual)
 
 This ADR narrows ADR-0011; it does not reverse it. ADR-0011's channel table and its "macOS artifacts
 are signed and notarised; the Windows installer is code-signed" stay the bar for the Homebrew cask and
@@ -136,3 +137,10 @@ is worse, which is acceptable for a beta that is meant to reach few people.
 > to a `.pfx`. The Windows installers sign when the four `WIN_ESIGNER_*` secrets exist, and a
 > `WIN_CSC_LINK` without them fails the build. Decision 1, the end condition and the macOS half of
 > the Note are unchanged.
+
+> **Amended by ADR-0087 (2026-12-02) — automatic application updates exist only for a verified
+> signed path.** Decision 5 and the risk row that say "no auto-update" remain true for the unsigned
+> direct-download beta governed by this ADR. A packaged build stamped as signed may instead discover,
+> download, verify and install an application release only when that platform's updater metadata was
+> withheld until the release workflow verified the corresponding signature. Unsigned builds may
+> discover a newer application release, but they expose only its immutable manual-download page.

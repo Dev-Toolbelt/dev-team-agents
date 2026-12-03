@@ -3,7 +3,7 @@
 **Date:** 2026-09-28
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
-**Amended by:** ADR-0024 (app runs `devteam cred local` commands for credentials editing); ADR-0046 (§ 7: a hidden value of the local credentials file enters the main process, never the renderer, to be copied); the app's follow-up to ADR-0071 (`auto_update` does nothing in a bound project, so the app neither shows nor writes it); ADR-0073 (the app runs `workflow run` and `workflow export`, and the main process reads project files at CLI-returned paths)
+**Amended by:** ADR-0024 (app runs `devteam cred local` commands for credentials editing); ADR-0046 (§ 7: a hidden value of the local credentials file enters the main process, never the renderer, to be copied); the app's follow-up to ADR-0071 (`auto_update` does nothing in a bound project, so the app neither shows nor writes it); ADR-0073 (the app runs `workflow run` and `workflow export`, and the main process reads project files at CLI-returned paths); ADR-0087 (the native About panel is replaced by a sandboxed custom About window with a separate application updater)
 
 ## Context
 
@@ -501,6 +501,13 @@ Every row is a condition in the shipped code or in the shipped absence of code.
 > app's settings — the stored project names among them — the moment the name changed. Unpackaged on
 > macOS, the bold app-menu title still reads "Electron": it comes from the stock binary's
 > `Info.plist`, which no runtime call changes.
+
+> **Amended by ADR-0087 (2026-12-02) — the native About panel is replaced by a custom About
+> window.** The native-panel amendment above remains the historical reason for the menu placement,
+> display name and pinned `userData` path, but no longer describes the presentation mechanism.
+> About is now a singleton, sandboxed `BrowserWindow` with a dedicated local renderer and minimal
+> preload. It preserves the same CLI/store diagnostics and adds the desktop application's own
+> signed-update state. Framework-store updates remain separate from application updates.
 
 
 > **Amendment — `prefs set` / `prefs unset` are wired, as the screen the second-slice amendment

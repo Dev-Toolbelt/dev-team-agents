@@ -568,6 +568,7 @@ jobs:
           WIN_ESIGNER_PASSWORD: ${{ secrets.WIN_ESIGNER_PASSWORD }}
           WIN_ESIGNER_CREDENTIAL_ID: ${{ secrets.WIN_ESIGNER_CREDENTIAL_ID }}
           WIN_ESIGNER_TOTP_SECRET: ${{ secrets.WIN_ESIGNER_TOTP_SECRET }}
+          WIN_SIGNER_PUBLISHER: ${{ vars.WIN_SIGNER_PUBLISHER }}
         run: |
           set -euo pipefail
           mac_sign=false
@@ -586,8 +587,11 @@ jobs:
           for name in WIN_ESIGNER_USERNAME WIN_ESIGNER_PASSWORD WIN_ESIGNER_CREDENTIAL_ID WIN_ESIGNER_TOTP_SECRET; do
             [ -n "${!name:-}" ] && win_count=$((win_count + 1))
           done
-          if [ "$win_count" -eq 4 ]; then
+          if [ "$win_count" -eq 4 ] && [ -n "${WIN_SIGNER_PUBLISHER:-}" ]; then
             win_sign=true
+          elif [ "$win_count" -eq 4 ]; then
+            echo "::error::WIN_SIGNER_PUBLISHER is required with Windows signing credentials. Set it to the exact SignerCertificate.Subject expected from the production certificate."
+            exit 1
           elif [ "$win_count" -gt 0 ]; then
             echo "::error::Only $win_count of the 4 WIN_ESIGNER_* secrets are set. Set all four, or remove them for an unsigned build."
             exit 1
@@ -679,11 +683,14 @@ jobs:
             echo "notarised=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Upload the dmg
+      - name: Upload macOS release artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: app-mac
-          path: app/release/dev-team-agents-${{ needs.app-prepare.outputs.version }}.dmg
+          path: |
+            app/release/dev-team-agents-${{ needs.app-prepare.outputs.version }}.dmg
+            app/release/dev-team-agents-${{ needs.app-prepare.outputs.version }}-mac.zip
+            app/release/latest-mac.yml
           if-no-files-found: error
 
   app-build-win:
@@ -739,8 +746,15 @@ jobs:
           WIN_ESIGNER_PASSWORD: ${{ needs.app-prepare.outputs.win_sign == 'true' && secrets.WIN_ESIGNER_PASSWORD || '' }}
           WIN_ESIGNER_CREDENTIAL_ID: ${{ needs.app-prepare.outputs.win_sign == 'true' && secrets.WIN_ESIGNER_CREDENTIAL_ID || '' }}
           WIN_ESIGNER_TOTP_SECRET: ${{ needs.app-prepare.outputs.win_sign == 'true' && secrets.WIN_ESIGNER_TOTP_SECRET || '' }}
+          WIN_SIGNER_PUBLISHER: ${{ needs.app-prepare.outputs.win_sign == 'true' && vars.WIN_SIGNER_PUBLISHER || '' }}
         # npm exec --no: the local electron-builder only, never a registry download with the credentials set.
-        run: npm exec --no -- electron-builder --win --publish never
+        run: |
+          if [ -n "${WIN_SIGNER_PUBLISHER:-}" ]; then
+            npm exec --no -- electron-builder --win --publish never \
+              --config.win.signtoolOptions.publisherName="$WIN_SIGNER_PUBLISHER"
+          else
+            npm exec --no -- electron-builder --win --publish never
+          fi
 
       - name: Verify the Authenticode signature of every installer
         id: verify
@@ -748,6 +762,7 @@ jobs:
         env:
           VERSION: ${{ needs.app-prepare.outputs.version }}
           EXPECT_SIGNED: ${{ needs.app-prepare.outputs.win_sign }}
+          EXPECTED_PUBLISHER: ${{ vars.WIN_SIGNER_PUBLISHER }}
         run: |
           $ErrorActionPreference = 'Stop'
           $names = @("dev-team-agents-Setup-$env:VERSION.exe", "dev-team-agents-Setup-$env:VERSION-x64.exe", "dev-team-agents-Setup-$env:VERSION-arm64.exe")
@@ -758,6 +773,9 @@ jobs:
             $sig = Get-AuthenticodeSignature -LiteralPath $path
             Write-Host "$name : $($sig.Status)"
             if ($sig.Status -ne 'Valid') { $allValid = $false }
+            if ($env:EXPECT_SIGNED -eq 'true' -and $sig.SignerCertificate.Subject -cne $env:EXPECTED_PUBLISHER) {
+              throw "$name was signed by '$($sig.SignerCertificate.Subject)', expected '$env:EXPECTED_PUBLISHER'."
+            }
           }
           if ($env:EXPECT_SIGNED -eq 'true' -and -not $allValid) {
             throw 'Signing credentials were provided but not every installer has a valid Authenticode signature.'
@@ -765,7 +783,7 @@ jobs:
           $signed = if ($env:EXPECT_SIGNED -eq 'true' -and $allValid) { 'true' } else { 'false' }
           "signed=$signed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Upload the installers
+      - name: Upload Windows release artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: app-win
@@ -773,6 +791,8 @@ jobs:
             app/release/dev-team-agents-Setup-${{ needs.app-prepare.outputs.version }}.exe
             app/release/dev-team-agents-Setup-${{ needs.app-prepare.outputs.version }}-x64.exe
             app/release/dev-team-agents-Setup-${{ needs.app-prepare.outputs.version }}-arm64.exe
+            app/release/latest.yml
+            app/release/dev-team-agents-Setup-${{ needs.app-prepare.outputs.version }}*.exe.blockmap
           if-no-files-found: error
 
   app-publish:
@@ -825,13 +845,34 @@ jobs:
             # shellcheck disable=SC2086
             gh release create "$TAG" --draft --verify-tag --title "Dev Team Agents ${VERSION}" --notes "$NOTES" $FLAGS
           fi
-          gh release upload "$TAG" \
-            "dev-team-agents-${VERSION}.dmg" \
-            "dev-team-agents-Setup-${VERSION}.exe" \
-            "dev-team-agents-Setup-${VERSION}-x64.exe" \
-            "dev-team-agents-Setup-${VERSION}-arm64.exe" \
-            SHA256SUMS.txt \
-            --clobber
+          # Manual beta installers are always attached. Updater metadata is appended only
+          # after this workflow has independently accepted the matching platform signature.
+          assets=(
+            "dev-team-agents-${VERSION}.dmg"
+            "dev-team-agents-Setup-${VERSION}.exe"
+            "dev-team-agents-Setup-${VERSION}-x64.exe"
+            "dev-team-agents-Setup-${VERSION}-arm64.exe"
+            SHA256SUMS.txt
+          )
+          if [ "$MAC_NOTARISED" = "true" ]; then
+            for f in "dev-team-agents-${VERSION}-mac.zip" latest-mac.yml; do
+              [ -f "$f" ] || { echo "::error::verified macOS updater artifact $f is missing"; exit 1; }
+              assets+=("$f")
+            done
+          fi
+          if [ "$WIN_SIGNED" = "true" ]; then
+            [ -f latest.yml ] || { echo "::error::verified Windows updater metadata latest.yml is missing"; exit 1; }
+            assets+=(latest.yml)
+            for installer in \
+              "dev-team-agents-Setup-${VERSION}.exe" \
+              "dev-team-agents-Setup-${VERSION}-x64.exe" \
+              "dev-team-agents-Setup-${VERSION}-arm64.exe"; do
+              blockmap="${installer}.blockmap"
+              [ -f "$blockmap" ] || { echo "::error::verified Windows updater blockmap $blockmap is missing"; exit 1; }
+              assets+=("$blockmap")
+            done
+          fi
+          gh release upload "$TAG" "${assets[@]}" --clobber
           # A draft just created can answer "release not found" by tag for a few seconds;
           # a failed lookup must not be read as "already published". Retry, then fail loudly.
           last_error=""

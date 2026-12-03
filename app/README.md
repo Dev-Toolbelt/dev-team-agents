@@ -350,8 +350,9 @@ Release's address:
   **Unknown publisher**: choose **More info → Run anyway**. If it names any other publisher, stop. The
   installer is per-user and asks for no administrator rights. Pick the `x64` or `arm64` installer for
   your machine, or the one without a suffix, which carries both.
-- **No auto-update.** Watch the repository's Releases and Security Advisories for new versions and
-  fixes, then download and install over the old one.
+- **Updates depend on the build you installed.** A signed, packaged build can check, download and
+  restart into a verified update from the About window. An unsigned beta can still show a newer
+  release, but keeps installation manual: verify its checksum and install it from the release page.
 
 ## Project folders
 

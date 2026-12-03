@@ -1,7 +1,7 @@
 {
   "name": "dev-team-agents-app",
   "productName": "Dev Team Agents",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Desktop client for the dev-team-agents multi-agent development harness (ADR-0011)",
   "license": "MIT",
@@ -17,7 +17,7 @@
     "test:watch": "vitest",
     "build:node": "tsc -p tsconfig.node.json",
     "build:renderer": "vite build",
-    "build": "npm run clean && npm run build:node && npm run build:preload && npm run build:renderer",
+    "build": "npm run clean && npm run build:node && npm run build:preload && npm run build:about-preload && npm run build:renderer",
     "verify": "npm run typecheck && npm run lint && npm run test",
     "dev:renderer": "vite",
     "dev:app": "node scripts/dev-app.mjs",
@@ -27,7 +27,8 @@
     "dist:all": "npm run build && electron-builder --mac --win --publish never && node scripts/zip-release.mjs && node scripts/checksums.mjs",
     "dist:beta": "node scripts/release-guard.mjs && npm run dist:all",
     "checksums": "node scripts/checksums.mjs",
-    "build:preload": "vite build -c vite.preload.config.mts"
+    "build:preload": "vite build -c vite.preload.config.mts",
+    "build:about-preload": "vite build -c vite.about-preload.config.mts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -65,5 +66,8 @@
     "esbuild@0.28.2": true,
     "electron-winstaller@5.4.0": true,
     "fsevents": false
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
   }
 }

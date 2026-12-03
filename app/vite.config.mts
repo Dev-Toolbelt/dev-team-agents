@@ -29,6 +29,10 @@ export default defineConfig({
     assetsInlineLimit: 0,
     sourcemap: true,
     rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL('./src/renderer/index.html', import.meta.url)),
+        about: fileURLToPath(new URL('./src/renderer/about.html', import.meta.url)),
+      },
       output: {
         // Vendor code changes on a dependency bump, app code on every commit: separate
         // chunks keep each one under the 500 kB warning limit instead of raising it.

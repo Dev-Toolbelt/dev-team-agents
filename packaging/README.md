@@ -101,6 +101,7 @@ the workflow has never run — read § What is unverified before relying on any 
 | `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` | notarisation, Apple-ID variant | no notarisation → the macOS build stays unsigned (a signed-but-not-notarised dmg still trips Gatekeeper) |
 | `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | notarisation, API-key variant (contents of the `.p8`, key id, issuer id) — use **either** this set or the Apple-ID set | same |
 | `WIN_ESIGNER_USERNAME`, `WIN_ESIGNER_PASSWORD`, `WIN_ESIGNER_CREDENTIAL_ID`, `WIN_ESIGNER_TOTP_SECRET` | Windows signing through SSL.com eSigner (ADR-0055), for the app's installers and the CLI's: the SSL.com account, the certificate's credential id and the eSigner TOTP secret (the base32 text behind the enrollment QR code). Put them in the **`esigner-production` environment**, not the repository secrets (below) | the installers are built **unsigned**; a partial set **fails** the release |
+| `WIN_SIGNER_PUBLISHER` | Non-secret `esigner-production` environment variable containing the exact `SignerCertificate.Subject` of the production Authenticode certificate, including its `CN=` form | a build with all signing secrets fails closed and publishes no Windows updater metadata |
 
 No secret is ever needed for an unsigned build: that is the ADR-0027 beta, published as a
 GitHub **prerelease**. Windows signing has no `.pfx` path: since the 2023 CA/B Forum rule a
@@ -109,7 +110,9 @@ new certificate cannot be exported to one, so the key stays in SSL.com's cloud H
 
 **Where the production eSigner secrets live.** Create a GitHub environment named
 `esigner-production` (Settings → Environments), add a deployment rule allowing only the tags
-`v*.*.*` and `app-v*.*.*`, and store the four `WIN_ESIGNER_*` secrets there. Add a tag ruleset
+`v*.*.*` and `app-v*.*.*`, and store the four `WIN_ESIGNER_*` secrets plus the non-secret
+`WIN_SIGNER_PUBLISHER` variable there. Copy that value exactly from the production certificate's
+`SignerCertificate.Subject`; do not substitute a company display name. Add a tag ruleset
 (Settings → Rules → Rulesets) limiting who may create those tags. `app-build-win` and the CLI
 build that attaches installers run in that environment; with the secrets there and not in the
 repository, no branch, pull request or dispatch from another ref can reach them. Together the
@@ -366,7 +369,7 @@ runtime unknown.
 
 | | Shape | Signing | Install scope / UAC | Update & uninstall | Toolchain |
 |---|---|---|---|---|---|
-| **NSIS (`.exe`)** — chosen | Unsigned installs with a SmartScreen warning, same trade-off the unsigned macOS `.dmg` already ships (Gatekeeper prompt) | `perMachine: false` (per-user) needs no admin elevation — an unsigned installer asking for elevation is the more alarming prompt of the two | NSIS's own generated uninstaller registers with Add/Remove Programs; no auto-update wired (electron-updater is out of scope for this decision) | None — electron-builder's default, best-documented target, no external toolset |
+| **NSIS (`.exe`)** — chosen | Unsigned installs with a SmartScreen warning, same trade-off the unsigned macOS `.dmg` already ships (Gatekeeper prompt) | `perMachine: false` (per-user) needs no admin elevation — an unsigned installer asking for elevation is the more alarming prompt of the two | NSIS's own generated uninstaller registers with Add/Remove Programs; signed artifacts publish updater metadata only after Authenticode verification | None — electron-builder's default, best-documented target, no external toolset |
 | **MSI** | Also installs unsigned (a warning, not a refusal) | Same per-user option exists but is less idiomatic for MSI, which enterprises expect per-machine with GPO deployment | MSI's own uninstall path via Windows Installer service | Needs the WiX toolset wired into the build for no benefit this project needs (no enterprise/GPO deployment story is in scope) |
 | **AppX / MSIX** | **Requires a trusted signing identity to install outside the Microsoft Store at all** — even a self-signed certificate must be imported into the user's trusted root store by hand before sideloading works; there is no "warned but allowed" path the way NSIS and MSI have | N/A — blocked before scope matters | Cleanest update/uninstall story of the three (App Installer service) | Off the table outright: no Authenticode certificate exists (packaging/README.md § Prerequisites), and MSIX cannot substitute a self-signed cert the way an ad-hoc macOS signature stands in for a while |
 

@@ -11,9 +11,13 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { BrowserWindow, Menu, Notification, Tray, app, clipboard, dialog, nativeImage, screen, session, shell } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, clipboard, dialog, ipcMain, nativeImage, screen, session, shell } from 'electron';
+import { autoUpdater } from 'electron-updater';
 
-import { APP_ID, DISPLAY_NAME, aboutCredits, type AboutFacts } from './about.js';
+import { APP_ID, DISPLAY_NAME, type AboutFacts } from './about.js';
+import { AboutWindow } from './aboutWindow.js';
+import { AppUpdateService } from './appUpdater.js';
+import { installAfterSafeShutdown } from './updateInstall.js';
 import { hasPendingWrites, settleInFlight, terminateInFlight } from '../cli/invoke.js';
 import { GATED_COMMANDS, ackNotification, collectOldVersions, listTasks, taskGraph, watchNotifications, watchTasks } from '../cli/operations.js';
 import { registerIpc } from './ipc.js';
@@ -22,7 +26,7 @@ import { installCli, runBrewProcess, runInstallerProcess } from './cliInstaller.
 import { launchInTerminal, startDetached } from './firstTaskLauncher.js';
 import { runMachineFix } from './machineFix.js';
 import { windowSize } from './windowSize.js';
-import { hardenContents, hardenSession, resolveDevServer, windowWebPreferences, type RendererTarget } from './security.js';
+import { hardenContents, hardenSession, resolveDevServer, trustedHandler, windowWebPreferences, type RendererTarget } from './security.js';
 import { createFileLog, describeError, type FileLog } from './logFile.js';
 import { CODE_SIGNED } from './build-info.js';
 import { NotificationCenter, type NativeNotice } from './notifications.js';
@@ -39,7 +43,8 @@ import { WorkflowSupervisor } from './workflowSupervisor.js';
 import { StoreGcScheduler, readStoreGcLastRun, writeStoreGcLastRun } from './storeGc.js';
 import { loginItemOptions, loginItemState, shouldHideOnClose, trayTitle, trayTooltip } from './background.js';
 import { readSettings, writeBoardSettings, writeOpenAtLogin } from './settings.js';
-import { CHANNELS, CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, type AppIntent, type BackgroundSettings, type NotificationFeed, type ProjectId } from '../shared/api.js';
+import { CHANNELS, CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, type AppIntent, type BackgroundSettings, type CliResolution, type NotificationFeed, type ProjectId } from '../shared/api.js';
+import { ABOUT_CHANNELS, type AboutFactsView, type AboutLinkKind } from '../shared/about.js';
 
 /**
  * Set by `npm run dev:app` to the Vite dev server's origin. Absent — and ignored even when
@@ -57,6 +62,13 @@ const RENDERER_TARGET: RendererTarget = {
   bundleDir: dirname(RENDERER_INDEX),
   devServerOrigin: DEV_SERVER,
 };
+const ABOUT_INDEX = join(dirname(RENDERER_INDEX), 'about.html');
+const ABOUT_TARGET: RendererTarget = {
+  indexUrl: pathToFileURL(ABOUT_INDEX).toString(),
+  bundleDir: dirname(RENDERER_INDEX),
+  devServerOrigin: DEV_SERVER,
+};
+const ABOUT_PRELOAD = join(__dirname, '..', '..', 'preload', 'about.js');
 
 // ── diagnostics ───────────────────────────────────────────────────────────────
 
@@ -133,14 +145,28 @@ function developmentIcon(): Electron.NativeImage | null {
  * all, so a Help menu is appended to the default roles rather than the menu rebuilt.
  */
 function installMenu(): void {
-  if (process.platform === 'darwin') return;
+  const about = () => aboutWindow?.open();
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([
+        {
+          label: DISPLAY_NAME,
+          submenu: [{ label: `About ${DISPLAY_NAME}`, click: about }, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }],
+        },
+        { role: 'editMenu' },
+        { role: 'viewMenu' },
+        { role: 'windowMenu' },
+      ]),
+    );
+    return;
+  }
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       { role: 'fileMenu' },
       { role: 'editMenu' },
       { role: 'viewMenu' },
       { role: 'windowMenu' },
-      { label: 'Help', submenu: [{ label: `About ${DISPLAY_NAME}`, click: () => app.showAboutPanel() }] },
+      { label: 'Help', submenu: [{ label: `About ${DISPLAY_NAME}`, click: about }] },
     ]),
   );
 }
@@ -157,6 +183,11 @@ let graphs: TaskGraphRunner | null = null;
 let workflows: WorkflowSupervisor | null = null;
 /** Removes unused core versions in the background (ADR-0076). */
 let storeGc: StoreGcScheduler | null = null;
+let aboutWindow: AboutWindow | null = null;
+let appUpdater: AppUpdateService | null = null;
+let aboutResolution: CliResolution | null = null;
+let updateInstallRequested = false;
+let creatingAboutWindow = false;
 /** The window is created hidden on a login launch: the user did not open the app. */
 let startHidden = false;
 /** A project a notification asked to show, delivered once the renderer can hear it. */
@@ -245,6 +276,24 @@ let clipboardSettled = false;
 function quitForReal(): void {
   quitting = true;
   app.quit();
+}
+
+function disposeForQuit(): void {
+  center?.dispose();
+  board?.dispose();
+  graphs?.dispose();
+  storeGc?.stop();
+}
+
+function aboutLink(kind: AboutLinkKind): string | null {
+  if (kind === 'acknowledgments') return 'https://github.com/Dev-Toolbelt/dev-team-agents/graphs/contributors';
+  if (kind === 'privacy') return 'https://github.com/Dev-Toolbelt/dev-team-agents/blob/main/PRIVACY.md';
+  if (kind !== 'release') return null;
+  const url = appUpdater?.releaseLink() ?? 'https://github.com/Dev-Toolbelt/dev-team-agents/releases';
+  const parsed = new URL(url);
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com' || parsed.username !== '' || parsed.password !== '' || parsed.port !== '' || parsed.search !== '' || parsed.hash !== '') return null;
+  const base = '/Dev-Toolbelt/dev-team-agents/releases';
+  return parsed.pathname === base || /^\/Dev-Toolbelt\/dev-team-agents\/releases\/tag\/app-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(parsed.pathname) ? parsed.toString() : null;
 }
 
 function refreshTray(feed: NotificationFeed): void {
@@ -437,9 +486,26 @@ if (!primaryInstance) {
   });
   app.on('before-quit', (event) => {
     quitting = true;
-    center?.dispose();
-    board?.dispose();
-    graphs?.dispose();
+    if (updateInstallRequested) {
+      updateInstallRequested = false;
+      event.preventDefault();
+      void installAfterSafeShutdown({
+        stopWorkflows: () => workflows?.stopAll(),
+        terminateCancellable: terminateInFlight,
+        hasPendingWrites,
+        settleWrites: () => settleInFlight(WRITE_SETTLE_MS),
+        hasPendingClipboard: () => secretClipboard.hasPending(),
+        settleClipboard: () => settleSecretClipboard(secretClipboard, CLIPBOARD_SETTLE_MS),
+        install: () => appUpdater?.install().kind === 'restarting',
+        onHandoff: disposeForQuit,
+        onRejected: () => { quitting = false; },
+      }).finally(() => {
+        writesSettled = true;
+        clipboardSettled = true;
+      });
+      return;
+    }
+    disposeForQuit();
     // Closes each run's stdin; the CLI ends the provider child and the run as `stdin-closed`.
     workflows?.stopAll();
     storeGc?.stop();
@@ -487,20 +553,58 @@ function onReady(): void {
     codeSigned: CODE_SIGNED,
     mutatingCommandsRun: GATED_COMMANDS.map((command) => command.join(' ')),
   };
-  const setAbout = (resolution: Parameters<typeof aboutCredits>[1]) => {
-    const iconPath = developmentIconPath();
-    app.setAboutPanelOptions({
-      applicationName: DISPLAY_NAME,
-      applicationVersion: facts.appVersion,
-      credits: aboutCredits(facts, resolution),
-      copyright: 'dev-team-agents contributors',
-      // Windows and Linux only; macOS shows the application icon, which the dock icon
-      // set above already is.
-      ...(iconPath !== null ? { iconPath } : {}),
-    });
-  };
-  setAbout(null);
+  appUpdater = new AppUpdateService({
+    isPackaged: app.isPackaged,
+    codeSigned: CODE_SIGNED,
+    platform: process.platform,
+    currentVersion: facts.appVersion,
+  }, autoUpdater);
+  const aboutFacts = (): AboutFactsView => ({
+    ...facts,
+    cli: aboutResolution === null
+      ? { state: 'unresolved', path: null, source: null, storeVersion: null, jsonContract: null }
+      : aboutResolution.found
+        ? { state: 'found', path: aboutResolution.cli.path, source: aboutResolution.cli.source, storeVersion: aboutResolution.cli.storeVersion, jsonContract: aboutResolution.cli.jsonContract }
+        : { state: 'missing', path: null, source: null, storeVersion: null, jsonContract: null },
+  });
+  aboutWindow = new AboutWindow({
+    createWindow: (options) => {
+      creatingAboutWindow = true;
+      try { return new BrowserWindow(options); } finally { creatingAboutWindow = false; }
+    },
+    harden: hardenContents,
+    target: ABOUT_TARGET,
+    preload: ABOUT_PRELOAD,
+    indexUrl: DEV_SERVER === null ? ABOUT_TARGET.indexUrl : new URL('/about.html', DEV_SERVER).toString(),
+    packaged: app.isPackaged,
+    check: () => appUpdater!.check(),
+  });
+  appUpdater.subscribe((state) => {
+    aboutWindow?.send(state);
+    if (state.kind === 'ready' && appUpdater?.shouldInstallAfterDownload() && !updateInstallRequested) {
+      updateInstallRequested = true;
+      quitForReal();
+    }
+  });
   installMenu();
+  const aboutHandle = (channel: string, listener: Parameters<typeof trustedHandler>[1]): void =>
+    ipcMain.handle(channel, trustedHandler(ABOUT_TARGET, listener));
+  aboutHandle(ABOUT_CHANNELS.facts, () => aboutFacts());
+  aboutHandle(ABOUT_CHANNELS.updateState, () => appUpdater!.snapshot());
+  aboutHandle(ABOUT_CHANNELS.checkForUpdate, () => appUpdater!.check());
+  aboutHandle(ABOUT_CHANNELS.downloadUpdate, () => appUpdater!.download());
+  aboutHandle(ABOUT_CHANNELS.installUpdate, () => {
+    if (appUpdater!.snapshot().kind === 'ready') {
+      updateInstallRequested = true;
+      quitForReal();
+    }
+    return appUpdater!.snapshot();
+  });
+  ipcMain.handle(ABOUT_CHANNELS.openLink, trustedHandler<[AboutLinkKind], Promise<void>>(ABOUT_TARGET, (_event, kind) => {
+    const url = aboutLink(kind);
+    if (url === null) throw new Error('Unknown About link.');
+    return shell.openExternal(url, { activate: true });
+  }));
   const ipc = registerIpc({
     userDataDir: app.getPath('userData'),
     appVersion: facts.appVersion,
@@ -524,7 +628,7 @@ function onReady(): void {
     launchTerminal: (cwd, argv) =>
       launchInTerminal({ platform: process.platform, tempDir: app.getPath('temp'), start: startDetached }, cwd, argv),
     onResolved: (resolution) => {
-      setAbout(resolution);
+      aboutResolution = resolution;
       // A different CLI may mean a different store: start the stream again against it.
       void center?.restart();
       void board?.restart();
@@ -721,5 +825,5 @@ app.on('window-all-closed', () => {
 // Belt and braces for the "no remote content" rule: if any code path ever tries to
 // create a window this file did not, it still cannot get node integration.
 app.on('web-contents-created', (_event, contents) => {
-  hardenContents(contents, RENDERER_TARGET);
+  hardenContents(contents, creatingAboutWindow ? ABOUT_TARGET : RENDERER_TARGET);
 });

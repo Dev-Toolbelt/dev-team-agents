@@ -9,11 +9,22 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+const require = createRequire(import.meta.url);
+const { getConfig } = require('app-builder-lib/out/util/config/config') as {
+  getConfig: (projectDir: string, configPath: string | null, configFromOptions: object | null) => Promise<Record<string, unknown>>;
+};
+const { WindowsSignToolManager } = require('app-builder-lib/out/codeSign/windowsSignToolManager') as {
+  WindowsSignToolManager: new (packager: { platformSpecificBuildOptions: object }) => {
+    computedPublisherName: { value: Promise<string[] | null> };
+  };
+};
 
 const scriptPath = (name: string) => fileURLToPath(new URL(`../scripts/${name}`, import.meta.url));
 // The fixed artifact slug, not `productName`: the fixture's display name has spaces, and an
@@ -99,5 +110,40 @@ describe('release-guard.mjs', () => {
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('working tree has changes');
+  });
+});
+
+describe('signed updater release contract', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const read = (path: string) => readFileSync(join(root, path), 'utf8');
+
+  it('uploads updater metadata only after the matching platform verification', async () => {
+    const builder = read('app/electron-builder.yml');
+    const workflow = read('.github/workflows/release.yml');
+
+    expect(builder).toContain('provider: github');
+    expect(builder).toContain('target: zip');
+    expect(builder).toContain('artifactName: dev-team-agents-${version}-mac.zip');
+    expect(builder).toContain('verifyUpdateCodeSignature: true');
+    expect(builder).toContain('signtoolOptions:\n    sign: build/sign-windows.cjs');
+    expect(builder).not.toContain('${env.WIN_SIGNER_PUBLISHER}');
+    expect(workflow).toContain('if [ "$MAC_NOTARISED" = "true" ]');
+    expect(workflow).toContain('latest-mac.yml');
+    expect(workflow).toContain('if [ "$WIN_SIGNED" = "true" ]');
+    expect(workflow).toContain('assets+=(latest.yml)');
+    expect(workflow).toContain('*.exe.blockmap');
+    expect(workflow).toContain('verified Windows updater blockmap');
+    expect(workflow).toContain('WIN_SIGNER_PUBLISHER is required with Windows signing credentials');
+    expect(workflow).toContain('SignerCertificate.Subject -cne $env:EXPECTED_PUBLISHER');
+    expect(workflow).toContain('--config.win.signtoolOptions.publisherName="$WIN_SIGNER_PUBLISHER"');
+
+    const expectedPublisher = 'CN=Dev Team Agents Release, O=Example Corp, C=BR';
+    const config = await getConfig(join(root, 'app'), 'electron-builder.yml', {
+      win: { signtoolOptions: { publisherName: expectedPublisher } },
+    });
+    const manager = new WindowsSignToolManager({ platformSpecificBuildOptions: config.win as object });
+
+    expect(await manager.computedPublisherName.value).toEqual([expectedPublisher]);
+    expect(JSON.stringify(config.win)).not.toContain('${env.');
   });
 });

@@ -59,6 +59,15 @@ files:
   - dist/**/*
   - package.json
 
+# The release workflow owns publication so it can withhold updater metadata until the
+# platform signature check has passed. electron-builder still needs the canonical GitHub
+# provider to produce the `latest*.yml` documents that electron-updater consumes.
+publish:
+  provider: github
+  owner: Dev-Toolbelt
+  repo: dev-team-agents
+  releaseType: release
+
 # The tray / menu-bar icon, read by `src/main/background.ts` from
 # `process.resourcesPath/tray/`. `build/` is buildResources and is not packaged, so the
 # icon has to be carried explicitly — without this the tray would have no image in
@@ -115,6 +124,11 @@ mac:
     - target: dmg
       arch:
         - universal
+    # electron-updater applies a verified archive, not a dmg. This stays an internal
+    # release artifact until the workflow has accepted the dmg with stapler and spctl.
+    - target: zip
+      arch:
+        - universal
   # Signing and notarisation: environment-driven, see the header. `hardenedRuntime` and the
   # entitlements are electron-builder's defaults, which are what Electron needs to pass
   # notarisation; they have never been exercised against a real Apple account.
@@ -131,6 +145,9 @@ mac:
 dmg:
   # The fixed slug, not ${productName}: see NAMES in the header.
   artifactName: dev-team-agents-${version}.dmg
+
+zip:
+  artifactName: dev-team-agents-${version}-mac.zip
 
 # WINDOWS SHAPE — DECIDED (M4.3 closeout); signing comes from the environment.
 #
@@ -156,8 +173,9 @@ dmg:
 # oneClick: false — shows the install-location wizard rather than silently placing files, so a
 # user who sees the unsigned/SmartScreen warning also sees what they are agreeing to.
 #
-# Update/uninstall: NSIS's generated uninstaller is what Add/Remove Programs calls; nothing
-# here implements auto-update (electron-updater is not wired — out of scope for this decision).
+# Update/uninstall: NSIS's generated uninstaller is what Add/Remove Programs calls. The updater
+# accepts a Windows update only when its signer subject matches the `publisherName` passed by
+# the signed release job.
 #
 # Signing is environment-driven here too (header). Since the 2023 CA/B Forum hardware-key
 # rule a new certificate cannot be exported to a `.pfx`, so the key stays in SSL.com's cloud
@@ -172,6 +190,7 @@ win:
         - x64
         - arm64
   forceCodeSigning: false
+  verifyUpdateCodeSignature: true
   signtoolOptions:
     sign: build/sign-windows.cjs
     # One signature per file. The sha1 pass electron-builder adds by default would double the
