@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { DEFAULT_GATE_MODE } from '../../shared/accountRules.js';
-import type { AuthGateMode, AuthState, EntitlementStatus, OperationResult } from '../../shared/api.js';
+import type { AuthState, EntitlementStatus, OperationResult } from '../../shared/api.js';
 import { unreachable } from '../useOperation.js';
 
 /** What the shell needs to decide between the app, the account screens and a banner. */
@@ -10,17 +9,22 @@ export type AccountView =
   /** Entitled: nothing to say. */
   | { readonly kind: 'entitled'; readonly state: AuthState }
   /** Not entitled; `status` says why. `state` is the CLI's own document. */
-  | { readonly kind: 'blocked'; readonly status: EntitlementStatus; readonly state: AuthState }
+  | {
+      readonly kind: 'blocked';
+      readonly status: EntitlementStatus;
+      readonly state: AuthState;
+    }
   /** The check itself failed (no account server, lock…): the account is unknown, not refused. */
   | { readonly kind: 'unknown' };
 
 export interface AccountValue {
   readonly view: AccountView;
-  readonly mode: AuthGateMode;
   /** Account whose profile and sign-out the header offers; `null` when signed out or unknown. */
   readonly state: AuthState | null;
   /** Ask the CLI again. Resolves once the answer is in. */
   readonly refresh: () => Promise<void>;
+  /** Like `refresh`, as a background check: a failed answer keeps an entitled view (after a profile edit). */
+  readonly recheck: () => Promise<void>;
   /** A sign-in just produced this document: take it as the current answer. */
   readonly apply: (state: AuthState) => void;
 }
@@ -37,7 +41,11 @@ export function viewOf(result: OperationResult<AuthState>): AccountView {
   const state = result.data;
   return state.entitled
     ? { kind: 'entitled', state }
-    : { kind: 'blocked', status: state.signed_in ? state.entitlement.status : 'signed_out', state };
+    : {
+        kind: 'blocked',
+        status: state.signed_in ? state.entitlement.status : 'signed_out',
+        state,
+      };
 }
 
 /**
@@ -49,16 +57,18 @@ export function viewOf(result: OperationResult<AuthState>): AccountView {
  */
 export function AccountProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   const [view, setView] = useState<AccountView>({ kind: 'loading' });
-  const [mode, setMode] = useState<AuthGateMode>(DEFAULT_GATE_MODE);
   const generation = useRef(0);
   const lastAsked = useRef(0);
 
-  const take = useCallback((result: OperationResult<AuthState>) => {
-    setView(viewOf(result));
-    if (result.ok) setMode(result.data.gate_mode);
+  const take = useCallback((result: OperationResult<AuthState>, background = false) => {
+    // A background re-check (focus, timer) that could not run says nothing about the account:
+    // an entitled view stays, so the app is not torn down and its drafts are not lost. The first
+    // check still fails closed (there is no entitled view yet), a re-check that answers "not
+    // entitled" still locks, and a check someone asked for (after a sign-out, say) is believed.
+    setView((previous) => (background && !result.ok && previous.kind === 'entitled' ? previous : viewOf(result)));
   }, []);
 
-  const refresh = useCallback(async () => {
+  const ask = useCallback(async (background: boolean) => {
     const mine = ++generation.current;
     lastAsked.current = Date.now();
     let result: OperationResult<AuthState>;
@@ -68,42 +78,56 @@ export function AccountProvider({ enabled, children }: { enabled: boolean; child
       result = unreachable(error);
     }
     // A slower, older answer must not overwrite a newer one (a sign-in landed meanwhile).
-    if (mine === generation.current) take(result);
+    if (mine === generation.current) take(result, background);
   }, [take]);
+
+  const refresh = useCallback(() => ask(false), [ask]);
+  const recheck = useCallback(() => ask(true), [ask]);
 
   const apply = useCallback(
     (state: AuthState) => {
       generation.current += 1;
-      take({ ok: true, outcome: state.entitled ? 'success' : 'findings', data: state, command: 'devteam auth', durationMs: 0 });
+      take({
+        ok: true,
+        outcome: state.entitled ? 'success' : 'findings',
+        data: state,
+        command: 'devteam auth',
+        durationMs: 0,
+      });
     },
     [take],
   );
 
   useEffect(() => {
-    if (!enabled) return undefined;
-    void refresh();
+    if (!enabled) {
+      // A reload: the next answer decides, a stale entitled one is not reused.
+      generation.current += 1;
+      setView({ kind: 'loading' });
+      return undefined;
+    }
+    void ask(true);
     const onFocus = () => {
-      if (document.visibilityState !== 'hidden' && Date.now() - lastAsked.current >= FOCUS_RECHECK_MS) void refresh();
+      if (document.visibilityState !== 'hidden' && Date.now() - lastAsked.current >= FOCUS_RECHECK_MS) void ask(true);
     };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onFocus);
-    const timer = window.setInterval(() => void refresh(), PERIODIC_RECHECK_MS);
+    const timer = window.setInterval(() => void ask(true), PERIODIC_RECHECK_MS);
     return () => {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onFocus);
       window.clearInterval(timer);
     };
-  }, [enabled, refresh]);
+  }, [enabled, ask]);
 
   const value = useMemo<AccountValue>(
     () => ({
       view,
-      mode,
       state: view.kind === 'entitled' || view.kind === 'blocked' ? (view.state.signed_in ? view.state : null) : null,
       refresh,
+      recheck,
       apply,
     }),
-    [view, mode, refresh, apply],
+    [view, refresh, recheck, apply],
   );
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
 }

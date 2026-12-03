@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { FieldProblem } from '../../shared/accountRules.js';
 import type { OperationResult } from '../../shared/api.js';
 import { unreachable } from '../useOperation.js';
+import { authProviderLabel } from '../providers/ProviderIcon.js';
 import { currentTranslator, type StringKey, type Translate } from './strings.js';
 
 type Failure = Extract<OperationResult<never>, { ok: false }>;
@@ -16,13 +16,6 @@ type Failure = Extract<OperationResult<never>, { ok: false }>;
 export interface FailureContext {
   readonly provider: string;
   readonly action: 'signin' | 'link';
-}
-
-const AUTH_PROVIDER_LABEL: Readonly<Record<string, string>> = { google: 'Google', github: 'GitHub' };
-
-/** Brand names of the sign-in providers (the AI providers' names live in `providers/ProviderIcon`). */
-export function authProviderLabel(provider: string): string {
-  return AUTH_PROVIDER_LABEL[provider] ?? provider;
 }
 
 /**
@@ -131,6 +124,7 @@ export function Field({
   inputMode,
   autoFocus = false,
   maxLength,
+  hideLabel = false,
 }: {
   id: string;
   label: string;
@@ -147,6 +141,8 @@ export function Field({
   inputMode?: 'numeric' | 'email' | 'text' | undefined;
   autoFocus?: boolean | undefined;
   maxLength?: number | undefined;
+  /** The label stays for assistive tech but is not drawn: a row beside it already says it. */
+  hideLabel?: boolean;
 }) {
   const [shown, setShown] = useState(false);
   const helpId = `${id}-help`;
@@ -154,7 +150,9 @@ export function Field({
   const describedBy = [help !== undefined ? helpId : null, problem !== null ? errorId : null].filter((x) => x !== null).join(' ');
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id} className={hideLabel ? 'sr-only' : undefined}>
+        {label}
+      </Label>
       <div className="flex gap-2">
         <Input
           id={id}
@@ -164,7 +162,7 @@ export function Field({
           // after a failed submit the keyboard user would land on <body> instead of the field.
           readOnly={disabled}
           aria-disabled={disabled || undefined}
-          className={disabled ? 'opacity-60' : undefined}
+          className={disabled ? 'h-10 opacity-60' : 'h-10'}
           autoComplete={autoComplete ?? 'off'}
           autoFocus={autoFocus}
           spellCheck={false}
@@ -212,19 +210,5 @@ export function Avatar({ initials, className = '' }: { initials: string; classNa
     >
       {initials}
     </span>
-  );
-}
-
-/** One titled block of the profile screen. */
-export function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h3 className="text-base font-semibold">{title}</h3>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">{children}</CardContent>
-    </Card>
   );
 }

@@ -1,51 +1,43 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo } from 'react';
 import { Loader2, ShieldAlert } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { displayNameProblem, initialsOf, type AuthProvider } from '../../shared/accountRules.js';
-import type { AuthIdentity, AuthProfile, AuthState } from '../../shared/api.js';
+import type { AuthProfile, AuthState } from '../../shared/api.js';
 import { unreachable, useOperation } from '../useOperation.js';
 import { useAccount } from './AccountContext.js';
-import { Blocked } from './Blocked.js';
 import { DeleteAccount } from './DeleteAccount.js';
 import { EmailChange } from './EmailChange.js';
+import { IdentityHeader } from './IdentityHeader.js';
+import { NotificationPrefs } from './NotificationPrefs.js';
 import { PasswordChange } from './PasswordChange.js';
-import { SignIn } from './SignIn.js';
-import { currentLocale, currentTranslator, type Translate } from './strings.js';
-import { Avatar, ErrorLine, authProviderLabel, Field, Section, describeFailure, useCall } from './support.js';
-
-const LINKABLE: readonly AuthProvider[] = ['google', 'github'];
-/** Brand names stay as they are; the email method is a word, so it is translated. */
-const identityLabel = (t: Translate, provider: string): string =>
-  provider === 'email' ? t('profile.providerEmail') : authProviderLabel(provider);
+import { IdentityRows, NameRow } from './ProfileRows.js';
+import { ProfileNav, type NavItem } from './ProfileNav.js';
+import { SettingGroup, EditingProvider } from './SettingRow.js';
+import { currentTranslator, type Translate } from './strings.js';
+import { ErrorLine, describeFailure, useCall } from './support.js';
 
 /**
- * The Account tab. Signed out it is the sign-in screen (so the banner of `warn` mode has
- * somewhere to go); signed in it is the profile: display name, email change, linked
- * providers, password, sign-out and account deletion. Every action is one named operation;
- * nothing here ever holds a token.
+ * The Account page, shown only to an entitled account (`AccountGate`): an identity header, then
+ * groups of rows (name, email, sign-in methods, password) that open into a form one at a time,
+ * the notification settings and a separate danger zone with the account deletion. Every action
+ * is one named operation; nothing here ever holds a token.
  */
-export function Profile() {
+export function Profile({ group }: { group?: string | undefined }) {
   const account = useAccount();
-  if (account.view.kind === 'loading') return null;
-  if (account.view.kind === 'unknown') return <Blocked reason="error" />;
-  if (account.state === null) return <SignIn onSignedIn={account.apply} />;
-  return <SignedIn state={account.state} />;
+  if (account.state === null) return null;
+  return <SignedIn state={account.state} group={group} />;
 }
 
-function SignedIn({ state }: { state: AuthState }) {
+function SignedIn({ state, group }: { state: AuthState; group: string | undefined }) {
   const t = currentTranslator();
   const account = useAccount();
   const profile = useOperation<AuthProfile>(() => window.devteam.authProfileGet().catch(unreachable), []);
   const out = useCall(t);
 
-  const name = state.account?.display_name ?? null;
-  const email = state.account?.email ?? null;
-
   async function signOut() {
+    if (out.inFlight()) return;
     const done = await out.run(() => window.devteam.authLogout());
     if (done !== null) {
       if (done.server_revoked === false) toast.warning(t('profile.signedOutLocalOnly'));
@@ -54,225 +46,103 @@ function SignedIn({ state }: { state: AuthState }) {
     }
   }
 
+  const loaded = profile.state.phase !== 'loading' && profile.state.result.ok ? profile.state.result.data : null;
+  const profileLoaded = loaded !== null;
+  const hasPassword = loaded?.identities.some((identity) => identity.provider === 'email') ?? false;
+  const items = useMemo<readonly NavItem[]>(
+    () => [
+      ...(profileLoaded
+        ? [
+            { id: 'account-profile', label: t('profile.group.profile') },
+            { id: 'account-methods', label: t('profile.identities') },
+            ...(hasPassword ? [{ id: 'account-security', label: t('profile.group.security') }] : []),
+          ]
+        : []),
+      { id: 'account-prefs', label: t('profile.group.prefs') },
+      { id: 'account-danger', label: t('profile.group.danger') },
+    ],
+    [profileLoaded, hasPassword, t],
+  );
+
+  // A deep link (the bell's "Notification settings") lands on its group.
+  useEffect(() => {
+    if (group !== undefined) document.getElementById(group)?.scrollIntoView?.({ block: 'start' });
+  }, [group, profileLoaded]);
+
   return (
-    <section aria-labelledby="account-heading" className="mx-auto max-w-2xl space-y-4">
-      <header className="flex items-center gap-3">
-        <Avatar initials={initialsOf(name, email)} className="size-10 text-sm" />
-        <div className="min-w-0">
-          <h2 id="account-heading" className="truncate text-lg font-semibold">
-            {name ?? email ?? t('profile.title')}
-          </h2>
-          {name !== null && email !== null ? <p className="truncate text-sm text-muted-foreground">{email}</p> : null}
-        </div>
-        <LicenseBadge state={state} t={t} />
-      </header>
-
-      {state.secret_backend_insecure ? (
-        <Alert variant="destructive">
-          <ShieldAlert />
-          <AlertDescription>{t('profile.insecureStore')}</AlertDescription>
-        </Alert>
-      ) : null}
-
-      {profile.state.phase === 'loading' ? (
-        <p role="status" className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-          <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          {t('signin.working')}
-        </p>
-      ) : !profile.state.result.ok ? (
-        <div className="space-y-3">
-          <ErrorLine>{`${t('profile.loadFailed')} ${describeFailure(profile.state.result, t)}`}</ErrorLine>
-          <Button variant="outline" size="sm" onClick={profile.reload}>
-            {t('profile.retry')}
-          </Button>
-        </div>
-      ) : (
-        <ProfileSections
-          t={t}
-          profile={profile.state.result.data}
-          onChanged={() => {
-            profile.reload();
-            void account.refresh();
-          }}
-        />
-      )}
-
-      <Section title={t('profile.signOut')}>
+    <EditingProvider>
+      <section aria-labelledby="account-heading" className="mx-auto max-w-4xl space-y-4">
+        <IdentityHeader t={t} state={state} profile={loaded} signingOut={out.busy} onSignOut={() => void signOut()} />
         <ErrorLine>{out.error}</ErrorLine>
-        <Button variant="outline" disabled={out.busy} onClick={() => void signOut()}>
-          {t('profile.signOut')}
-        </Button>
-      </Section>
 
-      <DeleteAccount
-        onDeleted={() => {
-          toast.success(t('delete.done'));
-          void account.refresh();
-        }}
-      />
-    </section>
+        {state.secret_backend_insecure ? (
+          <Alert variant="destructive">
+            <ShieldAlert />
+            <AlertDescription>{t('profile.insecureStore')}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        <div className="grid grid-cols-1 gap-x-8 gap-y-4 min-[700px]:grid-cols-[170px_minmax(0,1fr)]">
+          <ProfileNav label={t('profile.nav')} items={items} />
+          <div className="max-w-[640px] space-y-[22px]">
+            {profile.state.phase === 'loading' ? (
+              <p role="status" className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+                <Loader2 className="account-spin size-4" aria-hidden="true" />
+                {t('signin.working')}
+              </p>
+            ) : !profile.state.result.ok ? (
+              <div className="space-y-3 rounded-xl border bg-card p-4">
+                <ErrorLine>{`${t('profile.loadFailed')} ${describeFailure(profile.state.result, t)}`}</ErrorLine>
+                <Button variant="outline" size="sm" onClick={profile.reload}>
+                  {t('profile.retry')}
+                </Button>
+              </div>
+            ) : (
+              <ProfileGroups
+                t={t}
+                profile={profile.state.result.data}
+                onChanged={() => {
+                  profile.reload();
+                  void account.recheck();
+                }}
+              />
+            )}
+
+            <SettingGroup id="account-prefs" title={t('profile.group.prefs')}>
+              <NotificationPrefs t={t} />
+            </SettingGroup>
+
+            <SettingGroup id="account-danger" title={t('profile.group.danger')} danger>
+              <DeleteAccount
+                onDeleted={() => {
+                  toast.success(t('delete.done'));
+                  void account.refresh();
+                }}
+              />
+            </SettingGroup>
+          </div>
+        </div>
+      </section>
+    </EditingProvider>
   );
 }
 
-function LicenseBadge({ state, t }: { state: AuthState; t: Translate }) {
-  const { status, trial_ends_at: ends } = state.entitlement;
-  if (status !== 'active' && status !== 'trial') return null;
-  const date = ends === null ? null : new Date(ends * 1000).toLocaleDateString(currentLocale());
-  return (
-    <span className="ml-auto flex flex-col items-end gap-0.5">
-      <Badge variant={status === 'active' ? 'default' : 'secondary'}>
-        {status === 'active' ? t('profile.license.active') : t('profile.license.trial')}
-      </Badge>
-      {status === 'trial' && date !== null ? <span className="text-xs text-muted-foreground">{t('profile.license.trialEnds', { date })}</span> : null}
-    </span>
-  );
-}
-
-function ProfileSections({ t, profile, onChanged }: { t: Translate; profile: AuthProfile; onChanged: () => void }) {
+function ProfileGroups({ t, profile, onChanged }: { t: Translate; profile: AuthProfile; onChanged: () => void }) {
   const hasPassword = profile.identities.some((identity) => identity.provider === 'email');
   return (
     <>
-      <NameForm t={t} initial={profile.display_name ?? ''} onSaved={onChanged} />
-      <EmailChange email={profile.email} pending={profile.pending_email} onChanged={onChanged} />
-      <Identities t={t} identities={profile.identities} onChanged={onChanged} />
-      {hasPassword ? <PasswordChange /> : null}
+      <SettingGroup id="account-profile" title={t('profile.group.profile')}>
+        <NameRow t={t} initial={profile.display_name ?? ''} onSaved={onChanged} />
+        <EmailChange email={profile.email} pending={profile.pending_email} onChanged={onChanged} />
+      </SettingGroup>
+      <SettingGroup id="account-methods" title={t('profile.identities')}>
+        <IdentityRows t={t} identities={profile.identities} onChanged={onChanged} />
+      </SettingGroup>
+      {hasPassword ? (
+        <SettingGroup id="account-security" title={t('profile.group.security')}>
+          <PasswordChange />
+        </SettingGroup>
+      ) : null}
     </>
-  );
-}
-
-function NameForm({ t, initial, onSaved }: { t: Translate; initial: string; onSaved: () => void }) {
-  const [name, setName] = useState(initial);
-  const [attempted, setAttempted] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const call = useCall(t);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    setAttempted(true);
-    setSaved(false);
-    if (displayNameProblem(name) !== null) return;
-    const done = await call.run(() => window.devteam.authProfileUpdate(name));
-    if (done !== null) {
-      setSaved(true);
-      onSaved();
-    }
-  }
-
-  return (
-    <Section title={t('profile.name')}>
-      <form className="space-y-3" onSubmit={(event) => void submit(event)} noValidate>
-        <Field
-          id="profile-name"
-          label={t('profile.name')}
-          autoComplete="name"
-          value={name}
-          onChange={(value) => {
-            setName(value);
-            setSaved(false);
-          }}
-          problem={attempted ? displayNameProblem(name) : null}
-          disabled={call.busy}
-          t={t}
-        />
-        <ErrorLine>{call.error}</ErrorLine>
-        {saved ? (
-          <p role="status" className="text-sm text-muted-foreground">
-            {t('profile.nameSaved')}
-          </p>
-        ) : null}
-        <Button type="submit" disabled={call.busy}>
-          {t('profile.saveName')}
-        </Button>
-      </form>
-    </Section>
-  );
-}
-
-function Identities({ t, identities, onChanged }: { t: Translate; identities: readonly AuthIdentity[]; onChanged: () => void }) {
-  const call = useCall(t);
-  const [working, setWorking] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<AuthProvider | null>(null);
-  const linked = new Set(identities.map((identity) => identity.provider));
-  const onlyOne = identities.length <= 1;
-
-  async function link(provider: AuthProvider) {
-    if (call.inFlight()) return;
-    setWorking(`link-${provider}`);
-    setNotice(null);
-    const done = await call.run(() => window.devteam.authIdentityLink(provider), { provider, action: 'link' });
-    setWorking(null);
-    if (done !== null) {
-      setNotice(t('profile.linked', { provider: identityLabel(t, provider) }));
-      onChanged();
-    }
-  }
-
-  async function unlink(provider: AuthProvider) {
-    // Unlinking is a step a person should mean: the first click asks, the second does it.
-    if (confirming !== provider) {
-      setConfirming(provider);
-      return;
-    }
-    if (call.inFlight()) return;
-    setConfirming(null);
-    setWorking(`unlink-${provider}`);
-    setNotice(null);
-    const done = await call.run(() => window.devteam.authIdentityUnlink(provider));
-    setWorking(null);
-    if (done !== null) {
-      setNotice(t('profile.unlinked', { provider: identityLabel(t, provider) }));
-      onChanged();
-    }
-  }
-
-  return (
-    <Section title={t('profile.identities')}>
-      <ul className="space-y-2">
-        {identities.map((identity, index) => (
-          <li key={identity.id ?? `${identity.provider}-${index}`} className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="font-medium">{identityLabel(t, identity.provider)}</span>
-            {identity.email !== null ? <span className="text-muted-foreground">{identity.email}</span> : null}
-            {LINKABLE.includes(identity.provider as AuthProvider) ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="ml-auto"
-                disabled={call.busy || onlyOne}
-                title={onlyOne ? t('error.last_identity') : undefined}
-                onClick={() => void unlink(identity.provider as AuthProvider)}
-              >
-                {working === `unlink-${identity.provider}` ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-                {confirming === identity.provider
-                  ? t('profile.unlinkConfirm', { provider: identityLabel(t, identity.provider) })
-                  : t('profile.unlink', { provider: identityLabel(t, identity.provider) })}
-              </Button>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-      <div className="flex flex-wrap gap-2">
-        {LINKABLE.filter((provider) => !linked.has(provider)).map((provider) => (
-          <Button key={provider} variant="outline" size="sm" disabled={call.busy} onClick={() => void link(provider)}>
-            {working === `link-${provider}` ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-            {t('profile.link', { provider: identityLabel(t, provider) })}
-          </Button>
-        ))}
-      </div>
-      {working?.startsWith('link-') ? (
-        <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          {t('signin.browserWaiting')}
-          <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void window.devteam.authCancelOAuth()}>
-            {t('signin.cancel')}
-          </Button>
-        </p>
-      ) : null}
-      <ErrorLine>{call.error}</ErrorLine>
-      {notice !== null ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          {notice}
-        </p>
-      ) : null}
-    </Section>
   );
 }

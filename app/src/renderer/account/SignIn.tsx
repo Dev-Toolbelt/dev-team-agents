@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Loader2 } from 'lucide-react';
+import { CircleAlert, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   codeProblem,
@@ -14,8 +14,11 @@ import {
   type AuthProvider,
 } from '../../shared/accountRules.js';
 import type { AuthState, OperationResult } from '../../shared/api.js';
+import { AuthProviderMark } from '../providers/ProviderIcon.js';
+import { AuthHeading, AuthShell, Spinner } from './AuthShell.js';
+import { CodeInput } from './CodeInput.js';
 import { currentTranslator, type Translate } from './strings.js';
-import { ErrorLine, Field, useCall } from './support.js';
+import { Field, useCall } from './support.js';
 
 type Step =
   | { readonly name: 'choose' }
@@ -53,71 +56,62 @@ export function SignIn({ onSignedIn }: { onSignedIn: (state: AuthState) => void 
   };
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4 py-6">
-      <Card>
-        {step.name === 'choose' ? (
-          <Choose
-            t={t}
-            onSignedIn={onSignedIn}
-            onCodeSent={(email) => setStep({ name: 'otp-code', email })}
-            onSignUpSent={(email) => {
-              signUpWaiting.current = true;
-              setStep({ name: 'signup-code', email });
-            }}
-            onForgot={() => setStep({ name: 'forgot' })}
-          />
-        ) : step.name === 'otp-code' ? (
-          <CodeStep
-            t={t}
-            title={t('signin.title')}
-            lead={t('signin.codeSentTo', { email: step.email })}
-            submitLabel={t('signin.verify')}
-            backLabel={t('signin.useAnotherEmail')}
-            onBack={() => setStep({ name: 'choose' })}
-            onSubmit={(code) => window.devteam.authOtpVerify(step.email, code)}
-            onDone={onSignedIn}
-          />
-        ) : step.name === 'signup-code' ? (
-          <CodeStep
-            t={t}
-            title={t('signin.confirmEmail')}
-            lead={t('signin.confirmLead', { email: step.email })}
-            submitLabel={t('signin.confirm')}
-            backLabel={t('signin.cancel')}
-            onBack={leaveSignUp}
-            onSubmit={(code) => window.devteam.authPasswordSignUpFinish(code)}
-            onDone={(state) => {
-              signUpWaiting.current = false;
-              onSignedIn(state);
-            }}
-          />
-        ) : step.name === 'forgot' ? (
-          <Forgot t={t} onSent={(email) => setStep({ name: 'forgot-code', email })} onBack={() => setStep({ name: 'choose' })} />
-        ) : (
-          <ForgotCode t={t} email={step.email} onBack={() => setStep({ name: 'forgot' })} onDone={onSignedIn} />
-        )}
-      </Card>
-    </div>
+    <AuthShell>
+      {step.name === 'choose' ? (
+        <Choose
+          t={t}
+          onSignedIn={onSignedIn}
+          onCodeSent={(email) => setStep({ name: 'otp-code', email })}
+          onSignUpSent={(email) => {
+            signUpWaiting.current = true;
+            setStep({ name: 'signup-code', email });
+          }}
+          onForgot={() => setStep({ name: 'forgot' })}
+        />
+      ) : step.name === 'otp-code' ? (
+        <CodeStep
+          t={t}
+          title={t('signin.title')}
+          lead={t('signin.codeSentTo', { email: step.email })}
+          submitLabel={t('signin.verify')}
+          backLabel={t('signin.useAnotherEmail')}
+          onBack={() => setStep({ name: 'choose' })}
+          onSubmit={(code) => window.devteam.authOtpVerify(step.email, code)}
+          onDone={onSignedIn}
+        />
+      ) : step.name === 'signup-code' ? (
+        <CodeStep
+          t={t}
+          title={t('signin.confirmEmail')}
+          lead={t('signin.confirmLead', { email: step.email })}
+          submitLabel={t('signin.confirm')}
+          backLabel={t('signin.cancel')}
+          onBack={leaveSignUp}
+          onSubmit={(code) => window.devteam.authPasswordSignUpFinish(code)}
+          onDone={(state) => {
+            signUpWaiting.current = false;
+            onSignedIn(state);
+          }}
+        />
+      ) : step.name === 'forgot' ? (
+        <Forgot t={t} onSent={(email) => setStep({ name: 'forgot-code', email })} onBack={() => setStep({ name: 'choose' })} />
+      ) : (
+        <ForgotCode t={t} email={step.email} onBack={() => setStep({ name: 'forgot' })} onDone={onSignedIn} />
+      )}
+    </AuthShell>
   );
 }
 
-function Heading({ title, description }: { title: string; description?: string }) {
-  return (
-    <CardHeader>
-      <CardTitle>
-        <h2 className="text-lg font-semibold">{title}</h2>
-      </CardTitle>
-      {description !== undefined ? <CardDescription>{description}</CardDescription> : null}
-    </CardHeader>
-  );
-}
+const Heading = AuthHeading;
 
-function Spinner({ label }: { label: string }) {
+/** The failure of a call, above the form it came from, in words that never name the cause. */
+function ErrorAlert({ children }: { children: string | null }) {
+  if (children === null) return null;
   return (
-    <span className="inline-flex items-center gap-2">
-      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-      {label}
-    </span>
+    <Alert variant="destructive">
+      <CircleAlert aria-hidden="true" />
+      <AlertDescription>{children}</AlertDescription>
+    </Alert>
   );
 }
 
@@ -190,19 +184,40 @@ function Choose({
   return (
     <>
       <Heading title={t('signin.title')} description={t('signin.lead')} />
-      <CardContent className="space-y-5">
-        <div className="grid gap-2">
-          <Button variant="outline" disabled={busy} onClick={() => void signInWith('google')}>
-            {t('signin.google')}
-          </Button>
-          <Button variant="outline" disabled={busy} onClick={() => void signInWith('github')}>
-            {t('signin.github')}
-          </Button>
+      <div className="space-y-5">
+        <ErrorAlert>{call.error}</ErrorAlert>
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-2">
+            {(['google', 'github'] as const).map((provider) => (
+              <Button
+                key={provider}
+                variant="outline"
+                className="h-10 px-2"
+                disabled={busy}
+                onClick={() => void signInWith(provider)}
+              >
+                {oauth === provider ? (
+                  <Loader2 className="account-spin" aria-hidden="true" />
+                ) : (
+                  <AuthProviderMark provider={provider} />
+                )}
+                {t(provider === 'google' ? 'signin.google' : 'signin.github')}
+              </Button>
+            ))}
+          </div>
           {oauth !== null ? (
-            <p role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+            <p
+              role="status"
+              className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm text-muted-foreground"
+            >
+              <Loader2 className="account-spin size-4" aria-hidden="true" />
               {t('signin.browserWaiting')}
-              <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void window.devteam.authCancelOAuth()}>
+              <Button
+                variant="link"
+                size="sm"
+                className="h-auto p-0 text-tab-active"
+                onClick={() => void window.devteam.authCancelOAuth()}
+              >
                 {t('signin.cancel')}
               </Button>
             </p>
@@ -242,8 +257,7 @@ function Choose({
                 disabled={busy}
                 t={t}
               />
-              <ErrorLine>{call.error}</ErrorLine>
-              <Button type="submit" className="w-full" disabled={busy}>
+              <Button type="submit" className="h-10 w-full" disabled={busy}>
                 {busy && oauth === null ? <Spinner label={t('signin.working')} /> : t('signin.sendCode')}
               </Button>
             </form>
@@ -287,16 +301,21 @@ function Choose({
                 disabled={busy}
                 t={t}
               />
-              <ErrorLine>{call.error}</ErrorLine>
-              <Button type="submit" className="w-full" disabled={busy}>
-                {busy && oauth === null ? <Spinner label={t('signin.working')} /> : signUp ? t('signin.signUp') : t('signin.signIn')}
+              <Button type="submit" className="h-10 w-full" disabled={busy}>
+                {busy && oauth === null ? (
+                  <Spinner label={t('signin.working')} />
+                ) : signUp ? (
+                  t('signin.signUp')
+                ) : (
+                  t('signin.signIn')
+                )}
               </Button>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Button
                   type="button"
                   variant="link"
                   size="sm"
-                  className="h-auto p-0"
+                  className="h-auto p-0 text-tab-active"
                   disabled={busy}
                   onClick={() => {
                     setSignUp((was) => !was);
@@ -307,7 +326,14 @@ function Choose({
                   {signUp ? t('signin.haveAccount') : t('signin.createAccount')}
                 </Button>
                 {signUp ? null : (
-                  <Button type="button" variant="link" size="sm" className="h-auto p-0" disabled={busy} onClick={onForgot}>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0 text-tab-active"
+                    disabled={busy}
+                    onClick={onForgot}
+                  >
                     {t('signin.forgot')}
                   </Button>
                 )}
@@ -315,7 +341,7 @@ function Choose({
             </form>
           </TabsContent>
         </Tabs>
-      </CardContent>
+      </div>
     </>
   );
 }
@@ -356,14 +382,13 @@ function CodeStep({
   return (
     <>
       <Heading title={title} description={lead} />
-      <CardContent>
+      <div className="space-y-4">
+        <ErrorAlert>{call.error}</ErrorAlert>
         <form className="space-y-4" onSubmit={(event) => void submit(event)} noValidate>
-          <Field
+          <CodeInput
             id="signin-code"
             label={t('signin.code')}
             help={t('signin.codeHelp')}
-            inputMode="numeric"
-            autoComplete="one-time-code"
             autoFocus
             value={code}
             onChange={setCode}
@@ -371,9 +396,8 @@ function CodeStep({
             disabled={call.busy}
             t={t}
           />
-          <ErrorLine>{call.error}</ErrorLine>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={call.busy}>
+            <Button type="submit" className="h-10" disabled={call.busy}>
               {call.busy ? <Spinner label={t('signin.working')} /> : submitLabel}
             </Button>
             <Button type="button" variant="ghost" disabled={call.busy} onClick={onBack}>
@@ -381,7 +405,7 @@ function CodeStep({
             </Button>
           </div>
         </form>
-      </CardContent>
+      </div>
     </>
   );
 }
@@ -404,7 +428,8 @@ function Forgot({ t, onSent, onBack }: { t: Translate; onSent: (email: string) =
   return (
     <>
       <Heading title={t('forgot.title')} description={t('forgot.lead')} />
-      <CardContent>
+      <div className="space-y-4">
+        <ErrorAlert>{call.error}</ErrorAlert>
         <form className="space-y-4" onSubmit={(event) => void submit(event)} noValidate>
           <Field
             id="forgot-email"
@@ -419,9 +444,8 @@ function Forgot({ t, onSent, onBack }: { t: Translate; onSent: (email: string) =
             disabled={call.busy}
             t={t}
           />
-          <ErrorLine>{call.error}</ErrorLine>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={call.busy}>
+            <Button type="submit" className="h-10" disabled={call.busy}>
               {call.busy ? <Spinner label={t('signin.working')} /> : t('forgot.send')}
             </Button>
             <Button type="button" variant="ghost" disabled={call.busy} onClick={onBack}>
@@ -429,7 +453,7 @@ function Forgot({ t, onSent, onBack }: { t: Translate; onSent: (email: string) =
             </Button>
           </div>
         </form>
-      </CardContent>
+      </div>
     </>
   );
 }
@@ -461,14 +485,13 @@ function ForgotCode({
   return (
     <>
       <Heading title={t('forgot.title')} description={t('forgot.codeLead', { email })} />
-      <CardContent>
+      <div className="space-y-4">
+        <ErrorAlert>{call.error}</ErrorAlert>
         <form className="space-y-4" onSubmit={(event) => void submit(event)} noValidate>
-          <Field
+          <CodeInput
             id="forgot-code"
             label={t('signin.code')}
             help={t('signin.codeHelp')}
-            inputMode="numeric"
-            autoComplete="one-time-code"
             autoFocus
             value={code}
             onChange={setCode}
@@ -488,9 +511,8 @@ function ForgotCode({
             disabled={call.busy}
             t={t}
           />
-          <ErrorLine>{call.error}</ErrorLine>
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" disabled={call.busy}>
+            <Button type="submit" className="h-10" disabled={call.busy}>
               {call.busy ? <Spinner label={t('signin.working')} /> : t('forgot.finish')}
             </Button>
             <Button type="button" variant="ghost" disabled={call.busy} onClick={onBack}>
@@ -498,7 +520,7 @@ function ForgotCode({
             </Button>
           </div>
         </form>
-      </CardContent>
+      </div>
     </>
   );
 }

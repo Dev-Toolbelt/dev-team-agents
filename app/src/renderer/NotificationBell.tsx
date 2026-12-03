@@ -3,13 +3,10 @@ import { Bell, BellOff, CircleAlert, CircleArrowUp, CircleCheck, Info, TriangleA
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Switch } from '@/components/ui/switch';
 import type {
   AppIntent,
   AppNotification,
-  BackgroundSettings,
   NotificationFeed,
   NotificationLevel,
   ProjectId,
@@ -74,15 +71,16 @@ function presentation(item: AppNotification): Presentation {
 export function NotificationBell({
   onOpenProject,
   onIntent,
+  onOpenSettings,
 }: {
   onOpenProject: (projectId: ProjectId) => void;
   /** A row whose click carries an action (ADR-0078): the update banner, or a project's health check. */
   onIntent: (intent: AppIntent) => void;
+  /** The notification settings live in the Account screen now; the popover only points there. */
+  onOpenSettings: () => void;
 }) {
   const [feed, setFeed] = useState<NotificationFeed>(EMPTY);
-  const [background, setBackground] = useState<BackgroundSettings | null>(null);
   const [open, setOpen] = useState(false);
-  const [backgroundError, setBackgroundError] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -105,13 +103,6 @@ export function NotificationBell({
     // Opening the list is reading it.
     // Marking read is best effort: on a failure the list stays as it was.
     window.devteam.markNotificationsRead().then(setFeed).catch(() => undefined);
-    window.devteam
-      .backgroundSettings()
-      .then((next) => {
-        setBackground(next);
-        setBackgroundError(null);
-      })
-      .catch((error: unknown) => setBackgroundError(errorText(error)));
   }, [open]);
 
   const label =
@@ -161,21 +152,18 @@ export function NotificationBell({
           </ul>
         )}
 
-        <div className="space-y-3 border-t px-4 py-3">
-          <div className="flex items-center justify-between gap-3">
-            <Label htmlFor="notifications-paused" className="text-sm">
-              Pause system notifications
-            </Label>
-            <Switch
-              id="notifications-paused"
-              checked={feed.paused}
-              // A failure keeps the previous state: the switch is controlled by `feed.paused`.
-              onCheckedChange={(checked) => {
-                window.devteam.setNotificationsPaused(checked).then(setFeed).catch(() => undefined);
-              }}
-            />
-          </div>
-          <LoginItemControl settings={background} loadError={backgroundError} onChange={setBackground} />
+        <div className="border-t px-4 py-3">
+          <Button
+            variant="link"
+            size="sm"
+            className="h-auto p-0 text-sm text-tab-active"
+            onClick={() => {
+              setOpen(false);
+              onOpenSettings();
+            }}
+          >
+            Notification settings
+          </Button>
         </div>
       </PopoverContent>
     </Popover>
@@ -223,60 +211,6 @@ function StreamStatus({ feed }: { feed: NotificationFeed }) {
       {word}
     </Badge>
   );
-}
-
-/**
- * "Start at login", with what the OS actually recorded beside it. The switch shows the
- * user's choice; the line under it is the system's answer, and on an unsigned macOS build
- * the two can differ — which this says rather than hides.
- */
-function LoginItemControl({
-  settings,
-  loadError,
-  onChange,
-}: {
-  settings: BackgroundSettings | null;
-  loadError: string | null;
-  onChange: (settings: BackgroundSettings) => void;
-}) {
-  // A refused change keeps the previous settings and puts the reason where `detail` goes.
-  const [changeError, setChangeError] = useState<string | null>(null);
-  if (settings === null) {
-    return loadError === null ? null : (
-      <p className="text-xs text-destructive">Could not read the start-at-login setting: {loadError}</p>
-    );
-  }
-  const disabled = settings.loginItemStatus === 'unsupported';
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-3">
-        <Label htmlFor="open-at-login" className="text-sm">
-          Start at login, in the background
-        </Label>
-        <Switch
-          id="open-at-login"
-          checked={settings.openAtLogin}
-          disabled={disabled}
-          onCheckedChange={(checked) => {
-            setChangeError(null);
-            window.devteam
-              .setOpenAtLogin(checked)
-              .then(onChange)
-              .catch((error: unknown) => setChangeError(errorText(error)));
-          }}
-        />
-      </div>
-      {changeError !== null ? (
-        <p className="text-xs text-destructive">{changeError}</p>
-      ) : settings.detail !== null ? (
-        <p className="text-xs text-muted-foreground">{settings.detail}</p>
-      ) : null}
-    </div>
-  );
-}
-
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 function relativeTime(epochSeconds: number): string {

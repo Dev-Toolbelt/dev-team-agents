@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleAlert, Lock, ShieldAlert } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -13,10 +13,11 @@ import { Projects } from './screens/Projects.js';
 import { NavMenu, type NavMenuItem } from './NavMenu.js';
 import { NotificationBell } from './NotificationBell.js';
 import { UpdateBanner } from './UpdateBanner.js';
-import { AccountGate, useAppUnlocked } from './account/AccountGate.js';
+import { AccountGate } from './account/AccountGate.js';
 import { AccountMenu } from './account/AccountMenu.js';
-import { AccountProvider } from './account/AccountContext.js';
-import { Profile } from './account/Profile.js';
+import { AccountProvider, useAccount } from './account/AccountContext.js';
+import { ProfilePage } from './account/ProfilePage.js';
+import { ShellInfoProvider } from './account/ShellInfo.js';
 import { ErrorBoundary, lazyScreen } from './ErrorBoundary.js';
 import { Loading, LoadingScreen } from './Problem.js';
 import { InstallCliButton } from './InstallCliButton.js';
@@ -70,6 +71,18 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadErrorRef = useRef<HTMLDivElement>(null);
   const [tab, setTab] = useState('projects');
+  // The Account screen is a page of its own over the tabs, which stay mounted underneath.
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileGroup, setProfileGroup] = useState<string | undefined>(undefined);
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const closeProfile = useCallback(() => {
+    setProfileOpen(false);
+    setProfileGroup(undefined);
+  }, []);
+  function openAccount(group?: string) {
+    setProfileGroup(group);
+    setProfileOpen(true);
+  }
   // Bumped whenever an account-level integration write succeeds, so each project's
   // Integrations tab (kept mounted) reloads its account readout.
   const [integrationsNonce, setIntegrationsNonce] = useState(0);
@@ -90,6 +103,9 @@ export function App() {
 
   // Bumped by `load()` and `recheckProjects`: an older answer never overwrites a newer one.
   const projectsGeneration = useRef(0);
+  // Set when the project list was refused at start-up (the CLI's account gate), so it is asked
+  // again once the account is usable: the app mounts nothing before that.
+  const listRefused = useRef(false);
 
   // `list` is behind the CLI's account gate: before sign-in it fails, and that failure was read
   // as "no projects" and kept a returning user in the wizard. Ask again once the account is usable.
@@ -157,6 +173,7 @@ export function App() {
         resolved.found ? window.devteam.listProjects().catch(() => null) : Promise.resolve(null),
       ]);
       const found = projects !== null && projects.ok && projects.data.projects.length > 0;
+      listRefused.current = resolved.found && (projects === null || !projects.ok);
       if (mine === projectsGeneration.current) {
         setOnboardingDone(state.completed);
         setHasProjects(found);
@@ -192,168 +209,224 @@ export function App() {
           ? 'no-cli'
           : 'tabs';
 
-  return (
-    // ADR-0029: accounts are mandatory. The provider asks the CLI (`auth check`) once a CLI is
-    // known to exist; the gate below decides what the answer lets the person see.
-    <AccountProvider enabled={!busy && resolution !== null && resolution.found}>
-      <div className="flex h-full flex-col">
-        <header className="app-drag border-b bg-card/60 px-6 pt-8 pb-4">
-          <div className="no-drag flex flex-wrap items-center gap-x-3 gap-y-1">
-            {/* The lockup with the slogan cropped off, not the symbol and not the full
-                composition. The guide warns against the slogan at a size that hurts its
-                legibility, which is why this row carried the symbol alone before —
-                removing the slogan is what makes the lockup usable here at all. The crop
-                is measured, not eyeballed; `build/make-icon.sh` records the alpha bands it
-                was taken from. Height only, so the ratio is never distorted.
+  const profileShown = profileOpen && screen === 'tabs';
+  // Leaving the tabs screen (a reload, no CLI) closes the Account page.
+  useEffect(() => {
+    if (profileOpen && screen !== 'tabs') closeProfile();
+  }, [profileOpen, screen, closeProfile]);
+  // Back from the Account page puts the focus on the avatar that opened it.
+  const wasProfileShown = useRef(false);
+  useEffect(() => {
+    if (wasProfileShown.current && !profileShown) accountButton.current?.focus();
+    wasProfileShown.current = profileShown;
+  }, [profileShown]);
+  const cliFound = !busy && resolution !== null && resolution.found;
 
-                Two images rather than one `<picture>`, because the dark variant needs a
-                style the light one must not have. The brand pack has no transparent
-                white-letter horizontal lockup — the guide's *negativa* is white letters and
-                orange on a **solid black** field — and a black rectangle on this header's
-                oklch(0.185) background reads as a pasted box. `mix-blend-screen` makes that
-                black composite away to nothing while leaving the white and the orange
-                intact, so the sanctioned asset is used unmodified rather than a new
-                treatment being invented for it. Screen on the light variant would wash it
-                out, so it is applied to this one only — which a shared `<img>` could not do.
+  // The Account page replaces the whole frame (header, tabs, status bar), which stays mounted
+  // underneath: a project's unsaved edits live in it.
+  const frame = (
+    <div className={`flex h-full flex-col ${profileShown ? 'hidden' : ''}`}>
+      <header className="app-drag border-b bg-card/60 px-6 pt-8 pb-4">
+        <div className="no-drag flex flex-wrap items-center gap-x-3 gap-y-1">
+          {/* The lockup with the slogan cropped off, not the symbol and not the full
+              composition. The guide warns against the slogan at a size that hurts its
+              legibility, which is why this row carried the symbol alone before —
+              removing the slogan is what makes the lockup usable here at all. The crop
+              is measured, not eyeballed; `build/make-icon.sh` records the alpha bands it
+              was taken from. Height only, so the ratio is never distorted.
 
-                The name lives in the heading as text: with only one image visible per
-                scheme, an `alt` on either would leave the other scheme's heading unnamed. */}
-            <h1 className="self-center">
-              <span className="sr-only">dev-team-agents</span>
-              <img src={wordmarkLight} alt="" aria-hidden="true" className="h-9 w-auto dark:hidden" />
-              <img
-                src={wordmarkDark}
-                alt=""
-                aria-hidden="true"
-                className="hidden h-9 w-auto mix-blend-screen dark:block"
-              />
-            </h1>
-            <div className="ml-auto flex items-center gap-2 self-center">
-              {screen === 'tabs' ? <GatedNavMenu current={tab} onSelect={setTab} /> : null}
-              <NotificationBell onOpenProject={openProject} onIntent={openIntent} />
-              <AccountMenu onOpen={() => setTab('account')} />
-            </div>
-          </div>
-        </header>
+              Two images rather than one `<picture>`, because the dark variant needs a
+              style the light one must not have. The brand pack has no transparent
+              white-letter horizontal lockup — the guide's *negativa* is white letters and
+              orange on a **solid black** field — and a black rectangle on this header's
+              oklch(0.185) background reads as a pasted box. `mix-blend-screen` makes that
+              black composite away to nothing while leaving the white and the orange
+              intact, so the sanctioned asset is used unmodified rather than a new
+              treatment being invented for it. Screen on the light variant would wash it
+              out, so it is applied to this one only — which a shared `<img>` could not do.
 
-        {/* `relative` makes this the containing block of anything absolutely positioned inside
-            (every `sr-only` text): without it they were placed against the page and stretched
-            the body into a second scrollbar. `min-h-0` keeps the flex child inside the window. */}
-        <main className="relative min-h-0 flex-1 overflow-auto px-6 py-5">
-          {build !== null && !build.codeSigned && build.packaged ? <UnsignedBuildNotice /> : null}
-
-          {/* Above the no-CLI branch on purpose: a malformed settings file is one reason the
-              search found nothing, and the user needs both facts on the same screen. */}
-          <EnvironmentBanner environment={environment} busy={busy} />
-
-          {screen === 'tabs' ? <UpdateBanner environment={environment} checkNonce={updateNonce} /> : null}
-
-          {screen === 'loading' ? (
-            <Loading what="the first-run checks" />
-          ) : screen === 'load-error' ? (
-            <Alert ref={loadErrorRef} tabIndex={-1} variant="destructive" className="outline-hidden">
-              <CircleAlert />
-              <AlertTitle>The app could not finish its start-up checks</AlertTitle>
-              <AlertDescription>
-                <p>the app could not reach its own main process: {loadError}</p>
-                <Button variant="outline" size="sm" onClick={() => void load()}>
-                  Try again
-                </Button>
-              </AlertDescription>
-            </Alert>
-          ) : screen === 'onboarding' ? (
-            <Onboarding
-              cliFound={resolution !== null && resolution.found}
-              onRetry={() => void load()}
-              onFinished={() => void finishOnboarding()}
-              onOpenAccount={() => setTab('account')}
-              onSignedIn={() => void recheckProjects()}
+              The name lives in the heading as text: with only one image visible per
+              scheme, an `alt` on either would leave the other scheme's heading unnamed. */}
+          <h1 className="self-center">
+            <span className="sr-only">dev-team-agents</span>
+            <img src={wordmarkLight} alt="" aria-hidden="true" className="h-9 w-auto dark:hidden" />
+            <img
+              src={wordmarkDark}
+              alt=""
+              aria-hidden="true"
+              className="hidden h-9 w-auto mix-blend-screen dark:block"
             />
-          ) : screen === 'no-cli' ? (
-            <NoCli resolution={resolution} onRetry={() => void load()} />
-          ) : (
-            <AccountGate onOpenAccount={() => setTab('account')}>
-              <HandshakeBanner handshake={handshake} />
-              <Tabs value={tab} onValueChange={setTab}>
-                <TabsList>
-                  <TabsTrigger value="projects">Projects</TabsTrigger>
-                  <TabsTrigger value="board">Board</TabsTrigger>
-                  <TabsTrigger value="integrations">Integrations</TabsTrigger>
-                </TabsList>
-                {/* Kept mounted while another tab is shown: the project settings screen lives
-                    inside this tab, and unmounting it would silently drop unsaved edits. */}
-                <TabsContent value="projects" forceMount className="pt-4 data-[state=inactive]:hidden">
-                  <ErrorBoundary label="The Projects screen" resetKey={tab}>
-                    <Projects
-                      environment={environment}
-                      active={tab === 'projects'}
-                      openRequest={openRequest}
-                      onOpenIntegrations={() => setTab('integrations')}
-                      integrationsNonce={integrationsNonce}
-                    />
-                  </ErrorBoundary>
-                </TabsContent>
-                {/* Kept mounted so the live feed keeps streaming; leaving the tab still returns
-                    it to the overview (see `Board`). */}
-                <TabsContent value="board" forceMount className="pt-4 data-[state=inactive]:hidden">
-                  <Board active={tab === 'board'} />
-                </TabsContent>
-                {/* Catalog, Global Skills and Account have no trigger in the strip: the header
-                    menu and the avatar select them through the same `tab` state. Each panel is
-                    named here, since Radix would label it by a trigger that does not exist. */}
-                <TabsContent value="catalog" aria-label="Catalog" className="pt-4">
-                  <ErrorBoundary label="The Catalog screen">
-                    <Suspense fallback={<LoadingScreen what="the Catalog" />}>
-                      <Catalog />
-                    </Suspense>
-                  </ErrorBoundary>
-                </TabsContent>
-                <TabsContent value="skills" aria-label="Global Skills" className="pt-4">
-                  <ErrorBoundary label="The Global Skills screen">
-                    <Suspense fallback={<LoadingScreen what="Global Skills" />}>
-                      <Skills environment={environment} />
-                    </Suspense>
-                  </ErrorBoundary>
-                </TabsContent>
-                {/* Kept mounted: a typed token or an edited account field is a draft. */}
-                <TabsContent value="integrations" forceMount className="pt-4 data-[state=inactive]:hidden">
-                  <ErrorBoundary label="The Integrations screen">
-                    <Integrations environment={environment} active={tab === 'integrations'} onAccountChanged={onAccountChanged} />
-                  </ErrorBoundary>
-                </TabsContent>
-                <TabsContent value="account" aria-label="Account" className="pt-4">
-                  <ErrorBoundary label="The Account screen">
-                    <Profile />
-                  </ErrorBoundary>
-                </TabsContent>
-              </Tabs>
-            </AccountGate>
-          )}
-        </main>
-        <StatusBar
-          build={build}
-          resolution={resolution}
-          busy={busy}
-          onRetry={() => void load()}
-          hideHarness={screen === 'onboarding'}
-        />
+          </h1>
+          <div className="ml-auto flex items-center gap-2 self-center">
+            {screen === 'tabs' ? <NavMenu items={MENU_ITEMS} current={tab} onSelect={setTab} /> : null}
+            {/* Notification text and the account are for an entitled account only. */}
+            {screen === 'tabs' ? (
+              <Unlocked>
+                <NotificationBell onOpenProject={openProject} onIntent={openIntent} onOpenSettings={() => openAccount('account-prefs')} />
+                <AccountMenu triggerRef={accountButton} onOpen={() => openAccount()} />
+              </Unlocked>
+            ) : null}
+          </div>
+        </div>
+      </header>
+
+      {/* `relative` makes this the containing block of anything absolutely positioned inside
+          (every `sr-only` text): without it they were placed against the page and stretched
+          the body into a second scrollbar. `min-h-0` keeps the flex child inside the window. */}
+      <main className="relative min-h-0 flex-1 overflow-auto px-6 py-5">
+        {build !== null && !build.codeSigned && build.packaged ? <UnsignedBuildNotice /> : null}
+
+        {/* Above the no-CLI branch on purpose: a malformed settings file is one reason the
+            search found nothing, and the user needs both facts on the same screen. */}
+        <EnvironmentBanner environment={environment} busy={busy} />
+
+        {screen === 'tabs' ? <UpdateBanner environment={environment} checkNonce={updateNonce} /> : null}
+
+        {screen === 'loading' ? (
+          <Loading what="the first-run checks" />
+        ) : screen === 'load-error' ? (
+          <Alert ref={loadErrorRef} tabIndex={-1} variant="destructive" className="outline-hidden">
+            <CircleAlert />
+            <AlertTitle>The app could not finish its start-up checks</AlertTitle>
+            <AlertDescription>
+              <p>the app could not reach its own main process: {loadError}</p>
+              <Button variant="outline" size="sm" onClick={() => void load()}>
+                Try again
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : screen === 'onboarding' ? (
+          <Onboarding
+            cliFound={resolution !== null && resolution.found}
+            onRetry={() => void load()}
+            onFinished={() => void finishOnboarding()}
+          />
+        ) : screen === 'no-cli' ? (
+          <NoCli resolution={resolution} onRetry={() => void load()} />
+        ) : (
+          <>
+            <HandshakeBanner handshake={handshake} />
+            <Tabs value={tab} onValueChange={setTab}>
+              <TabsList>
+                <TabsTrigger value="projects">Projects</TabsTrigger>
+                <TabsTrigger value="board">Board</TabsTrigger>
+                <TabsTrigger value="integrations">Integrations</TabsTrigger>
+              </TabsList>
+              {/* Kept mounted while another tab is shown: the project settings screen lives
+                  inside this tab, and unmounting it would silently drop unsaved edits. */}
+              <TabsContent value="projects" forceMount className="pt-4 data-[state=inactive]:hidden">
+                <ErrorBoundary label="The Projects screen" resetKey={tab}>
+                  <Projects
+                    environment={environment}
+                    active={tab === 'projects'}
+                    openRequest={openRequest}
+                    onOpenIntegrations={() => setTab('integrations')}
+                    integrationsNonce={integrationsNonce}
+                  />
+                </ErrorBoundary>
+              </TabsContent>
+              {/* Kept mounted so the live feed keeps streaming; leaving the tab still returns
+                  it to the overview (see `Board`). */}
+              <TabsContent value="board" forceMount className="pt-4 data-[state=inactive]:hidden">
+                <Board active={tab === 'board'} />
+              </TabsContent>
+              {/* Catalog and Global Skills have no trigger in the strip: the header
+                  menu selects them through the same `tab` state. Each panel is
+                  named here, since Radix would label it by a trigger that does not exist. */}
+              <TabsContent value="catalog" aria-label="Catalog" className="pt-4">
+                <ErrorBoundary label="The Catalog screen">
+                  <Suspense fallback={<LoadingScreen what="the Catalog" />}>
+                    <Catalog />
+                  </Suspense>
+                </ErrorBoundary>
+              </TabsContent>
+              <TabsContent value="skills" aria-label="Global Skills" className="pt-4">
+                <ErrorBoundary label="The Global Skills screen">
+                  <Suspense fallback={<LoadingScreen what="Global Skills" />}>
+                    <Skills environment={environment} />
+                  </Suspense>
+                </ErrorBoundary>
+              </TabsContent>
+              {/* Kept mounted: a typed token or an edited account field is a draft. */}
+              <TabsContent value="integrations" forceMount className="pt-4 data-[state=inactive]:hidden">
+                <ErrorBoundary label="The Integrations screen">
+                  <Integrations environment={environment} active={tab === 'integrations'} onAccountChanged={onAccountChanged} />
+                </ErrorBoundary>
+              </TabsContent>
+            </Tabs>
+          </>
+        )}
+      </main>
+      <StatusBar
+        build={build}
+        resolution={resolution}
+        busy={busy}
+        onRetry={() => void load()}
+        hideHarness={screen === 'onboarding'}
+      />
+    </div>
+  );
+
+  return (
+    // ADR-0029, as amended: accounts are mandatory, and the app shows nothing of itself until
+    // the account is signed in and entitled, whatever the CLI's `gate_mode`. The provider asks
+    // the CLI (`auth check`) once a CLI is known to exist; with none there is no account to ask
+    // about, and the "no CLI" screen stays reachable.
+    <AccountProvider enabled={cliFound}>
+      <ShellInfoProvider build={build} resolution={resolution}>
+        <CloseProfileWhenLocked onLocked={closeProfile} />
+        <AccountGate enabled={cliFound}>
+          <RecheckOnEntitled refused={listRefused} recheck={recheckProjects} />
+          {frame}
+          {profileShown ? (
+            <ProfilePage backTo={TAB_LABELS[tab] ?? 'Projects'} onBack={closeProfile} group={profileGroup} />
+          ) : null}
+        </AccountGate>
         {/* Write results land here, outside every layout — see `toasts.tsx`. */}
         <Toaster position="bottom-right" richColors />
-      </div>
+      </ShellInfoProvider>
     </AccountProvider>
   );
 }
+
+/** Children only for an entitled account: notification text and the account button never show before that. */
+function Unlocked({ children }: { children: ReactNode }) {
+  const { view } = useAccount();
+  return view.kind === 'entitled' ? <>{children}</> : null;
+}
+
+/** The Account page does not outlive the gate: a sign-out, a deletion or a lock lands on the tabs next time. */
+function CloseProfileWhenLocked({ onLocked }: { onLocked: () => void }) {
+  const { view } = useAccount();
+  useEffect(() => {
+    if (view.kind !== 'entitled') onLocked();
+  }, [view.kind, onLocked]);
+  return null;
+}
+
+/** Mounts when the gate lets the app through: asks again for a project list the CLI refused before sign-in. */
+function RecheckOnEntitled({ refused, recheck }: { refused: { current: boolean }; recheck: () => Promise<void> }) {
+  useEffect(() => {
+    if (!refused.current) return;
+    refused.current = false;
+    void recheck();
+  }, [refused, recheck]);
+  return null;
+}
+
+const TAB_LABELS: Readonly<Record<string, string>> = {
+  projects: 'Projects',
+  board: 'Board',
+  integrations: 'Integrations',
+  catalog: 'Catalog',
+  skills: 'Global Skills',
+};
 
 /** The screens reached from the header menu rather than from a tab. */
 const MENU_ITEMS: NavMenuItem[] = [
   { value: 'catalog', label: 'Catalog' },
   { value: 'skills', label: 'Global Skills' },
 ];
-
-/** The header menu, only while the account gate lets the app through — never a way around it. */
-function GatedNavMenu({ current, onSelect }: { current: string; onSelect: (value: string) => void }) {
-  return useAppUnlocked() ? <NavMenu items={MENU_ITEMS} current={current} onSelect={onSelect} /> : null;
-}
 
 /**
  * The status bar fixed to the bottom of every screen: this app's version and the harness's,

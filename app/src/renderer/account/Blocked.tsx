@@ -1,10 +1,10 @@
-import { CircleAlert, Loader2 } from 'lucide-react';
+import { CircleAlert } from 'lucide-react';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { EntitlementStatus } from '../../shared/api.js';
 import { useAccount } from './AccountContext.js';
+import { AuthHeading, AuthShell, Spinner } from './AuthShell.js';
 import { currentTranslator, type StringKey } from './strings.js';
 import { ErrorLine, useCall } from './support.js';
 
@@ -40,40 +40,27 @@ export function Blocked({ reason }: { reason: BlockedReason }) {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4 py-6">
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
-              <CircleAlert className="size-5 text-destructive" aria-hidden="true" />
-              {t(`blocked.title.${reason}` as StringKey)}
-            </h2>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm">{t(`blocked.body.${reason}` as StringKey)}</p>
-          {reason === 'signed_out' ? null : <p className="text-sm">{t('blocked.untouched')}</p>}
-          {who !== null ? <p className="text-sm text-muted-foreground">{t('blocked.signedInAs', { who })}</p> : null}
-          <ErrorLine>{call.error}</ErrorLine>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void check()} disabled={checking || call.busy}>
-              {checking ? (
-                <span className="inline-flex items-center gap-2">
-                  <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                  {t('signin.working')}
-                </span>
-              ) : (
-                t('blocked.check')
-              )}
+    <AuthShell>
+      <AuthHeading
+        title={t(`blocked.title.${reason}` as StringKey)}
+        icon={<CircleAlert className="size-5 shrink-0 text-destructive" aria-hidden="true" />}
+      />
+      <div className="space-y-4">
+        <p className="text-sm">{t(`blocked.body.${reason}` as StringKey)}</p>
+        {reason === 'signed_out' ? null : <p className="text-sm">{t('blocked.untouched')}</p>}
+        {who !== null ? <p className="text-sm text-muted-foreground">{t('blocked.signedInAs', { who })}</p> : null}
+        <ErrorLine>{call.error}</ErrorLine>
+        <div className="flex flex-wrap gap-2">
+          <Button className="h-10" onClick={() => void check()} disabled={checking || call.busy}>
+            {checking ? <Spinner label={t('signin.working')} /> : t('blocked.check')}
+          </Button>
+          {account.state !== null ? (
+            <Button variant="outline" className="h-10" onClick={() => void signOut()} disabled={checking || call.busy}>
+              {t('blocked.signOut')}
             </Button>
-            {account.state !== null ? (
-              <Button variant="outline" onClick={() => void signOut()} disabled={checking || call.busy}>
-                {t('blocked.signOut')}
-              </Button>
-            ) : null}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+          ) : null}
+        </div>
+      </div>
+    </AuthShell>
   );
 }

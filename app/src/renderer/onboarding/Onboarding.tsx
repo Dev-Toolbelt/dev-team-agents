@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Check } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { AccountGate } from '../account/AccountGate.js';
-import { useAccount } from '../account/AccountContext.js';
 import { InstallCliButton } from '../InstallCliButton.js';
 import { useFocusOnMount } from './CopyButton.js';
 import { MachineStep } from './MachineStep.js';
@@ -15,11 +13,11 @@ import { STEP_ORDER, currentStep, type Facts } from './steps.js';
 /**
  * The first run (ADR-0030): install → sign in → this computer → folder → confirm → first task.
  *
- * Each step is one screen with one thing to do. The account step is the existing sign-in
- * (`AccountGate` and `SignIn`), not a second one; the rest are small panels over named bridge
- * operations. Which screen shows is not stored: it is derived from facts (`steps.ts`), so a
- * step the person already satisfied (a CLI already installed, an account already signed in)
- * never appears.
+ * Each step is one screen with one thing to do, a small panel over named bridge operations. The
+ * account step never shows here: the app shows nothing before sign-in (`AccountGate`), so the
+ * wizard only ever runs for an entitled account. Which screen shows is not stored: it is derived
+ * from facts (`steps.ts`), so a step the person already satisfied (a CLI already installed, an
+ * account already signed in) never appears.
  *
  * Finishing records the app-local flag (`onFinished`); until then the tabbed app, which is
  * where "Advanced settings" live, is not shown.
@@ -28,46 +26,27 @@ export function Onboarding({
   cliFound,
   onRetry,
   onFinished,
-  onOpenAccount,
-  onSignedIn,
 }: {
   cliFound: boolean;
   onRetry: () => void;
   onFinished: () => void;
-  onOpenAccount: () => void;
-  /** Called when the account turns usable while the wizard is showing and no project was chosen
-   *  yet: the project list the app read before sign-in may have been refused by the CLI's
-   *  account gate, so it is asked again. A mount that is already signed in does not call it. */
-  onSignedIn?: () => void;
 }) {
-  const account = useAccount();
   const [machineReady, setMachineReady] = useState(false);
   const [project, setProject] = useState<Project | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [started, setStarted] = useState<Started | null>(null);
 
-  // Signed in, or the framework is not yet refusing an account-less person (warn mode).
-  const signedIn = account.view.kind === 'entitled' || (account.view.kind !== 'loading' && account.mode !== 'enforce');
   const facts: Facts = {
     completed: false,
     hasProjects: false,
     cliFound,
-    signedIn,
+    signedIn: true,
     machineReady,
     folder: project?.path ?? null,
     confirmed,
     started: started !== null,
   };
   const step = currentStep(facts);
-
-  // Fires on a false → true change only, and never once the person has chosen a folder: a
-  // project registered by the wizard itself must not tear it down before the first task.
-  const wasSignedIn = useRef(signedIn);
-  useEffect(() => {
-    const turnedOn = signedIn && !wasSignedIn.current;
-    wasSignedIn.current = signedIn;
-    if (turnedOn && project === null) onSignedIn?.();
-  }, [signedIn, project, onSignedIn]);
 
   const onReady = useCallback(() => setMachineReady(true), []);
   const onChoices = (choices: Choices) => setProject((previous) => (previous === null ? previous : { ...previous, choices }));
@@ -83,11 +62,6 @@ export function Onboarding({
 
       <div>
         {step === 'cli' ? <CliPanel onRetry={onRetry} /> : null}
-        {step === 'signin' ? (
-          <AccountGate onOpenAccount={onOpenAccount}>
-            <></>
-          </AccountGate>
-        ) : null}
         {step === 'machine' ? <MachineStep onReady={onReady} /> : null}
         {step === 'folder' ? (
           <FolderStep
