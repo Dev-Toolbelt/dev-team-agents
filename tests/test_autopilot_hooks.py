@@ -803,6 +803,31 @@ class AlwaysOnGuardTest(HookCase):
                     result = self.run_hook(self.GUARD, _shell(shape, command), provider)
                     self.assertEqual((result.returncode, result.stderr), (0, ""))
 
+    #: A bare `autopilot-` (a worktree path, a hook file name) with a redirect or a write word is no records write.
+    NAMED_ONLY = (
+        "grep -n x scripts/hooks/pre-tool-use/05b-autopilot-guard.sh 2>/dev/null",
+        "cd /work/.worktrees/feat/autopilot-demo && python3 -m unittest x 2>&1",
+        "git -C /work/.worktrees/feat/autopilot-demo worktree add -b x ../y main 2>&1",
+    )
+    STILL_REFUSED = (
+        "echo x > {state}/autopilot-runs/r.json", "rm -r {state}/autopilot-runs", "cp f autopilot-runs/",
+        "echo x | tee autopilot-runs/x",
+    )
+
+    def test_commands_that_only_name_an_autopilot_path_pass_and_the_records_stay_refused_with_and_without_a_run(self):
+        fixtures = dict.fromkeys(providers.ALL_PROVIDERS, True)
+        self.assertEqual(set(fixtures), set(SHELL_SHAPES))
+        for active in (False, True):
+            if active:
+                self.started()
+            for provider, shape in _shapes():
+                for commands, code in ((self.NAMED_ONLY, 0), (self.STILL_REFUSED, 2)):
+                    for command in commands:
+                        command = command.format(state=self.state)
+                        with self.subTest(shape=shape, active=active, command=command):
+                            result = self.run_hook(self.GUARD, _shell(shape, command), provider, cwd=self.root)
+                            self.assertEqual(result.returncode, code, result.stderr)
+
     def test_the_refusal_holds_outside_a_bound_project(self):
         elsewhere = self.tmp / "elsewhere"
         elsewhere.mkdir()
