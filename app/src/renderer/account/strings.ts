@@ -5,7 +5,9 @@
  */
 
 import { CODE_LENGTH, PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS } from '../../shared/accountRules.js';
-import { createTranslator, type UiLanguage } from '../../shared/i18n/index.js';
+import { createTranslator, legacyAreaLanguage, type UiLanguage } from '../../shared/i18n/index.js';
+import { useAppLanguage } from '../i18n/LanguageProvider.js';
+import { getAppLanguageState } from '../i18n/languageStore.js';
 import type { en } from '../../shared/i18n/account.js';
 
 export type StringKey = keyof typeof en;
@@ -30,11 +32,23 @@ export function translator(locale: Locale): Translate {
   return (key, vars) => translate(key, vars === undefined ? RULE_VARS : { ...RULE_VARS, ...vars });
 }
 
+function followedLocale(): Locale {
+  const state = getAppLanguageState();
+  if (state !== null) return legacyAreaLanguage(state);
+  return localeFrom(typeof navigator === 'undefined' ? undefined : navigator.language);
+}
+
 /** The translator for this window's language. Read at call time so a test can set it per case. */
 export function currentTranslator(): Translate {
-  return translator(localeFrom(typeof navigator === 'undefined' ? undefined : navigator.language));
+  return translator(followedLocale());
 }
 
 export function currentLocale(): Locale {
-  return localeFrom(typeof navigator === 'undefined' ? undefined : navigator.language);
+  return followedLocale();
+}
+
+/** For a component: subscribes it to language changes, then reads the translator. */
+export function useAccountTranslator(): Translate {
+  useAppLanguage();
+  return currentTranslator();
 }

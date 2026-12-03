@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { currentTranslator } from './strings.js';
+import { useAccountTranslator } from './strings.js';
 
 interface Editing {
   readonly openId: string | null;
@@ -149,7 +149,7 @@ export function SettingRow({
   keepValueOpen?: boolean;
   children?: ReactNode;
 }) {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   const editing = useEditing();
   const labelId = useId();
   const open = editing.openId === id;

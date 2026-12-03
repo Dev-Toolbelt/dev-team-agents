@@ -32,6 +32,18 @@ type EnglishTables =
   & typeof notification.en & typeof onboarding.en & typeof preferences.en
   & typeof projects.en & typeof shell.en & typeof tray.en;
 
+/**
+ * The language of the areas that were translated before the setting existed (Account, agent
+ * catalog): the computer's language while the launch lock is on, the setting once it is off.
+ */
+export function legacyAreaLanguage(state: {
+  readonly enabled: boolean;
+  readonly resolved: UiLanguage;
+  readonly systemLanguage: string;
+}): UiLanguage {
+  return state.enabled ? state.resolved : resolveUiLanguage('auto', [state.systemLanguage], true);
+}
+
 export type MessageKey = keyof EnglishTables;
 
 export type Translate = (key: MessageKey, vars?: Readonly<Record<string, string | number>>) => string;

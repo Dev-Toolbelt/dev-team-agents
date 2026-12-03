@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { codeProblem, emailProblem, normalizeEmail } from '../../shared/accountRules.js';
 import { SettingRow, useFlash, useRow, useRowBusy } from './SettingRow.js';
-import { currentTranslator } from './strings.js';
+import { useAccountTranslator } from './strings.js';
 import { ErrorLine, Field, useCall } from './support.js';
 
 /**
@@ -20,7 +20,7 @@ export function EmailChange({
   pending: string | null;
   onChanged: () => void;
 }) {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   const [flash, setFlash] = useFlash();
   const [waiting, setWaiting] = useState<string | null>(null);
 
@@ -58,7 +58,7 @@ export function EmailChange({
 }
 
 function EmailForm({ onWaiting, onChanged }: { onWaiting: () => void; onChanged: () => void }) {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   const row = useRow();
   const [target, setTarget] = useState<string | null>(null);
   const [newEmail, setNewEmail] = useState('');

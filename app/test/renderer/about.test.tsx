@@ -51,6 +51,8 @@ describe('About update actions', () => {
       installAppUpdate: () => Promise.resolve({ kind: 'current', version: '0.7.0' }),
       openLink: () => Promise.resolve(),
       onUpdateState: (next) => { emit = next; return () => undefined; },
+      appLanguage: () => Promise.resolve({ choice: 'auto', resolved: 'en', systemLanguage: 'en-US', regionalLocale: 'en-US', enabled: false }),
+      onAppLanguageChanged: () => () => undefined,
     };
     render(<AboutApp bridge={bridge} />);
     act(() => emit({ kind: 'available', version: '0.8.0' }));
@@ -95,6 +97,8 @@ describe('About update actions', () => {
         checkForAppUpdate: () => Promise.resolve({ kind: 'current', version: '0.7.0' } as const),
         downloadAppUpdate: vi.fn(), installAppUpdate: vi.fn(), openLink,
         onUpdateState: () => () => undefined,
+        appLanguage: () => Promise.resolve({ choice: 'auto', resolved: 'en', systemLanguage: 'en-US', regionalLocale: 'en-US', enabled: false }),
+        onAppLanguageChanged: () => () => undefined,
       }} />,
     );
     await screen.findByText('App is up to date');

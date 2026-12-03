@@ -9,7 +9,7 @@
   "menu": ["src/main/index.ts"],
   "notification": ["src/main/notifications.ts"],
   "onboarding": ["src/renderer/onboarding/", "src/renderer/newProject/"],
-  "preferences": ["src/renderer/preferences/"],
+  "preferences": ["src/renderer/preferences/schema.ts"],
   "projects": ["src/renderer/screens/EditableProjectTitle", "src/renderer/screens/ProjectDialogs", "src/renderer/screens/ProjectFolders", "src/renderer/screens/ProjectHealthCheck", "src/renderer/screens/ProjectList", "src/renderer/screens/ProjectMetrics", "src/renderer/screens/ProjectPath", "src/renderer/screens/ProjectRow", "src/renderer/screens/ProjectSettings", "src/renderer/screens/Projects", "src/renderer/files/"],
   "shell": ["src/components/", "src/renderer/App.tsx", "src/renderer/BackNav.tsx", "src/renderer/ErrorBoundary.tsx", "src/renderer/InstallCliButton.tsx", "src/renderer/NavMenu.tsx", "src/renderer/NotificationBell.tsx", "src/renderer/Problem.tsx", "src/renderer/SaveBar.tsx", "src/renderer/UpdateBanner.tsx", "src/renderer/WriteButton.tsx", "src/renderer/main.tsx", "src/renderer/toasts.tsx", "src/renderer/toolsInstall.ts", "src/renderer/useOperation.ts"],
   "tray": ["src/main/index.ts"]

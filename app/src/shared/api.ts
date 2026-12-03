@@ -1913,6 +1913,11 @@ export interface DevteamBridge {
    * skip tools: it can take minutes, so the caller runs it after a bind has already succeeded.
    */
   readonly installTools: () => Promise<OperationResult<ToolsReport>>;
+  /** The app language as the main process holds it, read before a window's first render. */
+  readonly appLanguage: () => Promise<AppLanguageState>;
+  /** Saves the App language. Refused while the launch lock is on; the change event follows a success. */
+  readonly setAppLanguage: (choice: AppLanguageChoice) => Promise<AppLanguageAnswer>;
+  readonly onAppLanguageChanged: (listener: (state: AppLanguageState) => void) => () => void;
   readonly onboardingState: () => Promise<OnboardingState>;
   readonly completeOnboarding: () => Promise<OnboardingState>;
   /**

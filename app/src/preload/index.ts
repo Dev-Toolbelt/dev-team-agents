@@ -19,6 +19,7 @@ import {
   CHANNELS,
   asAppIntent,
   type AppIntent,
+  type AppLanguageState,
   type AuthProvider,
   type BindRequest,
   type ProjectFolders,
@@ -120,6 +121,15 @@ const bridge: DevteamBridge = {
     }),
   launchFirstTask: (path: string) => ipcRenderer.invoke(CHANNELS.launchFirstTask, String(path)),
   installTools: () => ipcRenderer.invoke(CHANNELS.installTools),
+  appLanguage: () => ipcRenderer.invoke(CHANNELS.appLanguage),
+  setAppLanguage: (choice) => ipcRenderer.invoke(CHANNELS.setAppLanguage, { choice }),
+  onAppLanguageChanged: (listener) => {
+    const handler = (_event: unknown, state: AppLanguageState): void => listener(state);
+    ipcRenderer.on(CHANNELS.appLanguageChanged, handler);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.appLanguageChanged, handler);
+    };
+  },
   onboardingState: () => ipcRenderer.invoke(CHANNELS.onboardingState),
   completeOnboarding: () => ipcRenderer.invoke(CHANNELS.completeOnboarding),
 

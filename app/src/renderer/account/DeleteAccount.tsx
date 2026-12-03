@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { DELETE_CONFIRM_WORD, codeProblem } from '../../shared/accountRules.js';
-import { currentTranslator, type Translate } from './strings.js';
+import { useAccountTranslator, type Translate } from './strings.js';
 import { SettingRow, useRow, useRowBusy } from './SettingRow.js';
 import { ErrorLine, Field, useCall } from './support.js';
 
@@ -12,7 +12,7 @@ import { ErrorLine, Field, useCall } from './support.js';
  * the CLI before the word matches, and the code is only ever sent with the delete itself.
  */
 export function DeleteAccount({ onDeleted }: { onDeleted: () => void }) {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   return (
     <SettingRow
       id="delete"

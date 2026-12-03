@@ -3,12 +3,12 @@ import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/button';
 import { newPasswordProblem, signInPasswordProblem } from '../../shared/accountRules.js';
 import { SettingRow, useFlash, useRow, useRowBusy } from './SettingRow.js';
-import { currentTranslator } from './strings.js';
+import { useAccountTranslator } from './strings.js';
 import { ErrorLine, Field, useCall } from './support.js';
 
 /** Current password, then the new one; both are cleared as soon as the call returns. */
 export function PasswordChange() {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   const [flash, setFlash] = useFlash();
   // Not every other device was signed out: the person must act on it, so it stays.
   const [partial, setPartial] = useState<string | null>(null);
@@ -37,7 +37,7 @@ export function PasswordChange() {
 }
 
 function PasswordForm({ onChanged }: { onChanged: (otherSessionsRevoked: boolean) => void }) {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   const row = useRow();
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');

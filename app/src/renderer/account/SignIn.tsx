@@ -17,7 +17,7 @@ import type { AuthState, OperationResult } from '../../shared/api.js';
 import { AuthProviderMark } from '../providers/ProviderIcon.js';
 import { AuthHeading, AuthShell, Spinner } from './AuthShell.js';
 import { CodeInput } from './CodeInput.js';
-import { currentTranslator, type Translate } from './strings.js';
+import { useAccountTranslator, type Translate } from './strings.js';
 import { Field, useCall } from './support.js';
 
 type Step =
@@ -37,7 +37,7 @@ type Step =
  * an address is registered.
  */
 export function SignIn({ onSignedIn }: { onSignedIn: (state: AuthState) => void }) {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   const [step, setStep] = useState<Step>({ name: 'choose' });
 
   // A password sign-up waiting for its code is remembered by the main process (the address

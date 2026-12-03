@@ -3,7 +3,7 @@ import type { Ref } from 'react';
 import { Button } from '@/components/ui/button';
 import { initialsOf } from '../../shared/accountRules.js';
 import { useAccount } from './AccountContext.js';
-import { currentTranslator } from './strings.js';
+import { useAccountTranslator } from './strings.js';
 import { Avatar } from './support.js';
 
 /**
@@ -13,7 +13,7 @@ import { Avatar } from './support.js';
  * "Account" one. Renders nothing until the first answer.
  */
 export function AccountMenu({ onOpen, triggerRef }: { onOpen: () => void; triggerRef?: Ref<HTMLButtonElement> }) {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   const { state, view, avatar } = useAccount();
   if (view.kind === 'loading') return null;
   // The check failed (a timeout, no account server): the person may well be signed in, so

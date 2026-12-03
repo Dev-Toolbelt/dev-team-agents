@@ -1,5 +1,7 @@
 /** The deliberately small IPC contract of the standalone About window. */
 
+import type { AppLanguageState } from './api.js';
+
 export type AboutUpdateState =
   | { readonly kind: 'checking' }
   | { readonly kind: 'current'; readonly version: string }
@@ -33,6 +35,8 @@ export interface AboutBridge {
   installAppUpdate: () => Promise<AboutUpdateState>;
   openLink: (kind: AboutLinkKind) => Promise<void>;
   onUpdateState: (listener: (state: AboutUpdateState) => void) => () => void;
+  appLanguage: () => Promise<AppLanguageState>;
+  onAppLanguageChanged: (listener: (state: AppLanguageState) => void) => () => void;
 }
 
 export type AboutLinkKind = 'release' | 'acknowledgments' | 'privacy';

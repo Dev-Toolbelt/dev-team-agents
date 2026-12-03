@@ -15,7 +15,7 @@ import { PasswordChange } from './PasswordChange.js';
 import { IdentityRows, NameRow } from './ProfileRows.js';
 import { ProfileNav, type NavItem } from './ProfileNav.js';
 import { SettingGroup, EditingProvider } from './SettingRow.js';
-import { currentTranslator, type Translate } from './strings.js';
+import { useAccountTranslator, type Translate } from './strings.js';
 import { ErrorLine, describeFailure, useCall } from './support.js';
 
 /**
@@ -31,7 +31,7 @@ export function Profile({ group }: { group?: string | undefined }) {
 }
 
 function SignedIn({ state, group }: { state: AuthState; group: string | undefined }) {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   const account = useAccount();
   const profile = useOperation<AuthProfile>(() => window.devteam.authProfileGet().catch(unreachable), []);
   const out = useCall(t);

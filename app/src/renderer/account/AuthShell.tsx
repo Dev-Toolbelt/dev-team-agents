@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 
 import logo from '../logo/derived/horizontal-dark-transparent-720.png';
-import { currentTranslator } from './strings.js';
+import { useAccountTranslator } from './strings.js';
 import { VersionLine } from './ShellInfo.js';
 
 // Same path three times at different heights: `viewBox` 2400 wide with a period of 600 so the
@@ -19,7 +19,7 @@ const WAVE_PATHS = [
  * from assistive tech, and the waves stop under `prefers-reduced-motion` (index.css).
  */
 function BrandPanel() {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   return (
     <div className="relative flex min-h-44 items-center justify-center overflow-hidden bg-brand-panel p-[34px] min-[700px]:min-h-0">
       <div

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useAccount } from './AccountContext.js';
 import { Blocked, blockedReason, type BlockedReason } from './Blocked.js';
 import { SignIn } from './SignIn.js';
-import { currentTranslator } from './strings.js';
+import { useAccountTranslator } from './strings.js';
 
 /**
  * Accounts are mandatory (ADR-0029, as amended): the app shows nothing of itself until the
@@ -19,7 +19,7 @@ import { currentTranslator } from './strings.js';
  * sees a flash of a screen they may not use.
  */
 export function AccountGate({ enabled = true, children }: { enabled?: boolean; children: ReactNode }) {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   const { view, apply } = useAccount();
 
   // With no CLI there is no account to ask about; the children (the "no CLI" screen) stay

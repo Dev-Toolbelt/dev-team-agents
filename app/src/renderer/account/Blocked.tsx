@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import type { EntitlementStatus } from '../../shared/api.js';
 import { useAccount } from './AccountContext.js';
 import { AuthHeading, AuthShell, Spinner } from './AuthShell.js';
-import { currentTranslator, type StringKey } from './strings.js';
+import { useAccountTranslator, type StringKey } from './strings.js';
 import { ErrorLine, useCall } from './support.js';
 
 /** The reasons the account can be blocked with a message of their own; anything else reads as `error`. */
@@ -22,7 +22,7 @@ export function blockedReason(status: EntitlementStatus | 'error'): BlockedReaso
  * projects are untouched. It is shown alone when the gate enforces; see `AccountGate`.
  */
 export function Blocked({ reason }: { reason: BlockedReason }) {
-  const t = currentTranslator();
+  const t = useAccountTranslator();
   const account = useAccount();
   const call = useCall(t);
   const [checking, setChecking] = useState(false);

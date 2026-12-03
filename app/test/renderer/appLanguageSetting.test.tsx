@@ -29,6 +29,9 @@ function languageState(over: Partial<AppLanguageState> = {}): AppLanguageState {
   return { choice: 'auto', resolved: 'en', systemLanguage: 'en-US', regionalLocale: 'en-US', enabled: true, ...over };
 }
 
+/** The label of the control follows the language, so it is found in either one. */
+const APP_LANGUAGE = /^(App language|Idioma do app)$/;
+
 function Outside() {
   const t = useT();
   return <p data-testid="outside">{t('account.tab')}</p>;
@@ -65,7 +68,7 @@ describe('hidden until Portuguese is enabled [spec:app-language-setting#S12]', (
   it('shows neither the App group nor the control while the launch lock is on', async () => {
     mount(languageState({ enabled: false }));
     await screen.findByLabelText('Conversation language');
-    expect(screen.queryByLabelText('App language')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(APP_LANGUAGE)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'App' })).not.toBeInTheDocument();
   });
 });
@@ -73,7 +76,7 @@ describe('hidden until Portuguese is enabled [spec:app-language-setting#S12]', (
 describe('selector in Preferences [spec:app-language-setting#S1]', () => {
   it('shows an App group with App language offering exactly Auto, English and Português (Brasil)', async () => {
     mount(languageState());
-    const select = await screen.findByLabelText('App language');
+    const select = await screen.findByLabelText(APP_LANGUAGE);
     expect(screen.getByRole('heading', { name: 'App' })).toBeInTheDocument();
     const options = within(select).getAllByRole('option');
     expect(options.map((o) => (o as HTMLOptionElement).value)).toEqual(['auto', 'en', 'pt-BR']);
@@ -82,7 +85,7 @@ describe('selector in Preferences [spec:app-language-setting#S1]', () => {
 
   it('says in its help text that it changes the app screens, not the agents replies', async () => {
     mount(languageState());
-    await screen.findByLabelText('App language');
+    await screen.findByLabelText(APP_LANGUAGE);
     const help = screen.getAllByText(/screens/i).filter((el) => /agents/i.test(el.textContent ?? ''));
     expect(help.length).toBeGreaterThan(0);
   });
@@ -91,29 +94,29 @@ describe('selector in Preferences [spec:app-language-setting#S1]', () => {
 describe('first run defaults to Auto [spec:app-language-setting#S2]', () => {
   it('shows Auto when no language was ever chosen', async () => {
     mount(languageState({ choice: 'auto' }));
-    expect(await screen.findByLabelText('App language')).toHaveValue('auto');
+    expect(await screen.findByLabelText(APP_LANGUAGE)).toHaveValue('auto');
   });
 
   it('shows the saved choice otherwise', async () => {
     mount(languageState({ choice: 'pt-BR', resolved: 'pt-BR' }));
-    expect(await screen.findByLabelText('App language')).toHaveValue('pt-BR');
+    expect(await screen.findByLabelText(APP_LANGUAGE)).toHaveValue('pt-BR');
   });
 });
 
 describe('choosing an option [spec:app-language-setting#S5] [spec:app-language-setting#S6]', () => {
   it('writes through setAppLanguage and every view switches to the new language', async () => {
     const { setAppLanguage } = mount(languageState({ choice: 'auto', resolved: 'en', systemLanguage: 'en-US' }));
-    const select = await screen.findByLabelText('App language');
+    const select = await screen.findByLabelText(APP_LANGUAGE);
     expect(screen.getByTestId('outside')).toHaveTextContent('Account');
     await userEvent.setup().selectOptions(select, 'pt-BR');
     expect(setAppLanguage).toHaveBeenCalledWith('pt-BR');
     expect(screen.getByTestId('outside')).toHaveTextContent('Conta');
-    expect(screen.getByLabelText('App language')).toHaveValue('pt-BR');
+    expect(screen.getByLabelText(APP_LANGUAGE)).toHaveValue('pt-BR');
   });
 
   it('English wins on a Portuguese computer', async () => {
     const { setAppLanguage } = mount(languageState({ choice: 'auto', resolved: 'pt-BR', systemLanguage: 'pt-BR' }));
-    await userEvent.setup().selectOptions(await screen.findByLabelText('App language'), 'en');
+    await userEvent.setup().selectOptions(await screen.findByLabelText(APP_LANGUAGE), 'en');
     expect(setAppLanguage).toHaveBeenCalledWith('en');
     expect(screen.getByTestId('outside')).toHaveTextContent('Account');
   });
@@ -122,29 +125,29 @@ describe('choosing an option [spec:app-language-setting#S5] [spec:app-language-s
     mount(languageState());
     const user = userEvent.setup();
     await user.selectOptions(await screen.findByLabelText('Conversation language'), 'es');
-    await user.selectOptions(screen.getByLabelText('App language'), 'pt-BR');
+    await user.selectOptions(screen.getByLabelText(APP_LANGUAGE), 'pt-BR');
     expect(screen.getByLabelText('Conversation language')).toHaveValue('es');
   });
 
   it('puts the choice back and says why when the write is refused', async () => {
     mount(languageState({ choice: 'auto' }), () => ({ ok: false, message: 'The language could not be saved. Nothing was changed.' }));
-    await userEvent.setup().selectOptions(await screen.findByLabelText('App language'), 'en');
+    await userEvent.setup().selectOptions(await screen.findByLabelText(APP_LANGUAGE), 'en');
     expect(await screen.findByText('The language could not be saved. Nothing was changed.')).toBeInTheDocument();
-    expect(screen.getByLabelText('App language')).toHaveValue('auto');
+    expect(screen.getByLabelText(APP_LANGUAGE)).toHaveValue('auto');
   });
 });
 
 describe('independent of Conversation language [spec:app-language-setting#S11]', () => {
   it('labels the two settings apart', async () => {
     mount(languageState());
-    expect(await screen.findByLabelText('App language')).not.toBe(screen.getByLabelText('Conversation language'));
+    expect(await screen.findByLabelText(APP_LANGUAGE)).not.toBe(screen.getByLabelText('Conversation language'));
   });
 
   it('changing App language leaves Conversation language and the CLI preferences alone', async () => {
     const { bridge } = mount(languageState());
     const conversation = await screen.findByLabelText('Conversation language');
     const before = (conversation as HTMLSelectElement).value;
-    await userEvent.setup().selectOptions(screen.getByLabelText('App language'), 'pt-BR');
+    await userEvent.setup().selectOptions(screen.getByLabelText(APP_LANGUAGE), 'pt-BR');
     expect(screen.getByLabelText('Conversation language')).toHaveValue(before);
     expect(bridge.updateProjectPreferences).not.toHaveBeenCalled();
   });
@@ -153,6 +156,6 @@ describe('independent of Conversation language [spec:app-language-setting#S11]',
     const { setAppLanguage } = mount(languageState({ choice: 'en' }));
     await userEvent.setup().selectOptions(await screen.findByLabelText('Conversation language'), 'pt-BR');
     expect(setAppLanguage).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('App language')).toHaveValue('en');
+    expect(screen.getByLabelText(APP_LANGUAGE)).toHaveValue('en');
   });
 });

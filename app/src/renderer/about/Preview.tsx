@@ -30,6 +30,8 @@ export function AboutPreview({ state: name }: { state: string }) {
       installAppUpdate: () => Promise.resolve(state),
       openLink: () => Promise.resolve(),
       onUpdateState: () => () => undefined,
+      appLanguage: () => Promise.resolve({ choice: 'auto', resolved: 'en', systemLanguage: 'en-US', regionalLocale: 'en-US', enabled: false }),
+      onAppLanguageChanged: () => () => undefined,
     };
   }, [name]);
   return <AboutApp bridge={bridge} />;
