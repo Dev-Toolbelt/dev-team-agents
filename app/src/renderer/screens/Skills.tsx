@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -282,68 +283,70 @@ function DetailsDialog({
 
   return (
     <Dialog open onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-3xl">
+      <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="font-mono">{skill.name}</DialogTitle>
           <DialogDescription>{skill.description ?? 'This skill has no description.'}</DialogDescription>
         </DialogHeader>
 
-        {state.phase === 'loading' ? <Loading what="devteam skills show" /> : null}
-        {state.phase === 'done' && !state.result.ok ? <Problem problem={state.result} /> : null}
-        {state.phase === 'done' && state.result.ok ? (
-          <div className="space-y-4 text-sm">
-            <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
-              <dt className="text-muted-foreground">Root</dt>
-              <dd className="font-mono text-xs">{state.result.data.root}</dd>
-              <dt className="text-muted-foreground">Path</dt>
-              <dd className="break-all font-mono text-xs">{state.result.data.path}</dd>
-              <dt className="text-muted-foreground">Providers</dt>
-              <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                {state.result.data.providers.length > 0
-                  ? state.result.data.providers.map((each) => <ProviderIcon key={each} provider={each} withLabel />)
-                  : '—'}
-              </dd>
-              {state.result.data.is_symlink ? (
-                <>
-                  <dt className="text-muted-foreground">Symlink to</dt>
-                  <dd className="break-all font-mono text-xs">{state.result.data.link_target ?? 'unknown'}</dd>
-                </>
-              ) : null}
-              <dt className="text-muted-foreground">Managed</dt>
-              <dd>{state.result.data.managed ? 'yes, by dev-team-agents' : 'no'}</dd>
-              {state.result.data.status === 'malformed' ? (
-                <>
-                  <dt className="text-muted-foreground">Problem</dt>
-                  <dd className="text-destructive">{state.result.data.error ?? 'unreadable'}</dd>
-                </>
-              ) : null}
-            </dl>
+        <DialogBody className="space-y-4">
+          {state.phase === 'loading' ? <Loading what="devteam skills show" /> : null}
+          {state.phase === 'done' && !state.result.ok ? <Problem problem={state.result} /> : null}
+          {state.phase === 'done' && state.result.ok ? (
+            <div className="space-y-4 text-sm">
+              <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
+                <dt className="text-muted-foreground">Root</dt>
+                <dd className="font-mono text-xs">{state.result.data.root}</dd>
+                <dt className="text-muted-foreground">Path</dt>
+                <dd className="break-all font-mono text-xs">{state.result.data.path}</dd>
+                <dt className="text-muted-foreground">Providers</dt>
+                <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  {state.result.data.providers.length > 0
+                    ? state.result.data.providers.map((each) => <ProviderIcon key={each} provider={each} withLabel />)
+                    : '—'}
+                </dd>
+                {state.result.data.is_symlink ? (
+                  <>
+                    <dt className="text-muted-foreground">Symlink to</dt>
+                    <dd className="break-all font-mono text-xs">{state.result.data.link_target ?? 'unknown'}</dd>
+                  </>
+                ) : null}
+                <dt className="text-muted-foreground">Managed</dt>
+                <dd>{state.result.data.managed ? 'yes, by dev-team-agents' : 'no'}</dd>
+                {state.result.data.status === 'malformed' ? (
+                  <>
+                    <dt className="text-muted-foreground">Problem</dt>
+                    <dd className="text-destructive">{state.result.data.error ?? 'unreadable'}</dd>
+                  </>
+                ) : null}
+              </dl>
 
-            <div className="space-y-1">
-              <h3 className="text-sm font-semibold">Files</h3>
-              {state.result.data.files.length === 0 ? (
-                <p className="text-muted-foreground">No files listed.</p>
-              ) : (
-                <ul className="font-mono text-xs">
-                  {state.result.data.files.map((file) => (
-                    <li key={file}>{file}</li>
-                  ))}
-                </ul>
-              )}
-              {state.result.data.files_truncated ? (
-                <p className="text-xs text-muted-foreground">The list was cut short by the CLI.</p>
-              ) : null}
-            </div>
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold">Files</h3>
+                {state.result.data.files.length === 0 ? (
+                  <p className="text-muted-foreground">No files listed.</p>
+                ) : (
+                  <ul className="font-mono text-xs">
+                    {state.result.data.files.map((file) => (
+                      <li key={file}>{file}</li>
+                    ))}
+                  </ul>
+                )}
+                {state.result.data.files_truncated ? (
+                  <p className="text-xs text-muted-foreground">The list was cut short by the CLI.</p>
+                ) : null}
+              </div>
 
-            <div className="space-y-1">
-              <h3 className="text-sm font-semibold">SKILL.md</h3>
-              {/* Text, never markup: a skill's body is another party's content. */}
-              <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 font-mono text-xs">
-                {state.result.data.body ?? '(no body)'}
-              </pre>
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold">SKILL.md</h3>
+                {/* Text, never markup: a skill's body is another party's content. */}
+                <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 font-mono text-xs">
+                  {state.result.data.body ?? '(no body)'}
+                </pre>
+              </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
+        </DialogBody>
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -395,23 +398,25 @@ function RemoveDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {done !== null && !done.ok ? <Problem problem={done} /> : null}
-        {removed !== null ? (
-          <p className="text-sm" role="status">
-            {removed.action === 'quarantined' ? (
-              <>
-                Moved to quarantine: <span className="break-all font-mono text-xs">{removed.quarantined_to ?? '(no path reported)'}</span>
-              </>
-            ) : (
-              <>
-                The symlink was removed. Nothing else was touched. It pointed at{' '}
-                <span className="break-all font-mono text-xs">{removed.link_target ?? '(no target reported)'}</span>
-                {' '}— recreate it there to undo.
-              </>
-            )}
-          </p>
-        ) : null}
-        {done !== null ? <Notice result={done} /> : null}
+        <DialogBody className="space-y-4">
+          {done !== null && !done.ok ? <Problem problem={done} /> : null}
+          {removed !== null ? (
+            <p className="text-sm" role="status">
+              {removed.action === 'quarantined' ? (
+                <>
+                  Moved to quarantine: <span className="break-all font-mono text-xs">{removed.quarantined_to ?? '(no path reported)'}</span>
+                </>
+              ) : (
+                <>
+                  The symlink was removed. Nothing else was touched. It pointed at{' '}
+                  <span className="break-all font-mono text-xs">{removed.link_target ?? '(no target reported)'}</span>
+                  {' '}— recreate it there to undo.
+                </>
+              )}
+            </p>
+          ) : null}
+          {done !== null ? <Notice result={done} /> : null}
+        </DialogBody>
 
         <DialogFooter>
           {removed !== null ? (
@@ -475,97 +480,99 @@ function InstallDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <fieldset className="space-y-2" disabled={pending}>
-          <legend className="text-sm font-medium">Install for</legend>
-          {PROVIDER_CHOICES.map((choice) => (
-            <div key={choice.value} className="flex items-center gap-2">
+        <DialogBody className="space-y-4">
+          <fieldset className="space-y-2" disabled={pending}>
+            <legend className="text-sm font-medium">Install for</legend>
+            {PROVIDER_CHOICES.map((choice) => (
+              <div key={choice.value} className="flex items-center gap-2">
+                <Checkbox
+                  id={`skill-provider-${choice.value}`}
+                  checked={providers.includes(choice.value)}
+                  onCheckedChange={(checked) => toggleProvider(choice.value, checked === true)}
+                />
+                <Label htmlFor={`skill-provider-${choice.value}`}>
+                  <ProviderIcon provider={choice.value} decorative />
+                  {choice.label}
+                </Label>
+              </div>
+            ))}
+          </fieldset>
+
+          <div className="space-y-2">
+            <div className="flex items-start gap-2">
               <Checkbox
-                id={`skill-provider-${choice.value}`}
-                checked={providers.includes(choice.value)}
-                onCheckedChange={(checked) => toggleProvider(choice.value, checked === true)}
+                id="skill-replace"
+                checked={replace}
+                disabled={pending}
+                onCheckedChange={(checked) => setReplace(checked === true)}
               />
-              <Label htmlFor={`skill-provider-${choice.value}`}>
-                <ProviderIcon provider={choice.value} decorative />
-                {choice.label}
+              <Label htmlFor="skill-replace" className="leading-snug">
+                Replace an existing skill of the same name (the old one is moved to quarantine)
               </Label>
             </div>
-          ))}
-        </fieldset>
+            <div className="flex items-start gap-2">
+              <Checkbox
+                id="skill-link"
+                checked={link}
+                disabled={pending}
+                onCheckedChange={(checked) => setLink(checked === true)}
+              />
+              <Label htmlFor="skill-link" className="leading-snug">
+                Link instead of copy (folders only, not archives; edits to the source show up in the installed skill)
+              </Label>
+            </div>
+          </div>
 
-        <div className="space-y-2">
-          <div className="flex items-start gap-2">
-            <Checkbox
-              id="skill-replace"
-              checked={replace}
-              disabled={pending}
-              onCheckedChange={(checked) => setReplace(checked === true)}
-            />
-            <Label htmlFor="skill-replace" className="leading-snug">
-              Replace an existing skill of the same name (the old one is moved to quarantine)
-            </Label>
-          </div>
-          <div className="flex items-start gap-2">
-            <Checkbox
-              id="skill-link"
-              checked={link}
-              disabled={pending}
-              onCheckedChange={(checked) => setLink(checked === true)}
-            />
-            <Label htmlFor="skill-link" className="leading-snug">
-              Link instead of copy (folders only, not archives; edits to the source show up in the installed skill)
-            </Label>
-          </div>
-        </div>
-
-        {answer !== null && !answer.result.ok ? (
-          <div className="space-y-2">
-            <Problem problem={answer.result} />
-            {conflict && !replace ? (
-              <Button variant="outline" size="sm" disabled={pending} onClick={() => void start('previous', true)}>
-                Replace the existing skill and retry
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-        {answer !== null && answer.source !== '' ? (
-          <p className="break-all text-xs text-muted-foreground">
-            Source: <span className="font-mono">{answer.source}</span>
-          </p>
-        ) : null}
-        {installed !== null ? (
-          <div className="space-y-1 text-sm" role="status">
-            <p>
-              Installed <span className="font-mono">{installed.name}</span>
-              {installed.linked ? ' as a link' : ''}
-              {installed.source_kind === 'file' ? ' from that one file (nothing beside it was copied)' : ''}:
+          {answer !== null && !answer.result.ok ? (
+            <div className="space-y-2">
+              <Problem problem={answer.result} />
+              {conflict && !replace ? (
+                <Button variant="outline" size="sm" disabled={pending} onClick={() => void start('previous', true)}>
+                  Replace the existing skill and retry
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {answer !== null && answer.source !== '' ? (
+            <p className="break-all text-xs text-muted-foreground">
+              Source: <span className="font-mono">{answer.source}</span>
             </p>
-            <ul className="text-xs">
-              {installed.installed.map((target) => (
-                <li key={target.path} className="break-all">
-                  <span className="font-mono">{target.path}</span>
-                  {target.replaced && target.quarantined_to !== null ? (
-                    <span className="text-muted-foreground">
-                      {' '}
-                      — the previous copy went to <span className="font-mono">{target.quarantined_to}</span>
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-            {installed.also_present.length > 0 ? (
-              <p className="text-xs text-amber-600 dark:text-amber-400">
-                A skill with this name also exists in{' '}
-                {installed.also_present.map((other) => (
-                  <span key={other.path} className="break-all font-mono">
-                    {other.path}{' '}
-                  </span>
-                ))}
-                — a provider that reads both will see two copies.
+          ) : null}
+          {installed !== null ? (
+            <div className="space-y-1 text-sm" role="status">
+              <p>
+                Installed <span className="font-mono">{installed.name}</span>
+                {installed.linked ? ' as a link' : ''}
+                {installed.source_kind === 'file' ? ' from that one file (nothing beside it was copied)' : ''}:
               </p>
-            ) : null}
-          </div>
-        ) : null}
-        {answer !== null ? <Notice result={answer.result} /> : null}
+              <ul className="text-xs">
+                {installed.installed.map((target) => (
+                  <li key={target.path} className="break-all">
+                    <span className="font-mono">{target.path}</span>
+                    {target.replaced && target.quarantined_to !== null ? (
+                      <span className="text-muted-foreground">
+                        {' '}
+                        — the previous copy went to <span className="font-mono">{target.quarantined_to}</span>
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+              {installed.also_present.length > 0 ? (
+                <p className="text-xs text-amber-600 dark:text-amber-400">
+                  A skill with this name also exists in{' '}
+                  {installed.also_present.map((other) => (
+                    <span key={other.path} className="break-all font-mono">
+                      {other.path}{' '}
+                    </span>
+                  ))}
+                  — a provider that reads both will see two copies.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {answer !== null ? <Notice result={answer.result} /> : null}
+        </DialogBody>
 
         <DialogFooter>
           {installed !== null ? (

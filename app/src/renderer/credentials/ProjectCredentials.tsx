@@ -3,7 +3,7 @@ import { FileWarning, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   CREDENTIALS_ALREADY_EXISTS,
   CREDENTIALS_HASH_CONFLICT,
@@ -552,27 +552,31 @@ export function ProjectCredentials({
               the file changes, and the values are not shown.
             </DialogDescription>
           </DialogHeader>
-          <ul className="max-h-48 space-y-1 overflow-auto text-sm" role="list">
-            {secureRequest?.found.map((entry) => (
-              <li key={entry.pointer} className="flex items-center justify-between gap-2">
-                <span className="break-all font-mono">{entry.pointer}</span>
-                {entry.production ? <span className="text-xs text-destructive">Production</span> : null}
-              </li>
-            ))}
-          </ul>
-          {secureFailure !== null ? (
-            secureRefusal !== null ? (
-              <Alert variant="destructive">
-                <FileWarning />
-                <AlertTitle>{secureRefusal.title}</AlertTitle>
-                <AlertDescription>
-                  <p>{secureRefusal.body} The file was not changed.</p>
-                </AlertDescription>
-              </Alert>
-            ) : (
-              <Problem problem={secureFailure} />
-            )
-          ) : null}
+
+          <DialogBody className="space-y-4">
+            <ul className="space-y-1 text-sm" role="list">
+              {secureRequest?.found.map((entry) => (
+                <li key={entry.pointer} className="flex items-center justify-between gap-2">
+                  <span className="break-all font-mono">{entry.pointer}</span>
+                  {entry.production ? <span className="text-xs text-destructive">Production</span> : null}
+                </li>
+              ))}
+            </ul>
+            {secureFailure !== null ? (
+              secureRefusal !== null ? (
+                <Alert variant="destructive">
+                  <FileWarning />
+                  <AlertTitle>{secureRefusal.title}</AlertTitle>
+                  <AlertDescription>
+                    <p>{secureRefusal.body} The file was not changed.</p>
+                  </AlertDescription>
+                </Alert>
+              ) : (
+                <Problem problem={secureFailure} />
+              )
+            ) : null}
+          </DialogBody>
+
           <DialogFooter>
             <Button variant="outline" disabled={securing} onClick={closeSecure}>
               Cancel

@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import type { Standing } from '../cards/CardShell.js';
 
@@ -65,7 +65,7 @@ export function IntegrationDialog({
               </div>
             </div>
           </DialogHeader>
-          {children}
+          <DialogBody className="mx-0 px-0" aria-label={`${title} settings`}>{children}</DialogBody>
         </DialogContent>
       </Dialog>
 

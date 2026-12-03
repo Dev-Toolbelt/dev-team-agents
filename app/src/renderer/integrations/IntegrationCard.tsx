@@ -432,6 +432,7 @@ export function IntegrationCard({
         </div>
         <SaveBar
           inline
+          sticky
           shortcut={false}
           label={`${view.title} unsaved changes`}
           dirtyCount={dirtyCount}

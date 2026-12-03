@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -65,23 +66,25 @@ export function PinDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-2">
-          <Label htmlFor="pin-version">Version</Label>
-          <Input
-            id="pin-version"
-            value={version}
-            onChange={(event) => setVersion(event.target.value)}
-            placeholder="e.g. 2.48.0"
-          />
-        </div>
+        <DialogBody className="space-y-4">
+          <div className="grid gap-2">
+            <Label htmlFor="pin-version">Version</Label>
+            <Input
+              id="pin-version"
+              value={version}
+              onChange={(event) => setVersion(event.target.value)}
+              placeholder="e.g. 2.48.0"
+            />
+          </div>
 
-        {pin.state.phase === 'done' && !pin.state.result.ok ? <Problem problem={pin.state.result} /> : null}
-        {pin.state.phase === 'done' && pin.state.result.ok ? (
-          <p className="text-sm text-muted-foreground">
-            {pin.state.result.data.pin !== null ? `Pinned to ${pin.state.result.data.pin}.` : 'Pin released.'}
-          </p>
-        ) : null}
-        {pin.state.phase === 'done' ? <Notice result={pin.state.result} /> : null}
+          {pin.state.phase === 'done' && !pin.state.result.ok ? <Problem problem={pin.state.result} /> : null}
+          {pin.state.phase === 'done' && pin.state.result.ok ? (
+            <p className="text-sm text-muted-foreground">
+              {pin.state.result.data.pin !== null ? `Pinned to ${pin.state.result.data.pin}.` : 'Pin released.'}
+            </p>
+          ) : null}
+          {pin.state.phase === 'done' ? <Notice result={pin.state.result} /> : null}
+        </DialogBody>
 
         <DialogFooter>
           {currentPin !== null ? (
@@ -158,35 +161,37 @@ export function UnbindDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {unbound ? null : (
-          <div className="space-y-3 text-sm">
-            <ul className="list-inside list-disc space-y-1 text-muted-foreground">
-              <li>Files this store manages in the project are quarantined, not deleted.</li>
-              <li>
-                <span className="font-mono">project.json</span>, the project&apos;s memory (user-data) and its own
-                files are kept.
-              </li>
-              <li>You can bind the project again at any time.</li>
-            </ul>
-            <div className="flex items-start gap-2">
-              <Checkbox
-                id="unbind-confirm"
-                checked={understood}
-                disabled={pending}
-                onCheckedChange={(checked) => setUnderstood(checked === true)}
-              />
-              <Label htmlFor="unbind-confirm" className="font-normal leading-snug">
-                I understand — unbind {name} from the store.
-              </Label>
+        <DialogBody className="space-y-4">
+          {unbound ? null : (
+            <div className="space-y-3 text-sm">
+              <ul className="list-inside list-disc space-y-1 text-muted-foreground">
+                <li>Files this store manages in the project are quarantined, not deleted.</li>
+                <li>
+                  <span className="font-mono">project.json</span>, the project&apos;s memory (user-data) and its own
+                  files are kept.
+                </li>
+                <li>You can bind the project again at any time.</li>
+              </ul>
+              <div className="flex items-start gap-2">
+                <Checkbox
+                  id="unbind-confirm"
+                  checked={understood}
+                  disabled={pending}
+                  onCheckedChange={(checked) => setUnderstood(checked === true)}
+                />
+                <Label htmlFor="unbind-confirm" className="font-normal leading-snug">
+                  I understand — unbind {name} from the store.
+                </Label>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {unbind.state.phase === 'done' && !unbind.state.result.ok ? <Problem problem={unbind.state.result} /> : null}
-        {unbind.state.phase === 'done' && unbind.state.result.ok ? (
-          <UnbindResultSummary report={unbind.state.result.data} />
-        ) : null}
-        {unbind.state.phase === 'done' ? <Notice result={unbind.state.result} /> : null}
+          {unbind.state.phase === 'done' && !unbind.state.result.ok ? <Problem problem={unbind.state.result} /> : null}
+          {unbind.state.phase === 'done' && unbind.state.result.ok ? (
+            <UnbindResultSummary report={unbind.state.result.data} />
+          ) : null}
+          {unbind.state.phase === 'done' ? <Notice result={unbind.state.result} /> : null}
+        </DialogBody>
 
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={close}>

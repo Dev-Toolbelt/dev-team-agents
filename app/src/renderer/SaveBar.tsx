@@ -23,6 +23,7 @@ export function SaveBar({
   onDiscard,
   onSave,
   inline = false,
+  sticky = false,
   label = 'Unsaved changes',
   saveLabel = 'Save changes',
   shortcut = true,
@@ -37,6 +38,8 @@ export function SaveBar({
   onDiscard: () => void;
   onSave: () => void;
   inline?: boolean;
+  /** With `inline`: stick to the bottom of the nearest scrolling ancestor (a dialog body). */
+  sticky?: boolean;
   label?: string;
   saveLabel?: string;
   /** Whether to advertise ⌘S; only the screen that binds the shortcut should. */
@@ -58,7 +61,7 @@ export function SaveBar({
       className={cn(
         'flex flex-wrap items-center justify-between gap-3 border-t bg-card/95 py-3',
         inline
-          ? 'rounded-b-xl px-5'
+          ? cn('rounded-b-xl px-5', sticky && 'sticky bottom-0 z-10')
           : 'fixed bottom-0 left-0 right-[10px] z-20 px-6 shadow-[0_-4px_12px_-8px_rgb(0_0_0/0.25)] backdrop-blur',
       )}
     >
