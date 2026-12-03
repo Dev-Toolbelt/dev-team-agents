@@ -370,6 +370,7 @@ blocking "app: npm script contract" check_script_contract
 blocking "app: npm ci (from ${LOCK##*/})" npm_ci
 blocking "app: typecheck" app_npm npm run typecheck
 blocking "app: lint" app_npm npm run lint
+blocking "app: electron-builder config schema" app_npm npm run validate:builder
 blocking "app: build (entry points emitted)" run_build
 blocking "app: unit tests (non-vacuous)" run_tests
 
