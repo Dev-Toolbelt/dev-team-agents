@@ -62,7 +62,7 @@ export const StepCard = memo(function StepCard({
       <span className="w-5 shrink-0 text-sm text-muted-foreground">{index + 1}.</span>
       <span className={cn('min-w-0 flex-1 text-sm font-medium', locked && 'text-muted-foreground')}>{step.title}</span>
       {step.approx_minutes !== null && !isApproval ? <span className="hidden shrink-0 text-xs text-muted-foreground sm:inline">{COPY.run.minutes(step.approx_minutes)}</span> : null}
-      <Elapsed step={step} />
+      {isApproval ? null : <Elapsed step={step} />}
       <StepStatus status={step.status} approval={isApproval} />
     </>
   );

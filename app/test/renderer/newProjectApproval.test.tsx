@@ -69,6 +69,34 @@ describe("the approval panel", () => {
     expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
   });
 
+  it("keeps every step's time on a completed run, totals the working time and gives the approval no clock", async () => {
+    installBridge(approvalBridge());
+    const completed = workflowSnapshot({
+      state: "ended",
+      steps: [
+        workflowStep({ id: "layouts", title: "Layouts", status: "done", started_at: 100, finished_at: 1300 }),
+        // Answered half an hour after the layouts finished: the wait is not working time, even
+        // when the record stamps the approval with it.
+        workflowStep({ id: "approval", title: "Approve a layout", status: "done", approx_minutes: null, started_at: 1300, finished_at: 3100 }),
+        workflowStep({ id: "prototype", title: "Prototype", status: "done", approx_minutes: 12, started_at: 3100, finished_at: 3637 }),
+      ],
+      end: { reason: "completed", failed_step: null },
+    });
+    render(<RunScreen {...props} snapshot={completed} />);
+    const notice = (await screen.findByText("The workflow is complete")).closest('[role="status"]') as HTMLElement;
+    expect(notice).toHaveTextContent("Total time 28m 57s"); // 1200 + 537 seconds
+    expect(within(screen.getByRole("heading", { name: /Layouts/ })).getByText("20m")).toBeInTheDocument();
+    expect(within(screen.getByRole("heading", { name: /Prototype/ })).getByText("8m 57s")).toBeInTheDocument();
+    expect(within(screen.getByRole("heading", { name: /Approve a layout/ })).queryByText(/^\d+[smhd]\b/)).toBeNull();
+  });
+
+  it("shows no total while the run has not completed", async () => {
+    installBridge(approvalBridge());
+    render(<RunScreen {...props} snapshot={waiting()} />);
+    expect(await screen.findByText("Waiting for your choice")).toBeInTheDocument();
+    expect(screen.queryByText("Total time")).not.toBeInTheDocument();
+  });
+
   it("shows the approval step as waiting for the person, with no estimate", async () => {
     installBridge(approvalBridge());
     render(<RunScreen {...props} snapshot={waiting()} />);

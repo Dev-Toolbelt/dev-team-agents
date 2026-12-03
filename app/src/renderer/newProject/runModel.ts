@@ -69,6 +69,20 @@ export function stepSeconds(step: WorkflowStepState, nowSeconds: number): number
   return step.status === 'running' ? Math.max(0, nowSeconds - step.started_at) : null;
 }
 
+/**
+ * The run's working time: the sum of the steps' times. A step that ran more than once counts its
+ * last attempt, the one its record keeps. Steps `skip` names (the approvals) are left out, so the
+ * wait for the person's decision is never counted. `null` while no step has both times.
+ */
+export function runSeconds(steps: readonly WorkflowStepState[], skip: (stepId: string) => boolean = () => false): number | null {
+  let total: number | null = null;
+  for (const step of steps) {
+    if (step.started_at === null || step.finished_at === null || skip(step.id)) continue;
+    total = (total ?? 0) + Math.max(0, step.finished_at - step.started_at);
+  }
+  return total;
+}
+
 /** The snapshot of a stored run: what a folder shows when nothing runs in this session. */
 export function snapshotFromRecord(projectPath: string, record: WorkflowRunRecord, definition: WorkflowDefinition | undefined): WorkflowSnapshot {
   const known = new Map(record.steps.map((step) => [step.id, step]));

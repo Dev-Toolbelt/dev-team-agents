@@ -37,7 +37,7 @@ import {
   filePreviewKind,
   wantsThumbnail,
 } from '../src/renderer/files/fileKind.js';
-import { applyEvent, currentStep, groupActivity, endKind, pendingApproval, snapshotFromRecord, stepSeconds } from '../src/renderer/newProject/runModel.js';
+import { applyEvent, currentStep, groupActivity, endKind, pendingApproval, runSeconds, snapshotFromRecord, stepSeconds } from '../src/renderer/newProject/runModel.js';
 import { RECOMMENDED_MODE } from '../src/renderer/bindModes.js';
 import { WORKFLOW_INPUT_LIMITS, type WorkflowInputFile } from '../src/shared/api.js';
 import { detectReport, workflowDefinition, workflowSnapshot, workflowStep } from './renderer/support.js';
@@ -491,6 +491,20 @@ describe('run state', () => {
     expect(stepSeconds(workflowStep({ status: 'done', started_at: 100, finished_at: 160 }), 999)).toBe(60);
     expect(stepSeconds(workflowStep({ status: 'pending' }), 999)).toBeNull();
     expect(stepSeconds(workflowStep({ status: 'interrupted', started_at: 100 }), 999)).toBeNull();
+  });
+
+  it('totals the steps that have both times, leaving out the ones it is told to skip', () => {
+    expect(runSeconds([])).toBeNull();
+    expect(runSeconds([workflowStep({ status: 'pending' }), workflowStep({ status: 'running', started_at: 5 })])).toBeNull();
+    expect(runSeconds([workflowStep({ status: 'done', started_at: 5, finished_at: null })])).toBeNull();
+    const steps = [
+      workflowStep({ id: 'a', status: 'done', started_at: 100, finished_at: 160 }),
+      workflowStep({ id: 'approval', status: 'done', started_at: 160, finished_at: 2000 }),
+      workflowStep({ id: 'b', status: 'failed', started_at: 2000, finished_at: 2040 }),
+      workflowStep({ id: 'c', status: 'running', started_at: 2100 }),
+    ];
+    expect(runSeconds(steps)).toBe(60 + 1840 + 40);
+    expect(runSeconds(steps, (id) => id === 'approval')).toBe(100);
   });
 
   it('replays what each step reported, so a reopened run shows its activity, parts and findings', () => {

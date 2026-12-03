@@ -11,7 +11,8 @@ import { toastAnswer, toastRefusal } from '../toasts.js';
 import { ApprovalPanel } from './ApprovalPanel.js';
 import { StepCard } from './StepCard.js';
 import { COPY } from './copy.js';
-import { currentStep, endKind, groupActivity, pendingApproval, type EndKind } from './runModel.js';
+import { formatDuration } from '../boardModel.js';
+import { currentStep, endKind, groupActivity, pendingApproval, runSeconds, type EndKind } from './runModel.js';
 import { useStepArtifacts, type ArtifactsState } from './useStepArtifacts.js';
 
 /** Whether a step starts open: the one that is running or stopped, and a finished one that left a document to read or files to look at. */
@@ -144,7 +145,12 @@ export function RunScreen({
       </p>
 
       {/* Resuming without an answer would stop at the same step again, so the panel's own button replaces Resume. */}
-      <EndNotice kind={kind} failedStep={failedStep} resumeButton={approval === null ? resumeButton : null} />
+      <EndNotice
+        kind={kind}
+        failedStep={failedStep}
+        totalSeconds={kind === 'completed' ? runSeconds(snapshot.steps, (stepId) => isApprovalStep(definition, stepId)) : null}
+        resumeButton={approval === null ? resumeButton : null}
+      />
 
       {approval !== null ? <ApprovalPanel key={approval.step} projectPath={snapshot.projectPath} approval={approval} onResumed={onResumed} /> : null}
 
@@ -199,10 +205,13 @@ export function RunScreen({
 function EndNotice({
   kind,
   failedStep,
+  totalSeconds,
   resumeButton,
 }: {
   kind: EndKind | null;
   failedStep: WorkflowStepState | undefined;
+  /** The run's working time, shown when it completed. */
+  totalSeconds: number | null;
   resumeButton: React.ReactNode;
 }) {
   if (kind === null) return null;
@@ -211,7 +220,14 @@ function EndNotice({
     return (
       <Alert role="status">
         <CheckCircle2 className="text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-        <AlertTitle>{end.completedTitle}</AlertTitle>
+        <AlertTitle className="line-clamp-none flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <span>{end.completedTitle}</span>
+          {totalSeconds !== null ? (
+            <span className="shrink-0 text-xs font-normal text-muted-foreground">
+              {end.totalTime} <span className="font-mono tabular-nums text-foreground">{formatDuration(totalSeconds)}</span>
+            </span>
+          ) : null}
+        </AlertTitle>
         <AlertDescription>
           <p>{end.completedBody}</p>
         </AlertDescription>
