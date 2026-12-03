@@ -27,6 +27,7 @@ import { HealthCheckButton, HealthCheckResult, useProjectHealthCheck } from './P
 import { ProjectIntegrations } from './ProjectIntegrations.js';
 import { EditableProjectTitle } from './EditableProjectTitle.js';
 import { basename } from './ProjectRow.js';
+import { ProjectPath } from './ProjectPath.js';
 import { ProjectPlugins } from './ProjectPlugins.js';
 import { ProjectDockerEnvironment } from './ProjectDockerEnvironment.js';
 import { ProjectGit } from './ProjectGit.js';
@@ -422,9 +423,7 @@ export function ProjectSettings({
             headingRef={headingRef}
             suffix={<span className="font-normal text-muted-foreground"> · Settings</span>}
           />
-          <p className="truncate font-mono text-xs text-muted-foreground" title={project.path}>
-            {project.path}
-          </p>
+          <ProjectPath projectId={projectId} path={project.path} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {project.mode != null ? (

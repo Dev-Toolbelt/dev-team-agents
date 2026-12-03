@@ -19,6 +19,10 @@
  *     that the preview cannot show. The main process decides by the file's real name after
  *     resolving links, which must be accepted by the input and be a known document, image or
  *     audio kind; the renderer's confirmation is a courtesy, not the guard.
+ *   - **one folder may be handed to the OS**: `shell.openPath`, from `projectFolderIpc.ts`, for a bound
+ *     project's own folder. The renderer sends only the project id; the main process resolves it
+ *     against the registry and opens the real path only if it is still a directory, and never an
+ *     application bundle: on macOS a package is revealed in its parent (`showItemInFolder`) instead.
  *   - **no remote content, ever.** The packaged app loads `file://` only. Every request
  *     to any other scheme is cancelled at the session level, so a dependency that tries
  *     to fetch a font or report telemetry fails rather than succeeding quietly.

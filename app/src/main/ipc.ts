@@ -84,6 +84,7 @@ import { resolveDevteam, type Resolution } from '../cli/resolve.js';
 import { detect, start } from '../cli/onboardingOperations.js';
 import { registerAccountIpc } from './accountIpc.js';
 import { registerDockerIpc } from './dockerIpc.js';
+import { registerProjectFolderIpc } from './projectFolderIpc.js';
 import { registerGitIpc } from './gitIpc.js';
 import {
   PLUGIN_ACTION_ID,
@@ -1651,6 +1652,8 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
   registerDockerIpc({ handle, context, resolveProject, dialogIcon: deps.dialogIcon });
   // The per-project Git tab: reads, plus the cleanup apply behind a native dialog. Folders come from `resolveProject`; every other argument is re-checked against the last bodies.
   registerGitIpc({ handle, context, resolveProject, dialogIcon: deps.dialogIcon });
+  // Opens (or, for an application bundle, reveals) a bound project's own folder; main resolves it from the id.
+  registerProjectFolderIpc({ handle, resolveProject });
 
   return {
     context,

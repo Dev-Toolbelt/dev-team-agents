@@ -607,6 +607,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     chooseWorkflowFolder: vi.fn(() => Promise.resolve({ chosen: false } as const)),
     chooseWorkflowInputs: vi.fn(() => Promise.resolve({ chosen: false } as const)),
     workflowInputPreview: vi.fn(() => Promise.resolve({ ok: false } as const)),
+    openProjectFolder: vi.fn(() => Promise.resolve({ ok: true } as const)),
     openWorkflowInput: vi.fn(() => Promise.resolve({ ok: true } as const)),
     workflowDetect: vi.fn(() => Promise.resolve(ok(detectReport()))),
     workflowPreflight: vi.fn(() => Promise.resolve(ok({ ready: true, checks: [] }))),

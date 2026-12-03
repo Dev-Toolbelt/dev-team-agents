@@ -353,6 +353,7 @@ const bridge: DevteamBridge = {
       doneRetentionHours: Number(settings.doneRetentionHours),
       directTodoTtlHours: Number(settings.directTodoTtlHours),
     }),
+  openProjectFolder: (projectId: string) => ipcRenderer.invoke(CHANNELS.openProjectFolder, text(projectId)),
   openTaskLink: (request: OpenTaskLinkRequest) =>
     ipcRenderer.invoke(CHANNELS.openTaskLink, {
       project_id: String(request.project_id),

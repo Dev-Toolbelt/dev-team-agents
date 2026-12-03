@@ -2175,6 +2175,8 @@ export interface DevteamBridge {
   readonly setBoardSettings: (settings: BoardSettings) => Promise<BoardSettingsAnswer>;
   /** Open one validated PR/MR or issue link in the OS browser; the renderer sends ids, never a URL. */
   readonly openTaskLink: (request: OpenTaskLinkRequest) => Promise<OpenTaskLinkAnswer>;
+  /** Open a bound project's folder in the OS file manager; the renderer sends the id, main resolves the path. */
+  readonly openProjectFolder: (projectId: string) => Promise<WorkflowActionAnswer>;
   // The canvas. The main process runs `devteam tasks graph` for a project on demand, and keeps
   // re-running it while the renderer is subscribed (on a board change, debounced, plus a poll).
   /** The project's latest graph; runs the command when nothing is cached yet. */
@@ -3295,6 +3297,7 @@ export const CHANNELS = {
   boardSettings: 'devteam:board-settings',
   setBoardSettings: 'devteam:set-board-settings',
   openTaskLink: 'devteam:open-task-link',
+  openProjectFolder: 'devteam:open-project-folder',
   taskGraph: 'devteam:task-graph',
   projectMetrics: 'devteam:project-metrics',
   taskGraphSubscribe: 'devteam:task-graph-subscribe',
