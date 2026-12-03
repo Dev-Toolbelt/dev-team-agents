@@ -7,6 +7,7 @@ that are missing or point at the wrong version. Nothing here deletes.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import shutil
@@ -16,7 +17,8 @@ from pathlib import Path
 from . import bind as bind_module
 from . import detect as detect_module
 from .errors import ConflictError, EnvError
-from . import creds, credentials_local, hooks, integrations, migrate, paths, permissions, prefs, project, registry, versions
+from . import creds, credentials_local, hooks, integrations, jsonio, migrate, paths, permissions, plugin_instructions, plugin_mcp, plugins as plugins_module, prefs, project, registry, versions
+from .lock import store_lock
 from . import providers as providers_module
 
 OK = "ok"
@@ -129,6 +131,53 @@ def _task_board_findings(root, bound):
                     "devteam does not write Codex config",
                     hint,
                 ))
+    return findings
+
+
+def _plugin_findings(root, bound, version):
+    """Plugin MCP servers a bound provider lacks, and settings left by retired plugins (ADR-0075)."""
+    try:
+        shipped, _ = plugins_module.discover(versions.require(version))
+    except (EnvError, ConflictError, OSError, ValueError):
+        return []
+    findings = []
+    for item in plugin_mcp.missing(root, bound, shipped):
+        if item["blocked"]:
+            findings.append(_finding(
+                WARN, "plugins",
+                "{} ({}) already defines an MCP server named '{}' that devteam did not write".format(
+                    item["file"], item["provider"], item["server"]),
+                "Remove or rename that entry by hand, then run `devteam sync`; devteam never edits it.",
+            ))
+            continue
+        findings.append(_finding(
+            WARN, "plugins",
+            "MCP server '{}' missing from {} ({})".format(item["server"], item["file"], item["provider"]),
+            "Run `devteam sync` — it writes the servers of every enabled plugin.",
+        ))
+    for item in plugin_instructions.missing(root, bound, shipped):
+        where = "{} ({})".format(item["file"], ", ".join(item["providers"]))
+        if item["state"] in ("unterminated", "duplicate", "unclosed-fence"):
+            findings.append(_finding(
+                WARN, "plugins",
+                "the instruction block of plugin '{}' cannot be written to {}: {}".format(
+                    item["plugin"], where, {
+                        "unterminated": "its start marker has no end marker",
+                        "duplicate": "the block is there more than once",
+                        "unclosed-fence": "the file ends inside an unclosed ``` code block",
+                    }[item["state"]]),
+                "Fix it by hand, then run `devteam sync`; devteam does not guess which lines are its own "
+                "(plugin '{}').".format(item["plugin"]),
+            ))
+            continue
+        findings.append(_finding(
+            WARN, "plugins",
+            "instructions of plugin '{}' {} {}".format(
+                item["plugin"], "missing from" if item["state"] == "absent" else "out of date in", where),
+            "Run `devteam sync` — it writes the instruction block of every enabled plugin.",
+        ))
+    for item in plugins_module.retired_settings(root, set(shipped)):
+        findings.append(_finding(WARN, "plugins", plugins_module.retired_message(item)))
     return findings
 
 
@@ -670,6 +719,7 @@ def check_project(project_root):
                 )
             )
 
+    findings.extend(_plugin_findings(root, bound, expected_version))
     findings.extend(_ask_rule_findings(root, bound, manifest))
     findings.extend(_task_board_findings(root, bound))
 
@@ -729,6 +779,29 @@ def check_credentials_local(root):
             _finding(WARN, "credentials", "cannot relocate credentials.local.json: {}".format(exc))
         )
         return findings, actions, None
+    ensured = (
+        {"created": False, "skipped": "legacy-present", "error": None, "path": None}
+        if report["conflicts"]
+        else credentials_local.ensure(root)
+    )
+    skip_reasons = {
+        "not-ignored": "git would not ignore it; run `devteam sync` to write the managed .gitignore block",
+        "tracked": "git still tracks that path; remove it from the index first",
+        "ignore-unknown": "git could not confirm the path is ignored",
+    }
+    if ensured["skipped"] in skip_reasons:
+        findings.append(
+            _finding(
+                INFO,
+                "credentials",
+                "credentials.local.json not created: {}".format(skip_reasons[ensured["skipped"]]),
+            )
+        )
+    if ensured["created"]:
+        actions.append({"action": "credentials_created", "path": ensured["path"]})
+        findings.append(_finding(OK, "credentials", "credentials.local.json created from the template"))
+    elif ensured["error"]:
+        findings.append(_finding(WARN, "credentials", "cannot create credentials.local.json: {}".format(ensured["error"])))
     for item in report["moved"]:
         actions.append({"action": "credentials_relocated", "from": item["from"], "to": item["to"]})
         findings.append(
@@ -843,6 +916,7 @@ def run(project_root=None, reassign_identity=False):
         cred_findings, cred_actions, credentials_report = check_credentials_local(root)
         findings.extend(cred_findings)
         actions.extend(cred_actions)
+        record_health_check(root)
 
     worst = OK
     for item in findings:
@@ -857,6 +931,45 @@ def run(project_root=None, reassign_identity=False):
         "actions": actions,
         "credentials_local": credentials_report,
     }
+
+
+def record_health_check(root, today=None):
+    """Stamp `last_health_check` in a bound project's `state.json`.
+
+    The session-start hook raises `health_check.never` while the key is absent, and
+    `/devteam:health-check` writes it on every run. The desktop app's Health check
+    button runs this command, so a doctor run on a project counts as a health check
+    too (ADR-0078). A directory that is not bound has no state to stamp.
+
+    Like `/devteam:health-check`, it records that a check ran, whatever it found.
+
+    The stamp never fails the diagnosis: a malformed `state.json` is left as it is
+    (rewriting it would lose what the hooks keep there), and a held lock or an
+    unwritable file only means the notice comes back tomorrow. The lock is best
+    effort: it orders doctor runs against each other, while the hooks' `state_set`
+    writes this file without it. A hook write landing between this read and the
+    atomic replace is lost (a key the hook writes again on its next run), so the
+    window is accepted rather than closed.
+    Returns the file written, or None.
+    """
+    data = project.load(root)
+    if not data or not data.get("project_id"):
+        return None
+    state_file = project.state_dir(root, data["project_id"]) / "state.json"
+    stamp = (today or datetime.date.today()).isoformat()
+    try:
+        with store_lock("state-{}".format(data["project_id"])):
+            state = jsonio.read_json(state_file, default=None)
+            if state is None:
+                state = {}
+            if not isinstance(state, dict):
+                return None
+            if state.get("last_health_check") != stamp:
+                state["last_health_check"] = stamp
+                jsonio.write_json_atomic(state_file, state)
+    except (ConflictError, EnvError):
+        return None
+    return state_file
 
 
 # ── machine prerequisites (`doctor --machine`, ADR-0030) ──────────────────────

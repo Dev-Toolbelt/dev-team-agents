@@ -396,6 +396,7 @@ def client_declaration(flag_value=None, environ=None):
 #: the next person to re-decide them from the name alone.
 MUTATING = {
     ("workflow", "run"): "creates the project folder, binds it, writes client inputs and the run record",
+    ("workflow", "answer"): "records the user's answer to an approval step in the run record",
     ("store", "install"): "writes a new version into the core store",
     ("store", "use"): "rewrites the `current` pointer every bound project resolves through",
     ("store", "gc"): "removes installed versions with --apply; classified by what the "
@@ -417,6 +418,8 @@ MUTATING = {
     ("plugin", "config", "unset"): "drops a key from plugin-settings/<name>.json",
     ("plugin", "run"): "runs a script the manifest declares, and most actions write "
     "(graph output, caches). Classified per command, not per action",
+    ("docker", "map"): "writes the additive `docker.compose_files` key of project.json, a declared schema (or removes it); "
+    "every other key and the layout are untouched and the file is never committed (ADR-0085)",
     ("integration", "connect"): "writes data/integrations/<name>.json, a credential reference and "
     "its value, and the machine-local test result; then calls the integration's API",
     ("integration", "disconnect"): "removes the token's reference and value, and the test result",
@@ -473,7 +476,7 @@ MUTATING = {
 READ_ONLY = {
     ("workflow", "list"): "reads the workflow definitions",
     ("workflow", "preflight"): "checks whether a run could start; writes nothing",
-    ("workflow", "status"): "reads the stored run record",
+    ("workflow", "status"): "reads the stored run record (with --all, every registered project's)",
     ("workflow", "artifact"): "reads the documents a step produced",
     ("path",): "resolves store locations; creates nothing",
     ("version",): "reports installed versions and the compat block",
@@ -486,6 +489,18 @@ READ_ONLY = {
     ("plugin", "list"): "reads manifests and settings; runs only the cheap status scripts",
     ("plugin", "show"): "reads one manifest and its settings",
     ("plugin", "config", "get"): "reads the effective config",
+    ("docker", "project"): "reads the registry, git and compose configuration; asks the engine, writes nothing",
+    ("docker", "status"): "reads the registry and the engine's container labels; writes nothing",
+    ("docker", "doctor"): "reads the engine, Compose version, disk and ports; writes nothing",
+    ("docker", "usage"): "reads the engine's container, image and volume sizes by compose label; writes nothing",
+    ("docker", "logs"): "reads one service's redacted logs from the engine; writes nothing",
+    ("git", "worktrees"): "reads the project's worktree list and each one's status through read-only git; writes nothing",
+    ("git", "status"): "reads one worktree's staged, unstaged and untracked files through read-only git; writes nothing",
+    ("git", "branches"): "reads local and remote branch refs through read-only git; writes nothing",
+    ("git", "log"): "reads a page of commits, optionally filtered by literal text, through read-only git; writes nothing",
+    ("git", "commit"): "reads one commit and its changed files through read-only git; writes nothing",
+    ("git", "diff"): "reads one file's diff of a commit, the index or the working tree through read-only git; writes nothing",
+    ("git", "prs"): "reads pull requests from the GitHub API or the gh CLI; never writes and never returns a token",
     ("integration", "list"): "reads integration config, bindings and the last test result; "
     "never a token",
     ("integration", "show"): "reads one integration's config, binding and last test result",
@@ -512,6 +527,8 @@ READ_ONLY = {
     ("notifications", "watch"): "stats each project's queue and streams new records; writes "
     "nothing — acknowledging is `notifications ack`",
     ("tasks", "list"): "reads each project's session records; writes nothing",
+    ("tasks", "waiting"): "reads the hook payload and, to name the session, its record and the "
+    "provider's title file; writes nothing",
     ("tasks", "watch"): "stats each project's session records and streams snapshots; "
     "writes nothing",
     ("insights", "report"): "reads every bound project's execution traces and review windows "
@@ -548,6 +565,16 @@ STORE_NEUTRAL = {
     ("backlog", "claim"): "writes the machine-local claims record (ADR-0044), which is not a declared "
     "store shape; the sprint files themselves are never written",
     ("backlog", "release"): "marks claims released in the machine-local claims record (ADR-0044)",
+    ("docker", "stop"): "brings a bound checkout's compose stack down on the local engine; "
+    "it writes no declared store shape and never removes volumes (ADR-0081)",
+    ("docker", "clean"): "removes orphan worktree stacks from the local engine with --apply "
+    "(a preview writes nothing); no declared store shape (ADR-0081)",
+    ("docker", "up"): "previews, or with --apply starts, a bound checkout's compose stack on the local "
+    "engine; it writes no declared store shape (ADR-0081)",
+    ("docker", "down"): "brings one attributed compose stack down on the local engine; it writes no "
+    "declared store shape and never removes volumes or images (ADR-0081)",
+    ("git", "cleanup"): "previews, or with --apply deletes stale local branches, linked worktrees and (through the "
+    "GitHub integration) merged remote branches; it writes no declared store shape (ADR-0084)",
     ("integration", "call"): "sends one request to the integration's API with the stored "
     "token; with --allow-write it can change the remote account. It writes no declared "
     "store shape (only an audit line), so a client's schema declaration has nothing to "
@@ -612,6 +639,11 @@ NEEDS_MACHINE_LAYOUT = {
     "pre-split store it would report an empty board, with exit 0",
     ("tasks", "watch"): "the same registry walk as `tasks list`, repeated for as long as "
     "it runs",
+    **{
+        ("docker", leaf): "attributes stacks to the bound checkouts the registry lists — on a pre-split "
+        "store it would find none and report an empty engine, with exit 0"
+        for leaf in ("project", "status", "usage", "clean")
+    },
     ("insights", "report"): "finds each project's traces through the registry — on a "
     "pre-split store it would report no data at all, with exit 0",
 }

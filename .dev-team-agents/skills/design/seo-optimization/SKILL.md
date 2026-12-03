@@ -23,6 +23,7 @@ Load a reference only when its signal is present in the pages under review.
 | Editorial content (blog, guides, comparisons, location or programmatic pages) | `references/content-quality.md` |
 | The site expects AI agents or agentic browsers to act on it, or content may be JS-only | `references/agent-readiness.md` |
 | A shareable page (Open Graph tags) | `references/share-preview-check.md` |
+| Share tags or a share image written, planned or checked (`og:*`, `twitter:*`, `og:image`, link previews) | `references/share-preview-rules.md` |
 | Canonicals, `noindex`, redirects, status codes, URL parameters or faceted navigation; a site move; a CDN/WAF in front of the site | `references/crawl-index-control.md` |
 | Diagnosing lost visibility or indexing gaps; server logs or Search Console data available; post-launch monitoring; a Core Web Vitals finding on field data; choosing a testing tool | `references/monitoring.md` |
 | A JS framework or meta-framework (Next, Nuxt, SvelteKit, Astro, Remix/React Router, Angular, Vue/React SPA) or client-side routing | `references/framework-recipes.md` |

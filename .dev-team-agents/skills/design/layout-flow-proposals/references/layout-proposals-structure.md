@@ -1,31 +1,52 @@
 # Layout Proposals — Structure
 
-Translate the headings into the `language` in `.dev-team-agents/resolved/preferences.json`; keep the order.
+Translate the doc headings into the `language` in `.dev-team-agents/resolved/preferences.json`; keep the order. The pages themselves follow `skills/design/site-prototype/SKILL.md`.
 
 ## The `layout-proposals` doc
 
-Committed, short, the durable record. It holds no wireframe detail: that lives in the HTML page.
+Committed, short, the durable record. It holds no markup or CSS: the pages live in `layouts/`.
 
 | # | Section | Content |
 |---|---|---|
-| 1 | Header | Project, date, the reference folder (name only), site type |
-| 2 | Source map | One row per file in the folder: name, role, how it was used |
-| 3 | Directions | One row per direction: label, thesis, theme, desktop screen count, mobile screen count |
-| 4 | Assumptions | What the client must confirm, each as a checkbox |
+| 1 | Header | Project, date, the reference folder (name only), site type, class prefix, the font notice of `skills/design/site-prototype/SKILL.md` § Fonts |
+| 2 | Source map | One row per file in the folder and per project doc used: name, role, how it was used |
+| 3 | Directions | One row per direction: id, label, thesis, theme, navigation pattern, what sets it apart, folder |
+| 4 | Assumptions | What the client must confirm, each as a checkbox; derived tokens, derived section ids and unverified font packages included |
 | 5 | Research | Sources actually opened, one line each; sources not reached |
-| 6 | Approval | Chosen direction or mix, requested changes, date. `Pending` until the client answers |
-| 7 | Page | The Artifact link, or the path of the HTML file; the archived versions are the `layout-proposals-v<N>` siblings |
+| 6 | Approval | `Pending` until an answer exists. Then: chosen direction (id and label), notes as written by the client, date, and who recorded it (this command, or `/devteam:prototype` from the workflow's approval) |
+| 7 | Pages | The Artifact link when published, else the path of `layouts/index.html`; the archived versions are the `layout-proposals-v<N>` / `layouts-v<N>` / `layout-directions-v<N>.json` siblings |
 
-## The HTML page
-
-One self-contained file: inline CSS, no external scripts, readable on desktop and phone, light and dark theme, a background and text color set explicitly.
+## The viewer — `layouts/index.html`
 
 | Part | Content |
 |---|---|
-| Top | Project name, site type, one-line summary, tabs or anchors for Direction A, B, C |
-| Per direction | Thesis, theme, then the flow: a left-to-right strip of desktop screen wireframes with arrows for the user's path, each labeled with its name and purpose |
-| Per screen | Wireframe, purpose, main action, asset used, requirement served, motion intent |
-| Mobile | Per direction, a second flow in phone width: every screen with its own navigation, shown in a Desktop / Mobile switch beside the desktop flow |
-| Bottom | Assumptions to confirm, and an approval box describing how to answer |
+| Top bar | Project name, site type, one tab per direction showing its label, the thesis of the selected one, a Desktop / Mobile toggle |
+| Frame | One `<iframe>` loading `direction-<id>/index.html`, 1440px wide (Desktop) or 390px (Mobile), scaled down to fit the window and never up; full page height scrollable inside the frame |
+| Bottom | Assumptions to confirm and a line on how to answer (pick a direction, add notes) |
 
-Wireframes use grey boxes, labels and the real copy; the real logo appears only where the flow places it. No framework, no external image, each logo and photo embedded once and referenced by every direction and view, downscaled to about 1600px on the long side; when publishing and over 16MB the command splits the page by direction, no animation beyond a tab switch.
+Styles in `shared/viewer.css`, behavior in `shared/scripts/viewer.js`, both under the `site-prototype` rules. The selected tab and frame survive a reload through the URL hash (`#b-mobile`), never storage. The viewer works from disk and once published.
+
+## `direction-<id>/index.html`
+
+The home page of that direction: the full document of `site-prototype` § Markup, with `data-direction="<id>"` on `<html>` so its token block applies, the direction's section CSS from `direction-<id>/sections/`, and paths to `../shared/` and `../assets/`.
+
+## `layout-directions.json`
+
+Beside the doc. The workflow engine reads it to build the approval step and rejects the file when it breaks any rule below.
+
+```json
+{"schema": 1, "directions": [
+  {"id": "a", "label": "Short label, <= 60 chars", "thesis": "One sentence, <= 240 chars", "folder": "direction-a"}
+]}
+```
+
+| Field | Rule |
+|---|---|
+| `schema` | `1` |
+| `directions` | 2 to 4 entries, in the viewer's tab order |
+| `id` | Matches `^[a-z0-9][a-z0-9-]{0,31}$`, unique |
+| `label` | Plain text, at most 60 characters |
+| `thesis` | Plain text, one sentence, at most 240 characters |
+| `folder` | Exactly `direction-<id>`, and that folder exists |
+
+Plain text only — no HTML, no Markdown: the app shows it as text. Labels and theses match the doc's Directions section word for word. Validate the file with `python3 -c` (`json.load` plus the rules above) before reporting.

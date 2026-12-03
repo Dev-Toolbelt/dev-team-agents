@@ -257,7 +257,7 @@ if ! command -v claude >/dev/null 2>&1; then
 fi
 if ! command -v python3 >/dev/null 2>&1; then
     echo "  WARNING: python3 not found. It is a prerequisite for dev-team-agents"
-    echo "  (used by the render engine, graphify, and settings.json merges)."
+    echo "  (used by the render engine and settings.json merges)."
     case "$(uname -s 2>/dev/null)" in
         Darwin) echo "  Install it with: brew install python3" ;;
         Linux)  echo "  Install it with: sudo apt install python3   (Debian/Ubuntu)"
@@ -693,6 +693,7 @@ POST_TOOL_USE_HOOK="$(_hook_cmd post-tool-use.sh)"
 SESSION_END_HOOK="$(_hook_cmd session-end.sh)"
 USER_PROMPT_HOOK="$(_hook_cmd user-prompt-submit.sh)"
 SUBAGENT_SUPERVISE_HOOK="$(_hook_cmd subagent-supervise.sh)"
+SESSION_WAITING_HOOK="$(_hook_cmd session-waiting.sh)"
 
 if [ ! -f "$SETTINGS_FILE" ]; then
     cat > "$SETTINGS_FILE" <<EOF
@@ -791,6 +792,17 @@ if [ ! -f "$SETTINGS_FILE" ]; then
           }
         ]
       }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "$(_json_str "$SESSION_WAITING_HOOK")"
+          }
+        ]
+      }
     ]
   }
 }
@@ -855,6 +867,8 @@ if hook_type == "PreToolUse":
     new_entry["matcher"] = ".*"
 elif hook_type == "PostToolUse":
     new_entry["matcher"] = "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request"
+elif hook_type == "Notification":
+    new_entry["matcher"] = "permission_prompt"
 
 entries.append(new_entry)
 
@@ -906,6 +920,7 @@ PYEOF
     _inject_hook "SessionEnd"   "$SESSION_END_HOOK"    "hooks/session-end.sh"
     _inject_hook "UserPromptSubmit" "$USER_PROMPT_HOOK" "hooks/user-prompt-submit.sh"
     _inject_hook "SubagentStop" "$SUBAGENT_SUPERVISE_HOOK" "hooks/subagent-supervise.sh"
+    _inject_hook "Notification" "$SESSION_WAITING_HOOK" "hooks/session-waiting.sh"
 
     # An entry written before the command found the project root runs from whatever directory
     # the session is in, and one written before ADR-0043 runs a nested checkout's hooks. Rewrite an
@@ -915,7 +930,8 @@ PYEOF
             "pre-tool-use.sh=$PRE_TOOL_USE_HOOK" "stop.sh=$STOP_HOOK" \
             "session-start.sh=$SESSION_START_HOOK" "pre-compact.sh=$PRE_COMPACT_HOOK" \
             "post-tool-use.sh=$POST_TOOL_USE_HOOK" "session-end.sh=$SESSION_END_HOOK" \
-            "user-prompt-submit.sh=$USER_PROMPT_HOOK" "subagent-supervise.sh=$SUBAGENT_SUPERVISE_HOOK" <<'PYEOF'
+            "user-prompt-submit.sh=$USER_PROMPT_HOOK" "subagent-supervise.sh=$SUBAGENT_SUPERVISE_HOOK" \
+            "session-waiting.sh=$SESSION_WAITING_HOOK" <<'PYEOF'
 import sys, json
 
 settings_file = sys.argv[1]
@@ -1103,7 +1119,7 @@ _GITIGNORE="$PROJECT_ROOT/.gitignore"
 
 # Remove legacy individual entries if present (migration to directory pattern).
 # state.json needs no entry of its own — the directory-level pattern below
-# already covers everything under user-data/ except the graphify.json exception.
+# already covers everything under user-data/ except the graphify.json exception (a file kept from the retired Graphify plugin).
 _LEGACY_ENTRIES=(
     ".dev-team-agents/user-data/session-summary.md"
     ".dev-team-agents/user-data/.last-update-check"
@@ -1133,6 +1149,7 @@ _add_gitignore ".dev-team-agents/user-data/"
 _add_gitignore "!.dev-team-agents/user-data/graphify.json"
 _add_gitignore ".dev-team-agents/user-data/credentials.local.json"
 _add_gitignore ".dev-team-agents/credentials.local.json"
+_add_gitignore ".codegraph/"
 _add_gitignore ".dev-team-agents/credentials.local.json.*"
 _add_gitignore ".dev-team-agents/.worktree-session"
 _add_gitignore ".dev-team-agents/.learn-last-run"
@@ -1385,7 +1402,7 @@ else
 {
   "language": "$PREFS_LANGUAGE",
   "context_window_percent_warning": 55,
-  "context_window_percent_limit": 60,
+  "context_window_percent_limit": 65,
   "suppress_notifications": false,
   "session_summary_max_days": 30,
   "session_summary_max_entries": 30,
@@ -1395,20 +1412,20 @@ else
   "model_max_tokens": 0,
   "session_no_commit_turns": 8,
   "telemetry": $TELEMETRY_VALUE,
-  "worktree_active": true,
+  "worktree_active": false,
   "worktree_base_branch": null,
   "worktree_commit_action": "ask",
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
   "qa_browser": null,
-  "review_gate_mode": "ask",
+  "review_gate_mode": "auto",
   "ci_cd_detected": null,
   "recall_active": true,
   "check_active": true,
   "repair_hints_active": true,
   "branch_overlap_active": true,
-  "orchestrator_default": false
+  "orchestrator_default": true
 }
 EOF
         echo "→ User preferences: .dev-team-agents/user-data/preferences.json"
@@ -1465,15 +1482,15 @@ echo "  opencode:   agents registered in .opencode/opencode.json"
 echo "  Codex CLI:  agents available at .codex/agents/ (run install-provider.sh codex)"
 echo "  Skills:     available in your provider's skill search path"
 echo ""
-if [ ! -f "$USER_DATA_DIR/graphify.json" ] && [ ! -f "$PROJECT_ROOT/.dev-team-agents/plugin-settings/graphify.json" ]; then
+if [ ! -f "$PROJECT_ROOT/.dev-team-agents/plugin-settings/codegraph.json" ]; then
 echo "---"
-echo "Optional: Graphify (knowledge graph for this codebase)"
+echo "Optional: CodeGraph (code graph for this codebase)"
 echo ""
-echo "  Graphify indexes your codebase so agents can navigate code without"
-echo "  reading every file — fewer tokens per task, faster responses."
+echo "  CodeGraph indexes your codebase so agents can query code structure"
+echo "  instead of reading every file — fewer tokens per task, faster responses."
 echo ""
-echo "  To enable it, ask your AI CLI \"Set up Graphify for this project\"."
-echo "  (After \`devteam bind\`, \`devteam plugin enable graphify\` or the desktop app's"
+echo "  To enable it, ask your AI CLI \"Set up CodeGraph for this project\"."
+echo "  (After \`devteam bind\`, \`devteam plugin enable codegraph\` or the desktop app's"
 echo "  Plugins tab do the same.)"
 echo "---"
 fi

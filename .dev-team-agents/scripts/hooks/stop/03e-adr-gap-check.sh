@@ -13,7 +13,7 @@
 #
 # Who sees it: Claude Code and Codex surface a Stop hook's stderr; the opencode
 # plugin ignores it (opencode/plugin/dev-team-agents.ts). The marker is per
-# project, not per provider — no provider variable reaches the Stop environment —
+# checkout or worktree, not per provider — no provider variable reaches the Stop environment —
 # so a Stop in an opencode session records the signature without showing the
 # warning, and a later Claude or Codex session on the same change stays quiet.
 # Accepted: the check is a nudge, and the same signal reappears on the next

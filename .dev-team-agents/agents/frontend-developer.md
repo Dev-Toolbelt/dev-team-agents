@@ -27,9 +27,7 @@ Load `skills/shared/project-context/SKILL.md` — covers README, CLAUDE.md, AGEN
 - When the task links a spec (`docs/specs/<feature>.md` exists for it), load `skills/shared/spec-gate/SKILL.md` and apply its Scope Lock — the spec's `Given/When/Then` blocks bound the implementation
 - Run `git log --oneline -10` to reveal recently introduced component patterns and the active UI surface
 
-Apply `skills/shared/token-efficiency/SKILL.md` (prefer `grep`/`head` over full reads) and load `skills/shared/comments-policy/SKILL.md` (governs every comment you write in production code).
-
-Follow `skills/shared/plan-mode/SKILL.md` before executing any non-trivial implementation task — present a plan and wait for user approval before creating or modifying files.
+Apply `skills/shared/token-efficiency/SKILL.md` (prefer `grep`/`head` over full reads) and load `skills/shared/comments-policy/SKILL.md` (governs every comment you write in production code). Follow `skills/shared/plan-mode/SKILL.md` before executing any non-trivial implementation task — present a plan and wait for user approval before creating or modifying files.
 
 ---
 
@@ -177,6 +175,7 @@ Load these skills **only when the task matches the trigger**:
 | Offline-first (IndexedDB, SQLite/OPFS, service worker background sync) | `skills/integrations/offline-first/SKILL.md` |
 | PWA (`manifest.json`, `service-worker.js`, Workbox, Vite PWA plugin) | `skills/integrations/pwa/SKILL.md` |
 | Design system component (Button, Card, Modal) or critical flow (checkout, onboarding) | `skills/testing/visual-regression/SKILL.md` |
+| Static-site prototype from an approved layout direction (`/devteam:prototype`) | `skills/design/site-prototype/SKILL.md` |
 
 ---
 

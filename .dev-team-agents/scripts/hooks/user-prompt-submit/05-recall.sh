@@ -6,7 +6,7 @@
 # context; the opencode plugin captures both prefixes from `chat.message` and adds them to the
 # system prompt.
 # Runs on EVERY prompt, so python is forked only after cheap bash gates: a prompt of at least 12
-# characters, `recall_active` not false, and at least one index file. The hint drain is bash only
+# characters, and at least one index file. The hint drain is bash only
 # and runs regardless of those gates.
 # Exits 0 always.
 set -uo pipefail
@@ -32,7 +32,7 @@ MAX_CHARS="$DEVTEAM_HINTS_MAX_CHARS"
 RECALL=""
 
 recall_gates() {
-    local root raw prefs docs layouts reuse_paths found reuse
+    local root raw docs layouts reuse_paths found reuse
     raw="${TAIL#*\"}"
     raw="${raw%%\"*}"
     # An escaped quote ends the raw cut early; only a cut that is short for real skips the prompt.
@@ -42,12 +42,6 @@ recall_gates() {
     root="$CH_ROOT"
     [ -n "$root" ] || return 1
     RECALL_ROOT="$root"
-    # The preferences live in the MAIN checkout (the root is a fallback for a plain clone).
-    prefs="$(devteam_prefs_file "$CH_MAIN")"
-    [ -f "$prefs" ] || prefs="$(devteam_prefs_file "$root")"
-    if [ -f "$prefs" ] && grep -qE '"recall_active"[[:space:]]*:[[:space:]]*false' "$prefs" 2>/dev/null; then
-        return 1
-    fi
     docs="docs"
     if [ -f "$root/.dev-team-agents/project.json" ]; then
         raw="$(grep -m1 -A1 '"context_paths"' "$root/.dev-team-agents/project.json" 2>/dev/null \

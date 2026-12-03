@@ -110,7 +110,7 @@ GITLEAKS="$(_find_gitleaks)" || {
         # shellcheck source=scripts/hooks/lib/context-hints.sh
         . "$HOOK_LIB/context-hints.sh"
         SESSION="$(devteam_hints_session_id "$INPUT")"
-        if [ -n "$SESSION" ] && devteam_warn_once .secret-scan-missing-warned gitleaks-missing; then
+        if [ -n "$SESSION" ] && devteam_warn_once .secret-scan-missing-warned gitleaks-missing --shared; then
             devteam_hints_enqueue "$SESSION" "Commits in this project are not scanned for secrets: gitleaks is not installed. Tell the user that \`devteam tools install gitleaks\` turns the check on."
         fi
     fi

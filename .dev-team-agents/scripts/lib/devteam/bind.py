@@ -18,9 +18,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import plugins as plugins_module
+from . import plugin_instructions, plugin_mcp, plugins as plugins_module
 from . import credentials_local, default_agent, gitignore, hooks, jsonio, paths, prefs, project, providers, quarantine, registry, versions
-from .errors import ConflictError, EnvError, UsageError
+from .errors import ConflictError, DevteamError, EnvError, UsageError
 
 MODES = ("auto", "link", "copy", "vendored")
 MANIFEST_SCHEMA = 1
@@ -51,11 +51,13 @@ PROJECT_GITIGNORE_ENTRIES = (
     # away and the archive can hold credential references and a quarantined
     # pre-upgrade memory directory. Never a thing to commit.
     "devteam-data-*.tar.gz",
+    # ADR-0075: the CodeGraph plugin's index is machine-built and regenerable.
+    ".codegraph/",
 )
 
 #: Ignore lines that only make sense while a project's memory is still inside it.
-#: `graphify.json`'s negation travels with the directory line: it exists to keep one
-#: committed file tracked *inside* `user-data/`, so it is meaningless once there is no
+#: `graphify.json`'s negation travels with the directory line: it keeps a file a project
+#: kept from the retired Graphify plugin tracked *inside* `user-data/`, so it is meaningless once there is no
 #: `user-data/` — and `upgrade` keeps it out of its retired list for the opposite
 #: reason, that a layout-1 project must not lose it.
 LEGACY_MEMORY_GITIGNORE_ENTRIES = (
@@ -886,7 +888,7 @@ def _same_git_repository(path_a, path_b):
 
 #: The version trees the framework's own text reaches by a project-relative path:
 #: 121 references to `.dev-team-agents/scripts/…` (hooks, `new-adr.sh`,
-#: `graphify-refresh.sh`, the reuse and design-token lints), 17 to
+#: the reuse and design-token lints), 17 to
 #: `.dev-team-agents/templates/…`, and the plugin manifests and hook scripts under
 #: `.dev-team-agents/plugins/…` (ADR-0019; the per-project *settings* live beside it in
 #: `plugin-settings/`, never inside this link). Nothing shipped reads agents, commands or
@@ -1045,8 +1047,31 @@ def check(root=None, provider_names=None, mode="auto", pin=None, vacated=frozens
     _prepare(root, provider_names, mode, pin, None, vacated=frozenset(vacated))
 
 
+def refuse_while_workflow_runs(project_root, action):
+    """Raise when another process is running a workflow in ``project_root`` (ADR-0073 § 3)."""
+    # Imported here: `workflow` imports this module.
+    from . import workflow
+
+    # The run named its lock after the path it was given. The registry holds that spelling (the
+    # run's own bind wrote it), which a path typed in another letter case on a case-insensitive
+    # file system does not repeat, so both spellings are asked.
+    spellings = [str(project_root)]
+    try:
+        entry = registry.get(registry.registered_id(project_root, project.load(project_root)))
+    except (DevteamError, OSError, ValueError, TypeError):
+        entry = None
+    if isinstance(entry, dict) and entry.get("path") and entry["path"] not in spellings:
+        spellings.append(entry["path"])
+    for spelling in spellings:
+        workflow.refuse_while_running(spelling, action)
+
+
 def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
     """Bind ``root`` to the store. Idempotent, and safe to re-run."""
+    # First of all, before a provider's installer is even asked what it would write: `sync`,
+    # `sync --all` and `update` all arrive here, and none of them may move a bind a workflow is
+    # running on.
+    refuse_while_workflow_runs(project.resolve_root(root), "bound")
     ready = _prepare(root, provider_names, mode, pin, emitter)
     project_root = ready["project_root"]
     selected = ready["selected"]
@@ -1145,12 +1170,19 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
     # every sync: both are projections of state that lives elsewhere, so a stale
     # one is a bug rather than a user edit to preserve.
     artifacts.append(prefs.materialize(project_root, project_id, version))
-    # Pre-plugin `user-data/graphify.json` -> `plugin-settings/graphify.json`. Idempotent,
-    # and a no-op when the new file already exists (the leftover is reported, not touched).
+    # Plugin settings files still in the pre-plugin location (`LEGACY_FILES`); reported,
+    # never overwritten.
     plugins_migration = plugins_module.migrate_legacy(project_root)
     for leftover in plugins_migration["skipped"]:
         if emitter:
             emitter.warn("plugin {}: {}".format(leftover["plugin"], leftover["reason"]))
+    shipped_plugins, _invalid_plugins = plugins_module.discover(version_dir)
+    if emitter:
+        enabled_plugins = plugin_instructions.enabled_names(project_root, shipped_plugins)
+        for item in plugins_module.retired_settings(project_root, set(shipped_plugins)):
+            # A retired plugin whose replacement is enabled is cleaned up below, not reported.
+            if item.get("replacement") not in enabled_plugins:
+                emitter.warn(plugins_module.retired_message(item))
     artifacts.extend(project.write_pointers(project_root, project_id))
     _stamp_installed_version(project_root, project_id, version)
 
@@ -1198,6 +1230,18 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
             )
         )
         merged.extend(providers.merged_project_files("codex", project_root))
+
+    # After the installers, which merge into the same opencode and Codex files: the plugin
+    # servers are reconciled last, for every bound provider, by one writer (ADR-0075).
+    mcp_result = plugin_mcp.reconcile(project_root, selected, shipped_plugins)
+    if emitter:
+        for item in mcp_result["problems"]:
+            emitter.warn(plugin_mcp.describe(item))
+    # Same lifecycle for the plugins' instruction blocks in CLAUDE.md / AGENTS.md (ADR-0083).
+    instructions_result = plugin_instructions.reconcile(project_root, selected, shipped_plugins, project_id=project_id)
+    if emitter:
+        for item in instructions_result["problems"]:
+            emitter.warn(plugin_instructions.describe(item))
 
     # The manifest records those paths now, and a bind runs the installers with
     # `--owned`, so nothing would ever update the ledger again: retired once the
@@ -1268,6 +1312,7 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
         )
 
     return {
+        "credentials_local": _ensure_credentials_starter(project_root, project_id),
         "project_id": project_id,
         "path": str(project_root),
         "version": version,
@@ -1284,6 +1329,8 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
         "git_exclude": exclude_action,
         "fallback_reason": fallback_reason,
         "preferences_import": preferences_import,
+        "plugin_mcp": mcp_result,
+        "plugin_instructions": instructions_result,
     }
 
 
@@ -1360,6 +1407,65 @@ def _prune_stale(project_root, previous, current_paths, project_id, version_dir=
     return {"unlinked": unlinked, "quarantined": quarantined}
 
 
+def _ensure_credentials_starter(root, project_id):
+    """Create the starter file when absent, unless a legacy copy still has to be relocated.
+
+    ``bind`` does not relocate (``sync`` and ``doctor`` do), so a legacy copy is left for that
+    step and no blank file is written next to it (ADR-0077).
+    """
+    try:
+        legacy_present = any(
+            os.path.lexists(str(p)) for p in credentials_local.legacy_paths(root, project_id)
+        )
+    except (EnvError, OSError) as exc:
+        return {
+            "path": None,
+            "created": False,
+            "skipped": None,
+            "error": str(exc),
+        }
+    if legacy_present:
+        return {
+            "path": str(credentials_local.file_path(root)),
+            "created": False,
+            "skipped": "legacy-present",
+            "error": None,
+        }
+    return credentials_local.ensure(root)
+
+
+def _relocate_and_ensure(root, project_id):
+    """Relocate legacy copies, then create the starter file when absent (ADR-0077).
+
+    The ensure report is merged into the relocation report additively (``created``,
+    ``skipped``, ``ensure_error``).
+    """
+    report = credentials_local.relocate_safely(root, project_id)
+    legacy_left = report.get("error") and any(
+        os.path.lexists(str(p)) for p in credentials_local.legacy_paths(root, project_id)
+    )
+    if report.get("conflicts") or legacy_left:
+        # A legacy copy is still in place: no blank starter is written beside it.
+        report["created"] = False
+        report["skipped"] = "legacy-present"
+        report["ensure_error"] = None
+        return report
+    ensured = credentials_local.ensure(root)
+    report["created"] = ensured["created"]
+    report["skipped"] = ensured["skipped"]
+    report["ensure_error"] = ensured["error"]
+    return report
+
+
+def _merge_credentials_reports(first, second):
+    """Fold the starter ``bind`` already wrote into the report ``sync`` returns."""
+    merged = dict(second)
+    if first and first.get("created"):
+        merged["created"] = True
+        merged["changed"] = True
+    return merged
+
+
 def sync_project(project_id, emitter=None):
     entry = registry.get(project_id)
     if entry is None:
@@ -1370,6 +1476,12 @@ def sync_project(project_id, emitter=None):
             "bound path no longer exists: {}".format(root),
             hint="Run `devteam doctor` from the project's new location to reconcile it.",
         )
+    # All of it or none of it: a run in a linked worktree has its own run lock, and a sync that
+    # re-pointed the main checkout before being refused there would leave the project on two
+    # core versions, with its registry entry never touched.
+    worktrees = [worktree for worktree in entry.get("worktrees", []) if Path(worktree).is_dir()]
+    for checkout in [root] + worktrees:
+        refuse_while_workflow_runs(checkout, "synced")
     result = bind(
         root,
         provider_names=entry.get("providers"),
@@ -1392,7 +1504,9 @@ def sync_project(project_id, emitter=None):
         )
         refreshed.append(worktree)
     result["worktrees"] = refreshed
-    result["credentials_local"] = credentials_local.relocate_safely(root, project_id)
+    result["credentials_local"] = _merge_credentials_reports(
+        result.get("credentials_local"), _relocate_and_ensure(root, project_id)
+    )
     registry.touch_sync(project_id, result["version"])
     return result
 
@@ -1404,7 +1518,10 @@ def sync_all(emitter=None):
         try:
             results.append(sync_project(project_id, emitter=emitter))
         except (EnvError, ConflictError) as exc:
-            problems.append({"project_id": project_id, "error": exc.message})
+            # `reason` is on every entry, null when the refusal carries none, so the entry's shape
+            # never depends on the data. A client can act on a known one (a running workflow: sync
+            # the project again once the run has ended).
+            problems.append({"project_id": project_id, "error": exc.message, "reason": exc.details.get("reason")})
             if emitter:
                 emitter.warn("{}: {}".format(project_id, exc.message))
         except OSError as exc:
@@ -1413,7 +1530,7 @@ def sync_all(emitter=None):
             # aborted every project after this one and emitted zero bytes on
             # stdout, breaking the --json contract.
             message = "{}: {}".format(type(exc).__name__, exc)
-            problems.append({"project_id": project_id, "error": message})
+            problems.append({"project_id": project_id, "error": message, "reason": None})
             if emitter:
                 emitter.warn("{}: {}".format(project_id, message))
     return {"synced": results, "problems": problems}
@@ -1489,6 +1606,7 @@ def unbind(root=None, project_id=None, keep_artifacts=False):
             )
         project_root = Path(bound_path)
 
+    refuse_while_workflow_runs(project_root, "unbound")
     manifest = read_manifest(project_id)
     unlinked = []
     quarantined = []
@@ -1616,6 +1734,26 @@ def unbind(root=None, project_id=None, keep_artifacts=False):
                         "error": "not plain JSON, left untouched; remove its `devteam:*` command keys by hand",
                     }
                 )
+
+    if not keep_artifacts:
+        try:
+            unbind_plugins, _ = plugins_module.discover(versions.require(manifest.get("version")))
+        except (EnvError, UsageError, TypeError) as exc:
+            unbind_plugins = {}
+            problems.append({"path": plugin_mcp.CLAUDE_FILE, "error": "plugin MCP servers and instruction blocks "
+                             "were not checked: the bound core version is unavailable ({}); remove any `{}`-marked "
+                             "entry and any `<!-- devteam:plugin ... -->` block in CLAUDE.md / AGENTS.md by "
+                             "hand".format(exc, plugin_mcp.MARKER_ENV)})
+        mcp_removed = plugin_mcp.remove_all(project_root, manifest.get("providers") or (), unbind_plugins)
+        for item in mcp_removed["changes"]:
+            unlinked.append("{} (MCP server: {})".format(item["file"], item["server"]))
+        for item in mcp_removed["problems"]:
+            problems.append({"path": item["file"], "error": item["error"]})
+        instructions_removed = plugin_instructions.remove_all(project_root, manifest.get("providers") or (), unbind_plugins)
+        for item in instructions_removed["changes"]:
+            unlinked.append("{} (instructions: {})".format(item["file"], item["plugin"]))
+        for item in instructions_removed["problems"]:
+            problems.append({"path": item["file"], "error": item["error"]})
 
     pruned_dirs = []
     if not keep_artifacts:

@@ -17,6 +17,10 @@ What it does, and what it refuses to do:
 * A Python tool gets a virtualenv of its own under the tools home, created with an
   interpreter that meets the tool's floor, and ``pip install <package>==<version>``.
   The top-level version is pinned; transitive hashes are not (ADR-0060 says why).
+* A bundle tool (a release archive that carries its own runtime, ADR-0075) is digest-checked
+  the same way, then extracted under the tools home, one directory per version. Every member
+  is checked before it is written: no absolute path, no ``..``, no link that leaves the
+  directory, no device or hard link. Its entry point is then linked into the bin directory.
 * No ``sudo`` and no system package manager. Homebrew is used only as a fallback for a
   tool that has no pinned build for this platform, because it installs into the
   user's own prefix.
@@ -236,6 +240,132 @@ def _install_binary(tool, asset):
     return _entry(tool, INSTALLED, method="download", path=str(target))
 
 
+# ── bundle tools ─────────────────────────────────────────────────────────────
+
+
+def _bundle_rel(name):
+    """The member path below the archive's single top-level directory, or ``None`` to skip it.
+
+    Raises on anything that could land outside the extraction directory.
+    """
+    normalized = name.replace("\\", "/")
+    parts = [part for part in normalized.split("/") if part not in ("", ".")]
+    # Any ':' is refused: on Windows a later `C:` component makes the joined path absolute,
+    # and `name:stream` writes an NTFS alternate data stream.
+    if normalized.startswith("/") or ".." in parts or any(":" in part for part in parts):
+        raise ValueError("unsafe path in bundle: {!r}".format(name))
+    if len(parts) < 2:
+        return None
+    return "/".join(parts[1:])
+
+
+def _link_stays_inside(rel, target):
+    if not target or target.startswith("/") or "\\" in target:
+        return False
+    combined = os.path.normpath(os.path.join(os.path.dirname(rel), target))
+    return not (combined == ".." or combined.startswith("../") or os.path.isabs(combined))
+
+
+def _contained_target(dest, rel):
+    """``dest / rel``, refused when it already exists or its parent resolves outside ``dest``.
+
+    The parent is resolved for real, so a symlink an earlier member created cannot carry a later
+    one out of the bundle: a chain of links that each pass the textual check is still caught.
+    An existing target is refused so no member writes through a link or replaces another.
+    """
+    target = dest / rel
+    root = os.path.realpath(str(dest))
+    parent = os.path.realpath(str(target.parent))
+    if not (parent == root or parent.startswith(root + os.sep)):
+        raise ValueError("bundle member leaves the bundle: {!r}".format(rel))
+    if os.path.lexists(str(target)):
+        raise ValueError("bundle member repeats an existing path: {!r}".format(rel))
+    return target
+
+
+def _extract_bundle(data, fmt, dest):
+    dest.mkdir(parents=True)
+    if fmt == "tar.gz":
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            for member in archive.getmembers():
+                rel = _bundle_rel(member.name)
+                if rel is None:
+                    continue
+                if member.isdir():
+                    if not (dest / rel).is_dir() or (dest / rel).is_symlink():
+                        target = _contained_target(dest, rel)
+                        target.mkdir(parents=True)
+                    continue
+                target = _contained_target(dest, rel)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if member.isfile():
+                    target.write_bytes(archive.extractfile(member).read())
+                    os.chmod(str(target), 0o755 if member.mode & 0o111 else 0o644)
+                elif member.issym():
+                    # Textually and for real: an earlier link can make the two disagree.
+                    resolved = os.path.normpath(os.path.join(os.path.realpath(str(target.parent)), member.linkname))
+                    root = os.path.realpath(str(dest))
+                    if not _link_stays_inside(rel, member.linkname) or not (
+                        resolved == root or resolved.startswith(root + os.sep)
+                    ):
+                        raise ValueError("bundle link leaves the bundle: {!r}".format(member.name))
+                    os.symlink(member.linkname, str(target))
+                else:
+                    raise ValueError("unsupported member type in bundle: {!r}".format(member.name))
+    elif fmt == "zip":
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for info in archive.infolist():
+                rel = _bundle_rel(info.filename)
+                if rel is None:
+                    continue
+                if info.is_dir():
+                    if not (dest / rel).is_dir():
+                        _contained_target(dest, rel).mkdir(parents=True)
+                    continue
+                if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                    raise ValueError("unsupported link in bundle: {!r}".format(info.filename))
+                target = _contained_target(dest, rel)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.read(info))
+    else:
+        raise ValueError("unknown bundle format {!r}".format(fmt))
+
+
+def _move_aside(directory):
+    # Moved, never deleted: the health check runs this, and a health check never deletes.
+    # The random part keeps two failures in the same second from colliding.
+    aside = "{}.broken-{}-{}-{}".format(directory.name, int(time.time()), os.getpid(), os.urandom(3).hex())
+    os.replace(str(directory), str(directory.with_name(aside)))
+
+
+def _install_bundle(tool, asset):
+    data = _download(asset["url"])
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != asset["sha256"].lower():
+        return _entry(
+            tool, FAILED, method="download",
+            reason="sha256 mismatch (expected {}…, got {}…) — nothing installed".format(
+                asset["sha256"][:12], digest[:12]
+            ),
+        )
+    home = tools_home() / tool["name"]
+    final = home / tool["version"]
+    staging = home / ".staging-{}".format(os.getpid())
+    if staging.exists():
+        _move_aside(staging)
+    try:
+        _extract_bundle(data, asset["format"], staging)
+    except (ValueError, tarfile.TarError, zipfile.BadZipFile) as exc:
+        return _entry(tool, FAILED, method="download",
+                      reason="{} — nothing linked; the partial copy is at {}".format(exc, staging))
+    if not (staging / asset["entry"]).is_file():
+        return _entry(tool, FAILED, method="download", reason="{} is not in the bundle".format(asset["entry"]))
+    if final.exists():
+        _move_aside(final)
+    os.replace(str(staging), str(final))
+    return _entry(tool, INSTALLED, method="download", path=str(_link_into_bin(tool, final / asset["entry"])))
+
+
 # ── python tools ─────────────────────────────────────────────────────────────
 
 
@@ -364,10 +494,10 @@ def _install_one(tool, done):
     if host_os() not in tool.get("platforms", (host_os(),)):
         return _entry(tool, SKIPPED, reason="no supported build for {} — use WSL or Docker".format(host_os()))
 
-    if tool["kind"] == "binary":
+    if tool["kind"] in ("binary", "bundle"):
         asset = tool["assets"].get(host_platform() or "")
         if asset:
-            return _install_binary(tool, asset)
+            return (_install_bundle if tool["kind"] == "bundle" else _install_binary)(tool, asset)
         if _brew_usable(tool):
             return _install_brew(tool)
         return _entry(tool, SKIPPED, reason="no pinned build for {}".format(host_platform() or "this CPU"))

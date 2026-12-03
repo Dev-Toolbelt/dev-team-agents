@@ -55,8 +55,8 @@ if [ -z "$BLOCKED" ]; then
     exit 0
 fi
 
-# The worktree root is part of the signature: two worktrees share one marker, and
-# each one's findings must not silence the other's.
+# Each linked worktree has its own marker (lib/warn-once.sh); the worktree root also
+# stays in the signature, so one tree's findings never silence another's.
 # Only the BLOCKED lines reach the agent, with control characters stripped: rule
 # names and paths are repo-controlled text.
 BLOCKED="$(printf '%s\n' "$BLOCKED" | LC_ALL=C tr -d '\000-\010\013-\037\177')"

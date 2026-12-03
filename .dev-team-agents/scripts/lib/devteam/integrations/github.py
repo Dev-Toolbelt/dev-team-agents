@@ -170,6 +170,36 @@ class GitHub:
             raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
         return data
 
+    def pull_requests(self, account, token, owner, name, state):
+        """``(rows, has_next)``: the newest page (100) of the repository's pull requests in ``state`` (read-only)."""
+        data, headers = http.get_json(
+            account["api_url"], _repo_path(owner, name) + "/pulls", self._headers(token),
+            query={"state": state, "sort": "updated", "direction": "desc", "per_page": "100"},
+        )
+        if not isinstance(data, list):
+            raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
+        return data, 'rel="next"' in (headers.get("Link") or "")
+
+    def get_branch(self, account, token, owner, name, branch):
+        """``GET /repos/{owner}/{name}/branches/{branch}``: the payload with ``protected`` and ``commit.sha`` (read-only)."""
+        data, _headers = http.get_json(
+            account["api_url"], _repo_path(owner, name) + "/branches/" + _branch_path(branch), self._headers(token)
+        )
+        if not isinstance(data, dict):
+            raise http.FetchError("unreachable", "The server did not answer like the GitHub API")
+        return data
+
+    def delete_branch(self, account, token, owner, name, branch):
+        """``DELETE /repos/{owner}/{name}/git/refs/heads/{branch}`` (a write; ADR-0084).
+
+        Returns ``None`` on success. A refusal (403 protected or no permission, 404 already gone, 422)
+        raises ``http.FetchError`` carrying ``http_status``.
+        """
+        http.request_json(
+            "DELETE", account["api_url"], _repo_path(owner, name) + "/git/refs/heads/" + _branch_path(branch),
+            self._headers(token),
+        )
+
     def repository_has_commits(self, account, token, owner, name):
         """True when the repository has at least one commit; an empty one answers HTTP 409."""
         try:
@@ -219,6 +249,17 @@ class GitHub:
 
 def _repo_path(owner, name):
     return "/repos/{}/{}".format(urllib.parse.quote(owner, safe=""), urllib.parse.quote(name, safe=""))
+
+
+_BRANCH_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._/+@#-]*$")
+
+
+def _branch_path(branch):
+    """``branch`` as the tail of an API path; names git would refuse, or that could walk out of it, are refused."""
+    if (not isinstance(branch, str) or _BRANCH_RE.fullmatch(branch) is None or ".." in branch or "//" in branch
+            or branch.endswith(("/", ".", ".lock")) or "/." in branch or "@{" in branch):
+        raise UsageError("not a branch name this adapter will send")
+    return urllib.parse.quote(branch, safe="/")
 
 
 def web_origin(api_url):

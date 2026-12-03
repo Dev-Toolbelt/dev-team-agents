@@ -4,8 +4,8 @@
 #
 #   state-dir  -> machine-local: state.json and the dot-markers
 #                 (.last-releases-etag, .last-releases-version, .auto-update,
-#                 .graphify-hint-shown, .last-archive-index, .agent-usage-cache,
-#                 telemetry-queue.json)
+#                 .codegraph-hint-shown, .last-archive-index, .agent-usage-cache,
+#                 .session-touched/ (lib/session-touched.sh), telemetry-queue.json)
 #   memory-dir -> portable: session-summary.md
 #   prefs file -> .dev-team-agents/resolved/preferences.json — "the one file
 #                 agents read" (CLAUDE-md/cli.md), written by `bind`/`sync` on
@@ -69,7 +69,8 @@ devteam_memory_dir() {
 # must gate on:
 #   1. bound: .dev-team-agents/project.json exists
 #   2. user-data/ exists and holds at least one file OTHER than graphify.json
-#      — that file is a project-owned, git-shared record (see
+#      — a project's kept file from the retired Graphify plugin, a
+#      project-owned, git-shared record (see
 #      scripts/lib/devteam/paths.py PROJECT_OWNED_RECORDS) that legitimately
 #      stays in the project after an upgrade, so its presence alone must not
 #      read as "memory still in project"

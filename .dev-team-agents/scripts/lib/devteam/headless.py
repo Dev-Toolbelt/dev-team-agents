@@ -33,7 +33,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import detect, paths, project, registry, tasks, versions
+from . import detect, paths, plugins, project, registry, tasks, versions
 from .errors import DevteamError
 
 LIB_DIR = Path(__file__).resolve().parent.parent
@@ -167,7 +167,7 @@ def _tokens(cwd):
     ``_with_core_rules``, because one placeholder can become two rules, or none.
     """
     def body(value):
-        return json.dumps(str(value))[1:-1]
+        return json.dumps(_posix_path(value))[1:-1]
 
     machine = paths.machine_id(create=False) or "unknown"
     return {
@@ -182,6 +182,14 @@ _RULE_PATH_RE = re.compile(r"^/[^*?\[\](){}\\\x00-\x1f\x7f]+$")
 _DRIVE_RE = re.compile(r"^([A-Za-z]):/(.+)$")
 
 
+def _posix_path(path):
+    """``path`` spelled with forward slashes, a Windows drive as ``/c/…``, for the rules and the
+    sandbox lists of the launch settings; a POSIX path comes back as it is."""
+    text = Path(path).as_posix()
+    drive = _DRIVE_RE.match(text)
+    return "/%s/%s" % (drive.group(1).lower(), drive.group(2)) if drive else text
+
+
 def _rule_path(path):
     """``path`` as a permission rule spells an absolute path, or None when it cannot be written safely.
 
@@ -189,10 +197,7 @@ def _rule_path(path):
     (``/c/Users/…``); a path of any other shape, or one holding a character the rule syntax gives a
     meaning to, gets no rule at all: the read then stays refused, which is narrower, never broader.
     """
-    text = Path(path).as_posix()
-    drive = _DRIVE_RE.match(text)
-    if drive:
-        text = "/%s/%s" % (drive.group(1).lower(), drive.group(2))
+    text = _posix_path(path)
     if text.startswith("//") or not _RULE_PATH_RE.match(text) or "/../" in text + "/":
         return None
     return text.rstrip("/")
@@ -807,7 +812,7 @@ def _spawn_process(argv, cwd, env):
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
         kwargs["start_new_session"] = True
-    return subprocess.Popen(
+    proc = subprocess.Popen(
         argv,
         cwd=str(cwd),
         env=env,
@@ -817,12 +822,23 @@ def _spawn_process(argv, cwd, env):
         stderr=subprocess.PIPE,
         **kwargs,
     )
+    if os.name == "nt":
+        # Windows has no process group to signal: a Job Object is what reaches a grandchild that
+        # still holds the output pipe after the tool exited.
+        proc.devteam_job = plugins._windows_job(proc)
+    return proc
 
 
 def _signal_tree(proc, sig):
     try:
         if os.name == "nt":
-            proc.terminate() if sig == signal.SIGTERM else proc.kill()
+            # There is no TERM to deliver on Windows (``signal.SIGKILL`` does not exist there
+            # either), so the whole job ends at once; without a job, only the tool itself can.
+            job = getattr(proc, "devteam_job", None)
+            if job is not None:
+                plugins._kill_group(proc, job)
+            else:
+                proc.terminate() if sig == signal.SIGTERM else proc.kill()
         else:
             os.killpg(proc.pid, sig)
     except (OSError, ProcessLookupError):
@@ -930,6 +946,13 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
             returncode = proc.returncode
     finally:
         _terminate(proc)
+        job = getattr(proc, "devteam_job", None)
+        if job is not None:
+            # The tool may have exited while a descendant that let go of the pipe still runs:
+            # end the whole job before its handle is closed, then forget the handle number.
+            plugins._kill_group(proc, job)
+            plugins._close_job(job)
+            proc.devteam_job = None
         for pump in pumps:
             pump.join(timeout=1)
         for stream in (proc.stdout, proc.stderr):

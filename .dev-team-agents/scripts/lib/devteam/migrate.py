@@ -757,6 +757,9 @@ def apply(root=None, provider_names=None, mode="auto", pin=None, emitter=None, u
     bind_module.check(
         project_root, provider_names=preview["providers"], mode=mode, pin=pin, vacated=vacated
     )
+    # The bind at the end refuses a project a workflow is running in. Asked here, before the
+    # first move, because a bind refused after the moves strands the project half migrated.
+    bind_module.refuse_while_workflow_runs(project_root, "migrated")
 
     # Memory before identity: `project.ensure` picks layout 1 because memory is at
     # `.dev-team-agents/user-data/`, which is what makes `devteam upgrade` offer the

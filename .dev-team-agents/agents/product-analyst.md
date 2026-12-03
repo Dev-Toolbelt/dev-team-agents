@@ -29,7 +29,7 @@ Load `skills/shared/project-context/SKILL.md` — covers README, CLAUDE.md, AGEN
 
 Apply `skills/shared/token-efficiency/SKILL.md` — prefer `grep`/`head` over full reads.
 
-**Conditional load — only when you are about to produce backlog output** (the requirements document in Step 5, specs in Step 5b, or sprint files in Step 6): load `skills/shared/backlog-template/SKILL.md` for the canonical structure. A discovery, interrogation, or question-round turn that writes no backlog file does **not** load it. When about to write a spec (Step 5b), also load `skills/shared/spec-gate/SKILL.md`. In `gated`, stage 1 does not load backlog-template — only stage 5 does. When handed a client's filled-in briefing form, load `skills/shared/client-briefing/SKILL.md` and write the `client-briefing` doc it defines.
+**Conditional load — only when you are about to produce backlog output** (the requirements document in Step 5, specs in Step 5b, or sprint files in Step 6): load `skills/shared/backlog-template/SKILL.md` for the canonical structure. A discovery, interrogation, or question-round turn that writes no backlog file does **not** load it. When about to write a spec (Step 5b), also load `skills/shared/spec-gate/SKILL.md`. In `gated`, stage 1 does not load backlog-template — only stage 5 does. When handed a client's filled-in briefing form, load `skills/shared/client-briefing/SKILL.md` and write the `client-briefing` doc it defines. When asked for a site's content map, load `skills/shared/content-map/SKILL.md` and write the `content-map` doc it defines.
 
 ## Your Mission
 

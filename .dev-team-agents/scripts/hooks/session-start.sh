@@ -58,10 +58,10 @@ PREFS_FILE="$(devteam_prefs_file "$MAIN_REPO_ROOT")"
 PREFS_DEFAULTS_FILE="${SCRIPT_DIR}/../lib/preferences-defaults.json"
 
 mkdir -p "$STATE_DIR" 2>/dev/null || true
-# Reset the once-per-session graphify-hint marker (see
-# scripts/hooks/pre-tool-use/02-graphify-hint.sh) so the hint fires again at
+# Reset the once-per-session codegraph-hint marker (see
+# plugins/codegraph/hooks/pre-tool-use.sh) so the hint fires again at
 # the start of this session instead of staying suppressed from a prior one.
-rm -f "${STATE_DIR}/.graphify-hint-shown" 2>/dev/null || true
+rm -f "${STATE_DIR}/.codegraph-hint-shown" 2>/dev/null || true
 
 # ── Session-scoped worktree decision ──────────────────────────────
 # .dev-team-agents/.worktree-session is written by agents DURING a session, so a
@@ -90,7 +90,7 @@ esac
 STATE_FILE="${STATE_DIR}/state.json"
 # Only the layout-1 path can still hold the legacy standalone dotfiles this
 # migrates — on layout 2, STATE_DIR != USER_DATA_DIR, and a leftover
-# user-data/ (e.g. holding only graphify.json) must not have state.json
+# user-data/ (e.g. holding only a graphify.json kept from the retired plugin) must not have state.json
 # written back into it.
 [ "$STATE_DIR" = "$USER_DATA_DIR" ] && [ -d "$USER_DATA_DIR" ] && state_migrate_legacy "$USER_DATA_DIR"
 
@@ -299,13 +299,6 @@ command_usage.banner(sys.argv[2], sys.argv[3])' "${SCRIPT_DIR}/../lib" "$PROJECT
 echo ""
 
 # ── Cross-platform date diff helper ──────────────────────────────
-_days_since_modified() {
-    local file="$1"
-    local file_ts
-    file_ts=$(dt_file_mtime "$file")
-    echo $(( ( $(date +%s) - file_ts ) / 86400 ))
-}
-
 _days_since_date_str() {
     local date_str="$1"
     local ts
@@ -347,31 +340,12 @@ if [ "$BROKEN_LINKS" -gt 0 ]; then
     echo "It auto-repairs when the OS allows, and otherwise prints the 3 remediation"
     echo "options to offer the user interactively. Restart Claude Code after a fix."
     echo ""
-    # The marker above tells the agent; this tells the user, who otherwise only
-    # notices that /devteam:* commands have vanished.
-    if [ -f "$PROJECT_ROOT/.dev-team-agents/project.json" ]; then _fix="devteam sync"; else _fix="bash .dev-team-agents/scripts/fix-symlinks.sh"; fi
-    devteam_notify "critical" "symlinks.broken" "$(_msg \
-        "${BROKEN_LINKS} dev-team-agents link(s) are plain files, so agents, commands and skills are not loaded. Run: ${_fix}" \
-        "${BROKEN_LINKS} link(s) do dev-team-agents são arquivos comuns, então agents, comandos e skills não são carregados. Execute: ${_fix}" \
-        "${BROKEN_LINKS} enlace(s) de dev-team-agents son archivos comunes, por lo que no se cargan agentes, comandos ni skills. Ejecuta: ${_fix}")" \
-        "$DAY_TTL" "symlinks.broken:${TODAY_KEY}"
 fi
 
 # Each check below raises its own notification, deduplicated per day: a stale
-# project.md is worth one notice a day, not one per session opened that day.
+# session summary is worth one notice a day, not one per session opened that day.
 
-# ── Check: project.md freshness ───────────────────────────────────
 PROJECT_MD="${DOCS_DIR}/project.md"
-if [ -f "$PROJECT_MD" ]; then
-    DAYS_OLD=$(_days_since_modified "$PROJECT_MD")
-    if [ "$DAYS_OLD" -gt "$STALE_DAYS" ]; then
-        devteam_notify "warning" "docs.project_stale" "$(_msg \
-            "docs/project.md is ${DAYS_OLD} days old — consider running /devteam:architect to refresh it." \
-            "docs/project.md tem ${DAYS_OLD} dias — considere executar /devteam:architect para atualizá-lo." \
-            "docs/project.md tiene ${DAYS_OLD} días — considera ejecutar /devteam:architect para actualizarlo.")" \
-            "$DAY_TTL" "docs.project_stale:${TODAY_KEY}"
-    fi
-fi
 
 # ── Check: session-summary.md staleness ───────────────────────────
 # Portable record (ADR-0013): resolved through MEMORY_DIR, not USER_DATA_DIR.
@@ -383,9 +357,9 @@ if [ -f "$SESSION_SUMMARY" ]; then
         DAYS_SINCE=$(_days_since_date_str "$LAST_DATE")
         if [ "$DAYS_SINCE" -gt "$STALE_DAYS" ]; then
             devteam_notify "warning" "docs.session_summary_stale" "$(_msg \
-                "The session summary's last entry is ${DAYS_SINCE} days old — this project may be inactive, or the summary needs updating." \
-                "A última entrada do session summary tem ${DAYS_SINCE} dias — o projeto pode estar inativo, ou o resumo precisa ser atualizado." \
-                "La última entrada del session summary tiene ${DAYS_SINCE} días — el proyecto puede estar inactivo, o el resumen necesita actualizarse.")" \
+                "It has been ${DAYS_SINCE} days since the last Session Summary entry, update it when you can." \
+                "Faz ${DAYS_SINCE} dias desde a última entrada no Session Summary, atualize-o quando puder." \
+                "Hace ${DAYS_SINCE} días desde la última entrada del Session Summary, actualízalo cuando puedas.")" \
                 "$DAY_TTL" "docs.session_summary_stale:${TODAY_KEY}"
         fi
     fi
@@ -407,32 +381,19 @@ case "$_SS_SOURCE" in
         ;;
 esac
 
-# ── Check: health check staleness ─────────────────────────────────
-LAST_HEALTH_CHECK="$(state_get last_health_check "$STATE_FILE")"
-if [ -n "$LAST_HEALTH_CHECK" ]; then
-    HC_DATE=$(printf '%s' "$LAST_HEALTH_CHECK" | grep -oE "[0-9]{4}-[0-9]{2}-[0-9]{2}" | head -1)
-    if [ -n "$HC_DATE" ]; then
-        DAYS_SINCE_HC=$(_days_since_date_str "$HC_DATE")
-        if [ "$DAYS_SINCE_HC" -gt "$STALE_DAYS" ]; then
-            devteam_notify "warning" "health_check.stale" "$(_msg \
-                "The last /devteam:health-check was ${DAYS_SINCE_HC} days ago — run it to catch drift (broken links, stale config, missing scripts)." \
-                "O último /devteam:health-check foi há ${DAYS_SINCE_HC} dias — execute-o para detectar desvios (links quebrados, configuração desatualizada, scripts ausentes)." \
-                "El último /devteam:health-check fue hace ${DAYS_SINCE_HC} días — ejecútalo para detectar desvíos (enlaces rotos, configuración desactualizada, scripts faltantes).")" \
-                "$DAY_TTL" "health_check.stale:${TODAY_KEY}"
-        fi
-    fi
-else
-    # No marker at all: either never run, or an install that predates this
-    # check. Only nag once things are otherwise in motion (a project.md or
-    # session-summary.md already exists) — a brand-new install already gets
-    # a setup flow and doesn't need a second, redundant prompt.
-    if [ -f "$PROJECT_MD" ] || [ -f "$SESSION_SUMMARY" ]; then
-        devteam_notify "warning" "health_check.never" "$(_msg \
-            "No /devteam:health-check has been recorded for this project — run it once to verify the installation." \
-            "Nenhum /devteam:health-check foi registrado para este projeto — execute-o uma vez para verificar a instalação." \
-            "No se ha registrado ningún /devteam:health-check para este proyecto — ejecútalo una vez para verificar la instalación.")" \
-            "$DAY_TTL" "health_check.never:${TODAY_KEY}"
-    fi
+# ── Check: health check never run ─────────────────────────────────
+# `last_health_check` is written by /devteam:health-check and by `devteam doctor`
+# (the desktop app's Health check button runs the latter). Only nag once the
+# project is in motion (a project.md or session-summary.md already exists) — a
+# brand-new install already gets a setup flow. A click on this notice opens the
+# project in the desktop app and starts the check there (ADR-0078).
+if [ -z "$(state_get last_health_check "$STATE_FILE")" ] \
+    && { [ -f "$PROJECT_MD" ] || [ -f "$SESSION_SUMMARY" ]; }; then
+    devteam_notify "warning" "health_check.never" "$(_msg \
+        "The health check has never been run on this project! Click here to run it." \
+        "Nunca foi executado o health check no projeto! Clique aqui para executar." \
+        "¡Nunca se ejecutó el health check en el proyecto! Haz clic aquí para ejecutarlo.")" \
+        "$DAY_TTL" "health_check.never:${TODAY_KEY}"
 fi
 
 # ── Structure upgrade available ───────────────────────────────────
@@ -461,5 +422,49 @@ if [ -f "${SCRIPT_DIR}/../lib/devteam/branch_overlap.py" ] && command -v python3
             "${SCRIPT_DIR}/../lib" refresh "$PROJECT_ROOT" "$STATE_DIR" </dev/null >/dev/null 2>&1 &
     ) >/dev/null 2>&1
 fi
+
+# ── Docker stack hint (docker integration, F7) ───────────────────
+# One or two lines about this project's running Compose stacks, queued on the context-hints channel
+# (ADR-0048) and delivered with the first prompt on every provider. Only when `devteam` and `docker` are
+# on PATH and the root holds a compose file. `status --hint` carries its own 2 s deadline; this wait is
+# a second bound, and the output goes to a file so a stray child can never hold the hook open.
+# Any failure prints nothing and leaves the exit status alone.
+_dta_docker_hint() {
+    command -v devteam >/dev/null 2>&1 && command -v docker >/dev/null 2>&1 || return 0
+    local f found=""
+    for f in compose.yaml compose.yml docker-compose.yml docker-compose.yaml; do
+        [ -f "${PROJECT_ROOT}/${f}" ] && found="$f" && break
+    done
+    [ -n "$found" ] || return 0
+    # shellcheck source=scripts/hooks/lib/context-hints.sh
+    . "${SCRIPT_DIR}/lib/context-hints.sh" 2>/dev/null || return 0
+    local session
+    session="$(devteam_hints_session_id "${_SS_PAYLOAD:-}")"
+    [ -n "$session" ] || return 0
+    local out pid i=0 line count=0
+    out="$(mktemp 2>/dev/null)" || return 0
+    devteam docker status --hint --path "$PROJECT_ROOT" </dev/null >"$out" 2>/dev/null &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 30 ]; do
+        sleep 0.1 2>/dev/null || sleep 1
+        i=$(( i + 1 ))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+        kill "$pid" 2>/dev/null
+        rm -f "$out"
+        return 0
+    fi
+    wait "$pid" 2>/dev/null
+    (
+        cd "$PROJECT_ROOT" 2>/dev/null || exit 0
+        while IFS= read -r line && [ "$count" -lt 2 ]; do
+            devteam_hints_enqueue "$session" "$line"
+            count=$(( count + 1 ))
+        done < "$out"
+    ) 2>/dev/null
+    rm -f "$out"
+    return 0
+}
+_dta_docker_hint 2>/dev/null || true
 
 exit 0

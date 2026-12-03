@@ -39,6 +39,6 @@ For each tool still missing, load `skills/devops/tool-installers/SKILL.md` and t
 
 ---
 
-## Step 4 — graphify follow-up
+## Step 4 — codegraph follow-up
 
-If `graphify` ended `installed` or `already present` and the project has no `.dev-team-agents/plugin-settings/graphify.json`, hand off to `skills/devops/graphify-setup/SKILL.md` starting at its Step 3 (enable the plugin, detect paths, `.gitignore`, first build, `CLAUDE.md` injection).
+If `codegraph` ended `installed` or `already present` and the project has no `.dev-team-agents/plugin-settings/codegraph.json`, hand off to `skills/devops/codegraph-setup/SKILL.md` starting at its Step 2 (enable the plugin, build the index, restart the agent session).

@@ -53,6 +53,7 @@ _HANDBACK_FAILED = ("failed", "killed", "error")
 
 #: Characters a span's ``last_output`` keeps: a one-line excerpt of the agent's report, never the report.
 LAST_OUTPUT_MAX = 140
+PROMPT_EXCERPT_MAX = 120
 #: Raw report characters :func:`last_output` looks at, and kept text it gathers before cutting: the
 #: excerpt is the report's head, so the rest is never scanned (a report can be megabytes).
 _LAST_OUTPUT_SCAN = 64 * 1024
@@ -178,6 +179,42 @@ def _findings(value):
     return found[-1] if found else None
 
 
+def _finding_details(value):
+    """Optional validated review details; malformed legacy text remains count-only."""
+    details = []
+    for item in review_triggers.finding_details(tasks.agent_report(value)):
+        title = tasks.clean_line(item.get("title"), 240)
+        if title is None:
+            continue
+        clean = {"severity": item["severity"], "disposition": item["disposition"], "title": title}
+        for key in ("id", "location"):
+            excerpt = tasks.clean_line(item.get(key), 240)
+            if excerpt is not None:
+                clean[key] = excerpt
+        details.append(clean)
+    return details
+
+
+def _safe_finding_details(value):
+    """Re-sanitize stored details when reading old or manually edited trace files."""
+    if not isinstance(value, list):
+        return []
+    details = []
+    for item in value[:50]:
+        if not isinstance(item, dict) or item.get("severity") not in ("BLOCKING", "SUGGESTION", "NITPICK", "QUESTION"):
+            continue
+        if item.get("disposition") not in ("open", "unknown", "resolved", "deferred", "not_done"):
+            continue
+        clean = {"severity": item["severity"], "disposition": item["disposition"]}
+        for key in ("id", "title", "location"):
+            excerpt = tasks.clean_line(item.get(key), 240)
+            if excerpt is not None:
+                clean[key] = excerpt
+        if "id" in clean and "title" in clean:
+            details.append(clean)
+    return details
+
+
 def _report_text(value, depth=0):
     """The prose of an agent's report in a tool result: Claude's ``content`` text parts, opencode's
     ``<task_result>``, a Codex final message; ``""`` when there is none."""
@@ -293,9 +330,10 @@ def _event(payload):
         return provider, "end", {"id": use_id, "status": "failed"}
     report = payload.get("tool_response") or payload.get("tool_output") or payload.get("output")
     findings = _findings(report)
+    details = _finding_details(report)
     if provider == "opencode":
         return provider, "end", {
-            "id": use_id, "status": "completed", "findings": findings, "last_output": last_output(report),
+            "id": use_id, "status": "completed", "findings": findings, "finding_details": details, "last_output": last_output(report),
             "agent_id": tasks.id_text(payload.get("agent_session_id")),
             "usage": usage.from_payload(payload.get("agent_usage")),
             "model": payload.get("agent_model") if isinstance(payload.get("agent_model"), str) else None,
@@ -305,18 +343,22 @@ def _event(payload):
     if launched:
         return provider, "background", body
     body["findings"] = findings
+    body["finding_details"] = details
     body["last_output"] = last_output(report)
     return provider, "end", dict(body, status="completed")
 
 
 def _turn_of(root, project_id, session_id, spans):
-    """``(turn_at, command)`` of the session's current turn; the last span's when the turn was injected."""
+    """Current turn data, retaining only an explicitly recorded user prompt excerpt."""
     record = tasks.record_path(root, project_id, session_id)
     started, excerpt = tasks.current_turn(record) if record is not None else (None, "")
     if started is None:
         last = max((s for s in spans if s.get("turn_at")), key=lambda s: s["turn_at"], default=None)
-        return (last["turn_at"], last.get("command")) if last else (None, None)
-    return started, command_usage.invocation(excerpt)
+        if last:
+            return (last["turn_at"], last.get("command"), last.get("prompt_excerpt"),
+                    last.get("prompt_origin") if last.get("prompt_origin") in ("user", "model", "unknown") else "unknown")
+        return (None, None, None, "unknown")
+    return started, command_usage.invocation(excerpt), tasks.clean_line(excerpt, PROMPT_EXCERPT_MAX), "user"
 
 
 #: The tree this module runs from; its version is the harness that produced the trace.
@@ -405,6 +447,7 @@ def _settle_v2(trace, transcript, now):
     for span, answer in pairs:
         _end(span, "completed", max(span["started_at"], min(now, answer["at"] or now)))
         span["findings"] = _findings(answer["text"])
+        span["finding_details"] = _finding_details(answer["text"])
         span["last_output"] = last_output(answer["text"])
 
 
@@ -428,9 +471,9 @@ def _apply(trace, provider, op, body, owner, turn, now, transcript):
         spans.append({
             "id": body["id"], "agent": body["agent"], "kind": body["kind"], "owner": owner,
             "agent_id": None, "background": body["background"],
-            "turn_at": turn[0], "command": turn[1],
+            "turn_at": turn[0], "command": turn[1], "prompt_excerpt": turn[2], "prompt_origin": turn[3],
             "started_at": now, "ended_at": None, "status": "running",
-            "model": None, "usage": None, "tool_uses": None, "duration_ms": None, "findings": None,
+            "model": None, "usage": None, "tool_uses": None, "duration_ms": None, "findings": None, "finding_details": [],
             "last_output": None,
         })
         if provider == "codex":
@@ -448,7 +491,7 @@ def _apply(trace, provider, op, body, owner, turn, now, transcript):
     span = _find(spans, body["id"])
     if span is None:
         return False
-    for key in ("agent_id", "agent_path", "model", "duration_ms", "tool_uses", "usage", "findings", "last_output"):
+    for key in ("agent_id", "agent_path", "model", "duration_ms", "tool_uses", "usage", "findings", "finding_details", "last_output"):
         if body.get(key) is not None:
             span[key] = body[key]
     if op == "ref" and body.get("agent_path"):
@@ -558,6 +601,7 @@ def settle(root, payload, now=None):
                         _end(span, status, max(span["started_at"], min(now, report["at"])))
                         if report.get("markers"):
                             span["findings"] = report["markers"][-1]
+                        span["finding_details"] = _finding_details(report.get("text"))
                         span["last_output"] = last_output(report.get("text"))
             if provider == "codex":
                 _settle_v2(trace, transcript, now)
@@ -626,6 +670,7 @@ def _node(span, now):
         "duration_s": max(0, int(end) - int(span.get("started_at") or end)),
         "duration_ms": span.get("duration_ms"), "tool_uses": span.get("tool_uses"),
         "model": _safe(span.get("model")), "usage": span.get("usage"), "findings": span.get("findings"),
+        "finding_details": _safe_finding_details(span.get("finding_details")),
         # Read back as data: the stored excerpt is re-redacted and re-capped, never trusted.
         "last_output": _excerpt(span.get("last_output")),
         "tokens": own, "subtree_tokens": own, "usage_complete": span.get("usage") is not None, "children": [],
@@ -668,7 +713,9 @@ def build(trace, now=None):
     turns = {}
     for span in roots:
         key = span.get("turn_at")
-        turn = turns.setdefault(key, {"turn_at": key, "command": _safe(span.get("command")), "spans": []})
+        turn = turns.setdefault(key, {"turn_at": key, "command": _safe(span.get("command")),
+                                     "prompt_excerpt": tasks.clean_line(span.get("prompt_excerpt"), PROMPT_EXCERPT_MAX),
+                                     "prompt_origin": span.get("prompt_origin") if span.get("prompt_origin") in ("user", "model", "unknown") else "unknown", "spans": []})
         turn["command"] = turn["command"] or _safe(span.get("command"))
         node = nodes[id(span)]
         total(node)

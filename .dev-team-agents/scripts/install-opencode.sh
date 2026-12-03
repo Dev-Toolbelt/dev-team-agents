@@ -153,6 +153,12 @@ if [[ $LIST_TARGETS -eq 1 ]]; then
   cat "$TARGETS" >&3
   exit 0
 fi
+# Run by hand: never under a workflow run (ADR-0073 section 3). `devteam bind` passes
+# --owned and has asked already. A --dry-run is refused too: it creates the provider's
+# directories, and a directory that appears is a change the run sees.
+if [[ -z "$OWNED_FILE" ]]; then
+  po_refuse_while_workflow_runs install-opencode "$SCRIPT_DIR" "$PROJECT_ROOT"
+fi
 po_require_inside opencode "$PROJECT_ROOT" .opencode .opencode/agents .opencode/skills .opencode/plugins .opencode/opencode.json
 po_guard "$PROJECT_ROOT" "$SOURCE_DIR" opencode "$OWNED_FILE" "$TARGETS" "$ADOPT" "$DRY_RUN"
 

@@ -1,7 +1,12 @@
 """The provider-native "ask" rules that put an external write before the user.
 
-Two commands are covered: a write through `devteam integration call`, and `devteam workflow run`
-(ADR-0073), which creates a GitHub repository and pushes through the stored token. The other
+Several kinds of command are covered: a write through `devteam integration call`, `devteam workflow run`
+(ADR-0073), which creates a GitHub repository and pushes through the stored token, the four Docker
+writes of ADR-0081 (`devteam docker stop`, `docker clean --apply`, `docker up --apply` and `docker down`,
+which stop, remove and start containers), `devteam git cleanup --apply` (ADR-0084),
+`devteam docker map --apply` (ADR-0085) and `devteam workflow answer` (ADR-0086), which records the
+user's approval of a workflow step. A Docker read (`status`, `logs`, `doctor`), a `clean` preview and
+an `up` preview match no rule. The other
 workflow subcommands never prompt: `list`, `preflight`, `status` and `artifact` only read, and
 `export` writes one local file where the user said, with no effect outside this machine.
 
@@ -42,6 +47,20 @@ WRITE_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 CALL_PREFIX = "devteam integration call"
 ALLOW_WRITE_FLAG = "--allow-write"
 WORKFLOW_RUN_PREFIX = "devteam workflow run"
+#: The Docker writes (ADR-0081). `clean` and `up` without `--apply` are previews and match nothing.
+DOCKER_STOP_PREFIX = "devteam docker stop"
+DOCKER_CLEAN_APPLY_PREFIX = "devteam docker clean --apply"
+DOCKER_UP_APPLY_PREFIX = "devteam docker up --apply"
+DOCKER_DOWN_PREFIX = "devteam docker down"
+DOCKER_WRITE_PREFIXES = (DOCKER_STOP_PREFIX, DOCKER_CLEAN_APPLY_PREFIX, DOCKER_UP_APPLY_PREFIX, DOCKER_DOWN_PREFIX)
+#: Two more local writes (ADR-0084, ADR-0085). `git cleanup --apply` deletes branches and worktrees and, through
+#: the connected GitHub integration, merged remote branches; `docker map --apply` writes the committed
+#: `project.json`. Without `--apply` both only preview or read and match nothing.
+GIT_CLEANUP_APPLY_PREFIX = "devteam git cleanup --apply"
+DOCKER_MAP_APPLY_PREFIX = "devteam docker map --apply"
+#: `workflow answer` records the user's approval of a workflow step (ADR-0086): only the user may give it.
+WORKFLOW_ANSWER_PREFIX = "devteam workflow answer"
+LOCAL_WRITE_PREFIXES = (GIT_CLEANUP_APPLY_PREFIX, DOCKER_MAP_APPLY_PREFIX, WORKFLOW_ANSWER_PREFIX)
 #: The workflow subcommands no rule matches. `export` is not read-only; see the module docstring.
 UNPROMPTED_WORKFLOW = ("list", "preflight", "status", "artifact", "export")
 
@@ -52,7 +71,12 @@ def is_canonical_workflow_run(argv):
     The same reasoning as :func:`integrations.is_canonical_call`: the rules match the command
     text, and Codex's only by prefix, so the form they match is the only one the CLI runs.
     """
-    return list(argv[:2]) == WORKFLOW_RUN_PREFIX.split()[1:]
+    return is_canonical_workflow(argv, "run")
+
+
+def is_canonical_workflow(argv, subcommand):
+    """True when ``argv`` (the words after ``devteam``) starts ``workflow <subcommand>``."""
+    return list(argv[:2]) == ["workflow", subcommand]
 
 
 def command_patterns():
@@ -62,6 +86,9 @@ def command_patterns():
     patterns.append("{} * {} *".format(CALL_PREFIX, ALLOW_WRITE_FLAG))
     patterns.append(WORKFLOW_RUN_PREFIX)
     patterns.append("{} *".format(WORKFLOW_RUN_PREFIX))
+    for prefix in DOCKER_WRITE_PREFIXES + LOCAL_WRITE_PREFIXES:
+        patterns.append(prefix)
+        patterns.append("{} *".format(prefix))
     return patterns
 
 
@@ -206,6 +233,9 @@ def codex_rules(callable_names):
         CODEX_RULES_MARKER + " Rewritten on every install and sync: edits here are lost.",
         "# A write through `devteam integration call` asks the user first. Reads are not matched.",
         "# So does `devteam workflow run` (ADR-0073); the other workflow subcommands are not matched.",
+        "# So do `devteam docker stop`, `clean --apply`, `up --apply` and `down` (ADR-0081); every other docker",
+        "# subcommand, and a `clean` or `up` without `--apply`, is not matched.",
+        "# So do `devteam git cleanup --apply` (ADR-0084) and `devteam docker map --apply` (ADR-0085); their previews are not matched.",
         "",
     ]
     for name in names:
@@ -238,6 +268,32 @@ def codex_rules(callable_names):
         ")",
         "",
     ]
+    for prefix, why, match, not_match in (
+        (DOCKER_STOP_PREFIX, "Stopping this project's Docker stack stops its running containers, which needs your approval.",
+         "devteam docker stop --json", ("devteam docker status", "devteam docker logs web")),
+        (DOCKER_CLEAN_APPLY_PREFIX, "Applying a Docker clean force-removes an orphan stack's containers and networks, and with --volumes its volumes, which needs your approval.",
+         "devteam docker clean --apply --json", ("devteam docker clean --orphans", "devteam docker status")),
+        (DOCKER_UP_APPLY_PREFIX, "Applying a Docker up starts this project's compose stack on the local engine, which needs your approval.",
+         "devteam docker up --apply --json", ("devteam docker up --path /example", "devteam docker status")),
+        (DOCKER_DOWN_PREFIX, "Bringing a Docker stack down stops and removes its containers, which needs your approval.",
+         "devteam docker down --project example --json", ("devteam docker status", "devteam docker logs web")),
+        (GIT_CLEANUP_APPLY_PREFIX, "Applying a git cleanup deletes local branches, linked worktrees and, through the GitHub integration, merged remote branches, which needs your approval.",
+         "devteam git cleanup --apply --json", ("devteam git cleanup --path /example", "devteam git branches")),
+        (DOCKER_MAP_APPLY_PREFIX, "Applying a Docker compose mapping writes the committed project.json, which needs your approval.",
+         "devteam docker map --apply --json", ("devteam docker map --path /example", "devteam docker project")),
+        (WORKFLOW_ANSWER_PREFIX, "Answering a workflow approval records your decision for the client project, which only you can give.",
+         "devteam workflow answer approval --choice a --json", ("devteam workflow status", "devteam workflow artifact approval")),
+    ):
+        lines += [
+            "prefix_rule(",
+            "    pattern = {},".format(_starlark(prefix.split())),
+            '    decision = "prompt",',
+            "    justification = {},".format(_starlark(why)),
+            "    match = [{}],".format(_starlark(match)),
+            "    not_match = [{}],".format(", ".join(_starlark(item) for item in not_match)),
+            ")",
+            "",
+        ]
     return "\n".join(lines)
 
 

@@ -44,6 +44,7 @@ import stat
 import subprocess
 import tempfile
 from pathlib import Path
+from html.parser import HTMLParser
 from types import SimpleNamespace
 from xml.etree import ElementTree
 
@@ -795,8 +796,240 @@ class BytesScan:
         shutil.rmtree(str(self.folder), ignore_errors=True)
 
 
+#: ``meta-tags``: the og-image step's head fragment. ``prototype``: the static-site layouts and prototype
+#: (ADR-0086), whose HTML, CSS and JS are checked by ``file_problem``.
+HTML_MODES = ("meta-tags", "prototype")
+#: The policy every prototype page declares, exactly, before any resource in its head. The browser then
+#: refuses whatever the checks below miss: only the page's own files load (``'self'`` and ``file:``, for a
+#: page served or opened from disk), the one web-font stylesheet and its fonts, no request a script can
+#: make, no form post, no plugin, no base rewrite.
+PROTOTYPE_CSP = (
+    "default-src 'none'",
+    "script-src 'self' file:",
+    "style-src 'self' file: https://fonts.googleapis.com",
+    "font-src 'self' file: https://fonts.gstatic.com",
+    "img-src 'self' file:",
+    "frame-src 'self' file:",
+    "connect-src 'none'",
+    "form-action 'none'",
+    "base-uri 'none'",
+    "object-src 'none'",
+)
+#: The one remote resource a prototype may load, from ``shared/fonts.css`` only.
+_FONT_IMPORT = re.compile(r"""@import\s+(?:url\(\s*)?["']https://fonts\.googleapis\.com/css2\?[^"'\s()<>\\]*["']\s*\)?\s*;""")
+_SCHEME = re.compile(r"^([a-z][a-z0-9+.\-]*):", re.I)
+_URL_ATTRS = frozenset(("src", "srcset", "href", "action", "formaction", "poster", "data", "xlink:href",
+                        "background", "ping", "manifest", "cite", "longdesc", "codebase", "archive", "lowsrc",
+                        "dynsrc", "imagesrcset", "itemtype", "profile"))
+_BANNED_TAGS = frozenset(("object", "embed", "base", "frame", "frameset", "applet", "portal", "noembed", "param"))
+_SVG_ANIMATION = frozenset(("set", "animate", "animatemotion", "animatetransform", "discard"))
+_JS_NETWORK = re.compile(
+    r"""\b(?:fetch|eval|importScripts)\s*\(|\b(?:setTimeout|setInterval)\s*\(\s*["'`]|\bnew\s+Function\b|\bFunction\s*\("""
+    r"""|\bimport\s*\(|\bimport\s+[\w{*"']|\bXMLHttpRequest\b|\bWebSocket\b|\bEventSource\b|\bsendBeacon\b"""
+    r"""|\bWebTransport\b|\bRTCPeerConnection\b|https?://|["'`]//[^/\s]""")
+_CSS_ESCAPE = re.compile(r"\\([0-9a-fA-F]{1,6})[ \t\n\r\f]?|\\(.)", re.S)
+_CSS_REMOTE = re.compile(r"""url\(\s*["']?\s*(?:[a-z][a-z0-9+.\-]*:|//)|@import|["']\s*(?:[a-z][a-z0-9+.\-]*:)?//""", re.I)
+
+
+def _text(data):
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    return None if "\x00" in text else text.lstrip("\ufeff")
+
+
+def _css_decoded(text):
+    """CSS with its comments removed and its escapes resolved, the way the browser reads it."""
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+
+    def resolve(match):
+        if match.group(1):
+            try:
+                return chr(int(match.group(1), 16))
+            except (ValueError, OverflowError):
+                return "\ufffd"
+        return match.group(2)
+
+    return _CSS_ESCAPE.sub(resolve, text)
+
+
+def _css_problem(text, rel):
+    text = _css_decoded(text)
+    if rel.replace("\\", "/").endswith("shared/fonts.css"):
+        if len(_FONT_IMPORT.findall(text)) > 1:
+            return "more than one font import"
+        text = _FONT_IMPORT.sub("", text)
+    if _CSS_REMOTE.search(text):
+        return "an import, a url() or a URL outside the project"
+    return None
+
+
+def _js_problem(text):
+    found = _JS_NETWORK.search(text)
+    return "a network call, a remote URL or code built from a string ({})".format(found.group(0)[:30]) if found else None
+
+
+def _url_problem(tag, attribute, value):
+    """Why a URL-valued attribute leaves the project, or None. ``value`` is already entity-decoded."""
+    url = re.sub(r"[\x00-\x20\x7f]", "", value)  # browsers drop these inside a URL
+    if attribute in ("srcset", "imagesrcset"):
+        parts = [part.strip().split(" ")[0] for part in value.split(",") if part.strip()]
+        return next((p for p in (_url_problem(tag, "src", part) for part in parts) if p), None)
+    scheme = _SCHEME.match(url)
+    if url.startswith("//") or url.startswith("\\\\") or url.startswith("/\\") or url.startswith("\\/"):
+        return "a {} on <{}> that leaves the project".format(attribute, tag)
+    if scheme is None:
+        return None
+    if tag == "a" and attribute == "href" and scheme.group(1).lower() in ("https", "mailto", "tel"):
+        return None  # a link the visitor follows, never a resource the page loads
+    return "a {} on <{}> with a {}: URL".format(attribute, tag, scheme.group(1).lower())
+
+
+class _PrototypePage(HTMLParser):
+    """Walks a page the way a browser tokenizes it: entities decoded, every attribute seen."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.problem = None
+        self.in_head = False
+        self.csp = []
+        self.resource_before_csp = False
+        self.raw = None
+
+    def fail(self, why):
+        self.problem = self.problem or why
+
+    def handle_starttag(self, tag, attrs):
+        tag = tag.lower()
+        values = {}
+        for key, value in attrs:
+            values.setdefault(key.lower(), []).append(value or "")
+        first = {key: items[0] for key, items in values.items()}
+        if tag == "head":
+            self.in_head = True
+        if tag in _BANNED_TAGS:
+            self.fail("a <{}> element".format(tag))
+        if tag == "meta":
+            equiv = first.get("http-equiv", "").strip().lower()
+            if equiv == "refresh":
+                self.fail("a meta refresh")
+            if equiv == "content-security-policy":
+                if self.in_head:
+                    self.csp.append(first.get("content", ""))
+                else:
+                    self.fail("a Content-Security-Policy outside the head")
+        elif self.in_head and not self.csp and tag in ("link", "script", "style", "base", "img", "iframe"):
+            self.resource_before_csp = True
+        if tag in _SVG_ANIMATION and first.get("attributename", "").strip().lower() in ("href", "xlink:href", "src"):
+            self.fail("an SVG <{}> that changes a link".format(tag))
+        if tag in ("form", "button", "input") and ("action" in values or "formaction" in values):
+            self.fail("a form that posts somewhere")
+        for key, items in values.items():
+            for value in items:
+                if key == "srcdoc":
+                    self.fail("an <{}> with srcdoc".format(tag))
+                elif key.startswith("on") and _js_problem(value):
+                    self.fail("an event handler with {}".format(_js_problem(value)))
+                elif key == "style" and _css_problem(value, ""):
+                    self.fail("a style attribute with {}".format(_css_problem(value, "")))
+                elif key in _URL_ATTRS and _url_problem(tag, key, value):
+                    self.fail(_url_problem(tag, key, value))
+        if tag in ("script", "style"):
+            self.raw = (tag, [])
+
+    def handle_endtag(self, tag):
+        tag = tag.lower()
+        if tag == "head":
+            self.in_head = False
+        if self.raw and self.raw[0] == tag:
+            body = "".join(self.raw[1])
+            if tag == "script" and _js_problem(body):
+                self.fail("an inline script with {}".format(_js_problem(body)))
+            if tag == "style" and _css_problem(body, ""):
+                self.fail("a style block with {}".format(_css_problem(body, "")))
+            self.raw = None
+
+    def handle_data(self, data):
+        if self.raw:
+            self.raw[1].append(data)
+
+
+def _directives(policy):
+    return sorted(" ".join(part.split()) for part in policy.lower().split(";") if part.strip())
+
+
+def _prototype_html_problem(text):
+    page = _PrototypePage()
+    try:
+        page.feed(text)
+        page.close()
+    except Exception:  # noqa: BLE001 - a page the parser cannot read is not committed
+        return "markup that cannot be parsed"
+    if page.raw:
+        page.handle_endtag(page.raw[0])
+    if page.problem:
+        return page.problem
+    if len(page.csp) != 1 or _directives(page.csp[0]) != _directives("; ".join(PROTOTYPE_CSP)):
+        return "not exactly one Content-Security-Policy meta in the head with: {}".format("; ".join(PROTOTYPE_CSP))
+    if page.resource_before_csp:
+        return "a resource in the head before the Content-Security-Policy meta"
+    return None
+
+
+def file_problem(rel, data, mode):
+    """Why a file of a ``mode`` commit is not acceptable, or None (``html_problem`` for HTML)."""
+    extension = os.path.splitext(rel)[1].lstrip(".").lower()
+    if extension == "html":
+        return html_problem(data, mode)
+    if mode != "prototype" or extension not in ("js", "css"):
+        return None
+    text = _text(data)
+    if text is None:
+        return "an encoding other than UTF-8"
+    return _js_problem(text) if extension == "js" else _css_problem(text, rel)
+_META_LINE = re.compile(
+    r'<meta (?:property|name)="(?P<key>(?:og|twitter):[a-z_:]{1,40})" content="(?P<value>[^"<>\x00-\x1f]*)"[ \t]*/?>')
+_META_URL_KEYS = frozenset(("og:url", "og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src"))
+_META_MAX_LINES = 20
+
+
+def html_problem(data, mode):
+    """Why an HTML file is not an acceptable fragment for ``mode``, or None.
+
+    ``meta-tags`` allows UTF-8 text of at most 20 non-empty lines, each exactly one
+    ``<meta property|name="og:…|twitter:…" content="…">`` tag. The file is pasted into the head of
+    the client's pages, so no script, comment or other element can ride along: the content class
+    excludes quotes, angle brackets and control characters, which leaves a value no way out of its
+    attribute. Every URL-valued property (``og:url``, the image properties) must start with
+    ``https://``.
+
+    ``prototype`` allows a whole page written by a model from client files (ADR-0086): it must carry the
+    ``PROTOTYPE_CSP`` directives, and no element, attribute, inline script or style may load or send
+    anything outside the project. A link the visitor follows (``<a href="https://\u2026">``) is allowed.
+    """
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return "an encoding other than UTF-8"
+    if "\x00" in text:
+        return "an encoding other than UTF-8"
+    if mode == "prototype":
+        return _prototype_html_problem(text.lstrip("\ufeff"))
+    lines = [line.strip() for line in text.lstrip("\ufeff").splitlines() if line.strip()]
+    if not lines or len(lines) > _META_MAX_LINES:
+        return "no meta tags or more than {} lines".format(_META_MAX_LINES)
+    for line in lines:
+        found = _META_LINE.fullmatch(line)
+        if not found:
+            return "a line that is not a single og: or twitter: meta tag"
+        if found["key"] in _META_URL_KEYS and not found["value"].startswith("https://"):
+            return "a {} value that is not an https URL".format(found["key"])
+    return None
+
+
 def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_bytes=None, forbid_copies_of=None,
-                 max_files=None, max_text_bytes=None):
+                 max_files=None, max_text_bytes=None, html=None):
     """Commit exactly the files under ``paths`` (project-relative) and push that one commit.
 
     Returns ``{"committed", "pushed", "skipped", "error"}``. A failed push does not raise: the
@@ -807,6 +1040,8 @@ def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_byte
     committed. Filters, per file: symlinks, hard-linked files, extensions outside
     ``allow_extensions``, files over ``max_file_bytes`` (``max_text_bytes`` for Markdown),
     byte-for-byte copies of any file under ``forbid_copies_of``, SVGs that are not plain drawings,
+    HTML files that are not plain meta tags when ``html="meta-tags"``, and with ``html="prototype"``
+    HTML, JS and CSS that load or send anything outside the project (``file_problem``),
     git-ignored files and files gitleaks flags. More than ``max_files`` files, a missing gitleaks or
     changes somebody else staged commit nothing (fail closed).
     """
@@ -852,6 +1087,9 @@ def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_byte
             skip(rel, "is a copy of a protected file")
         elif extension == "svg" and svg_problem(data):
             skip(rel, "is an SVG with {}".format(svg_problem(data)))
+        elif html and file_problem(rel, data, html):
+            skip(rel, "is {} file with {}".format("an HTML" if extension == "html" else "a " + extension.upper(),
+                                                  file_problem(rel, data, html)))
         else:
             chosen.append((rel, data))
     if not chosen:

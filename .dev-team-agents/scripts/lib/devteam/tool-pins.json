@@ -282,20 +282,50 @@
       "_platform_note": "semgrep has no supported native Windows build; there it is skipped with a pointer at WSL or Docker"
     },
     {
-      "name": "graphify",
-      "binary": "graphify",
-      "version": "0.4.14",
-      "purpose": "knowledge-graph code navigation",
-      "kind": "python",
-      "package": "graphifyy",
-      "python_min": [
-        3,
-        10
-      ],
-      "requires": [
-        "jq"
-      ],
-      "_package_note": "the PyPI distribution is `graphifyy` (double y); `graphify` on PyPI and npm is a different project"
+      "name": "codegraph",
+      "binary": "codegraph",
+      "version": "1.6.5",
+      "purpose": "code knowledge graph served to agents over MCP",
+      "kind": "bundle",
+      "assets": {
+        "darwin-arm64": {
+          "url": "https://github.com/colbymchenry/codegraph/releases/download/v1.6.5/codegraph-darwin-arm64.tar.gz",
+          "sha256": "a68d71e1fd9f925b7c319a6c81cf473a28717975dccf0a3ee6d80572ca275fef",
+          "format": "tar.gz",
+          "entry": "bin/codegraph"
+        },
+        "darwin-x64": {
+          "url": "https://github.com/colbymchenry/codegraph/releases/download/v1.6.5/codegraph-darwin-x64.tar.gz",
+          "sha256": "7f5d6f8bd190687d368052ba469fc9d6b7514338d2306ec435ac5e27ec2c1d3e",
+          "format": "tar.gz",
+          "entry": "bin/codegraph"
+        },
+        "linux-arm64": {
+          "url": "https://github.com/colbymchenry/codegraph/releases/download/v1.6.5/codegraph-linux-arm64.tar.gz",
+          "sha256": "e8835b97ef8b1b95c06ef15682d6a7c3465350fefc9d3a447c2a52da1f05247f",
+          "format": "tar.gz",
+          "entry": "bin/codegraph"
+        },
+        "linux-x64": {
+          "url": "https://github.com/colbymchenry/codegraph/releases/download/v1.6.5/codegraph-linux-x64.tar.gz",
+          "sha256": "fc217463ca176eb87247a8506736b9593049513a9bd4e29feffda11d726b3e50",
+          "format": "tar.gz",
+          "entry": "bin/codegraph"
+        },
+        "windows-arm64": {
+          "url": "https://github.com/colbymchenry/codegraph/releases/download/v1.6.5/codegraph-win32-arm64.zip",
+          "sha256": "ac45354fb3040f89af720f45499c86ef2378854cfdc4898a7a9c7d25f2e7d625",
+          "format": "zip",
+          "entry": "bin/codegraph.cmd"
+        },
+        "windows-x64": {
+          "url": "https://github.com/colbymchenry/codegraph/releases/download/v1.6.5/codegraph-win32-x64.zip",
+          "sha256": "1f397851dd9c3f8455c7d13761648307efa2844c200f8696ba570296a5eda70a",
+          "format": "zip",
+          "entry": "bin/codegraph.cmd"
+        }
+      },
+      "_bundle_note": "each archive carries its own Node runtime under one top-level directory; the entry is linked into the bin directory"
     }
   ]
 }

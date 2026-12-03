@@ -116,19 +116,36 @@ class Lock:
         if self._owner_field("host") != socket.gethostname():
             return False
         pid = self._owner_field("pid")
-        if not isinstance(pid, int):
+        # A real process id only: 0 and negative values address a process group to `kill`,
+        # which would answer for a lock no single process holds.
+        if type(pid) is not int or not 0 < pid <= 2 ** 31 - 1:
             return False
-        if os.name == "nt":
-            return _windows_pid_alive(pid)
         try:
+            if os.name == "nt":
+                return _windows_pid_alive(pid)
             os.kill(pid, 0)
         except ProcessLookupError:
             return False
         except PermissionError:
             return True
-        except OSError:
+        except (OSError, OverflowError, ValueError):
+            return False
+        except Exception:  # noqa: BLE001 - an owner file is read on every bind; never a traceback
             return False
         return True
+
+    def holder(self):
+        """``{"pid", "host", "path", "age"}`` of the live process holding this lock, or ``None``
+        (``age`` in seconds since it took the lock).
+
+        ``None`` when the lock is free, when its holder is gone, when it is held from another
+        host (which cannot be asked from here), and for the instant between a holder creating
+        the lock and recording itself. A read: it never takes, breaks or releases the lock.
+        """
+        if not self.path.is_dir() or not self._holder_is_alive():
+            return None
+        return {"pid": self._owner_field("pid"), "host": self._owner_field("host"), "path": str(self.path),
+                "age": self._owner_age()}
 
     def _break_if_stale(self):
         age = self._owner_age()

@@ -19,10 +19,11 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import subprocess
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from . import jsonio
 from .errors import EnvError, UsageError
@@ -363,6 +364,117 @@ def set_layout(root, value):
     jsonio.write_json_atomic(
         project_file(root), data, mode=jsonio.PROJECT_FILE_MODE, dir_mode=None
     )
+    return data
+
+
+#: ``docker.compose_files`` (ADR-0085): committed topology naming the compose files a checkout keeps
+#: outside its root. Optional and additive — ``validate()`` ignores it so a bad value never makes the
+#: whole file unreadable; ``docker.py`` reports it instead (``files_source: "invalid"``).
+COMPOSE_FILE_SUFFIXES = (".yml", ".yaml")
+MAX_COMPOSE_FILES = 20
+
+
+def compose_files_value(data):
+    """The raw ``docker.compose_files`` of a loaded ``project.json``; ``None`` when the key is absent."""
+    block = data.get("docker") if isinstance(data, dict) else None
+    if not isinstance(block, dict):
+        return None
+    return block.get("compose_files")
+
+
+def check_compose_files(root, value):
+    """``(relative paths, absolute paths, reason)`` for a ``docker.compose_files`` value.
+
+    ``reason`` is ``None`` when the mapping is usable, else the first rule it breaks (ADR-0085 rule 2):
+    a non-empty list of relative POSIX paths, none absolute on any platform, none with ``..``; each
+    resolves (realpath) inside the checkout, is a regular file and ends in ``.yml`` or ``.yaml``.
+    """
+    from . import paths
+
+    if not isinstance(value, list) or not value:
+        return [], [], "docker.compose_files must be a non-empty list of paths"
+    if len(value) > MAX_COMPOSE_FILES:
+        return [], [], "docker.compose_files lists more than {} files".format(MAX_COMPOSE_FILES)
+    real_root = os.path.realpath(str(root))
+    relative, absolute = [], []
+    for item in value:
+        if not isinstance(item, str) or not item.strip() or "\0" in item:
+            return [], [], "every compose file must be a non-empty string"
+        if "\\" in item:
+            return [], [], "compose file '{}' must use forward slashes".format(item)
+        if paths.is_absolute_on_any_platform(item) or item.startswith("~"):
+            return [], [], "compose file '{}' must be relative to the project root".format(item)
+        parts = PurePosixPath(item).parts
+        if not parts or ".." in parts:
+            return [], [], "compose file '{}' must stay inside the project".format(item)
+        if not item.lower().endswith(COMPOSE_FILE_SUFFIXES):
+            return [], [], "compose file '{}' must end in .yml or .yaml".format(item)
+        joined = os.path.join(str(root), *parts)
+        real = os.path.realpath(joined)
+        if real != real_root and not real.startswith(real_root.rstrip(os.sep) + os.sep):
+            return [], [], "compose file '{}' resolves outside the project".format(item)
+        if not os.path.isfile(real):
+            return [], [], "compose file '{}' is not a regular file".format(item)
+        norm_item = posixpath.normpath(item)
+        if norm_item in relative:
+            return [], [], "compose file '{}' is listed twice".format(item)
+        relative.append(norm_item)
+        absolute.append(os.path.normpath(joined))
+    return relative, absolute, None
+
+
+def compose_files_mapping(root):
+    """``(state, relative, absolute, reason)`` of the mapping in ``root``'s ``project.json``.
+
+    ``state`` is ``"none"`` (no key, or no readable file), ``"mapped"`` or ``"invalid"``.
+    """
+    try:
+        data = load(root)
+    except (EnvError, OSError):
+        return "none", [], [], None
+    value = compose_files_value(data)
+    if value is None:
+        return "none", [], [], None
+    relative, absolute, reason = check_compose_files(root, value)
+    if reason is not None:
+        return "invalid", [], [], reason
+    return "mapped", relative, absolute, None
+
+
+def set_compose_files(root, files):
+    """Write (or, with ``files=None``, remove) ``docker.compose_files``; every other key is kept.
+
+    Locked and atomic; the file is never committed. Raises ``UsageError`` on an invalid ``files`` list.
+    Returns the written ``project.json`` content.
+    """
+    from .lock import store_lock
+
+    existing = load(root)
+    if existing is None:
+        raise UsageError("{} is not a bound project".format(root))
+    relative = None
+    if files is not None:
+        relative, _absolute, reason = check_compose_files(root, list(files))
+        if reason is not None:
+            raise UsageError(reason, details={"reason": "invalid_mapping"})
+    with store_lock("project-json-" + existing["project_id"]):
+        data = load(root)
+        if data is None:
+            raise UsageError("{} is not a bound project".format(root))
+        block = data.get("docker") if isinstance(data.get("docker"), dict) else {}
+        block = dict(block)
+        if relative is None:
+            block.pop("compose_files", None)
+        else:
+            block["compose_files"] = relative
+        if block:
+            data["docker"] = block
+        else:
+            data.pop("docker", None)
+        validate(data, source=str(project_file(root)))
+        jsonio.write_json_atomic(
+            project_file(root), data, mode=jsonio.PROJECT_FILE_MODE, dir_mode=None
+        )
     return data
 
 

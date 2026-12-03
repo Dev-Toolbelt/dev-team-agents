@@ -126,5 +126,32 @@ else
   echo "install-provider: account check skipped (no gate library and no devteam CLI)" >&2
 fi
 
+# ── workflow run guard (ADR-0073 section 3) ─────────────────────────
+# The delegated installer asks this itself; here it covers a pinned older tarball whose
+# installer predates the question, when this script runs from a tree that has it. Its own
+# tree counts only when this script is a real file outside the project: piped into bash it
+# has no file and the lookup above names the current directory, and a copy saved into the
+# project sits beside whatever the project keeps under lib/. Neither is a tree to load a
+# library from. The first library that has the function answers; one that predates it is
+# passed over.
+_ip_own=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" && -n "$_IP_SELF_DIR" ]]; then
+  _ip_self_real="$(cd "$_IP_SELF_DIR" 2>/dev/null && pwd -P || true)"
+  _ip_cwd_real="$(pwd -P)"
+  case "$_ip_self_real/" in
+    "$_ip_cwd_real"/*) ;;
+    *) if [[ -n "$_ip_self_real" ]]; then _ip_own="$_IP_SELF_DIR"; fi ;;
+  esac
+fi
+for _ip_candidate in "$_ip_own" "$STAGING/scripts"; do
+  [[ -n "$_ip_candidate" && -f "$_ip_candidate/lib/provider-ownership.sh" ]] || continue
+  # shellcheck source=lib/provider-ownership.sh
+  source "$_ip_candidate/lib/provider-ownership.sh"
+  if declare -F po_refuse_while_workflow_runs >/dev/null; then
+    po_refuse_while_workflow_runs install-provider "$_ip_candidate" "$(pwd)"
+    break
+  fi
+done
+
 # ── run the provider installer with --source ────────────────────────
 bash "$INSTALLER" --source "$STAGING" ${INSTALLER_ARGS[@]+"${INSTALLER_ARGS[@]}"}

@@ -59,12 +59,13 @@ TIPS_DIR="${SCRIPT_DIR}/tips"
 SUPPRESS="false"
 USER_LANG="en"
 WARN_PCT=55
-CRIT_PCT=60
+CRIT_PCT=65
 MODEL_MAX_TOKENS=200000
 NO_COMMIT_TURNS=8
 TRANSCRIPT_PATH=""
 TRANSCRIPT_TOKENS=0
 SESSION_ID=""
+SESSION_LABEL=""
 SESSION_HEAD=""
 
 CACHED_PATH="" CACHED_OFFSET=0 CACHED_CONTEXT=0 CACHED_MODEL="" CACHED_REPORTED=0
@@ -80,10 +81,10 @@ SHARED_LIB_DIR="${SCRIPT_DIR}/../../lib"
 if command -v python3 >/dev/null 2>&1; then
     RESULT=$(python3 -I - "$PREFS_FILE" "$PAYLOAD" "$CACHED_PATH" "${CACHED_OFFSET:-0}" "${CACHED_CONTEXT:-0}" \
         "$STATE_FILE" "$SHARED_LIB_DIR" "$CACHED_MODEL" "${CACHED_REPORTED:-0}" \
-        "$CACHED_WINDOW_MODEL" "${CACHED_WINDOW:-0}" <<'PY' 2>/dev/null || true
+        "$CACHED_WINDOW_MODEL" "${CACHED_WINDOW:-0}" "$MAIN_REPO_ROOT" "${STATE_DIR}/notifications.jsonl" <<'PY' 2>/dev/null || true
 import json, sys
 (prefs_file, payload_file, cached_path, cached_offset, cached_context, state_file, lib_dir,
- cached_model, cached_reported, cached_window_model, cached_window) = sys.argv[1:12]
+ cached_model, cached_reported, cached_window_model, cached_window, project_root, queue_file) = sys.argv[1:14]
 try:
     prefs = json.load(open(prefs_file))
 except Exception:
@@ -96,7 +97,7 @@ def s(v):
     return str(v).lower() if isinstance(v, bool) else str(v)
 values = [s(prefs.get(k, d)) for k, d in (
     ("suppress_notifications", False), ("language", "en"),
-    ("context_window_percent_warning", 55), ("context_window_percent_limit", 60))]
+    ("context_window_percent_warning", 55), ("context_window_percent_limit", 65))]
 def num(v):
     try:
         return int(v)
@@ -179,15 +180,33 @@ try:
 except Exception:
     model = ""
     window = num(pref) if num(pref) > 0 else 200000
+# How a context notice names its session (`tasks.label`, ADR-0080): looked up in this same fork,
+# only past the warning level and only while that level's notice is not queued yet, so a Stop
+# that will raise nothing pays nothing for it.
+label = ""
+try:
+    pct = context * 100 // window if window > 0 and context > 0 else 0
+    if pct >= num(values[2]):
+        level = "critical" if pct >= num(values[3]) else "warning"
+        key = '"dedupe_key":"context.{}:{}"'.format(level, state.get("session_id", ""))
+        try:
+            queued = key in open(queue_file, encoding="utf-8").read()
+        except OSError:
+            queued = False
+        if not queued:
+            from devteam import tasks
+            label = tasks.label(project_root, json.load(open(payload_file)))["label"]
+except Exception:
+    label = ""
 print("\x1f".join(values + [str(window), s(prefs.get("session_no_commit_turns", 8)), path, str(offset),
                             str(context), model, str(reported), source,
-                            str(state.get("session_id", "")), str(state.get("session_head", ""))]))
+                            str(state.get("session_id", "")), str(state.get("session_head", "")), label]))
 PY
 )
     if [ -n "$RESULT" ]; then
         IFS=$'\x1f' read -r SUPPRESS USER_LANG WARN_PCT CRIT_PCT MODEL_MAX_TOKENS NO_COMMIT_TURNS \
             TRANSCRIPT_PATH NEW_OFFSET TRANSCRIPT_TOKENS TRANSCRIPT_MODEL REPORTED_WINDOW WINDOW_SOURCE \
-            SESSION_ID SESSION_HEAD <<< "$RESULT"
+            SESSION_ID SESSION_HEAD SESSION_LABEL <<< "$RESULT"
         if [ -n "$TRANSCRIPT_PATH" ]; then
             WINDOW_MODEL=""
             case "$WINDOW_SOURCE" in opencode|catalog|fallback|cached) WINDOW_MODEL="$TRANSCRIPT_MODEL" ;; esac
@@ -235,18 +254,35 @@ else
 fi
 
 CONTEXT_TTL=7200  # a context notice from a session two hours gone is not worth showing
+
 if [ "$PCT_USED" -ge "$CRIT_PCT" ] 2>/dev/null; then
-    devteam_notify "critical" "context.critical" "$(_msg \
-        "Context window at ≈${PCT_USED}%. Run /compact now or start a new session to keep answers reliable." \
-        "Janela de contexto em ≈${PCT_USED}%. Execute /compact agora ou inicie uma nova sessão para manter a qualidade das respostas." \
-        "Ventana de contexto en ≈${PCT_USED}%. Ejecuta /compact ahora o inicia una nueva sesión para mantener la calidad.")" \
-        "$CONTEXT_TTL" "context.critical:${SESSION_ID}"
+    L="${SESSION_LABEL:-}"
+    if [ -n "$L" ]; then
+        MSG="$(_msg \
+            "${L} is at ≈${PCT_USED}% of its context window. Run /compact now or start a new session to keep answers reliable." \
+            "${L} está com a janela de contexto em ≈${PCT_USED}%. Execute /compact agora ou inicie uma nova sessão para manter a qualidade das respostas." \
+            "${L} está con la ventana de contexto en ≈${PCT_USED}%. Ejecuta /compact ahora o inicia una nueva sesión para mantener la calidad.")"
+    else
+        MSG="$(_msg \
+            "Context window at ≈${PCT_USED}%. Run /compact now or start a new session to keep answers reliable." \
+            "Janela de contexto em ≈${PCT_USED}%. Execute /compact agora ou inicie uma nova sessão para manter a qualidade das respostas." \
+            "Ventana de contexto en ≈${PCT_USED}%. Ejecuta /compact ahora o inicia una nueva sesión para mantener la calidad.")"
+    fi
+    devteam_notify "critical" "context.critical" "$MSG" "$CONTEXT_TTL" "context.critical:${SESSION_ID}"
 elif [ "$PCT_USED" -ge "$WARN_PCT" ] 2>/dev/null; then
-    devteam_notify "warning" "context.warning" "$(_msg \
-        "Context window approaching its limit (≈${PCT_USED}%). Consider /compact or a new session." \
-        "A janela de contexto está se aproximando do limite (≈${PCT_USED}%). Considere /compact ou uma nova sessão." \
-        "La ventana de contexto se acerca al límite (≈${PCT_USED}%). Considera /compact o una nueva sesión.")" \
-        "$CONTEXT_TTL" "context.warning:${SESSION_ID}"
+    L="${SESSION_LABEL:-}"
+    if [ -n "$L" ]; then
+        MSG="$(_msg \
+            "${L} is approaching its context window limit (≈${PCT_USED}%). Consider /compact or a new session." \
+            "${L} está com a janela de contexto se aproximando do limite (≈${PCT_USED}%). Considere /compact ou uma nova sessão." \
+            "${L} está con la ventana de contexto cerca del límite (≈${PCT_USED}%). Considera /compact o una nueva sesión.")"
+    else
+        MSG="$(_msg \
+            "Context window approaching its limit (≈${PCT_USED}%). Consider /compact or a new session." \
+            "A janela de contexto está se aproximando do limite (≈${PCT_USED}%). Considere /compact ou uma nova sessão." \
+            "La ventana de contexto se acerca al límite (≈${PCT_USED}%). Considera /compact o una nueva sesión.")"
+    fi
+    devteam_notify "warning" "context.warning" "$MSG" "$CONTEXT_TTL" "context.warning:${SESSION_ID}"
 fi
 
 # ── Uncommitted progress (once per session) ──────────────────────────────────
@@ -257,9 +293,9 @@ if [ "$TURNS" -ge "$NO_COMMIT_TURNS" ] 2>/dev/null; then
     if [ -n "$SESSION_HEAD" ] && [ "$SESSION_HEAD" = "$(git rev-parse HEAD 2>/dev/null)" ] \
         && [ -n "$(git status --porcelain 2>/dev/null | head -1)" ]; then
         devteam_notify "info" "session.uncommitted" "$(_msg \
-            "${TURNS} turns of work this session and no commit yet. Consider committing so the progress is not lost." \
-            "${TURNS} turnos de trabalho nesta sessão e nenhum commit. Considere commitar para não perder o progresso." \
-            "${TURNS} turnos de trabajo en esta sesión y ningún commit. Considera hacer commit para no perder el progreso.")" \
+            "You ran ${TURNS} actions and have not committed them yet, consider making a commit." \
+            "Você executou ${TURNS} ações e ainda não commitou elas, considere fazer um commit." \
+            "Ejecutaste ${TURNS} acciones y aún no las has commiteado, considera hacer un commit.")" \
             "$CONTEXT_TTL" "session.uncommitted:${SESSION_ID}"
     fi
 fi

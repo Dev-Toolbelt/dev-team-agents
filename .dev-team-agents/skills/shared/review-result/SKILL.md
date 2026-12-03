@@ -28,12 +28,28 @@ The last line of the final report of any review or QA pass is exactly:
 - A routing-only pass (`code-reviewer` in router mode, which only delegates) emits no marker: the specialists it spawns each emit theirs.
 - Do not emit it from a pass that is not a review or QA of work done (planning, implementation, docs).
 
+### Optional Canvas detail signal
+
+Before the final marker, a reviewer may add one machine-readable comment for the local Canvas:
+
+```
+<!-- review-details: {"findings":[{"id":"reviewer:1","severity":"BLOCKING","disposition":"open","title":"Specific title","location":"path:line"}]} -->
+```
+
+`id`, `severity`, `disposition`, and `title` are required. `id` is stable: a re-review that
+changes a finding to `resolved`, `deferred`, or `not_done` must reuse the original id rather than
+create a disconnected row. Severity is exactly `BLOCKING`, `SUGGESTION`, `NITPICK`, or `QUESTION`;
+disposition is exactly `open`, `unknown`, `resolved`, `deferred`, or `not_done`. This signal is optional and
+never replaces the final `review-result` marker. `N` equals only the detail rows whose disposition
+is `open` or `unknown`; historical `resolved`, `deferred`, and `not_done` rows do not increase it.
+
 ## Findings Table
 
 The closing index of a review or QA report: one row per finding the report raised, placed before
 the **Ran on:** table. It does not replace the agent's own report sections — it indexes them, so
 the marker can count them and the [Review Loop](#review-loop) can compare rounds. `N` in the marker
-is the number of rows.
+is the number of current actionable rows. Historical lifecycle outcomes (`resolved`, `deferred`,
+`not_done`) appear only in the optional Canvas detail signal and retain their stable ids.
 
 | # | Severity | Finding | Location | Evidence |
 |---|----------|---------|----------|----------|

@@ -211,7 +211,7 @@ uc_is_suppressed() {
 # Routes to the notification queue (scripts/hooks/lib/notify.sh) — the boxed
 # stdout banner this used to print reached the model, never the user. Both an
 # applied and an available update are `info`: news, not a problem. The message
-# carries both versions, so it is its own dedupe key: the same "2.48 → 2.49" is
+# carries the new version, so it is its own dedupe key: the same release is
 # raised once, not on every session until the user acts.
 #
 # An available update ignores level-based suppression and is silenced only by
@@ -240,38 +240,25 @@ uc_is_bound() {
 }
 
 # uc_message <updated|available> <lang> <current> <latest>
+# <current> is accepted for the callers' sake and no longer shown. The desktop app is the only place a notification reaches the user, and a click on
+# `update.available` opens its update banner, whose button runs `devteam update`
+# (ADR-0078). The message therefore names no command: `update.sh` refuses to run in
+# a bound project (ADR-0071), and the app runs the right one.
 uc_message() {
-    local kind="$1" lang="$2" current="${3#v}" latest="${4#v}"
+    local kind="$1" lang="$2" latest="${4#v}"
     if [ "$kind" = "updated" ]; then
         case "$lang" in
-            pt-BR|pt*) printf '%s' "dev-team-agents atualizado para $latest. Execute um health check para verificar: \"Faça um health check neste projeto\"." ;;
-            es*)       printf '%s' "dev-team-agents actualizado a $latest. Ejecuta un health check para verificar: \"Haz un health check en este proyecto\"." ;;
-            *)         printf '%s' "dev-team-agents updated to $latest. Run a health check to verify: \"Run a health check on this project\"." ;;
+            pt-BR|pt*) printf '%s' "App atualizado para $latest!" ;;
+            es*)       printf '%s' "¡App actualizada a $latest!" ;;
+            *)         printf '%s' "App updated to $latest!" ;;
         esac
         return 0
     fi
-    # A v3-bound project is updated by the CLI; `update.sh` refuses to run there
-    # (scripts/lib/bound-project-guard.sh), so naming it would send the user to a
-    # command that only prints this same advice back. Auto-update does not apply
-    # there either (uc_perform_auto_update refuses, ADR-0071), so the line that
-    # advertises it is left out rather than naming a switch that changes nothing.
-    local run="bash .dev-team-agents/scripts/update.sh" auto="update.sh --enable-auto"
-    local root
-    root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-    if uc_is_bound "$root/.dev-team-agents"; then
-        run="devteam update"
-        auto=""
-    fi
-    local head_line run_label
     case "$lang" in
-        pt-BR|pt*) head_line="Atualização disponível: $current → $latest"; run_label="Execute" ;;
-        es*)       head_line="Actualización disponible: $current → $latest"; run_label="Ejecuta" ;;
-        *)         head_line="Update available: $current → $latest"; run_label="Run" ;;
+        pt-BR|pt*) printf '%s' "Versão $latest disponível! Clique aqui para atualizar." ;;
+        es*)       printf '%s' "¡Versión $latest disponible! Haz clic aquí para actualizar." ;;
+        *)         printf '%s' "Version $latest available! Click here to update." ;;
     esac
-    printf '%s\n %s: %s' "$head_line" "$run_label" "$run"
-    if [ -n "$auto" ]; then
-        printf '\n Auto-update: %s' "$auto"
-    fi
 }
 
 # ── Auto-update ───────────────────────────────────────────────────────────────
@@ -310,7 +297,7 @@ uc_perform_auto_update() {
     # A v3-bound project is never auto-updated from a hook (ADR-0071). The
     # installer fetched below is the v2 one: it replaces `.dev-team-agents/`
     # wholesale, bind pointers and `project.json` included. Returning 1 sends
-    # the caller down its "update available" branch, which names `devteam update`.
+    # the caller down its "update available" branch (the app's banner runs `devteam update`).
     # Checked before the fetch library is sourced, so nothing is downloaded. The
     # current directory is checked too: it is where the installer would write,
     # and with no <install_dir> argument the fallback above resolves to wherever

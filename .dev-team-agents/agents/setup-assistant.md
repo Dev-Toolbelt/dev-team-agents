@@ -106,12 +106,10 @@ Ask all relevant questions in a single message:
 
 **Language preference (FIRST_RUN only, or REFRESH if the field is absent):** ask which language agents should converse in (documents and technical output stay English) only when `.dev-team-agents/resolved/preferences.json` has no `language` field. Follow `skills/shared/user-preferences/SKILL.md` for the schema, the language policy, and how to seed or backfill the file from `.dev-team-agents/scripts/lib/preferences-defaults.json` without overwriting existing values.
 
-**Graphify (ask last):** tell the user Graphify builds a knowledge graph of the codebase — typically **60–80% fewer tokens**, faster responses, richer cross-session context — then ask "Set up Graphify now?" via `AskUserQuestion` [Yes, No].
+**CodeGraph (ask last):** tell the user CodeGraph indexes the codebase into a local code graph that agents query over MCP instead of reading files — fewer tokens, always current — then ask "Set up CodeGraph now?" via `AskUserQuestion` [Yes, No].
 
-- **Yes** → load `skills/devops/graphify-setup/SKILL.md` and follow its setup steps
-- **No** → reply: *"Whenever you change your mind, say: 'Set up Graphify for this project'."*
-
-Record as `GRAPHIFY: [enabled|disabled]`.
+- **Yes** → run `devteam tools install codegraph`, then load `skills/devops/codegraph-setup/SKILL.md` and follow its steps
+- **No** → reply: *"Whenever you change your mind, say: 'Set up CodeGraph for this project'."*
 
 ---
 
@@ -129,12 +127,6 @@ Load `skills/shared/auto-routing/SKILL.md` for the template and fill in the valu
 
 ---
 
-### Step 5b — Context Navigation Section (Graphify only)
-
-If Graphify was enabled, append to CLAUDE.md (if absent): a `## Context Navigation (Graphify)` section with the 3-Layer Query Rule (graph.json → `docs/` → raw source) and the rebuild note (`devteam plugin run graphify rebuild` — never `graphify update .` directly; at session end only when the plugin's `auto_refresh` setting is on).
-
----
-
 ### Step 6 — Generate Project Docs
 
 Load `skills/shared/docs-templates/SKILL.md` for the templates and the Source Synthesis Rule; use real scan data. Its § Docs Layout on Setup decides layout and file list: a **new** project records `docs_layout: gated` in `.dev-team-agents/project.json` and gets § Gated Skeleton (the flow it starts: `skills/shared/doc-flow/SKILL.md`); an inherited or maintenance project keeps § Development Docs exactly. **Never overwrite an existing file** — `docs/wiki/README.md` included.
@@ -143,7 +135,7 @@ Load `skills/shared/docs-templates/SKILL.md` for the templates and the Source Sy
 
 ### Step 7 — Update .gitignore
 
-`install.sh` handles this automatically. Verify four entries exist and add any that are missing: `.dev-team-agents/user-data/` (whole directory), `!.dev-team-agents/user-data/graphify.json` (legacy exception, harmless once `devteam sync` has moved the file to the committed `plugin-settings/`), `.dev-team-agents/.worktree-session`, and `.dev-team-agents/.learn-last-run`.
+`install.sh` handles this automatically. Verify four entries exist and add any that are missing: `.dev-team-agents/user-data/` (whole directory), `!.dev-team-agents/user-data/graphify.json` (keeps a file a project kept from the retired Graphify plugin tracked; harmless when absent), `.dev-team-agents/.worktree-session`, and `.dev-team-agents/.learn-last-run`.
 
 Remove legacy per-file entries under `.dev-team-agents/user-data/` if present (`session-summary.md`, `.auto-update`, or any of the eight pre-consolidation state dotfiles — `.installed-version`, `.installed-version.prev`, `.last-health-check`, `.last-update-check`, `.update-check-interval`, `.graphify-last-run`, `.session-id`, `.session-head`) — the directory entry supersedes them, and `state_migrate_legacy` (`scripts/lib/state.sh`) already folds any leftover dotfile's value into `state.json` automatically.
 

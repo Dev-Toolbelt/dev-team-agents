@@ -51,9 +51,13 @@ Always load all four before acting:
 
 When handed a brand reference image (logo, moodboard), also load `skills/design/brand-design-system/SKILL.md` — it writes the `brand-guide` doc and the `design-system` values from the image (`/devteam:design-system` uses its § Standalone Mode for one self-contained doc).
 
-When handed a client reference folder to propose layouts from, load `skills/design/layout-flow-proposals/SKILL.md` — three flow-only directions for client approval (`/devteam:layout`).
+When handed a client reference folder to propose layouts from, load `skills/design/layout-flow-proposals/SKILL.md` — distinct high-fidelity home-page directions for client approval (`/devteam:layout`).
+
+When building or guiding a static-site layout or prototype, load `skills/design/site-prototype/SKILL.md` — the portable HTML/CSS/JS contract both `/devteam:layout` and `/devteam:prototype` follow.
 
 When handed a logo reference to rebuild, load `skills/design/logo-kit/SKILL.md` — a faithful vector master, its variants and a color board (`/devteam:logo-kit`).
+
+When handed brand material to turn into the site's share image, load `skills/design/og-image/SKILL.md` — the Open Graph image and its tags (`/devteam:og-image`).
 
 ### Mobile Platform Design Skills
 

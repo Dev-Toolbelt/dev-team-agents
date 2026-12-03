@@ -1,8 +1,8 @@
 {
-  "_comment": "A workflow definition (ADR-0073). Step args are literals or exactly one placeholder per argument: {inputs:KEY} expands to every project-relative path copied for that input (one argument each), {inputs:KEY:first-image} to the first copied file of KEY with an image extension (png, jpg, jpeg, webp, svg), {inputs_dir} to the project-relative client-inputs directory, {doc:KEY} to the project-relative path of the document KEY in doc-layouts.json under the project's docs layout, {beside:KEY:PATH} to PATH inside the directory that holds the document KEY. An `artifacts` entry names a document key (with `ext`, the sibling of that document with that extension) or, as {beside, path, key}, a file or directory beside a document; each artifact's key is unique within its step, and `show: false` keeps an artifact out of what the app shows while the step must still have written it. `profile` names a headless-run.json profile for the step. `commit` = {message, paths, extensions?, max_file_bytes?} makes the CLI commit and push those paths when the step is done: `extensions` (plain, no dot) lists the only file types that may be committed, `max_file_bytes` is the largest single file, and a copy of any client input is never committed. A commit or push that fails leaves the step done and says so in its message.",
+  "_comment": "A workflow definition (ADR-0073). Step args are literals or exactly one placeholder per argument: {inputs:KEY} expands to every project-relative path copied for that input (one argument each), {inputs:KEY:first-image} to the first copied file of KEY with an image extension (png, jpg, jpeg, webp, svg), {inputs_dir} to the project-relative client-inputs directory, {doc:KEY} to the project-relative path of the document KEY in doc-layouts.json under the project's docs layout, {beside:KEY:PATH} to PATH inside the directory that holds the document KEY, {option:KEY} to the run's value of the intake option KEY and {answer:STEP} to the id the user chose at the approval step STEP (ADR-0086). An `artifacts` entry names a document key (with `ext`, the sibling of that document with that extension) or, as {beside, path, key}, a file or directory beside a document; each artifact's key is unique within its step, and `show: false` keeps an artifact out of what the app shows while the step must still have written it. `profile` names a headless-run.json profile for the step. `commit` = {message, paths, extensions?, max_file_bytes?} makes the CLI commit and push those paths when the step is done: `extensions` (plain, no dot) lists the only file types that may be committed, `max_file_bytes` is the largest single file, `html: \"meta-tags\"` commits an `.html` file only when every line is one og: or twitter: meta tag (https image URLs, no script, comment or other element), and a copy of any client input is never committed. A commit or push that fails leaves the step done and says so in its message. `options` lists intake options ({key, label, choices: [{value, label}], default}); the run records the resolved values and a resumed run keeps them. A step of `kind: \"approval\"` runs no command: `choices` ({beside, path}) names the JSON file an earlier step wrote with the options (schema 1, 2 to 4 `directions` of plain-text id, label and thesis, validated by the CLI), the run stops with `needs-input` until `devteam workflow answer` records the user's choice, and on resume the CLI writes the answer to `record` ({beside, path}) and the step is done; an optional `preview` ({step, key}) names the earlier artifact a client opens to choose. `html: \"prototype\"` commits HTML, JS and CSS only when they load and send nothing outside the project and each page carries the prototype CSP (project_step.file_problem).",
   "name": "static-site",
   "title": "Static site",
-  "description": "A client site project: repository, briefing, SEO guide, logo kit, design system and three layout proposals.",
+  "description": "A client site project: repository, briefing, SEO guide, content map, logo kit, design system, social share image, three high-fidelity layout proposals, the client's approval, the prototype of the approved direction and the implementation plan.",
   "inputs": [
     {
       "key": "briefing",
@@ -28,6 +28,23 @@
         "svg",
         "pdf"
       ]
+    }
+  ],
+  "options": [
+    {
+      "key": "cms",
+      "label": "Content management",
+      "choices": [
+        {
+          "value": "none",
+          "label": "No CMS: content lives in the project"
+        },
+        {
+          "value": "nuvicms",
+          "label": "NuviCMS"
+        }
+      ],
+      "default": "none"
     }
   ],
   "steps": [
@@ -67,6 +84,24 @@
       ]
     },
     {
+      "id": "content-map",
+      "title": "Content map",
+      "approx_minutes": 5,
+      "kind": "command",
+      "command": "content-map",
+      "args": [
+        "{doc:client-briefing}",
+        "{doc:seo-guide}",
+        "--cms",
+        "{option:cms}"
+      ],
+      "artifacts": [
+        {
+          "doc": "content-map"
+        }
+      ]
+    },
+    {
       "id": "logo-kit",
       "title": "Logo kit",
       "approx_minutes": 15,
@@ -102,7 +137,8 @@
         ],
         "extensions": [
           "svg",
-          "png"
+          "png",
+          "ico"
         ],
         "max_file_bytes": 5242880,
         "max_files": 40
@@ -120,13 +156,72 @@
       "artifacts": [
         {
           "doc": "design-system-full"
+        },
+        {
+          "beside": "design-system-full",
+          "path": "tokens.css",
+          "key": "tokens-css",
+          "show": false
         }
       ]
     },
     {
+      "id": "og-image",
+      "title": "Social share image",
+      "approx_minutes": 5,
+      "kind": "command",
+      "command": "og-image",
+      "args": [
+        "{beside:brand-guide:kit-logomarca/logo-principal.svg}",
+        "{doc:design-system-full}",
+        "{doc:client-briefing}",
+        "{doc:seo-guide}"
+      ],
+      "profile": "max",
+      "artifacts": [
+        {
+          "beside": "brand-guide",
+          "path": "og-image",
+          "key": "og-image"
+        },
+        {
+          "beside": "brand-guide",
+          "path": "og-image/og-image.png",
+          "key": "og-image-png",
+          "show": false
+        },
+        {
+          "beside": "brand-guide",
+          "path": "og-image/og-tags.html",
+          "key": "og-tags",
+          "show": false
+        },
+        {
+          "beside": "brand-guide",
+          "path": "og-image/og-image.svg",
+          "key": "og-image-source",
+          "show": false
+        }
+      ],
+      "commit": {
+        "message": "feat(brand): add the social share image",
+        "paths": [
+          "{beside:brand-guide:og-image}"
+        ],
+        "extensions": [
+          "png",
+          "svg",
+          "html"
+        ],
+        "html": "meta-tags",
+        "max_file_bytes": 1048576,
+        "max_files": 5
+      }
+    },
+    {
       "id": "layouts",
       "title": "Layout proposals",
-      "approx_minutes": 7,
+      "approx_minutes": 20,
       "kind": "command",
       "command": "layout",
       "args": [
@@ -134,11 +229,128 @@
       ],
       "artifacts": [
         {
-          "doc": "layout-proposals"
+          "doc": "layout-proposals",
+          "inline": false
         },
         {
-          "doc": "layout-proposals",
-          "ext": "html"
+          "beside": "layout-proposals",
+          "path": "layouts/index.html",
+          "key": "layouts-page"
+        },
+        {
+          "beside": "layout-proposals",
+          "path": "layouts",
+          "key": "layouts"
+        },
+        {
+          "beside": "layout-proposals",
+          "path": "layout-directions.json",
+          "key": "layout-directions",
+          "show": false
+        }
+      ],
+      "profile": "max",
+      "commit": {
+        "message": "feat(design): add the layout proposals",
+        "paths": [
+          "{doc:layout-proposals}",
+          "{beside:layout-proposals:layouts}",
+          "{beside:layout-proposals:layout-directions.json}"
+        ],
+        "extensions": [
+          "md",
+          "html",
+          "css",
+          "js",
+          "svg",
+          "json"
+        ],
+        "max_file_bytes": 1048576,
+        "max_files": 300,
+        "html": "prototype"
+      }
+    },
+    {
+      "id": "approval",
+      "title": "Client approval",
+      "kind": "approval",
+      "choices": {
+        "beside": "layout-proposals",
+        "path": "layout-directions.json"
+      },
+      "record": {
+        "beside": "layout-proposals",
+        "path": "layout-approval.json"
+      },
+      "preview": {
+        "step": "layouts",
+        "key": "layouts-page"
+      }
+    },
+    {
+      "id": "prototype",
+      "title": "Prototype",
+      "approx_minutes": 20,
+      "kind": "command",
+      "command": "prototype",
+      "args": [
+        "{answer:approval}",
+        "--cms",
+        "{option:cms}"
+      ],
+      "profile": "max",
+      "artifacts": [
+        {
+          "doc": "site-prototype"
+        },
+        {
+          "beside": "site-prototype",
+          "path": "prototype/index.html",
+          "key": "prototype-page"
+        },
+        {
+          "beside": "site-prototype",
+          "path": "prototype",
+          "key": "prototype"
+        }
+      ],
+      "commit": {
+        "message": "feat(design): add the prototype of the approved direction",
+        "paths": [
+          "{doc:site-prototype}",
+          "{beside:site-prototype:prototype}",
+          "{doc:layout-proposals}",
+          "{beside:layout-proposals:layout-approval.json}"
+        ],
+        "extensions": [
+          "md",
+          "html",
+          "css",
+          "js",
+          "svg",
+          "json"
+        ],
+        "max_file_bytes": 1048576,
+        "max_files": 400,
+        "html": "prototype"
+      }
+    },
+    {
+      "id": "site-plan",
+      "title": "Implementation plan",
+      "approx_minutes": 10,
+      "kind": "command",
+      "command": "site-plan",
+      "args": [
+        "--cms",
+        "{option:cms}"
+      ],
+      "artifacts": [
+        {
+          "doc": "specs"
+        },
+        {
+          "doc": "overview"
         }
       ]
     }

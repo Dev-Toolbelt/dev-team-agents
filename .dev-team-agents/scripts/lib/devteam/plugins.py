@@ -5,8 +5,9 @@ module is everything the CLI knows about them: discovering and validating manife
 reading and writing the per-project settings file, probing requirements, coercing
 config values, and running the actions and status script a manifest declares.
 
-Nothing here names a plugin. The one exception is ``LEGACY_FILES``, which maps the
-pre-plugin ``graphify.json`` onto the plugin that replaced it.
+Nothing here names a plugin. The one exception is ``RETIRED``, which names the plugins the core
+no longer ships and what replaced them, so a project still holding their settings is told why
+nothing reads them any more (ADR-0075).
 
 Settings live in ``<project>/.dev-team-agents/plugin-settings/<name>.json`` -- a
 project-owned, committed record (``paths.PROJECT_OWNED_RECORDS``). They are written
@@ -38,7 +39,12 @@ SETTINGS_DIR = "plugin-settings"
 MANIFEST = "plugin.json"
 
 #: A plugin that replaced a hand-wired integration reads (and migrates) the old file.
-LEGACY_FILES = {"graphify": "graphify.json"}
+LEGACY_FILES = {}
+
+#: Plugins the core no longer ships, and the plugin that took their place (None when none
+#: did). Their settings files are reported; once the replacement is enabled, the file is moved
+#: to quarantine, never deleted (ADR-0075 § 4, ADR-0083).
+RETIRED = {"graphify": "codegraph"}
 
 TAIL_BYTES = 8 * 1024
 DEFAULT_ACTION_TIMEOUT = 300
@@ -66,7 +72,13 @@ OUTPUTS = ("config", "json", "log")
 HOOK_EVENTS = ("pre_tool_use", "stop")
 
 _TOP_KEYS = {"schema", "name", "title", "description", "homepage", "requires", "config",
-             "actions", "status", "hooks"}
+             "actions", "status", "hooks", "instructions", "mcp"}
+_MCP_KEYS = ("server", "command", "args", "env")
+_ENV_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+MCP_MAX_ITEMS = 16
+MCP_MAX_VALUE = 200
+#: Largest instruction file a plugin may ship: it is loaded on every turn of every session.
+INSTRUCTIONS_MAX_BYTES = 2048
 
 
 # ── manifest validation ───────────────────────────────────────────────────────
@@ -180,7 +192,41 @@ def validate_manifest(data, dirname=None):
             for event, script in hooks.items():
                 if event in HOOK_EVENTS:
                     _check_script(script, "hooks.{}".format(event), problems)
+
+    if "instructions" in data:
+        _check_script(data["instructions"], "instructions", problems)
+        if isinstance(data["instructions"], str) and not data["instructions"].endswith(".md"):
+            problems.append("instructions must name a .md file")
+
+    if "mcp" in data:
+        _validate_mcp(data["mcp"], problems)
     return problems
+
+
+def _short_string(value):
+    return isinstance(value, str) and 1 <= len(value) <= MCP_MAX_VALUE
+
+
+def _validate_mcp(mcp, problems):
+    if not _check_keys(mcp, "mcp", ("server", "command"), _MCP_KEYS, problems):
+        return
+    if "server" in mcp and not (isinstance(mcp["server"], str) and _NAME_RE.fullmatch(mcp["server"])):
+        problems.append("mcp.server must match ^[a-z][a-z0-9-]{1,31}$")
+    if "command" in mcp and not (isinstance(mcp["command"], str) and _BINARY_RE.fullmatch(mcp["command"])):
+        problems.append("mcp.command must match ^[A-Za-z0-9._-]+$")
+    args = mcp.get("args", [])
+    if not (isinstance(args, list) and len(args) <= MCP_MAX_ITEMS and all(_short_string(a) for a in args)):
+        problems.append("mcp.args must be an array of at most {} strings of 1-{} characters".format(
+            MCP_MAX_ITEMS, MCP_MAX_VALUE))
+    env = mcp.get("env", {})
+    if not (
+        isinstance(env, dict)
+        and len(env) <= MCP_MAX_ITEMS
+        and all(isinstance(k, str) and _ENV_KEY_RE.fullmatch(k) for k in env)
+        and all(isinstance(v, str) and len(v) <= MCP_MAX_VALUE for v in env.values())
+    ):
+        problems.append("mcp.env must map at most {} ^[A-Z][A-Z0-9_]{{0,63}}$ names to strings".format(
+            MCP_MAX_ITEMS))
 
 
 def _validate_config(config, problems):
@@ -932,6 +978,7 @@ def build_view(ctx, plugin, with_status=True):
             for a in manifest.get("actions", [])
         ],
         "hooks": [event for event in HOOK_EVENTS if event in manifest.get("hooks", {})],
+        "mcp_server": (manifest.get("mcp") or {}).get("server"),
         "status": status,
     }
 
@@ -1121,3 +1168,32 @@ def migrate_legacy(project_root):
             os.unlink(str(legacy))
         moved.append(name)
     return {"moved": moved, "skipped": skipped}
+
+
+def retired_settings(project_root, known):
+    """Settings files left by plugins the core no longer ships: ``[{plugin, replacement, file}]``.
+
+    Reported by bind, sync and doctor: the file is the project's record of a choice it made
+    (ADR-0075 § 4). Enabling the replacement moves it to quarantine (``plugin_instructions``,
+    ADR-0083). ``known`` is the set of plugin names the core ships.
+    """
+    directory = Path(project_root) / project.PROJECT_DIR / SETTINGS_DIR
+    if not directory.is_dir():
+        return []
+    found = []
+    for entry in sorted(directory.glob("*.json")):
+        name = entry.stem
+        if name in known or not _NAME_RE.fullmatch(name):
+            continue
+        found.append({"plugin": name, "replacement": RETIRED.get(name), "file": settings_rel(name)})
+    return found
+
+
+def retired_message(item):
+    """One line for a retired plugin's settings file."""
+    line = "plugin '{}' is no longer shipped; {} is kept but nothing reads it".format(
+        item["plugin"], item["file"]
+    )
+    if item.get("replacement"):
+        line += " — its replacement is '{0}': devteam plugin enable {0}".format(item["replacement"])
+    return line

@@ -117,12 +117,11 @@ def _inventory(root):
 def _is_project_owned(rel):
     """True for a record that stays in the project instead of moving anywhere.
 
-    `graphify.json` is committed, shared config: `scripts/graphify-refresh.sh` reads
-    it at this in-project path, and every developer on the repository sees the same
-    file through a deliberate `.gitignore` exception. Copying it into the per-user
+    `graphify.json` is a file a project kept from the retired Graphify plugin
+    (ADR-0075 § 4): committed, shared config that every developer on the repository
+    sees through a deliberate `.gitignore` exception. Copying it into the per-user
     store like the rest of the legacy directory — and retiring the exception that
-    keeps it tracked — would silently break graph refresh for everyone else the
-    next time they pull.
+    keeps it tracked — would drop the file for everyone else the next time they pull.
     """
     return Path(rel).name in paths.PROJECT_OWNED_RECORDS
 
@@ -519,6 +518,9 @@ def apply(root=None, emitter=None):
     preview = plan(root)
     project_root = Path(preview["path"])
     project_id = preview["project_id"]
+    # The upgrade rewrites the project's memory pointers and ignore entries, and a workflow that
+    # is running there compares the project with the state it started from (ADR-0073 § 3).
+    bind_module.refuse_while_workflow_runs(project_root, "upgraded")
 
     if preview["collisions"]:
         unmerged = _UNMERGED.get(_checkout_role(project_root, project_id))

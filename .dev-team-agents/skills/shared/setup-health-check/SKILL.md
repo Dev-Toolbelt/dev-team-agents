@@ -5,7 +5,7 @@ description: Setup health check — categories, commands, auto-fix actions.
 
 # Setup Health Check
 
-Run a structured audit of the dev-team-agents installation in a project. Checks 14 categories in order, applies safe fixes automatically, and asks for confirmation before modifying `settings.json` or migrating `.gitignore`. It never deletes — see the No-Destruction Rule below.
+Run a structured audit of the dev-team-agents installation in a project. Checks 15 categories in order, applies safe fixes automatically, and asks for confirmation before modifying `settings.json` or migrating `.gitignore`. It never deletes — see the No-Destruction Rule below.
 
 ## When to Run
 
@@ -25,7 +25,7 @@ Run a structured audit of the dev-team-agents installation in a project. Checks 
    - FIX items that touch `.gitignore` (legacy migration): ask confirmation
    - All other FIX items: apply without asking
 5. Close every finding under the Resolution Rule below — nothing leaves the run as an open remark
-6. Write today's date (`YYYY-MM-DD`) to the `last_health_check` key of `state.json` in the resolved state directory — the snippet is Step 4 of `commands/health-check.md`. In a bound project that directory is not `.dev-team-agents/user-data/` (see `references/checks-list.md` § Before Category 1), and writing there leaves `session-start.sh` warning forever. Never write the legacy `.last-health-check` file: Category 3 classifies it as a marker to migrate into `state.json`. `session-start.sh` reads that key to warn when a project has gone `docs_stale_after_days` (default `30`) without a health check — see `CLAUDE-md/notifications.md`. This step runs even when all categories pass.
+6. Write today's date (`YYYY-MM-DD`) to the `last_health_check` key of `state.json` in the resolved state directory — the snippet is Step 4 of `commands/health-check.md`. In a bound project that directory is not `.dev-team-agents/user-data/` (see `references/checks-list.md` § Before Category 1), and writing there leaves `session-start.sh` warning forever. Never write the legacy `.last-health-check` file: Category 3 classifies it as a marker to migrate into `state.json`. `session-start.sh` raises `health_check.never` while that key is absent — see `CLAUDE-md/notifications.md`. This step runs even when all categories pass.
 
 ## Resolution Rule
 
@@ -98,7 +98,7 @@ Report every quarantined path in the audit output. Nothing empties this director
 | 2 | Scripts & Executability | All hook dispatchers and sub-scripts are executable |
 | 3 | User Data | `.dev-team-agents/user-data/` directory and `.installed-version` (directory checks skipped once `devteam upgrade` has moved state to the store) |
 | 4 | settings.json | Hook dispatcher entries, `includeCoAuthoredBy: false` |
-| 5 | Graphify | Skip if not enabled; validate config/paths, hook wiring, output integrity; a missing or stale build is rebuilt in the background, never skipped |
+| 5 | CodeGraph | Skip if not enabled; binary present, `.mcp.json` / provider MCP entry, `.codegraph/` index exists; a missing index is built, never skipped |
 | 6 | CLAUDE.md / AGENTS.md | `## dev-team-agents` section present in each installed provider's file; no stale v1 planning-routing; no pre-v3 verbose routing |
 | 7 | .gitignore | Directory-pattern entries, legacy per-file migration |
 | 8 | User Preferences | `preferences.json` exists, schema complete |
@@ -108,6 +108,7 @@ Report every quarantined path in the audit output. Nothing empties this director
 | 12 | Python Prerequisite | `python3` on PATH — WARN only, with OS-specific install hint; not auto-installable |
 | 13 | Helper Tools | every tool in `devteam tools list` (search, JSON, diff, secret scanning, static analysis) — a missing one is installed by `devteam tools install`, no question asked (ADR-0060) |
 | 14 | Docs Layout | `docs_layout` via `doc-path.sh --layout`: `development` → OK plus one INFO line offering the opt-in migration; `gated` → skeleton present (missing docs created from templates), read-only folders unedited, gate artifacts for each stage reached — gaps handed to the owner agent |
+| 15 | Docker | report only — when the project has a compose file and `devteam` and `docker` are present: `devteam docker doctor` summary and the orphan count; nothing is stopped or cleaned |
 
 ## Load on Demand
 

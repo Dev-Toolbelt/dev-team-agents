@@ -52,7 +52,7 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
 {
   "language": "pt-BR",
   "context_window_percent_warning": 55,
-  "context_window_percent_limit": 60,
+  "context_window_percent_limit": 65,
   "suppress_notifications": false,
   "session_summary_max_days": 30,
   "session_summary_max_entries": 30,
@@ -62,20 +62,20 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
   "model_max_tokens": 0,
   "session_no_commit_turns": 8,
   "telemetry": true,
-  "worktree_active": true,
+  "worktree_active": false,
   "worktree_base_branch": null,
   "worktree_commit_action": "ask",
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
   "qa_browser": null,
-  "review_gate_mode": "ask",
+  "review_gate_mode": "auto",
   "ci_cd_detected": null,
   "recall_active": true,
   "check_active": true,
   "repair_hints_active": true,
   "branch_overlap_active": true,
-  "orchestrator_default": false
+  "orchestrator_default": true
 }
 ```
 
@@ -87,30 +87,30 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
 |-------|------|---------|---------|
 | `language` | string | `"pt-BR"` | Conversation language (BCP 47 tag). Docs remain English. |
 | `context_window_percent_warning` | number | `55` | % at which agents emit a `warning` notification |
-| `context_window_percent_limit` | number | `60` | % at which agents emit a `critical` notification |
+| `context_window_percent_limit` | number | `65` | % at which agents emit a `critical` notification |
 | `suppress_notifications` | bool or array | `false` | `false` = none suppressed; `true` = all suppressed; `["info"]` = suppress by type |
 | `session_summary_max_days` | number | `30` | Days before session-summary entries are trimmed |
 | `session_summary_max_entries` | number | `30` | Maximum number of entries in session-summary.md |
-| `docs_stale_after_days` | number | `30` | Days before project.md, session-summary.md, and the last health check are considered stale |
-| `auto_update` | bool | `true` | Auto-update dev-team-agents when a new version is detected; no effect in a bound project, where the hook notifies either way and names `devteam update` (consent key) |
+| `docs_stale_after_days` | number | `30` | Days before session-summary.md (session start) and project.md (the health check) are considered stale |
+| `auto_update` | bool | `true` | Auto-update dev-team-agents when a new version is detected; no effect in a bound project, where the hook notifies either way and the app's update banner runs `devteam update` (consent key) |
 | `update_check_interval_hours` | number | `24` | Hours between update checks |
 | `model_max_tokens` | number | `0` | Context window for the context percentage. `0`/`null` = auto (the running model's window); a positive number pins it |
 | `session_no_commit_turns` | number | `8` | Turns of work with a dirty tree and no commit before a one-time-per-session warning |
 | `telemetry` | bool | `true` | Anonymous usage telemetry (opt out with `false`) (consent key) |
-| `worktree_active` | bool | `true` | Default to a git worktree per task without asking |
+| `worktree_active` | bool | `false` | Default to a git worktree per task without asking |
 | `worktree_base_branch` | string or null | `null` | Base branch for worktrees (`null` = auto-detect) |
 | `worktree_commit_action` | string | `"ask"` | Default post-commit action in an active worktree: `ask`, `finalize`, `rebase`, or `commit-only` |
 | `auto_learn_before_commit` | bool | `true` | Silently run `/devteam:learn` before every commit, its docs committed with the work (`false` = skip by default) |
 | `worktree_path` | string | `".worktrees"` | Directory where worktrees are created |
 | `worktree_docker_isolate` | bool | `true` | Isolated Docker Compose stack per worktree (when Docker present) |
 | `qa_browser` | string or null | `null` | Browser used when the in-app browser is unavailable — `qa-specialist` and the Visual Check Gate (`null` = ask on first use) |
-| `review_gate_mode` | string | `"ask"` | Review Next-Step Gate behavior: `ask`, `auto` (review without asking; `/devteam:sprint` also applies task findings without asking), or `skip` |
+| `review_gate_mode` | string | `"auto"` | Review Next-Step Gate behavior: `ask`, `auto` (review without asking; `/devteam:sprint` also applies task findings without asking), or `skip` |
 | `ci_cd_detected` | bool or null | `null` | Cached GitHub Actions detection (`null` = unchecked) |
 | `recall_active` | bool | `true` | Per-prompt recall pointers from the ADR, wiki and reuse retrieval indexes (ADR-0048) |
 | `check_active` | bool | `true` | The `devteam check` pre-flight that compares the branch diff with base-branch decisions in `/devteam:pr` and `/devteam:push` (ADR-0049) |
 | `repair_hints_active` | bool | `true` | Repair hints surfaced from the machine-local repair ledger after repeated command failures (ADR-0051) |
 | `branch_overlap_active` | bool | `true` | Warnings about overlapping edits on teammates' unmerged branches (ADR-0052; consent key) |
-| `orchestrator_default` | bool | `false` | Make the `orchestrator` persona the Claude Code session default (ADR-0062), through the git-ignored `.claude/settings.local.json`; written only when `agent` is absent there, removed only while it still holds our value. opencode and Codex: use `/devteam:orchestrate` |
+| `orchestrator_default` | bool | `true` | Make the `orchestrator` persona the Claude Code session default (ADR-0062), through the git-ignored `.claude/settings.local.json`; written only when `agent` is absent there, removed only while it still holds our value. opencode and Codex: use `/devteam:orchestrate` |
 
 > For where each field is actually read and applied, see the "Consumed at" column in `CLAUDE-md/preferences.md` — the canonical consumer table, kept current whenever a field's wiring changes.
 
@@ -183,7 +183,7 @@ _pref() {
 
 LANG=$(_pref language '"en"')
 WARN_PCT=$(_pref context_window_percent_warning 55)
-LIMIT_PCT=$(_pref context_window_percent_limit 60)
+LIMIT_PCT=$(_pref context_window_percent_limit 65)
 SUPPRESS=$(_pref suppress_notifications false)
 STALE_DAYS=$(_pref docs_stale_after_days 30)
 AUTO_UPDATE=$(_pref auto_update false)

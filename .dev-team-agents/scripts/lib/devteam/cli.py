@@ -19,7 +19,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, global_skills, integrations, migrate, notifications, paths, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -934,6 +934,14 @@ def cmd_tasks_retitle(args, emitter):
     return result, "retitled" if result["retitled"] else "nothing retitled"
 
 
+def cmd_tasks_waiting(args, emitter):
+    result = tasks.waiting(_hook_root(args), _hook_payload())
+    # The human line is what `session-waiting.sh` reads: fields joined by the unit separator,
+    # none of which can hold one (the CLI drops control characters from every text field).
+    fields = (result["kind"] or "", result["label"], result["tool"], result["text"], str(result["more"]), result["key"])
+    return result, "\x1f".join(fields)
+
+
 def cmd_tasks_review_open(args, emitter):
     result = tasks.review_open(_hook_root(args), _hook_payload())
     return result, "review window {}".format(result["window"]) if result["recorded"] else "no review window"
@@ -1183,6 +1191,17 @@ def _input_pair(text):
     return key, value
 
 
+def _option_pair(text):
+    key, sep, value = text.partition("=")
+    if not sep or not key or not value:
+        raise argparse.ArgumentTypeError("expected key=value, got {!r}".format(text))
+    return key, value
+
+
+def _workflow_options(pairs):
+    return dict(pairs or []) or None
+
+
 def cmd_workflow_list(args, emitter):
     items = workflow.list_workflows()
     human = "\n".join(
@@ -1194,7 +1213,7 @@ def cmd_workflow_list(args, emitter):
 def cmd_workflow_preflight(args, emitter):
     report = workflow.preflight(
         Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
-        _workflow_inputs(args.input), mode=args.mode,
+        _workflow_inputs(args.input), mode=args.mode, options=_workflow_options(args.option),
     )
     human = "\n".join(
         "{} {}{}".format("ok  " if c["ok"] else "FAIL", c["message"], "" if c["ok"] or not c["fix"] else " -> " + c["fix"])
@@ -1211,6 +1230,8 @@ def _workflow_line(event):
         return "  {} {}".format(event["id"], event["status"])
     if kind == "activity":
         return "  {}".format(event["message"])
+    if kind == "approval":
+        return "\n".join("  [{}] {}: {}".format(c["id"], c["label"], c["thesis"]) for c in event["choices"])
     if kind == "end":
         return "workflow {}".format(event["reason"])
     return None
@@ -1231,11 +1252,37 @@ def cmd_workflow_run(args, emitter):
     result = workflow.run(
         Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
         _workflow_inputs(args.input), resume=args.resume, emit=emit, mode=args.mode,
+        options=_workflow_options(args.option),
     )
     return {"reason": result["reason"], "failed_step": result["failed_step"]}, None
 
 
+def cmd_workflow_answer(args, emitter):
+    # An ask rule matches `devteam workflow answer` as a prefix (ADR-0086 § 1): the user approves, never an agent.
+    if not permissions.is_canonical_workflow(getattr(args, "raw_argv", None) or [], "answer"):
+        raise UsageError(
+            "an answer must be written as `devteam workflow answer <step> ...`",
+            hint="Every option goes after `workflow answer`: that is the form the provider's approval "
+            "prompt recognises (ADR-0032).",
+        )
+    result = workflow.answer(project.resolve_root(args.path), args.step, args.choice, args.notes)
+    return result, "{} answered: {} — resume with `devteam workflow run <name> --path <project> --resume`".format(
+        result["step"], result["label"] or result["choice"])
+
+
 def cmd_workflow_status(args, emitter):
+    if args.all:
+        if args.path:
+            raise UsageError("--all and --path cannot be combined", hint="devteam workflow status --all")
+        result = workflow.status_all(registry.entries())
+        if not result["runs"]:
+            return result, "no workflow run recorded in a registered project"
+        return result, "\n".join(
+            "{:<40} {:<12} {:<12} {}/{}{}".format(row["path"], row["workflow"] or "?", row["status"] or "?",
+                                                 row["steps_done"], row["steps_total"],
+                                                 "  resumable" if row["resumable"] else "")
+            for row in result["runs"]
+        )
     result = workflow.status(project.resolve_root(args.path))
     run = result["run"]
     if run is None:
@@ -1441,7 +1488,7 @@ def _plugin_human(view):
         "  {}".format(view["description"]),
         "  state     {}{}".format(
             "enabled" if view["enabled"] else "disabled",
-            "  [legacy graphify.json]" if view["source"] == "legacy" else "",
+            "  [legacy settings file]" if view["source"] == "legacy" else "",
         ),
         "  settings  {}".format(view["settings_file"]),
     ]
@@ -1483,20 +1530,45 @@ def cmd_plugin_show(args, emitter):
     return view, _plugin_human(view)
 
 
+def _reconcile_plugin_mcp(ctx, result, emitter):
+    """Write or remove the plugin's MCP server and instruction block in every bound provider (ADR-0075, ADR-0083)."""
+    outcome = plugin_mcp.reconcile(ctx.root, plugin_mcp.bound_providers(ctx.project_id), ctx.plugins)
+    for item in outcome["problems"]:
+        emitter.warn(plugin_mcp.describe(item))
+    result["mcp"] = outcome
+    lines = [plugin_mcp.describe(item) for item in outcome["changes"]]
+    # The plugin's instruction block in CLAUDE.md / AGENTS.md follows the same switch (ADR-0083).
+    written = plugin_instructions.reconcile(ctx.root, plugin_mcp.bound_providers(ctx.project_id), ctx.plugins,
+                                            project_id=ctx.project_id)
+    for item in written["problems"]:
+        emitter.warn(plugin_instructions.describe(item))
+    result["instructions"] = written
+    lines += [plugin_instructions.describe(item) for item in written["changes"] + written["retired"]]
+    return lines
+
+
 def cmd_plugin_enable(args, emitter):
-    result = plugins.enable(_plugin_context(args), args.name, force=args.force)
+    ctx = _plugin_context(args)
+    result = plugins.enable(ctx, args.name, force=args.force)
+    mcp_lines = _reconcile_plugin_mcp(ctx, result, emitter)
     verb = "enabled" if result["changed"] else "already enabled"
     human = "{} {}{}".format(verb, args.name, " (config seeded)" if result["seeded"] else "")
     if result["changed"]:
         human += "\n  {} is committed: the team gets this on the next pull".format(
             result["plugin"]["settings_file"]
         )
+    for line in mcp_lines:
+        human += "\n  " + line
     return result, human
 
 
 def cmd_plugin_disable(args, emitter):
-    result = plugins.disable(_plugin_context(args), args.name)
-    return result, "{} {}".format("disabled" if result["changed"] else "already disabled", args.name)
+    ctx = _plugin_context(args)
+    result = plugins.disable(ctx, args.name)
+    human = "{} {}".format("disabled" if result["changed"] else "already disabled", args.name)
+    for line in _reconcile_plugin_mcp(ctx, result, emitter):
+        human += "\n  " + line
+    return result, human
 
 
 def cmd_plugin_config_get(args, emitter):
@@ -2295,7 +2367,7 @@ def build_parser():
     notif_watch.set_defaults(func=cmd_notifications_watch)
 
     workflow_parser = leaf(
-        sub, "workflow", help="project workflows: list, preflight, run unattended with a JSON Lines stream, status, artifact, export"
+        sub, "workflow", help="project workflows: list, preflight, run unattended with a JSON Lines stream, answer an approval, status, artifact, export"
     ).add_subparsers(dest="workflow_cmd")
     leaf(workflow_parser, "list", help="every workflow with its steps and inputs").set_defaults(func=cmd_workflow_list)
 
@@ -2309,6 +2381,8 @@ def build_parser():
                             help="how the project is bound (default: auto; a resumed run keeps its own)")
         parser.add_argument("--input", action="append", type=_input_pair, metavar="KEY=PATH",
                             help="a client file for the input KEY (repeatable)")
+        parser.add_argument("--option", action="append", type=_option_pair, metavar="KEY=VALUE",
+                            help="an intake option of the workflow (repeatable; a resumed run keeps its own)")
 
     workflow_pre = leaf(workflow_parser, "preflight", help="whether a run can start; writes nothing")
     workflow_run_args(workflow_pre, True)
@@ -2319,8 +2393,17 @@ def build_parser():
     workflow_run_args(workflow_run_cmd, True)
     workflow_run_cmd.add_argument("--resume", action="store_true", help="continue at the first step that is not done")
     workflow_run_cmd.set_defaults(func=cmd_workflow_run)
+    workflow_answer = leaf(workflow_parser, "answer",
+                           help="answer an approval step a run stopped at; resume the run afterwards")
+    workflow_answer.add_argument("step", help="the approval step id")
+    workflow_answer.add_argument("--choice", required=True, help="the id of the chosen option")
+    workflow_answer.add_argument("--notes", help="what the client asked to change, kept with the answer")
+    workflow_answer.add_argument("--path", help="the project (default: the current directory)")
+    workflow_answer.set_defaults(func=cmd_workflow_answer)
     workflow_status = leaf(workflow_parser, "status", help="the stored run record of a project")
     workflow_status.add_argument("--path", help="the project (default: the current directory)")
+    workflow_status.add_argument("--all", action="store_true",
+                                 help="one row per registered project that holds a run record")
     workflow_status.set_defaults(func=cmd_workflow_status)
     workflow_artifact = leaf(workflow_parser, "artifact", help="the documents a finished step produced")
     workflow_artifact.add_argument("step", help="a step id")
@@ -2361,6 +2444,9 @@ def build_parser():
     tasks_retitle = leaf(tasks_parser, "retitle", help="hook-only: write the payload's renamed session title into its record")
     tasks_retitle.add_argument("--project-root", metavar="DIR")
     tasks_retitle.set_defaults(func=cmd_tasks_retitle)
+    tasks_waiting = leaf(tasks_parser, "waiting", help="hook-only: what a session stopped for its user is waiting on")
+    tasks_waiting.add_argument("--project-root", metavar="DIR")
+    tasks_waiting.set_defaults(func=cmd_tasks_waiting)
     tasks_open = leaf(
         tasks_parser, "review-open", help="hook-only: open or join a review window from a review trigger on stdin"
     )
@@ -2581,6 +2667,103 @@ def build_parser():
         help="required for POST, PUT, PATCH and DELETE; pass it only after the user confirmed the change",
     )
     integration_call.set_defaults(func=cmd_integration_call)
+
+    docker_parser = leaf(
+        sub, "docker", help="compose stacks of the bound checkouts: status, health, disk, logs, orphans"
+    ).add_subparsers(dest="docker_cmd")
+
+    # allow_abbrev=False on every leaf: a permission rule that matches the literal flag text
+    # (`--apply`) must not be walked around with a prefix such as `--app` (ADR-0032, ADR-0081).
+    def docker_leaf(name, **kwargs):
+        leafp = leaf(docker_parser, name, allow_abbrev=False, **kwargs)
+        leafp.add_argument("--path", help="project directory (default: the current one)")
+        return leafp
+
+    docker_project = docker_leaf("project", help="the compose project name and config files for this checkout")
+    docker_project.set_defaults(func=docker_module.cmd_project)
+    docker_map = docker_leaf("map", help="map compose files kept outside the root in the committed project.json; the CLI does not commit it")
+    docker_map.add_argument("--apply", action="store_true", help="write; written as `docker map --apply ...`")
+    docker_map.add_argument("--file", action="append", default=[], metavar="PATH", help="compose file relative to the checkout; repeatable")
+    docker_map.add_argument("--clear", action="store_true", help="remove the mapping")
+    docker_map.set_defaults(func=docker_module.cmd_map)
+    docker_status = docker_leaf("status", help="stacks attributed to this checkout (or every bound one)")
+    docker_status.add_argument("--all", action="store_true", help="every bound checkout")
+    docker_status.add_argument("--orphans", action="store_true", help="also list orphan worktree stacks")
+    docker_status.add_argument("--hint", action="store_true", help="session-start hint lines (text only, 2 s deadline)")
+    docker_status.set_defaults(func=docker_module.cmd_status)
+    docker_doctor = docker_leaf("doctor", help="engine, Compose, disk and port checks")
+    docker_doctor.set_defaults(func=docker_module.cmd_doctor)
+    docker_usage = docker_leaf("usage", help="disk used by images, volumes and build cache, by bound project")
+    docker_usage.add_argument("--all", action="store_true", help="every bound checkout")
+    docker_usage.add_argument("--full", action="store_true", help="also size volumes, build cache and reclaimable space (slow)")
+    docker_usage.set_defaults(func=docker_module.cmd_usage)
+    docker_logs = docker_leaf("logs", help="bounded, redacted logs of one service of this checkout's stack")
+    docker_logs.add_argument("service")
+    docker_logs.add_argument("--tail", type=int, help="lines to read (default 200, at most 2000)")
+    docker_logs.add_argument("--since", help="a duration such as 10m or 2h, or an RFC 3339 time")
+    docker_logs.add_argument("--errors", action="store_true", help="only error-level lines")
+    docker_logs.set_defaults(func=docker_module.cmd_logs)
+    docker_stop = docker_leaf("stop", help="bring this checkout's stack down; volumes are kept")
+    docker_stop.set_defaults(func=docker_module.cmd_stop)
+    docker_up = docker_leaf("up", help="start this checkout's compose stack (preview unless --apply)")
+    docker_up.add_argument("--apply", action="store_true", help="start; written as `docker up --apply ...`")
+    docker_up.add_argument("--project", metavar="NAME", help="the stack to start (a worktree stack, or the previewed name)")
+    docker_up.add_argument("--expect", metavar="DIGEST", help="with --apply: the config_digest of the preview just reviewed")
+    docker_up.add_argument("--stream", action="store_true", help="with --apply: send compose's output as it is written")
+    docker_up.set_defaults(func=docker_module.cmd_up)
+    docker_down = docker_leaf("down", help="bring one attributed stack down; volumes and images are kept")
+    docker_down.add_argument("--project", required=True, metavar="NAME", help="the stack to bring down")
+    docker_down.add_argument("--stream", action="store_true", help="send compose's output as it is written")
+    docker_down.set_defaults(func=docker_module.cmd_down)
+    docker_clean = docker_leaf("clean", help="remove orphan worktree stacks (preview unless --apply)")
+    docker_clean.add_argument("--apply", action="store_true", help="remove; written as `docker clean --apply ...`")
+    docker_clean.add_argument("--orphans", action="store_true", help="orphan worktree stacks (the only mode)")
+    docker_clean.add_argument("--volumes", action="store_true", help="also remove the orphans' volumes (needs --project)")
+    docker_clean.add_argument("--project", action="append", default=[], metavar="NAME", help="act only on this stack; repeatable")
+    docker_clean.add_argument("--all", action="store_true", help="every bound checkout")
+    docker_clean.set_defaults(func=docker_module.cmd_clean)
+
+    git_parser = leaf(
+        sub, "git", help="git views of a project (worktrees, status, branches, log, commits, diffs, pull requests) and `cleanup`"
+    ).add_subparsers(dest="git_cmd")
+
+    def git_leaf(name, worktree=True, **kwargs):
+        leafp = leaf(git_parser, name, allow_abbrev=False, **kwargs)
+        leafp.add_argument("--path", help="project directory (default: the current one)")
+        if worktree:
+            leafp.add_argument("--worktree", help="a worktree of this project, as listed by `git worktrees`")
+        return leafp
+
+    git_leaf("worktrees", worktree=False, help="worktrees of this project with their state").set_defaults(func=git_module.cmd_worktrees)
+    git_leaf("status", help="staged, unstaged, untracked and conflicted files of a worktree").set_defaults(func=git_module.cmd_status)
+    git_leaf("branches", help="local and remote branches").set_defaults(func=git_module.cmd_branches)
+    git_log = git_leaf("log", help="a page of commits, optionally filtered by a literal search")
+    git_log.add_argument("--ref", help="a local or remote branch name (default: HEAD)")
+    git_log.add_argument("--tip", help="the full commit id a paged listing is anchored to")
+    git_log.add_argument("--skip", type=int, help="commits to skip from the tip")
+    git_log.add_argument("--limit", type=int, help="commits per page (default 50, at most 200)")
+    git_log.add_argument("--query", help="literal, case-insensitive text matched against subject, body, author or a hash prefix")
+    git_log.set_defaults(func=git_module.cmd_log)
+    git_commit = git_leaf("commit", help="one commit with its changed files")
+    git_commit.add_argument("--sha", required=True, help="the full commit id")
+    git_commit.set_defaults(func=git_module.cmd_commit)
+    git_diff = git_leaf("diff", help="the diff of one file of a commit, the index or the working tree")
+    git_diff.add_argument("--sha", help="a commit")
+    git_diff.add_argument("--staged", action="store_true", help="the staged change")
+    git_diff.add_argument("--unstaged", action="store_true", help="the unstaged change")
+    git_diff.add_argument("--file", help="a path from that change's file list")
+    git_diff.set_defaults(func=git_module.cmd_diff)
+    git_prs = git_leaf("prs", worktree=False, help="pull requests of the origin remote")
+    git_prs.add_argument("--state", help="open (default), merged, closed or all")
+    git_prs.add_argument("--limit", type=int, help="most pull requests to return (default 50, at most 100)")
+    git_prs.set_defaults(func=git_module.cmd_prs)
+    git_cleanup = git_leaf("cleanup", worktree=False, help="remove stale branches and worktrees (preview unless --apply)")
+    git_cleanup.add_argument("--apply", action="store_true", help="remove; written as `git cleanup --apply ...`")
+    git_cleanup.add_argument("--digest", metavar="DIGEST", help="with --apply: the digest of the preview just reviewed")
+    git_cleanup.add_argument("--branch", action="append", default=[], metavar="NAME", help="a local branch from the preview; repeatable")
+    git_cleanup.add_argument("--worktree", action="append", default=[], metavar="PATH", help="a worktree from the preview; repeatable")
+    git_cleanup.add_argument("--remote", action="append", default=[], metavar="NAME", help="a remote branch from the preview; repeatable")
+    git_cleanup.set_defaults(func=git_cleanup_module.cmd_cleanup)
 
     cred_parser = leaf(
         sub, "cred", help="declare credentials as references; values go to the OS secret store"
@@ -2871,11 +3054,16 @@ def build_parser():
 #: a failure included, is then one compact object (`Emitter.lines`).
 STREAMING_COMMANDS = frozenset({("notifications", "watch"), ("tasks", "watch"), ("workflow", "run")})
 
+#: Streaming only with `--stream`: `docker up --apply` and `docker down` send compose's output as JSON Lines.
+STREAM_FLAG_COMMANDS = frozenset({("docker", "up"), ("docker", "down")})
+
 
 def _looks_streaming(raw):
     """Whether argv names a streaming command, for failures raised before parsing ends."""
     words = [word for word in raw if not word.startswith("-")]
-    return any(tuple(words[i : i + 2]) in STREAMING_COMMANDS for i in range(len(words)))
+    pairs = [tuple(words[i : i + 2]) for i in range(len(words))]
+    return any(pair in STREAMING_COMMANDS for pair in pairs) or (
+        "--stream" in raw and any(pair in STREAM_FLAG_COMMANDS for pair in pairs))
 
 
 def resolved_command_path(parser, args):
@@ -2972,7 +3160,8 @@ def main(argv=None, stdout=None, stderr=None):
     # *write* removes the window where the gate silently is not there. The refusal
     # itself applies only to a command that writes.
     command_path = resolved_command_path(parser, args)
-    emitter.lines = command_path in STREAMING_COMMANDS
+    emitter.lines = command_path in STREAMING_COMMANDS or (
+        command_path in STREAM_FLAG_COMMANDS and bool(getattr(args, "stream", False)))
     try:
         declaration = compat.client_declaration(
             getattr(args, "client_schemas", None), os.environ
@@ -3055,6 +3244,8 @@ def main(argv=None, stdout=None, stderr=None):
                     "integration needs a subcommand: list, show, connect, test, disconnect, config, resources, call"
                 )
             )
+        if getattr(args, "command", None) == "docker":
+            return emitter.fail(UsageError("docker needs a subcommand: project, status, doctor, usage, logs, up, down, stop, clean, map"))
         if getattr(args, "command", None) == "cred":
             return emitter.fail(
                 UsageError("cred needs a subcommand: list, get, set, unset, import, check, backends, local")
@@ -3064,7 +3255,7 @@ def main(argv=None, stdout=None, stderr=None):
         if getattr(args, "command", None) == "notifications":
             return emitter.fail(UsageError("notifications needs a subcommand: list, ack, watch"))
         if getattr(args, "command", None) == "tasks":
-            return emitter.fail(UsageError("tasks needs a subcommand: record, mark, retitle, review-open, review-result, trace-record, trace, list, watch"))
+            return emitter.fail(UsageError("tasks needs a subcommand: record, mark, retitle, waiting, review-open, review-result, trace-record, trace, list, watch"))
         if getattr(args, "command", None) == "skills":
             return emitter.fail(UsageError("skills needs a subcommand: list, show, install, remove"))
         if getattr(args, "command", None) == "tools":
@@ -3131,6 +3322,9 @@ def main(argv=None, stdout=None, stderr=None):
             ok = False
             exit_code = 1
     elif args.command == "workflow" and payload.get("reason") in ("failed", "needs-input"):
+        ok = False
+        exit_code = 1
+    elif args.command == "docker" and payload.get("failed"):
         ok = False
         exit_code = 1
     elif payload.get("exec_exit_code") is not None:

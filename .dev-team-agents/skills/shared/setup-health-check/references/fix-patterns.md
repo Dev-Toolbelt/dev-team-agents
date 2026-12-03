@@ -174,7 +174,7 @@ chmod +x .dev-team-agents/scripts/update.sh
 
 When legacy individual entries are detected, offer migration:
 
-> Your `.gitignore` uses the old per-file pattern for `user-data/`. The current version uses a directory-level ignore (`.dev-team-agents/user-data/`) with a `graphify.json` exception. Migrate automatically?
+> Your `.gitignore` uses the old per-file pattern for `user-data/`. The current version uses a directory-level ignore (`.dev-team-agents/user-data/`) with a `graphify.json` exception (kept for a file left by the retired Graphify plugin). Migrate automatically?
 
 On confirmation: **replace** the 4 legacy lines with the 3 new entries — a single rewrite of the block, not a delete followed by an append. The 4 legacy paths are all covered by the directory pattern that replaces them, so nothing stops being ignored at any point; a two-step edit leaves a window where `user-data/` is tracked. This is a config rewrite, not a removal — see the No-Destruction Rule in `../SKILL.md`.
 
@@ -273,12 +273,12 @@ An edited section is not rewritten: report WARN and show the current section so 
 
 ## Auto-fix for a verbose routing section (compact routing)
 
-The section runs from the `## dev-team-agents` heading to the first of: the next `# ` or `## ` heading, a `<!-- dev-team-agents: … -->` marker line (the pre-compact and commit-rule blocks health-check appends start with one), or the end of the file. A section with no `<!-- devteam:routing vN -->` marker that still has `####` per-agent headings is the pre-v3 verbose form.
+The section runs from the `## dev-team-agents` heading to the first of: the next `# ` or `## ` heading, a `<!-- dev-team-agents: … -->` marker line (the pre-compact and commit-rule blocks health-check appends start with one), a `<!-- devteam:plugin … -->` line (a plugin's instruction block, ADR-0083), or the end of the file. A section with no `<!-- devteam:routing vN -->` marker that still has `####` per-agent headings is the pre-v3 verbose form.
 
 Rewrite it only when it is **unedited**, judged by content, not by line type: apart from the config `KEY: value` lines, the agent `active|inactive` bullets, the `### Workflow` letter and blank lines, every line must appear verbatim in `legacy-routing-v2.md` (beside this file) — a `→ .claude/agents/dev-team/<agent>.md` suffix on a `####` heading is ignored. A project's own `**Files:**` paths, extra keywords, or a `### Language` sentence naming another language make the section edited. Then:
 
 1. Copy the old section to `$QUARANTINE/<file>-verbose-routing.md` (§ Quarantine in `../SKILL.md`) and report the path.
-2. Replace the section in place, in one write, with the current block from `skills/shared/auto-routing/SKILL.md`, carrying over every config value the old one had: agents marked `inactive` under `### Agent Activation` become `INACTIVE_AGENTS` (none → `none`); a `### Workflow` letter fills `PROJECT_TYPE` only when that key is missing (A → `new`, B → `inherited`, C → `maintenance`); `AUTO_ROUTING: disabled`, if present, is kept.
+2. Replace the section in place, in one write, with the current block from `skills/shared/auto-routing/SKILL.md`, carrying over every config value the old one had except `GRAPHIFY` (retired, ADR-0075): agents marked `inactive` under `### Agent Activation` become `INACTIVE_AGENTS` (none → `none`); a `### Workflow` letter fills `PROJECT_TYPE` only when that key is missing (A → `new`, B → `inherited`, C → `maintenance`); `AUTO_ROUTING: disabled`, if present, is kept.
 
 An edited section is not rewritten: report WARN and show the current block so the user merges it by hand.
 
@@ -289,7 +289,7 @@ A section carrying `<!-- devteam:routing v3 -->` lacks the delivery-confirmation
 Rewrite it only when it is **unedited**: apart from the config `KEY: value` lines (`AUTO_ROUTING: disabled` included) and blank lines, every line must appear verbatim in `legacy-routing-v3.md` (beside this file). Then:
 
 1. Copy the old section to `$QUARANTINE/<file>-routing-v3.md` (§ Quarantine in `../SKILL.md`) and report the path.
-2. Replace the section in place, in one write, with the current block from `skills/shared/auto-routing/SKILL.md`, carrying over every config value the old one had, `AUTO_ROUTING: disabled` included.
+2. Replace the section in place, in one write, with the current block from `skills/shared/auto-routing/SKILL.md`, carrying over every config value the old one had, `AUTO_ROUTING: disabled` included. `GRAPHIFY` is not carried over: the Graphify plugin is retired and nothing reads the key (ADR-0075).
 
 An edited section is not rewritten: report WARN and show the current block so the user merges it by hand.
 
@@ -381,7 +381,7 @@ import json
 defaults = {
     "language": "en",
     "context_window_percent_warning": 55,
-    "context_window_percent_limit": 60,
+    "context_window_percent_limit": 65,
     "suppress_notifications": False,
     "session_summary_max_days": 30,
     "session_summary_max_entries": 30,
@@ -405,7 +405,7 @@ with open(path, "w") as f:
 
 ## Credentials — Category 10
 
-The file is never created by the health check. Creation only happens via `devteam cred local init` or the app's Credentials tab — see `skills/shared/credentials/SKILL.md`.
+The health check (`devteam doctor`) creates the file from the template only when it is absent and git ignores it, and never overwrites it (ADR-0077). Explicit creation is `devteam cred local init` or the app's Credentials tab — see `skills/shared/credentials/SKILL.md`.
 
 When the check detects a legacy copy (in `user-data/` or in the store):
 

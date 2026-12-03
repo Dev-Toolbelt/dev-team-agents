@@ -666,7 +666,7 @@ def apply_codex_command_specialization(name, body):
             (
                 dedent(
                     """\
-                    Show the user the exact install command(s) that will run for each tool in `to_install` (per the OS bound in Step 4), including `jq` automatically if `graphify` is in the list and `jq` is not already installed. Ask with `AskUserQuestion`:
+                    Show the user the exact install command(s) that will run for each tool in `to_install` (per the OS bound in Step 4). Ask with `AskUserQuestion`:
 
                     ```json
                     {
@@ -686,14 +686,14 @@ def apply_codex_command_specialization(name, body):
 
                     On **No, cancel** → stop, report nothing was installed.
 
-                    On **Yes, install** → for each tool in `to_install` (in dependency order — `jq` before `graphify`), run its install command. If a command requires elevated privileges and fails, report the exact command and wait for the user's confirmation that they ran it before continuing (per the skill's "Elevated Privileges" section). After each install, re-run the tool's **Detect** command to verify.
+                    On **Yes, install** → for each tool in `to_install`, run its install command. If a command requires elevated privileges and fails, report the exact command and wait for the user's confirmation that they ran it before continuing (per the skill's "Elevated Privileges" section). After each install, re-run the tool's **Detect** command to verify.
                     """
                 ).strip(),
                 dedent(
                     """\
-                    Show the user the exact install command(s) that will run for each tool in `to_install` (per the OS bound in Step 4), including `jq` automatically if `graphify` is in the list and `jq` is not already installed. On Codex, if the user explicitly invoked `/devteam:install` with valid tool arguments, default to **Yes, install** and proceed without asking unless `$ARGUMENTS` contains `--no`.
+                    Show the user the exact install command(s) that will run for each tool in `to_install` (per the OS bound in Step 4). On Codex, if the user explicitly invoked `/devteam:install` with valid tool arguments, default to **Yes, install** and proceed without asking unless `$ARGUMENTS` contains `--no`.
 
-                    Run each install in dependency order — `jq` before `graphify`. If a command requires elevated privileges and fails, report the exact command and wait for the user's confirmation that they ran it before continuing (per the skill's "Elevated Privileges" section). After each install, re-run the tool's **Detect** command to verify.
+                    Run each install. If a command requires elevated privileges and fails, report the exact command and wait for the user's confirmation that they ran it before continuing (per the skill's "Elevated Privileges" section). After each install, re-run the tool's **Detect** command to verify.
                     """
                 ).strip(),
             ),

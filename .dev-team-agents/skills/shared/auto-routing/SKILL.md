@@ -16,7 +16,6 @@ The block is loaded on **every turn** of every session, so it carries only what 
 PROJECT_TYPE: [new|inherited|maintenance]
 TESTS_REQUIRED: [yes|no]
 CICD_PLATFORM: [github-actions|bitbucket|gitlab|jenkins|other]
-GRAPHIFY: [enabled|disabled]
 BACKLOG_LOCATION: [local|github-issues|gitlab-issues|jira|linear|clickup|other]
 CLOUD_PROVIDER: [aws|gcp|azure|vps|none]
 ISSUE_TRACKER: [none|github-projects|jira|linear|clickup|trello|other]
