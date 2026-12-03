@@ -1,4 +1,4 @@
-"""`devteam autopilot` (ADR-0086): arming, the run record, the decisions log and the Stop gate.
+"""`devteam autopilot` (ADR-0089): arming, the run record, the decisions log and the Stop gate.
 
 Arming is the security-relevant part: only the user's own typed command or chosen option may
 arm a session, on every provider. Those cases iterate `providers.ALL_PROVIDERS` and keep a
@@ -39,7 +39,7 @@ CHOSEN_LABEL = "Autopilot — local commits only"
 PUSH_LABEL = "Autopilot — push the run branch"
 PR_LABEL = "Autopilot — push the run branch and open a draft PR"
 OTHER_LABEL = "Run attended"
-#: The pre-flight close: the three run labels and `Run attended` (ADR-0086, skills/shared/autopilot).
+#: The pre-flight close: the three run labels and `Run attended` (ADR-0089, skills/shared/autopilot).
 OPTIONS = [{"label": CHOSEN_LABEL, "description": "Recommended"}, {"label": PUSH_LABEL}, {"label": PR_LABEL},
            {"label": OTHER_LABEL}]
 

@@ -128,7 +128,7 @@ Raised through `scripts/hooks/lib/task-board.sh`. These messages name the sessio
 
 ## Autopilot
 
-Raised when an autopilot run ends (ADR-0086). A click opens the project.
+Raised when an autopilot run ends (ADR-0089). A click opens the project.
 
 | Code | Level | Message | Trigger | Raised by | Repeats |
 |---|---|---|---|---|---|

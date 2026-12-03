@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stop sub-script: while an autopilot run is active, a Stop becomes "continue" (ADR-0086). The payload goes
+# Stop sub-script: while an autopilot run is active, a Stop becomes "continue" (ADR-0089). The payload goes
 # to `devteam autopilot stop-check`; when it says block, the reason (it starts `[DEVTEAM:AUTOPILOT]`) is
 # printed on stderr and the script exits 2, which every provider reads as "keep going". stop-check ends the
 # run itself on expiry, budget or its caps, and never blocks for a paused or ended run, a run of another

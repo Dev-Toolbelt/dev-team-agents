@@ -69,7 +69,7 @@ SUBSCRIPT_RE='^[0-9]{2}[a-z]?-[a-z0-9]([a-z0-9-]*[a-z0-9])?\.sh$'
 # hook: a shell the agent starts cannot set it for the dispatcher.
 UNATTENDED_RUN=0
 [ "${DEVTEAM_UNATTENDED_RUN:-}" = "1" ] && UNATTENDED_RUN=1
-# An autopilot continuation (stop/98-autopilot-continue.sh, ADR-0086) is the one block that survives
+# An autopilot continuation (stop/98-autopilot-continue.sh, ADR-0089) is the one block that survives
 # `stop_hook_active`: `devteam autopilot stop-check` owns that loop and ends the run at its caps.
 AUTOPILOT_BLOCK=0
 

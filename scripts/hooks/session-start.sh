@@ -381,7 +381,7 @@ case "$_SS_SOURCE" in
         ;;
 esac
 
-# ── Autopilot run after a compaction or resume (ADR-0086) ─────────
+# ── Autopilot run after a compaction or resume (ADR-0089) ─────────
 # The same two events lose what an autopilot run told the agent (never ask, log, park). The run's own
 # re-prime lines (`devteam autopilot prime`, at most five) go on the context-hints channel, delivered
 # with the next prompt (ADR-0048); every Stop continuation repeats the run's state in its reason, so a

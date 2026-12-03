@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UserPromptSubmit sub-script: arms and pauses autopilot (ADR-0086).
+# UserPromptSubmit sub-script: arms and pauses autopilot (ADR-0089).
 #   1. A prompt whose first token is a typed activation (`/devteam:autopilot|sprint|architect|fullstack`,
 #      Codex `$devteam-…`) goes to `devteam autopilot arm`, which writes an arming for the session (and
 #      writes none when `--attended` is in the prompt, or for a bare `/devteam:autopilot` or its `review`,

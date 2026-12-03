@@ -23,7 +23,7 @@ from devteam.output import Emitter  # noqa: E402
 #: to `gate.EXEMPT`, so this list changing is a reviewed decision, not a side effect.
 EXEMPT_ROOTS = {"auth", "version", "path", "compat", "doctor", "unbind", "uninstall", "export", "tasks", "tools"}
 #: Single leaves exempt under a gated root: hook plumbing (ADR-0044), and the autopilot leaves a hook or a
-#: running autopilot run calls (ADR-0086), `report` included (read-only, written unattended at the run's end).
+#: running autopilot run calls (ADR-0089), `report` included (read-only, written unattended at the run's end).
 #: `start`, `resume` and the review leaves run attended and stay gated.
 AUTOPILOT_IN_RUN = {"arm", "pause", "stop-check", "prime", "defer", "note", "step", "park", "end", "status",
                     "push", "merge", "draft-pr", "report"}

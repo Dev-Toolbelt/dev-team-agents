@@ -48,7 +48,7 @@ The block's 50-line budget, fences included, still holds, and the block now has 
 
 ## Amendment — 2026-12-02: one check and one fix for every older marker
 
-After the second bump (v4 → v5, the autonomous-request line, ADR-0086), the per-bump check line and fix section were generalized, as the Negative consequence above foresaw:
+After the second bump (v4 → v5, the autonomous-request line, ADR-0089), the per-bump check line and fix section were generalized, as the Negative consequence above foresaw:
 
 - `checks-list.md` reads the marker of the installed template from the first readable copy (the vendored `.dev-team-agents/skills/`, then `.claude/skills/`, `.codex/skills/dev-team-agents/` and `.opencode/skills/dev-team-agents/`, which link and copy binds use) and reports `STALE: routing v<N> in <file>` for any section in `CLAUDE.md` or `AGENTS.md` whose marker is numerically lower; leading or trailing whitespace on the marker line (a CRLF file, an indent) still matches, and the lines survive `set -e`. When no copy can be read it reports `UNKNOWN: routing template version` and judges no section.
 - `fix-patterns.md` § Auto-fix for a stale routing section serves every older marker: it picks `legacy-routing-v<N>.md` by the section's marker, and with no snapshot for `<N>` it only WARNs.

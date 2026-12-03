@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The decision half of the autopilot hooks (ADR-0086).
+"""The decision half of the autopilot hooks (ADR-0089).
 
 The hook scripts gate in bash (string tests and an existence check) and call this once past the
 gate. It reads the hook payload on stdin and the project's run record through ``devteam.autopilot``
@@ -150,7 +150,7 @@ BACKLOG_LEAVES = ("claim", "release", "prime", "ready")
 _PY_MARKERS = re.compile(r"cli\.main\(|-m\s*devteam\b|\bimport\b[^\n;]*\bautopilot\b", re.I)
 _PY_VERBS = re.compile(r"(?<![\w-])(?:arm|pause|stop-check|stop_check|prime|defer_from_hook)(?![\w-])|--from-h", re.I)
 _PYTHON = re.compile(r"^(?:python|pypy)[0-9.]*$", re.I)
-#: The coarse always-on tests (ADR-0086 § 14): a line that names the CLI or the mode and a hook-only verb.
+#: The coarse always-on tests (ADR-0089 § 14): a line that names the CLI or the mode and a hook-only verb.
 _NAMES_CLI = re.compile(r"devteam|autopilot", re.I)
 _HOOK_VERB = re.compile(r"(?<![\w-])(?:arm|pause|stop-check|stop_check|prime)(?![\w-])|--from-h", re.I)
 _PY_LINE = re.compile(r"(?<![\w-])(?:python[0-9.]*|pypy[0-9.]*)(?![\w-])|runpy|importlib|__import__", re.I)

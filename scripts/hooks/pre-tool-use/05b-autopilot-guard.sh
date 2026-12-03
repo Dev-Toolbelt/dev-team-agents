@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PreToolUse sub-script: the autopilot guard (ADR-0086). scripts/lib/autopilot_guard.py decides; its header
+# PreToolUse sub-script: the autopilot guard (ADR-0089). scripts/lib/autopilot_guard.py decides; its header
 # is the one description of what is refused. In short:
 #   ALWAYS (no run needed), by coarse text: EXECUTING a hook-only verb (a line naming devteam or autopilot
 #     with arm, pause, stop-check, prime or --from-h…, unless it is one simple literal agent call) and
@@ -66,7 +66,7 @@ elif [[ "$INPUT" =~ $SHELL_RE ]]; then
         ALWAYS=1
     fi
     [[ "$NCOMMAND" =~ $SHAPE_RE ]] && NEED_RUN=1
-    # A substitution in a delivery command is judged during a run (ADR-0086 § 4).
+    # A substitution in a delivery command is judged during a run (ADR-0089 § 4).
     # shellcheck disable=SC2016 # the literal `$(`, `${` and backtick are what is looked for
     [[ "$NCOMMAND" == *'$('* || "$NCOMMAND" == *'${'* || "$NCOMMAND" == *'`'* ]] && NEED_RUN=1
 elif [[ "$INPUT" =~ $EDIT_RE ]]; then

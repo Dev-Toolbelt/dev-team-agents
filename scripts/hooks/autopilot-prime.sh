@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# autopilot-prime.sh — print the re-prime lines of the session's active autopilot run (ADR-0086), at most five
+# autopilot-prime.sh — print the re-prime lines of the session's active autopilot run (ADR-0089), at most five
 # (`devteam autopilot prime`). Called by session-start.sh on source=compact|resume (Claude Code, Codex), which
 # queues each line on the context-hints channel, and by the opencode plugin from
 # `experimental.session.compacting`. The payload (session id) is read from stdin. Silent when no run is

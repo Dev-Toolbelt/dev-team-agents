@@ -53,7 +53,7 @@ SCRIPTS = {
 
 # Scripts that run beside the event's own one, in the same matcher group and listed first: Codex starts
 # every matching command hook of an event, and relays a `PermissionRequest` decision from whichever one
-# prints it. ADR-0086: `autopilot-permission.sh` prints a deny while an autopilot run is active and
+# prints it. ADR-0089: `autopilot-permission.sh` prints a deny while an autopilot run is active and
 # nothing otherwise, so `session-waiting.sh` (which prints nothing, and raises nothing during a run)
 # keeps its place beside it. Both are idempotent and independent, so their start order does not matter.
 ALONGSIDE = {"PermissionRequest": ("autopilot-permission.sh",)}
@@ -66,7 +66,7 @@ ALONGSIDE = {"PermissionRequest": ("autopilot-permission.sh",)}
 # codex-rs/core/src/tools/hook_names.rs at commit 970111f: the shell tool is `Bash`, the edit tool
 # `apply_patch`. The tools the task board reads are the agent tools and the PR ones. Codex feeds the todo list from PreToolUse (`update_plan`).
 # `request_user_input` (and its `_async` variant) is the question tool: a chosen `Autopilot…` option arms
-# autopilot (ADR-0086).
+# autopilot (ADR-0089).
 MATCHERS = {"PostToolUse": ".*(wait_agent|spawn_agent|close_agent|Bash|apply_patch|request_user_input|mcp__.*(create_pull_request|merge_pull_request))"}
 
 # Codex runs a hook through the user's own shell (`$SHELL -lc`) in the session's working

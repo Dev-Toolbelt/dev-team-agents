@@ -1,4 +1,4 @@
-**Status:** In progress — steps 1–11 implemented on branch `feat/autopilot-overnight-runs` (d9b57cb..9e57873, base `main` @ 6ffc0bf); step 12 scoped review and the final re-review ran, their fixes in progress (§ Scoped review outcome, § Final review outcome); the live provider checks of ADR-0086 § 10 pending
+**Status:** In progress — steps 1–11 implemented on branch `feat/autopilot-overnight-runs` (d9b57cb..9e57873, base `main` @ 6ffc0bf); step 12 scoped review and the final re-review ran, their fixes in progress (§ Scoped review outcome, § Final review outcome); the live provider checks of ADR-0089 § 10 pending
 
 ## Plan — Autopilot: autonomous overnight runs with a deferred-decisions log
 
@@ -16,7 +16,7 @@ The user leaves long, already-decided work running overnight and wants it to run
 - Autopilot by default after plan approval in `/devteam:sprint`, `/devteam:architect` and `/devteam:fullstack`; `--attended` opts out
 - An autopilot offer (a Run mode question) in the shared Execution Strategy Gate, shown when the approved plan has three or more implementation steps (reaches `backend`, `frontend`, `mobile` wherever they run the gate), and in `/devteam:refactor` on broad scope
 - Reconciliation of interaction-patterns, orchestration, auto-routing, `software-architect` and `orchestrator`
-- ADR-0086, amendments to ADR-0073 §7 and ADR-0080, notification `autopilot.finished`, docs, tests
+- ADR-0089, amendments to ADR-0073 §7 and ADR-0080, notification `autopilot.finished`, docs, tests
 
 **Out of scope:**
 - Phase 2: a headless autopilot launched by the CLI through the ADR-0073 launch map
@@ -27,7 +27,7 @@ The user leaves long, already-decided work running overnight and wants it to run
 - Autopilot in `plan`, `fix`, `review`, `release-qa`, `orchestrate`
 - New `preferences.json` keys
 
-**Phase 2 readiness (v1 leaves this ready, does not build it):** `run.json` carries `surface: "session"` (ADR-0086 reserves `"headless"`) and resumable step states; ADR-0086 reserves `DEVTEAM_AUTOPILOT_RUN=<id>` as a CLI-set activation source that nothing reads in v1; the log is written only through the CLI; the skill's policy never assumes a question tool exists; `report` and `review` read the record, never the session.
+**Phase 2 readiness (v1 leaves this ready, does not build it):** `run.json` carries `surface: "session"` (ADR-0089 reserves `"headless"`) and resumable step states; ADR-0089 reserves `DEVTEAM_AUTOPILOT_RUN=<id>` as a CLI-set activation source that nothing reads in v1; the log is written only through the CLI; the skill's policy never assumes a question tool exists; `report` and `review` read the record, never the session.
 
 ### Approach
 Autopilot is a mode beside ADR-0073, not a widening of it. A run starts only after an attended pre-flight, against an approved plan or sprint, and commits on an isolated branch or worktree. Interruptions are classified:
@@ -97,7 +97,7 @@ Hooks enforce it: questions and approval prompts are denied (never allowed) and 
 ### Steps
 | # | Action | Files / Areas Affected | Complexity | Par. |
 |---|---|---|---|---|
-| 1 | ADR-0086 (decision, classes, arming, sprint/architect/fullstack default with `--attended`, Execution Strategy Gate offer, Autonomous Sprint Protocol trigger replaced, phase 2 reserved); amendments to ADR-0073 §7 and ADR-0080; index rows | `docs/development/adrs/0086-*.md`, `0073-*.md`, `0080-*.md`, `docs/development/adrs/README.md` | Medium | A |
+| 1 | ADR-0089 (decision, classes, arming, sprint/architect/fullstack default with `--attended`, Execution Strategy Gate offer, Autonomous Sprint Protocol trigger replaced, phase 2 reserved); amendments to ADR-0073 §7 and ADR-0080; index rows | `docs/development/adrs/0089-*.md`, `0073-*.md`, `0080-*.md`, `docs/development/adrs/README.md` | Medium | A |
 | 2 | Canonical skill | `skills/shared/autopilot/SKILL.md` | High | A |
 | 3 | `devteam autopilot` CLI per the Interface Contract; `autopilot-runs` in `MACHINE_LOCAL_RECORDS`; tests | `scripts/lib/devteam/autopilot.py`, `cli.py`, `paths.py`; `tests/test_autopilot_cli.py`, `tests/test_json_contract.py` | High | A |
 | 4 | Hooks and provider wiring per the Interface Contract; tests over `ALL_PROVIDERS` | `scripts/hooks/**`, `scripts/lib/devteam/hooks.py`, `scripts/lib/codex_hooks_merge.py`, `opencode/plugin/dev-team-agents.ts`; `tests/test_autopilot_hooks.py`, `tests/test_hook_dispatchers.py`, `tests/test_session_waiting.py` | High | B |
@@ -105,7 +105,7 @@ Hooks enforce it: questions and approval prompts are denied (never allowed) and 
 | 6 | Autopilot by default after plan approval in sprint, architect and fullstack: `--attended` parsing, attended pre-flight ending on `Autopilot — start now` / `Run attended`, park-and-continue in place of stop-and-ask, morning report and `end` at close, `argument-hint` | `commands/sprint.md`, `commands/architect.md`, `commands/fullstack.md` | Medium | B |
 | 7 | Reconcile: Execution Strategy Gate Run mode question (three or more implementation steps); Autonomous Sprint Protocol trigger; interaction-patterns pointers (§ Unattended Run, § Sub-agent Question Relay, § Documented Answer First, Command Run Plan "Autonomous run" row, Review and Visual gates); `refactor.md` Run mode on broad scope; `software-architect.md` gate paragraph; `orchestrator.md` Route; auto-routing suggestion | `skills/architecture/orchestration/SKILL.md`, `skills/shared/interaction-patterns/SKILL.md`, `skills/shared/auto-routing/SKILL.md`, `commands/refactor.md`, `agents/software-architect.md`, `agents/orchestrator.md` | Medium | B |
 | 8 | Notification `autopilot.finished` and the app's title/click mapping (ADR-0078) | `scripts/lib/devteam/autopilot.py`, notification docs, `app/src/**` notification map | Low | B |
-| 9 | Provider verification from code, docs and tests; list what needs a live check; record in ADR-0086 | ADR-0086 | Medium | C |
+| 9 | Provider verification from code, docs and tests; list what needs a live check; record in ADR-0089 | ADR-0089 | Medium | C |
 | 10 | Docs: README + README.pt-BR, `docs/harness(.pt-BR).md`, `docs/providers.md`, `docs/notifications(.pt-BR).md`, `CLAUDE-md/cli.md`, `user-data.md`, `hooks.md`, `CLAUDE.md` (Canonical Rule Homes row, Machine-Local Records set), CHANGELOG with a behaviour-change note for sprint, architect and fullstack | listed files | Medium | — |
 | 11 | Lints (`agent-lint`, `size-limits`, `orphan-skill-scan`, `orphan-template-scan`, `canonical-facts`, retired natural-language trigger added to `canonical-facts.json`) and scoped tests | — | Low | — |
 | 12 | Scoped review (owned by the main conversation) | diff vs. baseline | Medium | — |
@@ -128,7 +128,7 @@ The step 12 review found gaps; the user decided:
 - **D2 — a broad raw-text guard.** During a run, a shell command mentioning push, merge, publish, deploy, release, upload or update-ref (and `branch -f`), a chained recursive delete, and the MCP merge, push, release, publish, deploy, file-write and PR tools are denied and logged as class C. Authorized remote actions go only through `devteam autopilot push`, `merge <source-branch>` and `draft-pr`. False positives park by design. The guard fails open until it finds a run, then closed.
 - **D3 — backend, frontend and mobile offer autopilot.** After their developer's plan is approved and has three or more implementation steps, the main conversation asks the Run mode question; an `Autopilot…` choice runs the pre-flight and `start --command <backend|frontend|mobile>`.
 
-Also: no-progress counts only commits, `step --commit`, settled steps and agent-written entries; the opencode guard matches the root session; the account-gate exemption covers only hook and in-run leaves; log entries keep at most 120 characters of a command and the report escapes `<!--` and `[DEVTEAM:`; v2 `install.sh` is not wired (autopilot is unsupported there). Recorded in ADR-0086 § 12.
+Also: no-progress counts only commits, `step --commit`, settled steps and agent-written entries; the opencode guard matches the root session; the account-gate exemption covers only hook and in-run leaves; log entries keep at most 120 characters of a command and the report escapes `<!--` and `[DEVTEAM:`; v2 `install.sh` is not wired (autopilot is unsupported there). Recorded in ADR-0089 § 12.
 
 ### Final review outcome
 The final re-review left blocking items B1–B6; the user authorized one more fix round and decided:
@@ -136,10 +136,10 @@ The final re-review left blocking items B1–B6; the user authorized one more fi
 - **U1 — the guard is best-effort.** It stops an injected or mistaken one-line call, not a determined agent running as the same OS account (scripts, `make`, `npm run`, files it wrote, same-user Python). The controls that hold are server-side: branch protection on the base branch, no force-push, a repository-scoped token. Every over-strong claim was rewritten, and the pre-flight's environment checks recommend confirming those controls before a push label is chosen.
 - **U2 — multi-sprint.** Every sprint's integration branch is a run branch: `start` takes repeatable `--branch`/`--worktree` pairs, and `push`, `draft-pr` and `merge` take `--branch` from that set.
 
-B1–B6 are closed by the contract recorded in ADR-0086 § 13: the always-on refusals limited to executing the hook-only verbs and writing the run records, on a normalized token-based match with `allow_abbrev=False`; text-form consent answers ignored when a question, label or description contains `"`; the remote, push URL, slug and `gh` path recorded per branch, `remote_changed`, hook-free pushes and `gh --repo`, with the guard denying remote, `url.`, `core.hooksPath`, `core.sshCommand`, `alias.` and `credential.` writes and `.git/config`/`.git/hooks/` edits; Codex `exec_command` guarded; the narrowed raw-text exceptions; `report` exempt from the account gate; `merge` refusing `dirty_tree`, `merge_conflict` with `details.files` and `git_failed`; no-progress by high-water mark; and the wrapper reason codes and bodies. A plan approved only in chat is persisted by the autopilot skill's § Pre-flight point 1, its one home.
+B1–B6 are closed by the contract recorded in ADR-0089 § 13: the always-on refusals limited to executing the hook-only verbs and writing the run records, on a normalized token-based match with `allow_abbrev=False`; text-form consent answers ignored when a question, label or description contains `"`; the remote, push URL, slug and `gh` path recorded per branch, `remote_changed`, hook-free pushes and `gh --repo`, with the guard denying remote, `url.`, `core.hooksPath`, `core.sshCommand`, `alias.` and `credential.` writes and `.git/config`/`.git/hooks/` edits; Codex `exec_command` guarded; the narrowed raw-text exceptions; `report` exempt from the account gate; `merge` refusing `dirty_tree`, `merge_conflict` with `details.files` and `git_failed`; no-progress by high-water mark; and the wrapper reason codes and bodies. A plan approved only in chat is persisted by the autopilot skill's § Pre-flight point 1, its one home.
 
 ### Definition of Done
-- [ ] ADR-0086 Accepted and indexed, phase 2 reserved; ADR-0073 and ADR-0080 amended
+- [ ] ADR-0089 Accepted and indexed, phase 2 reserved; ADR-0073 and ADR-0080 amended
 - [ ] Autopilot rules live only in the autopilot skill; the Canonical Rule Homes row added
 - [ ] sprint, architect and fullstack enter autopilot after the attended approval and pre-flight; `--attended` and `Run attended` keep today's behaviour
 - [ ] A question, an approval prompt or an early `Stop` yields a log entry and continued work on each provider, or is documented as degraded

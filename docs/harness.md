@@ -149,7 +149,7 @@ That is also why user state such as preferences, session summaries, and credenti
 
 ## Autopilot (Overnight Runs)
 
-Autopilot lets an attended session execute an approved plan while the user is away. It does not widen the unattended workflow runs of ADR-0073: it is a separate mode, described in [ADR-0086](development/adrs/0086-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md). The rules live in `skills/shared/autopilot/SKILL.md`; this section is the user's view.
+Autopilot lets an attended session execute an approved plan while the user is away. It does not widen the unattended workflow runs of ADR-0073: it is a separate mode, described in [ADR-0089](development/adrs/0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md). The rules live in `skills/shared/autopilot/SKILL.md`; this section is the user's view.
 
 **How a run starts.** Only the user starts one: by typing `/devteam:autopilot start`, or by typing `/devteam:sprint`, `/devteam:architect` or `/devteam:fullstack`, which continue on autopilot after you approve the plan (`--attended` opts out). `/devteam:backend`, `/devteam:frontend`, `/devteam:mobile` and `/devteam:refactor` offer it as a Run mode choice when the approved plan is large enough; the rule is in the orchestration skill's Execution Strategy Gate. Asking in plain language for autonomous work only gets a suggestion to run `/devteam:autopilot`; it never starts a run.
 

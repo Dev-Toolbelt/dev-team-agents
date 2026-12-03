@@ -606,7 +606,7 @@ def locks_dir():
 #: (ADR-0054): one 0600 Playwright storageState file per credentials group, a credential
 #: that means nothing on another host.
 #:
-#: `autopilot-runs/` holds the runs of `devteam autopilot` (ADR-0086): a run record and a decisions
+#: `autopilot-runs/` holds the runs of `devteam autopilot` (ADR-0089): a run record and a decisions
 #: log per run, plus the short-lived armings of the sessions that asked for one. A run names a
 #: session, a worktree and a deadline of this host, so none of it travels.
 MACHINE_LOCAL_RECORDS = (
@@ -662,7 +662,7 @@ MACHINE_LOCAL_RECORDS = (
     # is machine-local. A cookie jar from this host's run means nothing, and is a credential,
     # elsewhere.
     "qa-sessions",
-    # The runs of `devteam autopilot` in THIS project on THIS machine (ADR-0086): one directory per
+    # The runs of `devteam autopilot` in THIS project on THIS machine (ADR-0089): one directory per
     # run with its run record, its decisions log and, beside them, the armings of the sessions that
     # asked for one. A directory, so everything under it is machine-local. A run is a live fact
     # about this host (a session id, a worktree path, a deadline), and the log is written only by

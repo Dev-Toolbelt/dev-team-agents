@@ -38,7 +38,7 @@ CORE_ONLY = "core-only"
 
 GATE_MARKER = "account"
 
-#: The `devteam autopilot` leaves a hook or a running autopilot run calls (ADR-0086).
+#: The `devteam autopilot` leaves a hook or a running autopilot run calls (ADR-0089).
 AUTOPILOT_IN_RUN = ("arm", "pause", "stop-check", "prime", "defer", "note", "step", "park", "end", "status",
                     "push", "merge", "draft-pr", "report")
 
@@ -55,7 +55,7 @@ EXEMPT = frozenset(
         ("export",),
         ("quarantine", "restore"),
         ("tasks",),
-        # An overnight run's hooks and its in-run calls (ADR-0086) never wait on the account check or
+        # An overnight run's hooks and its in-run calls (ADR-0089) never wait on the account check or
         # the network: a run that stopped at 3 a.m. because a lock waited on one is a lost night. Only
         # those leaves (`report` is read-only and written unattended at the run's end): `start`, `resume`,
         # `list`, `show` and `resolve` run attended and are gated.

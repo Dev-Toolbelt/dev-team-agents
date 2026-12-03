@@ -149,7 +149,7 @@ Isso também explica por que estado do usuário, como preferências, resumos de 
 
 ## Autopilot (Execuções Noturnas)
 
-O autopilot permite que uma sessão com o usuário presente execute um plano aprovado enquanto ele está fora. Ele não amplia as execuções de workflow sem supervisão do ADR-0073: é um modo separado, descrito no [ADR-0086](development/adrs/0086-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md). As regras ficam em `skills/shared/autopilot/SKILL.md`; esta seção é a visão do usuário.
+O autopilot permite que uma sessão com o usuário presente execute um plano aprovado enquanto ele está fora. Ele não amplia as execuções de workflow sem supervisão do ADR-0073: é um modo separado, descrito no [ADR-0089](development/adrs/0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md). As regras ficam em `skills/shared/autopilot/SKILL.md`; esta seção é a visão do usuário.
 
 **Como uma execução começa.** Só o usuário inicia uma: digitando `/devteam:autopilot start`, ou digitando `/devteam:sprint`, `/devteam:architect` ou `/devteam:fullstack`, que continuam em autopilot depois que você aprova o plano (`--attended` desativa). `/devteam:backend`, `/devteam:frontend`, `/devteam:mobile` e `/devteam:refactor` o oferecem como uma escolha de Run mode quando o plano aprovado é grande o bastante; a regra está no Execution Strategy Gate da skill de orquestração. Pedir trabalho autônomo em linguagem natural só gera a sugestão de rodar `/devteam:autopilot`; nunca inicia uma execução.
 

@@ -1202,7 +1202,7 @@ def _workflow_options(pairs):
     return dict(pairs or []) or None
 
 
-# ── autopilot (ADR-0086) ────────────────────────────────────────────────────
+# ── autopilot (ADR-0089) ────────────────────────────────────────────────────
 
 
 def _autopilot_root(args):
@@ -2647,9 +2647,9 @@ def build_parser():
     )
     tasks_watch.set_defaults(func=cmd_tasks_watch)
     # allow_abbrev=False on the group and every leaf: `--from-h` must not parse as `--from-hook`, and the
-    # always-on guard matches the literal flag and subcommand text (ADR-0086).
+    # always-on guard matches the literal flag and subcommand text (ADR-0089).
     autopilot_parser = leaf(
-        sub, "autopilot", allow_abbrev=False, help="unattended in-session runs with a decisions log (ADR-0086)"
+        sub, "autopilot", allow_abbrev=False, help="unattended in-session runs with a decisions log (ADR-0089)"
     ).add_subparsers(dest="autopilot_cmd")
 
     def ap_leaf(name, **kwargs):

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PostToolUse sub-script: the user's own answer to the question tool arms autopilot when the option they
 # chose is exactly one of the canonical `Autopilot — …` labels (`CHOSEN_LABELS` in
-# scripts/lib/devteam/autopilot.py, ADR-0086), and records the authorizations that label grants; any other
+# scripts/lib/devteam/autopilot.py, ADR-0089), and records the authorizations that label grants; any other
 # answer to a question that offered one disarms the session. `devteam autopilot arm` reads only the
 # structured answer to the exact questions in `tool_input.questions`.
 #   Claude Code  AskUserQuestion          (PostToolUse matcher)

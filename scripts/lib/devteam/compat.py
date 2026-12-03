@@ -571,12 +571,12 @@ STORE_NEUTRAL = {
     ("backlog", "release"): "marks claims released in the machine-local claims record (ADR-0044)",
     **{
         ("autopilot", leaf): "writes the run record, the decisions log or the arming under the machine-local "
-        "`autopilot-runs/` directory (ADR-0086); no declared store shape"
+        "`autopilot-runs/` directory (ADR-0089); no declared store shape"
         for leaf in ("arm", "pause", "start", "resume", "defer", "note", "step", "park", "end", "stop-check", "resolve")
     },
     **{
         ("autopilot", leaf): "pushes the run branch, merges into it or opens a draft PR of it, as the user's chosen "
-        "option authorized, and logs the action in the machine-local `autopilot-runs/` log (ADR-0086); no declared "
+        "option authorized, and logs the action in the machine-local `autopilot-runs/` log (ADR-0089); no declared "
         "store shape"
         for leaf in ("push", "merge", "draft-pr")
     },

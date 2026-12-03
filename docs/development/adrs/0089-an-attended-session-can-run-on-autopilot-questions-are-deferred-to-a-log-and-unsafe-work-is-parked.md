@@ -1,4 +1,4 @@
-# ADR-0086: An attended session can run on autopilot: questions are deferred to a log and unsafe work is parked
+# ADR-0089: An attended session can run on autopilot: questions are deferred to a log and unsafe work is parked
 
 **Date:** 2026-12-01  
 **Status:** Accepted  

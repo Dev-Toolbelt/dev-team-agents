@@ -32,7 +32,7 @@
  *   `session.idle` (event bus)        → scripts/hooks/stop.sh
  *     (an autopilot continuation, which stop/98-autopilot-continue.sh prints on stderr with exit 2,
  *     is sent back to the session as a prompt: `client.session.promptAsync`, else `prompt`)
- *   `permission.ask`                  → scripts/hooks/autopilot-permission.sh (ADR-0086): while an
+ *   `permission.ask`                  → scripts/hooks/autopilot-permission.sh (ADR-0089): while an
  *                                       autopilot run is active the prompt is logged and denied
  *                                       (`output.status = "deny"`); otherwise nothing changes
  *   `session.updated` (a rename)      → scripts/hooks/session-retitle.sh
@@ -203,7 +203,7 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
     } catch {}
   }
 
-  // Autopilot (ADR-0086): a Stop that stop/98-autopilot-continue.sh turned into "continue" is sent back to
+  // Autopilot (ADR-0089): a Stop that stop/98-autopilot-continue.sh turned into "continue" is sent back to
   // the session as a prompt, because opencode's `session.idle` cannot continue a turn by itself. The text
   // starts `[DEVTEAM:AUTOPILOT]`, which `devteam autopilot pause` reads as an automation prompt, not the
   // user. UNVERIFIED against a live session: `promptAsync` is used when the SDK has it (it returns before
@@ -585,7 +585,7 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         // A subagent runs in a child session: its edits are its agent task's, not direct work.
         parent_id: parentBySession.get(input.sessionID),
         // The top session of the chain: an autopilot run belongs to it, so the guard matches a
-        // subagent's calls against the run's session (ADR-0086), as `permission.ask` does.
+        // subagent's calls against the run's session (ADR-0089), as `permission.ask` does.
         root_session_id: await rootSessionOf(input.sessionID),
         args: output.args,
       })
@@ -636,7 +636,7 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         return
       }
       // The user's answer to the question tool: a chosen canonical `Autopilot — …` option arms a run
-      // (ADR-0086). Sent as `AskUserQuestion` (the name the hooks gate on) with the questions asked as
+      // (ADR-0089). Sent as `AskUserQuestion` (the name the hooks gate on) with the questions asked as
       // `tool_input` (the CLI reads the answer to those exact questions only) and the answer text in `output`.
       if (input.tool === "question") {
         const known: any = (input as any).args ?? (typeof callID === "string" ? prArgsByCall.get(callID) : undefined)
@@ -675,7 +675,7 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
       await safe("post-tool-use", () => runHook(`${hooksDir()}/post-tool-use.sh`, payload, TASK_BOARD_HOOK_TIMEOUT_MS))
     },
 
-    // ADR-0086: while an autopilot run is active an approval prompt is logged and denied, never allowed.
+    // ADR-0089: while an autopilot run is active an approval prompt is logged and denied, never allowed.
     // autopilot-permission.sh prints {"status":"deny",…} then and nothing otherwise; only a deny is ever
     // applied, so a missing or broken script leaves the prompt as it was. An ask in a child session is
     // sent under the top session, which owns the run. UNVERIFIED against a live opencode: whether this
@@ -755,7 +755,7 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
       if (prime) {
         output.context.push(`## dev-team-agents active sprint work\n${prime}`)
       }
-      // Likewise an active autopilot run (ADR-0086): what it told the agent is gone after a compaction.
+      // Likewise an active autopilot run (ADR-0089): what it told the agent is gone after a compaction.
       const sessionID: unknown = (_input as any)?.sessionID
       const runPayload = typeof sessionID === "string" ? JSON.stringify({ sessionID, session_id: sessionID }) : undefined
       const autopilot = (await runHook(`${hooksDir()}/autopilot-prime.sh`, runPayload)).stdout.trim()

@@ -128,7 +128,7 @@ Disparadas por meio de `scripts/hooks/lib/task-board.sh`. Estas mensagens identi
 
 ## Autopilot
 
-Disparada quando uma execução do autopilot termina (ADR-0086). Um clique abre o projeto.
+Disparada quando uma execução do autopilot termina (ADR-0089). Um clique abre o projeto.
 
 | Código | Nível | Mensagem | Evento que dispara | Disparada por | Repetição |
 |---|---|---|---|---|---|

@@ -1,4 +1,4 @@
-"""The autopilot hooks (ADR-0086), run as the real bash scripts against a bound project.
+"""The autopilot hooks (ADR-0089), run as the real bash scripts against a bound project.
 
 Every case iterates `providers.ALL_PROVIDERS` over per-provider fixture maps, so a provider added
 without a case fails in `FixtureParityTest` first (`test_provider_ownership.py` is the pattern).
@@ -693,7 +693,7 @@ def git(root, *args):
 
 
 class AlwaysOnGuardTest(HookCase):
-    """Run or no run, no agent runs a hook-only verb or writes the run records (ADR-0086, D1); reads pass."""
+    """Run or no run, no agent runs a hook-only verb or writes the run records (ADR-0089, D1); reads pass."""
 
     GUARD = "pre-tool-use/05b-autopilot-guard.sh"
     HOOK_ONLY = (

@@ -65,7 +65,7 @@ EVENTS = (
     # ADR-0080: an approval prompt left unanswered raises `session.waiting`. A single script, not a
     # dispatcher; questions reach it through PreToolUse (`pre-tool-use/06-session-waiting.sh`).
     ("Notification", "session-waiting.sh"),
-    # ADR-0086: while an autopilot run is active an approval prompt is logged and denied; with no run the
+    # ADR-0089: while an autopilot run is active an approval prompt is logged and denied; with no run the
     # script prints nothing and the prompt proceeds. No matcher: it reads the payload itself.
     ("PermissionRequest", "autopilot-permission.sh"),
 )
@@ -76,7 +76,7 @@ EVENTS = (
 #: report comes back), `Bash` (a PR/MR creation or merge is confirmed; the repair ledger reads the
 #: result) and the edit tools (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`: the branch-overlap
 #: hint, ADR-0052), the pull-request MCP tools and the question tool (`AskUserQuestion`: a chosen `Autopilot…`
-#: option arms autopilot, ADR-0086) — every sub-script gates in bash before forking
+#: option arms autopilot, ADR-0089) — every sub-script gates in bash before forking
 #: anything — so no other tool call
 #: forks the dispatcher at all; `PostToolUseFailure` is
 #: narrowed to the subagent tool, `Bash` and the create tool (`gh pr create` exits non-zero when the PR

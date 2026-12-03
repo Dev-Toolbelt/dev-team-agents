@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# autopilot.sh — the gates every autopilot hook shares (ADR-0086).
+# autopilot.sh — the gates every autopilot hook shares (ADR-0089).
 #
 # Not a hook. Source it, then:
 #   devteam_autopilot_init [payload] resolve AP_ROOT (the main checkout), AP_STATE_DIR, AP_CLI and AP_GUARD from the

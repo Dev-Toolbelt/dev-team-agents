@@ -5,7 +5,7 @@ description: Autopilot runs — attended pre-flight, decision policy, park, budg
 
 # Autopilot
 
-An autopilot run executes an approved plan while the user is away. Every would-be interruption is either decided by § Decision Policy or parked, and every one is logged for the morning review. The run record and its decisions log are machine-local and are written only through `devteam autopilot` (ADR-0086). Never edit them by hand.
+An autopilot run executes an approved plan while the user is away. Every would-be interruption is either decided by § Decision Policy or parked, and every one is logged for the morning review. The run record and its decisions log are machine-local and are written only through `devteam autopilot` (ADR-0089). Never edit them by hand.
 
 ---
 
@@ -105,7 +105,7 @@ Classify every interruption before acting. Class C wins over B: check it first.
 
 ## Remote Actions
 
-The guard (ADR-0086 § 4) is a best-effort defence against an injected or mistaken one-line call, not a boundary against a determined agent running as the same OS account: a script, a build target, a file it wrote or a same-user Python process can do what a text check refuses. The server-side controls of § Pre-flight point 5 are what hold.
+The guard (ADR-0089 § 4) is a best-effort defence against an injected or mistaken one-line call, not a boundary against a determined agent running as the same OS account: a script, a build target, a file it wrote or a same-user Python process can do what a text check refuses. The server-side controls of § Pre-flight point 5 are what hold.
 
 During a run it denies and logs, by the text of the call normalized for quotes and backslashes: a shell command that mentions push, merge, publish, deploy, release, upload or update-ref (`git-push`, `git-merge`, `send-pack`, `http-push` too), or runs `branch -f`; a chained recursive delete; a `git config` or `git remote` write to a remote or a `url.`, `core.hooksPath`, `core.sshCommand`, `alias.` or `credential.` key, and an edit of `.git/config` or `.git/hooks/`; a write to the global or system git config; a git, gh, package or deploy command with a `$(…)`, backtick or `${…}` in it; an MCP tool that merges, pushes, releases, publishes, deploys, writes files or opens a PR. The match is on text, not intent, so a false positive is a class C item parked like any other. The exceptions, in `scripts/lib/autopilot_guard.py`:
 

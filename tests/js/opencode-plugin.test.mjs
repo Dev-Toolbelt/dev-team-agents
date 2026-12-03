@@ -474,7 +474,7 @@ test("a tool that is neither shell, edit, task nor PR stays free", async () => {
   assert.equal(existsSync(join(dir, "post-tool-use.stdin")), false)
 })
 
-// ADR-0086: autopilot. Every hook below is a stub; the scripts themselves are covered by test_autopilot_hooks.py.
+// ADR-0089: autopilot. Every hook below is a stub; the scripts themselves are covered by test_autopilot_hooks.py.
 test("compaction carries the autopilot run's re-prime lines beside the sprint work, for that session", async () => {
   const dir = makeProject()
   control(dir, "autopilot-prime", { code: 0, out: "[DEVTEAM:AUTOPILOT] Run ap-1 is active" })

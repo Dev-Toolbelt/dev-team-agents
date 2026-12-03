@@ -94,7 +94,7 @@ class DispatcherTest(unittest.TestCase):
                 self.assertIn("msg-2", result.stderr)
 
     def test_an_autopilot_continuation_survives_stop_hook_active(self):
-        # ADR-0086: stop-check owns the loop caps, so its block is the one that is kept.
+        # ADR-0089: stop-check owns the loop caps, so its block is the one that is kept.
         for payload in ('{"stop_hook_active": true}', '{"stop_hook_active":true,"session_id":"s"}'):
             with self.subTest(payload=payload):
                 shutil.rmtree(self.hooks / "stop", ignore_errors=True)

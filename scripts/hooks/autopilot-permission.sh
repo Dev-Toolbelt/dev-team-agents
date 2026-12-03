@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # autopilot-permission.sh — an approval prompt while an autopilot run is active is logged and DENIED, never
-# allowed (ADR-0086). Not a dispatcher: one script, reached from each provider's approval event —
+# allowed (ADR-0089). Not a dispatcher: one script, reached from each provider's approval event —
 #   Claude Code  `PermissionRequest`: prints {"hookSpecificOutput":{"hookEventName":"PermissionRequest",
 #                "decision":{"behavior":"deny","message":"…D-nnn…"}}}
 #   Codex        `PermissionRequest`: the same decision shape (unverified in a live session)

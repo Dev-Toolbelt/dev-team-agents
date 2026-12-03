@@ -1,4 +1,4 @@
-"""Autopilot: an unattended in-session run with a decisions log (ADR-0086).
+"""Autopilot: an unattended in-session run with a decisions log (ADR-0089).
 
 A run is armed by the user's own prompt or choice, started by the agent after an attended
 pre-flight, and driven by hooks until it ends. Everything it keeps lives in the project's
@@ -117,7 +117,7 @@ ATTENDED_FLAG = "--attended"
 #: (a background agent's hand-back, a reminder, local command output) plus what a scheduled wakeup or a
 #: Stop continuation delivers. A prompt starting with one never pauses a run. Unconfirmed on a live
 #: session: the scheduled-task, wakeup and cron shapes and whether a Stop continuation reaches
-#: UserPromptSubmit at all (see "needs live check" in ADR-0086).
+#: UserPromptSubmit at all (see "needs live check" in ADR-0089).
 AUTOMATION_PROMPTS = tuple(tasks._INJECTED_PROMPTS) + (
     "<scheduled-task",
     "<scheduled-wakeup",

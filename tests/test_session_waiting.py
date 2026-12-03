@@ -280,7 +280,7 @@ class WiringTest(unittest.TestCase):
         self.assertIn(("Notification", "session-waiting.sh"), hooks.EVENTS)
         self.assertEqual(hooks.MATCHERS["Notification"], "permission_prompt")
         self.assertEqual(codex_hooks_merge.SCRIPTS["PermissionRequest"], "session-waiting.sh")
-        # ADR-0086: Codex runs the autopilot denial beside it, in the same group.
+        # ADR-0089: Codex runs the autopilot denial beside it, in the same group.
         self.assertEqual(codex_hooks_merge.ALONGSIDE["PermissionRequest"], ("autopilot-permission.sh",))
         self.assertEqual(codex_hooks_merge.MANAGED_EVENTS, providers.CODEX_MANAGED_EVENTS)
         plugin = (REPO_ROOT / "opencode" / "plugin" / "dev-team-agents.ts").read_text(encoding="utf-8")
@@ -290,7 +290,7 @@ class WiringTest(unittest.TestCase):
         self.assertIn('_inject_hook "Notification" "$SESSION_WAITING_HOOK"', installer)
 
     def test_the_script_raises_nothing_while_an_autopilot_run_is_active(self):
-        # ADR-0080 amended by ADR-0086; the behavior is run end to end in test_autopilot_hooks.py.
+        # ADR-0080 amended by ADR-0089; the behavior is run end to end in test_autopilot_hooks.py.
         script = (HOOKS / "session-waiting.sh").read_text(encoding="utf-8")
         self.assertIn("devteam_autopilot_guard active", script)
         self.assertLess(script.index("devteam_autopilot_guard active"), script.index("devteam_task_board_init"))

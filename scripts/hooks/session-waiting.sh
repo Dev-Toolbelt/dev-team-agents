@@ -32,7 +32,7 @@ case "$INPUT" in
     *) exit 0 ;;
 esac
 
-# Nobody waits on a prompt an autopilot run denies (ADR-0080 amended by ADR-0086): while a run is active
+# Nobody waits on a prompt an autopilot run denies (ADR-0080 amended by ADR-0089): while a run is active
 # for this session, `pre-tool-use/05b-autopilot-guard.sh` and `autopilot-permission.sh` already deny the
 # question or the approval and log it, so nothing is raised.
 # shellcheck source=scripts/hooks/lib/autopilot.sh

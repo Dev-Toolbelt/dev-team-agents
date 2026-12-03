@@ -41,7 +41,7 @@ No provider has one event for "waiting for the user", and each spells the two ca
    is never blocked or answered by it; it only waits for the CLI to start (about 0.1 s). Nothing is
    raised in an unattended workflow run.
 
-   **Amended 2026-12-01.** Nothing is raised while an autopilot run is active either (ADR-0086). The
+   **Amended 2026-12-01.** Nothing is raised while an autopilot run is active either (ADR-0089). The
    autopilot hooks deny the question or the approval prompt and log it, so the prompt is never shown
    and nobody is waiting for an answer.
 5. **One notice per prompt.** Questions are keyed by their call id. An approval with no id of its own
