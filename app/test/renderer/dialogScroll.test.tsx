@@ -290,7 +290,7 @@ describe('dialog scrolling structure', () => {
     expect(screen.getByLabelText('field')).not.toHaveFocus();
     unmount();
 
-    const passive = vi.fn((_event: Event) => {});
+    const passive = vi.fn();
     render(<Probe onOpenAutoFocus={passive} />);
     await screen.findByRole('dialog');
     expect(passive).toHaveBeenCalledTimes(1);
@@ -339,6 +339,6 @@ describe('dialog scrolling structure', () => {
     render(<PinDialog open onOpenChange={() => {}} projectId="proj-1" name="demo" currentPin="1.2.3" onChanged={() => {}} />);
     const dialog = await screen.findByRole('dialog');
     const region = within(dialog).getByRole('region');
-    await waitFor(() => expect(region).toHaveAccessibleName(within(dialog).getByRole('heading').textContent!));
+    await waitFor(() => expect(region).toHaveAccessibleName(within(dialog).getByRole('heading').textContent));
   });
 });
