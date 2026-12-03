@@ -620,7 +620,9 @@ describe('actions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
     expect(within(await screen.findByRole('dialog')).getByText(/still running/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /project-1 · Settings/, hidden: true })).toBeInTheDocument();
+    // The open modal hides the whole screen from assistive tech, so the heading's own name is empty to
+    // a role query; its text is what proves the screen is still the same project's.
+    expect(document.getElementById('settings-heading')).toHaveTextContent(/project-1 · Settings/);
     finish(ok(runResult()));
   });
 

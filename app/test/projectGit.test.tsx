@@ -176,17 +176,20 @@ describe('what is shown', () => {
 
   it('lists staged, unstaged and untracked files, conflicted first with its destructive badge', async () => {
     await open({ gitStatus: vi.fn((_id: string, path: string) => Promise.resolve(ok(statusOf(path, { conflicted: [file('src/both.ts', { change: 'U', additions: null, deletions: null })] })))) });
-    const headings = screen
-      .getAllByRole('heading', { level: 3 })
-      .filter((heading) => heading.id.startsWith('git-changes-'))
-      .map((heading) => heading.textContent);
-    expect(headings).toEqual(['Conflicted', 'Staged', 'Unstaged', 'Untracked']);
+    // The status resolves after the tabs mount, so wait for the sections rather than assume them.
+    await waitFor(() => {
+      const headings = screen
+        .getAllByRole('heading', { level: 3 })
+        .filter((heading) => heading.id.startsWith('git-changes-'))
+        .map((heading) => heading.textContent);
+      expect(headings).toEqual(['Conflicted', 'Staged', 'Unstaged', 'Untracked']);
+    });
     expect(screen.getByText('Conflicted', { selector: '.sr-only' })).toBeInTheDocument();
   });
 
   it('shows Working tree clean for a worktree with no changes', async () => {
     await open({ gitStatus: vi.fn((_id: string, path: string) => Promise.resolve(ok(statusOf(path, { staged: [], unstaged: [], untracked: [] })))) });
-    expect(screen.getAllByText('Working tree clean').length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Working tree clean')).length).toBeGreaterThan(0);
   });
 
   it('shows a Problem with Try again when nothing could be read, then recovers', async () => {
