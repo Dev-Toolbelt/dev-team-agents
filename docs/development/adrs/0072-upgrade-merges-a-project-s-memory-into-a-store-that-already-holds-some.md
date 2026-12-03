@@ -45,12 +45,15 @@ written since. Every project the installer had replaced was in this state or one
    | `*.jsonl` | The store's lines, then the project's lines the store lacks |
    | `state.json`, `notifications-seen.json`, `command-usage.json` | Key union at every depth; the project's value wins a leaf |
    | A dot-prefixed file name, outside any dot directory | The project's copy replaces the store's |
+   | `task-board/<session>.json` (directly under the memory root's `task-board/`, matched case-insensitively; both sides JSON objects with a finite numeric `updated_at`; `last_seen_at` optional, read as 0 when missing, and a finite number when present) | The later `updated_at` wins; on equal `updated_at` the later `last_seen_at` wins; when both are equal the project's copy wins. Any side that is not usable (not an object, `updated_at` missing or not finite, `last_seen_at` present but not finite) refuses. See Amendment 2026-12-03 |
+   | `telemetry-queue.json` (only at the memory root) | The project's copy replaces the store's, but only when it has the queue's shape: a JSON object whose `events` is a list of at most 100 objects and whose `last_flush`, if present, is a finite number. Otherwise the upgrade refuses. Only unsent anonymous events on the store side can be lost; the anonymous ID lives in `state.json`, which is merged key by key |
    | Anything else | Refused, as under ADR-0012 |
 
 4. **The project's copy is the live one.** A layout-1 project reads and writes its memory only through
    the `state-dir` and `memory-dir` pointers, which name the in-project directory, so whatever the store
    holds for those records was written before the project left layout 2. Every rule above resolves a
-   tie in the project's favour for that reason. `audit.log` is the exception that proves the limit: it
+   tie in the project's favour for that reason, except the task-board rule, which orders records by their
+   own timestamps first (see Amendment 2026-12-03 for task-board records). `audit.log` is the exception that proves the limit: it
    is appended in the store on every layout, with no lock, so it has no rule and refuses. The premise
    fails in two cases. A linked worktree was upgraded first, so the store holds what that worktree
    wrote live. Or the store was imported from a machine where the project stayed on layout 2 and
@@ -171,3 +174,28 @@ maintainers took it knowingly (2026-11-28): the outcome is rare, and a client al
 | Store `docs_layout` in the registry | A second home for a fact `project.json` owns, to cover a file that is almost always in git. |
 | Refuse every checkout the registry does not list, even for an id the store has never seen | Nothing of anyone's is written into in that case, and the first upgrade on a machine would start failing for no gain. |
 | Copy without merging whenever no live path holds the id | The fork that upgrades while the original's volume is away leaves no trace, and the original merges the fork's entries when it comes back. `bind` leaves the re-pointed entry. |
+
+## Amendment (2026-12-03) — task-board records and the telemetry queue
+
+Decision 3 gains two rows. Both are named exceptions to decision 6: a JSON file outside the key-union
+list still refuses, and these two are merged by their own rule instead. Both rules apply only at the
+locations the table names: `task-board/` directly under the memory root (case-insensitive), and
+`telemetry-queue.json` at the memory root. The same file name anywhere else refuses.
+
+- **`task-board/<session>.json`: the record written later wins, whichever side holds it.** Each record
+  carries its own timestamps, so the order is:
+  1. The later `updated_at` wins.
+  2. On equal `updated_at`, the later `last_seen_at` wins. A missing `last_seen_at` counts as 0.
+  3. When both are equal, the project's copy wins.
+
+  This is a deliberate exception to decision 4 ("the project's copy is the live one"): that premise does
+  not hold for these records, because a linked worktree or a store imported from another machine can
+  write one after the project's copy. Both sides must be JSON objects with a finite numeric
+  `updated_at`. `last_seen_at` is optional, but when present it must be a finite number. Anything else
+  refuses, since there is no basis for choosing.
+- **`telemetry-queue.json`: the project's copy replaces the store's, after a shape check.** The project's
+  copy is accepted only when it is a JSON object whose `events` is a list of at most 100 objects and whose
+  `last_flush`, if present, is a finite number. A copy that fails the check refuses the upgrade. The
+  queue holds unsent anonymous events. The store's previous copy goes to the quarantine (decision 5), so
+  the events it held are recoverable by hand. The anonymous ID is in `state.json`, which the key union
+  merges, so a replaced queue does not change the installation's identity.
