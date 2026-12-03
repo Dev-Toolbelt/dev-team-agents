@@ -298,9 +298,13 @@ async function writeSettingsNow(
 
 /** The file's top-level object as found, or empty when there is none. Only called once readSettings found no problem. */
 async function readRawRecord(path: string): Promise<Record<string, unknown>> {
+  let raw: string;
   try {
-    return { ...(JSON.parse(await readFile(path, 'utf8')) as Record<string, unknown>) };
-  } catch {
-    return {};
+    raw = await readFile(path, 'utf8');
+  } catch (error) {
+    // Only a missing file means "nothing to carry forward"; any other failure must stop the write.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw error;
   }
+  return { ...(JSON.parse(raw) as Record<string, unknown>) };
 }

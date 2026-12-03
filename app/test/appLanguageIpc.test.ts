@@ -6,6 +6,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type * as I18n from '../src/shared/i18n/index.js';
+
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const GET = 'devteam:app-language';
@@ -13,6 +15,7 @@ const SET = 'devteam:set-app-language';
 const CHANGED = 'devteam:app-language-changed';
 
 const TRUSTED_RENDERER = { indexUrl: 'file:///app/dist/renderer/index.html', devServerOrigin: null } as const;
+const ABOUT_RENDERER = { indexUrl: 'file:///app/dist/renderer/about.html', devServerOrigin: null } as const;
 const TRUSTED = { senderFrame: { url: TRUSTED_RENDERER.indexUrl, parent: null } };
 
 type Handler = (...args: unknown[]) => unknown;
@@ -57,7 +60,7 @@ async function load(options: Options = {}) {
     BrowserWindow: { getAllWindows: () => windows },
   }));
   vi.doMock('../src/shared/i18n/index.js', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('../src/shared/i18n/index.js')>()),
+    ...(await importOriginal<typeof I18n>()),
     APP_LANGUAGE_ENABLED: enabled,
   }));
   onTestFinished(() => {
@@ -65,10 +68,11 @@ async function load(options: Options = {}) {
     vi.doUnmock('../src/shared/i18n/index.js');
   });
   const { registerAppLanguageIpc } = await import('../src/main/appLanguageIpc.js');
-  registerAppLanguageIpc({ userDataDir: dir, trustedRenderer: TRUSTED_RENDERER });
+  registerAppLanguageIpc({ userDataDir: dir, trustedRenderer: TRUSTED_RENDERER, trustedAboutRenderer: ABOUT_RENDERER });
+  const call = (channel: string, event: unknown, ...args: unknown[]) => Promise.resolve().then(() => handlers.get(channel)!(event, ...args));
   const get = () => Promise.resolve(handlers.get(GET)!(TRUSTED)) as Promise<State>;
   const set = (choice: unknown) => Promise.resolve(handlers.get(SET)!(TRUSTED, { choice })) as Promise<Answer>;
-  return { get, set };
+  return { get, set, call };
 }
 
 const settingsPath = () => join(dir, 'settings.json');
@@ -242,5 +246,78 @@ describe('devteam:app-language-changed', () => {
 
     // Assert
     expect(win.webContents.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('sender trust', () => {
+  const ABOUT = { senderFrame: { url: ABOUT_RENDERER.indexUrl, parent: null } };
+  const untrusted = [
+    ['no senderFrame', {}],
+    ['a null senderFrame', { senderFrame: null }],
+    ['a child frame', { senderFrame: { url: TRUSTED_RENDERER.indexUrl, parent: {} } }],
+    ['a foreign URL', { senderFrame: { url: 'https://example.com/', parent: null } }],
+  ] as const;
+
+  it.each(untrusted)('refuses get from %s without reading settings', async (_label, event) => {
+    // Arrange
+    await writeFile(settingsPath(), JSON.stringify({ appLanguage: 'pt-BR' }), 'utf8');
+    const { call } = await load();
+
+    // Act
+    const attempt = call(GET, event);
+
+    // Assert
+    await expect(attempt).rejects.toThrow('refused');
+  });
+
+  it.each(untrusted)('refuses set from %s and writes nothing', async (_label, event) => {
+    // Arrange
+    const win = fakeWindow();
+    const { call } = await load({ windows: [win] });
+
+    // Act
+    const attempt = call(SET, event, { choice: 'pt-BR' });
+
+    // Assert
+    await expect(attempt).rejects.toThrow('refused');
+    await expect(readFile(settingsPath(), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(win.webContents.send).not.toHaveBeenCalled();
+  });
+
+  it('accepts get from the About window', async () => {
+    // Arrange
+    const { call } = await load();
+
+    // Act
+    const state = await call(GET, ABOUT);
+
+    // Assert
+    expect(state).toMatchObject({ choice: 'auto', enabled: true });
+  });
+
+  it('refuses set from the About window and writes nothing', async () => {
+    // Arrange
+    const { call } = await load();
+
+    // Act
+    const attempt = call(SET, ABOUT, { choice: 'pt-BR' });
+
+    // Assert
+    await expect(attempt).rejects.toThrow('refused');
+    await expect(readFile(settingsPath(), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
+
+describe('refusal messages', () => {
+  it('are in the resolved language', async () => {
+    // Arrange
+    await writeFile(settingsPath(), JSON.stringify({ appLanguage: 'pt-BR' }), 'utf8');
+    const { set } = await load();
+
+    // Act
+    const answer = await set('fr');
+
+    // Assert
+    expect(answer).toEqual({ ok: false, message: 'Esse não é um idioma que o app oferece.' });
   });
 });

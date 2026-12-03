@@ -5,7 +5,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type * as FsPromises from 'node:fs/promises';
+
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { readSettings, SETTINGS_FILE_NAME, writeAppLanguage, writeOnboardingCompleted } from '../src/main/settings.js';
 
@@ -145,5 +147,35 @@ describe('writeAppLanguage', () => {
     // Assert
     await expect(attempt).rejects.toThrow();
     expect(await readFile(file(), 'utf8')).toBe('{ not json');
+  });
+
+  it('[spec:app-language-setting#S7] rejects the write when the file cannot be re-read, so unknown keys are never dropped', async () => {
+    // Arrange: the first read (the settings check) succeeds, the second (the keys to carry forward) fails
+    const original = JSON.stringify({ futureKey: { keep: 'me' } });
+    await seed(original);
+    vi.resetModules();
+    let reads = 0;
+    vi.doMock('node:fs/promises', async (importOriginal) => {
+      const real = await importOriginal<typeof FsPromises>();
+      return {
+        ...real,
+        readFile: (...args: Parameters<typeof real.readFile>) => {
+          reads += 1;
+          if (reads === 2) return Promise.reject(Object.assign(new Error('denied'), { code: 'EACCES' }));
+          return real.readFile(...args);
+        },
+      };
+    });
+    onTestFinished(() => {
+      vi.doUnmock('node:fs/promises');
+    });
+    const mod = await import('../src/main/settings.js');
+
+    // Act
+    const attempt = mod.writeAppLanguage(dir, 'en');
+
+    // Assert
+    await expect(attempt).rejects.toThrow('denied');
+    expect(await readFile(file(), 'utf8')).toBe(original);
   });
 });

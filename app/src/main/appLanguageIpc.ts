@@ -5,19 +5,33 @@
  * The renderer supplies one value, a choice, and it is re-checked here: a type is a
  * compile-time claim and this is a process boundary (ADR-0046). A failed write changes
  * nothing, and the message sent back never names a folder.
+ *
+ * Reading the state is open to the main window and the About window; changing it is the
+ * main window's alone.
  */
 
 import { app, BrowserWindow, ipcMain } from 'electron';
 
+import { isTrustedSender, trustedHandler, type RendererTarget } from './security.js';
 import { readSettings, writeAppLanguage } from './settings.js';
-import { trustedHandler, type RendererTarget } from './security.js';
 
 import { CHANNELS, type AppLanguageAnswer, type AppLanguageState } from '../shared/api.js';
-import { APP_LANGUAGE_CHOICES, APP_LANGUAGE_ENABLED, resolveUiLanguage, type AppLanguageChoice } from '../shared/i18n/index.js';
+import {
+  APP_LANGUAGE_CHOICES,
+  APP_LANGUAGE_ENABLED,
+  createTranslator,
+  resolveUiLanguage,
+  type AppLanguageChoice,
+  type MessageKey,
+} from '../shared/i18n/index.js';
+
+type Target = Pick<RendererTarget, 'indexUrl' | 'devServerOrigin'>;
 
 export interface AppLanguageIpcDeps {
-  /** Who may call these channels; see `trustedHandler` in `security.ts`. */
-  readonly trustedRenderer: Pick<RendererTarget, 'indexUrl' | 'devServerOrigin'>;
+  /** The main window: may read and change the language. */
+  readonly trustedRenderer: Target;
+  /** The About window: may read it only. */
+  readonly trustedAboutRenderer: Target;
   readonly userDataDir: string;
 }
 
@@ -37,24 +51,35 @@ function stateFor(choice: AppLanguageChoice): AppLanguageState {
 }
 
 export function registerAppLanguageIpc(deps: AppLanguageIpcDeps): void {
-  const handle = (channel: string, listener: Parameters<typeof trustedHandler>[1]): void =>
-    ipcMain.handle(channel, trustedHandler(deps.trustedRenderer, listener));
-
-  handle(CHANNELS.appLanguage, async () => stateFor((await readSettings(deps.userDataDir)).appLanguage));
-
-  handle(CHANNELS.setAppLanguage, async (_event, request: unknown): Promise<AppLanguageAnswer> => {
-    const choice = typeof request === 'object' && request !== null ? (request as { choice?: unknown }).choice : undefined;
-    if (!APP_LANGUAGE_ENABLED) return { ok: false, message: 'The app language cannot be changed in this build.' };
-    if (!isChoice(choice)) return { ok: false, message: 'That is not an app language this app offers.' };
-    try {
-      await writeAppLanguage(deps.userDataDir, choice);
-    } catch {
-      return { ok: false, message: 'The language could not be saved. Nothing was changed.' };
-    }
-    const state = stateFor(choice);
-    for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.isDestroyed()) window.webContents.send(CHANNELS.appLanguageChanged, state);
-    }
-    return { ok: true, state };
+  const refuse = (current: AppLanguageChoice, key: MessageKey): AppLanguageAnswer => ({
+    ok: false,
+    message: createTranslator(stateFor(current).resolved)(key),
   });
+
+  ipcMain.handle(CHANNELS.appLanguage, async (event: Parameters<typeof isTrustedSender>[0]) => {
+    if (!isTrustedSender(event, deps.trustedRenderer) && !isTrustedSender(event, deps.trustedAboutRenderer)) {
+      throw new Error("IPC call refused: the sender is not this app's renderer.");
+    }
+    return stateFor((await readSettings(deps.userDataDir)).appLanguage);
+  });
+
+  ipcMain.handle(
+    CHANNELS.setAppLanguage,
+    trustedHandler(deps.trustedRenderer, async (_event, request: unknown): Promise<AppLanguageAnswer> => {
+      const current = (await readSettings(deps.userDataDir)).appLanguage;
+      const choice = typeof request === 'object' && request !== null ? (request as { choice?: unknown }).choice : undefined;
+      if (!APP_LANGUAGE_ENABLED) return refuse(current, 'preferences.appLanguage.unavailable');
+      if (!isChoice(choice)) return refuse(current, 'preferences.appLanguage.invalid');
+      try {
+        await writeAppLanguage(deps.userDataDir, choice);
+      } catch {
+        return refuse(current, 'preferences.appLanguage.saveFailed');
+      }
+      const state = stateFor(choice);
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send(CHANNELS.appLanguageChanged, state);
+      }
+      return { ok: true, state };
+    }),
+  );
 }

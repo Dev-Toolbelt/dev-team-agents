@@ -808,7 +808,7 @@ function onReady(): void {
     log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
   });
 
-  registerAppLanguageIpc({ trustedRenderer: RENDERER_TARGET, userDataDir: app.getPath('userData') });
+  registerAppLanguageIpc({ trustedRenderer: RENDERER_TARGET, trustedAboutRenderer: ABOUT_TARGET, userDataDir: app.getPath('userData') });
 
   registerNotificationIpc({
     trustedRenderer: RENDERER_TARGET,
