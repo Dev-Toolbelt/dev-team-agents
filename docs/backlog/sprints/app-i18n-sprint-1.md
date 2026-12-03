@@ -1,7 +1,7 @@
 # Sprint 1 — Foundation: language setting, completeness check, regional formats
 
 **Goal**: The catalog, the language state and setting, the completeness check and regional formats are in place, with Portuguese still locked and no visible change other than regional formats.
-**Started**: —
+**Started**: 2026-12-03 20:04
 **Finished**: —
 **Time spent**: —
 **Runs with**: none
@@ -35,8 +35,8 @@
 **Covers**: S9, S12
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract § Dependency Order step 1
 **Depends on**: none
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-03 20:04
 **Finished**: —
 **Time spent**: —
 
