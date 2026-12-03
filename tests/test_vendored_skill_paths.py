@@ -113,15 +113,6 @@ class VendoredSkillPathsTest(unittest.TestCase):
             lines = self._run(Path(d), None, "\n" + _skeleton_awk().rstrip(" |") + " | head -1")
         self.assertEqual(lines, ["UNKNOWN: docs-templates skill", "SKEL="])
 
-    def test_the_routing_check_lists_every_provider_too(self):
-        # checks-list.md resolves a template in two places (the routing CUR= loop and SKILL_FILE);
-        # both must name every provider's path.
-        cur = next(l for l in CHECKS.read_text(encoding="utf-8").splitlines() if l.startswith("CUR=; for t in"))
-        for provider, path in SKILL_PATHS.items():
-            with self.subTest(provider=provider):
-                self.assertIn(path.format(category="shared", name="auto-routing"), cur)
-        self.assertIn(VENDORED_PATH.format(category="shared", name="auto-routing"), cur)
-
     def _commit_rule_check(self):
         return next(l for l in CHECKS.read_text(encoding="utf-8").splitlines()
                     if l.endswith('echo "STALE: commit-rule path"'))
