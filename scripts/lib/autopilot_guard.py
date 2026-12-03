@@ -28,12 +28,13 @@ quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it. ``pre-tool`` 
       ``find -exec``, aliases and wrappers do not hide it); a python line naming ``devteam`` with a verb
       fragment or ``auto``…``pilot``; a ``devteam … autopilot`` call whose subcommand is not literally an
       agent one; python (or a direct run) of this script;
-   b. WRITING the run records: a line naming ``autopilot-`` with any write indicator (``>``, ``tee``,
+   b. WRITING the run records: a line naming ``autopilot-runs`` with any write indicator (``>``, ``tee``,
       ``cp``, ``mv``, ``ln``, ``rm``, ``mkdir``, ``touch``, ``truncate``, ``chmod``, ``rsync``, ``dd``,
       ``sed -i``, ``perl -i``, ``open(``, ``.write``, ``shutil``, ``os.``…) or a write shape whose target
       globs to ``autopilot-runs``; a Write, Edit, MultiEdit, NotebookEdit, apply_patch or opencode
       write/edit/patch path naming ``autopilot-runs`` or resolving inside the project's run directory.
-   Reading, diffing or staging the autopilot source files passes.
+   A bare ``autopilot-`` elsewhere (a worktree path, a hook file name) does not trigger it; reading,
+   diffing or staging the autopilot source files passes.
 2. While a run is active for the session: a question tool; a shell command that names one of
    ``SHAPE_WORDS`` (or ``EXTRA_SHAPES``), except ONE simple call of an in-run ``devteam autopilot``
    leaf or of ``devteam backlog claim|release|prime|ready``; a git, gh, package or deploy command with a
@@ -415,10 +416,14 @@ def _executes_hook_only(command):
     return None
 
 
+#: ``autopilot-`` next to a brace expansion (``autopilot-{runs,x}``), which the shell can turn into the records.
+_BRACE_NAMES = re.compile(r"autopilot-[^\s/]*\{|\{[^}\s]*autopilot-")
+
+
 def _names_records(word):
     """Whether a path or a glob of one can reach the ``autopilot-runs`` directory."""
     lowered = word.lower()
-    if "autopilot-run" in lowered:
+    if "autopilot-run" in lowered or _BRACE_NAMES.search(lowered):
         return True
     for part in re.split(r"[/=]", lowered):
         if part and any(c in part for c in "*?[") and fnmatch.fnmatchcase("autopilot-runs", part) \
@@ -510,7 +515,7 @@ def always_on(kind, payload, root=None):
                 return hit
             text = normalized(command)
             if (_shell_writes(command, _names_records)
-                    or (re.search(r"autopilot-", text, re.I) and _WRITE_INDICATORS.search(text))):
+                    or (_names_records(text) and _WRITE_INDICATORS.search(text))):
                 return "a shell write to the autopilot-runs records"
     elif kind == "edit":
         cwd = _cwd_of(payload)
