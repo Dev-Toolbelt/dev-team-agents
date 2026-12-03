@@ -1,0 +1,8 @@
+# Sprints
+
+| Scope | Sprint | Theme | Goal (one line) | Started | Finished | Time spent | Status |
+|-------|--------|-------|-----------------|---------|----------|------------|--------|
+| app-i18n | [sprint-1](app-i18n-sprint-1.md) | Foundation | Catalog, language setting (locked), completeness check, regional formats | — | — | — | Planned |
+| app-i18n | [sprint-2](app-i18n-sprint-2.md) | Interface areas | Every main-window area in Portuguese, behind the lock (runs with sprint 3) | — | — | — | Planned |
+| app-i18n | [sprint-3](app-i18n-sprint-3.md) | Native surfaces | Menus, tray, dialogs, About window and notifications in Portuguese (runs with sprint 2) | — | — | — | Planned |
+| app-i18n | [sprint-4](app-i18n-sprint-4.md) | Portuguese release | Lock flipped for every user, READMEs updated | — | — | — | Planned |
