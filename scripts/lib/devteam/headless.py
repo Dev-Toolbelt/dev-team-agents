@@ -160,20 +160,16 @@ def build_prompt(entry, command, args):
 
 
 def _tokens(cwd):
-    """Values substituted into the argv: the project directory and this machine's secrets directory.
+    """Values substituted into the argv as text: the project directory.
 
-    Both are written as the JSON-string body they appear in, because the only argv part that carries
-    them is a ``--settings`` JSON document. The core store is not here: its rules are expanded by
-    ``_with_core_rules``, because one placeholder can become two rules, or none.
+    It is written as the JSON-string body it appears in, because the only argv part that carries it
+    is a ``--settings`` JSON document. The store's paths are not here: ``_with_store_rules`` expands
+    them, because one placeholder can become two rules, or none.
     """
     def body(value):
         return json.dumps(_posix_path(value))[1:-1]
 
-    machine = paths.machine_id(create=False) or "unknown"
-    return {
-        "{cwd}": body(Path(cwd).resolve()) if cwd is not None else "{cwd}",
-        "{store_secrets}": body(paths.data_dir() / paths.MACHINES_DIR / machine / "secrets"),
-    }
+    return {"{cwd}": body(Path(cwd).resolve()) if cwd is not None else "{cwd}"}
 
 
 #: What a permission rule's path may hold. Anything the rule syntax could read as a pattern or as
@@ -195,7 +191,8 @@ def _rule_path(path):
 
     A rule's own prefix ``/`` makes it ``//absolute``. A Windows drive is written the POSIX way
     (``/c/Users/…``); a path of any other shape, or one holding a character the rule syntax gives a
-    meaning to, gets no rule at all: the read then stays refused, which is narrower, never broader.
+    meaning to, gets no rule. For an allow rule that leaves the read refused, which is narrower; a
+    deny rule that cannot be written stops the run instead (``_with_store_rules``).
     """
     text = _posix_path(path)
     if text.startswith("//") or not _RULE_PATH_RE.match(text) or "/../" in text + "/":
@@ -203,34 +200,84 @@ def _rule_path(path):
     return text.rstrip("/")
 
 
-def _core_rule_paths():
-    """The core store as rules must name it: its resolved path, and the path as given when a link
-    on the way makes the two differ (a rule matches the spelling a tool was called with)."""
-    core = paths.core_dir()
+def _rule_paths(path, required=False):
+    """``path`` as rules must name it: its resolved path, and the path as given when a link on the
+    way makes the two differ (a rule matches the spelling a tool was called with).
+
+    A spelling that cannot be written safely is left out, or, with ``required``, raises
+    ``ValueError``: a deny rule written for one spelling only lets a call through the other.
+    """
     try:
-        spellings = [core.resolve(), core]
+        spellings = [path.resolve(), path]
     except (OSError, RuntimeError):
-        spellings = [core]
+        if required:
+            raise ValueError("%s cannot be resolved, so its other spelling is unknown" % _posix_path(path))
+        spellings = [path]
     found = []
     for spelling in spellings:
         rule = _rule_path(spelling)
+        if rule is None and required:
+            raise ValueError("%s cannot be written as a permission rule" % _posix_path(spelling))
         if rule and rule not in found:
             found.append(rule)
     return found
 
 
-def _with_core_rules(part):
-    """``part`` (a ``--settings`` document) with each entry that names ``{core}`` written once per
-    spelling of the core store, or left out when the store's path cannot be written safely.
+def _secrets_dir():
+    """``paths.secrets_dir()`` without creating a machine id: building a launch line records nothing.
+    With no id yet the directory does not exist, and its rule names a path nothing can be in."""
+    return paths.machine_dir(paths.machine_id(create=False) or "unknown") / "secrets"
 
-    The store is named in four lists: the Read allow rule, the Edit deny rule, the additional
-    directories (the Read tool judges the target of a project's skill link by those) and the
-    sandbox's write denials. All four come and go together.
+
+def _secrets_dirs():
+    """This machine's secrets directory and every other machine's one already in the store.
+
+    ``data/`` can be reached from more than one machine (a roaming profile, a VM clone, a shared
+    ``$DEVTEAM_HOME``), and a re-issued id leaves the previous host's subtree in place: a sandboxed
+    shell command could read any of them. A store that cannot be listed stops the run.
     """
-    if "{core}" not in part:
+    found = [_secrets_dir()]
+    try:
+        machines = sorted(paths.machines_dir().iterdir())
+    except FileNotFoundError:
+        machines = []
+    except OSError as error:
+        raise ValueError("the machines folder of devteam's store cannot be listed (%s)" % error.strerror)
+    for machine in machines:
+        secrets = machine / "secrets"
+        if secrets not in found and (secrets.is_dir() or secrets.is_symlink()):
+            found.append(secrets)
+    return found
+
+
+def _with_store_rules(part):
+    """``part`` (a ``--settings`` document) with each entry that names ``{core}`` or
+    ``{store_secrets}`` written once per spelling of that directory.
+
+    The core store is named in four lists: the Read allow rule, the Edit deny rule, the additional
+    directories (the Read tool judges the target of a project's skill link by those) and the
+    sandbox's write denials. All four come and go together: when the store's path cannot be written
+    safely they are left out, and the reads stay refused.
+
+    The secrets directories (``_secrets_dirs``) are named in a Read deny rule and the sandbox's read
+    denials, once per directory and spelling. Leaving a denial out would open a directory, so a
+    spelling that cannot be written safely stops the run with ``ValueError``, and so does the
+    placeholder anywhere else in the document.
+    """
+    if "{core}" not in part and "{store_secrets}" not in part:
         return part
     settings = json.loads(part)
-    spellings = _core_rule_paths()
+    spellings = {"{core}": _rule_paths(paths.core_dir())}
+    if "{store_secrets}" in part:
+        try:
+            spellings["{store_secrets}"] = list(dict.fromkeys(
+                rule for secrets in _secrets_dirs() for rule in _rule_paths(secrets, required=True)
+            ))
+        except ValueError as error:
+            raise ValueError(
+                "the session could not be denied devteam's secrets directories (%s); "
+                "set DEVTEAM_HOME to an absolute local path without * ? [ ] ( ) { } or a backslash" % error
+            ) from None
 
     def expand(holder, key):
         entries = holder.get(key) if isinstance(holder, dict) else None
@@ -238,8 +285,9 @@ def _with_core_rules(part):
             return
         expanded = []
         for entry in entries:
-            if isinstance(entry, str) and "{core}" in entry:
-                expanded.extend(entry.replace("{core}", spelling) for spelling in spellings)
+            token = next((t for t in spellings if isinstance(entry, str) and t in entry), None)
+            if token:
+                expanded.extend(entry.replace(token, spelling) for spelling in spellings[token])
             else:
                 expanded.append(entry)
         if expanded:
@@ -250,8 +298,13 @@ def _with_core_rules(part):
     permissions = settings.get("permissions")
     for key in ("allow", "deny", "additionalDirectories"):
         expand(permissions, key)
-    expand((settings.get("sandbox") or {}).get("filesystem"), "denyWrite")
-    return json.dumps(settings, separators=(",", ":"))
+    filesystem = (settings.get("sandbox") or {}).get("filesystem")
+    for key in ("denyRead", "denyWrite"):
+        expand(filesystem, key)
+    text = json.dumps(settings, separators=(",", ":"))
+    if "{store_secrets}" in text:
+        raise ValueError("the launch settings name the secrets directory where no denial can be written for it")
+    return text
 
 
 def build_argv(provider, command, args, profile=None, table=None, cwd=None):
@@ -275,7 +328,7 @@ def build_argv(provider, command, args, profile=None, table=None, cwd=None):
         # Every placeholder of the map is filled while the part is still the map's own text, and
         # the prompt goes in last: nothing a file name in it holds can then be taken for one.
         part = part.replace("{contract_toml}", json.dumps(contract())).replace("{contract}", contract())
-        part = _with_core_rules(part).replace("{command}", command)
+        part = _with_store_rules(part).replace("{command}", command)
         for token, value in tokens.items():
             part = part.replace(token, value)
         part = part.replace("{prompt}", prompt)
@@ -889,7 +942,7 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
         return {"status": "failed", "message": "The step cannot run: %s." % why}
     try:
         argv, notes = build_argv(provider, command, list(args), profile, table, cwd)
-    except ValueError as error:
+    except (ValueError, DevteamError) as error:
         return {"status": "failed", "message": "The step cannot start: %s." % error}
     entry = _entry(provider, table)
     parser = PARSERS.get(entry.get("events"))
