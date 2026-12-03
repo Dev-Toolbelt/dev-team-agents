@@ -2,6 +2,7 @@
 
 **Date:** 2026-11-28  
 **Status:** Accepted  
+**Amended by:** [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md)  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0011](0011-two-distribution-channels-and-the-desktop-app-as-a-cli-client.md), [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md), [ADR-0023](0023-integrations-are-account-level-connections-whose-network-calls-live-in-the-cli.md), [ADR-0030](0030-first-run-onboarding-detects-instead-of-asking-and-starts-with-a-read-only-task.md), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md)  
 **Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `commands/og-image.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
@@ -117,6 +118,12 @@ and kept in the app's memory only, never written to the run record. A call the s
 call was reported with, or names the tool when it was not reported; the provider's own words
 about the refusal are not passed on. The session goes on without what the call would have given,
 and the log is where that shows.
+
+**Amended 2026-12-03.** A resumed run (`--resume`) replays its finished steps: right after `run` and
+before the first step that runs, one `step` line per step an earlier run left `done`, with the stored
+status, times and message. A client that rebuilds its view from `run` showed those steps without a
+time; the replay is a line of an existing kind, so a client that knows the stream needs no change. A
+`done` line on resume is a replay, not a new completion, and nothing is written to the record for it.
 
 ### 3. The run record is machine-local and resumable
 
@@ -378,6 +385,17 @@ repeats none of it.
 only, the sessions that carry this section's two signals. An attended session that the user put on
 autopilot is a separate mode (ADR-0089): it parks the work behind such a question, logs it, and
 continues with the rest instead of stopping.
+
+**Amended 2026-12-03.** A session's working files have one fixed place: `.devteam-tmp/<command>/` at
+the project root (§ Unattended Run, row Working files). Inside the project, because every provider's
+sandbox writes there; fixed, because only a path the engine knows can be cleared without guessing.
+The engine clears `.devteam-tmp/` before and after every step, whatever its outcome, and when the run
+ends: it checks the path is inside the project, removes a symlink or junction itself
+(`paths.is_link`, `paths.remove_link`) and never follows it, and leaves the folder alone, with one
+warning, when git tracks anything under it, since it is then the project's own content. `bind` puts
+`/.devteam-tmp/` in the managed `.gitignore` block. Working files live for one step: nothing there is
+passed to the next. Before this, the logo kit step left a `.logo-kit-tmp/` of 81 MB in a client
+project.
 
 ## Consequences
 
