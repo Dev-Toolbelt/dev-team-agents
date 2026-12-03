@@ -121,12 +121,12 @@ class ShapeTest(GraphCase):
     NODE_KEYS = {
         "id", "kind", "group", "label", "agent", "description", "persona", "persona_source", "status",
         "model", "started_at", "ended_at", "duration_s", "tokens", "subtree_tokens", "usage_complete",
-        "findings", "finding_details", "background", "last_output", "task_key", "worktree", "pr", "todos",
+        "cost", "subtree_cost", "model_costs", "findings", "finding_details", "background", "last_output", "task_key", "worktree", "pr", "todos",
         "session_id", "record_id", "spawn_id",
     }
     GROUP_KEYS = {
         "id", "kind", "parent", "label", "provider", "status", "branch", "command", "at", "started_at",
-        "ended_at", "prs", "tokens", "usage_complete", "session_id", "prompt_excerpt", "prompt_origin",
+        "ended_at", "prs", "tokens", "usage_complete", "cost", "session_id", "prompt_excerpt", "prompt_origin",
     }
 
     def test_the_document_carries_the_schema_1_keys(self):
@@ -320,25 +320,28 @@ class IdentityTest(GraphCase):
 
 
 class CapsTest(GraphCase):
-    def test_spans_past_max_spans_are_cut_and_truncated_is_set(self):
+    def test_traces_past_max_spans_are_rejected_before_drawing(self):
         self.addCleanup(setattr, trace, "MAX_SPANS", trace.MAX_SPANS)
         trace.MAX_SPANS = 2
         self.write_trace("s1", [self.span("a"), self.span("b"), self.span("c")])
         result = self.graph()
-        self.assertTrue(result["truncated"])
-        self.assertEqual(len(self.nodes(result, "agent")), 2)
+        self.assertFalse(result["truncated"])
+        self.assertEqual(self.nodes(result, "agent"), {})
+        self.assertEqual(result["groups"], [])
 
-    def test_a_span_cut_by_max_spans_is_not_drawn_again_flat_under_main(self):
+    def test_rejected_trace_uses_honest_board_fallback_without_trace_totals(self):
         self.addCleanup(setattr, trace, "MAX_SPANS", trace.MAX_SPANS)
         for n, call in enumerate(("c1", "c2")):
             spawn, rest = te.claude_cycle("s1", AGENT, call)
             self.feed([spawn] + rest, at=T0 + n * 100)
         trace.MAX_SPANS = 1
         result = self.graph(now=T0 + 300)
-        self.assertTrue(result["truncated"])
+        self.assertFalse(result["truncated"])
         agents = self.nodes(result, "agent")
-        self.assertEqual(len(agents), 1)
-        self.assertNotIn("no_trace:s1", result["notices"])
+        self.assertEqual(len(agents), 2)
+        self.assertIn("no_trace:s1", result["notices"])
+        self.assertTrue(all(node["tokens"] == 0 and not node["usage_complete"] for node in agents.values()))
+        self.assertTrue(all(node.get("cost") is None for node in agents.values()))
 
     def test_board_fallback_past_max_tasks_is_cut(self):
         self.addCleanup(setattr, tasks, "MAX_TASKS", tasks.MAX_TASKS)

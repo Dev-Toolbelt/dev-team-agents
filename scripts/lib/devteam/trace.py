@@ -21,7 +21,7 @@ import re
 import time
 from pathlib import Path
 
-from . import command_usage, jsonio, lock, review_triggers, tasks, usage, versions
+from . import command_usage, jsonio, lock, model_pricing, review_triggers, tasks, usage, versions
 from .errors import DevteamError
 
 SCHEMA = 1
@@ -83,12 +83,16 @@ def _lock(path):
 
 def _load(path):
     try:
-        data = jsonio.read_json(path)
-    except (DevteamError, OSError, ValueError):
+        with open(str(path), "rb") as handle:
+            raw = handle.read(usage.READ_CAP + 1)
+        if len(raw) > usage.READ_CAP:
+            return None
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeError, ValueError, RecursionError):
         return None
     if not isinstance(data, dict) or data.get("schema") != SCHEMA or not isinstance(data.get("spans"), list):
         return None
-    if not all(isinstance(s, dict) and isinstance(s.get("agent"), str) for s in data["spans"]):
+    if len(data["spans"]) > MAX_SPANS or not all(isinstance(s, dict) and isinstance(s.get("agent"), str) for s in data["spans"]):
         return None
     return data
 
@@ -336,6 +340,7 @@ def _event(payload):
             "id": use_id, "status": "completed", "findings": findings, "finding_details": details, "last_output": last_output(report),
             "agent_id": tasks.id_text(payload.get("agent_session_id")),
             "usage": usage.from_payload(payload.get("agent_usage")),
+            "usage_segments": payload.get("agent_usage_segments") if isinstance(payload.get("agent_usage_segments"), list) else None,
             "model": payload.get("agent_model") if isinstance(payload.get("agent_model"), str) else None,
         }
     agent_id, model, duration, tools, launched = _response_fields(payload)
@@ -419,8 +424,10 @@ def _read_usage(span, provider, transcript, session_id, budget):
     budget["left"] -= size
     if provider == "claude":
         found["usage"] = usage.claude_transcript_usage(path)
+        found["usage_segments"] = usage.claude_transcript_segments(path)
     else:
         found["usage"], found["model"] = usage.codex_rollout_usage(path)
+        found["usage_segments"] = usage.codex_rollout_segments(path)
     return found
 
 
@@ -474,7 +481,7 @@ def _apply(trace, provider, op, body, owner, turn, now, transcript):
             "turn_at": turn[0], "command": turn[1], "prompt_excerpt": turn[2], "prompt_origin": turn[3],
             "started_at": now, "ended_at": None, "status": "running",
             "model": None, "usage": None, "tool_uses": None, "duration_ms": None, "findings": None, "finding_details": [],
-            "last_output": None,
+            "last_output": None, "pricing_schema": 1, "usage_segments": [],
         })
         if provider == "codex":
             _mark_rollout(spans[-1], transcript)
@@ -491,8 +498,9 @@ def _apply(trace, provider, op, body, owner, turn, now, transcript):
     span = _find(spans, body["id"])
     if span is None:
         return False
-    for key in ("agent_id", "agent_path", "model", "duration_ms", "tool_uses", "usage", "findings", "finding_details", "last_output"):
-        if body.get(key) is not None:
+    captured_usage = isinstance(span.get("usage"), dict) and bool(span.get("usage_segments"))
+    for key in ("agent_id", "agent_path", "model", "duration_ms", "tool_uses", "usage", "findings", "finding_details", "last_output", "usage_segments"):
+        if body.get(key) is not None and not (captured_usage and key in ("usage", "usage_segments", "model")):
             span[key] = body[key]
     if op == "ref" and body.get("agent_path"):
         _mark_rollout(span, transcript)  # only when the spawn carried no rollout
@@ -502,6 +510,8 @@ def _apply(trace, provider, op, body, owner, turn, now, transcript):
     if op == "end":
         # Its usage is read at Stop (`settle`), outside any lock: never on the hook's hot path.
         _end(span, body["status"], now)
+    if not captured_usage and span.get("pricing_schema") == 1 and isinstance(span.get("usage"), dict):
+        span["usage_segments"] = model_pricing.segments(provider, span.get("model"), span["usage"], span.get("usage_segments"), capture=True)
     return True
 
 
@@ -644,6 +654,8 @@ def settle(root, payload, now=None):
                         span["usage"] = found["usage"]
                         if found.get("model") and not span.get("model"):
                             span["model"] = found["model"]
+                        if span.get("pricing_schema") == 1:
+                            span["usage_segments"] = model_pricing.segments(provider, span.get("model"), span["usage"], found.get("usage_segments") or span.get("usage_segments"), capture=True)
                 trace["updated_at"] = now
                 jsonio.write_json_atomic(path, trace)
         result["settled"] = True
@@ -657,9 +669,10 @@ def _safe(value):
     return value if isinstance(value, str) and SAFE_NAME.match(value) else None
 
 
-def _node(span, now):
+def _node(span, now, provider):
     end = span.get("ended_at") or now
     own = usage.total(span.get("usage"))
+    cost = model_pricing.cost(span, provider)
     return {
         "id": _safe(span.get("id")), "agent": _safe(span.get("agent")),
         "kind": span.get("kind") if span.get("kind") in ("agent", "review", "builtin") else None,
@@ -673,7 +686,10 @@ def _node(span, now):
         "finding_details": _safe_finding_details(span.get("finding_details")),
         # Read back as data: the stored excerpt is re-redacted and re-capped, never trusted.
         "last_output": _excerpt(span.get("last_output")),
-        "tokens": own, "subtree_tokens": own, "usage_complete": span.get("usage") is not None, "children": [],
+        "tokens": own, "subtree_tokens": own, "usage_complete": usage.valid(span.get("usage")) and not any(
+            segment.get("incomplete") is True for segment in span.get("usage_segments", []) if isinstance(segment, dict)
+        ),
+        "cost": cost, "subtree_cost": None, "model_costs": cost["model_costs"], "children": [],
     }
 
 
@@ -681,7 +697,8 @@ def build(trace, now=None):
     """The session's trace as a tree: ``{session_id, provider, totals, turns}``."""
     now = int(time.time() if now is None else now)
     spans = [s for s in trace.get("spans", []) if isinstance(s, dict)]
-    nodes = {id(s): _node(s, now) for s in spans}
+    provider = trace.get("provider")
+    nodes = {id(s): _node(s, now, provider) for s in spans}
     by_agent = {s["agent_id"]: s for s in spans if s.get("agent_id")}
 
     def parent_of(span):
@@ -706,8 +723,10 @@ def build(trace, now=None):
             roots.append(span)
 
     def total(node):
-        node["subtree_tokens"] = node["tokens"] + sum(total(c) for c in node["children"])
-        node["usage_complete"] = node["usage"] is not None and all(c["usage_complete"] for c in node["children"])
+        subtotal = usage.safe_sum([node["tokens"]] + [total(c) for c in node["children"]])
+        node["subtree_tokens"] = subtotal if subtotal is not None else 0
+        node["usage_complete"] = subtotal is not None and node["usage_complete"] and all(c["usage_complete"] for c in node["children"])
+        node["subtree_cost"] = model_pricing.combine([node["cost"]] + [c["subtree_cost"] for c in node["children"]])
         return node["subtree_tokens"]
 
     turns = {}
@@ -722,8 +741,11 @@ def build(trace, now=None):
         turn["spans"].append(node)
     ordered = sorted(turns.values(), key=lambda t: (t["turn_at"] is None, t["turn_at"] or 0))
     for turn in ordered:
-        turn["tokens"] = sum(n["subtree_tokens"] for n in turn["spans"])
-        turn["usage_complete"] = all(n["usage_complete"] for n in turn["spans"])
+        subtotal = usage.safe_sum(n["subtree_tokens"] for n in turn["spans"])
+        turn["tokens"] = subtotal if subtotal is not None else 0
+        turn["usage_complete"] = subtotal is not None and all(n["usage_complete"] for n in turn["spans"])
+        turn["cost"] = model_pricing.combine([n["subtree_cost"] for n in turn["spans"]])
+    session_tokens = usage.safe_sum(usage.total(s.get("usage")) for s in spans)
     starts = [s.get("started_at") for s in spans if isinstance(s.get("started_at"), int)]
     ends = [s.get("ended_at") or now for s in spans]
     return {
@@ -731,9 +753,12 @@ def build(trace, now=None):
         "harness_version": trace.get("harness_version"),
         "totals": {
             "spans": len(spans),
-            "tokens": sum(usage.total(s.get("usage")) for s in spans),
+            "tokens": session_tokens if session_tokens is not None else 0,
             "duration_s": max(0, max(ends) - min(starts)) if starts else 0,
-            "usage_complete": all(s.get("usage") is not None for s in spans),
+            "usage_complete": session_tokens is not None and all(usage.valid(s.get("usage")) and not any(
+                segment.get("incomplete") is True for segment in s.get("usage_segments", []) if isinstance(segment, dict)
+            ) for s in spans),
+            "cost": model_pricing.combine([nodes[id(s)]["cost"] for s in spans]),
         },
         "turns": ordered,
     }

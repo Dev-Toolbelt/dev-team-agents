@@ -1,0 +1,446 @@
+{
+"project_metrics": {
+    "agents": [
+      {
+        "activities": 3,
+        "agent": "backend-developer",
+        "average_completed_cost_usd": "0.29",
+        "average_completed_tokens": 640000.0,
+        "coverage": {
+          "pricing": {
+            "known": 2,
+            "total": 3
+          },
+          "tokens": {
+            "known": 3,
+            "total": 3
+          }
+        },
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "1.45",
+          "priced_tokens": 800000,
+          "state": "partial",
+          "total_tokens": 1920000
+        },
+        "id": "codex:agent:backend-developer",
+        "invocations": 3,
+        "kind": "agent",
+        "provider": "codex",
+        "sessions": 3,
+        "tokens": 1920000
+      },
+      {
+        "activities": 2,
+        "agent": "code-reviewer",
+        "average_completed_cost_usd": "0.87",
+        "average_completed_tokens": 480000.0,
+        "coverage": {
+          "pricing": {
+            "known": 2,
+            "total": 2
+          },
+          "tokens": {
+            "known": 2,
+            "total": 2
+          }
+        },
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "2.61",
+          "priced_tokens": 1440000,
+          "state": "known",
+          "total_tokens": 1440000
+        },
+        "id": "codex:agent:code-reviewer",
+        "invocations": 2,
+        "kind": "agent",
+        "provider": "codex",
+        "sessions": 2,
+        "tokens": 1440000
+      },
+      {
+        "activities": 2,
+        "agent": "frontend-developer",
+        "average_completed_cost_usd": "0.58",
+        "average_completed_tokens": 320000.0,
+        "coverage": {
+          "pricing": {
+            "known": 2,
+            "total": 2
+          },
+          "tokens": {
+            "known": 2,
+            "total": 2
+          }
+        },
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "2.03",
+          "priced_tokens": 1120000,
+          "state": "known",
+          "total_tokens": 1120000
+        },
+        "id": "codex:agent:frontend-developer",
+        "invocations": 2,
+        "kind": "agent",
+        "provider": "codex",
+        "sessions": 2,
+        "tokens": 1120000
+      }
+    ],
+    "as_of": 1796258093,
+    "cache_savings": {
+      "cached_tokens": 1050000,
+      "coverage": {
+        "known": 6,
+        "total": 7
+      },
+      "known_usd": "1.89",
+      "state": "partial"
+    },
+    "coverage": {
+      "fully_priced_activities": {
+        "known": 6,
+        "total": 7
+      },
+      "token_activities": {
+        "known": 7,
+        "total": 7
+      }
+    },
+    "models": [
+      {
+        "activities": 7,
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "6.09",
+          "priced_tokens": 3360000,
+          "state": "partial",
+          "total_tokens": 4480000
+        },
+        "id": "fixture-model",
+        "tokens": 4480000
+      }
+    ],
+    "percentiles": {
+      "estimated_cost": {
+        "denominator": 3,
+        "p50": "0.58",
+        "p90": "0.87"
+      },
+      "tokens": {
+        "denominator": 4,
+        "p50": 320000,
+        "p90": 1120000
+      }
+    },
+    "pricing": {
+      "as_of": "2026-12-02",
+      "basis": "snapshot",
+      "source": "synthetic-preview-fixture"
+    },
+    "providers": [
+      {
+        "activities": 7,
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "6.09",
+          "priced_tokens": 3360000,
+          "state": "partial",
+          "total_tokens": 4480000
+        },
+        "id": "openai",
+        "tokens": 4480000
+      }
+    ],
+    "status_costs": [
+      {
+        "activities": 4,
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "1.74",
+          "priced_tokens": 960000,
+          "state": "partial",
+          "total_tokens": 2080000
+        },
+        "status": "completed",
+        "tokens": 2080000
+      },
+      {
+        "activities": 1,
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "1.16",
+          "priced_tokens": 640000,
+          "state": "known",
+          "total_tokens": 640000
+        },
+        "status": "failed",
+        "tokens": 640000
+      },
+      {
+        "activities": 1,
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "1.45",
+          "priced_tokens": 800000,
+          "state": "known",
+          "total_tokens": 800000
+        },
+        "status": "interrupted",
+        "tokens": 800000
+      },
+      {
+        "activities": 1,
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "1.74",
+          "priced_tokens": 960000,
+          "state": "known",
+          "total_tokens": 960000
+        },
+        "status": "running",
+        "tokens": 960000
+      }
+    ],
+    "summary": {
+      "activities": 7,
+      "average_completed_cost": {
+        "coverage": {
+          "known": 3,
+          "total": 4
+        },
+        "denominator": 3,
+        "known_usd": "0.58"
+      },
+      "average_completed_tokens": {
+        "coverage": {
+          "known": 4,
+          "total": 4
+        },
+        "value": 520000.0
+      },
+      "completed_activities": 4,
+      "estimated_cost": {
+        "basis": "snapshot",
+        "known_usd": "6.09",
+        "priced_tokens": 3360000,
+        "state": "partial",
+        "total_tokens": 4480000
+      },
+      "tokens": 4480000
+    },
+    "top_completed": [
+      {
+        "activity": {
+          "agent": "code-reviewer",
+          "ended_at": 1795826213,
+          "model": "fixture-model",
+          "project_id": "1a873842-3e7a-462f-b2ef-1963111cb79c",
+          "provider": "codex",
+          "session_id": "metrics-preview-2",
+          "span_id": "call-2",
+          "status": "completed"
+        },
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "0.87",
+          "model_costs": [
+            {
+              "as_of": "2026-12-02",
+              "basis": "snapshot",
+              "cache_read_tokens": 150000,
+              "cache_savings_usd": "0.27",
+              "known_usd": "0.87",
+              "model": "fixture-model",
+              "priced_tokens": 480000,
+              "provider": "openai",
+              "source": "synthetic-preview-fixture",
+              "state": "known",
+              "tokens": 480000,
+              "total_tokens": 480000
+            }
+          ],
+          "priced_tokens": 480000,
+          "state": "known",
+          "total_tokens": 480000
+        },
+        "tokens": 480000
+      },
+      {
+        "activity": {
+          "agent": "frontend-developer",
+          "ended_at": 1795739813,
+          "model": "fixture-model",
+          "project_id": "1a873842-3e7a-462f-b2ef-1963111cb79c",
+          "provider": "codex",
+          "session_id": "metrics-preview-1",
+          "span_id": "call-1",
+          "status": "completed"
+        },
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "0.58",
+          "model_costs": [
+            {
+              "as_of": "2026-12-02",
+              "basis": "snapshot",
+              "cache_read_tokens": 100000,
+              "cache_savings_usd": "0.18",
+              "known_usd": "0.58",
+              "model": "fixture-model",
+              "priced_tokens": 320000,
+              "provider": "openai",
+              "source": "synthetic-preview-fixture",
+              "state": "known",
+              "tokens": 320000,
+              "total_tokens": 320000
+            }
+          ],
+          "priced_tokens": 320000,
+          "state": "known",
+          "total_tokens": 320000
+        },
+        "tokens": 320000
+      },
+      {
+        "activity": {
+          "agent": "backend-developer",
+          "ended_at": 1795653413,
+          "model": "fixture-model",
+          "project_id": "1a873842-3e7a-462f-b2ef-1963111cb79c",
+          "provider": "codex",
+          "session_id": "metrics-preview-0",
+          "span_id": "call-0",
+          "status": "completed"
+        },
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "0.29",
+          "model_costs": [
+            {
+              "as_of": "2026-12-02",
+              "basis": "snapshot",
+              "cache_read_tokens": 50000,
+              "cache_savings_usd": "0.09",
+              "known_usd": "0.29",
+              "model": "fixture-model",
+              "priced_tokens": 160000,
+              "provider": "openai",
+              "source": "synthetic-preview-fixture",
+              "state": "known",
+              "tokens": 160000,
+              "total_tokens": 160000
+            }
+          ],
+          "priced_tokens": 160000,
+          "state": "known",
+          "total_tokens": 160000
+        },
+        "tokens": 160000
+      }
+    ],
+    "top_completed_excluded": {
+      "partial": 0,
+      "unknown": 1
+    },
+    "trend": [
+      {
+        "activities": 1,
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "0.29",
+          "priced_tokens": 160000,
+          "state": "known",
+          "total_tokens": 160000
+        },
+        "label": "2026-11-26",
+        "tokens": 160000
+      },
+      {
+        "activities": 1,
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "0.58",
+          "priced_tokens": 320000,
+          "state": "known",
+          "total_tokens": 320000
+        },
+        "label": "2026-11-27",
+        "tokens": 320000
+      },
+      {
+        "activities": 1,
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "0.87",
+          "priced_tokens": 480000,
+          "state": "known",
+          "total_tokens": 480000
+        },
+        "label": "2026-11-28",
+        "tokens": 480000
+      },
+      {
+        "activities": 1,
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "1.16",
+          "priced_tokens": 640000,
+          "state": "known",
+          "total_tokens": 640000
+        },
+        "label": "2026-11-29",
+        "tokens": 640000
+      },
+      {
+        "activities": 1,
+        "estimated_cost": {
+          "basis": "snapshot",
+          "known_usd": "1.45",
+          "priced_tokens": 800000,
+          "state": "known",
+          "total_tokens": 800000
+        },
+        "label": "2026-11-30",
+        "tokens": 800000
+      },
+      {
+        "activities": 1,
+        "estimated_cost": {
+          "basis": "unavailable",
+          "known_usd": null,
+          "priced_tokens": 0,
+          "state": "unknown",
+          "total_tokens": 1120000
+        },
+        "label": "2026-12-02",
+        "tokens": 1120000
+      }
+    ]
+  },
+  "reviews": {},
+  "sample": {
+    "projects": 1,
+    "sessions": 7,
+    "spans": 7
+  },
+  "since": null,
+  "suggestions": [],
+  "versions": [
+    {
+      "command": null,
+      "examples": [
+        "metrics-preview-0",
+        "metrics-preview-1",
+        "metrics-preview-2"
+      ],
+      "harness_version": "2.48.0",
+      "provider": "codex",
+      "runs": 7,
+      "tokens_per_run": 640000.0,
+      "usage_coverage": 1.0
+    }
+  ]
+}

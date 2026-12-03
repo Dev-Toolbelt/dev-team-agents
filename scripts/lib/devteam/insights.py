@@ -16,9 +16,10 @@ import math
 import os
 import re
 import time
+from decimal import Decimal
 from pathlib import Path
 
-from . import catalog, insights_rules, jsonio, lock, paths, tasks, trace, usage
+from . import catalog, insights_rules, jsonio, lock, model_pricing, paths, tasks, trace, usage
 from .errors import DevteamError, UsageError
 
 DECISIONS_FILE = "insights-decisions.json"
@@ -33,7 +34,9 @@ _SAFE_NAME = trace.SAFE_NAME
 _SAFE_SESSION = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SAFE_VERSION = trace.SAFE_VERSION
 #: A trace file larger than this is skipped unread: `trace.MAX_SPANS` keeps a real one far below it.
-MAX_TRACE_BYTES = 4 * 1024 * 1024
+# JSON decoding materializes a trace, so keep its report read ceiling consistent with provider
+# transcript reads. Larger traces remain visible through explicit exclusion coverage.
+MAX_TRACE_BYTES = usage.READ_CAP
 
 
 def _percentile(values, fraction):
@@ -46,6 +49,10 @@ def _percentile(values, fraction):
 
 def _mean(values):
     return round(sum(values) / len(values), 1) if values else None
+
+def _cost_percentile(values, fraction):
+    found = _percentile([Decimal(value) for value in values], fraction)
+    return format(found, "f") if found is not None else None
 
 
 def _tiers():
@@ -95,14 +102,33 @@ def _int(value):
 def _tokens(value):
     """A span's token total, or ``None`` when its usage is unknown: no usage object, or one that
     carries no integer count at all (``{}``). A usage whose counts are all zero is a real 0."""
-    if not isinstance(value, dict) or not any(_int(value.get(k)) for k in ("input", "output", "cache_read", "cache_write")):
+    if not usage.valid(value) or not any(_int(value.get(k)) for k in ("input", "output", "cache_read", "cache_write")):
         return None
     return usage.total(value)
 
 
+def _bounded_trace(path):
+    """A validated trace snapshot and whether the file exceeded the bounded read."""
+    try:
+        with open(str(path), "rb") as handle:
+            raw = handle.read(MAX_TRACE_BYTES + 1)
+        if len(raw) > MAX_TRACE_BYTES:
+            return None, "size_limit"
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeError, ValueError, RecursionError):
+        return None, False
+    if not isinstance(data, dict) or data.get("schema") != trace.SCHEMA or not isinstance(data.get("spans"), list):
+        return None, False
+    if len(data["spans"]) > trace.MAX_SPANS:
+        return None, "span_limit"
+    if not all(isinstance(span, dict) and isinstance(span.get("agent"), str) for span in data["spans"]):
+        return None, False
+    return data, False
+
+
 def _spans(project_ids, since):
     """Every span of every trace in scope, flattened with its session's context."""
-    out = []
+    out, excluded = [], {"total": 0, "size_limit": 0, "span_limit": 0}
     for project_id, root in tasks.bound_projects(project_ids):
         directory = trace.trace_dir(root, project_id)
         try:
@@ -110,12 +136,11 @@ def _spans(project_ids, since):
         except OSError:
             continue
         for name in names:
-            try:
-                if os.path.getsize(str(directory / name)) > MAX_TRACE_BYTES:
-                    continue
-            except OSError:
+            data, limit = _bounded_trace(directory / name)
+            if limit:
+                excluded["total"] += 1
+                excluded[limit] += 1
                 continue
-            data = trace.load(directory / name)
             if data is None or not _SAFE_SESSION.match(str(data.get("session_id"))):
                 continue
             updated = data.get("updated_at")
@@ -124,7 +149,7 @@ def _spans(project_ids, since):
             provider = data.get("provider") if data.get("provider") in tasks.PROVIDERS else None
             version = data.get("harness_version")
             version = version if isinstance(version, str) and _SAFE_VERSION.match(version) else None
-            for span in data["spans"][: trace.MAX_SPANS]:
+            for span in data["spans"]:
                 if not _SAFE_NAME.match(str(span.get("agent"))):
                     continue
                 start, end = span.get("started_at"), span.get("ended_at")
@@ -140,12 +165,17 @@ def _spans(project_ids, since):
                     "model": span.get("model") if isinstance(span.get("model"), str) and _SAFE_NAME.match(span["model"]) else None,
                     "turn_at": span.get("turn_at") if _int(span.get("turn_at")) else None,
                     "command": command if isinstance(command, str) and _SAFE_NAME.match(command) else None,
-                    "tokens": _tokens(span.get("usage")),
+                    "tokens": None if any(
+                        segment.get("incomplete") is True for segment in span.get("usage_segments", []) if isinstance(segment, dict)
+                    ) else _tokens(span.get("usage")),
                     "duration_s": (end - start) if _int(start) and _int(end) else None,
                     "tool_uses": span.get("tool_uses") if _int(span.get("tool_uses")) else None,
                     "findings": span.get("findings") if _int(span.get("findings")) else None,
+                    "ended_at": end if _int(end) else None,
+                    "span_id": span.get("id") if isinstance(span.get("id"), str) else None,
+                    "cost": model_pricing.cost(span, provider),
                 })
-    return out
+    return out, excluded
 
 
 def _review_windows(project_ids, since):
@@ -271,6 +301,108 @@ def _versions(spans):
     return out
 
 
+def _metric_cost(items):
+    return model_pricing.combine([item["cost"] for item in items])
+
+
+def _project_metrics(spans, now, excluded_traces=None):
+    """Additive project-facing cost metrics. Unknown/partial rows are retained as coverage, never ranked."""
+    completed = [s for s in spans if s["status"] == "completed"]
+    completed_tokens = [s["tokens"] for s in completed if s["tokens"] is not None]
+    completed_priced = [s for s in completed if s["cost"]["state"] == "known"]
+    all_cost = _metric_cost(spans)
+    if isinstance(excluded_traces, int) and excluded_traces and all_cost["state"] == "known":
+        all_cost = dict(all_cost, state="partial")
+    token_total = usage.safe_sum(s["tokens"] for s in spans if s["tokens"] is not None)
+    def coverage(rows, predicate):
+        return {"known": sum(predicate(s) for s in rows), "total": len(rows)}
+    def group(key):
+        out = []
+        for name in sorted({key(s) for s in spans if key(s) is not None}):
+            members = [s for s in spans if key(s) == name]
+            out.append({"id": name, "activities": len(members), "tokens": usage.safe_sum(s["tokens"] or 0 for s in members),
+                        "estimated_cost": _metric_cost(members)})
+        return out
+    def segment_group(field):
+        groups = {}
+        for span in spans:
+            for part in span["cost"].get("model_costs", []):
+                name = part.get(field)
+                if not isinstance(name, str) or not name:
+                    continue
+                group = groups.setdefault(name, {"parts": [], "activities": set()})
+                group["parts"].append(part)
+                group["activities"].add((span["project_id"], span["session_id"], span.get("span_id")))
+        return [{"id": name, "activities": len(value["activities"]), "tokens": usage.safe_sum(part.get("tokens", 0) for part in value["parts"]),
+                 "estimated_cost": model_pricing.combine(value["parts"])} for name, value in sorted(groups.items())]
+    ranked = sorted(completed_priced, key=lambda s: (Decimal(s["cost"]["known_usd"]), s.get("ended_at") or 0, s.get("span_id") or ""), reverse=True)[:5]
+    status = []
+    for name in sorted({s["status"] for s in spans if s["status"]}):
+        members = [s for s in spans if s["status"] == name]
+        status.append({"status": name, "activities": len(members), "tokens": usage.safe_sum(s["tokens"] or 0 for s in members), "estimated_cost": _metric_cost(members)})
+    agent_rows = []
+    identities = sorted({(s["agent"], s.get("provider") or "unknown", s.get("kind") or "agent") for s in spans})
+    for name, provider_name, kind_name in identities:
+        members = [s for s in spans if (s["agent"], s.get("provider") or "unknown", s.get("kind") or "agent") == (name, provider_name, kind_name)]
+        completed_members = [s for s in members if s["status"] == "completed"]
+        completed_priced_members = [s for s in completed_members if s["cost"]["state"] == "known"]
+        priced_sum = _metric_cost(completed_priced_members)
+        agent_rows.append({"id": "{}:{}:{}".format(provider_name, kind_name, name), "agent": name, "provider": provider_name, "kind": kind_name, "activities": len(members), "invocations": len(members),
+                           "sessions": len({(s["project_id"], s["session_id"]) for s in members}),
+                           "tokens": usage.safe_sum(s["tokens"] or 0 for s in members), "estimated_cost": _metric_cost(members),
+                           "average_completed_tokens": _mean([s["tokens"] for s in completed_members if s["tokens"] is not None]),
+                           "average_completed_cost_usd": format(Decimal(priced_sum["known_usd"]) / len(completed_priced_members), "f") if completed_priced_members else None,
+                           "coverage": {"tokens": coverage(members, lambda s: s["tokens"] is not None), "pricing": coverage(members, lambda s: s["cost"]["state"] == "known")}})
+    agent_rows.sort(key=lambda s: (-s["activities"], s["id"]))
+    cache_values = []
+    cached_tokens = 0
+    cache_eligible = 0
+    for s in spans:
+        for part in s["cost"].get("model_costs", []):
+            if part.get("tokens", 0) and part.get("cache_savings_usd") is not None:
+                cache_values.append(Decimal(part["cache_savings_usd"]))
+                cached_tokens += part.get("cache_read_tokens") if _int(part.get("cache_read_tokens")) else 0
+            if part.get("cache_read_tokens", 0):
+                cache_eligible += 1
+    priced_total = model_pricing.combine([s["cost"] for s in completed_priced])
+    mean_cost = (format(Decimal(priced_total["known_usd"]) / len(completed_priced), "f") if completed_priced else None)
+    dated = [s for s in spans if s.get("ended_at") is not None]
+    buckets = {}
+    for span in dated:
+        day = time.strftime("%Y-%m-%d", time.gmtime(span["ended_at"]))
+        buckets.setdefault(day, []).append(span)
+    ordered_buckets = sorted(buckets.items())
+    # Keep desktop payloads bounded; recent history stays daily, older data coalesces by month.
+    if len(ordered_buckets) > 31:
+        compact = {}
+        for day, items in ordered_buckets:
+            compact.setdefault(day[:7], []).extend(items)
+        ordered_buckets = sorted(compact.items())
+    trend = [{"label": day, "activities": len(items), "tokens": usage.safe_sum(s["tokens"] or 0 for s in items), "estimated_cost": _metric_cost(items)} for day, items in ordered_buckets]
+    bases = {s["cost"]["basis"] for s in spans if s["cost"]["known_usd"] is not None}
+    return {
+        "as_of": now,
+        "summary": {"activities": len(spans), "completed_activities": len(completed), "tokens": token_total,
+                    "estimated_cost": all_cost,
+                    "average_completed_tokens": {"value": _mean(completed_tokens), "coverage": coverage(completed, lambda s: s["tokens"] is not None)},
+                    "average_completed_cost": {"known_usd": mean_cost, "denominator": len(completed_priced), "coverage": coverage(completed, lambda s: s["cost"]["state"] == "known")}},
+        "coverage": {"token_activities": coverage(spans, lambda s: s["tokens"] is not None), "fully_priced_activities": coverage(spans, lambda s: s["cost"]["state"] == "known")},
+        "trace_coverage": {"included": len({(s["project_id"], s["session_id"]) for s in spans}), "excluded": excluded_traces if isinstance(excluded_traces, int) else 0},
+        "status_costs": status, "providers": segment_group("provider"), "models": segment_group("model"),
+        "top_completed": [{"activity": {k: s[k] for k in ("project_id", "session_id", "span_id", "agent", "status", "provider", "model", "ended_at")}, "tokens": s["tokens"], "estimated_cost": s["cost"]} for s in ranked],
+        "top_completed_excluded": {"partial": sum(s["cost"]["state"] == "partial" for s in completed), "unknown": sum(s["cost"]["state"] == "unknown" for s in completed)},
+        "agents": agent_rows,
+        "percentiles": {"tokens": {"p50": _percentile(completed_tokens, .5), "p90": _percentile(completed_tokens, .9), "denominator": len(completed_tokens)},
+                        "estimated_cost": {"p50": _cost_percentile([s["cost"]["known_usd"] for s in completed_priced], .5), "p90": _cost_percentile([s["cost"]["known_usd"] for s in completed_priced], .9), "denominator": len(completed_priced)}},
+        "cache_savings": {"known_usd": format(sum(cache_values, Decimal(0)), "f") if cache_values else None,
+                          "state": "unknown" if not cache_eligible else ("known" if len(cache_values) == cache_eligible else "partial"), "cached_tokens": usage.safe_sum([cached_tokens]),
+                          "coverage": {"known": len(cache_values), "total": cache_eligible}},
+        "pricing": {"source": next((part.get("source") for s in spans for part in s["cost"].get("model_costs", []) if part.get("source")), None), "as_of": next((part.get("as_of") for s in spans for part in s["cost"].get("model_costs", []) if part.get("as_of")), None),
+                    "basis": "mixed" if len(bases) > 1 else (next(iter(bases)) if bases else "unavailable")},
+        "trend": trend,
+    }
+
+
 def decisions_path():
     return Path(paths.data_dir()) / DECISIONS_FILE
 
@@ -287,12 +419,13 @@ def _decisions():
 def report(project_ids=None, since=None, include_dismissed=False, now=None):
     """Metrics and suggestions for every bound project in scope."""
     now = int(time.time() if now is None else now)
-    spans = _spans(project_ids, since)
+    spans, excluded_traces = _spans(project_ids, since)
     metrics = {
         "agents": _agents(spans, _tiers()),
         "commands": _commands(spans),
         "versions": _versions(spans),
         "reviews": _review_windows(project_ids, since),
+        "project_metrics": _project_metrics(spans, now, excluded_traces["total"]),
     }
     low, excluded = _effort_map()
     found, insufficient = insights_rules.evaluate(metrics, low, excluded)
@@ -311,6 +444,7 @@ def report(project_ids=None, since=None, include_dismissed=False, now=None):
         sample={"spans": len(spans), "sessions": len({(s["project_id"], s["session_id"]) for s in spans}),
                 "projects": len({s["project_id"] for s in spans})},
         suggestions=suggestions, insufficient=insufficient,
+        excluded_traces=excluded_traces,
     )
 
 

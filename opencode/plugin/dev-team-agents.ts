@@ -301,7 +301,9 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
   const childAgent = async (metadata: any): Promise<Record<string, unknown>> => {
     const child = typeof metadata?.sessionId === "string" ? metadata.sessionId : ""
     if (!child) return {}
-    const model = typeof metadata?.model?.modelID === "string" ? metadata.model.modelID : undefined
+    const providerID = typeof metadata?.model?.providerID === "string" ? metadata.model.providerID : undefined
+    const modelID = typeof metadata?.model?.modelID === "string" ? metadata.model.modelID : undefined
+    const model = providerID && modelID ? `${providerID}/${modelID}` : modelID
     try {
       // Bounded: a slow server must not hold up the task's completion hook (or the turn).
       const res: any = await Promise.race([
@@ -309,18 +311,43 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), CHILD_USAGE_TIMEOUT_MS)),
       ])
       const usage = { input: 0, output: 0, cache_read: 0, cache_write: 0 }
+      const segments: Array<{ provider: string; model?: string; usage: typeof usage; incomplete?: boolean }> = []
+      const maxSegments = 1000
+      const safeToken = (value: unknown): number | undefined =>
+        typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+      const seenMessages = new Set<string>()
       let seen = false
       for (const message of res.data ?? []) {
         const info: any = message?.info
         if (info?.role !== "assistant" || !info.tokens) continue
+        const messageId = typeof info.id === "string" ? info.id : typeof message?.id === "string" ? message.id : undefined
+        if (messageId && seenMessages.has(messageId)) continue
+        if (messageId) seenMessages.add(messageId)
+        if (segments.length >= maxSegments) {
+          segments.push({ provider: providerID ?? "opencode", usage: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, incomplete: true })
+          break
+        }
         const t = info.tokens
-        usage.input += Number(t.input) || 0
-        usage.output += (Number(t.output) || 0) + (Number(t.reasoning) || 0)
-        usage.cache_read += Number(t.cache?.read) || 0
-        usage.cache_write += Number(t.cache?.write) || 0
+        const input = safeToken(t.input)
+        const output = safeToken(t.output)
+        const reasoning = t.reasoning === undefined ? 0 : safeToken(t.reasoning)
+        const cacheRead = t.cache?.read === undefined ? 0 : safeToken(t.cache.read)
+        const cacheWrite = t.cache?.write === undefined ? 0 : safeToken(t.cache.write)
+        let incomplete = [input, output, reasoning, cacheRead, cacheWrite].some((value) => value === undefined)
+        const messageUsage = { input: input ?? 0, output: (output ?? 0) + (reasoning ?? 0), cache_read: cacheRead ?? 0, cache_write: cacheWrite ?? 0 }
+        usage.input += messageUsage.input
+        usage.output += messageUsage.output
+        usage.cache_read += messageUsage.cache_read
+        usage.cache_write += messageUsage.cache_write
+        incomplete ||= !Number.isSafeInteger(Object.values(messageUsage).reduce((sum, value) => sum + value, 0)) ||
+          !Number.isSafeInteger(Object.values(usage).reduce((sum, value) => sum + value, 0))
+        const messageProvider = typeof info?.providerID === "string" ? info.providerID : providerID
+        const messageModel = typeof info?.modelID === "string" ? info.modelID : modelID
+        segments.push({ provider: messageProvider ?? providerID ?? "opencode", model: messageProvider && messageModel ? `${messageProvider}/${messageModel}` : undefined, usage: messageUsage, ...(incomplete ? { incomplete: true } : {}) })
         seen = true
       }
-      return { agent_session_id: child, agent_model: model, agent_usage: seen ? usage : undefined }
+      return { agent_session_id: child, agent_model: model, agent_usage: seen ? usage : undefined,
+        agent_usage_segments: seen ? segments : undefined }
     } catch {
       return { agent_session_id: child, agent_model: model }
     }

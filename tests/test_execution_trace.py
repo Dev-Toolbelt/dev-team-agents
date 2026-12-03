@@ -13,7 +13,7 @@ import unittest
 
 from devteam_support import requires_bash
 
-from devteam import providers, tasks, trace, usage
+from devteam import graph, insights, model_pricing, providers, tasks, trace, usage
 
 import test_tasks as tt
 from test_tasks import POST_TOOL_USE, PRE_TOOL_USE, STOP_SUB, T0, BoardCase
@@ -356,6 +356,17 @@ class NestingTest(TraceCase):
 
 
 class UsageTest(TraceCase):
+    def pricing_catalog(self, models):
+        cache = self.tmp / "cache"
+        path = cache / "opencode" / "models.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(models), encoding="utf-8")
+        old = os.environ.get("XDG_CACHE_HOME")
+        os.environ["XDG_CACHE_HOME"] = str(cache)
+        self.addCleanup(os.environ.pop, "XDG_CACHE_HOME", None) if old is None else self.addCleanup(os.environ.__setitem__, "XDG_CACHE_HOME", old)
+        model_pricing._CACHE.update(path=None, mtime=None, data=None)
+        return path
+
     def claude_transcript(self, session, agent_id, lines):
         transcript = self.tmp / "{}.jsonl".format(session)
         transcript.write_text("", encoding="utf-8")
@@ -425,6 +436,127 @@ class UsageTest(TraceCase):
         sub.write_text(json.dumps({"message": {"id": "m", "usage": {"output_tokens": 4}}}) + "\n", encoding="utf-8")
         trace.settle(self.root, {"session_id": "s1", "transcript_path": str(transcript)}, now=T0 + 99)
         self.assertEqual(self.spans()["c1"]["usage"]["output"], 4)
+
+    def test_real_provider_segments_persist_snapshots_and_reconcile_reads(self):
+        """[spec:project-cost-metrics#S2] [spec:project-cost-metrics#S3]
+
+        Provider-native captures retain their priced segments through trace, graph, and insights.
+        """
+        catalog = self.pricing_catalog({
+            "anthropic": {"models": {"claude-a": {"cost": {"input": 1, "output": 2}}, "claude-b": {"cost": {"input": 3, "output": 4}}}},
+            "openai": {"models": {"gpt-a": {"cost": {"input": 1, "output": 2}}, "gpt-b": {"cost": {"input": 3, "output": 4}}}},
+        })
+        transcript = self.claude_transcript("s1", "agA", [
+            {"message": {"id": "one", "model": "claude-a", "usage": {"input_tokens": 2, "output_tokens": 1}}},
+            {"message": {"id": "one", "model": "claude-a", "usage": {"input_tokens": 2, "output_tokens": 4}}},
+            {"message": {"id": "two", "model": "claude-b", "usage": {"input_tokens": 3, "output_tokens": 2}}},
+        ])
+        self.run_cycle("claude", "s1", AGENT, "c1", agent_id="agA", transcript_path=str(transcript))
+        trace.settle(self.root, {"session_id": "s1", "transcript_path": str(transcript)}, now=T0 + 99)
+        claude = self.spans()["c1"]
+        self.assertEqual((len(claude["usage_segments"]), claude["usage"]), (2, {"input": 5, "output": 6, "cache_read": 0, "cache_write": 0}))
+        self.assertTrue(all("price_snapshot" in part for part in claude["usage_segments"]))
+
+        home = self.tmp / "codex"; day = datetime.datetime.fromtimestamp(T0).strftime("%Y/%m/%d")
+        rollout = home / "sessions" / day / "rollout-x-{}.jsonl".format(CHILD_THREAD); rollout.parent.mkdir(parents=True)
+        rollout.write_text("\n".join(json.dumps(row) for row in [
+            {"type": "turn_context", "payload": {"model": "gpt-a"}},
+            {"type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 5, "output_tokens": 1}}}},
+            {"type": "turn_context", "payload": {"model": "gpt-b"}},
+            {"type": "event_msg", "payload": {"type": "token_count", "info": {"total_token_usage": {"input_tokens": 9, "output_tokens": 3}}}},
+        ]) + "\n", encoding="utf-8")
+        os.environ["CODEX_HOME"] = str(home); self.addCleanup(os.environ.pop, "CODEX_HOME", None)
+        self.run_cycle("codex", "s2", AGENT, "c2", agent_id=CHILD_THREAD)
+        trace.settle(self.root, {"session_id": "s2"}, now=T0 + 99)
+        self.assertEqual([part["model"] for part in self.spans("s2")["c2"]["usage_segments"]], ["gpt-a", "gpt-b"])
+
+        spawn, (end,) = opencode_cycle("s3", AGENT, "c3")
+        end["agent_usage"] = {"input": 3, "output": 2, "cache_read": 0, "cache_write": 0}
+        end["agent_usage_segments"] = [{"provider": "openai", "model": "openai/gpt-a", "usage": {"input": 2, "output": 2}}, {"provider": "openai", "model": None, "usage": {"input": 1}, "incomplete": True}]
+        trace.capture(self.root, spawn, now=T0); trace.capture(self.root, end, now=T0 + 10)
+        open_part = self.spans("s3")["c3"]
+        self.assertEqual(open_part["usage_segments"][1]["model"], None)
+        self.assertEqual(model_pricing.cost(open_part, "opencode")["state"], "partial")
+
+        before = json.dumps(claude["usage_segments"], sort_keys=True)
+        catalog.write_text(json.dumps({"anthropic": {"models": {"claude-a": {"cost": {"input": 99, "output": 99}}, "claude-b": {"cost": {"input": 99, "output": 99}}}}}), encoding="utf-8")
+        os.utime(catalog, None)
+        trace.settle(self.root, {"session_id": "s1", "transcript_path": str(transcript)}, now=T0 + 100)
+        self.assertEqual(json.dumps(self.spans()["c1"]["usage_segments"], sort_keys=True), before)
+        canvas = graph.build(self.root, self.project_id, now=T0 + 100)
+        self.assertTrue(any(node.get("cost") for node in canvas["nodes"]))
+        self.assertFalse(trace.show(self.root, "s3", now=T0 + 100)["totals"]["usage_complete"])
+        report = insights.report([self.project_id], now=T0 + 100)
+        self.assertEqual(report["project_metrics"]["summary"]["tokens"], sum(trace.show(self.root, sid, now=T0 + 100)["totals"]["tokens"] for sid in ("s1", "s2")))
+        self.assertEqual(report["project_metrics"]["coverage"]["token_activities"], {"known": 2, "total": 3})
+
+    def test_canvas_trace_read_is_fd_bounded(self):
+        self.run_cycle("opencode", "s1", AGENT, "c1")
+        previous = usage.READ_CAP
+        self.addCleanup(setattr, usage, "READ_CAP", previous)
+        usage.READ_CAP = 1
+        self.assertIsNone(trace.show(self.root, "s1", now=T0 + 20))
+        self.assertFalse(graph.build(self.root, self.project_id, now=T0 + 20)["nodes"])
+
+    def test_provider_unsafe_token_is_explicitly_incomplete(self):
+        unsafe = usage.MAX_TOKENS + 1
+        transcript = self.claude_transcript("s1", "agA", [{"message": {"id": "m", "model": "claude-a", "usage": {"input_tokens": unsafe}}}])
+        self.run_cycle("claude", "s1", AGENT, "c1", agent_id="agA", transcript_path=str(transcript))
+        trace.settle(self.root, {"session_id": "s1", "transcript_path": str(transcript)}, now=T0 + 99)
+        span = self.spans()["c1"]
+        self.assertEqual(span["usage"]["input"], 0)
+        self.assertTrue(span["usage_segments"][0]["incomplete"])
+        self.assertFalse(trace.show(self.root, "s1", now=T0 + 100)["totals"]["usage_complete"])
+
+    def test_codex_unsafe_only_counter_preserves_incomplete_segment(self):
+        home = self.tmp / "codex"
+        day = datetime.datetime.fromtimestamp(T0).strftime("%Y/%m/%d")
+        rollout = home / "sessions" / day / ("rollout-x-" + CHILD_THREAD + ".jsonl")
+        rollout.parent.mkdir(parents=True)
+        rollout.write_text(json.dumps({"type": "event_msg", "payload": {
+            "type": "token_count", "info": {"total_token_usage": {"input_tokens": usage.MAX_TOKENS + 1}}
+        }}) + "\n", encoding="utf-8")
+        os.environ["CODEX_HOME"] = str(home)
+        self.addCleanup(os.environ.pop, "CODEX_HOME", None)
+        self.run_cycle("codex", "s1", AGENT, "c1", agent_id=CHILD_THREAD)
+        trace.settle(self.root, {"session_id": "s1"}, now=T0 + 99)
+        span = self.spans()["c1"]
+        self.assertTrue(span["usage_segments"][0]["incomplete"])
+        self.assertEqual(model_pricing.cost(span, "codex")["state"], "unknown")
+        self.assertFalse(trace.show(self.root, "s1", now=T0 + 100)["totals"]["usage_complete"])
+
+    def test_claude_message_and_line_caps_preserve_incomplete_coverage(self):
+        transcript = self.claude_transcript("s1", "agA", [
+            {"message": {"id": str(i), "usage": {"input_tokens": 1}}}
+            for i in range(usage.MAX_USAGE_SEGMENTS + 1)
+        ])
+        path = usage.claude_subagent_path(str(transcript), "agA")
+        self.assertIsNone(usage.claude_transcript_usage(path))
+        segments = usage.claude_transcript_segments(path)
+        self.assertEqual(len(segments), usage.MAX_USAGE_SEGMENTS + 1)
+        self.assertTrue(segments[-1]["incomplete"])
+        from unittest.mock import patch
+        with patch.object(usage, "READ_CAP", 20):
+            status = {}
+            self.assertEqual(list(usage._lines(path, status)), [])
+            self.assertTrue(status["incomplete"])
+            self.assertTrue(usage.claude_transcript_segments(path)[-1]["incomplete"])
+
+    def test_opencode_end_replay_preserves_first_price_snapshot(self):
+        """[spec:project-cost-metrics#S3]"""
+        catalog = self.pricing_catalog({"openai": {"models": {"gpt-a": {"cost": {"input": 1, "output": 2}}}}})
+        spawn, (end,) = opencode_cycle("s1", AGENT, "c1")
+        end["agent_usage"] = {"input": 10, "output": 5}
+        end["agent_usage_segments"] = [{"provider": "openai", "model": "openai/gpt-a", "usage": end["agent_usage"]}]
+        trace.capture(self.root, spawn, now=T0)
+        trace.capture(self.root, end, now=T0 + 10)
+        before = self.spans()["c1"]
+        catalog.write_text(json.dumps({"openai": {"models": {"gpt-a": {"cost": {"input": 9, "output": 9}}}}}), encoding="utf-8")
+        os.utime(catalog, (T0 + 100, T0 + 100))
+        trace.capture(self.root, end, now=T0 + 20)
+        after = self.spans()["c1"]
+        self.assertEqual(after["usage_segments"], before["usage_segments"])
+        self.assertEqual(model_pricing.cost(after), model_pricing.cost(before))
 
 
 PARENT_THREAD = "01a14bb6-5ca0-7c52-951a-9fe71f0dac80"

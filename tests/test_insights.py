@@ -7,10 +7,12 @@ a suggestion until its sample doubles, the CLI surface, and that nothing here ed
 
 import json
 import unittest
+from pathlib import Path
 
 import devteam_support  # noqa: F401 — puts scripts/lib on sys.path
 
 from devteam import insights, insights_rules, jsonio, providers, tasks, trace
+from devteam import model_pricing, usage
 
 from test_tasks import T0, BoardCase
 
@@ -52,6 +54,44 @@ class InsightsCase(BoardCase):
 
 
 class MetricsTest(InsightsCase):
+    def test_over_cap_trace_is_rejected_by_both_consumers_with_exclusion(self):
+        self.write("over-cap", [span(str(i), "backend-developer") for i in range(trace.MAX_SPANS + 1)])
+        self.assertIsNone(trace.show(self.root, "over-cap", now=T0 + 100))
+        result = self.report()
+        self.assertEqual(result["sample"]["spans"], 0)
+        self.assertEqual(result["excluded_traces"], {"total": 1, "size_limit": 0, "span_limit": 1})
+        self.assertEqual(result["project_metrics"]["trace_coverage"]["excluded"], 1)
+
+    def test_aggregate_overflow_is_unavailable_in_project_and_canvas(self):
+        self.write("large", [span("c1", "backend-developer", tokens=usage.MAX_TOKENS),
+                             span("c2", "backend-developer", tokens=usage.MAX_TOKENS)])
+        projected = self.report()["project_metrics"]
+        self.assertIsNone(projected["summary"]["tokens"])
+        self.assertIsNone(projected["agents"][0]["tokens"])
+        built = trace.show(self.root, "large", now=T0 + 100)
+        self.assertEqual(built["totals"]["tokens"], 0)
+        self.assertFalse(built["totals"]["usage_complete"])
+        self.assertFalse(built["turns"][0]["usage_complete"])
+
+    def test_unsafe_usage_is_unknown_not_a_huge_metric(self):
+        unsafe = model_pricing.MAX_TOKENS + 1
+        self.assertEqual(usage.total({"input": unsafe}), 0)
+        self.assertIsNone(insights._tokens({"input": unsafe}))
+        self.assertIsNone(insights._tokens({"input": model_pricing.MAX_TOKENS, "output": 1}))
+        self.write("unsafe", [span("c1", "backend-developer", tokens=unsafe)])
+        result = self.report()
+        self.assertEqual(result["project_metrics"]["coverage"]["token_activities"], {"known": 0, "total": 1})
+
+    def test_project_cost_metrics_fixture_has_honest_partial_coverage(self):
+        """[spec:project-cost-metrics#S9]"""
+        fixture = Path(__file__).with_name("fixtures") / "project-cost-metrics.json"
+        metrics = json.loads(fixture.read_text(encoding="utf-8"))["project_metrics"]
+        self.assertEqual(metrics["cache_savings"]["cached_tokens"], 1050000)
+        self.assertEqual(metrics["cache_savings"]["state"], "partial")
+        self.assertEqual(metrics["cache_savings"]["coverage"], {"known": 6, "total": 7})
+        self.assertEqual(metrics["summary"]["estimated_cost"]["state"], "partial")
+        self.assertEqual(metrics["pricing"], {"source": "synthetic-preview-fixture", "as_of": "2026-12-02", "basis": "snapshot"})
+
     def test_metrics_aggregate_both_projects(self):
         """[spec:optimization-loop#S1]"""
         other_root, other_id = self.bound("proj-b")
@@ -87,6 +127,29 @@ class MetricsTest(InsightsCase):
         self.write("b1", [span("c1", "backend-developer")], root=other_root, project_id=other_id)
         self.assertEqual(self.report(since=T0 + 100)["sample"]["spans"], 1)
         self.assertEqual(self.report(project_ids=[other_id])["sample"]["spans"], 1)
+
+    def test_oversized_trace_is_explicitly_excluded_not_silently_omitted(self):
+        """[spec:project-cost-metrics#S10]"""
+        self.write("oversized", [span("c1", "backend-developer")])
+        original = insights.MAX_TRACE_BYTES
+        self.addCleanup(setattr, insights, "MAX_TRACE_BYTES", original)
+        insights.MAX_TRACE_BYTES = 1
+        result = self.report()
+        self.assertEqual(result["sample"]["spans"], 0)
+        self.assertEqual(result["excluded_traces"], {"total": 1, "size_limit": 1, "span_limit": 0})
+        self.assertEqual(result["project_metrics"]["trace_coverage"], {"included": 0, "excluded": 1})
+        self.assertEqual(result["project_metrics"]["summary"]["estimated_cost"]["state"], "unknown")
+
+    def test_valid_trace_larger_than_legacy_four_mebibytes_is_processed(self):
+        path = trace.trace_path(self.root, self.project_id, "large")
+        jsonio.ensure_dir(path.parent)
+        jsonio.write_json_atomic(path, {
+            "schema": 1, "session_id": "large", "provider": "claude", "harness_version": "2.48.0",
+            "created_at": T0, "updated_at": T0, "scan": {}, "spans": [span("c1", "backend-developer")],
+            "padding": "x" * (4 * 1024 * 1024),
+        })
+        result = self.report()
+        self.assertEqual((result["sample"]["spans"], result["excluded_traces"]), (1, {"total": 0, "size_limit": 0, "span_limit": 0}))
 
     def test_the_tier_comes_from_the_agent_definition(self):
         self.write("s1", [span("c1", "code-reviewer", kind="review")])

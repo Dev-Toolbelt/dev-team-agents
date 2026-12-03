@@ -77,7 +77,7 @@ def _node(**fields):
         "id": None, "kind": None, "group": None, "label": None, "agent": None, "description": None,
         "persona": None, "persona_source": None, "status": None, "model": None,
         "started_at": None, "ended_at": None, "duration_s": 0, "tokens": 0, "subtree_tokens": 0,
-        "usage_complete": False, "findings": None, "finding_details": [], "background": False, "last_output": None,
+        "usage_complete": False, "cost": None, "subtree_cost": None, "model_costs": [], "findings": None, "finding_details": [], "background": False, "last_output": None,
         "task_key": None, "worktree": None, "pr": None, "todos": [],
         "session_id": None, "record_id": None, "spawn_id": None,
     }
@@ -89,7 +89,7 @@ def _group(**fields):
     group = {
         "id": None, "kind": None, "parent": None, "label": None, "provider": None, "status": None,
         "branch": None, "command": None, "prompt_excerpt": None, "prompt_origin": "unknown", "at": None, "started_at": None, "ended_at": None,
-        "prs": [], "tokens": 0, "usage_complete": False, "session_id": None,
+        "prs": [], "tokens": 0, "usage_complete": False, "cost": None, "session_id": None,
     }
     group.update(fields)
     return group
@@ -273,6 +273,7 @@ def _span_node(sid, built, board, group, todos_by_owner):
         tokens=built["tokens"],
         subtree_tokens=built["subtree_tokens"],
         usage_complete=built["usage_complete"],
+        cost=built.get("cost"), subtree_cost=built.get("subtree_cost"), model_costs=built.get("model_costs") or [],
         findings=findings if _number(findings) and isinstance(findings, int) else None,
         finding_details=built.get("finding_details") if isinstance(built.get("finding_details"), list) else [],
         background=built["background"],
@@ -319,7 +320,7 @@ def _draw(canvas, session, now):
             # A hand-edited trace the tree cannot be built from: the board alone is drawn.
             canvas.notices.append("bad_trace:" + sid)
     turns = built["turns"] if built else []
-    totals = built["totals"] if built else {"tokens": 0, "usage_complete": False}
+    totals = built["totals"] if built else {"tokens": 0, "usage_complete": False, "cost": None}
     session_group = "session:" + sid
     provider = (built or {}).get("provider") or rec.get("provider")
     started = _int(rec.get("created_at")) or _int((session.trace or {}).get("created_at"))
@@ -331,7 +332,7 @@ def _draw(canvas, session, now):
         branch=_clean(rec.get("branch"), BRANCH_MAX),
         at=started, started_at=started, ended_at=_int(rec.get("ended_at")),
         prs=list(view.get("prs") or []),
-        tokens=totals["tokens"], usage_complete=totals["usage_complete"], session_id=sid,
+        tokens=totals["tokens"], usage_complete=totals["usage_complete"], cost=totals.get("cost"), session_id=sid,
     ))
 
     agents = [t for t in session.task_views if t.get("kind") == "agent"]
@@ -353,7 +354,7 @@ def _draw(canvas, session, now):
         persona_source="command" if orchestrated else None,
         status={"active": "running", "idle": "idle", "ended": "completed"}.get(status),
         started_at=started, ended_at=_int(rec.get("ended_at")),
-        tokens=0, subtree_tokens=totals["tokens"], usage_complete=totals["usage_complete"],
+        tokens=0, subtree_tokens=totals["tokens"], usage_complete=totals["usage_complete"], subtree_cost=totals.get("cost"),
         todos=list(todos_by_owner.get(tasks.MAIN_OWNER, ())),
         session_id=sid, record_id=sid if session.record is not None else None,
     ))
@@ -396,7 +397,7 @@ def _draw(canvas, session, now):
             id=turn_group, kind="turn", parent=session_group,
             label="/devteam:{}".format(command) if command else "Prompt",
             command=command, prompt_excerpt=turn.get("prompt_excerpt"), prompt_origin=turn.get("prompt_origin"), at=_int(at), started_at=_int(at),
-            tokens=turn["tokens"], usage_complete=turn["usage_complete"], session_id=sid,
+            tokens=turn["tokens"], usage_complete=turn["usage_complete"], cost=turn.get("cost"), session_id=sid,
         ))
         for node in turn["spans"]:
             walk(node, main_id, turn_group, seen)

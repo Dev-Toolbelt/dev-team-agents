@@ -325,6 +325,32 @@ test("a finished task sends its child session, model and summed usage for the ex
   assert.deepEqual(sent.agent_usage, { input: 13, output: 8, cache_read: 150, cache_write: 7 })
 })
 
+test("[spec:project-cost-metrics#S2] optional token counters do not make normal OpenCode usage incomplete", async () => {
+  const dir = makeProject()
+  try {
+    const { plugin } = await load(dir, async () => ({ data: [
+      { info: { id: "msg-1", role: "assistant", tokens: { input: 10, output: 5 } } },
+    ] }))
+    const metadata = { sessionId: "child", model: { providerID: "openai", modelID: "fixture-model" } }
+    await plugin["tool.execute.after"]({ tool: "task", sessionID: "top", callID: "c1", args: {} }, { output: "done", metadata })
+    const sent = stdinOf(dir, "post-tool-use")
+    assert.deepEqual(sent.agent_usage, { input: 10, output: 5, cache_read: 0, cache_write: 0 })
+    assert.deepEqual(sent.agent_usage_segments, [{ provider: "openai", model: "openai/fixture-model", usage: sent.agent_usage }])
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("[spec:project-cost-metrics#S2] invalid or overflowing OpenCode counters remain incomplete", async () => {
+  for (const tokens of [{ input: 10, output: 5, reasoning: null }, { input: Number.MAX_SAFE_INTEGER, output: 1 }]) {
+    const dir = makeProject()
+    try {
+      const { plugin } = await load(dir, async () => ({ data: [{ info: { role: "assistant", tokens } }] }))
+      await plugin["tool.execute.after"]({ tool: "task", sessionID: "top", callID: "c1", args: {} },
+        { output: "done", metadata: { sessionId: "child", model: { providerID: "openai", modelID: "fixture-model" } } })
+      assert.equal(stdinOf(dir, "post-tool-use").agent_usage_segments[0].incomplete, true)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  }
+})
+
 test("a task with no child session metadata adds no trace fields", async () => {
   const dir = makeProject()
   const { plugin } = await load(dir)

@@ -23,6 +23,8 @@ READ_CAP = 64 * 1024 * 1024
 META_CAP = 64 * 1024
 
 _KEYS = ("input", "output", "cache_read", "cache_write")
+MAX_USAGE_SEGMENTS = 1000
+MAX_TOKENS = 9007199254740991
 
 
 def empty():
@@ -31,30 +33,64 @@ def empty():
 
 def total(usage):
     """Every token the usage names, cached ones included; ``0`` for ``None``."""
-    if not isinstance(usage, dict):
+    if not valid(usage):
         return 0
-    return sum(n for n in (usage.get(k) for k in _KEYS) if isinstance(n, int) and not isinstance(n, bool))
+    return sum(usage.get(k, 0) for k in _KEYS)
+
+
+def safe_sum(values):
+    """A JSON-safe total, or None when any input or the sum cannot be represented exactly."""
+    result = 0
+    for value in values:
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            return None
+        result += value
+        if result > MAX_TOKENS:
+            return None
+    return result
+
+
+def valid(value):
+    """Whether every named usage category and their aggregate fit JSON-safe token bounds."""
+    if not isinstance(value, dict):
+        return False
+    amounts = []
+    for key in _KEYS:
+        amount = value.get(key, 0)
+        if not isinstance(amount, int) or isinstance(amount, bool) or amount < 0 or amount > MAX_TOKENS:
+            return False
+        amounts.append(amount)
+    return sum(amounts) <= MAX_TOKENS
 
 
 def _int(value):
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_TOKENS else 0
 
 
-def _lines(path):
+def _invalid(value):
+    return not isinstance(value, int) or isinstance(value, bool) or value < 0 or value > MAX_TOKENS
+
+
+def _lines(path, status=None):
     """JSON objects of a JSONL file, streamed line by line, up to :data:`READ_CAP` bytes."""
     read = 0
     try:
         with open(str(path), "rb") as handle:
-            for raw in handle:
+            while True:
+                raw = handle.readline(READ_CAP - read + 1)
+                if not raw:
+                    break
                 read += len(raw)
                 if read > READ_CAP:
+                    if status is not None:
+                        status["incomplete"] = True
                     return
                 raw = raw.strip()
                 if not raw:
                     continue
                 try:
                     entry = json.loads(raw.decode("utf-8", errors="ignore"))
-                except ValueError:
+                except (ValueError, RecursionError):
                     continue
                 if isinstance(entry, dict):
                     yield entry
@@ -62,31 +98,53 @@ def _lines(path):
         return
 
 
-def claude_transcript_usage(path):
-    """Usage summed over a Claude Code agent transcript, counting each message once.
-
-    Claude Code writes several lines per assistant message while it streams, each carrying the
-    message's usage so far; the last line of a ``message.id`` is the final count. A line with no
-    id is its own message.
-    """
+def _claude_messages(path):
+    """Bound distinct message state while retaining the final streamed counters."""
+    last, status = {}, {}
     if not path or not os.path.isfile(str(path)):
-        return None
-    last = {}
-    for index, entry in enumerate(_lines(path)):
+        return last, status
+    for index, entry in enumerate(_lines(path, status)):
         message = entry.get("message")
         if not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
             continue
-        key = message.get("id") if isinstance(message.get("id"), str) and message.get("id") else index
-        last[key] = message["usage"]
-    if not last:
-        return None  # nothing flushed yet: not readable, so a later read may still find it
-    usage = empty()
-    for found in last.values():
-        usage["input"] += _int(found.get("input_tokens"))
-        usage["output"] += _int(found.get("output_tokens"))
-        usage["cache_read"] += _int(found.get("cache_read_input_tokens"))
-        usage["cache_write"] += _int(found.get("cache_creation_input_tokens"))
-    return usage
+        ident = message.get("id")
+        key = ident if isinstance(ident, str) and ident else index
+        if key not in last and len(last) >= MAX_USAGE_SEGMENTS:
+            status["incomplete"] = True
+            break
+        last[key] = {"model": message.get("model"), "usage": message["usage"]}
+    return last, status
+
+
+def claude_transcript_usage(path):
+    """Sum each streamed message once; a truncated transcript has unknown usage."""
+    last, status = _claude_messages(path)
+    if not last or status.get("incomplete"):
+        return None
+    result = empty()
+    fields = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+    for message in last.values():
+        for key, field in zip(_KEYS, fields):
+            result[key] += _int(message["usage"].get(field))
+    return result
+
+
+def claude_transcript_segments(path):
+    """Final streamed Claude messages as bounded model-qualified usage segments."""
+    last, status = _claude_messages(path)
+    found = []
+    fields = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+    for message in last.values():
+        model = message.get("model") if isinstance(message.get("model"), str) else None
+        data = message["usage"]
+        counts = {key: _int(data.get(field)) for key, field in zip(_KEYS, fields)}
+        segment = {"provider": "claude", "model": model, "usage": counts}
+        if any(key in data and _invalid(data[key]) for key in fields) or not valid(counts):
+            segment["incomplete"] = True
+        found.append(segment)
+    if status.get("incomplete"):
+        found.append({"provider": "claude", "model": None, "usage": empty(), "incomplete": True})
+    return found or None
 
 
 def claude_subagent_path(transcript_path, agent_id):
@@ -173,6 +231,40 @@ def codex_rollout_usage(path):
         "cache_read": cached,
         "cache_write": _int(totals.get("cache_write_input_tokens")),
     }, model
+
+
+def codex_rollout_segments(path):
+    """Deltas of Codex cumulative counters, attributed to the active turn-context model."""
+    if not path or not os.path.isfile(str(path)):
+        return None
+    model, previous, found = None, None, []
+    status = {}
+    for entry in _lines(path, status):
+        payload = entry.get("payload") if isinstance(entry, dict) else None
+        if not isinstance(payload, dict):
+            continue
+        if entry.get("type") == "turn_context" and isinstance(payload.get("model"), str):
+            model = payload["model"]
+        if payload.get("type") != "token_count" or not isinstance(payload.get("info"), dict):
+            continue
+        totals = payload["info"].get("total_token_usage")
+        if not isinstance(totals, dict):
+            continue
+        current = {"input": max(_int(totals.get("input_tokens")) - _int(totals.get("cached_input_tokens")), 0), "output": _int(totals.get("output_tokens")), "cache_read": _int(totals.get("cached_input_tokens")), "cache_write": _int(totals.get("cache_write_input_tokens"))}
+        delta = current if previous is None else {key: max(current[key] - previous[key], 0) for key in _KEYS}
+        incomplete = any(key in totals and _invalid(totals[key]) for key in ("input_tokens", "output_tokens", "cached_input_tokens", "cache_write_input_tokens")) or not valid(current)
+        if any(delta.values()) or incomplete:
+            if len(found) >= MAX_USAGE_SEGMENTS:
+                found.append({"provider": "codex", "model": None, "usage": empty(), "incomplete": True})
+                break
+            segment = {"provider": "codex", "model": model, "usage": delta}
+            if incomplete:
+                segment["incomplete"] = True
+            found.append(segment)
+        previous = current
+    if status.get("incomplete"):
+        found.append({"provider": "codex", "model": None, "usage": empty(), "incomplete": True})
+    return found or None
 
 
 def from_payload(value):
