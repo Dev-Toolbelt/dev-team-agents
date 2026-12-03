@@ -28,13 +28,17 @@ quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it. ``pre-tool`` 
       ``find -exec``, aliases and wrappers do not hide it); a python line naming ``devteam`` with a verb
       fragment or ``auto``…``pilot``; a ``devteam … autopilot`` call whose subcommand is not literally an
       agent one; python (or a direct run) of this script;
-   b. WRITING the run records: a line naming ``autopilot-runs`` with any write indicator (``>``, ``tee``,
-      ``cp``, ``mv``, ``ln``, ``rm``, ``mkdir``, ``touch``, ``truncate``, ``chmod``, ``rsync``, ``dd``,
-      ``sed -i``, ``perl -i``, ``open(``, ``.write``, ``shutil``, ``os.``…) or a write shape whose target
-      globs to ``autopilot-runs``; a Write, Edit, MultiEdit, NotebookEdit, apply_patch or opencode
-      write/edit/patch path naming ``autopilot-runs`` or resolving inside the project's run directory.
-   A bare ``autopilot-`` elsewhere (a worktree path, a hook file name) does not trigger it; reading,
-   diffing or staging the autopilot source files passes.
+   b. WRITING the run records: a line naming the records (``autopilot-runs``; ``autopilot-`` followed by a
+      character that cannot continue a plain name, which is how a built name looks once quotes are
+      stripped; a prefix, glob or brace form such as ``autopilot-r*`` or ``autopilot-{runs,x}``) with any
+      write indicator (``>``, ``tee``, ``cp``, ``mv``, ``ln``, ``rm``, ``mkdir``, ``touch``, ``truncate``,
+      ``chmod``, ``rsync``, ``dd``, ``sed -i``, ``perl -i``, ``open(``, ``.write``, ``shutil``, ``os.``…) or
+      a write shape whose target globs to ``autopilot-runs``; a Write, Edit, MultiEdit, NotebookEdit,
+      apply_patch or opencode write/edit/patch path naming ``autopilot-runs`` or resolving inside the
+      project's run directory. A bare ``autopilot-<name>`` (a worktree path, a hook file name) passes, as
+      does reading, diffing or staging the autopilot source files. Accepted false positive: a read naming
+      the records with any ``>`` (``2>&1`` too) is refused. Not caught (best effort): a ``cd`` into the
+      records in one call and a relative write in a later one.
 2. While a run is active for the session: a question tool; a shell command that names one of
    ``SHAPE_WORDS`` (or ``EXTRA_SHAPES``), except ONE simple call of an in-run ``devteam autopilot``
    leaf or of ``devteam backlog claim|release|prime|ready``; a git, gh, package or deploy command with a
@@ -418,14 +422,17 @@ def _executes_hook_only(command):
 
 #: ``autopilot-`` next to a brace expansion (``autopilot-{runs,x}``), which the shell can turn into the records.
 _BRACE_NAMES = re.compile(r"autopilot-[^\s/]*\{|\{[^}\s]*autopilot-")
+#: ``autopilot-`` that a built or globbed name can finish (``'autopilot-'+'runs'``, ``autopilot-$D``, ``${d}runs``,
+#: ``autopilot-r*``): not followed by a character that continues a plain name such as ``autopilot-demo``.
+_BUILT_NAMES = re.compile(r"autopilot-(?![\w.])|autopilot-r(?:u(?:n)?)?(?!\w)")
 
 
 def _names_records(word):
     """Whether a path or a glob of one can reach the ``autopilot-runs`` directory."""
     lowered = word.lower()
-    if "autopilot-run" in lowered or _BRACE_NAMES.search(lowered):
+    if "autopilot-run" in lowered or _BRACE_NAMES.search(lowered) or _BUILT_NAMES.search(lowered):
         return True
-    for part in re.split(r"[/=]", lowered):
+    for part in re.split(r"[\s/=]", lowered):
         if part and any(c in part for c in "*?[") and fnmatch.fnmatchcase("autopilot-runs", part) \
                 and len(re.sub(r"[*?\[\]!]", "", part)) >= 3:
             return True
