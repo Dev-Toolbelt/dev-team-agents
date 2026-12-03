@@ -8,6 +8,7 @@ cannot be broken by a stray ``print``.
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import math
 import os
@@ -863,6 +864,16 @@ def _since_epoch(text):
     return value
 
 
+def _iso_date(text):
+    try:
+        parsed = datetime.date.fromisoformat(text)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError("expected a real YYYY-MM-DD date: {!r}".format(text))
+    if parsed.isoformat() != text:
+        raise argparse.ArgumentTypeError("expected YYYY-MM-DD: {!r}".format(text))
+    return text
+
+
 def cmd_notifications_watch(args, emitter):
     def emit(event):
         human = None
@@ -1128,7 +1139,12 @@ def cmd_backlog_prime(args, emitter):
 
 
 def cmd_insights_report(args, emitter):
-    result = insights.report(args.project or None, since=args.since, include_dismissed=args.all)
+    if (args.trend_from is None) != (args.trend_to is None):
+        raise UsageError("--trend-from and --trend-to must be used together")
+    if args.trend_from is not None and args.trend_from > args.trend_to:
+        raise UsageError("--trend-from must not be after --trend-to")
+    result = insights.report(args.project or None, since=args.since, include_dismissed=args.all,
+                             trend_from=args.trend_from, trend_to=args.trend_to)
     return result, "\n".join(_insights_lines(result))
 
 
@@ -2828,6 +2844,8 @@ def build_parser():
     insights_report = leaf(insights_parser, "report", help="metrics and evidence-backed suggestions for bound projects")
     insights_report.add_argument("--project", action="append", metavar="PROJECT_ID")
     insights_report.add_argument("--since", type=int, metavar="EPOCH", help="only traces updated since this")
+    insights_report.add_argument("--trend-from", type=_iso_date, metavar="YYYY-MM-DD", help="UTC start date for the project-metrics trend")
+    insights_report.add_argument("--trend-to", type=_iso_date, metavar="YYYY-MM-DD", help="UTC end date for the project-metrics trend")
     insights_report.add_argument("--all", action="store_true", help="include dismissed suggestions, flagged")
     insights_report.set_defaults(func=cmd_insights_report)
     insights_dismiss = leaf(insights_parser, "dismiss", help="hide a suggestion until its sample doubles")

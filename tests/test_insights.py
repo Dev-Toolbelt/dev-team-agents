@@ -7,6 +7,7 @@ a suggestion until its sample doubles, the CLI surface, and that nothing here ed
 
 import json
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 import devteam_support  # noqa: F401 — puts scripts/lib on sys.path
@@ -54,6 +55,58 @@ class InsightsCase(BoardCase):
 
 
 class MetricsTest(InsightsCase):
+    def test_project_metrics_range_keeps_full_history_and_fills_utc_days(self):
+        first = T0
+        second = T0 + 2 * 86400
+        self.write("first", [span("a", "backend-developer", tokens=10, start=first)])
+        self.write("second", [span("b", "backend-developer", tokens=20, start=second)])
+        date_for = lambda value: datetime.fromtimestamp(value, timezone.utc).date().isoformat()
+        metrics = self.report(trend_from=date_for(first), trend_to=date_for(second))["project_metrics"]
+        self.assertEqual(metrics["summary"]["tokens"], 30)
+        self.assertEqual(metrics["history_started_at"], first)
+        self.assertEqual(metrics["trend_period"], {"from": date_for(first), "to": date_for(second), "granularity": "day", "timezone": "UTC"})
+        self.assertEqual([(bucket["label"], bucket["tokens"]) for bucket in metrics["trend"]], [(date_for(first), 10), (date_for(first + 86400), 0), (date_for(second), 20)])
+
+    def test_devteam_agents_aggregate_across_providers_but_exclude_builtins(self):
+        self.write("claude", [span("a", "backend-developer", tokens=10), span("builtin", "backend-developer", kind="builtin", tokens=90)])
+        self.write("codex", [span("b", "backend-developer", tokens=20)], provider="codex")
+        self.write("other", [span("c", "outside-agent", tokens=100)], provider="opencode")
+        metrics = self.report()["project_metrics"]
+        self.assertEqual(metrics["devteam_agents"][0]["agent"], "backend-developer")
+        self.assertEqual(metrics["devteam_agents"][0]["tokens"], 30)
+        self.assertEqual(metrics["devteam_agents"][0]["activities"], 2)
+
+    def test_cli_rejects_unpaired_or_reversed_trend_dates(self):
+        for args in (("--json", "insights", "report", "--trend-from", "2026-01-01"),
+                     ("--json", "insights", "report", "--trend-from", "2026-02-01", "--trend-to", "2026-01-01"),
+                     ("--json", "insights", "report", "--trend-from", "2026-02-30", "--trend-to", "2026-03-01")):
+            code, body, _ = self.run_cli(*args)
+            self.assertEqual(code, 2)
+            self.assertIn("error", body)
+
+    def test_trend_year_cap_and_last_calendar_date_are_safe(self):
+        self.assertEqual(len(self.report(trend_from="1601-01-01", trend_to="1966-12-31")["project_metrics"]["trend"]), 366)
+        with self.assertRaises(insights.UsageError):
+            self.report(trend_from="1600-01-01", trend_to="1966-12-31")
+        metrics = self.report(trend_from="9999-12-31", trend_to="9999-12-31")["project_metrics"]
+        self.assertEqual(metrics["trend"], [{"label": "9999-12-31", "activities": 0, "tokens": 0, "estimated_cost": {"known_usd": "0", "state": "known", "priced_tokens": 0, "total_tokens": 0, "basis": "unavailable", "model_costs": []}}])
+
+    def test_invalid_span_timestamp_does_not_break_trend(self):
+        broken = span("bad", "backend-developer", tokens=10)
+        broken["ended_at"] = 10 ** 100
+        self.write("bad", [broken])
+        self.assertEqual(self.report()["project_metrics"]["trend"], [])
+
+    def test_legacy_trend_compacts_months_to_years_and_refuses_overflow(self):
+        items = []
+        for year in range(1970, 2337):
+            items.append({"ended_at": int(datetime(year, 1, 1, tzinfo=timezone.utc).timestamp()), "tokens": 1, "cost": model_pricing.cost({})})
+        with self.assertRaises(insights.UsageError):
+            insights._filtered_trend(items, None, None)
+        rows, period = insights._filtered_trend(items[:-1], None, None)
+        self.assertIsNone(period)
+        self.assertEqual(len(rows), 366)
+
     def test_over_cap_trace_is_rejected_by_both_consumers_with_exclusion(self):
         self.write("over-cap", [span(str(i), "backend-developer") for i in range(trace.MAX_SPANS + 1)])
         self.assertIsNone(trace.show(self.root, "over-cap", now=T0 + 100))

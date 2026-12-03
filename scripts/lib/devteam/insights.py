@@ -16,6 +16,7 @@ import math
 import os
 import re
 import time
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -164,6 +165,7 @@ def _spans(project_ids, since):
                     "status": span.get("status") if isinstance(span.get("status"), str) else None,
                     "model": span.get("model") if isinstance(span.get("model"), str) and _SAFE_NAME.match(span["model"]) else None,
                     "turn_at": span.get("turn_at") if _int(span.get("turn_at")) else None,
+                    "started_at": start if _int(start) else None,
                     "command": command if isinstance(command, str) and _SAFE_NAME.match(command) else None,
                     "tokens": None if any(
                         segment.get("incomplete") is True for segment in span.get("usage_segments", []) if isinstance(segment, dict)
@@ -305,8 +307,130 @@ def _metric_cost(items):
     return model_pricing.combine([item["cost"] for item in items])
 
 
-def _project_metrics(spans, now, excluded_traces=None):
+def _sort_token_rows(rows):
+    """Known token totals first, descending, with a stable label tie-breaker."""
+    return sorted(rows, key=lambda item: (item.get("tokens") is None, -(item.get("tokens") or 0), item["id"]))
+
+
+def _trend_range(value):
+    if isinstance(value, date):
+        return value
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise UsageError("trend dates must use YYYY-MM-DD")
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        raise UsageError("trend dates must use a real YYYY-MM-DD date")
+    if parsed.isoformat() != value:
+        raise UsageError("trend dates must use YYYY-MM-DD")
+    return parsed
+
+
+def _bucket_label(moment, granularity):
+    if granularity == "day":
+        return moment.isoformat()
+    if granularity == "month":
+        return "{:04d}-{:02d}".format(moment.year, moment.month)
+    return "{:04d}".format(moment.year)
+
+
+def _next_bucket(moment, granularity):
+    if granularity == "day":
+        return date.fromordinal(moment.toordinal() + 1)
+    if granularity == "month":
+        return date(moment.year + (moment.month == 12), 1 if moment.month == 12 else moment.month + 1, 1)
+    return date(moment.year + 1, 1, 1)
+
+
+def _utc_date(seconds):
+    if not _int(seconds) or seconds < 0:
+        return None
+    try:
+        return datetime.fromtimestamp(seconds, timezone.utc).date()
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _empty_trend_cost():
+    return {"known_usd": "0", "state": "known", "priced_tokens": 0, "total_tokens": 0,
+            "basis": "unavailable", "model_costs": []}
+
+
+def _filtered_trend(spans, trend_from, trend_to):
+    """Range-only UTC trend with empty calendar buckets; no history mutation."""
+    if trend_from is None:
+        dated = [s for s in spans if s.get("ended_at") is not None]
+        buckets = {}
+        for item in dated:
+            moment = _utc_date(item.get("ended_at"))
+            if moment is None:
+                continue
+            label = moment.isoformat()
+            buckets.setdefault(label, []).append(item)
+        ordered = sorted(buckets.items())
+        if len(ordered) > 31:
+            compact = {}
+            for label, items in ordered:
+                compact.setdefault(label[:7], []).extend(items)
+            ordered = sorted(compact.items())
+        if len(ordered) > 366:
+            compact = {}
+            for label, items in ordered:
+                compact.setdefault(label[:4], []).extend(items)
+            ordered = sorted(compact.items())
+        if len(ordered) > 366:
+            raise UsageError("trend history is too long; choose a date range with at most 366 calendar buckets")
+        return [{"label": label, "activities": len(items), "tokens": _trend_tokens(items),
+                 "estimated_cost": _metric_cost(items)} for label, items in ordered], None
+    days = trend_to.toordinal() - trend_from.toordinal() + 1
+    months = (trend_to.year - trend_from.year) * 12 + trend_to.month - trend_from.month + 1
+    years = trend_to.year - trend_from.year + 1
+    granularity = "day" if days <= 90 else ("month" if months <= 366 else "year")
+    if granularity == "year" and years > 366:
+        raise UsageError("trend date range is too long; choose at most 366 calendar buckets")
+    start = trend_from if granularity == "day" else (date(trend_from.year, trend_from.month, 1) if granularity == "month" else date(trend_from.year, 1, 1))
+    end = trend_to if granularity == "day" else (date(trend_to.year, trend_to.month, 1) if granularity == "month" else date(trend_to.year, 1, 1))
+    labels = []
+    cursor = start
+    while cursor <= end:
+        labels.append(_bucket_label(cursor, granularity))
+        if len(labels) > 366:
+            raise UsageError("trend date range is too long; choose at most 366 calendar buckets")
+        if cursor == end:
+            break
+        cursor = _next_bucket(cursor, granularity)
+    buckets = {label: [] for label in labels}
+    for item in spans:
+        ended = item.get("ended_at")
+        if not _int(ended):
+            continue
+        moment = _utc_date(ended)
+        if moment is not None and trend_from <= moment <= trend_to:
+            buckets[_bucket_label(moment, granularity)].append(item)
+    return [{"label": label, "activities": len(items), "tokens": _trend_tokens(items),
+             "estimated_cost": _empty_trend_cost() if not items else _metric_cost(items)} for label, items in buckets.items()], {
+                 "from": trend_from.isoformat(), "to": trend_to.isoformat(), "granularity": granularity, "timezone": "UTC"}
+
+
+def _trend_tokens(items):
+    """Empty calendar buckets are zero; incomplete activity usage stays unavailable."""
+    if not items:
+        return 0
+    if any(item["tokens"] is None for item in items):
+        return None
+    return usage.safe_sum(item["tokens"] for item in items)
+
+
+def _project_metrics(spans, now, excluded_traces=None, trend_from=None, trend_to=None):
     """Additive project-facing cost metrics. Unknown/partial rows are retained as coverage, never ranked."""
+    trend_from = _trend_range(trend_from)
+    trend_to = _trend_range(trend_to)
+    if (trend_from is None) != (trend_to is None):
+        raise UsageError("trend dates must be used together")
+    if trend_from is not None and trend_from > trend_to:
+        raise UsageError("trend start date must not be after the end date")
     completed = [s for s in spans if s["status"] == "completed"]
     completed_tokens = [s["tokens"] for s in completed if s["tokens"] is not None]
     completed_priced = [s for s in completed if s["cost"]["state"] == "known"]
@@ -316,13 +440,6 @@ def _project_metrics(spans, now, excluded_traces=None):
     token_total = usage.safe_sum(s["tokens"] for s in spans if s["tokens"] is not None)
     def coverage(rows, predicate):
         return {"known": sum(predicate(s) for s in rows), "total": len(rows)}
-    def group(key):
-        out = []
-        for name in sorted({key(s) for s in spans if key(s) is not None}):
-            members = [s for s in spans if key(s) == name]
-            out.append({"id": name, "activities": len(members), "tokens": usage.safe_sum(s["tokens"] or 0 for s in members),
-                        "estimated_cost": _metric_cost(members)})
-        return out
     def segment_group(field):
         groups = {}
         for span in spans:
@@ -333,8 +450,9 @@ def _project_metrics(spans, now, excluded_traces=None):
                 group = groups.setdefault(name, {"parts": [], "activities": set()})
                 group["parts"].append(part)
                 group["activities"].add((span["project_id"], span["session_id"], span.get("span_id")))
-        return [{"id": name, "activities": len(value["activities"]), "tokens": usage.safe_sum(part.get("tokens", 0) for part in value["parts"]),
-                 "estimated_cost": model_pricing.combine(value["parts"])} for name, value in sorted(groups.items())]
+        rows = [{"id": name, "activities": len(value["activities"]), "tokens": usage.safe_sum(part.get("tokens", 0) for part in value["parts"]),
+                 "estimated_cost": model_pricing.combine(value["parts"])} for name, value in groups.items()]
+        return _sort_token_rows(rows)
     ranked = sorted(completed_priced, key=lambda s: (Decimal(s["cost"]["known_usd"]), s.get("ended_at") or 0, s.get("span_id") or ""), reverse=True)[:5]
     status = []
     for name in sorted({s["status"] for s in spans if s["status"]}):
@@ -354,6 +472,22 @@ def _project_metrics(spans, now, excluded_traces=None):
                            "average_completed_cost_usd": format(Decimal(priced_sum["known_usd"]) / len(completed_priced_members), "f") if completed_priced_members else None,
                            "coverage": {"tokens": coverage(members, lambda s: s["tokens"] is not None), "pricing": coverage(members, lambda s: s["cost"]["state"] == "known")}})
     agent_rows.sort(key=lambda s: (-s["activities"], s["id"]))
+    agent_names = set(_tiers())
+    devteam_agent_rows = []
+    for name in sorted(agent_names):
+        members = [s for s in spans if s["agent"] == name and s.get("kind") != "builtin"]
+        if not members:
+            continue
+        completed_members = [s for s in members if s["status"] == "completed"]
+        completed_priced_members = [s for s in completed_members if s["cost"]["state"] == "known"]
+        priced_sum = _metric_cost(completed_priced_members)
+        devteam_agent_rows.append({"id": name, "agent": name, "provider": None, "kind": "agent", "activities": len(members), "invocations": len(members),
+                                   "sessions": len({(s["project_id"], s["session_id"]) for s in members}),
+                                   "tokens": usage.safe_sum(s["tokens"] for s in members) if all(s["tokens"] is not None for s in members) else None, "estimated_cost": _metric_cost(members),
+                                   "average_completed_tokens": _mean([s["tokens"] for s in completed_members if s["tokens"] is not None]),
+                                   "average_completed_cost_usd": format(Decimal(priced_sum["known_usd"]) / len(completed_priced_members), "f") if completed_priced_members else None,
+                                   "coverage": {"tokens": coverage(members, lambda s: s["tokens"] is not None), "pricing": coverage(members, lambda s: s["cost"]["state"] == "known")}})
+    devteam_agent_rows = _sort_token_rows(devteam_agent_rows)[:10]
     cache_values = []
     cached_tokens = 0
     cache_eligible = 0
@@ -366,19 +500,14 @@ def _project_metrics(spans, now, excluded_traces=None):
                 cache_eligible += 1
     priced_total = model_pricing.combine([s["cost"] for s in completed_priced])
     mean_cost = (format(Decimal(priced_total["known_usd"]) / len(completed_priced), "f") if completed_priced else None)
-    dated = [s for s in spans if s.get("ended_at") is not None]
-    buckets = {}
-    for span in dated:
-        day = time.strftime("%Y-%m-%d", time.gmtime(span["ended_at"]))
-        buckets.setdefault(day, []).append(span)
-    ordered_buckets = sorted(buckets.items())
-    # Keep desktop payloads bounded; recent history stays daily, older data coalesces by month.
-    if len(ordered_buckets) > 31:
-        compact = {}
-        for day, items in ordered_buckets:
-            compact.setdefault(day[:7], []).extend(items)
-        ordered_buckets = sorted(compact.items())
-    trend = [{"label": day, "activities": len(items), "tokens": usage.safe_sum(s["tokens"] or 0 for s in items), "estimated_cost": _metric_cost(items)} for day, items in ordered_buckets]
+    trend, trend_period = _filtered_trend(spans, trend_from, trend_to)
+    history_candidates = []
+    for span in spans:
+        started, ended = span.get("started_at"), span.get("ended_at")
+        if _int(started) and 0 <= started <= now:
+            history_candidates.append(started)
+        elif _int(ended) and 0 <= ended <= now:
+            history_candidates.append(ended)
     bases = {s["cost"]["basis"] for s in spans if s["cost"]["known_usd"] is not None}
     return {
         "as_of": now,
@@ -388,10 +517,11 @@ def _project_metrics(spans, now, excluded_traces=None):
                     "average_completed_cost": {"known_usd": mean_cost, "denominator": len(completed_priced), "coverage": coverage(completed, lambda s: s["cost"]["state"] == "known")}},
         "coverage": {"token_activities": coverage(spans, lambda s: s["tokens"] is not None), "fully_priced_activities": coverage(spans, lambda s: s["cost"]["state"] == "known")},
         "trace_coverage": {"included": len({(s["project_id"], s["session_id"]) for s in spans}), "excluded": excluded_traces if isinstance(excluded_traces, int) else 0},
+        "history_started_at": min(history_candidates) if history_candidates else None,
         "status_costs": status, "providers": segment_group("provider"), "models": segment_group("model"),
         "top_completed": [{"activity": {k: s[k] for k in ("project_id", "session_id", "span_id", "agent", "status", "provider", "model", "ended_at")}, "tokens": s["tokens"], "estimated_cost": s["cost"]} for s in ranked],
         "top_completed_excluded": {"partial": sum(s["cost"]["state"] == "partial" for s in completed), "unknown": sum(s["cost"]["state"] == "unknown" for s in completed)},
-        "agents": agent_rows,
+        "agents": agent_rows, "devteam_agents": devteam_agent_rows,
         "percentiles": {"tokens": {"p50": _percentile(completed_tokens, .5), "p90": _percentile(completed_tokens, .9), "denominator": len(completed_tokens)},
                         "estimated_cost": {"p50": _cost_percentile([s["cost"]["known_usd"] for s in completed_priced], .5), "p90": _cost_percentile([s["cost"]["known_usd"] for s in completed_priced], .9), "denominator": len(completed_priced)}},
         "cache_savings": {"known_usd": format(sum(cache_values, Decimal(0)), "f") if cache_values else None,
@@ -399,7 +529,7 @@ def _project_metrics(spans, now, excluded_traces=None):
                           "coverage": {"known": len(cache_values), "total": cache_eligible}},
         "pricing": {"source": next((part.get("source") for s in spans for part in s["cost"].get("model_costs", []) if part.get("source")), None), "as_of": next((part.get("as_of") for s in spans for part in s["cost"].get("model_costs", []) if part.get("as_of")), None),
                     "basis": "mixed" if len(bases) > 1 else (next(iter(bases)) if bases else "unavailable")},
-        "trend": trend,
+        "trend": trend, **({"trend_period": trend_period} if trend_period is not None else {}),
     }
 
 
@@ -416,8 +546,14 @@ def _decisions():
     return found if isinstance(found, dict) else {}
 
 
-def report(project_ids=None, since=None, include_dismissed=False, now=None):
+def report(project_ids=None, since=None, include_dismissed=False, now=None, trend_from=None, trend_to=None):
     """Metrics and suggestions for every bound project in scope."""
+    trend_from = _trend_range(trend_from)
+    trend_to = _trend_range(trend_to)
+    if (trend_from is None) != (trend_to is None):
+        raise UsageError("trend dates must be used together")
+    if trend_from is not None and trend_from > trend_to:
+        raise UsageError("trend start date must not be after the end date")
     now = int(time.time() if now is None else now)
     spans, excluded_traces = _spans(project_ids, since)
     metrics = {
@@ -425,7 +561,7 @@ def report(project_ids=None, since=None, include_dismissed=False, now=None):
         "commands": _commands(spans),
         "versions": _versions(spans),
         "reviews": _review_windows(project_ids, since),
-        "project_metrics": _project_metrics(spans, now, excluded_traces["total"]),
+        "project_metrics": _project_metrics(spans, now, excluded_traces["total"], trend_from=trend_from, trend_to=trend_to),
     }
     low, excluded = _effort_map()
     found, insufficient = insights_rules.evaluate(metrics, low, excluded)
