@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **`devteam update` no longer fails on Windows with a path over MAX_PATH.** The update extracts only the shipped trees the install uses (`INSTALLED_ENTRIES`), so the docs tree is no longer unpacked under `%TEMP%`. The CLI now gives a specific hint when a path error reports 260 characters or more. A test (`tests/test_shipped_path_budget.py`) keeps every shipped path under 120 characters, and `scripts/new-adr.sh` caps the file-name slug at 80 characters, cutting at a word boundary when a word would cross the limit. ADR files that already have a long name keep it; only new ADRs get the cap. The ADR title inside the file is unchanged. For a workaround on affected versions (2.50.0 to 2.54.0), see the Troubleshooting entry in `README.md`.
+
 ---
 
 ## [2.54.0] - 2026-12-03

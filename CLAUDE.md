@@ -87,6 +87,8 @@ Commits and pushes still happen only when the user asks.
 
 ## Authoring Standards
 
+- **Path budget:** every repo-relative path under the shipped trees (`versions.INSTALLED_ENTRIES`) stays within 120 characters, enforced by `tests/test_shipped_path_budget.py`, because the Windows store prefix plus the path must stay under MAX_PATH (260). Rationale: `docs/wiki/windows/python-tarfile-hits-max-path.md`
+
 ### Agents (`agents/*.md`)
 
 - Frontmatter: `name`, `description`, `tier`, `model` — all four are required and enforced by `helpers/agent-lint.sh` (`REQUIRED_FIELDS`), which runs in CI and from the `Stop` hook (`scripts/hooks/stop/03-agent-lint.sh`). A fifth key, `effort:`, is present **only** on agents whose tier defines one in `tiers.json` (today: `repetitive`); the lint fails both on a missing one and on an extra one

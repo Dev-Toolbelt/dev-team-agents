@@ -498,6 +498,8 @@ Sem o app, as notificações e registros de tarefas esperam na fila: `devteam no
 
 **Um agente executou sem apresentar um plano primeiro** — verifique seu CLAUDE.md de projeto por alguma instrução que conflita com o plan mode.
 
+**Windows: `devteam update` falha com FileNotFoundError em um caminho longo** — o `tarfile` do Python não consegue gravar um caminho com mais de 260 caracteres dentro de `%TEMP%` no Windows, e as versões 2.50.0 a 2.54.0 incluíram um arquivo cujo caminho atingiu esse limite. Execute isto em um shell MSYS2 ou Git Bash para apontar a pasta temporária para um diretório curto: `mkdir -p /c/t && TMPDIR='C:\t' TEMP='C:\t' TMP='C:\t' devteam update`. Como alternativa, defina `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled` como `1` como administrador e depois abra um novo shell; isso só funciona com um Python compatível com caminhos longos, como as builds do python.org. Detalhes: `docs/wiki/windows/python-tarfile-hits-max-path.md`.
+
 ---
 
 ## Telemetria Anônima (BETA)
