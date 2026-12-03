@@ -585,7 +585,8 @@ describe('diffs are plain text', () => {
   it('renders markup and escape codes literally, and creates no element from them', async () => {
     const { user, view } = await open({ gitDiff: vi.fn(() => Promise.resolve(ok(diffOf(HOSTILE)))) });
 
-    await user.click(screen.getByRole('button', { name: 'View diff of src/a.ts' }));
+    await user.click(tab(/^Files Changed/));
+    await user.click(await screen.findByRole('button', { name: 'View diff of src/a.ts' }));
 
     const pre = await screen.findByLabelText('Diff of src/a.ts');
     expect(pre.textContent).toContain('<script>alert(1)</script>');
@@ -599,7 +600,8 @@ describe('diffs are plain text', () => {
   it('asks for a staged diff for a staged row and an unstaged diff for the others, and reads it again on each open', async () => {
     const { bridge, user } = await open();
 
-    await user.click(screen.getByRole('button', { name: 'View diff of src/a.ts' }));
+    await user.click(tab(/^Files Changed/));
+    await user.click(await screen.findByRole('button', { name: 'View diff of src/a.ts' }));
     await user.click(screen.getByRole('button', { name: 'View diff of src/b.ts' }));
     await user.click(screen.getByRole('button', { name: 'View diff of notes.txt' }));
 
@@ -627,7 +629,8 @@ describe('diffs are plain text', () => {
         ),
       ),
     });
-    await user.click(screen.getByRole('button', { name: 'View diff of src/a.ts' }));
+    await user.click(tab(/^Files Changed/));
+    await user.click(await screen.findByRole('button', { name: 'View diff of src/a.ts' }));
     expect(await screen.findByText('Binary file, no text diff.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'View diff of notes.txt' }));
     expect(await screen.findByText(/No earlier version to compare/)).toBeInTheDocument();

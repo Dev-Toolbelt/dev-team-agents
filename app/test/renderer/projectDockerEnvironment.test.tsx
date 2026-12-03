@@ -436,7 +436,7 @@ describe('Up and Down', () => {
     expect(onRunningChange).toHaveBeenLastCalledWith(1);
     release();
     await waitFor(() => expect(upButton()).toBeEnabled());
-    expect(onRunningChange).toHaveBeenLastCalledWith(0);
+    await waitFor(() => expect(onRunningChange).toHaveBeenLastCalledWith(0));
   });
 
   it('[spec:docker-integration#S76] names no build, restart or run control: Up and Down are the only lifecycle buttons', async () => {
