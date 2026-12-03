@@ -8,7 +8,7 @@
  * tidy tree with depth along y, siblings ordered by (started_at, id). Positions of a frame's
  * children are relative to that frame, which is what React Flow expects of child nodes.
  */
-import type { GraphEdge, GraphGroup, GraphNode, GraphNodeKind, GraphNodeStatus, GraphPromptOrigin, TaskGraph } from '../shared/api.js';
+import type { CostEstimate, GraphEdge, GraphGroup, GraphNode, GraphNodeKind, GraphNodeStatus, GraphPromptOrigin, TaskGraph } from '../shared/api.js';
 
 export const NODE_WIDTH = 264;
 export const NODE_HEIGHT = 132;
@@ -644,7 +644,8 @@ export function heatTokens(node: GraphNode): number | null {
 // ── text ─────────────────────────────────────────────────────────────────────
 
 /** `950`, `12.3k`, `1.2M`. */
-export function formatTokens(tokens: number): string {
+export function formatTokens(tokens: number | null): string {
+  if (tokens === null) return 'n/a';
   const n = Math.max(0, Math.round(tokens));
   if (n < 1000) return String(n);
   if (n < 1_000_000) return `${trimZero((n / 1000).toFixed(n < 10_000 ? 1 : 0))}k`;
@@ -668,6 +669,18 @@ export function nodeTokensLabel(node: Pick<GraphNode, 'kind' | 'tokens' | 'subtr
 export function frameTokensLabel(group: Pick<GraphGroup, 'tokens' | 'usage_complete'>): string {
   if (group.usage_complete) return `${formatTokens(group.tokens)} tokens`;
   return group.tokens > 0 ? `${formatTokens(group.tokens)}+ tokens (incomplete)` : 'tokens n/a';
+}
+
+/** Missing or partial published rates stay visible as unknown; they are never rendered as $0. */
+export function costLabel(cost: CostEstimate | undefined): string {
+  if (cost === undefined || cost.state === 'unknown' || cost.known_usd === null) return 'cost n/a';
+  const value = Number(cost.known_usd);
+  if (!Number.isFinite(value)) return 'cost n/a';
+  const text = value.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 4 });
+  const suffix = [cost.state === 'partial' ? 'partial' : null, cost.basis === 'legacy_current_catalog' ? 'legacy rate' : null]
+    .filter((value): value is string => value !== null)
+    .join(', ');
+  return suffix === '' ? text : `${text} (${suffix})`;
 }
 
 /** The name an agent node is called by. */

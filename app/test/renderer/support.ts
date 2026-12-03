@@ -601,6 +601,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     setBoardSettings: vi.fn((settings: BoardSettings) => Promise.resolve({ ok: true, settings } as const)),
     openTaskLink: vi.fn(() => Promise.resolve({ ok: true } as const)),
     taskGraph: vi.fn(() => Promise.resolve({ ok: false, reason: 'unavailable', detail: null } as const)),
+    projectMetrics: vi.fn(() => Promise.resolve(fail('metrics unavailable'))),
     onTaskGraph: vi.fn(() => () => undefined),
     workflowList: vi.fn(() => Promise.resolve(ok({ workflows: [] }))),
     chooseWorkflowFolder: vi.fn(() => Promise.resolve({ chosen: false } as const)),

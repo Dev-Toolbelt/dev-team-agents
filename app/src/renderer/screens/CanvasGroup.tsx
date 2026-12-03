@@ -4,7 +4,7 @@ import { Activity, Bot, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Cir
 
 import { Hint } from '@/components/ui/tooltip';
 import { formatDateTime } from '../boardModel.js';
-import { frameTokensLabel, turnTitle, type TraceProblem } from '../canvasModel.js';
+import { costLabel, frameTokensLabel, turnTitle, type TraceProblem } from '../canvasModel.js';
 import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
 import { PrBadge } from './PrBadge.js';
 import type { BoardSessionStatus, GraphGroup } from '../../shared/api.js';
@@ -99,6 +99,7 @@ function CanvasGroupView({ data }: NodeProps<CanvasFlowGroup>) {
             </time>
           ) : null}
           <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">{frameTokensLabel(group)}</span>
+          <span className="shrink-0 text-muted-foreground tabular-nums">{costLabel(group.cost)}</span>
           {collapsed && hidden > 0 ? (
             <span className="shrink-0 rounded-full bg-muted px-1.5 font-medium tabular-nums">+{hidden} hidden</span>
           ) : null}
@@ -131,6 +132,7 @@ function CanvasGroupView({ data }: NodeProps<CanvasFlowGroup>) {
         <div className="flex items-center gap-3 pl-6 text-muted-foreground">
           <span className="min-w-0 truncate font-mono">{group.branch ?? 'no branch'}</span>
           <span className="shrink-0 tabular-nums">{frameTokensLabel(group)}</span>
+          <span className="shrink-0 tabular-nums">{costLabel(group.cost)}</span>
           {group.prs.length > 0 ? (
             <span className="nodrag nopan flex shrink-0 items-center gap-1.5">
               {group.prs.map((pr, index) => (

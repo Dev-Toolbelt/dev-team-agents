@@ -302,6 +302,13 @@ echo '{"id":"'$(date +%s)'-1-1","ts":'$(date +%s)',"project_id":"<id>","session_
 change lands in the store's project layer and in the project's `resolved/preferences.json`,
 exactly as if it had been made in a terminal. The app keeps no copy of any preference.
 
+The first project tab is **Metrics**. It reads the bounded `project_metrics` projection from
+`devteam insights report --project <id> --json`: completed-activity averages and percentiles,
+all-status totals, coverage, a time trend, failed or interrupted cost, provider/model distribution,
+cache savings, the five most expensive fully priced completed activities, and agent usage. Costs are
+estimates at public API list rates, not an invoice; legacy and partially priced data stay labelled and
+never become zero. The renderer receives aggregates and ranked rows, not the project's raw trace history.
+
 ## Direct-download beta
 
 [ADR-0027](../docs/development/adrs/0027-the-desktop-app-ships-an-unsigned-direct-download-beta-until-it-is-signed.md)
@@ -450,8 +457,10 @@ execution trace, so the renderer never re-derives a link.
   project and every 10 s while the Canvas is on screen; an older CLI without the command shows an
   "update the CLI" notice.
 - **Reading a node:** the border, icon and word give the status; the tint gives the role family;
-  the model is a text badge; tokens show `n/a` when usage was not reported; `last_output` is the
-  CLI's redacted excerpt (at most 140 characters) of the agent's final report.
+  the model is a text badge; tokens and estimated list-price cost are shown for activities and roll
+  up through groups and sessions. Missing or partial pricing stays `n/a` or partial rather than
+  becoming zero. `last_output` is the CLI's redacted excerpt (at most 140 characters) of the agent's
+  final report.
 - **Layout:** deterministic by default. Dragged positions are kept per project in the renderer's
   `localStorage` and win over the computed ones; **Reset layout** clears them.
 - **Toolbar:** a vertical strip of icon buttons inside the canvas, top-left, each with a tooltip:

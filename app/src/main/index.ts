@@ -19,7 +19,7 @@ import { AboutWindow } from './aboutWindow.js';
 import { AppUpdateService } from './appUpdater.js';
 import { installAfterSafeShutdown } from './updateInstall.js';
 import { hasPendingWrites, settleInFlight, terminateInFlight } from '../cli/invoke.js';
-import { GATED_COMMANDS, ackNotification, collectOldVersions, listTasks, taskGraph, watchNotifications, watchTasks } from '../cli/operations.js';
+import { GATED_COMMANDS, ackNotification, collectOldVersions, listTasks, projectMetrics, taskGraph, watchNotifications, watchTasks } from '../cli/operations.js';
 import { registerIpc } from './ipc.js';
 import { createSecretClipboard, settleSecretClipboard } from './secretClipboard.js';
 import { installCli, runBrewProcess, runInstallerProcess } from './cliInstaller.js';
@@ -715,6 +715,19 @@ function onReady(): void {
     subscribe: (projectId) => graphs!.subscribe(projectId),
     unsubscribe: (projectId) => graphs!.unsubscribe(projectId),
   });
+
+  ipcMain.handle(
+    CHANNELS.projectMetrics,
+    trustedHandler(RENDERER_TARGET, async (_event, raw: unknown) => {
+      if (typeof raw !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(raw)) {
+        return { ok: false, kind: 'usage', message: 'That project id is not valid.', exitCode: null, command: 'devteam insights report', durationMs: 0 };
+      }
+      const ctx = await ipc.context();
+      return ctx === null
+        ? { ok: false, kind: 'unavailable', message: 'No devteam CLI was found.', exitCode: null, command: 'devteam insights report', durationMs: 0 }
+        : projectMetrics(ctx, raw);
+    }),
+  );
 
   registerTaskBoardIpc({
     trustedRenderer: RENDERER_TARGET,

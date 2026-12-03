@@ -1,0 +1,49 @@
+import { BarChart3, RefreshCw } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { formatTokens } from '../canvasModel.js';
+import { Loading, Problem } from '../Problem.js';
+import { useOperation } from '../useOperation.js';
+import type { CostEstimate, ProjectMetricCoverage, ProjectMetricCostRow, ProjectMetricDistribution, ProjectMetrics } from '../../shared/api.js';
+
+function money(value: string | null): string {
+  if (value === null) return 'n/a';
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 4 }) : 'n/a';
+}
+function averageTokens(value: number | null): string {
+  return value !== null && value < 1000 ? value.toLocaleString(undefined, { maximumFractionDigits: 2 }) : formatTokens(value);
+}
+function cost(value: CostEstimate): string {
+  if (value.state === 'unknown' || value.known_usd === null) return 'n/a';
+  return value.state === 'partial' ? `${money(value.known_usd)} (partial)` : money(value.known_usd);
+}
+function coverage(label: string, value: ProjectMetricCoverage) {
+  return <p className="text-xs text-muted-foreground">{label}: {value.priced}/{value.total}{value.percent === null ? '' : ` (${Math.round(value.percent)}%)`}</p>;
+}
+function agentLabel(name: string): string {
+  const [provider, kind, ...rest] = name.split(':');
+  if (rest.length === 0) return name;
+  const providerLabel = provider === undefined || provider.length === 0 ? 'Provider' : `${provider[0]!.toUpperCase()}${provider.slice(1)}`;
+  return `${rest.join(':')} · ${providerLabel} ${kind ?? 'agent'}`;
+}
+function CostTable({ title, rows }: { title: string; rows: readonly ProjectMetricCostRow[] }) {
+  return <section className="rounded-xl border bg-card p-4 shadow-sm"><h3 className="mb-3 font-semibold">{title}</h3><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="border-b text-left text-muted-foreground"><tr><th className="pb-2 font-medium">Activity</th><th className="pb-2 font-medium">Tokens</th><th className="pb-2 text-right font-medium">List-rate estimate</th></tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={3} className="py-4 text-muted-foreground">No activities available.</td></tr> : null}{rows.map((row) => <tr key={row.id} className="border-b last:border-0"><td className="py-2"><span className="font-medium">{row.label}</span><span className="ml-2 text-xs text-muted-foreground">{row.status}</span></td><td className="py-2">{formatTokens(row.tokens)}</td><td className="py-2 text-right tabular-nums">{cost(row)}</td></tr>)}</tbody></table></div></section>;
+}
+function DistributionTable({ title, rows, agents = false }: { title: string; rows: readonly ProjectMetricDistribution[]; agents?: boolean }) {
+  return <section className="rounded-xl border bg-card p-4 shadow-sm"><h3 className="mb-3 font-semibold">{title}</h3><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="border-b text-left text-muted-foreground"><tr><th className="pb-2 font-medium">Name</th><th className="pb-2 font-medium">Activities</th>{agents ? <th className="pb-2 font-medium">Sessions</th> : null}<th className="pb-2 font-medium">Tokens</th><th className="pb-2 text-right font-medium">Estimate</th></tr></thead><tbody>{rows.length === 0 ? <tr><td colSpan={agents ? 5 : 4} className="py-4 text-muted-foreground">No data available.</td></tr> : null}{rows.map((row) => <tr key={row.name} className="border-b last:border-0"><td className="py-2 font-medium">{agents ? agentLabel(row.name) : row.name}{agents ? <span className="block text-xs font-normal text-muted-foreground">Average completed: {row.average_tokens_completed === null ? 'n/a' : averageTokens(row.average_tokens_completed)} · {cost(row.average_cost_completed)}; pricing {row.pricing_coverage.priced}/{row.pricing_coverage.total}</span> : null}</td><td className="py-2">{row.activities}</td>{agents ? <td className="py-2">{row.sessions}</td> : null}<td className="py-2">{formatTokens(row.tokens)}</td><td className="py-2 text-right tabular-nums">{cost(row)}</td></tr>)}</tbody></table></div></section>;
+}
+function Trend({ metrics }: { metrics: ProjectMetrics }) {
+  const maximum = Math.max(1, ...metrics.trend.map((item) => item.tokens ?? 0));
+  return <section className="rounded-xl border bg-card p-4 shadow-sm"><h3 className="mb-1 font-semibold">Usage trend</h3><p className="mb-3 text-xs text-muted-foreground">Adaptive periods; bars represent tokens and text preserves cost state.</p><ol className="space-y-2">{metrics.trend.length === 0 ? <li className="text-sm text-muted-foreground">No trend data yet.</li> : null}{metrics.trend.map((item) => <li key={item.label} className="grid grid-cols-[7rem_1fr_auto] items-center gap-2 text-xs"><span>{item.label}</span><div className="h-2 overflow-hidden rounded bg-muted"><div className="h-full rounded bg-primary" style={{ width: `${Math.max(2, ((item.tokens ?? 0) / maximum) * 100)}%` }} /></div><span className="tabular-nums">{formatTokens(item.tokens)} · {cost(item)}</span></li>)}</ol></section>;
+}
+function Dashboard({ metrics }: { metrics: ProjectMetrics }) {
+  const summary = metrics.summary;
+  const kpis = [['Average tokens / completed activity', summary.average_tokens_completed === null ? 'n/a' : averageTokens(summary.average_tokens_completed)], ['Average cost / completed activity', cost(summary.average_cost_completed)], ['Total tokens', formatTokens(summary.total_tokens)], ['Total estimated cost', cost(summary.total_cost)]] as const;
+  const failed = metrics.status_costs.filter((row) => ['failed', 'interrupted', 'cancelled', 'canceled'].includes(row.status));
+  return <div className="space-y-5"><Alert><BarChart3 className="size-4" /><AlertTitle>List-rate estimates, not your invoice</AlertTitle><AlertDescription>Costs use the provider/model price catalogue captured by the CLI. Subscription billing, discounts and taxes are not included{metrics.pricing.source ? `. Source: ${metrics.pricing.source}` : ''}{metrics.pricing.as_of ? ` (as of ${metrics.pricing.as_of})` : ''}.{metrics.pricing.basis === 'legacy_current_catalog' ? ' Legacy records use the current catalogue, not a historical price snapshot.' : ''}</AlertDescription></Alert>{metrics.trace_coverage.excluded > 0 ? <Alert><AlertTitle>Some traces were excluded</AlertTitle><AlertDescription>{metrics.trace_coverage.excluded} traces exceeded the report size or activity limit, so their token and cost data are not included.</AlertDescription></Alert> : null}<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{kpis.map(([label, value]) => <section key={label} className="rounded-xl border bg-card p-4 shadow-sm"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{value}</p></section>)}</div><div className="grid gap-4 lg:grid-cols-2"><Trend metrics={metrics} /><section className="rounded-xl border bg-card p-4 shadow-sm"><h3 className="mb-2 font-semibold">Coverage and completed population</h3>{coverage('Token activity coverage', metrics.coverage.usage)}{coverage('Fully priced activity coverage', metrics.coverage.pricing)}<p className="mt-3 text-sm">Completed activities: {summary.completed_activities}/{summary.all_activities}</p><p className="mt-2 text-sm">Average denominators (completed): tokens {summary.average_token_denominator}, cost {summary.average_cost_denominator}</p><p className="mt-2 text-sm">p50 / p90 tokens (completed, n={metrics.percentiles.denominator}): {metrics.percentiles.p50_tokens === null ? 'n/a' : formatTokens(metrics.percentiles.p50_tokens)} / {metrics.percentiles.p90_tokens === null ? 'n/a' : formatTokens(metrics.percentiles.p90_tokens)}</p><p className="mt-1 text-sm">p50 / p90 cost (completed): {cost(metrics.percentiles.p50_cost)} / {cost(metrics.percentiles.p90_cost)}</p><p className="mt-3 text-sm">Cache savings: {metrics.cache_savings.saved_usd === null ? 'n/a' : cost(metrics.cache_savings)}{(metrics.cache_savings.cached_tokens ?? 0) > 0 ? ` (${formatTokens(metrics.cache_savings.cached_tokens)} cached tokens)` : ''}</p></section></div><CostTable title="Top 5 completed activities by cost" rows={metrics.top_completed} />{metrics.top_completed_excluded > 0 ? <p className="-mt-3 text-xs text-muted-foreground">{metrics.top_completed_excluded} completed activities excluded because their pricing was incomplete or unavailable.</p> : null}<div className="grid gap-4 xl:grid-cols-2"><CostTable title="Failed, interrupted or cancelled cost" rows={failed} /><DistributionTable title="Agents used" rows={metrics.agents} agents /><DistributionTable title="Provider distribution" rows={metrics.providers} /><DistributionTable title="Model distribution" rows={metrics.models} /></div></div>;
+}
+export function ProjectMetrics({ projectId, active }: { projectId: string; active: boolean }) {
+  const { state, refreshing, reload } = useOperation(() => window.devteam.projectMetrics(projectId), [projectId]);
+  return <section aria-labelledby="project-metrics-heading" className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 id="project-metrics-heading" className="text-lg font-semibold">Project metrics</h2><p className="text-sm text-muted-foreground">Token usage and cost estimates across all activity states.</p></div><Button variant="outline" size="sm" onClick={reload} disabled={refreshing || !active}><RefreshCw className="mr-2 size-4" aria-hidden="true" />Refresh</Button></div>{state.phase === 'loading' ? <Loading what="devteam insights report" /> : null}{state.phase === 'done' && !state.result.ok ? <Problem problem={state.result} /> : null}{state.phase === 'done' && state.result.ok ? <Dashboard metrics={state.result.data} /> : null}</section>;
+}

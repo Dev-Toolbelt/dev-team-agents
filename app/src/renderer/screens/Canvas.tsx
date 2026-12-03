@@ -22,6 +22,7 @@ import { formatDateTime, formatDuration, formatRetention, periodCutoff, retentio
 import {
   ROLE_FAMILY_LABEL,
   agentLabel,
+  costLabel,
   effectiveCollapsed,
   explicitlyExpanded,
   elapsedSeconds,
@@ -653,14 +654,21 @@ function NodeDetail({
             {nodeTokensLabel(node)}
           </Badge>
         </DetailRow>
+        <DetailRow label="List-rate estimate">{costLabel(node.kind === 'main' ? node.subtree_cost ?? node.cost : node.cost)}</DetailRow>
+        {node.model_costs !== undefined && node.model_costs.length > 1 ? (
+          <DetailRow label="Models">
+            <ul className="space-y-1">{node.model_costs.map((item) => <li key={`${item.provider}:${item.model}`}>{item.provider}/{item.model}: {costLabel(item)}</li>)}</ul>
+          </DetailRow>
+        ) : null}
         {elapsed !== null ? <DetailRow label={status.tone === 'running' ? 'Running for' : 'Took'}>{formatDuration(elapsed)}</DetailRow> : null}
         {node.started_at !== null ? <DetailRow label="Started">{formatDateTime(node.started_at)}</DetailRow> : null}
         {node.ended_at !== null ? <DetailRow label="Finished">{formatDateTime(node.ended_at)}</DetailRow> : null}
         <DetailRow label="Role">{ROLE_FAMILY_LABEL[roleFamily(node.agent, node.kind)]}</DetailRow>
         {node.background ? <DetailRow label="Mode">Background</DetailRow> : null}
-        {node.kind !== 'main' ? (
+        {node.kind !== 'main' ? <>
           <DetailRow label="With sub-agents">{node.usage_complete ? formatTokens(node.subtree_tokens) : 'n/a'}</DetailRow>
-        ) : null}
+          <DetailRow label="With sub-agents estimate">{costLabel(node.subtree_cost ?? node.cost)}</DetailRow>
+        </> : null}
         {node.findings !== null ? <DetailRow label="Findings">{node.findings}</DetailRow> : null}
         {node.worktree !== null ? (
           <DetailRow label="Worktree">

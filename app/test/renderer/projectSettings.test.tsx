@@ -49,13 +49,22 @@ function prefsWith(values: Record<string, unknown>, origin: Record<string, strin
 }
 
 describe('ProjectSettings — Docker tab', () => {
-  it('[spec:docker-integration#S75] names the fifth tab Docker, after Credentials, and has no Environment tab', async () => {
+  it('[spec:project-cost-metrics#S4] opens Metrics as the first selected project tab', async () => {
+    installBridge(fakeBridge());
+    render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
+    const metrics = await screen.findByRole('tab', { name: /Metrics/ });
+    expect(metrics).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('tab')[0]).toBe(metrics);
+  });
+
+  it('[spec:docker-integration#S75] names the sixth tab Docker after Metrics adds the first tab, and has no Environment tab', async () => {
     installBridge(fakeBridge());
     render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
     await screen.findByRole('heading', { name: /project-1 · Settings/ });
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent ?? '');
     const docker = tabs.indexOf('Docker');
-    expect(docker).toBe(4);
+    expect(tabs[0]).toMatch(/^Metrics/);
+    expect(docker).toBe(5);
     expect(tabs[docker - 1]).toMatch(/^Credentials/);
     expect(screen.queryByRole('tab', { name: /Environment/ })).not.toBeInTheDocument();
   });
@@ -185,7 +194,9 @@ describe('ProjectSettings — the scroll spy only runs while Preferences is on s
 
   it('does not measure while the whole screen is on a background tab', async () => {
     const { setActive } = renderSettings();
+    const user = userEvent.setup();
     await screen.findByRole('navigation', { name: 'Settings sections' });
+    await user.click(screen.getByRole('tab', { name: /Preferences/ }));
     setActive(false);
     const measure = vi.spyOn(Element.prototype, 'getBoundingClientRect');
     document.dispatchEvent(new Event('scroll'));
@@ -539,6 +550,7 @@ describe('ProjectSettings — saving', () => {
   it('saves on ⌘S only while its tab is visible', async () => {
     const { bridge, setActive } = renderSettings();
     const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: /Preferences/ }));
     await user.click(await screen.findByRole('switch', { name: 'Mute notifications' }));
 
     setActive(false);

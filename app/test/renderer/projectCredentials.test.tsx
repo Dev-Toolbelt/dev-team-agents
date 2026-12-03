@@ -266,7 +266,7 @@ describe('Credentials tab inside the project screen', () => {
 
   it('reads the file only once the tab is opened', async () => {
     const { bridge, user } = renderSettings();
-    await screen.findByRole('tab', { name: 'Preferences', selected: true });
+    await screen.findByRole('tab', { name: 'Metrics', selected: true });
     expect(bridge.credentialsLocalShow).not.toHaveBeenCalled();
     await user.click(screen.getByRole('tab', { name: /Credentials/ }));
     expect(await screen.findByText('work_feedback_active')).toBeInTheDocument();

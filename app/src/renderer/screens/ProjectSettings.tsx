@@ -31,6 +31,7 @@ import { ProjectPlugins } from './ProjectPlugins.js';
 import { ProjectDockerEnvironment } from './ProjectDockerEnvironment.js';
 import { ProjectGit } from './ProjectGit.js';
 import { ProjectCredentials } from '../credentials/ProjectCredentials.js';
+import { ProjectMetrics } from './ProjectMetrics.js';
 import { useAction, useOperation } from '../useOperation.js';
 import { isWithheld, type Withheld } from '../writeActionGating.js';
 import { BackNav } from '../BackNav.js';
@@ -95,7 +96,7 @@ interface AwaitingReload {
   readonly before: ProjectPreferencesView;
 }
 
-const SETTINGS_TABS = ['preferences', 'plugins', 'integrations', 'credentials', 'docker', 'git'] as const;
+const SETTINGS_TABS = ['metrics', 'preferences', 'plugins', 'integrations', 'credentials', 'docker', 'git'] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 function isSettingsTab(value: string): value is SettingsTab {
@@ -164,7 +165,7 @@ export function ProjectSettings({
   const [drafts, setDrafts] = useState<Drafts>({});
   const [resets, setResets] = useState<ReadonlySet<string>>(new Set());
   const [confirmLeave, setConfirmLeave] = useState(false);
-  const [tab, setTab] = useState<SettingsTab>('preferences');
+  const [tab, setTab] = useState<SettingsTab>('metrics');
   // The Plugins tab loads (and runs each plugin's status script) on first visit, then stays
   // mounted so switching tabs never discards a half-edited config form.
   const [pluginsVisited, setPluginsVisited] = useState(false);
@@ -494,6 +495,7 @@ export function ProjectSettings({
         }}
       >
         <TabsList aria-label="Project settings sections">
+          <TabsTrigger value="metrics">Metrics</TabsTrigger>
           <TabsTrigger value="preferences">
             Preferences
             <TabCount count={dirtyCount} />
@@ -515,6 +517,9 @@ export function ProjectSettings({
         </TabsList>
 
         {/* Both panels stay mounted (`forceMount`) so switching tabs keeps every draft. */}
+        <TabsContent value="metrics" forceMount className="mt-3 space-y-5 data-[state=inactive]:hidden">
+          <ProjectMetrics projectId={projectId} active={active && tab === 'metrics'} />
+        </TabsContent>
         <TabsContent value="preferences" forceMount className="mt-3 space-y-5 data-[state=inactive]:hidden">
           {/* Mounted for the screen's whole life, so a change of text is announced; a region
               created together with its text is often missed by screen readers. */}

@@ -2179,6 +2179,8 @@ export interface DevteamBridge {
   // re-running it while the renderer is subscribed (on a board change, debounced, plus a poll).
   /** The project's latest graph; runs the command when nothing is cached yet. */
   readonly taskGraph: (projectId: ProjectId) => Promise<TaskGraphResult>;
+  /** Published-rate token and activity aggregates for a project. */
+  readonly projectMetrics: (projectId: ProjectId) => Promise<OperationResult<ProjectMetrics>>;
   /** Subscribe to one project's graph; `listener` hears every new result. Returns the unsubscribe. */
   readonly onTaskGraph: (projectId: ProjectId, listener: (result: TaskGraphResult) => void) => () => void;
 
@@ -2567,6 +2569,8 @@ export interface GraphGroup {
   readonly prs: readonly BoardSessionPr[]; readonly tokens: number; readonly usage_complete: boolean;
   /** The top session this frame belongs to; null from a CLI that predates the field. */
   readonly session_id: string | null;
+  /** An estimate from published model rates; absent rather than zero when it cannot be priced. */
+  readonly cost?: CostEstimate | undefined;
 }
 
 export interface GraphNode {
@@ -2589,7 +2593,53 @@ export interface GraphNode {
   readonly record_id: string | null;
   /** The provider's spawn id (`tool_use_id` / `callID`); null for the main node and id-less board tasks. */
   readonly spawn_id: string | null;
+  readonly cost?: CostEstimate | undefined;
+  /** The node plus all descendants; main nodes have no own activity cost. */
+  readonly subtree_cost?: CostEstimate | undefined;
+  readonly model_costs?: readonly ModelCost[] | undefined;
 }
+
+export type CostState = 'known' | 'partial' | 'unknown';
+export interface CostEstimate {
+  readonly known_usd: string | null;
+  readonly state: CostState;
+  readonly priced_tokens: number | null;
+  readonly total_tokens: number | null;
+  readonly basis: 'snapshot' | 'legacy_current_catalog' | 'unavailable';
+  readonly source: string | null;
+  readonly as_of: string | null;
+}
+export interface ModelCost extends CostEstimate { readonly provider: string; readonly model: string; }
+export interface ProjectMetricCoverage { readonly priced: number; readonly total: number; readonly percent: number | null; }
+export interface ProjectMetricTrend extends CostEstimate { readonly label: string; readonly tokens: number | null; readonly activities: number; }
+export interface ProjectMetricCostRow extends CostEstimate {
+  readonly id: string; readonly label: string; readonly status: string; readonly tokens: number | null; readonly agent?: string | null;
+}
+export interface ProjectMetricDistribution extends CostEstimate {
+  readonly name: string; readonly tokens: number | null; readonly activities: number; readonly sessions: number;
+  readonly average_tokens_completed: number | null; readonly average_cost_completed: CostEstimate;
+  readonly pricing_coverage: ProjectMetricCoverage;
+}
+export interface ProjectMetrics {
+  readonly as_of: string | null;
+  readonly summary: { readonly average_tokens_completed: number | null; readonly average_cost_completed: CostEstimate; readonly average_cost_denominator: number; readonly average_token_denominator: number; readonly total_tokens: number | null; readonly total_cost: CostEstimate; readonly completed_activities: number; readonly all_activities: number; };
+  readonly coverage: { readonly usage: ProjectMetricCoverage; readonly pricing: ProjectMetricCoverage };
+  readonly trend: readonly ProjectMetricTrend[];
+  readonly status_costs: readonly ProjectMetricCostRow[];
+  readonly providers: readonly ProjectMetricDistribution[];
+  readonly models: readonly ProjectMetricDistribution[];
+  readonly top_completed: readonly ProjectMetricCostRow[];
+  readonly top_completed_excluded: number;
+  readonly agents: readonly ProjectMetricDistribution[];
+  readonly percentiles: { readonly p50_tokens: number | null; readonly p90_tokens: number | null; readonly p50_cost: CostEstimate; readonly p90_cost: CostEstimate; readonly denominator: number; };
+  readonly cache_savings: CostEstimate & { readonly saved_usd: string | null; readonly cached_tokens: number | null; };
+  readonly pricing: { readonly source: string | null; readonly as_of: string | null; readonly basis: string | null; };
+  readonly trace_coverage: { readonly included: number; readonly excluded: number; readonly size_limit: number; };
+}
+
+export type ProjectMetricsResult =
+  | { readonly ok: true; readonly metrics: ProjectMetrics }
+  | { readonly ok: false; readonly reason: 'unsupported' | 'unavailable' | 'error'; readonly detail: string | null };
 
 export interface GraphEdge { readonly id: string; readonly from: string; readonly to: string; readonly kind: GraphEdgeKind; }
 
@@ -3246,6 +3296,7 @@ export const CHANNELS = {
   setBoardSettings: 'devteam:set-board-settings',
   openTaskLink: 'devteam:open-task-link',
   taskGraph: 'devteam:task-graph',
+  projectMetrics: 'devteam:project-metrics',
   taskGraphSubscribe: 'devteam:task-graph-subscribe',
   taskGraphUnsubscribe: 'devteam:task-graph-unsubscribe',
   /** Main → renderer push of a `TaskGraphUpdate`. */

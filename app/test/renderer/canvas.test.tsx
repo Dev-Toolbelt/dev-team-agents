@@ -212,10 +212,11 @@ describe('Canvas view', () => {
     expect(session).toHaveAttribute('aria-expanded', 'false');
   });
 
-  it('[spec:canvas-view#S19] shows the work without the agent name repeated, and the details in reading order', async () => {
+  it('[spec:canvas-view#S19] [spec:project-cost-metrics#S1] shows the work without the agent name repeated, and the details in reading order', async () => {
     const graph = sampleGraph();
+    const priced = { known_usd: '0.58', state: 'known' as const, priced_tokens: 4_000, total_tokens: 4_000, basis: 'snapshot' as const, source: 'fixture', as_of: '2026-12-02' };
     const nodes = graph.nodes.map((node) =>
-      node.id === 'span:s1:a' ? { ...node, description: 'backend-developer: Build the cart API', model: 'claude-opus-5-5' } : node,
+      node.id === 'span:s1:a' ? { ...node, description: 'backend-developer: Build the cart API', model: 'claude-opus-5-5', cost: priced, subtree_cost: { ...priced, known_usd: '0.72' } } : node,
     );
     const user = userEvent.setup();
     renderCanvas({ ok: true, graph: { ...graph, nodes } });
@@ -232,7 +233,7 @@ describe('Canvas view', () => {
     const labels = within(detail)
       .getAllByRole('term')
       .map((term) => term.textContent);
-    expect(labels.slice(0, 5)).toEqual(['Model', 'Tokens', 'Took', 'Started', 'Finished']);
+    expect(labels.slice(0, 6)).toEqual(['Model', 'Tokens', 'List-rate estimate', 'Took', 'Started', 'Finished']);
     const badge = (label: string) =>
       within(detail)
         .getAllByRole('term')
@@ -240,6 +241,8 @@ describe('Canvas view', () => {
         .nextElementSibling!.querySelector('[data-slot="badge"]');
     expect(badge('Model')).toHaveTextContent('claude-opus-5-5');
     expect(badge('Tokens')).toHaveTextContent('4k');
+    const subtreeEstimate = within(detail).getAllByRole('term').find((term) => term.textContent === 'With sub-agents estimate');
+    expect(subtreeEstimate?.nextElementSibling).toHaveTextContent('$0.72');
   });
 
   it('[spec:canvas-view#S6] opens a PR only through the allow-listed link path', async () => {

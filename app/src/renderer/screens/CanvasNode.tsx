@@ -8,6 +8,7 @@ import { canvasActions } from '../canvasActions.js';
 import {
   ROLE_FAMILY_LABEL,
   agentLabel,
+  costLabel,
   elapsedSeconds,
   nodeDescription,
   nodeTokensLabel,
@@ -118,6 +119,7 @@ function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
   const actions = canvasActions.actionsFor(node);
   const description =
     node.kind === 'main' ? (spawned > 0 ? `Coordinating ${spawned} ${spawned === 1 ? 'agent' : 'agents'}` : 'No agents spawned') : nodeDescription(node);
+  const displayedCost = node.kind === 'main' ? node.subtree_cost ?? node.cost : node.cost;
   return (
     <div
       data-status={status.tone}
@@ -196,6 +198,7 @@ function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
           <span className="sr-only">Tokens: </span>
           {nodeTokensLabel(node)}
         </span>
+        <span className="shrink-0 whitespace-nowrap tabular-nums" title="Published list-rate estimate">{costLabel(displayedCost)}</span>
         {heat !== null ? <span className="sr-only">{`, ${HEAT_LABEL[heat]}`}</span> : null}
         {status.tone === 'running' ? <RunningElapsed node={node} /> : <Elapsed node={node} now={0} />}
         {node.findings !== null && node.findings > 0 ? (

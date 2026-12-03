@@ -43,13 +43,13 @@ const trigger = (title = 'Indexer') => within(card(title)).getByRole('button', {
 const body = (title = 'Indexer') => card(title).querySelector<HTMLElement>('[data-slot="collapsible-content"]') as HTMLElement;
 
 describe('the project screen’s tabs', () => {
-  it('shows Preferences first and loads plugins only when the tab is opened', async () => {
+  it('shows Metrics first and loads plugins only when the tab is opened', async () => {
     const bridge = fakeBridge();
     installBridge(bridge);
     render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={vi.fn()} onChanged={vi.fn()} onUnbound={vi.fn()} />);
     const user = userEvent.setup();
 
-    expect(await screen.findByRole('tab', { name: 'Preferences', selected: true })).toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: 'Metrics', selected: true })).toBeInTheDocument();
     expect(bridge.projectPlugins).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('tab', { name: /Plugins/ }));
@@ -62,12 +62,12 @@ describe('the project screen’s tabs', () => {
     await screen.findByRole('heading', { name: 'Indexer' });
     const panels = () => Array.from(document.querySelectorAll<HTMLElement>('[role="tabpanel"]'));
     const inactive = () => panels().filter((panel) => panel.getAttribute('data-state') === 'inactive');
-    expect(panels()).toHaveLength(2);
-    expect(inactive()).toHaveLength(1);
-    expect(inactive()[0]).toHaveClass('data-[state=inactive]:hidden');
+    expect(panels()).toHaveLength(3);
+    expect(inactive()).toHaveLength(2);
+    expect(inactive().every((panel) => panel.classList.contains('data-[state=inactive]:hidden'))).toBe(true);
     expect(panels().find((panel) => panel.getAttribute('data-state') === 'active')).toContainElement(screen.getByRole('heading', { name: 'Indexer' }));
     await user.click(screen.getByRole('tab', { name: /Preferences/ }));
-    expect(inactive()[0]).toContainElement(screen.getByRole('heading', { name: 'Indexer', hidden: true }));
+    expect(inactive().some((panel) => panel.contains(screen.getByRole('heading', { name: 'Indexer', hidden: true })))).toBe(true);
   });
 
   it('keeps a preferences problem inside its tab, so plugins stay reachable', async () => {

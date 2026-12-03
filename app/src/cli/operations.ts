@@ -33,6 +33,7 @@ import { explain, ranAndAnswered, type CliResult } from './contract.js';
 import { CREDENTIALS_MAX_SECRET_BYTES, CREDENTIALS_MAX_SECURE_POINTERS, CREDENTIALS_SAVED_UNREADABLE } from '../shared/api.js';
 import { textProblem } from '../shared/preferenceRules.js';
 import { PLUGIN_ACTION_ID, PLUGIN_CONFIG_KEY, PLUGIN_NAME } from '../shared/pluginRules.js';
+import { asProjectMetrics } from '../shared/projectMetrics.js';
 import type {
   BoardColumn,
   BoardCounts,
@@ -62,6 +63,9 @@ import type {
   GraphNodeStatus,
   GraphPromptOrigin,
   GraphTodo,
+  CostEstimate,
+  ModelCost,
+  ProjectMetrics,
   TaskGraph,
   BindProvider,
   BindReport,
@@ -184,6 +188,8 @@ export const READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.freeze(
   ['tasks', 'watch'],
   // The canvas: derives the session/turn/agent graph from the task records and traces.
   ['tasks', 'graph'],
+  // Project metrics are a bounded local projection of the same execution traces.
+  ['insights', 'report'],
   // ADR-0060. Read-only: reports which helper tools are present on this machine.
   ['tools', 'list'],
   // ADR-0029. Every `auth` leaf is `compat.STORE_NEUTRAL`; see `accountCommands.ts`.
@@ -468,6 +474,7 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   // The canvas (ADR-0015, ADR-0041): a read of one project's records and traces. `--project` is a
   // project id the app's own registry returned, never a path.
   'tasks graph': { operands: 0, flags: { '--project': 'value', '--since': 'value' } },
+  'insights report': { operands: 0, flags: { '--project': 'value' } },
   // ADR-0029: the account. No flag carries a secret; a code or password goes over stdin.
   // ADR-0060. `tools install` and `tools list` take no operand: every missing tool, never a named one.
   'tools list': { operands: 0, flags: {} },
@@ -3297,6 +3304,31 @@ function graphCount(value: unknown): number {
   return nonNegative(value) ?? 0;
 }
 
+function asCost(raw: unknown): CostEstimate | undefined {
+  if (!isRecord(raw)) return undefined;
+  const state = raw['state'];
+  const basis = raw['basis'];
+  if ((state !== 'known' && state !== 'partial' && state !== 'unknown') || (basis !== 'snapshot' && basis !== 'legacy_current_catalog' && basis !== 'unavailable')) return undefined;
+  const known = raw['known_usd'];
+  return {
+    known_usd: typeof known === 'string' && /^\d+(?:\.\d+)?$/.test(known) ? known : null,
+    state,
+    priced_tokens: raw['priced_tokens'] === null ? null : graphCount(raw['priced_tokens']), total_tokens: raw['total_tokens'] === null ? null : graphCount(raw['total_tokens']), basis,
+    source: boundedString(raw['source'], 256), as_of: boundedString(raw['as_of'], 64),
+  };
+}
+
+function asModelCosts(raw: unknown): ModelCost[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, 50).flatMap((value) => {
+    if (!isRecord(value)) return [];
+    const cost = asCost(value);
+    const provider = boundedString(value['provider'], 64);
+    const model = boundedString(value['model'], 128);
+    return cost === undefined || provider === null || model === null ? [] : [{ ...cost, provider, model }];
+  });
+}
+
 function asGraphTodos(raw: unknown): GraphTodo[] {
   if (!Array.isArray(raw)) return [];
   const todos: GraphTodo[] = [];
@@ -3362,6 +3394,7 @@ function asGraphGroup(raw: unknown): GraphGroup | null {
     tokens: graphCount(raw['tokens']),
     usage_complete: raw['usage_complete'] === true,
     session_id: boundedString(raw['session_id'], MAX_ID),
+    cost: asCost(raw['cost']),
   };
 }
 
@@ -3404,6 +3437,9 @@ function asGraphNode(raw: unknown): GraphNode | null {
     session_id: boundedString(raw['session_id'], MAX_ID),
     record_id: boundedString(raw['record_id'], MAX_ID),
     spawn_id: boundedString(raw['spawn_id'], MAX_ID),
+    cost: asCost(raw['cost']),
+    subtree_cost: asCost(raw['subtree_cost']),
+    model_costs: asModelCosts(raw['model_costs']),
   };
 }
 
@@ -3482,5 +3518,12 @@ export function taskGraph(
     const graph = asTaskGraph(body);
     if (typeof graph === 'string') return graph;
     return graph.project_id === projectId ? graph : `a graph for project ${graph.project_id}, not ${projectId}`;
+  });
+}
+
+/** Project metrics are an additive insights projection; old CLIs omit it and are handled by IPC. */
+export function projectMetrics(context: CliContext, projectId: string): Promise<OperationResult<ProjectMetrics>> {
+  return run(context, ['insights', 'report', '--project', projectId], (body) => {
+    return asProjectMetrics(body);
   });
 }

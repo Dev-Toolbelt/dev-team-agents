@@ -453,7 +453,7 @@ describe('the project screen', () => {
     const onBack = vi.fn();
     render(<ProjectSettings project={project()} name="project-1" environment={environment()} active onBack={onBack} onChanged={vi.fn()} onUnbound={vi.fn()} />);
     const user = userEvent.setup();
-    await screen.findByRole('tab', { name: 'Preferences', selected: true });
+    await screen.findByRole('tab', { name: 'Metrics', selected: true });
     expect(bridge.integrationList).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole('tab', { name: /Integrations/ }));

@@ -9,6 +9,11 @@ import { asTaskGraph } from '../src/cli/operations.js';
 
 type Kind = 'graph' | 'group' | 'node' | 'edge' | 'todo';
 
+const COST = {
+  known_usd: '0.0042', state: 'known', priced_tokens: 42, total_tokens: 42,
+  basis: 'snapshot', source: 'fixture', as_of: '2026-12-02',
+};
+
 const KEYS = JSON.parse(readFileSync(new URL('./fixtures/graph-keys.json', import.meta.url), 'utf8')) as Record<Kind, string[]>;
 
 /** Keys the CLI emits that the app deliberately does not carry: `kind` -> `key` -> why. */
@@ -25,6 +30,7 @@ const SAMPLE: Record<Kind, Record<string, unknown>> = {
   group: {
     id: 'turn:s1:5', kind: 'turn', parent: 'session:s1', label: '/devteam:sprint', provider: 'claude', status: 'active',
     branch: 'feat/x', command: 'sprint', at: 5, started_at: 5, ended_at: 8, tokens: 40, usage_complete: true,
+    cost: COST,
     prompt_excerpt: 'Fix the checkout validation', prompt_origin: 'user',
     session_id: 's1',
   },
@@ -34,6 +40,7 @@ const SAMPLE: Record<Kind, Record<string, unknown>> = {
     started_at: 5, ended_at: 7, duration_s: 2, tokens: 10, subtree_tokens: 12, usage_complete: true, findings: 3,
     finding_details: [{ id: 'review-1', severity: 'BLOCKING', disposition: 'open', title: 'Checkout validation is missing', location: 'src/checkout.ts:42' }],
     background: true, last_output: 'Done: 3 files', task_key: 't4',
+    cost: COST, subtree_cost: COST, model_costs: [{ ...COST, provider: 'openai', model: 'fixture-model' }],
     session_id: 's1', record_id: 's1-child', spawn_id: 'a',
   },
   edge: { id: 'e:main:s1>span:s1:a', from: 'main:s1', to: 'span:s1:a', kind: 'spawn' },
