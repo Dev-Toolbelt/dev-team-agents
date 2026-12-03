@@ -201,6 +201,20 @@ def verify_digest(payload, expected=None):
     return {"sha256": actual, "verified": True}
 
 
+def installed_members(members):
+    """Keep the top-level directory and the members an installed version holds.
+
+    Anything else in the tarball (``docs/``, ``tests/``, ...) is never copied, and
+    extracting it can push a deep path past Windows' MAX_PATH under the temp prefix.
+    """
+    kept = []
+    for member in members:
+        parts = [part for part in member.name.replace("\\", "/").split("/") if part not in ("", ".")]
+        if len(parts) <= 1 or parts[1] in versions.INSTALLED_ENTRIES:
+            kept.append(member)
+    return kept
+
+
 def _download_tree(ref, workdir, expected_sha256=None, emitter=None):
     """Download and extract a tag, returning the extracted repository root."""
     url = TARBALL.format(GITHUB_OWNER, GITHUB_REPO, urllib.parse.quote(ref, safe=""))
@@ -217,7 +231,7 @@ def _download_tree(ref, workdir, expected_sha256=None, emitter=None):
     extract_to = Path(workdir) / "extracted"
     extract_to.mkdir()
     with tarfile.open(str(archive), "r:gz") as tar:
-        members = list(safe_members(tar))
+        members = installed_members(safe_members(tar))
         try:
             tar.extractall(str(extract_to), members=members, filter="data")
         except TypeError:
