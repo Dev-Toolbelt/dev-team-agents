@@ -300,15 +300,15 @@ export function GitWorkspace({
             <GitCommitIcon />
             Commits
           </TabsTrigger>
-          <TabsTrigger value="prs" className={TAB_CLASS}>
-            <GitPullRequestIcon />
-            Pull Requests
-            <Count value={prCount} />
-          </TabsTrigger>
           <TabsTrigger value="changes" className={TAB_CLASS}>
             <FileDiffIcon />
             Files Changed
             <Count value={usable !== null ? changedFileCount(usable) : null} />
+          </TabsTrigger>
+          <TabsTrigger value="prs" className={TAB_CLASS}>
+            <GitPullRequestIcon />
+            Pull Requests
+            <Count value={prCount} />
           </TabsTrigger>
           <TabsTrigger value="branches" className={TAB_CLASS}>
             <GitBranchIcon />

@@ -1,4 +1,4 @@
-import { Check, Cloud, Folder, GitBranch, TriangleAlert } from 'lucide-react';
+import { Check, Cloud, Folder, GitBranch, Laptop, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -21,6 +21,13 @@ function Track({ ahead, behind, upstream }: { ahead: number | null; behind: numb
   );
 }
 
+/** The default branch's row first; the others keep their order. */
+function defaultFirst<T>(rows: T[], isDefault: (row: T) => boolean): T[] {
+  return [...rows.filter(isDefault), ...rows.filter((row) => !isDefault(row))];
+}
+
+const DEFAULT_ROW = 'bg-default-row hover:bg-default-row';
+
 /**
  * Local and remote branches. A row opens that ref in Commits; it never checks anything out. "Current" is the
  * viewed worktree's HEAD; "In worktree" names the checkout that holds a branch.
@@ -42,8 +49,10 @@ export function BranchesPanel({
   cleanup?: CleanupOffer | undefined;
 }) {
   const [filter, setFilter] = useState('');
-  const local = branches.local.filter((branch) => branchMatches(branch.name, branch.subject, filter));
-  const remote = branches.remote.filter((branch) => branchMatches(`${branch.remote}/${branch.name}`, branch.subject, filter));
+  const isDefaultLocal = (branch: { name: string }) => defaultBranch !== null && branch.name === defaultBranch;
+  const isDefaultRemote = (branch: { remote: string; name: string }) => branches.default_remote_head !== null && `${branch.remote}/${branch.name}` === branches.default_remote_head;
+  const local = defaultFirst(branches.local.filter((branch) => branchMatches(branch.name, branch.subject, filter)), isDefaultLocal);
+  const remote = defaultFirst(branches.remote.filter((branch) => branchMatches(`${branch.remote}/${branch.name}`, branch.subject, filter)), isDefaultRemote);
   const fetched = branches.fetched_at !== null ? `as of the last fetch (${relativeTime(branches.fetched_at)})` : 'as of the last fetch (never fetched)';
 
   return (
@@ -64,7 +73,8 @@ export function BranchesPanel({
 
       <section aria-labelledby="git-local-heading" className="space-y-2">
         <div className="flex items-baseline justify-between gap-3">
-          <h3 id="git-local-heading" className="text-sm font-semibold">
+          <h3 id="git-local-heading" className="flex items-center gap-1.5 text-sm font-semibold">
+            <Laptop className="size-4" aria-hidden="true" />
             Local branches
           </h3>
           <span className="text-xs text-muted-foreground">{local.length}</span>
@@ -88,7 +98,7 @@ export function BranchesPanel({
                 </TableHeader>
                 <TableBody>
                   {local.map((branch) => (
-                    <TableRow key={branch.name}>
+                    <TableRow key={branch.name} className={isDefaultLocal(branch) ? DEFAULT_ROW : undefined}>
                       <TableCell className="max-w-[20rem]">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <Button
@@ -147,7 +157,8 @@ export function BranchesPanel({
 
       <section aria-labelledby="git-remote-heading" className="space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <h3 id="git-remote-heading" className="text-sm font-semibold">
+          <h3 id="git-remote-heading" className="flex items-center gap-1.5 text-sm font-semibold">
+            <Cloud className="size-4" aria-hidden="true" />
             Remote branches
           </h3>
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -175,12 +186,15 @@ export function BranchesPanel({
                   {remote.map((branch) => {
                     const name = `${branch.remote}/${branch.name}`;
                     return (
-                      <TableRow key={name}>
+                      <TableRow key={name} className={isDefaultRemote(branch) ? DEFAULT_ROW : undefined}>
                         <TableCell className="max-w-[20rem]">
-                          <Button variant="link" size="sm" className="h-auto min-w-0 p-0 font-mono" aria-label={`Show commits of ${name}`} onClick={() => onOpenRef(name)}>
-                            <GitBranch aria-hidden="true" />
-                            <span className="truncate">{name}</span>
-                          </Button>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <Button variant="link" size="sm" className="h-auto min-w-0 p-0 font-mono" aria-label={`Show commits of ${name}`} onClick={() => onOpenRef(name)}>
+                              <GitBranch aria-hidden="true" />
+                              <span className="truncate">{name}</span>
+                            </Button>
+                            {isDefaultRemote(branch) ? <Badge variant="outline">Default</Badge> : null}
+                          </div>
                         </TableCell>
                         <TableCell className="max-w-[22rem]">
                           <div className="flex items-center gap-2">

@@ -76,6 +76,7 @@
   --color-ring: var(--ring);
   --color-tab-active: var(--tab-active);
   --color-merged: var(--merged);
+  --color-default-row: var(--default-row);
   --color-branch-head: var(--branch-head);
   --color-branch-base: var(--branch-base);
 }
@@ -142,6 +143,8 @@
   /* Branch badges (head blue, base warm grey), AA as text on their own 12 % tint over the card. */
   /* The merged state, as GitHub's purple, AA as text on the card. */
   --merged: oklch(0.46 0.2 300);
+  /* The pinned default-branch and main-checkout row: a warm tint apart from the neutral selected row, AA for body text on it. */
+  --default-row: oklch(0.955 0.035 75);
   --branch-head: oklch(0.45 0.15 255);
   --branch-base: oklch(0.45 0.02 74);
 }
@@ -182,6 +185,7 @@
     /* The lifted orange (7.14:1 here); the base orange reaches only 4.35:1 on this background. */
     --tab-active: var(--primary);
     --merged: oklch(0.78 0.12 300);
+    --default-row: oklch(0.3 0.04 75);
     --branch-head: oklch(0.8 0.1 250);
     --branch-base: oklch(0.8 0.02 74);
   }

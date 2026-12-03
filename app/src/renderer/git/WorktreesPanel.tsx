@@ -1,5 +1,6 @@
 import { CircleCheck, Eye, Folder, GitMerge, Info, TriangleAlert } from 'lucide-react';
 
+import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -51,6 +52,11 @@ function CleanupStatus({ status, idleDays }: { status: GitCleanupWorktreeStatus;
   );
 }
 
+/** The main checkout first; the others keep their order. */
+function mainFirst(worktrees: readonly GitWorktree[]): GitWorktree[] {
+  return [...worktrees.filter((worktree) => worktree.main), ...worktrees.filter((worktree) => !worktree.main)];
+}
+
 /**
  * Every worktree git lists. Choosing one changes only what this tab views; a prunable entry (its directory is
  * gone) cannot be chosen. Nothing here adds, removes, prunes or locks a worktree.
@@ -97,12 +103,12 @@ export function WorktreesPanel({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {worktrees.map((worktree) => {
+              {mainFirst(worktrees).map((worktree) => {
                 const name = displayPath(worktree.display_path, projectName);
                 const viewing = worktree.path === viewedPath;
                 const track = trackText(worktree.ahead, worktree.behind);
                 return (
-                  <TableRow key={worktree.path} data-state={viewing ? 'selected' : undefined} className={worktree.prunable ? 'text-muted-foreground' : undefined}>
+                  <TableRow key={worktree.path} data-state={viewing ? 'selected' : undefined} className={cn(worktree.main && !viewing && 'bg-default-row hover:bg-default-row', worktree.prunable && 'text-muted-foreground')}>
                     <TableCell className="max-w-[24rem]">
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         {worktree.prunable ? (
