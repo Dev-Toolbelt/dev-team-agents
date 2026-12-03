@@ -123,7 +123,8 @@ describe('signed updater release contract', () => {
 
     expect(builder).toContain('provider: github');
     expect(builder).toContain('target: zip');
-    expect(builder).toContain('artifactName: dev-team-agents-${version}-mac.zip');
+    expect(builder).toContain('artifactName: dev-team-agents-${version}-mac.${ext}');
+    expect(builder).toContain('artifactName: dev-team-agents-${version}.dmg');
     expect(builder).toContain('verifyUpdateCodeSignature: true');
     expect(builder).toContain('signtoolOptions:\n    sign: build/sign-windows.cjs');
     expect(builder).not.toContain('${env.WIN_SIGNER_PUBLISHER}');
