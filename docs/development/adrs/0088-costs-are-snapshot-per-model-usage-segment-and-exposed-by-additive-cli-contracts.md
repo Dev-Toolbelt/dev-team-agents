@@ -26,6 +26,12 @@ missing, and the desktop app remains a pure CLI client under ADR-0011 and ADR-00
 5. A safety limit that excludes a trace is part of the response contract: trace coverage becomes incomplete and
    an otherwise-known project total cost becomes partial. The desktop must show that state rather than silently
    presenting the included subset as complete.
+6. A chart date range is an inclusive UTC view over the trend only. Project totals, rankings, coverage and the
+   first recorded activity remain full-history facts. The CLI returns the normalized period and its granularity;
+   the renderer never re-aggregates activities.
+7. The compatibility agent projection retains provider-qualified identities. A separate bounded projection for
+   the dashboard aggregates only names from the installed Dev Team Agents catalog, across providers and kinds,
+   and excludes provider built-ins and project-specific agents.
 
 ## Consequences
 
@@ -50,3 +56,11 @@ missing, and the desktop app remains a pure CLI client under ADR-0011 and ADR-00
 | Re-price every read from the current catalog | Historical totals drift and the word “spent” becomes misleading. |
 | Calculate in React | Duplicates pricing rules, violates the CLI-client boundary and makes parity hard to test. |
 | Store one cost beside an aggregate model | Cannot represent multiple models, token categories or context tiers. |
+
+## Amendments
+
+### 2026-12-03: bounded trend periods and canonical agent ranking
+
+The Metrics refinement adds `history_started_at`, paired UTC trend bounds, explicit trend-period metadata and a
+top-10 catalog-derived Dev Team Agents projection. These are additive fields. The original provider-qualified
+`agents` rows remain available, so older consumers keep their existing attribution contract.

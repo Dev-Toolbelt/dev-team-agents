@@ -62,12 +62,15 @@ economically useful while distinguishing public API-list estimates from actual b
 **Scenario S7: agent use is attributable**
 - Given project activities from configured agents and provider built-ins
 - When the agent table is shown
-- Then each identity remains distinct and reports invocations, sessions, tokens, estimated cost, completed average and coverage
+- Then the additive provider-qualified agent projection retains each identity for compatibility
+- And the visible table contains only agents in the installed Dev Team Agents catalog, aggregates the same agent across providers and kinds, orders known token totals descending with unavailable totals last and stable name ties, and contains at most 10 rows
 
 **Scenario S8: approved explanatory metrics are available**
 - Given sufficient recorded history
 - When Metrics renders
-- Then it shows adaptive token/cost trend buckets, failed/interrupted cost, provider/model distribution, cache savings, and p50/p90 tokens and cost
+- Then it shows a full-width vertical bar chart from the first day of the current UTC month through today by default, failed/interrupted cost, provider/model distribution, cache savings, and p50/p90 tokens and cost
+- And the user can choose an inclusive UTC date interval for the chart without changing any full-history KPI, ranking or distribution
+- And provider and model rows are ordered by known tokens descending, with unavailable totals last and stable name ties
 - And insufficient or partially priced samples show coverage instead of invented values
 
 **Scenario S9: costs are described as estimates**
@@ -87,6 +90,14 @@ economically useful while distinguishing public API-list estimates from actual b
 - When the current app reads it
 - Then the app shows unsupported, legacy or unavailable states and never labels missing cost as zero
 
+**Scenario S12: project history and dashboard populations are readable**
+- Given at least one valid non-future project activity timestamp
+- When Metrics renders
+- Then a KPI shows the first recorded activity date, calendar elapsed years/months/days through today, and total elapsed days
+- And the coverage section follows the trend chart and groups token coverage, pricing coverage, completed populations, percentile populations and cache savings with accessible labels
+- And Top 5 rows show only the agent name as the activity label, without session/span identifiers or a redundant completed status
+- And missing history dates remain unavailable instead of being inferred
+
 ### Out of Scope
 
 - Invoice, subscription, credit, promotion or negotiated-price reconciliation.
@@ -103,3 +114,4 @@ economically useful while distinguishing public API-list estimates from actual b
 
 - 2026-12-02 | software-architect | Created from the approved project cost metrics plan | User approved the full metric set and denominator rules
 - 2026-12-02 | software-architect | Made safety-limit exclusions an explicit coverage state | Conformance review of the bounded local-history read
+- 2026-12-03 | software-architect | Added the history KPI, bounded UTC trend range and dashboard ranking/presentation rules | User-approved Metrics dashboard refinement

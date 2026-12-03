@@ -1,11 +1,13 @@
 ## Conformance Report — Project cost metrics / 2026-12-02
 
+> 🗂️ Historical snapshot (2026-12-02). For current behavior see [the project cost metrics specification](../specs/project-cost-metrics.md) and [its contract](../specs/project-cost-metrics-contract.md).
+
 ### Summary
 
 The implemented pricing, provider capture, snapshot, aggregation, Canvas and Metrics boundaries
 conform to ADR-0088 and scenarios S1-S11. No architecture deviation remains in this source pass.
 The implementation and focused verification gates are complete in the isolated worktree.
-QA accepted S1–S11; evidence and the limited security re-review disposition are recorded in
+QA accepted S1–S11 for the base feature; evidence and the limited security re-review disposition are recorded in
 `plan-project-cost-metrics.md`. Changes remain isolated on the feature branch and are not merged.
 
 ### Deviations
@@ -49,3 +51,16 @@ QA accepted S1–S11; evidence and the limited security re-review disposition ar
 ### Explicit review closure
 
 The later user-requested review reproduced and corrected replayed OpenCode completion changing captured prices and over-cap traces producing inconsistent populations. Architecture re-review executed both regressions and confirmed both resolved. Resource boundaries, nullable overflow totals, optional OpenCode counters and fractional token averages are documented in the contract and covered by focused tests.
+
+
+## Dashboard refinement conformance — 2026-12-03
+
+The refinement on `codex/improve-project-metrics` conforms to the additive contract in ADR-0088
+and the amended metrics scenarios including S12. Range filtering affects only the trend; the CLI
+retains ownership of aggregation, canonical-agent classification and bounded output. The existing
+`agents` projection is retained for compatibility. Unavailable data is never represented as zero.
+
+Backend, frontend, security, architecture and QA reviews completed. All four unique findings were
+applied; the limited corrected-hunk re-review has no open findings. Focused automated and browser
+evidence is recorded in [the implementation plan](plan-project-cost-metrics.md#refinement-verification--2026-12-03).
+The historical report above remains unchanged. Integration does not constitute a release or installed-app update.

@@ -1,4 +1,4 @@
-**Status:** Implemented, reviewed and validated — 2026-12-02, on `codex/project-cost-metrics`; not merged.
+**Status:** Implemented — base feature merged; dashboard refinement validated on `codex/improve-project-metrics`, 2026-12-03.
 
 ## Plan — Project token and cost metrics
 
@@ -69,3 +69,43 @@ validates the additive JSON, displays estimates with their basis, and never comp
 ### Explicit review requested after implementation
 
 The separate `devteam-review` pass applied nine unique findings (two were independently reported by more than one reviewer). The final limited re-review returned zero findings for backend, security, architecture and QA; frontend returned zero findings in its initial pass. See `review-project-cost-metrics.md` for dispositions and current verification evidence.
+
+### Dashboard refinement
+
+The approved follow-up adds a first-recorded-activity KPI, an inclusive UTC date range for a
+full-width vertical trend chart, a structured coverage section, concise Top 5 labels, and bounded
+token-descending rankings for canonical Dev Team Agents, providers and models. The trend range changes
+only the chart population. The KPI uses the earliest valid nonfuture activity timestamp and reports
+calendar years, months and days plus total days. Unknown coverage is explicitly unavailable; zero-token
+activities remain represented. The app retains its legacy CLI fallback and renders recoverable IPC errors.
+
+#### Refinement verification — 2026-12-03
+
+- Isolated worktree: `.worktrees/codex/improve-project-metrics`, based on `75cddf16`.
+  Dependencies and localhost preview were isolated. No production store was modified.
+- Python: all 45 `test_insights` tests passed, including bounded daily/monthly/yearly trends,
+  invalid/reversed dates, canonical agent filtering and stable token-descending rankings.
+- App: 122 scoped backend/parser/IPC tests and 24 frontend/parser tests passed in their respective runs;
+  these overlapping counts must not be summed. A final 56-test ProjectSettings/Metrics integration
+  run passed after lazy loading the dashboard. Typecheck and scoped ESLint passed.
+- Production build passed. The final renderer build puts Metrics in a 16.41 kB lazy chunk; the
+  main chunk is 475.29 kB, below the existing 500 kB warning threshold.
+- Browser: actual Metrics components with synthetic data, default current UTC month, November 1–30
+  filtering without changing KPIs, readable date ticks, unavailable coverage, and responsive widths
+  of 1280, 800 and 390 pixels. The temporary preview files, tab and server were removed/stopped.
+- Agent lint, size limits, spec lint, index lint and whitespace checks passed; existing legacy
+  spec warnings and the CLAUDE.md size advisory remain unrelated.
+- App manifests identify the next local feature version as `0.9.0`; no release or installed-app update is included.
+
+| Reviewer | Unique findings | Applied | Open |
+|---|---:|---:|---:|
+| backend-reviewer | 1 | 1 | 0 |
+| frontend-reviewer | 2 | 2 | 0 |
+| software-architect | 1 | 1 | 0 |
+| security-specialist | 0 | 0 | 0 |
+| qa-specialist | 0 | 0 | 0 |
+
+The fixed findings were strict calendar validation at IPC entry, rejected-request recovery,
+unavailable coverage distinct from zero, and the 366-bucket cap for the unfiltered trend.
+One limited re-review of corrected hunks returned no remaining findings. QA accepted the amended
+metrics scenarios, including S12. This evidence applies only to the refinement, not a new full-suite run.

@@ -307,7 +307,11 @@ The first project tab is **Metrics**. It reads the bounded `project_metrics` pro
 all-status totals, coverage, a time trend, failed or interrupted cost, provider/model distribution,
 cache savings, the five most expensive fully priced completed activities, and agent usage. Costs are
 estimates at public API list rates, not an invoice; legacy and partially priced data stay labelled and
-never become zero. The renderer receives aggregates and ranked rows, not the project's raw trace history.
+never become zero. The dashboard shows the first recorded activity and defaults its full-width trend
+chart to the current UTC month; paired date inputs request another inclusive UTC chart period without
+changing the full-history KPIs. Its agent table contains the 10 catalog-recognized Dev Team Agents with
+the highest known token totals, while providers and models use the same token-descending order. The
+renderer receives aggregates and ranked rows, not the project's raw trace history.
 
 ## Direct-download beta
 

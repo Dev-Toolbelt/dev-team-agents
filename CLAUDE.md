@@ -393,7 +393,8 @@ discovering commands from the real parser rather than a hardcoded list.
 
 Project cost estimates, their coverage states and the bounded desktop projection are defined in
 [`docs/specs/project-cost-metrics-contract.md`](docs/specs/project-cost-metrics-contract.md) and
-recorded by ADR-0088; keep provider-specific capture additive to that contract.
+recorded by ADR-0088; keep provider-specific capture additive to that contract. A paired UTC trend
+range filters only the chart projection; full-history KPIs and rankings retain their population.
 
 → See [`CLAUDE-md/cli.md`](CLAUDE-md/cli.md) for the store layout, bind modes, the command table,
 the `--json` contract and exit codes, and the contributor rules.

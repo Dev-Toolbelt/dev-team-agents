@@ -116,6 +116,7 @@ raw project activities.
 {
   "project_metrics": {
     "as_of": 1796169600,
+    "history_started_at": 1793577600,
     "summary": {
       "activities": 12,
       "completed_activities": 8,
@@ -148,6 +149,7 @@ raw project activities.
     "top_completed": [],
     "top_completed_excluded": { "partial": 1, "unknown": 1 },
     "agents": [],
+    "devteam_agents": [],
     "percentiles": {
       "tokens": { "p50": 400000, "p90": 900000, "denominator": 7 },
       "estimated_cost": { "p50": "0.4", "p90": "1.2", "denominator": 6 }
@@ -163,6 +165,12 @@ raw project activities.
       "as_of": "2026-12-02",
       "basis": "mixed"
     },
+    "trend_period": {
+      "from": "2026-12-01",
+      "to": "2026-12-02",
+      "granularity": "day",
+      "timezone": "UTC"
+    },
     "trend": []
   },
   "excluded_traces": { "total": 0, "size_limit": 0 }
@@ -177,6 +185,7 @@ Array row schemas are:
 | `providers[]`, `models[]` | `{id, activities, tokens, estimated_cost}` |
 | `top_completed[]` | `{activity: {project_id, session_id, span_id, agent, status, provider, model, ended_at}, tokens, estimated_cost}` |
 | `agents[]` | `{id, agent, provider, kind, activities, invocations, sessions, tokens, estimated_cost, average_completed_tokens, average_completed_cost_usd, coverage: {tokens, pricing}}` |
+| `devteam_agents[]` | `{id, agent, activities, invocations, sessions, tokens, estimated_cost, average_completed_tokens, average_completed_cost_usd, coverage: {tokens, pricing}}` |
 | `trend[]` | `{label, activities, tokens, estimated_cost}` |
 
 Every `estimated_cost` uses the shared monetary object. Every coverage object is
@@ -197,10 +206,29 @@ Population rules are fixed:
   and stable span identity, all descending. `top_completed_excluded` counts partial and unknown
   completed activities separately.
 - `status_costs` has one row per recorded status. `providers` and `models` aggregate per-model cost
-  parts. `agents` is keyed by provider, kind and agent name and reports activities/invocations,
-  distinct sessions, all-status tokens/cost, completed averages and token/pricing coverage.
-- Trend rows use UTC completion dates. They are daily while the history has at most 31 distinct
-  completion days; otherwise the entire series is grouped by UTC month.
+  parts. `providers` and `models` are ordered by known token total descending, then unavailable
+  totals, with stable identifier ties. `agents` remains keyed by provider, kind and agent name and
+  reports activities/invocations, distinct sessions, all-status tokens/cost, completed averages and
+  token/pricing coverage.
+- `devteam_agents` aggregates those same measures by canonical agent name across provider and kind,
+  includes only names present in the installed Dev Team Agents catalog, excludes provider built-ins
+  and project-specific agents even when their names resemble a framework agent, and returns at most
+  10 rows. Rows are ordered by known token total descending, then unavailable totals, with stable
+  agent-name ties. `agents` remains additive compatibility data.
+- `history_started_at` is the earliest valid activity `started_at` no later than `as_of`; for an
+  activity without such a start, its valid non-future `ended_at` is the fallback candidate. It is
+  `null` when no candidate exists. It is computed from the full project population even when the
+  trend has a requested interval.
+- Trend rows use UTC activity completion dates. With no explicit trend interval, the report keeps
+  its backward-compatible adaptive full-history series: daily rows coalesce to months after 31
+  buckets, then to years after 366 monthly buckets; more than 366 yearly buckets are refused.
+  With an explicit inclusive interval, it
+  fills every UTC bucket in that interval, uses days for intervals of at most 90 days, months when
+  the inclusive month count is at most 366, and years otherwise. A range that would still require
+  more than 366 yearly buckets is refused instead of truncated. Empty buckets have zero activities,
+  tokens and estimated cost; an activity whose usage or price is missing still lowers the bucket's
+  coverage/state and is never represented as known zero. `trend_period` publishes the normalized
+  bounds, selected granularity and `timezone: "UTC"`. The series contains at most 366 rows.
 - Cache savings compares cache-read input with the same segment's ordinary input rate. Coverage is
   the number of segments with cache-read tokens whose saving is known over all such segments;
   `cached_tokens` includes only the known-saving segments. A negative catalog difference is retained
@@ -212,10 +240,16 @@ traces beyond the existing 500-span writer cap are rejected by both readers and 
 `excluded_traces.span_limit`; byte-limit exclusions use `size_limit`, and `total` sums both. The report does not fetch
 or emit off-machine telemetry.
 
-### Desktop bridge `projectMetrics(projectId)`
+### Desktop bridge `projectMetrics(projectId, range?)`
 
-The main process accepts one project id matching `[A-Za-z0-9._:-]{1,128}`, invokes only
-`devteam insights report --project <id>`, and returns the existing `OperationResult` envelope. An
+The main process accepts one project id matching `[A-Za-z0-9._:-]{1,128}` and an optional
+`{from, to}` range whose values are real `YYYY-MM-DD` dates with `from <= to`. A range is passed only
+as the paired `--trend-from <from> --trend-to <to>` arguments to
+`devteam insights report --project <id>`; one missing bound or an invalid/reversed date is refused.
+The bounds are inclusive UTC calendar dates and filter only `project_metrics.trend`; summaries,
+coverage, rankings, distributions, percentiles, history start and suggestions retain the full
+project population. The desktop's initial range is the first day of the current UTC month through
+the current UTC date. The bridge returns the existing `OperationResult` envelope. An
 older CLI without `project_metrics` is reported as unsupported/unavailable; it is never presented as
 zero usage.
 
@@ -249,6 +283,7 @@ last.
 
 - 2026-12-02 | software-architect | Initial interface contract | Approved full project cost metrics scope
 - 2026-12-02 | software-architect | Reconciled the contract with implemented JSON, populations, provenance and defensive limits | Architecture conformance review
+- 2026-12-03 | software-architect | Added bounded UTC trend ranges, project-history start and the canonical Dev Team Agents ranking | User-approved Metrics dashboard refinement
 
 ### Review boundary clarifications
 
