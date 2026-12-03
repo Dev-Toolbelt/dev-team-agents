@@ -818,6 +818,8 @@ class AlwaysOnGuardTest(HookCase):
         "python3 -c \"open(base+'/autopilot-'+'runs/r.json','w')\"", "echo x > /st/'autopilot-' 'runs'/r.json",
         "python3 -c \"open('/st/autopilot-%s/r.json' % x, 'w')\"", "D=runs; echo x > /st/autopilot-$D/r.json",
         "d=autopilot-; rm -r ${{d}}runs", "rm -rf $(echo autopilot-)runs", "x=autopilot-; cp f ${{x}}runs/",
+        "python3 -c \"open('autopilot-'.__add__('runs') + '/r.json', 'w')\"",
+        "python3 -c \"open('autopilot-'.join(['', 'runs']) + '/r.json', 'w')\"",
         "cd /st/autopilot-r* && echo x > run.json", "find /st -name 'autopilot-r*' -exec cp f {{}}/run.json \\;",
         "ls -d /st/autopilot-r* | xargs -I{{}} cp f {{}}/run.json", "cp f /st/autopilot-ru?/r.json",
     )

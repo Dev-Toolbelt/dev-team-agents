@@ -95,7 +95,8 @@ While a run is active:
   brace form of it) and holds any write indicator (a redirection, `tee`, `cp`, `mv`, `ln`, `rm`,
   `mkdir`, `sed -i`, `open(`, `shutil` and the like) is refused, while a bare `autopilot-<name>` (a
   worktree path, a hook script) passes. Accepted false positive: a read naming the records with any
-  `>` (`2>&1` too) is refused. Not caught, best effort (§ 13 U1): a `cd` into the records in one call
+  `>` (`2>&1` too) is refused, and so is a search for the bare `autopilot-` prefix or a `*run*` glob
+  with a `>`. A method call on the prefix (`'autopilot-'.join(…)`) counts as a built name. Not caught, best effort (§ 13 U1): a `cd` into the records in one call
   and a relative write in a later one. An Edit/Write-family
   path naming `autopilot-runs` or resolving into the run directory. Reads, diffs and `git add` of the
   autopilot source files pass; a read whose text names the CLI with a verb word (a `grep` for
