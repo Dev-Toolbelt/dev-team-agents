@@ -104,9 +104,9 @@ describe('Git basics', () => {
     expect(screen.queryByText('Worktree to view')).not.toBeInTheDocument();
   });
 
-  it('orders the sub-tabs Commits, Pull Requests, Files Changed, Branches, Worktrees and opens on Commits', async () => {
+  it('orders the sub-tabs Commits, Files Changed, Pull Requests, Branches, Worktrees and opens on Commits', async () => {
     await open();
-    expect(screen.getAllByRole('tab').map((element) => element.textContent?.replace(/\d+$/, ''))).toEqual(['Commits', 'Pull Requests', 'Files Changed', 'Branches', 'Worktrees']);
+    expect(screen.getAllByRole('tab').map((element) => element.textContent?.replace(/\d+$/, ''))).toEqual(['Commits', 'Files Changed', 'Pull Requests', 'Branches', 'Worktrees']);
     expect(tab(/^Commits/)).toHaveAttribute('aria-selected', 'true');
   });
 

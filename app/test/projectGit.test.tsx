@@ -163,7 +163,7 @@ describe('what is shown', () => {
   it('opens on Commits with the repo bar of the project root', async () => {
     const { bridge } = await open();
     expect(tab(/^Commits/)).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getAllByRole('tab').map((element) => element.textContent?.replace(/\d+$/, ''))).toEqual(['Commits', 'Pull Requests', 'Files Changed', 'Branches', 'Worktrees']);
+    expect(screen.getAllByRole('tab').map((element) => element.textContent?.replace(/\d+$/, ''))).toEqual(['Commits', 'Files Changed', 'Pull Requests', 'Branches', 'Worktrees']);
     expect(tab(/^Branches/)).toHaveAttribute('aria-selected', 'false');
     expect(bridge.gitWorktrees).toHaveBeenCalledWith('proj-1');
     expect(bridge.gitStatus).toHaveBeenCalledWith('proj-1', ROOT.path);
@@ -428,12 +428,12 @@ describe('sub-tabs through a worktree switch', () => {
 
   it('moves between the sub-tabs with the arrow keys', async () => {
     const { user } = await open();
-    tab(/^Files Changed/).focus();
+    tab(/^Pull Requests/).focus();
     await user.keyboard('{ArrowRight}');
     expect(tab(/^Branches/)).toHaveFocus();
     expect(tab(/^Branches/)).toHaveAttribute('aria-selected', 'true');
     await user.keyboard('{ArrowLeft}{ArrowLeft}');
-    expect(tab(/^Pull Requests/)).toHaveFocus();
+    expect(tab(/^Files Changed/)).toHaveFocus();
     await user.keyboard('{End}');
     expect(tab(/^Worktrees/)).toHaveFocus();
   });
