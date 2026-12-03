@@ -55,10 +55,10 @@ Create the shared catalog per ADR-0090 and contract step 1: language types, Auto
 **Covers**: S2, S7, S8
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract § Interfaces, § Schema, step 2
 **Depends on**: TASK-001
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-03 20:11
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-03 20:18
+**Time spent**: 0d 0h 7m
 
 **Description**:
 Add the `appLanguage` field to the app's own settings file (read rule: missing, malformed or unknown means Auto; write keeps every other key), make the main process the owner of the language state, and add the get/set IPC channels and the change event from the contract. Expose the computer's regional locale in the same state for `app-regional-formats`.
@@ -75,8 +75,8 @@ Add the `appLanguage` field to the app's own settings file (read rule: missing, 
 **Covers**: S1, S2, S3, S4
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` § Consequences (text outside the catalog needs its own lint rule)
 **Depends on**: TASK-001
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-03 20:18
 **Finished**: —
 **Time spent**: —
 
