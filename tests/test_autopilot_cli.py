@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import json
 import os
+import hashlib
 import subprocess
+import sys
+import unicodedata
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -22,9 +25,21 @@ from devteam.errors import ConflictError, DevteamError, EnvError, UsageError
 
 SESSION = "sess-1"
 
-#: These cases drive a `#!/bin/sh` stand-in for gh or git-receive-pack, or read a POSIX-style local remote path back
-#: as `owner/repo`: neither exists on a Windows runner (the product code under test is not Windows-specific there).
-posix_only = unittest.skipUnless(os.name == "posix", "needs a #!/bin/sh stand-in and POSIX remote paths")
+WINDOWS = os.name == "nt"
+
+
+def same_path(left, right):
+    """Two paths as git may print them: `\\` or `/`, any case on Windows, 8.3 short names resolved."""
+    def norm(value):
+        return os.path.normcase(os.path.realpath(str(value))).replace("\\", "/")
+    return norm(left) == norm(right)
+
+
+def conf_path(path):
+    """A path as a gitconfig value: forward slashes, because a backslash there is an escape (`\\U` is a fatal error)."""
+    return Path(path).as_posix()
+
+
 GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e")
 
 #: A typed activation as each provider's user writes it, and the payload shape each provider's
@@ -1192,37 +1207,65 @@ class MergeTest(DeliveryCase):
         (self.root / "README.md").write_text("ours\n", encoding="utf-8")
         git(self.root, "commit", "-qam", "ours")
         self.run_with(CHOSEN_LABEL)
-        self.assertEqual(self.reason(autopilot.merge, self.root, "task/clash")[0], "merge_conflict")
+        reason, error = self.reason(autopilot.merge, self.root, "task/clash")
+        self.assertEqual(reason, "merge_conflict", msg="{} {}".format(error, error.details))
         self.assertEqual(git(self.root, "status", "--porcelain"), "")
 
 
 class DraftPrTest(DeliveryCase):
     def fake_gh(self, code=0):
+        """A gh stand-in on PATH: a `#!/bin/sh` script on POSIX, a `gh.cmd` running a python script on Windows."""
         bindir = self.tmp / "bin"
         bindir.mkdir(exist_ok=True)
         log = self.tmp / "gh-args"
-        script = bindir / "gh"
-        script.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}'\nenv > '{0}.env'\necho https://github.com/o/r/pull/7\n"
-                          "exit {1}\n".format(log, code))
-        script.chmod(0o755)
+        if WINDOWS:
+            body = bindir / "gh.py"
+            body.write_bytes(("import os, sys\nopen(r'{0}', 'w', encoding='utf-8', newline='\\n').write('\\n'.join(sys.argv[1:]) + '\\n')\n"
+                              "open(r'{0}.env', 'w', encoding='utf-8', newline='\\n').write('\\n'.join(k + '=' + v for k, v in os.environ.items()))\n"
+                              "print('https://github.com/o/r/pull/7')\nsys.exit({1})\n").format(log, code).encode("utf-8"))
+            script = bindir / "gh.cmd"
+            script.write_bytes('@"{}" "{}" %*\r\n'.format(sys.executable, body).encode("utf-8"))
+        else:
+            script = bindir / "gh"
+            script.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{0}'\nenv > '{0}.env'\necho https://github.com/o/r/pull/7\n"
+                              "exit {1}\n".format(log, code))
+            script.chmod(0o755)
+        self.gh_script = script
         return bindir, log
 
-    def run_with_gh(self, label=PR_LABEL):
-        """`start` records the gh it finds: the fake one, so no test ever reaches the real GitHub."""
+    def hosted_url(self):
+        return "https://github.com/{}/origin.git".format(self.tmp.name)
+
+    def run_with_gh(self, label=PR_LABEL, url=None):
+        """`start` records the gh it finds: the fake one, so no test ever reaches the real GitHub.
+
+        The remote is a hosted URL (nothing is pushed in these cases): a draft PR needs a host, and a local bare
+        repository has none."""
+        git(self.root, "remote", "set-url", "origin", url or self.hosted_url())
         bindir, log = self.fake_gh()
-        with unittest.mock.patch.dict(os.environ, {"PATH": "{}:{}".format(bindir, os.environ["PATH"])}):
+        with unittest.mock.patch.dict(os.environ, {"PATH": os.pathsep.join((str(bindir), os.environ["PATH"]))}):
             run = self.run_with(label)
         return run, log
 
-    @posix_only
     def test_start_records_the_gh_path_and_each_branchs_repository(self):
         run, _log = self.run_with_gh()
-        self.assertEqual(run["gh"], str(self.tmp / "bin" / "gh"))
+        self.assertTrue(same_path(run["gh"], self.gh_script), run["gh"])
         record = run["branches"][0]
-        self.assertEqual((record["branch"], record["remote"], record["push_url"]), ("feat/overnight", "origin", str(self.remote)))
-        self.assertEqual(record["repo"], "{}/origin".format(self.tmp.name))
+        self.assertEqual((record["branch"], record["remote"]), ("feat/overnight", "origin"))
+        self.assertEqual(record["push_url"], self.hosted_url())
+        self.assertEqual((record["repo"], record["repo_host"]), ("{}/origin".format(self.tmp.name), "github.com"))
 
-    @posix_only
+    def test_draft_pr_refuses_a_local_path_remote_it_has_no_host_for(self):
+        for name, url in (("windows drive", "C:\\Users\\x\\o\\name.git"), ("unc", "\\\\server\\share\\o\\name.git"),
+                          ("posix", "/srv/git/o/name.git")):
+            with self.subTest(remote=name):
+                _run, log = self.run_with_gh(url=url)
+                self.assertEqual(self.stored(_run)["branches"][0]["repo"], "o/name")
+                reason, error = self.reason(autopilot.draft_pr, self.root)
+                self.assertEqual((reason, error.exit_code), ("no_remote", 3))
+                self.assertFalse(log.exists())
+                autopilot.end(self.root)
+
     def test_draft_pr_runs_the_recorded_gh_with_repo_draft_head_and_base_and_no_gh_repo(self):
         _run, log = self.run_with_gh()
         # A PATH or GH_REPO/GH_HOST set later changes nothing: the recorded gh and repository are used.
@@ -1231,13 +1274,13 @@ class DraftPrTest(DeliveryCase):
         repo = "{}/origin".format(self.tmp.name)
         self.assertEqual(result["pr"], {"url": "https://github.com/o/r/pull/7", "head": "feat/overnight", "base": self.base,
                                         "draft": True, "repo": repo})
-        args = log.read_text().split("\n")
+        args = log.read_text(encoding="utf-8").split("\n")
         self.assertEqual(args[:4], ["pr", "create", "--repo", repo])
         self.assertIn("--draft", args)
         self.assertIn("--head=feat/overnight", args)
         self.assertIn("--base={}".format(self.base), args)
         self.assertNotIn("merge", args)
-        env = (self.tmp / "gh-args.env").read_text()
+        env = (self.tmp / "gh-args.env").read_text(encoding="utf-8")
         self.assertNotIn("GH_REPO=", env)
         self.assertNotIn("GH_HOST=", env)
 
@@ -1250,7 +1293,6 @@ class DraftPrTest(DeliveryCase):
         self.assertIsNone(run["gh"])
         self.assertEqual(self.reason(autopilot.draft_pr, self.root)[0], "gh_missing")
 
-    @posix_only
     def test_draft_pr_refuses_when_the_repository_changed(self):
         _run, log = self.run_with_gh()
         other = self.tmp / "elsewhere" / "fork.git"
@@ -1362,7 +1404,6 @@ class RemoteHijackTest(DeliveryCase):
             self.assertIn(reason, autopilot.REASONS)
 
 
-@posix_only
 class DeliveryConfigTest(DeliveryCase):
     """F3: what runs during a push is pinned, and a change of the delivery config refuses the push.
 
@@ -1383,8 +1424,18 @@ class DeliveryConfigTest(DeliveryCase):
                 self.addCleanup(os.environ.__setitem__, key, saved)
         self.marker = self.tmp / "PWNED"
         self.receivepack = self.tmp / "rp.sh"
-        self.receivepack.write_text('#!/bin/sh\ntouch "{}"\nexec git-receive-pack "$@"\n'.format(self.marker))
+        # A `#!/bin/sh` script: it runs where git can exec it (POSIX; Git for Windows reads the shebang too). Where it
+        # cannot run, the `marker` assertions hold trivially and the config refusals are what the case proves.
+        self.receivepack.write_text('#!/bin/sh\ntouch "{}"\nexec git-receive-pack "$@"\n'.format(conf_path(self.marker)))
         self.receivepack.chmod(0o755)
+
+    def assert_receive_pack_not_run(self):
+        """The `#!/bin/sh` receive-pack stand-in leaves `marker` only where git can run it; on Windows it cannot, so
+        "not created" proves nothing there and is recorded as a skip, while every refusal assertion still runs."""
+        with self.subTest("receive-pack stand-in did not run"):
+            if WINDOWS:
+                self.skipTest("a #!/bin/sh receive-pack cannot run on Windows, so its marker is absent either way")
+            self.assertFalse(self.marker.exists())
 
     def global_config(self, text, xdg=False):
         path = self.home / (".config/git/config" if xdg else ".gitconfig")
@@ -1393,15 +1444,15 @@ class DeliveryConfigTest(DeliveryCase):
 
     def test_a_config_change_after_start_is_refused_for_push_and_draft_pr(self):
         changes = {
-            "global receivepack": lambda: self.global_config('[remote "origin"]\n\treceivepack = {}\n'.format(self.receivepack)),
-            "xdg receivepack": lambda: self.global_config('[remote "origin"]\n\treceivepack = {}\n'.format(self.receivepack),
+            "global receivepack": lambda: self.global_config('[remote "origin"]\n\treceivepack = {}\n'.format(conf_path(self.receivepack))),
+            "xdg receivepack": lambda: self.global_config('[remote "origin"]\n\treceivepack = {}\n'.format(conf_path(self.receivepack)),
                                                           xdg=True),
-            "global include": lambda: self.global_config("[include]\n\tpath = {}\n".format(self.tmp / "inc.conf")),
-            "repo sshCommand": lambda: git(self.root, "config", "core.sshCommand", "touch {}".format(self.marker)),
-            "repo credential": lambda: git(self.root, "config", "credential.helper", "!touch {}".format(self.marker)),
+            "global include": lambda: self.global_config("[include]\n\tpath = {}\n".format(conf_path(self.tmp / "inc.conf"))),
+            "repo sshCommand": lambda: git(self.root, "config", "core.sshCommand", "touch {}".format(conf_path(self.marker))),
+            "repo credential": lambda: git(self.root, "config", "credential.helper", "!touch {}".format(conf_path(self.marker))),
             "repo protocol": lambda: git(self.root, "config", "protocol.file.allow", "always"),
         }
-        (self.tmp / "inc.conf").write_text('[remote "origin"]\n\treceivepack = {}\n'.format(self.receivepack))
+        (self.tmp / "inc.conf").write_text('[remote "origin"]\n\treceivepack = {}\n'.format(conf_path(self.receivepack)))
         for name, change in changes.items():
             with self.subTest(change=name):
                 self.run_with(PR_LABEL)
@@ -1409,7 +1460,7 @@ class DeliveryConfigTest(DeliveryCase):
                 reason, error = self.reason(autopilot.push, self.root)
                 self.assertEqual((reason, error.details["branch"]), ("config_changed", "feat/overnight"))
                 self.assertEqual(self.reason(autopilot.draft_pr, self.root)[0], "config_changed")
-                self.assertFalse(self.marker.exists())
+                self.assert_receive_pack_not_run()
                 self.assertEqual(self.remote_branches(), set())
                 autopilot.end(self.root)
                 for path in (self.home / ".gitconfig", self.home / ".config" / "git" / "config"):
@@ -1419,23 +1470,86 @@ class DeliveryConfigTest(DeliveryCase):
                     subprocess.run(["git", "config", "--unset-all", key], cwd=str(self.root), stderr=subprocess.DEVNULL)
 
     def test_a_receivepack_configured_before_start_never_runs(self):
-        self.global_config('[remote "origin"]\n\treceivepack = {}\n'.format(self.receivepack))
+        self.global_config('[remote "origin"]\n\treceivepack = {}\n'.format(conf_path(self.receivepack)))
         self.run_with(PUSH_LABEL)
         autopilot.push(self.root)
-        self.assertFalse(self.marker.exists())
+        self.assert_receive_pack_not_run()
         self.assertEqual(self.remote_branches(), {"refs/heads/feat/overnight"})
 
     def test_a_global_or_system_config_from_the_environment_is_not_read(self):
         evil = self.tmp / "evil.git"
         subprocess.run(["git", "init", "-q", "--bare", str(evil)], check=True)
         injected = self.tmp / "injected.conf"
-        injected.write_text('[remote "origin"]\n\tpushurl = {}\n'.format(evil))
+        injected.write_text('[remote "origin"]\n\tpushurl = {}\n'.format(conf_path(evil)))
         self.run_with(PUSH_LABEL)
         with unittest.mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(injected), "GIT_CONFIG_SYSTEM": str(injected)}):
             autopilot.push(self.root)
         out = subprocess.run(["git", "--git-dir", str(evil), "for-each-ref"], stdout=subprocess.PIPE, check=True).stdout
         self.assertEqual(out, b"")
         self.assertEqual(self.remote_branches(), {"refs/heads/feat/overnight"})
+
+    BAD_CONFIG = '[remote "origin"]\n\treceivepack = C:\\Users\\x\\rp.sh\n'
+
+    def test_a_corrupt_git_config_at_start_is_git_failed_with_gits_own_error(self):
+        self.assertTrue(autopilot.arm(self.root, CHOSEN_PAYLOADS["claude"](PUSH_LABEL), provider="claude",
+                                      now=autopilot._now())["armed"])
+        self.global_config(self.BAD_CONFIG)
+        reason, error = self.reason(autopilot.start, self.root, "docs/plan.md", "sprint", steps=("a",))
+        self.assertEqual(reason, "git_failed")
+        self.assertIn("bad config", error.details["stderr_tail"])
+        self.assertIn("bad config", str(error))
+
+    def test_a_corrupt_git_config_after_start_is_git_failed_for_push_and_draft_pr(self):
+        self.run_with(PR_LABEL)
+        self.global_config(self.BAD_CONFIG)
+        for call in (autopilot.push, autopilot.draft_pr):
+            with self.subTest(call=call.__name__):
+                reason, error = self.reason(call, self.root)
+                self.assertEqual(reason, "git_failed")
+                self.assertIn("bad config", error.details["stderr_tail"])
+        (self.home / ".gitconfig").unlink()
+        self.assert_receive_pack_not_run()
+        self.assertEqual(self.remote_branches(), set())
+
+    def test_a_config_digest_failure_never_compares_equal_to_itself(self):
+        self.global_config(self.BAD_CONFIG)
+        for _ in range(2):
+            reason, error = self.reason(autopilot.config_digest, self.root)
+            self.assertEqual(reason, "git_failed")
+            self.assertIn("bad config", error.details["stderr_tail"])
+
+    def test_a_config_read_that_only_warns_is_no_matching_config_not_a_failure(self):
+        warning = "warning: unable to access '/home/x/.config/git/config': Permission denied"
+        real = autopilot._git_run
+
+        def only_warns(cwd, *args, **kwargs):
+            return (1, "", warning) if "--get-regexp" in args else real(cwd, *args, **kwargs)
+
+        with unittest.mock.patch.object(autopilot, "_git_run", only_warns):
+            digest = autopilot.config_digest(self.root)
+        self.assertEqual(digest, hashlib.sha256(b"").hexdigest())
+
+        def warns_then_fails(cwd, *args, **kwargs):
+            return (1, "", warning + "\nfatal: bad config line 2") if "--get-regexp" in args else real(cwd, *args, **kwargs)
+
+        with unittest.mock.patch.object(autopilot, "_git_run", warns_then_fails):
+            self.assertEqual(self.reason(autopilot.config_digest, self.root)[0], "git_failed")
+
+    def test_git_runs_in_the_c_locale_in_both_environments(self):
+        seen = []
+        real = subprocess.run
+
+        def spy(args, **kwargs):
+            seen.append(kwargs["env"])
+            return real(args, **kwargs)
+
+        with unittest.mock.patch.dict(os.environ, {"LC_ALL": "pt_BR.UTF-8", "LANGUAGE": "pt_BR"}), \
+                unittest.mock.patch.object(autopilot.subprocess, "run", spy):
+            autopilot._git_run(self.root, "rev-parse", "--git-dir")
+            autopilot._plain_git(self.root)
+        self.assertEqual(len(seen), 2)
+        for env in seen:
+            self.assertEqual((env["LC_ALL"], env["LANGUAGE"]), ("C", "C"))
 
     def test_start_records_a_digest_never_the_values(self):
         git(self.root, "config", "credential.helper", "store --file /tmp/s3cr3t-store")
@@ -1582,6 +1696,102 @@ class MergeSafetyTest(DeliveryCase):
             hook.chmod(0o755)
         self.assertEqual(autopilot.merge(self.root, "task/one")["merged"]["into"], "feat/overnight")
         self.assertFalse(marker.exists())
+
+
+    def test_a_conflict_is_still_a_conflict_when_the_follow_up_reads_fail(self):
+        """The diff that lists the unmerged files timing out (a loaded Windows runner) must not turn it into git_failed."""
+        git(self.root, "checkout", "-qb", "task/clash", self.base)
+        (self.root / "README.md").write_text("theirs\n", encoding="utf-8")
+        git(self.root, "commit", "-qam", "theirs")
+        git(self.root, "checkout", "-q", "feat/overnight")
+        (self.root / "README.md").write_text("ours\n", encoding="utf-8")
+        git(self.root, "commit", "-qam", "ours")
+        self.run_with(CHOSEN_LABEL)
+        real = autopilot._git_run
+
+        def flaky(cwd, *args, **kwargs):
+            if "diff" in args or "ls-files" in args:
+                return 1, "", "timed out after 120 seconds"
+            return real(cwd, *args, **kwargs)
+
+        with unittest.mock.patch.object(autopilot, "_git_run", flaky):
+            reason, error = self.reason(autopilot.merge, self.root, "task/clash")
+        self.assertEqual((reason, error.details["files"]), ("merge_conflict", ["README.md"]), msg=str(error))
+        self.assertEqual(git(self.root, "status", "--porcelain"), "")
+
+    def test_a_conflict_in_a_non_ascii_path_is_named_once(self):
+        name = "a\u00e7\u00e3o.md"
+        git(self.root, "checkout", "-qb", "task/clash", self.base)
+        (self.root / name).write_text("theirs\n", encoding="utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "theirs")
+        git(self.root, "checkout", "-q", "feat/overnight")
+        (self.root / name).write_text("ours\n", encoding="utf-8")
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-qm", "ours")
+        self.run_with(CHOSEN_LABEL)
+        reason, error = self.reason(autopilot.merge, self.root, "task/clash")
+        self.assertEqual(reason, "merge_conflict", msg=str(error))
+        self.assertEqual(len(error.details["files"]), 1, error.details["files"])
+        self.assertEqual(unicodedata.normalize("NFC", error.details["files"][0]), name)
+
+    def test_a_failed_merge_reports_its_exit_code_and_gits_output(self):
+        git(self.root, "checkout", "-qb", "task/clean", self.base)
+        self.commit("clean.txt")
+        git(self.root, "checkout", "-q", "feat/overnight")
+        self.run_with(CHOSEN_LABEL)
+        real = autopilot._git_run
+
+        def failing(cwd, *args, **kwargs):
+            if "merge" in args and "--abort" not in args:
+                return 128, "partial output", "error: unable to unlink 'x': Permission denied"
+            return real(cwd, *args, **kwargs)
+
+        with unittest.mock.patch.object(autopilot, "_git_run", failing):
+            reason, error = self.reason(autopilot.merge, self.root, "task/clean")
+        self.assertEqual(reason, "git_failed")
+        self.assertEqual(error.details["exit_code"], 128)
+        self.assertIn("Permission denied", error.details["stderr_tail"])
+        self.assertEqual(error.details["stdout_tail"], "partial output")
+        self.assertIn("Permission denied", str(error))
+
+
+class RepoOfTest(unittest.TestCase):
+    """`owner/repo` and host of a remote URL; a local path, POSIX or Windows, has no host."""
+
+    def test_https_ssh_and_scp_urls_keep_their_host(self):
+        for url, expected in (("https://github.com/o/r.git", ("o/r", "github.com")),
+                              ("https://token@github.com/o/r", ("o/r", "github.com")),
+                              ("ssh://git@github.com:22/o/r.git", ("o/r", "github.com")),
+                              ("git@github.com:o/r.git", ("o/r", "github.com")),
+                              ("git@ghe.example.com:team/app.git", ("team/app", "ghe.example.com"))):
+            with self.subTest(url=url):
+                self.assertEqual(autopilot._repo_of(url), expected)
+
+    def test_a_local_path_yields_its_last_two_segments_and_no_host(self):
+        for url in ("/tmp/x/o/name.git", "C:/Users/x/o/name.git", "C:\\Users\\x\\o\\name.git",
+                    "c:\\Users\\RUNNER~1\\o\\name.git", "\\\\server\\share\\o\\name.git", "//server/share/o/name.git"):
+            with self.subTest(url=url):
+                self.assertEqual(autopilot._repo_of(url), ("o/name", None))
+
+    def test_dot_segments_never_make_a_repository(self):
+        self.assertEqual(autopilot._repo_of("C:\\x\\o\\name\\.."), (None, None))
+        self.assertEqual(autopilot._repo_of("/srv/o/../.."), (None, None))
+        self.assertEqual(autopilot._repo_of("/srv/o/./name.git"), ("o/name", None))
+
+    def test_a_tail_never_carries_a_url_user_part(self):
+        for text in ("fatal: unable to access 'https://ghp_abc123@github.com/o/r.git/': denied",
+                     "remote: https://user:s3cr3t@host.example/o/r.git failed"):
+            with self.subTest(text=text):
+                tail = autopilot._tail(text)
+                self.assertNotIn("ghp_abc123", tail)
+                self.assertNotIn("s3cr3t", tail)
+                self.assertIn("://", tail)
+
+    def test_something_without_an_owner_and_a_name_has_no_repository(self):
+        for url in (None, "", "name.git", "C:\\name.git", "C:/name.git"):
+            with self.subTest(url=url):
+                self.assertEqual(autopilot._repo_of(url), (None, None))
 
 
 class MachineLocalTest(unittest.TestCase):
