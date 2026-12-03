@@ -684,14 +684,25 @@ _REMOTE_URL = re.compile(r"^(?:[a-z][a-z0-9+.-]*://(?:[^@/]*@)?(?P<host>[^/:]+)(
                          r"(?P<path>.+)$", re.I)
 
 
+#: A Windows local path (``C:\\x``, ``C:/x``, UNC ``\\\\server\\share\\x``): never a ``host:path`` URL, so ``C:`` is no host.
+_WINDOWS_PATH = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
+
+
 def _repo_of(url):
-    """``(owner/name, host)`` of a remote URL (``host`` is ``None`` for a local path), else ``(None, None)``."""
-    match = _REMOTE_URL.match(url or "")
+    """``(owner/name, host)`` of a remote URL (``host`` is ``None`` for a local path), else ``(None, None)``.
+
+    A local path, POSIX or Windows (backslashes and UNC are normalised to ``/``), yields its last two segments
+    with no host, the drive letter never counted: ``C:\\r\\o\\name.git`` is ``o/name`` and ``C:\\name.git`` has none.
+    """
+    url = url or ""
+    if _WINDOWS_PATH.match(url):
+        url = re.sub(r"^[A-Za-z]:", "", url.replace("\\", "/"))
+    match = _REMOTE_URL.match(url)
     if not match:
         return None, None
     path = re.sub(r"\.git$", "", match.group("path").rstrip("/"))
-    parts = [p for p in path.split("/") if p]
-    if len(parts) < 2:
+    parts = [p for p in path.split("/") if p and p != "."]
+    if len(parts) < 2 or ".." in parts:
         return None, None
     return "/".join(parts[-2:]), match.group("host") or match.group("scp")
 
@@ -722,7 +733,12 @@ _DELIVERY_CONFIG = r"^(remote\.|url\.|include|core\.(sshcommand|askpass|gitproxy
 
 def config_digest(cwd):
     """sha256 of ``git config --show-origin --get-regexp <_DELIVERY_CONFIG>`` in ``cwd`` (values never stored)."""
-    code, out, _err = _git_run(cwd, "config", "--show-origin", "--get-regexp", _DELIVERY_CONFIG, timeout=30)
+    code, out, err = _git_run(cwd, "config", "--show-origin", "--get-regexp", _DELIVERY_CONFIG, timeout=30)
+    errors = [ln for ln in err.splitlines() if ln.strip() and not ln.strip().startswith("warning:")]
+    if code not in (0, 1) or (code == 1 and errors):
+        raise _refuse(EnvError, "git could not read the delivery config in {}: {}".format(cwd, _tail(err) or "no output"),
+                      "git_failed", hint="Nothing was sent. Fix the git error, then retry.", exit_code=code,
+                      stderr_tail=_tail(err))
     return hashlib.sha256((out if code == 0 else "").encode("utf-8")).hexdigest()
 
 
@@ -914,6 +930,7 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
             raise _refuse(ConflictError, "autopilot run {} is already {} in this project".format(stale["run_id"], stale["status"]),
                           "run_active", hint="End it with `devteam autopilot end --reason stopped`.",
                           run_id=stale["run_id"], status=stale["status"])
+        _refuse_if_git_fails(root)
         base = base_branch(root)
         if branches:
             if not base:
@@ -1417,10 +1434,16 @@ def end(root, reason="done", now=None):
 _GIT_CONFIG_ENV = re.compile(r"^GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+|GLOBAL|SYSTEM)$")
 
 
+#: git's own messages are parsed (``CONFLICT (...)``) and quoted (``stderr_tail``): pinned to the C locale so a
+#: translated install reads the same as any other.
+_GIT_LOCALE = {"LC_ALL": "C", "LANGUAGE": "C"}
+
+
 def _git_run(cwd, *args, timeout=300):
     env = {k: v for k, v in os.environ.items() if k not in project._GIT_ENV_OVERRIDES and not _GIT_CONFIG_ENV.match(k)}
     env["GIT_TERMINAL_PROMPT"] = "0"
     env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env.update(_GIT_LOCALE)
     try:
         done = subprocess.run(["git", "-C", str(cwd)] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               stdin=subprocess.DEVNULL, env=env, timeout=timeout, check=False)
@@ -1429,9 +1452,36 @@ def _git_run(cwd, *args, timeout=300):
     return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
 
+def _plain_git(cwd):
+    """``rev-parse --git-dir`` in the plain environment the non-delivery reads use (``project.git_lines``)."""
+    env = {k: v for k, v in os.environ.items() if k not in project._GIT_ENV_OVERRIDES}
+    env.update(_GIT_LOCALE)
+    try:
+        done = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--git-dir"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, env=env, timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, "", str(exc)
+    return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+
+
+def _refuse_if_git_fails(cwd):
+    """Refuse with ``git_failed`` and git's own error when git cannot read the repository at ``cwd``, in the
+    delivery environment or the plain one: a broken config is then reported as that, not as an unresolved base
+    branch or a missing run branch."""
+    for code, _out, err in (_git_run(cwd, "rev-parse", "--git-dir", timeout=30), _plain_git(cwd)):
+        if code != 0:
+            raise _refuse(EnvError, "git failed in {}: {}".format(cwd, _tail(err) or "no output"), "git_failed",
+                          hint="Fix the git error (`fatal: bad config line` means a config file is malformed), then retry.",
+                          exit_code=code, stderr_tail=_tail(err))
+
+
+_URL_USERINFO = re.compile(r"://[^@/\s]+@")
+
+
 def _tail(text):
+    """The last three non-empty lines of git's output, one line, capped; a URL's user part (a token) is removed."""
     lines = [ln for ln in (text or "").splitlines() if ln.strip()]
-    return _line(" ".join(lines[-3:]), CAP_OTHER)
+    return _line(_URL_USERINFO.sub("://", " ".join(lines[-3:])), CAP_OTHER)
 
 
 def _active_for_delivery(root, needs=None):
@@ -1476,6 +1526,7 @@ def push(root, branch=None, now=None):
     _run_dir, run = _active_for_delivery(root, "push")
     record = _run_branch(run, branch)
     branch, cwd = record["branch"], _branch_cwd(record, run, root)
+    _refuse_if_git_fails(cwd)
     head = _branch_head(cwd, branch)
     if not head or not _git(cwd, "rev-parse", "--verify", "-q", "refs/heads/{}".format(branch)):
         raise _refuse(EnvError, "the run branch {} does not exist".format(branch), "git_failed")
@@ -1492,6 +1543,38 @@ def push(root, branch=None, now=None):
                         "pushed {} ({})".format(refspec, head[:12]), commits=[head], now=now)
     return {"pushed": {"remote": remote, "branch": branch, "refspec": refspec, "head": head,
                        "push_url": current["push_url"]}, "entry": entry}
+
+
+#: What a failed merge's follow-up reads get: longer than a plain read, because a loaded machine (a Windows runner
+#: with a scanner on every file) can take more than 30 s to answer, and a timeout there must not hide a conflict.
+POST_MERGE_TIMEOUT = 120
+
+_CONFLICT_IN = re.compile(r"^CONFLICT \([^)]*\):.*?[Mm]erge conflict in (?P<path>.+?)\s*$")
+_CONFLICT_DELETED = re.compile(r"^CONFLICT \([^)]*\): (?P<path>.+?) (?:deleted|renamed|added|modified) in ")
+
+
+def _unmerged(cwd, out, err):
+    """``(files, conflicted)`` of a failed merge, from every signal git gives: the unmerged index entries
+    (``diff --diff-filter=U``, ``ls-files -u``) and the ``CONFLICT (...)`` lines of the merge's own output.
+    ``conflicted`` is true when any of them says conflict, even if no path could be read."""
+    found, conflicted = [], False
+    code, diff, _e = _git_run(cwd, "-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U",
+                              timeout=POST_MERGE_TIMEOUT)
+    if code == 0:
+        found += [f.strip() for f in diff.splitlines() if f.strip()]
+    code, staged, _e = _git_run(cwd, "-c", "core.quotePath=false", "ls-files", "-u", timeout=POST_MERGE_TIMEOUT)
+    if code == 0:
+        found += [ln.split("\t", 1)[1].strip() for ln in staged.splitlines() if "\t" in ln]
+    for text in (out, err):
+        for ln in (text or "").splitlines():
+            ln = ln.strip()
+            if ln.startswith("CONFLICT ("):
+                conflicted = True
+                match = _CONFLICT_IN.match(ln) or _CONFLICT_DELETED.match(ln)
+                if match:
+                    found.append(match.group("path"))
+    files = list(dict.fromkeys(found))
+    return files, conflicted or bool(files)
 
 
 def merge(root, source, branch=None, now=None):
@@ -1533,17 +1616,20 @@ def merge(root, source, branch=None, now=None):
                       hint="Commit or stash them before merging.", entries=len(dirty), branch=target)
     if not _git(cwd, "rev-parse", "--verify", "-q", "{}^{{commit}}".format(source)):
         raise UsageError("no branch or commit {!r}".format(source))
-    code, _out, err = _git_run(cwd, "-c", "core.hooksPath=/dev/null", "merge", "--no-verify", "--no-edit", source)
+    code, out, err = _git_run(cwd, "-c", "core.hooksPath=/dev/null", "merge", "--no-verify", "--no-edit", source)
     if code != 0:
-        unmerged = [f for f in (_git_out(cwd, "diff", "--name-only", "--diff-filter=U") or []) if f.strip()]
-        _git_run(cwd, "merge", "--abort")
+        try:
+            unmerged, conflicted = _unmerged(cwd, out, err)
+        finally:
+            _git_run(cwd, "merge", "--abort", timeout=POST_MERGE_TIMEOUT)
         files = [_line(f, CAP_OTHER) for f in unmerged[:MAX_LIST]]
-        if files:
+        if files or conflicted:
             raise _refuse(EnvError, "merging {} into {} conflicted and was aborted: {}".format(source, target, ", ".join(files)),
                           "merge_conflict", hint="Log it with `devteam autopilot defer --kind merge-conflict` and park the step.",
                           source=source, target=target, files=files)
-        raise _refuse(EnvError, "merging {} into {} failed: {}".format(source, target, _tail(err) or "no output"),
-                      "git_failed", source=source, target=target, files=[])
+        raise _refuse(EnvError, "merging {} into {} failed: {}".format(source, target, _tail(err) or _tail(out) or "no output"),
+                      "git_failed", source=source, target=target, files=[], exit_code=code,
+                      stderr_tail=_tail(err), stdout_tail=_tail(out))
     head = _head(cwd)
     entry = _log_action(root, "Merge {} into the run branch {}".format(source, target), "merged ({})".format(head[:12]),
                         commits=[head], now=now)
@@ -1565,15 +1651,16 @@ def draft_pr(root, title=None, body=None, branch=None, now=None):
     _require_bound(root)
     _run_dir, run = _active_for_delivery(root, "draft-pr")
     record = _run_branch(run, branch)
+    _refuse_if_git_fails(_branch_cwd(record, run, root))
     gh = run.get("gh")
     if not gh or not os.path.isfile(str(gh)) or not os.access(str(gh), os.X_OK):
         raise _refuse(EnvError, "the GitHub CLI (gh) was not found when the run started", "gh_missing",
                       hint="Park the draft PR; the morning report lists it.")
     branch, base, cwd = record["branch"], run["base_branch"], _branch_cwd(record, run, root)
     current = _checked_remote(record, cwd)
-    if not current.get("repo"):
-        raise _refuse(EnvError, "no repository could be read from the remote of {}".format(branch), "no_remote",
-                      hint="Park the draft PR; the morning report lists it.", branch=branch)
+    if not current.get("repo") or not current.get("repo_host"):
+        raise _refuse(EnvError, "no hosted repository could be read from the remote of {} (a local path cannot host a PR)"
+                      .format(branch), "no_remote", hint="Park the draft PR; the morning report lists it.", branch=branch)
     repo = _repo_arg(current)
     args = [str(gh), "pr", "create", "--repo", repo, "--draft", "--head={}".format(branch), "--base={}".format(base)]
     if title:
