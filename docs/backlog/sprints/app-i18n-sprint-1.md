@@ -35,10 +35,10 @@
 **Covers**: S9, S12
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract § Dependency Order step 1
 **Depends on**: none
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-03 20:04
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-03 20:11
+**Time spent**: 0d 0h 7m
 
 **Description**:
 Create the shared catalog per ADR-0090 and contract step 1: language types, Auto resolution, the translator with per-text English fallback, and the launch lock `APP_LANGUAGE_ENABLED = false`. Move the Account area's existing English/Portuguese table into the catalog as its `account` module. Create one module per area of `app-interface-translation` (S1–S8) and per native area (menu, tray, dialog, notification, about), with `en` holding today's literals and `ptBR` empty, so later area tasks each edit only their own module and never a shared file. No visible change (S12).
@@ -55,8 +55,8 @@ Create the shared catalog per ADR-0090 and contract step 1: language types, Auto
 **Covers**: S2, S7, S8
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract § Interfaces, § Schema, step 2
 **Depends on**: TASK-001
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-03 20:11
 **Finished**: —
 **Time spent**: —
 
