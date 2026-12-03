@@ -179,6 +179,7 @@ def make_source_tree(root, version="3.0.0", skills=("shared/project-context", "t
         "pre-tool-use.sh", "stop.sh", "session-start.sh", "pre-compact.sh",
         "post-tool-use.sh", "session-end.sh", "user-prompt-submit.sh",
         "subagent-start.sh", "subagent-stop.sh", "subagent-supervise.sh", "session-waiting.sh",
+        "autopilot-permission.sh",
     ):
         (root / "scripts" / "hooks" / script).write_text(
             "#!/usr/bin/env bash\nexit 0\n", encoding="utf-8"
@@ -205,7 +206,8 @@ def make_git_project(root, name="app"):
     (root / "docs").mkdir(exist_ok=True)
     (root / "README.md").write_text("# {}\n".format(name), encoding="utf-8")
     env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e")
-    for command in (["git", "init", "-q", "."], ["git", "add", "-A"], ["git", "commit", "-qm", "init"]):
+    for command in (["git", "init", "-q", "-b", "main", "."], ["git", "config", "user.name", "t"], ["git", "config", "user.email", "t@e"],
+                    ["git", "add", "-A"], ["git", "commit", "-qm", "init"]):
         subprocess.run(command, cwd=str(root), check=True, env=env, stdout=subprocess.DEVNULL)
     return root
 
