@@ -75,10 +75,10 @@ Add the `appLanguage` field to the app's own settings file (read rule: missing, 
 **Covers**: S1, S2, S3, S4
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` § Consequences (text outside the catalog needs its own lint rule)
 **Depends on**: TASK-001
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-03 20:18
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-03 20:32
+**Time spent**: 0d 0h 14m
 
 **Description**:
 Missing Portuguese keys are caught by the type system (S1); add the lint rule for visible text written outside the catalog: JSX text and strings passed to menus, tray, dialogs and notifications (S2), skipping the content `app-interface-translation` S9 leaves untranslated. The rule runs in the app's existing automated checks, locally and in CI. Areas not migrated yet are listed in a baseline kept as one entry per area, so each area task removes only its own entry and parallel tasks never edit the same lines; `app-language-setting` S13 requires that baseline to be empty. Write the glossary next to the catalog (S4): "você", the terms kept in English and product names.
@@ -95,8 +95,8 @@ Missing Portuguese keys are caught by the type system (S1); add the lint rule fo
 **Covers**: S1, S3, S4, S5, S6, S10, S11, S12
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract step 3
 **Depends on**: TASK-002
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-03 20:32
 **Finished**: —
 **Time spent**: —
 
