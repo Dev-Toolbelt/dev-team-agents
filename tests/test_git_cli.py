@@ -231,7 +231,7 @@ class BodyShapeTest(PrsCase):
         self.assertEqual(set(local), {"name", "sha", "subject", "committed_at", "upstream", "ahead", "behind",
                                       "gone", "worktree"})
         self.assertEqual(local["subject"], "init")
-        self.assertEqual(local["worktree"], str(self.repo))
+        self.assertEqual(local["worktree"], self.repo.as_posix())
         self.assertEqual([(b["remote"], b["name"]) for b in body["remote"]], [("origin", "feature"), ("origin", "main")])
         self.assertEqual(body["default_remote_head"], "origin/main")
         self.assertFalse(body["truncated"])
@@ -692,12 +692,12 @@ class WorktreeTest(GitCase):
         rows = {r["path"]: r for r in body["worktrees"]}
         self.assertEqual(len(rows), 3)
         self.assertTrue(body["worktrees"][0]["main"])
-        self.assertEqual(rows[str(inside)]["display_path"], ".worktrees/feat")
-        self.assertTrue(rows[str(inside)]["devteam_task"])
-        self.assertEqual(rows[str(inside)]["dirty_count"], 1)
-        self.assertEqual(rows[str(inside)]["branch"], "wt-feat")
-        self.assertFalse(rows[str(outside)]["devteam_task"])
-        self.assertFalse(rows[str(self.repo)]["devteam_task"])
+        self.assertEqual(rows[inside.as_posix()]["display_path"], ".worktrees/feat")
+        self.assertTrue(rows[inside.as_posix()]["devteam_task"])
+        self.assertEqual(rows[inside.as_posix()]["dirty_count"], 1)
+        self.assertEqual(rows[inside.as_posix()]["branch"], "wt-feat")
+        self.assertFalse(rows[outside.as_posix()]["devteam_task"])
+        self.assertFalse(rows[self.repo.as_posix()]["devteam_task"])
         self.assertEqual(body["worktree_root"], str(self.repo / ".worktrees"))
 
     def test_locked_with_reason(self):
@@ -706,7 +706,7 @@ class WorktreeTest(GitCase):
         linked = self.add_worktree("held")
         sh(self.repo, "worktree", "lock", "--reason", "on a usb stick", str(linked))
         # Act
-        row = [r for r in self.call("worktrees")["worktrees"] if r["path"] == str(linked)][0]
+        row = [r for r in self.call("worktrees")["worktrees"] if r["path"] == linked.as_posix()][0]
         # Assert
         self.assertTrue(row["locked"])
         self.assertEqual(row["locked_reason"], "on a usb stick")
@@ -718,7 +718,7 @@ class WorktreeTest(GitCase):
         linked = self.add_worktree("gone")
         shutil.rmtree(str(linked))
         # Act
-        row = [r for r in self.call("worktrees")["worktrees"] if r["path"] == str(linked)][0]
+        row = [r for r in self.call("worktrees")["worktrees"] if r["path"] == linked.as_posix()][0]
         # Assert
         self.assertTrue(row["prunable"])
         self.assertIsNone(row["dirty_count"])
@@ -784,6 +784,8 @@ class WorktreeTest(GitCase):
         # Arrange
         other = self.init_repo("other")
         linked = self.add_worktree("forged")
+        # Git marks this file hidden on Windows; replace it instead of truncating it.
+        (linked / ".git").unlink()
         (linked / ".git").write_text("gitdir: {}\n".format(other / ".git"), encoding="utf-8")
         # Act
         # Assert
@@ -1126,7 +1128,9 @@ class HardeningTest(GitCase):
     def test_names_that_look_like_pathspecs_are_literal(self):
         """`a[1].txt`, `*` and `:x` select exactly that file, not a glob or magic pathspec."""
         # Arrange
-        names = {"a[1].txt": "bracket", "*": "star", ":x": "colon", "a1.txt": "plain", "b.txt": "other"}
+        names = {"a[1].txt": "bracket", "a1.txt": "plain", "b.txt": "other"}
+        if os.name != "nt":
+            names.update({"*": "star", ":x": "colon"})
         for name, content in names.items():
             (self.repo / name).write_text(content + "\n", encoding="utf-8")
         sh(self.repo, "add", "-A")
@@ -1146,6 +1150,11 @@ class HardeningTest(GitCase):
                 if other != name:
                     self.assertNotIn("+" + other_content + "\n", committed["text"], (name, other))
                     self.assertNotIn("+" + other_content + " edited", working["text"], (name, other))
+        if os.name == "nt":
+            # These names cannot exist on Windows and must never select another file as a glob.
+            for name in ("*", ":x"):
+                self.refused("diff", "file_unknown", sha=sha, file=name)
+                self.refused("diff", "file_unknown", unstaged=True, file=name)
 
     @requires_shebangs
     def test_worktree_of_another_repository_is_not_probed(self):
@@ -1159,8 +1168,8 @@ class HardeningTest(GitCase):
         body = self.call("worktrees")
         # Assert
         rows = {r["path"]: r for r in body["worktrees"]}
-        self.assertIsNone(rows[str(linked)]["dirty_count"])
-        self.assertIsNotNone(rows[str(self.repo)]["dirty_count"])
+        self.assertIsNone(rows[linked.as_posix()]["dirty_count"])
+        self.assertIsNotNone(rows[self.repo.as_posix()]["dirty_count"])
         statuses = [a for a in self.record if a[a.index("-C") + 2] == "status" and a[a.index("-C") + 1] == str(linked)]
         self.assertEqual(statuses, [])
 

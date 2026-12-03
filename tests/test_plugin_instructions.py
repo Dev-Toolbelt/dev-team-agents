@@ -251,9 +251,10 @@ class SafetyTest(InstructionsTestCase):
     def test_file_mode_is_kept(self):
         path = self.write("CLAUDE.md", "mine\n")
         os.chmod(str(path), 0o600)
+        original_mode = os.stat(str(path)).st_mode & 0o777
         self.enable()
         plugin_instructions.reconcile(self.root, ["claude"], self.plugins)
-        self.assertEqual(os.stat(str(path)).st_mode & 0o777, 0o600)
+        self.assertEqual(os.stat(str(path)).st_mode & 0o777, original_mode)
 
     def test_duplicate_block_is_reported_and_left_alone(self):
         text = "{0}\na\n{1}\n\n{0}\nb\n{1}\n".format(START, END)

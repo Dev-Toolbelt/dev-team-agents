@@ -284,9 +284,9 @@ class OfferedTest(CleanupCase):
         body = self.preview()
         result = self.apply(worktree=[wt])
         # Assert
-        self.assertEqual([(w["path"], w["reason"]) for w in body["worktrees"]], [(str(wt), "prunable")])
+        self.assertEqual([(w["path"], w["reason"]) for w in body["worktrees"]], [(wt.as_posix(), "prunable")])
         self.assertEqual(self.results(result)[("worktree", str(wt))], ("done", "pruned"))
-        self.assertNotIn(str(wt), sh(self.repo, "worktree", "list", "--porcelain").stdout.decode())
+        self.assertNotIn(wt.as_posix(), sh(self.repo, "worktree", "list", "--porcelain").stdout.decode())
 
     def test_prune_is_all_or_nothing(self):
         # Arrange
@@ -297,7 +297,7 @@ class OfferedTest(CleanupCase):
         body = self.apply(worktree=[first])
         # Assert
         self.assertEqual(self.results(body), {("worktree", str(first)): ("skipped", "prune_is_all_or_nothing")})
-        self.assertIn(str(second), sh(self.repo, "worktree", "list", "--porcelain").stdout.decode())
+        self.assertIn(second.as_posix(), sh(self.repo, "worktree", "list", "--porcelain").stdout.decode())
         self.assertNotIn(["worktree", "prune"], [a[-2:] for a in self.record])
 
     def test_idle_clean_worktree_on_a_merged_branch_is_offered_and_removed(self):
@@ -307,7 +307,7 @@ class OfferedTest(CleanupCase):
         body = self.preview()
         result = self.apply(worktree=[wt])
         # Assert
-        self.assertEqual([(w["path"], w["reason"]) for w in body["worktrees"]], [(str(wt), "stale")])
+        self.assertEqual([(w["path"], w["reason"]) for w in body["worktrees"]], [(wt.as_posix(), "stale")])
         self.assertEqual(self.results(result)[("worktree", str(wt))], ("done", None))
         self.assertFalse(wt.exists())
 
@@ -326,7 +326,7 @@ class ActivityTest(CleanupCase):
         body = self.preview()
         # Assert
         self.assertEqual(self.names(body["branches"]), ["old"])
-        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
+        self.assertEqual([w["path"] for w in body["worktrees"]], [wt.as_posix()])
 
     def test_a_recent_last_reflog_entry_still_holds_the_branch_back(self):
         # Arrange
@@ -381,7 +381,7 @@ class ActivityTest(CleanupCase):
         # Act
         body = self.preview()
         # Assert (the base commit was made just now)
-        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "recent_activity")
+        self.assertEqual(self.skipped(body)[("worktree", wt.as_posix())], "recent_activity")
 
 
 class UnmergedWorktreeTest(CleanupCase):
@@ -395,7 +395,7 @@ class UnmergedWorktreeTest(CleanupCase):
         result = self.apply(worktree=[wt])
         # Assert
         item = body["worktrees"][0]
-        self.assertEqual((item["path"], item["reason"], item["keeps_branch"]), (str(wt), "stale", True))
+        self.assertEqual((item["path"], item["reason"], item["keeps_branch"]), (wt.as_posix(), "stale", True))
         self.assertEqual(self.results(result)[("worktree", str(wt))], ("done", None))
         self.assertFalse(wt.exists())
         self.assertTrue(self.exists("refs/heads/unmerged-work"))
@@ -411,7 +411,7 @@ class UnmergedWorktreeTest(CleanupCase):
         # Assert
         self.assertEqual(self.names(body["branches"]), ["wt-stale"])
         self.assertFalse(body["worktrees"][0]["keeps_branch"])
-        self.assertEqual(body["branches"][0]["worktree"], str(wt))
+        self.assertEqual(body["branches"][0]["worktree"], wt.as_posix())
 
 
 class WorktreeBranchTest(CleanupCase):
@@ -428,8 +428,8 @@ class WorktreeBranchTest(CleanupCase):
         body = self.preview()
         # Assert
         self.assertEqual([(b["name"], b["reason"], b["worktree"]) for b in body["branches"]],
-                         [("wt-pair", "merged", str(wt))])
-        self.assertEqual([(w["path"], w["keeps_branch"]) for w in body["worktrees"]], [(str(wt), False)])
+                         [("wt-pair", "merged", wt.as_posix())])
+        self.assertEqual([(w["path"], w["keeps_branch"]) for w in body["worktrees"]], [(wt.as_posix(), False)])
         self.assertNotIn(("branch", "wt-pair"), self.skipped(body))
 
     # [spec:git-cleanup#S2]
@@ -481,7 +481,7 @@ class WorktreeBranchTest(CleanupCase):
         # Act
         body = self.preview()
         # Assert
-        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
+        self.assertEqual([w["path"] for w in body["worktrees"]], [wt.as_posix()])
         self.assertTrue(body["worktrees"][0]["keeps_branch"])
         self.assertEqual(self.skipped(body)[("branch", "wt-fresh")], "recent_activity")
 
@@ -494,7 +494,7 @@ class WorktreeBranchTest(CleanupCase):
         body = self.preview()
         # Assert
         self.assertEqual(self.skipped(body)[("branch", "wt-busy")], "checked_out")
-        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "dirty")
+        self.assertEqual(self.skipped(body)[("worktree", wt.as_posix())], "dirty")
         self.assertEqual(body["branches"], [])
 
     # [spec:git-cleanup#S4]
@@ -539,15 +539,15 @@ class WorktreeBranchTest(CleanupCase):
         # Assert
         status = {w["path"]: w for w in body["worktree_status"]}
         self.assertEqual(len(status), 4)
-        self.assertEqual((status[str(merged)]["merged"], status[str(merged)]["eligible"],
-                          status[str(merged)]["reason"]), ("merged", True, None))
-        self.assertEqual((status[str(unmerged)]["merged"], status[str(unmerged)]["eligible"]), (None, True))
-        self.assertEqual((status[str(squashed)]["merged"], status[str(squashed)]["pr"]), ("pr_merged", 9))
-        self.assertEqual((status[str(detached)]["branch"], status[str(detached)]["merged"],
-                          status[str(detached)]["eligible"], status[str(detached)]["reason"]),
+        self.assertEqual((status[merged.as_posix()]["merged"], status[merged.as_posix()]["eligible"],
+                          status[merged.as_posix()]["reason"]), ("merged", True, None))
+        self.assertEqual((status[unmerged.as_posix()]["merged"], status[unmerged.as_posix()]["eligible"]), (None, True))
+        self.assertEqual((status[squashed.as_posix()]["merged"], status[squashed.as_posix()]["pr"]), ("pr_merged", 9))
+        self.assertEqual((status[detached.as_posix()]["branch"], status[detached.as_posix()]["merged"],
+                          status[detached.as_posix()]["eligible"], status[detached.as_posix()]["reason"]),
                          (None, None, False, "no_branch"))
-        self.assertEqual(status[str(merged)]["display_path"], ".worktrees/done")
-        self.assertEqual(status[str(merged)]["branch"], "wt-done")
+        self.assertEqual(status[merged.as_posix()]["display_path"], ".worktrees/done")
+        self.assertEqual(status[merged.as_posix()]["branch"], "wt-done")
 
     # [spec:git-cleanup#S7]
     def test_worktree_status_carries_the_skip_reason_and_detail_of_a_merged_blocked_worktree(self):
@@ -560,10 +560,10 @@ class WorktreeBranchTest(CleanupCase):
         body = self.preview()
         # Assert
         status = {w["path"]: w for w in body["worktree_status"]}
-        self.assertEqual((status[str(locked)]["merged"], status[str(locked)]["eligible"],
-                          status[str(locked)]["reason"], status[str(locked)]["detail"]),
+        self.assertEqual((status[locked.as_posix()]["merged"], status[locked.as_posix()]["eligible"],
+                          status[locked.as_posix()]["reason"], status[locked.as_posix()]["detail"]),
                          ("merged", False, "locked", "in use"))
-        self.assertEqual((status[str(dirty)]["merged"], status[str(dirty)]["reason"]), ("merged", "dirty"))
+        self.assertEqual((status[dirty.as_posix()]["merged"], status[dirty.as_posix()]["reason"]), ("merged", "dirty"))
 
     # [spec:git-cleanup#S7]
     def test_worktree_status_is_empty_without_linked_worktrees(self):
@@ -628,12 +628,12 @@ class NeverOfferedTest(CleanupCase):
         body = self.preview()
         # Assert
         skipped = self.skipped(body)
-        self.assertEqual(skipped[("worktree", str(unstaged))], "dirty")
-        self.assertEqual(skipped[("worktree", str(staged))], "dirty")
-        self.assertEqual(skipped[("worktree", str(untracked))], "dirty")
-        self.assertEqual(skipped[("worktree", str(locked))], "locked")
-        self.assertEqual(skipped[("worktree", str(recent))], "recent_activity")
-        self.assertEqual(sorted(w["path"] for w in body["worktrees"]), sorted([str(offered), str(unmerged)]))
+        self.assertEqual(skipped[("worktree", unstaged.as_posix())], "dirty")
+        self.assertEqual(skipped[("worktree", staged.as_posix())], "dirty")
+        self.assertEqual(skipped[("worktree", untracked.as_posix())], "dirty")
+        self.assertEqual(skipped[("worktree", locked.as_posix())], "locked")
+        self.assertEqual(skipped[("worktree", recent.as_posix())], "recent_activity")
+        self.assertEqual(sorted(w["path"] for w in body["worktrees"]), sorted([offered.as_posix(), unmerged.as_posix()]))
 
     def test_the_activity_guard_is_seven_days(self):
         # Arrange
@@ -641,8 +641,8 @@ class NeverOfferedTest(CleanupCase):
         # Act
         body = self.preview()
         # Assert
-        self.assertEqual(self.skipped(body)[("worktree", str(young))], "recent_activity")
-        self.assertEqual([w["path"] for w in body["worktrees"]], [str(old)])
+        self.assertEqual(self.skipped(body)[("worktree", young.as_posix())], "recent_activity")
+        self.assertEqual([w["path"] for w in body["worktrees"]], [old.as_posix()])
 
     def test_an_unselectable_item_is_skipped_and_left_alone_on_apply(self):
         # Arrange
@@ -673,7 +673,7 @@ class DockerGuardTest(CleanupCase):
         # Act
         body = self.preview()
         # Assert
-        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "docker_stack_running")
+        self.assertEqual(self.skipped(body)[("worktree", wt.as_posix())], "docker_stack_running")
         self.assertEqual(body["worktrees"], [])
         self.assertEqual(body["docker"], {"checked": True, "reason": None})
 
@@ -685,7 +685,7 @@ class DockerGuardTest(CleanupCase):
         # Act
         body = self.preview()
         # Assert
-        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "docker_stack_running")
+        self.assertEqual(self.skipped(body)[("worktree", wt.as_posix())], "docker_stack_running")
 
     def test_a_stopped_stack_does_not_block(self):
         # Arrange
@@ -695,7 +695,7 @@ class DockerGuardTest(CleanupCase):
         # Act
         body = self.preview()
         # Assert
-        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
+        self.assertEqual([w["path"] for w in body["worktrees"]], [wt.as_posix()])
 
     def test_no_engine_means_unchecked_but_offered(self):
         # Arrange
@@ -705,7 +705,7 @@ class DockerGuardTest(CleanupCase):
         body = self.preview()
         # Assert
         self.assertEqual(body["docker"], {"checked": False, "reason": "not_installed"})
-        self.assertEqual([w["path"] for w in body["worktrees"]], [str(wt)])
+        self.assertEqual([w["path"] for w in body["worktrees"]], [wt.as_posix()])
 
     def test_an_engine_that_times_out_or_cannot_list_skips_the_worktree(self):
         # Arrange
@@ -717,7 +717,7 @@ class DockerGuardTest(CleanupCase):
                 # Act
                 body = self.preview()
                 # Assert
-                self.assertEqual(self.skipped(body)[("worktree", str(wt))], "docker_unchecked")
+                self.assertEqual(self.skipped(body)[("worktree", wt.as_posix())], "docker_unchecked")
                 self.assertEqual(body["docker"], {"checked": False, "reason": reason})
 
 
@@ -1164,7 +1164,7 @@ class WorktreeSafetyTest(CleanupCase):
         result = self.apply(worktree=[wt])
         # Assert
         item = body["worktrees"][0]
-        self.assertEqual(item["path"], str(wt))
+        self.assertEqual(item["path"], wt.as_posix())
         self.assertEqual(sorted(item["ignored_files"]), [".env", "key.pem", "storage/logs/"])
         self.assertEqual((item["ignored_count"], item["ignored_truncated"]), (3, False))
         self.assertNotIn("has_ignored_files", [s["reason"] for s in body["skipped"]])
@@ -1204,7 +1204,7 @@ class WorktreeSafetyTest(CleanupCase):
             item = self.preview()["worktrees"][0]
         # Assert
         self.assertTrue(item["ignored_truncated"])
-        self.assertEqual(item["path"], str(wt))
+        self.assertEqual(item["path"], wt.as_posix())
 
     # [spec:git-cleanup#S5]
     def test_secret_looking_ignored_names_come_before_the_listing_cap(self):
@@ -1298,7 +1298,7 @@ class WorktreeSafetyTest(CleanupCase):
         body = self.preview()
         # Assert
         self.assertEqual(body["worktrees"], [])
-        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "dirty")
+        self.assertEqual(self.skipped(body)[("worktree", wt.as_posix())], "dirty")
 
     def test_a_relative_worktree_value_is_rejected(self):
         # Arrange
@@ -1392,7 +1392,7 @@ class ReviewFixesTest(CleanupCase):
         # Act
         body = self.preview()
         # Assert
-        self.assertEqual(self.skipped(body)[("worktree", str(wt))], "recent_activity")
+        self.assertEqual(self.skipped(body)[("worktree", wt.as_posix())], "recent_activity")
 
     def test_apply_refuses_when_activity_appears_after_the_preview(self):
         # Arrange
