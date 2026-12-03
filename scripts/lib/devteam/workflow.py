@@ -34,6 +34,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import stat
 import sys
 import threading
@@ -149,6 +150,57 @@ _REPOSITORY = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 def _now():
     """Epoch seconds, the form the task-board records and the app already use."""
     return int(time.time())
+
+
+#: Where a command in a workflow keeps its working files (interaction-patterns § Unattended Run).
+#: Inside the project, so every provider's sandbox can write it, and git-ignored by `bind`.
+SCRATCH_DIR = ".devteam-tmp"
+
+
+def _writable_and_retry(function, target, _info):
+    # A read-only entry (a copied template, a tool's output) stops `rmtree` on Windows.
+    os.chmod(target, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if os.path.isdir(target) else 0))
+    function(target)
+
+
+def _scratch_is_tracked(root):
+    """Whether git tracks anything under the scratch path: then it is the project's own content."""
+    from . import project_step
+
+    try:
+        res = project_step._git(Path(root), "ls-files", "-z", "--", SCRATCH_DIR)
+    except (DevteamError, OSError):
+        return False
+    return res.returncode == 0 and bool((res.stdout or "").strip("\0").strip())
+
+
+def clear_scratch(root):
+    """Remove the project's scratch directory before and after each step, whatever its outcome, and
+    when the run ends. A symlink or a junction in its place is removed itself, never followed.
+
+    Returns ``"cleared"`` when nothing is left, ``"tracked"`` when git tracks content there (the
+    project's own files, left alone), ``"failed"`` when something could not be removed."""
+    from .bind import require_inside
+
+    path = Path(root) / SCRATCH_DIR
+    try:
+        if not os.path.lexists(str(path)):
+            return "cleared"
+        if _scratch_is_tracked(root):
+            return "tracked"
+        require_inside(path, Path(root), "scratch directory")
+        if paths.is_link(path):
+            paths.remove_link(path)
+        elif path.is_dir():
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(path, onexc=_writable_and_retry)
+            else:
+                shutil.rmtree(path, onerror=_writable_and_retry)
+        else:
+            path.unlink()
+    except (DevteamError, OSError):
+        return "failed"
+    return "cleared"
 
 
 def default_seams():
@@ -977,11 +1029,31 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
                           "stdin-closed": "interrupted"}[reason]
         data["finished_at"] = _now()
         record.save()
+        # A run stopped between steps skipped the step-end clear; nothing is left behind either way.
+        clear_scratch(root)
         emit({"event": "end", "reason": reason, "failed_step": failed_step})
         return {"reason": reason, "failed_step": failed_step, "run_id": data["run_id"]}
 
+    scratch_tracked_warned = []
+
+    def tidy(tagged):
+        """Clear the scratch directory and say so on the step when it could not be done."""
+        outcome = clear_scratch(root)
+        if outcome == "failed":
+            tagged({"event": "activity", "level": "warn",
+                    "message": "The working files in {}/ could not be removed.".format(SCRATCH_DIR)})
+        elif outcome == "tracked" and not scratch_tracked_warned:
+            scratch_tracked_warned.append(True)
+            tagged({"event": "activity", "level": "warn",
+                    "message": "{}/ holds files git tracks, so the workflow leaves it alone; working files "
+                               "written there stay in the project.".format(SCRATCH_DIR)})
+
     for entry in data["steps"]:
         if entry["status"] == "done":
+            # A resumed run reports what an earlier run finished, so a client that starts from this
+            # stream's `run` event still shows each step's time.
+            emit({"event": "step", "step": entry["id"], "status": "done", "started_at": entry.get("started_at"),
+                  "finished_at": entry.get("finished_at"), "message": entry.get("message")})
             continue
         if should_stop():
             return finish("stdin-closed")
@@ -1000,6 +1072,9 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         def tagged(event, step_id=entry["id"]):
             emit(dict(event, step=step_id))
 
+        # Before the step too: a run killed mid-step left its drafts, and a new session must not
+        # take them for its own.
+        tidy(tagged)
         status, message = "done", None
         try:
             if step["kind"] == "builtin":
@@ -1024,6 +1099,7 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             message = message or "The run was stopped."
         entry.update(status=status, finished_at=_now(), message=message)
         record.save()
+        tidy(tagged)
         emit({"event": "step", "step": entry["id"], "status": status, "started_at": entry["started_at"],
               "finished_at": entry["finished_at"], "message": message})
         if status == "interrupted":

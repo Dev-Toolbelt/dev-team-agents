@@ -1158,6 +1158,116 @@ class ResumeAndRecordTest(StoreTestCase):
         self.assertEqual(running, ["logo-kit", "design-system", "og-image", "layouts", "approval"])
         self.assertEqual(workflow.status(self.root)["run"]["status"], "needs-input")
 
+    def test_resume_reports_the_times_of_the_steps_an_earlier_run_finished(self):
+        seams = self.new_seams(results={"logo-kit": {"status": "failed", "message": "x"}})
+        workflow.run(self.root, "static-site", **self.kwargs(seams, []))
+        stored = {s["id"]: s for s in workflow.status(self.root)["run"]["steps"]}
+
+        events = []
+        seams2 = self.new_seams()
+        seams2.has_commits, seams2.origin = True, "acme/site"
+        workflow.run(self.root, "static-site", **self.kwargs(seams2, events, inputs=None, resume=True))
+        done = [e for e in events if e["event"] == "step" and e["status"] == "done"]
+        earlier = ["project", "briefing", "seo-guide", "content-map"]
+        self.assertEqual([e["step"] for e in done[:4]], earlier)
+        for event in done[:4]:
+            self.assertEqual((event["started_at"], event["finished_at"], event["message"]),
+                             (stored[event["step"]]["started_at"], stored[event["step"]]["finished_at"],
+                              stored[event["step"]]["message"]))
+        # Reported before any step runs again, right after the `run` event.
+        first_running = next(i for i, e in enumerate(events) if e["event"] == "step" and e["status"] == "running")
+        self.assertLess(events.index(done[3]), first_running)
+
+    def test_the_scratch_directory_is_removed_after_every_step(self):
+        scratch = self.root / workflow.SCRATCH_DIR
+        seen = {}
+
+        def leave_files(command):
+            def write(_cwd):
+                if command == "seo-guide":
+                    seen["left by brief"] = scratch.exists()
+                (scratch / command / "chk").mkdir(parents=True, exist_ok=True)
+                draft = scratch / command / "chk" / "draft.svg"
+                draft.write_text("<svg/>")
+                draft.chmod(0o444)  # read-only: the clear must still remove it
+                seen[command] = True
+            return write
+
+        seams = self.new_seams(mutate={c: leave_files(c) for c in ("brief", "seo-guide", "logo-kit")},
+                               results={"logo-kit": {"status": "failed", "message": "x"}})
+        events = []
+        workflow.run(self.root, "static-site", **self.kwargs(seams, events))
+        self.assertTrue(seen.get("brief") and seen.get("seo-guide") and seen.get("logo-kit"), seen)
+        self.assertIs(seen["left by brief"], False, "a done step's working files are gone before the next step")
+        self.assertFalse(scratch.exists(), "a failed step leaves no working files either")
+        self.assertFalse([e for e in events if e["event"] == "activity" and "could not be removed" in e["message"]])
+
+    def test_a_scratch_directory_that_cannot_be_removed_is_reported_on_the_step(self):
+        seams = self.new_seams(mutate={"brief": lambda _cwd: (self.root / workflow.SCRATCH_DIR).mkdir()})
+        events = []
+        real_rmtree = workflow.shutil.rmtree
+
+        def busy(path, *args, **kwargs):
+            if Path(path).name == workflow.SCRATCH_DIR:
+                raise OSError("busy")
+            return real_rmtree(path, *args, **kwargs)
+
+        with mock.patch.object(workflow.shutil, "rmtree", side_effect=busy):
+            workflow.run(self.root, "static-site", **self.kwargs(seams, events))
+        warned = [i for i, e in enumerate(events) if e["event"] == "activity" and "could not be removed" in e["message"]]
+        self.assertTrue(warned)
+        first = events[warned[0]]
+        self.assertEqual((first["step"], first["level"]), ("briefing", "warn"))
+        ended = next(i for i, e in enumerate(events)
+                     if e["event"] == "step" and e["step"] == "briefing" and e["status"] != "running")
+        self.assertLess(warned[0], ended, "the warning is reported before the step's closing event")
+
+    def test_a_symlinked_scratch_directory_is_unlinked_never_followed(self):
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        (outside / "keep.txt").write_text("keep")
+        self.root.mkdir(parents=True)
+        (self.root / workflow.SCRATCH_DIR).symlink_to(outside, target_is_directory=True)
+        self.assertEqual(workflow.clear_scratch(self.root), "cleared")
+        self.assertFalse(os.path.lexists(self.root / workflow.SCRATCH_DIR))
+        self.assertEqual((outside / "keep.txt").read_text(), "keep")
+
+    def test_clearing_a_missing_project_or_scratch_directory_is_a_no_op(self):
+        self.assertEqual(workflow.clear_scratch(self.tmp / "nowhere"), "cleared")
+        self.root.mkdir(parents=True)
+        self.assertEqual(workflow.clear_scratch(self.root), "cleared")
+
+    def test_a_scratch_directory_git_tracks_is_the_projects_own_and_is_left_alone(self):
+        make_git_project(self.root, name="site")
+        kept = self.root / workflow.SCRATCH_DIR / "notes.md"
+        kept.parent.mkdir()
+        kept.write_text("ours")
+        subprocess.run(["git", "add", "-f", str(kept)], cwd=self.root, check=True, capture_output=True)
+        self.assertEqual(workflow.clear_scratch(self.root), "tracked")
+        self.assertEqual(kept.read_text(), "ours")
+
+    def test_drafts_a_killed_run_left_are_cleared_before_the_step_runs_again(self):
+        seams = self.new_seams(results={"seo-guide": {"status": "failed", "message": "x"}})
+        workflow.run(self.root, "static-site", **self.kwargs(seams, []))
+        # A run killed mid-step never reached its step-end clear: its drafts are still there.
+        stale = self.root / workflow.SCRATCH_DIR / "seo-guide" / "old.md"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("draft")
+        seen = {}
+
+        def look(_cwd):
+            seen["stale draft"] = stale.exists()
+
+        seams2 = self.new_seams(mutate={"seo-guide": look})
+        seams2.has_commits, seams2.origin = True, "acme/site"
+        workflow.run(self.root, "static-site", **self.kwargs(seams2, [], inputs=None, resume=True))
+        self.assertIs(seen["stale draft"], False)
+
+    def test_bind_writes_the_scratch_directory_into_the_managed_gitignore(self):
+        self.binder(self.root)
+        lines = (self.root / ".gitignore").read_text().splitlines()
+        self.assertIn("/" + workflow.SCRATCH_DIR + "/", lines)
+
     def test_resume_takes_provider_and_repository_from_the_record(self):
         seams = self.new_seams(results={"logo-kit": {"status": "failed", "message": "x"}})
         events = []

@@ -1156,6 +1156,8 @@ _add_gitignore ".dev-team-agents/.learn-last-run"
 # Where install-opencode.sh / install-codex.sh --adopt move the files they replace.
 _add_gitignore ".dev-team-agents/quarantine/"
 _add_gitignore ".worktrees/"
+# A workflow command's working files, removed by the engine after each step.
+_add_gitignore "/.devteam-tmp/"
 
 echo "→ .gitignore updated (user-data dir pattern + credentials + worktree-session + learn-last-run + worktrees dir)"
 

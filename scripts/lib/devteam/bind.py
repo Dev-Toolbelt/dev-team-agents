@@ -53,6 +53,8 @@ PROJECT_GITIGNORE_ENTRIES = (
     "devteam-data-*.tar.gz",
     # ADR-0075: the CodeGraph plugin's index is machine-built and regenerable.
     ".codegraph/",
+    # A workflow command's working files (`workflow.SCRATCH_DIR`), removed after each step.
+    "/.devteam-tmp/",
 )
 
 #: Ignore lines that only make sense while a project's memory is still inside it.
