@@ -1452,16 +1452,48 @@ def _git_run(cwd, *args, timeout=300):
     return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
 
 
-def _plain_git(cwd):
-    """``rev-parse --git-dir`` in the plain environment the non-delivery reads use (``project.git_lines``)."""
+def _plain_run(cwd, *args):
+    """``git -C cwd <args>`` in the plain environment the non-delivery reads use (``project.git_lines``): the user's
+    system, global and repository config all apply."""
     env = {k: v for k, v in os.environ.items() if k not in project._GIT_ENV_OVERRIDES}
     env.update(_GIT_LOCALE)
     try:
-        done = subprocess.run(["git", "-C", str(cwd), "rev-parse", "--git-dir"], stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, env=env, timeout=30, check=False)
+        done = subprocess.run(["git", "-C", str(cwd)] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              stdin=subprocess.DEVNULL, env=env, timeout=30, check=False)
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, "", str(exc)
     return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+
+
+def _plain_git(cwd):
+    """``rev-parse --git-dir`` in the plain environment."""
+    return _plain_run(cwd, "rev-parse", "--git-dir")
+
+
+#: The line-ending settings the user's git applies when it compares a worktree with the index (``status``, which
+#: ``_dirty`` uses) and when a merge writes files. Git for Windows' installer sets ``core.autocrlf=true`` in the SYSTEM
+#: config, which the delivery environment does not read: without it a CRLF worktree file looks modified against its LF
+#: index entry and the merge refuses ("Please commit your changes or stash them"). Only these known values are forwarded.
+_LINE_ENDING_VALUES = {"core.autocrlf": ("true", "false", "input"), "core.eol": ("lf", "crlf", "native")}
+
+
+def _line_ending_flags(cwd):
+    """``["-c", "core.autocrlf=<v>", ...]`` for the line-ending settings the user's own git resolves in ``cwd``
+    (system, global and repository config), each only when it is one of git's known values. ``core.autocrlf`` also
+    takes git's boolean synonyms (``yes``, ``on``, ``1``, a bare key): git itself normalises those
+    (``--type=bool``), so what is forwarded is still only ``true``, ``false`` or ``input``."""
+    flags = []
+    for key, allowed in _LINE_ENDING_VALUES.items():
+        code, out, _err = _plain_run(cwd, "config", "--get", key)
+        if code != 0:
+            continue
+        value = out.strip().lower()
+        if key == "core.autocrlf" and value != "input":
+            code, out, _err = _plain_run(cwd, "config", "--type=bool", "--get", key)
+            value = out.strip().lower() if code == 0 else ""
+        if value in allowed:
+            flags += ["-c", "{}={}".format(key, value)]
+    return flags
 
 
 def _refuse_if_git_fails(cwd):
@@ -1553,16 +1585,16 @@ _CONFLICT_IN = re.compile(r"^CONFLICT \([^)]*\):.*?[Mm]erge conflict in (?P<path
 _CONFLICT_DELETED = re.compile(r"^CONFLICT \([^)]*\): (?P<path>.+?) (?:deleted|renamed|added|modified) in ")
 
 
-def _unmerged(cwd, out, err):
+def _unmerged(cwd, out, err, flags=()):
     """``(files, conflicted)`` of a failed merge, from every signal git gives: the unmerged index entries
     (``diff --diff-filter=U``, ``ls-files -u``) and the ``CONFLICT (...)`` lines of the merge's own output.
     ``conflicted`` is true when any of them says conflict, even if no path could be read."""
     found, conflicted = [], False
-    code, diff, _e = _git_run(cwd, "-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U",
+    code, diff, _e = _git_run(cwd, *flags, "-c", "core.quotePath=false", "diff", "--name-only", "--diff-filter=U",
                               timeout=POST_MERGE_TIMEOUT)
     if code == 0:
         found += [f.strip() for f in diff.splitlines() if f.strip()]
-    code, staged, _e = _git_run(cwd, "-c", "core.quotePath=false", "ls-files", "-u", timeout=POST_MERGE_TIMEOUT)
+    code, staged, _e = _git_run(cwd, *flags, "-c", "core.quotePath=false", "ls-files", "-u", timeout=POST_MERGE_TIMEOUT)
     if code == 0:
         found += [ln.split("\t", 1)[1].strip() for ln in staged.splitlines() if "\t" in ln]
     for text in (out, err):
@@ -1616,12 +1648,15 @@ def merge(root, source, branch=None, now=None):
                       hint="Commit or stash them before merging.", entries=len(dirty), branch=target)
     if not _git(cwd, "rev-parse", "--verify", "-q", "{}^{{commit}}".format(source)):
         raise UsageError("no branch or commit {!r}".format(source))
-    code, out, err = _git_run(cwd, "-c", "core.hooksPath=/dev/null", "merge", "--no-verify", "--no-edit", source)
+    # The same line-ending view `_dirty` has (it reads the user's full config), so a worktree it calls clean is one the
+    # merge calls clean too.
+    flags = _line_ending_flags(cwd)
+    code, out, err = _git_run(cwd, *flags, "-c", "core.hooksPath=/dev/null", "merge", "--no-verify", "--no-edit", source)
     if code != 0:
         try:
-            unmerged, conflicted = _unmerged(cwd, out, err)
+            unmerged, conflicted = _unmerged(cwd, out, err, flags)
         finally:
-            _git_run(cwd, "merge", "--abort", timeout=POST_MERGE_TIMEOUT)
+            _git_run(cwd, *flags, "merge", "--abort", timeout=POST_MERGE_TIMEOUT)
         files = [_line(f, CAP_OTHER) for f in unmerged[:MAX_LIST]]
         if files or conflicted:
             raise _refuse(EnvError, "merging {} into {} conflicted and was aborted: {}".format(source, target, ", ".join(files)),
