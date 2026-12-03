@@ -1719,6 +1719,90 @@ class MergeSafetyTest(DeliveryCase):
         self.assertEqual((reason, error.details["files"]), ("merge_conflict", ["README.md"]), msg=str(error))
         self.assertEqual(git(self.root, "status", "--porcelain"), "")
 
+    def crlf_system_config(self):
+        """Git for Windows' installer writes `core.autocrlf=true` to the SYSTEM config: LF in the index, CRLF in the
+        worktree. Delivery git runs without the system config, so this reproduces what a Windows user has, on POSIX.
+        Returns a git helper that sees that config, and patches the environment so the CLI's plain reads do too."""
+        system = self.tmp / "system.gitconfig"
+        system.write_text("[core]\n\tautocrlf = true\n", encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if k != "GIT_CONFIG_NOSYSTEM"}
+        env.update(GIT_CONFIG_SYSTEM=str(system), GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e")
+        patcher = unittest.mock.patch.dict(os.environ, {"GIT_CONFIG_SYSTEM": str(system)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        unset = unittest.mock.patch.dict(os.environ)
+        unset.start()
+        self.addCleanup(unset.stop)
+        os.environ.pop("GIT_CONFIG_NOSYSTEM", None)
+
+        def sgit(*args):
+            return subprocess.run(["git", *args], cwd=str(self.root), env=env, check=True, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE).stdout.decode().strip()
+
+        return sgit
+
+    def crlf_branches(self, sgit, task_first_line, feat_first_line):
+        """`shared.txt` (CRLF in the worktree) on the base, then a task branch and the run branch each editing a line."""
+        sgit("checkout", "-q", self.base)
+        (self.root / "shared.txt").write_bytes(b"a\r\nb\r\nc\r\nd\r\ne\r\nf\r\n")
+        sgit("add", "-A")
+        sgit("commit", "-qm", "shared")
+        sgit("checkout", "-qb", "task/crlf", self.base)
+        (self.root / "shared.txt").write_bytes((task_first_line + "\r\nb\r\nc\r\nd\r\ne\r\nF\r\n").encode())
+        sgit("commit", "-qam", "task")
+        sgit("checkout", "-q", "feat/overnight")
+        sgit("merge", "-q", "--ff-only", self.base)
+        (self.root / "shared.txt").write_bytes((feat_first_line + "\r\nb\r\nc\r\nd\r\ne\r\nf\r\n").encode())
+        sgit("commit", "-qam", "feat")
+        self.run_with(CHOSEN_LABEL)
+
+    def test_a_crlf_worktree_does_not_make_the_merge_refuse_when_the_users_git_has_autocrlf(self):
+        sgit = self.crlf_system_config()
+        self.crlf_branches(sgit, task_first_line="a", feat_first_line="A")
+        self.assertEqual(sgit("status", "--porcelain"), "")
+        result = autopilot.merge(self.root, "task/crlf")
+        self.assertEqual(result["merged"]["into"], "feat/overnight")
+        self.assertEqual(sgit("status", "--porcelain"), "")
+
+    def test_a_real_conflict_in_a_crlf_worktree_is_still_a_merge_conflict(self):
+        sgit = self.crlf_system_config()
+        self.crlf_branches(sgit, task_first_line="X", feat_first_line="A")
+        reason, error = self.reason(autopilot.merge, self.root, "task/crlf")
+        self.assertEqual((reason, error.details["files"]), ("merge_conflict", ["shared.txt"]), msg=str(error))
+        self.assertEqual(sgit("status", "--porcelain"), "")
+
+    def test_only_known_line_ending_values_are_forwarded_to_the_merge(self):
+        """Real git resolves the values; the repository config decides both keys, so the system config of the machine
+        (Git for Windows sets `core.autocrlf=true` there) never changes the exact list expected."""
+        config = Path(self.root) / git(self.root, "rev-parse", "--git-path", "config")
+        original = config.read_text(encoding="utf-8")
+        self.addCleanup(config.write_text, original, encoding="utf-8")
+        cases = (
+            ("autocrlf = true", "eol = crlf", ["-c", "core.autocrlf=true", "-c", "core.eol=crlf"]),
+            ("autocrlf = INPUT", "eol = LF", ["-c", "core.autocrlf=input", "-c", "core.eol=lf"]),
+            ("autocrlf = false", "eol = native", ["-c", "core.autocrlf=false", "-c", "core.eol=native"]),
+            ("autocrlf = yes", "eol = lf", ["-c", "core.autocrlf=true", "-c", "core.eol=lf"]),
+            ("autocrlf = On", "eol = lf", ["-c", "core.autocrlf=true", "-c", "core.eol=lf"]),
+            ("autocrlf = 1", "eol = lf", ["-c", "core.autocrlf=true", "-c", "core.eol=lf"]),
+            ("autocrlf = off", "eol = lf", ["-c", "core.autocrlf=false", "-c", "core.eol=lf"]),
+            ("autocrlf", "eol = lf", ["-c", "core.autocrlf=true", "-c", "core.eol=lf"]),
+            ("autocrlf = maybe", "eol = lf", ["-c", "core.eol=lf"]),
+            ("autocrlf = !touch x", "eol = $(id)", []),
+            ("autocrlf = true", "eol = sideways", ["-c", "core.autocrlf=true"]),
+        )
+        for autocrlf, eol, expected in cases:
+            with self.subTest(autocrlf=autocrlf, eol=eol):
+                config.write_text("{}\n[core]\n\t{}\n\t{}\n".format(original, autocrlf, eol), encoding="utf-8")
+                self.assertEqual(autopilot._line_ending_flags(self.root), expected)
+
+    def test_nothing_is_forwarded_when_no_line_ending_setting_exists(self):
+        empty = self.tmp / "empty.gitconfig"
+        empty.write_text("", encoding="utf-8")
+        with unittest.mock.patch.dict(os.environ, {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": str(empty),
+                                                   "HOME": str(self.tmp)}):
+            self.assertEqual(autopilot._line_ending_flags(self.root), [])
+
     def test_a_conflict_in_a_non_ascii_path_is_named_once(self):
         name = "a\u00e7\u00e3o.md"
         git(self.root, "checkout", "-qb", "task/clash", self.base)
