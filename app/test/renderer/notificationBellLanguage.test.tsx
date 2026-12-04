@@ -53,7 +53,7 @@ async function open(initial: AppLanguageState) {
       <NotificationBell onOpenProject={vi.fn()} onIntent={vi.fn()} onOpenSettings={vi.fn()} />
     </LanguageProvider>,
   );
-  await userEvent.setup().click(await screen.findByRole('button', { name: /notifications/i }));
+  await userEvent.setup().click(await screen.findByRole('button', { name: /notifica/i }));
   return (s: AppLanguageState) => act(() => emit(s));
 }
 

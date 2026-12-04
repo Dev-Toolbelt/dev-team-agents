@@ -136,8 +136,8 @@ describe('bell catalog and baseline [spec:app-interface-translation#S10]', () =>
 
   it('no longer lists NotificationBell.tsx in the shell baseline entry while the other shell paths remain', async () => {
     const { readFileSync } = await import('node:fs');
-    const { join } = await import('node:path');
-    const baseline = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'i18n-baseline.json'), 'utf8')) as {
+    const path = await import('node:path');
+    const baseline = JSON.parse(readFileSync(path.join(import.meta.dirname, '..', '..', 'i18n-baseline.json'), 'utf8')) as {
       areas: Record<string, string[]>;
     };
     expect(baseline.areas.shell).not.toContain('src/renderer/NotificationBell.tsx');

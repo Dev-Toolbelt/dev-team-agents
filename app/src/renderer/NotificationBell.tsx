@@ -14,6 +14,7 @@ import type {
 import { APP_TITLE, MACHINE_CODES, notificationClick } from '../shared/notificationActions.js';
 import { notificationText } from '../shared/notificationText.js';
 import { formatDate, regionalLocale } from './i18n/format.js';
+import type { Translate } from '../shared/i18n/index.js';
 import { useT } from './i18n/LanguageProvider.js';
 
 const EMPTY: NotificationFeed = { status: 'starting', detail: null, items: [], unread: 0, paused: false };
@@ -30,16 +31,23 @@ const LEVEL_TONE: Readonly<Record<NotificationLevel, string>> = {
   critical: 'text-destructive',
 };
 
-const LEVEL_WORD: Readonly<Record<NotificationLevel, string>> = {
-  info: 'Info',
-  warning: 'Warning',
-  critical: 'Critical',
+type WordKey =
+  | 'bell.level.info'
+  | 'bell.level.warning'
+  | 'bell.level.critical'
+  | 'bell.level.updateAvailable'
+  | 'bell.level.updated';
+
+const LEVEL_WORD: Readonly<Record<NotificationLevel, WordKey>> = {
+  info: 'bell.level.info',
+  warning: 'bell.level.warning',
+  critical: 'bell.level.critical',
 };
 
 interface Presentation {
   readonly icon: typeof Info;
   readonly tone: string;
-  readonly word: string;
+  readonly word: WordKey;
 }
 
 const INFORMATIVE_TONE = 'text-sky-600 dark:text-sky-400';
@@ -49,8 +57,8 @@ const INFORMATIVE_TONE = 'text-sky-600 dark:text-sky-400';
  * but gets its own icon and word so it reads as news about the install.
  */
 const CODE_PRESENTATION: Readonly<Record<string, Presentation>> = {
-  'update.available': { icon: CircleArrowUp, tone: INFORMATIVE_TONE, word: 'Update available' },
-  'update.applied': { icon: CircleCheck, tone: INFORMATIVE_TONE, word: 'Updated' },
+  'update.available': { icon: CircleArrowUp, tone: INFORMATIVE_TONE, word: 'bell.level.updateAvailable' },
+  'update.applied': { icon: CircleCheck, tone: INFORMATIVE_TONE, word: 'bell.level.updated' },
 };
 
 function presentation(item: AppNotification): Presentation {
@@ -108,8 +116,13 @@ export function NotificationBell({
     window.devteam.markNotificationsRead().then(setFeed).catch(() => undefined);
   }, [open]);
 
+  const t = useT();
   const label =
-    feed.unread > 0 ? `Notifications, ${feed.unread} new` : feed.paused ? 'Notifications, paused' : 'Notifications';
+    feed.unread > 0
+      ? t('bell.label.unread', { count: feed.unread })
+      : feed.paused
+        ? t('bell.label.paused')
+        : t('bell.label');
   const BellIcon = feed.paused ? BellOff : Bell;
 
   return (
@@ -127,15 +140,15 @@ export function NotificationBell({
           ) : null}
         </Button>
       </PopoverTrigger>
-      <PopoverContent aria-label="Notifications">
+      <PopoverContent aria-label={t('bell.label')}>
         <div className="flex items-center justify-between border-b px-4 py-3">
-          <h2 className="text-sm font-semibold">Notifications</h2>
+          <h2 className="text-sm font-semibold">{t('bell.label')}</h2>
           <StreamStatus feed={feed} />
         </div>
 
         {feed.items.length === 0 ? (
           <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-            Nothing yet. Notices from your agent sessions appear here and as system notifications.
+            {t('bell.empty')}
           </p>
         ) : (
           <ul className="max-h-80 divide-y overflow-auto">
@@ -165,7 +178,7 @@ export function NotificationBell({
               onOpenSettings();
             }}
           >
-            Notification settings
+            {t('bell.settings')}
           </Button>
         </div>
       </PopoverContent>
@@ -190,10 +203,10 @@ function NotificationRow({ item, onOpen }: { item: AppNotification; onOpen: () =
             {/* Inside the app the suffix of the banner title would only repeat its name. */}
             <span className="truncate text-sm font-medium">{MACHINE_CODES.has(item.code) ? APP_TITLE : item.projectName}</span>
             <time className="shrink-0 text-xs text-muted-foreground" dateTime={new Date(item.ts * 1000).toISOString()}>
-              {relativeTime(item.ts)}
+              {relativeTime(item.ts, t)}
             </time>
           </span>
-          <span className="sr-only">{word}: </span>
+          <span className="sr-only">{t(word)}: </span>
           <span className="block text-sm whitespace-pre-line text-muted-foreground">{notificationText(item, t)}</span>
         </span>
       </button>
@@ -202,14 +215,20 @@ function NotificationRow({ item, onOpen }: { item: AppNotification; onOpen: () =
 }
 
 function StreamStatus({ feed }: { feed: NotificationFeed }) {
+  const t = useT();
   if (feed.status === 'live') {
     return (
       <Badge variant="outline" className="text-xs">
-        live
+        {t('bell.status.live')}
       </Badge>
     );
   }
-  const word = feed.status === 'unavailable' ? 'off' : feed.status === 'retrying' ? 'reconnecting' : 'starting';
+  const word =
+    feed.status === 'unavailable'
+      ? t('bell.status.off')
+      : feed.status === 'retrying'
+        ? t('bell.status.reconnecting')
+        : t('bell.status.starting');
   return (
     <Badge variant={feed.status === 'unavailable' ? 'destructive' : 'secondary'} className="text-xs" title={feed.detail ?? undefined}>
       {word}
@@ -217,12 +236,12 @@ function StreamStatus({ feed }: { feed: NotificationFeed }) {
   );
 }
 
-function relativeTime(epochSeconds: number): string {
+function relativeTime(epochSeconds: number, t: Translate): string {
   const seconds = Math.max(0, Math.round(Date.now() / 1000 - epochSeconds));
-  if (seconds < 60) return 'just now';
+  if (seconds < 60) return t('bell.time.now');
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 60) return t('bell.time.minutes', { count: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return t('bell.time.hours', { count: hours });
   return formatDate(epochSeconds * 1000, regionalLocale());
 }

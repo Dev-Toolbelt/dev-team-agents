@@ -1,5 +1,43 @@
-/** The shell screens' text. Portuguese is empty until its sprint fills it; the translator shows English meanwhile. */
+/** The shell screens' text. An empty `ptBR` value falls back to the `en` text. */
 
-export const en = {} as const;
+export const en = {
+  'bell.label': 'Notifications',
+  'bell.label.paused': 'Notifications, paused',
+  'bell.label.unread.one': 'Notifications, {count} new',
+  'bell.label.unread.other': 'Notifications, {count} new',
+  'bell.empty': 'Nothing yet. Notices from your agent sessions appear here and as system notifications.',
+  'bell.settings': 'Notification settings',
+  'bell.status.live': 'live',
+  'bell.status.off': 'off',
+  'bell.status.reconnecting': 'reconnecting',
+  'bell.status.starting': 'starting',
+  'bell.level.info': 'Info',
+  'bell.level.warning': 'Warning',
+  'bell.level.critical': 'Critical',
+  'bell.level.updateAvailable': 'Update available',
+  'bell.level.updated': 'Updated',
+  'bell.time.now': 'just now',
+  'bell.time.minutes': '{count} min ago',
+  'bell.time.hours': '{count} h ago',
+} as const;
 
-export const ptBR: Record<keyof typeof en, string> = {};
+export const ptBR: Record<keyof typeof en, string> = {
+  'bell.label': 'Notificações',
+  'bell.label.paused': 'Notificações, pausadas',
+  'bell.label.unread.one': 'Notificações, {count} nova',
+  'bell.label.unread.other': 'Notificações, {count} novas',
+  'bell.empty': 'Nada por aqui ainda. Os avisos das suas sessões de agente aparecem aqui e como notificações do sistema.',
+  'bell.settings': 'Configurações de notificações',
+  'bell.status.live': 'ao vivo',
+  'bell.status.off': 'desligado',
+  'bell.status.reconnecting': 'reconectando',
+  'bell.status.starting': 'iniciando',
+  'bell.level.info': 'Informação',
+  'bell.level.warning': 'Aviso',
+  'bell.level.critical': 'Crítico',
+  'bell.level.updateAvailable': 'Atualização disponível',
+  'bell.level.updated': 'Atualizado',
+  'bell.time.now': 'agora há pouco',
+  'bell.time.minutes': '{count} min atrás',
+  'bell.time.hours': '{count} h atrás',
+};
