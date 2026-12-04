@@ -2,8 +2,8 @@
 
 **Goal**: Portuguese is enabled for every user in a single release, documented in both READMEs.
 **Started**: 2026-12-04 18:00
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 19:12
+**Time spent**: 0d 1h 12m
 **Runs with**: none
 **Agents**: `frontend-developer`, `technical-writer`
 
@@ -33,10 +33,10 @@
 **Covers**: S13
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract step 5
 **Depends on**: TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011, TASK-012, TASK-013, TASK-016, TASK-017, TASK-020, TASK-021, TASK-022, TASK-023
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-04 18:50
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 19:12
+**Time spent**: 0d 0h 22m
 
 **Description**:
 Confirm the completeness baseline is empty and the check passes, then set `APP_LANGUAGE_ENABLED` to true. From this release the App language setting is shown and Auto, English and Português (Brasil) apply to every user, the Account area and agent catalog included.
