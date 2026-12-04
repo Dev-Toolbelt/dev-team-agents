@@ -24,7 +24,7 @@ export const APP_LANGUAGE_CHOICES: readonly AppLanguageChoice[] = ['auto', 'en',
 export type UiLanguage = 'en' | 'pt-BR';
 
 /** Build-time launch lock: while false the interface stays English whatever the choice. */
-export const APP_LANGUAGE_ENABLED = false;
+export const APP_LANGUAGE_ENABLED = true;
 
 type EnglishTables =
   & typeof about.en & typeof account.en & typeof board.en & typeof catalog.en

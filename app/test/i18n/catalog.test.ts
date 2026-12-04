@@ -19,8 +19,8 @@ afterEach(() => {
 });
 
 describe('launch lock [spec:app-language-setting#S12]', () => {
-  it('ships disabled', () => {
-    expect(APP_LANGUAGE_ENABLED).toBe(false);
+  it('ships enabled once Portuguese launches [spec:app-language-setting#S13]', () => {
+    expect(APP_LANGUAGE_ENABLED).toBe(true);
   });
 
   it.each([
