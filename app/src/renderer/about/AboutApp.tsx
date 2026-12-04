@@ -4,11 +4,10 @@ import { CheckCircle2, ChevronDown, CircleAlert, Download, ExternalLink, LoaderC
 import { Button } from '@/components/ui/button';
 import logo from '../logo/logo-principal-dark-mono-branca.png';
 import { useT } from '../i18n/LanguageProvider.js';
-import type { AboutBridge, AboutFactsView, AboutUpdateState } from '../../shared/about.js';
+import { DISPLAY_NAME as APP_NAME, type AboutBridge, type AboutFactsView, type AboutUpdateState } from '../../shared/about.js';
 import type { Translate } from '../../shared/i18n/index.js';
 
-/** The product name, kept as written in every language. */
-const APP_NAME = 'Dev Team Agents';
+type LocalError = 'about.errorService' | 'about.errorCheck' | 'about.errorDownload' | 'about.errorInstall';
 
 type Action = 'check' | 'download' | 'install' | 'link' | null;
 type AboutLink = 'release' | 'acknowledgments' | 'privacy';
@@ -18,11 +17,15 @@ export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutB
   const heading = useRef<HTMLHeadingElement>(null);
   const updateCard = useRef<HTMLElement>(null);
   const [facts, setFacts] = useState<AboutFactsView | null>(null);
-  const [state, setState] = useState<AboutUpdateState>({ kind: 'checking' });
+  const [updateState, setUpdateState] = useState<AboutUpdateState>({ kind: 'checking' });
+  const [localError, setLocalError] = useState<LocalError | null>(null);
+  const state: AboutUpdateState = localError === null ? updateState : { kind: 'error', message: t(localError) };
+  const setState = (next: AboutUpdateState) => { setLocalError(null); setUpdateState(next); };
   const [action, setAction] = useState<Action>(null);
   const [announceError, setAnnounceError] = useState(false);
   const requestedCheck = useRef(false);
 
+  // Runs once per bridge, at mount: it only starts the first check and reads facts; texts are translated at render.
   useEffect(() => {
     let active = true;
     let receivedUpdateEvent = false;
@@ -42,7 +45,7 @@ export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutB
         if (nextState.kind !== 'downloading' && nextState.kind !== 'ready' && nextState.kind !== 'restarting') void check();
       })
       .catch(() => {
-        if (active && !receivedUpdateEvent) setState({ kind: 'error', message: t('about.errorService') });
+        if (active && !receivedUpdateEvent) setLocalError('about.errorService');
       });
     return () => {
       active = false;
@@ -60,7 +63,7 @@ export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutB
       setState(await bridge.checkForAppUpdate());
     } catch {
       setAnnounceError(userInitiated);
-      setState({ kind: 'error', message: t('about.errorCheck') });
+      setLocalError('about.errorCheck');
     } finally {
       setAction(null);
     }
@@ -73,7 +76,7 @@ export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutB
       setState(await bridge.downloadAppUpdate());
     } catch {
       setAnnounceError(true);
-      setState({ kind: 'error', message: t('about.errorDownload') });
+      setLocalError('about.errorDownload');
     } finally {
       setAction(null);
     }
@@ -86,7 +89,7 @@ export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutB
       setState(await bridge.installAppUpdate());
     } catch {
       setAnnounceError(true);
-      setState({ kind: 'error', message: t('about.errorInstall') });
+      setLocalError('about.errorInstall');
       setAction(null);
     }
   }

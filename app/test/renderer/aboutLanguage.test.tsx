@@ -179,3 +179,16 @@ describe('About language change in place [spec:app-native-surfaces-translation#S
     expect(screen.getByRole('heading', { name: 'Version 0.8.0 is available' })).toBe(heading);
   });
 });
+
+describe('About local error follows a language change [spec:app-native-surfaces-translation#S7]', () => {
+  it('re-translates a message the window wrote, and leaves updater text as received', async () => {
+    const { view, emitState, emitLanguage } = setup({ kind: 'current', version: '0.7.0' }, { fail: 'check' });
+    view(lang('en'));
+    expect(await screen.findByText('Could not check for updates. Try again.')).toBeVisible();
+    emitLanguage(lang('pt-BR'));
+    expect(screen.getByText('Não foi possível verificar as atualizações. Tente de novo.')).toBeVisible();
+    emitState({ kind: 'error', message: 'ECONNRESET at 10.0.0.1' });
+    emitLanguage(lang('en'));
+    expect(screen.getByText('ECONNRESET at 10.0.0.1')).toBeVisible();
+  });
+});

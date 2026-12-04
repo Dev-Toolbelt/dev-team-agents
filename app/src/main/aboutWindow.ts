@@ -1,10 +1,9 @@
 import type { BrowserWindow, BrowserWindowConstructorOptions } from 'electron';
 
-import { ABOUT_CHANNELS, type AboutUpdateState } from '../shared/about.js';
+import { ABOUT_CHANNELS, DISPLAY_NAME, type AboutUpdateState } from '../shared/about.js';
 import type { Translate } from '../shared/i18n/index.js';
 import type { RendererTarget } from './security.js';
 
-const APP_NAME = 'Dev Team Agents';
 
 export interface AboutWindowDependencies {
   readonly createWindow: (options: BrowserWindowConstructorOptions) => BrowserWindow;
@@ -36,7 +35,7 @@ export class AboutWindow {
       height: 600,
       minWidth: 560,
       minHeight: 500,
-      title: this.dependencies.translate()('about.title', { app: APP_NAME }),
+      title: this.dependencies.translate()('about.title', { app: DISPLAY_NAME }),
       show: false,
       resizable: true,
       webPreferences: {
@@ -63,7 +62,7 @@ export class AboutWindow {
 
   /** Sets an open window's title from the current language; does nothing when none is open. */
   public retitle(): void {
-    if (this.value !== null && !this.value.isDestroyed()) this.value.setTitle(this.dependencies.translate()('about.title', { app: APP_NAME }));
+    if (this.value !== null && !this.value.isDestroyed()) this.value.setTitle(this.dependencies.translate()('about.title', { app: DISPLAY_NAME }));
   }
 
   public target(): RendererTarget { return this.dependencies.target; }

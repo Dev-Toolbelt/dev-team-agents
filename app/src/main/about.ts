@@ -12,8 +12,7 @@
 
 import type { CliResolution, CliSource } from '../shared/api.js';
 
-/** What the user sees in every menu, title and About panel. Not the package or bundle id. */
-export const DISPLAY_NAME = 'Dev Team Agents';
+export { DISPLAY_NAME } from '../shared/about.js';
 
 /**
  * `appId` in `electron-builder.yml`, which a test keeps equal. Windows files a toast under
