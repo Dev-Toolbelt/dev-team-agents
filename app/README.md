@@ -56,7 +56,7 @@ When the app opens for the first time, or when no projects are bound yet, it wal
 
 After sign-in that is three clicks: folder, confirm, start. Finishing writes `onboardingCompleted` to the app settings.
 
-After the first task completes, **Advanced settings** appears: bind mode, worktree preference, notifications, and language.
+After the first task completes, **Advanced settings** appears: bind mode, worktree preference, notifications, and Conversation language, the language the agents reply in. It is not the app's language; that is set in Settings.
 
 ## New project (ADR-0073)
 
@@ -212,8 +212,9 @@ the unconfirmed account. Fields are validated on submit with the CLI's own rules
 (`src/shared/accountRules.ts`); failures are generic sentences chosen from the CLI's
 `details.reason`, never its text (which carries the address), and never say whether an address is
 registered. A browser sign-in or link, a sign-up and a deletion never run twice at once (a double
-click or a second window is refused). The screens are in English and Brazilian Portuguese, chosen from the OS language
-(`src/renderer/account/strings.ts`).
+click or a second window is refused). The Account screens are in English and Brazilian Portuguese and follow the App language setting in
+Settings, under the App group: Auto follows the operating system's language, and English or Português (Brasil)
+forces one. A text without a translation shows in English (`src/renderer/account/strings.ts`).
 
 ## The app's own data
 
