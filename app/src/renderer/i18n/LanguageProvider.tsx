@@ -13,7 +13,7 @@ const DEFAULT_STATE: AppLanguageState = {
   enabled: false,
 };
 
-const LanguageContext = createContext<AppLanguageState>(DEFAULT_STATE);
+const LanguageContext = createContext<AppLanguageState | null>(null);
 
 type Subscribe = (listener: (state: AppLanguageState) => void) => () => void;
 
@@ -33,14 +33,16 @@ export function LanguageProvider({
   readonly children: ReactNode;
 }) {
   const [state, setState] = useState(initial);
-  const latest = useRef(state);
-  latest.current = state;
-  // Set while rendering so non-hook code called by a child in this same render already sees it.
-  setAppLanguageState(state);
+  const latest = useRef(initial);
 
   useEffect(() => {
+    // Non-hook callers read the store; it is written here and on each change, never while rendering.
     setAppLanguageState(latest.current);
-    const unsubscribe = subscribe(setState);
+    const unsubscribe = subscribe((next) => {
+      latest.current = next;
+      setAppLanguageState(next);
+      setState(next);
+    });
     return () => {
       unsubscribe();
       setAppLanguageState(null);
@@ -51,6 +53,11 @@ export function LanguageProvider({
 }
 
 export function useAppLanguage(): AppLanguageState {
+  return useContext(LanguageContext) ?? DEFAULT_STATE;
+}
+
+/** The provider's state, or `null` outside any provider, for code that has its own fallback. */
+export function useOptionalAppLanguage(): AppLanguageState | null {
   return useContext(LanguageContext);
 }
 

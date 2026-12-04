@@ -72,7 +72,7 @@ export function AppLanguageGroup() {
           {t('preferences.appLanguage.help')}
         </p>
         {problem === null ? null : (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="text-sm break-words whitespace-pre-wrap text-destructive">
             {problem}
           </p>
         )}
