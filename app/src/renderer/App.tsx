@@ -52,7 +52,8 @@ const Skills = lazyScreen(() => import('./screens/Skills.js').then((module) => m
  *
  * The header carries the brand, the menu, the bell and the account. The versions — this
  * app's and the harness's, which Projects compares against — and whether a CLI was found at
- * all sit in the status bar at the bottom, on every screen. "Which `devteam` is this?" —
+ * all sit in the status bar at the bottom, except on the Board, which uses the height and
+ * shows them at the foot of the header menu instead. "Which `devteam` is this?" —
  * path, source, contract, write actions — is answered in full in the platform's native
  * About window (ADR-0011) — see `main/about.ts`.
  */
@@ -70,7 +71,17 @@ export function App() {
   // than left as an endless "Looking for a devteam CLI…".
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadErrorRef = useRef<HTMLDivElement>(null);
-  const [tab, setTab] = useState('projects');
+  const [tab, setTabState] = useState('projects');
+  // The tab the person left last, so a screen that is a way in from another one can lead back to it.
+  const [previousTab, setPreviousTab] = useState<string | null>(null);
+  const tabRef = useRef('projects');
+  const setTab = useCallback((next: string) => {
+    if (tabRef.current !== next) {
+      setPreviousTab(tabRef.current);
+      tabRef.current = next;
+    }
+    setTabState(next);
+  }, []);
   // The Account screen is a page of its own over the tabs, which stay mounted underneath.
   const [profileOpen, setProfileOpen] = useState(false);
   const [profileGroup, setProfileGroup] = useState<string | undefined>(undefined);
@@ -232,7 +243,19 @@ export function App() {
               slot keeps its width while the menu is absent (first run, no CLI), so the logo
               does not jump. */}
           <div className="flex size-9 shrink-0 items-center justify-center self-center" data-slot="nav-menu-slot">
-            {screen === 'tabs' ? <NavMenu items={MENU_ITEMS} current={tab} onSelect={setTab} /> : null}
+            {screen === 'tabs' ? (
+              <NavMenu
+                items={MENU_ITEMS}
+                current={tab}
+                onSelect={setTab}
+                footer={
+                  <>
+                    {build !== null ? <AppVersion version={build.appVersion} /> : null}
+                    <CliLine resolution={resolution} busy={busy} onRetry={() => void load()} hideHarness={false} interactive={false} />
+                  </>
+                }
+              />
+            ) : null}
           </div>
           {/* The lockup with the slogan cropped off, not the symbol and not the full
               composition. The guide warns against the slogan at a size that hurts its
@@ -278,7 +301,7 @@ export function App() {
       {/* `relative` makes this the containing block of anything absolutely positioned inside
           (every `sr-only` text): without it they were placed against the page and stretched
           the body into a second scrollbar. `min-h-0` keeps the flex child inside the window. */}
-      <main className="relative min-h-0 flex-1 overflow-auto px-6 py-5">
+      <main className="relative flex min-h-0 flex-1 flex-col overflow-auto px-6 py-5">
         {build !== null && !build.codeSigned && build.packaged ? <UnsignedBuildNotice /> : null}
 
         {/* Above the no-CLI branch on purpose: a malformed settings file is one reason the
@@ -311,7 +334,7 @@ export function App() {
         ) : (
           <>
             <HandshakeBanner handshake={handshake} />
-            <Tabs value={tab} onValueChange={setTab}>
+            <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col">
               <TabsList>
                 <TabsTrigger value="projects">Projects</TabsTrigger>
                 <TabsTrigger value="board">Board</TabsTrigger>
@@ -332,8 +355,16 @@ export function App() {
               </TabsContent>
               {/* Kept mounted so the live feed keeps streaming; leaving the tab still returns
                   it to the overview (see `Board`). */}
-              <TabsContent value="board" forceMount className="pt-4 data-[state=inactive]:hidden">
-                <Board active={tab === 'board'} />
+              <TabsContent
+                value="board"
+                forceMount
+                className="pt-4 data-[state=active]:flex data-[state=active]:flex-1 data-[state=active]:flex-col data-[state=inactive]:hidden"
+              >
+                <Board
+                  active={tab === 'board'}
+                  backTo={TAB_LABELS[previousTab ?? 'projects'] ?? 'Projects'}
+                  onBack={() => setTab(previousTab !== null && previousTab !== 'board' ? previousTab : 'projects')}
+                />
               </TabsContent>
               {/* Catalog and Global Skills have no trigger in the strip: the header
                   menu selects them through the same `tab` state. Each panel is
@@ -362,13 +393,15 @@ export function App() {
           </>
         )}
       </main>
-      <StatusBar
-        build={build}
-        resolution={resolution}
-        busy={busy}
-        onRetry={() => void load()}
-        hideHarness={screen === 'onboarding'}
-      />
+      {screen === 'tabs' && tab === 'board' ? null : (
+        <StatusBar
+          build={build}
+          resolution={resolution}
+          busy={busy}
+          onRetry={() => void load()}
+          hideHarness={screen === 'onboarding'}
+        />
+      )}
     </div>
   );
 
@@ -485,12 +518,15 @@ function CliLine({
   busy,
   onRetry,
   hideHarness,
+  interactive = true,
 }: {
   resolution: CliResolution | null;
   busy: boolean;
   onRetry: () => void;
   /** The first run shows no harness version: an internal version number means nothing there (ADR-0030 section 3). */
   hideHarness: boolean;
+  /** False inside a menu, where a button could not be reached by keyboard: the retry is left out. */
+  interactive?: boolean;
 }) {
   if (busy || resolution === null) {
     return <span className="text-xs text-muted-foreground">Looking for a devteam CLI…</span>;
@@ -500,9 +536,11 @@ function CliLine({
       <span className="flex items-center gap-2 text-xs text-destructive">
         <CircleAlert className="size-3.5" aria-hidden="true" />
         No devteam CLI found.
-        <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={onRetry}>
-          Look again
-        </Button>
+        {interactive ? (
+          <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={onRetry}>
+            Look again
+          </Button>
+        ) : null}
       </span>
     );
   }

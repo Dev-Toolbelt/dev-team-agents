@@ -1,4 +1,4 @@
-import { Suspense, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
+import { Suspense, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Activity,
   Bot,
@@ -35,6 +35,8 @@ import { Empty, LoadingScreen } from '../Problem.js';
 import { destinationOf, openTaskLink as openLink } from '../taskLinks.js';
 import { LINK_BUTTON_CLASS, PrBadge } from './PrBadge.js';
 import { useOnDeactivate } from '../useOnDeactivate.js';
+import { PageLayout, type PageCrumb } from '../PageLayout.js';
+import { useDragScroll } from '../useDragScroll.js';
 import { NO_TABS, closeTab, moveTab, openTab, pruneTabs, type BoardTabs as TabsState } from '../boardTabs.js';
 import { BoardTabs, panelId, tabId } from './BoardTabs.js';
 import type { BoardCardRef } from './Canvas.js';
@@ -131,7 +133,18 @@ function useNow(clock: () => number, bucketSeconds: number, enabled: boolean, in
  * task. The data is the main process's snapshot of `devteam tasks watch`; this screen only
  * narrows it (period, session, retention) and formats it.
  */
-export function Board({ active = true, clock = Date.now }: { active?: boolean; clock?: () => number }) {
+export function Board({
+  active = true,
+  clock = Date.now,
+  backTo,
+  onBack,
+}: {
+  active?: boolean;
+  clock?: () => number;
+  /** The screen the person came from, and the way back to it, shown from the overview. */
+  backTo?: string;
+  onBack?: () => void;
+}) {
   const [feed, setFeed] = useState<BoardFeed>(EMPTY_FEED);
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   const [settings, setSettings] = useState<BoardSettings>(DEFAULT_SETTINGS);
@@ -141,6 +154,7 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
   const [loadFailed, setLoadFailed] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [projectGone, setProjectGone] = useState(false);
+  const [modes, setModes] = useState<Readonly<Record<string, ProjectMode>>>({});
   const loadFailedRef = useRef(false);
   // The overview only shows whole-minute figures (counts, a period cutoff); the seconds live in the kanban.
   // Its clock runs only while its tab is on show, and re-samples when shown again.
@@ -242,21 +256,47 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
     const pruned = pruneTabs(tabs, new Set(projectsById.keys()));
     if (pruned.tabs === tabs) return;
     setTabs(pruned.tabs);
+    const open = new Set(pruned.tabs.order);
+    setModes((each) => Object.fromEntries(Object.entries(each).filter(([id]) => open.has(id))));
     if (pruned.closedActive) setProjectGone(true);
   }, [tabs, projectsById, loadFailed, feed.status]);
 
+  const activeProject = tabs.active === null ? undefined : openProjects.find((each) => each.project_id === tabs.active);
+  const activeMode: ProjectMode = activeProject === undefined ? 'board' : (modes[activeProject.project_id] ?? 'board');
+  const setMode = (projectId: string, mode: ProjectMode) => setModes((each) => ({ ...each, [projectId]: mode }));
+  const forgetMode = (projectId: string) =>
+    setModes((each) => {
+      if (!(projectId in each)) return each;
+      return Object.fromEntries(Object.entries(each).filter(([id]) => id !== projectId));
+    });
+  const showOverview = () => {
+    setProjectGone(false);
+    setTabs((each) => ({ ...each, active: null }));
+  };
+  const activeName = activeProject === undefined ? '' : boardProjectName(activeProject, shownNames);
+  const trail: PageCrumb[] = [{ label: 'Task board', ...(activeProject === undefined ? {} : { onSelect: showOverview }) }];
+  if (activeProject !== undefined) {
+    trail.push({
+      label: activeName,
+      ...(activeMode === 'canvas' ? { onSelect: () => setMode(activeProject.project_id, 'board') } : {}),
+    });
+    if (activeMode === 'canvas') trail.push({ label: 'Canvas' });
+  }
+  const back =
+    activeProject !== undefined
+      ? { to: 'Overview', onBack: showOverview }
+      : onBack !== undefined
+        ? { to: backTo ?? 'Projects', onBack }
+        : undefined;
+
   return (
-    <section aria-labelledby="board-heading" className="space-y-4">
-      <header className="flex flex-wrap items-baseline justify-between gap-4">
-        <div>
-          <h2 id="board-heading" className="text-base font-semibold">
-            Task board
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            The todo lists your agent sessions keep, across every bound project. Read-only.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+    <PageLayout
+      back={back}
+      trail={trail}
+      description="The todo lists your agent sessions keep, across every bound project. Read-only."
+      fill={activeProject !== undefined && activeMode === 'canvas'}
+      actions={
+        <>
           <label className="text-sm" htmlFor="board-period">
             Period
           </label>
@@ -277,8 +317,9 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
             Refresh
           </Button>
           <BoardSettingsControl settings={settings} onSaved={setSettings} />
-        </div>
-      </header>
+        </>
+      }
+    >
 
       {problem !== null ? (
         <Alert variant="destructive">
@@ -299,8 +340,16 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
               setProjectGone(false);
               setTabs((each) => (id === null ? { ...each, active: null } : openTab(each, id)));
             }}
-            onClose={(id) => setTabs((each) => closeTab(each, id))}
+            onClose={(id) => {
+              setTabs((each) => closeTab(each, id));
+              forgetMode(id);
+            }}
             onMove={(id, toIndex) => setTabs((each) => moveTab(each, id, toIndex))}
+            trailing={
+              activeProject === undefined ? undefined : (
+                <ModeToggle mode={activeMode} onChange={(mode) => setMode(activeProject.project_id, mode)} />
+              )
+            }
           />
           <div role="tabpanel" id={panelId(null)} aria-labelledby={tabId(null)} hidden={tabs.active !== null} className="space-y-4">
             {projectGone && tabs.active === null ? (
@@ -330,10 +379,12 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
                 id={panelId(each.project_id)}
                 aria-labelledby={tabId(each.project_id)}
                 hidden={!shown}
+                className={shown ? 'flex min-h-0 flex-1 flex-col' : undefined}
               >
                 <ProjectPanel
                   project={each}
-                  name={boardProjectName(each, shownNames)}
+                  mode={modes[each.project_id] ?? 'board'}
+                  onModeChange={(mode) => setMode(each.project_id, mode)}
                   period={period}
                   settings={settings}
                   clock={clock}
@@ -344,7 +395,7 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
           })}
         </>
       )}
-    </section>
+    </PageLayout>
   );
 }
 
@@ -696,47 +747,26 @@ interface CardReveal extends BoardCardRef {
  */
 function ProjectPanel({
   project,
-  name,
+  mode,
+  onModeChange,
   period,
   settings,
   clock,
   active,
 }: {
   project: BoardProject;
-  name: string;
+  mode: ProjectMode;
+  onModeChange: (mode: ProjectMode) => void;
   period: Period;
   settings: BoardSettings;
   clock: () => number;
   active: boolean;
 }) {
-  const [mode, setMode] = useState<ProjectMode>('board');
-  const [canvasMounted, setCanvasMounted] = useState(false);
+  const [canvasMounted, setCanvasMounted] = useState(mode === 'canvas');
+  if (mode === 'canvas' && !canvasMounted) setCanvasMounted(true);
   const [reveal, setReveal] = useState<CardReveal | null>(null);
-  const choose = (next: ProjectMode) => {
-    if (next === 'canvas') setCanvasMounted(true);
-    setMode(next);
-  };
   return (
-    <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="text-base font-semibold">{name}</h3>
-        <div role="group" aria-label="View" className="inline-flex rounded-md border bg-muted/40 p-0.5">
-          {(['board', 'canvas'] as const).map((each) => (
-            <button
-              key={each}
-              type="button"
-              aria-pressed={mode === each}
-              onClick={() => choose(each)}
-              className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1 text-sm font-medium focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden ${
-                mode === each ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {each === 'board' ? <Columns3 className="size-4" aria-hidden="true" /> : <Network className="size-4" aria-hidden="true" />}
-              {each === 'board' ? 'Board' : 'Canvas'}
-            </button>
-          ))}
-        </div>
-      </header>
+    <div className={`space-y-4 ${mode === 'canvas' ? 'flex min-h-0 flex-1 flex-col' : ''}`}>
       <div hidden={mode !== 'board'}>
         <HiddenAwareKanban
           project={project}
@@ -748,7 +778,7 @@ function ProjectPanel({
         />
       </div>
       {canvasMounted ? (
-        <div hidden={mode !== 'canvas'}>
+        <div hidden={mode !== 'canvas'} className={mode === 'canvas' ? 'flex min-h-0 flex-1 flex-col' : undefined}>
           {/* Its own boundary: a canvas chunk that fails to load costs the canvas, not the board. */}
           <ErrorBoundary label="The canvas">
             <Suspense fallback={<LoadingScreen what="the canvas" />}>
@@ -760,13 +790,35 @@ function ProjectPanel({
                 active={active && mode === 'canvas'}
                 onShowOnBoard={(card) => {
                   setReveal((was) => ({ ...card, nonce: (was?.nonce ?? 0) + 1 }));
-                  setMode('board');
+                  onModeChange('board');
                 }}
               />
             </Suspense>
           </ErrorBoundary>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** The Board/Canvas switch of the open project, at the right end of the tab strip. */
+function ModeToggle({ mode, onChange }: { mode: ProjectMode; onChange: (mode: ProjectMode) => void }) {
+  return (
+    <div role="group" aria-label="View" className="inline-flex rounded-md border bg-muted/40 p-0.5">
+      {(['board', 'canvas'] as const).map((each) => (
+        <button
+          key={each}
+          type="button"
+          aria-pressed={mode === each}
+          onClick={() => onChange(each)}
+          className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1 text-sm font-medium focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden ${
+            mode === each ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          {each === 'board' ? <Columns3 className="size-4" aria-hidden="true" /> : <Network className="size-4" aria-hidden="true" />}
+          {each === 'board' ? 'Board' : 'Canvas'}
+        </button>
+      ))}
     </div>
   );
 }
@@ -986,11 +1038,6 @@ function Kanban({
   );
 }
 
-/** Padding, in pixels, read from the element's computed style; 0 when unset. */
-function paddingOf(style: CSSStyleDeclaration, side: 'paddingTop' | 'paddingBottom'): number {
-  return parseFloat(style[side]) || 0;
-}
-
 /**
  * Overflow by more than a pixel: fractional widths at some zoom levels leave the scroll and
  * client sizes 1px apart with nothing to scroll.
@@ -999,25 +1046,14 @@ function overflows(scroll: number, client: number): boolean {
   return scroll - client > 1;
 }
 
-/** The nearest ancestor that scrolls vertically: the app shell's `<main>`, or null for the window. */
-function verticalScroller(element: HTMLElement): HTMLElement | null {
-  for (let node = element.parentElement; node !== null; node = node.parentElement) {
-    const { overflowY } = getComputedStyle(node);
-    if (overflowY === 'auto' || overflowY === 'scroll') return node;
-  }
-  return null;
-}
-
 /**
  * One row, like a kanban: the columns never stack. They share the width when it fits and the row
- * scrolls sideways when it does not.
+ * scrolls sideways when it does not; the page scrolls vertically, so a column grows with its cards.
  *
  * - The row is a tab stop only while it overflows, so the arrow keys can scroll it then and it is
  *   not a dead stop when everything is visible.
- * - A column is at most as tall as the visible part of the page's scroller, so once the board is
- *   scrolled into view a whole column, heading included, fits on screen and its cards scroll inside
- *   it. Measured rather than guessed, because the chrome above the board (header, an unsigned-build
- *   notice, filters, the session strip) changes height.
+ * - While it overflows the mouse can drag it sideways (`useDragScroll`); Shift + wheel, touch and
+ *   the arrow keys are untouched.
  * - `relative` makes the row the containing block of the cards' absolutely positioned `sr-only`
  *   text; without it that text escapes the scroller and widens the whole page.
  * - `snap-proximity`, not `mandatory`: a mandatory snap re-snaps when a card's disclosure opens or
@@ -1025,77 +1061,49 @@ function verticalScroller(element: HTMLElement): HTMLElement | null {
  */
 function KanbanRow({ children }: { children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
+  const hintId = useId();
   const [overflowing, setOverflowing] = useState(false);
-  const [columnMax, setColumnMax] = useState<number | null>(null);
-  // A layout effect, so the first paint (and the one after a remount) already has the measured
-  // cap instead of jumping from the fallback.
   useLayoutEffect(() => {
     const element = row.current;
     if (element === null) return undefined;
-    const viewport = verticalScroller(element);
-    const measure = () => {
-      setOverflowing(overflows(element.scrollWidth, element.clientWidth));
-      let visible = window.innerHeight;
-      if (viewport !== null) {
-        const style = getComputedStyle(viewport);
-        visible = viewport.clientHeight - paddingOf(style, 'paddingTop') - paddingOf(style, 'paddingBottom');
-      }
-      // The row's own bottom padding and its horizontal scrollbar, when shown, take height from
-      // the same viewport.
-      const scrollbar = element.offsetHeight - element.clientHeight;
-      const max = Math.floor(visible - paddingOf(getComputedStyle(element), 'paddingBottom') - Math.max(scrollbar, 0));
-      setColumnMax(max > 0 ? max : null);
-    };
+    const measure = () => setOverflowing(overflows(element.scrollWidth, element.clientWidth));
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
-    if (viewport !== null) observer.observe(viewport);
     window.addEventListener('resize', measure);
     return () => {
       observer.disconnect();
       window.removeEventListener('resize', measure);
     };
   }, []);
+  useDragScroll(row, overflowing);
   return (
-    <div
-      ref={row}
-      role="group"
-      aria-label="Kanban columns"
-      tabIndex={overflowing ? 0 : undefined}
-      style={columnMax === null ? undefined : ({ '--kanban-column-max': `${columnMax}px` } as CSSProperties)}
-      className="relative flex min-w-0 snap-x snap-proximity scroll-px-1 items-start gap-4 overflow-x-auto pb-2 focus-visible:rounded-lg focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
-    >
-      {children}
-    </div>
+    <>
+      {overflowing ? (
+        <p id={hintId} className="mb-2 text-xs text-muted-foreground">
+          Hold and drag to scroll the columns · Shift + mouse scroll and the arrow keys still work
+        </p>
+      ) : null}
+      <div
+        ref={row}
+        role="group"
+        aria-label="Kanban columns"
+        tabIndex={overflowing ? 0 : undefined}
+        aria-describedby={overflowing ? hintId : undefined}
+        className={`relative flex min-w-0 snap-x snap-proximity scroll-px-1 items-start gap-4 overflow-x-auto pb-2 focus-visible:rounded-lg focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden ${
+          overflowing ? 'cursor-grab data-[dragging]:cursor-grabbing data-[dragging]:[&_*]:cursor-grabbing' : ''
+        }`}
+      >
+        {children}
+      </div>
+    </>
   );
 }
 
-/**
- * A column's cards, scrolling inside the column. A tab stop only while it overflows, so the arrow
- * keys reach cards that hold nothing focusable themselves; measured after every render because a
- * new card changes the scroll height without resizing the capped list.
- */
+/** A column's cards. `relative` for the same reason as the row. */
 function CardList({ label, children }: { label: string; children: ReactNode }) {
-  const list = useRef<HTMLUListElement>(null);
-  const [overflowing, setOverflowing] = useState(false);
-  useLayoutEffect(() => {
-    const element = list.current;
-    if (element !== null) setOverflowing(overflows(element.scrollHeight, element.clientHeight));
-  });
-  useEffect(() => {
-    const element = list.current;
-    if (element === null) return undefined;
-    const observer = new ResizeObserver(() => setOverflowing(overflows(element.scrollHeight, element.clientHeight)));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
   return (
-    <ul
-      ref={list}
-      aria-label={label}
-      tabIndex={overflowing ? 0 : undefined}
-      className="relative -mx-1 min-h-0 flex-1 space-y-2 overflow-y-auto px-1 focus-visible:rounded-md focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
-    >
+    <ul aria-label={label} className="relative space-y-2">
       {children}
     </ul>
   );
@@ -1198,7 +1206,7 @@ function Column({
     <section
       aria-labelledby={headingId}
       data-tone={positive ? 'positive' : undefined}
-      className={`flex max-h-[var(--kanban-column-max,calc(100vh-12rem))] min-h-40 min-w-72 flex-1 basis-72 shrink-0 snap-start flex-col rounded-lg p-3 ${
+      className={`flex min-h-40 min-w-72 flex-1 basis-72 shrink-0 snap-start flex-col rounded-lg p-3 ${
         positive ? 'border border-success/25 bg-success/10' : 'bg-muted/40'
       }`}
     >
@@ -1212,9 +1220,6 @@ function Column({
       {items.length === 0 ? (
         <p className="py-2 text-xs text-muted-foreground">Nothing here.</p>
       ) : (
-        // The cards scroll inside their column, so a long column does not stretch the board and
-        // the heading with its count stays in view (`relative` on the list for the same reason as
-        // the row).
         <CardList label={`${title} tasks`}>
           {items.map((item) => (
             <TaskCard
