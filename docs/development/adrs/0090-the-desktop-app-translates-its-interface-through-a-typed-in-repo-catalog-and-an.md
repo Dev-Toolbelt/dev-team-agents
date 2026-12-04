@@ -121,6 +121,12 @@ Forces:
 - "One module per area lets sprints translate areas in parallel without merge conflicts" held except where both sprints touched the same file: `shell.ts` (shell and bell keys), the baseline, `GLOSSARY.md` and the sprints index.
 - Main-process messages use `currentMainTranslator()`. Shared validators take an optional translator, so callers pass it. Malformed-IPC shape guards stay English: they are programmer errors and outside S11.
 
+**2026-12-04, sprint app-i18n-4.** The decision is unchanged.
+
+- The returned-text lint (`app/eslint-rules/no-untranslated-text.mjs`) reports strings returned from `...Problem`, `...Message` and `...Error` functions. Programmer-error guards are exempt through the `programmerErrors` option, read from `app/i18n-programmer-errors.json`.
+- Tests fail on a stale allowlist entry (its file or function no longer exists) and on a repeated reason. Code-returning functions are allowlisted; no one-word code exemption exists.
+- The launch lock flipped on in TASK-018 (`APP_LANGUAGE_ENABLED`). The locked Conversation language help keeps its pre-scope text as `preferences.field.language.helpLocked` (TASK-022).
+
 ## Alternatives Considered
 
 | Alternative | Why rejected |
