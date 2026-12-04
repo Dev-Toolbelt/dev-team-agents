@@ -21,6 +21,7 @@ Write the sections in exactly this order. Headings below are in English; transla
 - Graphic style and visual weight
 - Strengths of the identity
 - Usage cautions (the essentials, no print rules)
+- Icon usage, when the kit has `icones/`: which file for which use, by name (`SKILL.md` § Inputs)
 
 ## 2. Typography
 
