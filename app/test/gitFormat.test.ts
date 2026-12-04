@@ -62,7 +62,7 @@ describe('change letters and stats', () => {
     const letters = ['A', 'M', 'D', 'R', 'C', 'T', 'U', '?'];
 
     // Act
-    const words = letters.map(changeWord);
+    const words = letters.map((letter) => changeWord(letter));
 
     // Assert
     expect(words).toEqual(['Added', 'Modified', 'Deleted', 'Renamed', 'Copied', 'Type changed', 'Conflicted', 'Untracked']);

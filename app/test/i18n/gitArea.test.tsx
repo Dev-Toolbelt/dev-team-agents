@@ -84,9 +84,10 @@ const stack = (): DockerStack => ({
   config_files: ['/p/compose.yaml'],
   services: [{ service: 'web', container: 'app-web-1', state: 'running', health: 'healthy', started_at: null, uptime_seconds: 125, ports: [] }],
 });
-const answer = (stacks: DockerStack[], hasCompose = true): DockerStatusAnswer =>
+const orphan = (): DockerStack => ({ ...stack(), project: 'old', working_dir: '/gone', worktree: '/gone', orphan: true, services: [] });
+const answer = (stacks: DockerStack[], hasCompose = true, orphans: DockerStack[] = []): DockerStatusAnswer =>
   ({
-    status: { engine: ENGINE, stacks, orphans: [], warnings: [] },
+    status: { engine: ENGINE, stacks, orphans, warnings: [] },
     project: { has_compose: hasCompose, files_source: hasCompose ? 'root' : 'none', mapped_files: [], mapping_error: null, candidates: [], files_in_use: [], root_file: null },
   }) as unknown as DockerStatusAnswer;
 
@@ -213,7 +214,7 @@ describe('the cleanup preview and its confirmation [spec:app-interface-translati
   it('says in Portuguese that ignored files will be deleted', () => {
     draw('pt-BR', { ...PREVIEW, worktrees: [{ ...PREVIEW.worktrees[0], ignored_files: [], ignored_count: 5 }] } as unknown as GitCleanup);
     expect(screen.queryByText(/ignored files will be deleted/)).not.toBeInTheDocument();
-    expect(document.body.textContent).toMatch(/\b5\b/);
+    expect(document.body.textContent).toMatch(/(^|\D)5(\D|$)/);
   });
 
   it('keeps the English dialog unchanged [spec:app-interface-translation#S11]', () => {
@@ -265,7 +266,7 @@ describe('the Docker environment [spec:app-interface-translation#S4]', () => {
   });
 
   it('shows the stack, container, service and the statuses the CLI sent as received, and the actions in Portuguese [S9]', async () => {
-    mountDocker('pt-BR', answer([stack()]));
+    mountDocker('pt-BR', answer([stack()], true, [orphan()]));
     expect(await screen.findByText('app-web-1')).toBeInTheDocument();
     expect(screen.getByText('app')).toBeInTheDocument();
     expect(screen.getByText('web')).toBeInTheDocument();
@@ -278,7 +279,7 @@ describe('the Docker environment [spec:app-interface-translation#S4]', () => {
   });
 
   it('shows the same environment in English unchanged [spec:app-interface-translation#S11]', async () => {
-    mountDocker('en', answer([stack()]));
+    mountDocker('en', answer([stack()], true, [orphan()]));
     expect(await screen.findByRole('heading', { name: 'Stacks' })).toBeInTheDocument();
     expect(screen.getByText('This checkout')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Stop/ })).toBeInTheDocument();
