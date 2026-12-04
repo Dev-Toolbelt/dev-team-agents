@@ -802,7 +802,11 @@ function onReady(): void {
     onLanguageChanged: rebuildNativeMenus,
   });
   // The menus above were built before the saved language was read; draw them again once it is known.
-  void mainTranslator().then(rebuildNativeMenus);
+  mainTranslator()
+    .then(rebuildNativeMenus)
+    .catch((error: unknown) => {
+      process.stderr.write(`dev-team-agents: the main-process language was not read at start: ${String(error)}\n`);
+    });
 
   registerNotificationIpc({
     trustedRenderer: RENDERER_TARGET,
