@@ -3,9 +3,13 @@
  * catalog has an entry for it, otherwise the `message` exactly as received. An entry builds the
  * whole text from the record's structured fields, so the message is never parsed.
  * Shared by the system banner, the tray list and the bell.
+ *
+ * While the launch lock is on (`APP_LANGUAGE_ENABLED` false) every message is shown as received:
+ * the hooks already write it in the user's conversation language, and until the lock flips nothing
+ * changes for the user (app-language-setting S12).
  */
 
-import { MISSING_TEXT, type MessageKey, type Translate } from './i18n/index.js';
+import { APP_LANGUAGE_ENABLED, MISSING_TEXT, type MessageKey, type Translate } from './i18n/index.js';
 
 interface TextSource {
   readonly code?: string;
@@ -15,10 +19,11 @@ interface TextSource {
 }
 
 export function notificationText(item: TextSource, t: Translate): string {
+  if (!APP_LANGUAGE_ENABLED) return item.message;
   if (typeof item.code !== 'string' || item.code === '') return item.message;
   const text = t(`notification.${item.code}` as MessageKey, {
     projectName: item.projectName ?? '',
     level: item.level ?? '',
   });
-  return text === MISSING_TEXT ? item.message : text;
+  return text === MISSING_TEXT || text === '' ? item.message : text;
 }
