@@ -17,7 +17,11 @@ const AREAS = readdirSync(I18N_DIR)
   .filter((f) => f.endsWith('.ts') && f !== 'index.ts')
   .map((f) => f.replace(/\.ts$/, ''));
 
-function diagnosticsFor(file: string, source: string): string[] {
+/** TypeScript reports and requests files with forward slashes on every OS; `join` gives backslashes on Windows. */
+const normalize = (f: string): string => f.replace(/\\/g, '/');
+
+function diagnosticsFor(rawFile: string, source: string): string[] {
+  const file = normalize(rawFile);
   const options: ts.CompilerOptions = {
     strict: true,
     noEmit: true,
@@ -31,14 +35,14 @@ function diagnosticsFor(file: string, source: string): string[] {
   const read = host.readFile.bind(host);
   const exists = host.fileExists.bind(host);
   const getSource = host.getSourceFile.bind(host);
-  host.readFile = (f) => (f === file ? source : read(f));
-  host.fileExists = (f) => f === file || exists(f);
+  host.readFile = (f) => (normalize(f) === file ? source : read(f));
+  host.fileExists = (f) => normalize(f) === file || exists(f);
   host.getSourceFile = (f, lang, onError, shouldCreate) =>
-    f === file ? ts.createSourceFile(f, source, lang) : getSource(f, lang, onError, shouldCreate);
+    normalize(f) === file ? ts.createSourceFile(f, source, lang) : getSource(f, lang, onError, shouldCreate);
   const program = ts.createProgram([file], options, host);
   return ts
     .getPreEmitDiagnostics(program)
-    .filter((d) => d.file?.fileName === file)
+    .filter((d) => d.file !== undefined && normalize(d.file.fileName) === file)
     .map((d) => ts.flattenDiagnosticMessageText(d.messageText, '\n'));
 }
 
