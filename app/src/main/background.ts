@@ -84,10 +84,10 @@ function macDetail(status: LoginItemStatus, t: Translate): string | null {
 }
 
 /** The tray tooltip: the app, and how much is waiting. */
-export function trayTooltip(appName: string, unread: number, paused: boolean): string {
+export function trayTooltip(appName: string, unread: number, paused: boolean, t: Translate = englishTranslator): string {
   const parts = [appName];
-  if (unread > 0) parts.push(`${unread} new notification${unread === 1 ? '' : 's'}`);
-  if (paused) parts.push('notifications paused');
+  if (unread > 0) parts.push(t('tray.tooltip.unread', { count: unread }));
+  if (paused) parts.push(t('tray.tooltip.paused'));
   return parts.join(' — ');
 }
 

@@ -29,6 +29,8 @@ import {
 type Target = Pick<RendererTarget, 'indexUrl' | 'devServerOrigin'>;
 
 export interface AppLanguageIpcDeps {
+  /** Runs after the translator follows a saved change and the window event is sent; a throw never fails the save. */
+  readonly onLanguageChanged?: (state: AppLanguageState) => void | Promise<void>;
   /** The main window: may read and change the language. */
   readonly trustedRenderer: Target;
   /** The About window: may read it only. */
@@ -82,9 +84,19 @@ export function registerAppLanguageIpc(deps: AppLanguageIpcDeps): void {
         return refuse(current, 'preferences.appLanguage.saveFailed');
       }
       const state = stateFor(choice);
-      await mainTranslator();
+      // The language is saved: nothing after this may fail the answer or skip the broadcast.
+      try {
+        await mainTranslator();
+      } catch (error) {
+        process.stderr.write(`dev-team-agents: the main-process language was not refreshed: ${String(error)}\n`);
+      }
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) window.webContents.send(CHANNELS.appLanguageChanged, state);
+      }
+      try {
+        await deps.onLanguageChanged?.(state);
+      } catch (error) {
+        process.stderr.write(`dev-team-agents: a language change callback failed: ${String(error)}\n`);
       }
       return { ok: true, state };
     }),

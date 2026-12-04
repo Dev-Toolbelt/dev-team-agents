@@ -141,12 +141,12 @@ describe('rebuild on a language change [spec:app-native-surfaces-translation#S7]
 
   it('calls the callback with the new state once the translator already follows it, so no restart is needed', async () => {
     let seen: string | undefined;
-    let ipcRef: Awaited<ReturnType<typeof load>>['ipc'] | undefined;
+    const ref: { ipc?: Awaited<ReturnType<typeof load>>['ipc'] } = {};
     const { ipc, set } = await load(async (state) => {
-      seen = (await ipcRef!.mainTranslator())('menu.help');
+      seen = (await ref.ipc!.mainTranslator())('menu.help');
       expect((state as { resolved: string }).resolved).toBe('pt-BR');
     });
-    ipcRef = ipc;
+    ref.ipc = ipc;
     expect((await set('pt-BR')).ok).toBe(true);
     expect(seen).toBe('Ajuda');
   });
