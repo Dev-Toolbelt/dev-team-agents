@@ -75,8 +75,8 @@ Build the application menu and tray menu from the translator, and rebuild both o
 **Covers**: S3, S7
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md`
 **Depends on**: TASK-014
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 13:47
 **Finished**: —
 **Time spent**: —
 
