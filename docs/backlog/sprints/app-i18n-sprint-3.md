@@ -95,8 +95,8 @@ Translate the About window and update it on the language change event; version n
 **Covers**: S5, S6, S7
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract step 4
 **Depends on**: TASK-015
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 14:07
 **Finished**: —
 **Time spent**: —
 
