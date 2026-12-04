@@ -115,6 +115,12 @@ Forces:
 - Open before S13: unowned messages in `src/main/accountIpc.ts`; an app-level home for the App language setting (today in the project Preferences tab); and the agent-catalog helper, which has no screen consumer yet.
 - 2026-12-04: D-020 moves the App language control to an app-level Settings screen (TASK-022) and D-019 has main-process messages in `src/main` translated with the main-process translator (TASK-021); both amend the contracts, not this decision.
 
+**2026-12-04, sprints app-i18n-2 and -3.** The decision is unchanged.
+
+- The baseline is empty (`app/i18n-baseline.json`: `{ "areas": {} }`), so the lint enforces every area. S13 is gated only on the lock flip.
+- "One module per area lets sprints translate areas in parallel without merge conflicts" held except where both sprints touched the same file: `shell.ts` (shell and bell keys), the baseline, `GLOSSARY.md` and the sprints index.
+- Main-process messages use `currentMainTranslator()`. Shared validators take an optional translator, so callers pass it. Malformed-IPC shape guards stay English: they are programmer errors and outside S11.
+
 ## Alternatives Considered
 
 | Alternative | Why rejected |
