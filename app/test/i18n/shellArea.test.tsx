@@ -36,7 +36,7 @@ import { toastFailure } from '../../src/renderer/toasts.js';
 import { runToolsInstall } from '../../src/renderer/toolsInstall.js';
 import { UpdateBanner } from '../../src/renderer/UpdateBanner.js';
 import { WriteButton } from '../../src/renderer/WriteButton.js';
-import type { AppLanguageState } from '../../src/shared/api.js';
+import type { AppLanguageState, CliInstallResult, OperationResult, ToolsReport } from '../../src/shared/api.js';
 import { createTranslator } from '../../src/shared/i18n/index.js';
 import productNames from '../../src/shared/i18n/productNames.json';
 import { en, ptBR } from '../../src/shared/i18n/shell.js';
@@ -277,7 +277,7 @@ describe('toasts [spec:app-interface-translation#S8]', () => {
   });
 
   it('says the helper tools are installing in Portuguese', async () => {
-    installBridge(fakeBridge({ installTools: vi.fn(() => new Promise(() => undefined)) }));
+    installBridge(fakeBridge({ installTools: vi.fn((): Promise<OperationResult<ToolsReport>> => new Promise(() => undefined)) }));
     inLanguage('pt-BR', <></>);
     void runToolsInstall();
     expect(await screen.findByText(/ferramentas/i)).toBeInTheDocument();
@@ -285,7 +285,7 @@ describe('toasts [spec:app-interface-translation#S8]', () => {
   });
 
   it('keeps the English installing toast unchanged [S11]', async () => {
-    installBridge(fakeBridge({ installTools: vi.fn(() => new Promise(() => undefined)) }));
+    installBridge(fakeBridge({ installTools: vi.fn((): Promise<OperationResult<ToolsReport>> => new Promise(() => undefined)) }));
     inLanguage('en', <></>);
     void runToolsInstall();
     expect(await screen.findByText('Installing helper tools — this can take a few minutes')).toBeInTheDocument();
@@ -298,7 +298,7 @@ describe('the update banner [spec:app-interface-translation#S8]', () => {
   it('offers the update in Portuguese with versions as given', async () => {
     installBridge(fakeBridge({ checkForUpdate: vi.fn(() => Promise.resolve(ok(check))) }));
     inLanguage('pt-BR', <UpdateBanner environment={environment()} checkNonce={0} />);
-    expect(await screen.findByText(/2\.2\.0/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/2\.2\.0/)).length).toBeGreaterThan(0);
     expect(screen.getByRole('region', { name: /Atualização disponível/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Atualizar agora/ })).toBeInTheDocument();
     expect(body()).not.toMatch(/available|Update now|This machine runs/);
@@ -331,8 +331,8 @@ describe('the update banner [spec:app-interface-translation#S8]', () => {
 describe('the Install CLI button [spec:app-interface-translation#S8]', () => {
   it('follows pt-BR for the button, the working state and the follow-up sentence', async () => {
     const user = userEvent.setup();
-    let finish: (value: { outcome: 'installed'; message: string }) => void = () => undefined;
-    installBridge(fakeBridge({ installCli: vi.fn(() => new Promise((resolve) => (finish = resolve))) }));
+    let finish: (value: CliInstallResult) => void = () => undefined;
+    installBridge(fakeBridge({ installCli: vi.fn(() => new Promise<CliInstallResult>((resolve) => (finish = resolve))) }));
     inLanguage('pt-BR', <InstallCliButton onInstalled={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: 'Instalar a CLI' }));
     expect(await screen.findByRole('button', { name: 'Instalando a CLI…' })).toBeDisabled();
@@ -342,7 +342,7 @@ describe('the Install CLI button [spec:app-interface-translation#S8]', () => {
 
   it('shows the command with a Portuguese copy button, the command as received [S9]', async () => {
     const user = userEvent.setup();
-    installBridge(fakeBridge({ installCli: vi.fn(() => Promise.resolve({ outcome: 'failed', message: 'No Homebrew.', command: 'brew install x/y' })) }));
+    installBridge(fakeBridge({ installCli: vi.fn((): Promise<CliInstallResult> => Promise.resolve({ outcome: 'failed', message: 'No Homebrew.', command: 'brew install x/y' })) }));
     inLanguage('pt-BR', <InstallCliButton onInstalled={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: 'Instalar a CLI' }));
     expect(await screen.findByText('brew install x/y')).toBeInTheDocument();
@@ -358,7 +358,7 @@ describe('the Install CLI button [spec:app-interface-translation#S8]', () => {
     expect(body()).not.toContain('could not be started');
   });
 
-  it('keeps the English button unchanged [S11]', async () => {
+  it('keeps the English button unchanged [S11]', () => {
     installBridge(fakeBridge());
     inLanguage('en', <InstallCliButton onInstalled={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Install the CLI' })).toBeInTheDocument();

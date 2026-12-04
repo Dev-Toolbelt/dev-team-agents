@@ -8,6 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { useT } from './i18n/LanguageProvider.js';
 
 export interface NavMenuItem {
   value: string;
@@ -29,6 +30,7 @@ export function NavMenu({
   current: string;
   onSelect: (value: string) => void;
 }) {
+  const t = useT();
   const active = items.some((item) => item.value === current);
   const chose = useRef(false);
   const pendingFocus = useRef<number | null>(null);
@@ -41,7 +43,7 @@ export function NavMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant={active ? 'secondary' : 'ghost'} size="icon" aria-label="Menu">
+        <Button variant={active ? 'secondary' : 'ghost'} size="icon" aria-label={t('shell.nav.menu')}>
           <Menu aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>

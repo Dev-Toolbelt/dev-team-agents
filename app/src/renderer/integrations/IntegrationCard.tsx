@@ -146,9 +146,9 @@ export function IntegrationCard({
     return () => onRunningChange(name, 0);
   }, [name, running, onRunningChange]);
 
-  const saveGate = gateFor(environment, isAccount ? [INTEGRATION_COMMANDS.connect] : [INTEGRATION_COMMANDS.configSet, INTEGRATION_COMMANDS.configUnset]);
-  const testGate = gateFor(environment, [INTEGRATION_COMMANDS.test]);
-  const disconnectGate = gateFor(environment, [INTEGRATION_COMMANDS.disconnect]);
+  const saveGate = gateFor(environment, isAccount ? [INTEGRATION_COMMANDS.connect] : [INTEGRATION_COMMANDS.configSet, INTEGRATION_COMMANDS.configUnset], t);
+  const testGate = gateFor(environment, [INTEGRATION_COMMANDS.test], t);
+  const disconnectGate = gateFor(environment, [INTEGRATION_COMMANDS.disconnect], t);
 
   // The stored token is bound to the origin of the field(s) the descriptor marks `binds_token`:
   // changing one, or an origin that already changed under it, means the old token must not

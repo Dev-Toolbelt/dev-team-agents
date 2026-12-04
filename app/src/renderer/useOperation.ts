@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import type { OperationResult } from '../shared/api.js';
+import { storeTranslator } from './i18n/languageStore.js';
 
 export type Load<T> =
   | { readonly phase: 'loading' }
@@ -11,7 +12,7 @@ export function unreachable(error: unknown): Extract<OperationResult<never>, { o
   return {
     ok: false,
     kind: 'unavailable',
-    message: `the app could not reach its own main process: ${String(error)}`,
+    message: storeTranslator()('shell.ipc.unreachable', { error: String(error) }),
     exitCode: null,
     command: '(ipc)',
     durationMs: 0,

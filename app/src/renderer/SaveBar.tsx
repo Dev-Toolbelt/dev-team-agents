@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { Hint } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { useT } from './i18n/LanguageProvider.js';
 
 /**
  * The bar a form shows while it has unsaved edits: what is pending, Discard, and Save.
@@ -24,8 +25,8 @@ export function SaveBar({
   onSave,
   inline = false,
   sticky = false,
-  label = 'Unsaved changes',
-  saveLabel = 'Save changes',
+  label,
+  saveLabel,
   shortcut = true,
 }: {
   dirtyCount: number;
@@ -45,10 +46,12 @@ export function SaveBar({
   /** Whether to advertise ⌘S; only the screen that binds the shortcut should. */
   shortcut?: boolean;
 }) {
+  const t = useT();
   if (dirtyCount === 0 && !saving) return null;
+  const barLabel = label ?? t('shell.saveBar.label');
   const saveButton = (
     <Button size="sm" disabled={!canSave} onClick={onSave}>
-      {saving ? 'Saving…' : saveLabel}
+      {saving ? t('shell.saveBar.saving') : (saveLabel ?? t('shell.saveBar.save'))}
       {!saving && shortcut ? (
         <kbd className="ml-1 rounded border border-current/30 px-1 font-sans text-[10px] opacity-70">⌘S</kbd>
       ) : null}
@@ -57,7 +60,7 @@ export function SaveBar({
   const bar = (
     <div
       role="region"
-      aria-label={label}
+      aria-label={barLabel}
       className={cn(
         'flex flex-wrap items-center justify-between gap-3 border-t bg-card/95 py-3',
         inline
@@ -66,14 +69,14 @@ export function SaveBar({
       )}
     >
       <p className={cn('text-sm', invalid > 0 ? 'text-destructive' : 'text-muted-foreground')}>
-        {saving ? 'Saving…' : status}
+        {saving ? t('shell.saveBar.saving') : status}
       </p>
       <div className="flex items-center gap-2">
         <Button variant="outline" size="sm" disabled={saving} onClick={onDiscard}>
-          Discard
+          {t('shell.saveBar.discard')}
         </Button>
         {withheld !== null ? (
-          <Hint content={`Withheld: ${withheld}`}>
+          <Hint content={t('shell.common.withheld', { reason: withheld })}>
             <span className="inline-flex">{saveButton}</span>
           </Hint>
         ) : (

@@ -141,9 +141,9 @@ export function PluginCard({
     }
   }, [awaiting, plugin, refreshing, reloadFailed, listVersion]);
 
-  const toggleGate = gateFor(environment, [plugin.enabled ? PLUGIN_COMMANDS.disable : PLUGIN_COMMANDS.enable]);
-  const saveGate = gateFor(environment, [PLUGIN_COMMANDS.configSet, PLUGIN_COMMANDS.configUnset]);
-  const runGate = gateFor(environment, [PLUGIN_COMMANDS.run]);
+  const toggleGate = gateFor(environment, [plugin.enabled ? PLUGIN_COMMANDS.disable : PLUGIN_COMMANDS.enable], t);
+  const saveGate = gateFor(environment, [PLUGIN_COMMANDS.configSet, PLUGIN_COMMANDS.configUnset], t);
+  const runGate = gateFor(environment, [PLUGIN_COMMANDS.run], t);
 
   const saving = saver.state.phase === 'pending' || (awaiting !== null && !unconfirmed);
   const busy = saving;

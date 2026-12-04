@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 
+import { storeTranslator } from './i18n/languageStore.js';
 import { problemTitle } from './Problem.js';
 import type { OperationResult } from '../shared/api.js';
 
@@ -24,7 +25,7 @@ export function toastResult(result: OperationResult<unknown>, success: string, i
     return;
   }
   if (result.notice !== undefined) {
-    toast.warning(`${success} — the command reported this`, {
+    toast.warning(storeTranslator()('shell.toast.reportedThis', { success }), {
       ...idOf(id),
       description: <p className="whitespace-pre-wrap font-mono text-xs">{result.notice}</p>,
       duration: NOTICE_MS,
@@ -119,5 +120,5 @@ export function toastBatch(title: string, failures: readonly { readonly id: stri
 
 /** A tracker link the main process refused to open; kept until closed, like every failure. */
 export function toastLinkRefused(message: string): void {
-  toast.error('The link was not opened', { id: 'task-link', description: <p>{message}</p>, duration: Infinity, closeButton: true });
+  toast.error(storeTranslator()('shell.toast.linkRefused'), { id: 'task-link', description: <p>{message}</p>, duration: Infinity, closeButton: true });
 }

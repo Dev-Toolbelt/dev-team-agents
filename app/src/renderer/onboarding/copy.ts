@@ -6,8 +6,7 @@
  * English copy and fails when one of those words appears. Text that comes from the CLI (a
  * finding's message, a command's description) is shown as the CLI wrote it and is not covered here.
  *
- * Components call `useCopy()`; code outside the area that has not moved to the catalog yet reads
- * the English `COPY`.
+ * Components call `useCopy()`.
  */
 
 import { useMemo } from 'react';
@@ -134,11 +133,8 @@ export function useCopy(): Copy {
   return useMemo(() => buildCopy(t), [t]);
 }
 
-/** English only, for code outside the area that has not moved to the catalog yet. */
-export const COPY: Copy = buildCopy(createTranslator('en'));
-
-/** Every string under `COPY`, functions called with a sample argument, for the wording test. */
-export function allCopy(value: unknown = COPY): string[] {
+/** Every English string of the copy, functions called with a sample argument, for the wording test. */
+export function allCopy(value: unknown = buildCopy(createTranslator('en'))): string[] {
   if (typeof value === 'string') return [value];
   if (typeof value === 'function') return [String((value as (...args: unknown[]) => unknown)('sample', 2))];
   if (value !== null && typeof value === 'object') return Object.values(value).flatMap((entry) => allCopy(entry));

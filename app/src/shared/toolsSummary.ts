@@ -2,9 +2,12 @@
  * How a `tools install` answer is reported (ADR-0060). Pure, so the wording is tested without a
  * renderer. The CLI exits 0 when a tool fails, so "the command succeeded" and "every tool is in
  * place" are different questions and this is where they are told apart.
+ *
+ * Used by the renderer's toasts only, so it takes a translator; without one it words the answer in English.
  */
 
 import type { ToolRecord, ToolsReport } from './api.js';
+import { createTranslator, type Translate } from './i18n/index.js';
 
 export type ToolsOutcome =
   /** Nothing was missing, or the install was switched off: nothing worth a toast. */
@@ -16,24 +19,25 @@ function names(tools: readonly ToolRecord[]): string {
   return tools.map((tool) => tool.name).join(', ');
 }
 
-export function summarizeTools(report: ToolsReport): ToolsOutcome {
+export function summarizeTools(report: ToolsReport, t: Translate = createTranslator('en')): ToolsOutcome {
   const installed = report.tools.filter((tool) => tool.status === 'installed');
   const failed = report.tools.filter((tool) => tool.status === 'failed');
   const skipped = report.tools.filter((tool) => tool.status === 'skipped');
 
   if (failed.length > 0 || skipped.length > 0) {
+    // The tool name, its status word and its reason come from the CLI as received.
     const lines = [...failed, ...skipped].map(
-      (tool) => `${tool.name} (${tool.status}): ${tool.reason ?? 'no reason given'}`,
+      (tool) => `${tool.name} (${tool.status}): ${tool.reason ?? t('shell.tools.noReason')}`,
     );
     const title =
       failed.length > 0
-        ? `${failed.length} helper tool${failed.length === 1 ? '' : 's'} could not be installed`
-        : `${skipped.length} helper tool${skipped.length === 1 ? ' was' : 's were'} skipped`;
+        ? t(failed.length === 1 ? 'shell.tools.failedOne' : 'shell.tools.failedMany', { count: failed.length })
+        : t(skipped.length === 1 ? 'shell.tools.skippedOne' : 'shell.tools.skippedMany', { count: skipped.length });
     return { kind: 'problem', title, detail: lines.join('\n') };
   }
   if (installed.length > 0) {
-    const onPath = report.on_path === false && report.bin_dir !== null ? ` Add ${report.bin_dir} to your PATH to use them.` : '';
-    return { kind: 'installed', title: `Installed helper tools: ${names(installed)}.${onPath}` };
+    const onPath = report.on_path === false && report.bin_dir !== null ? ` ${t('shell.tools.addToPath', { dir: report.bin_dir })}` : '';
+    return { kind: 'installed', title: `${t('shell.tools.installed', { names: names(installed) })}${onPath}` };
   }
   return { kind: 'quiet' };
 }

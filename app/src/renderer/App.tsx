@@ -5,6 +5,8 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Toaster } from '@/components/ui/sonner';
 import { Button } from '@/components/ui/button';
+import { Slot } from './git/Slot.js';
+import { useT } from './i18n/LanguageProvider.js';
 import { Hint } from '@/components/ui/tooltip';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Board } from './screens/Board.js';
@@ -33,6 +35,7 @@ import wordmarkLight from './logo/derived/wordmark-light-720.png';
 import wordmarkDark from './logo/derived/wordmark-dark-720.png';
 import lockupLight from './logo/derived/horizontal-light-720.png';
 import lockupDark from './logo/derived/horizontal-dark-720.png';
+import type { Translate } from '../shared/i18n/index.js';
 import type {
   AppIntent,
   BuildInfo,
@@ -57,6 +60,7 @@ const Skills = lazyScreen(() => import('./screens/Skills.js').then((module) => m
  * About window (ADR-0011) — see `main/about.ts`.
  */
 export function App() {
+  const t = useT();
   const [build, setBuild] = useState<BuildInfo | null>(null);
   const [resolution, setResolution] = useState<CliResolution | null>(null);
   const [environment, setEnvironment] = useState<EnvironmentReport | null>(null);
@@ -232,7 +236,7 @@ export function App() {
               slot keeps its width while the menu is absent (first run, no CLI), so the logo
               does not jump. */}
           <div className="flex size-9 shrink-0 items-center justify-center self-center" data-slot="nav-menu-slot">
-            {screen === 'tabs' ? <NavMenu items={MENU_ITEMS} current={tab} onSelect={setTab} /> : null}
+            {screen === 'tabs' ? <NavMenu items={menuItems(t)} current={tab} onSelect={setTab} /> : null}
           </div>
           {/* The lockup with the slogan cropped off, not the symbol and not the full
               composition. The guide warns against the slogan at a size that hurts its
@@ -288,15 +292,15 @@ export function App() {
         {screen === 'tabs' ? <UpdateBanner environment={environment} checkNonce={updateNonce} /> : null}
 
         {screen === 'loading' ? (
-          <Loading what="the first-run checks" />
+          <Loading what={t('shell.loading.firstRun')} />
         ) : screen === 'load-error' ? (
           <Alert ref={loadErrorRef} tabIndex={-1} variant="destructive" className="outline-hidden">
             <CircleAlert />
-            <AlertTitle>The app could not finish its start-up checks</AlertTitle>
+            <AlertTitle>{t('shell.app.loadErrorTitle')}</AlertTitle>
             <AlertDescription>
-              <p>the app could not reach its own main process: {loadError}</p>
+              <p>{t('shell.ipc.unreachable', { error: loadError ?? '' })}</p>
               <Button variant="outline" size="sm" onClick={() => void load()}>
-                Try again
+                {t('shell.common.tryAgain')}
               </Button>
             </AlertDescription>
           </Alert>
@@ -313,14 +317,14 @@ export function App() {
             <HandshakeBanner handshake={handshake} />
             <Tabs value={tab} onValueChange={setTab}>
               <TabsList>
-                <TabsTrigger value="projects">Projects</TabsTrigger>
-                <TabsTrigger value="board">Board</TabsTrigger>
-                <TabsTrigger value="integrations">Integrations</TabsTrigger>
+                <TabsTrigger value="projects">{t('shell.tab.projects')}</TabsTrigger>
+                <TabsTrigger value="board">{t('shell.tab.board')}</TabsTrigger>
+                <TabsTrigger value="integrations">{t('shell.tab.integrations')}</TabsTrigger>
               </TabsList>
               {/* Kept mounted while another tab is shown: the project settings screen lives
                   inside this tab, and unmounting it would silently drop unsaved edits. */}
               <TabsContent value="projects" forceMount className="pt-4 data-[state=inactive]:hidden">
-                <ErrorBoundary label="The Projects screen" resetKey={tab}>
+                <ErrorBoundary label={t('shell.screen.projects')} resetKey={tab}>
                   <Projects
                     environment={environment}
                     active={tab === 'projects'}
@@ -338,23 +342,23 @@ export function App() {
               {/* Catalog and Global Skills have no trigger in the strip: the header
                   menu selects them through the same `tab` state. Each panel is
                   named here, since Radix would label it by a trigger that does not exist. */}
-              <TabsContent value="catalog" aria-label="Catalog" className="pt-4">
-                <ErrorBoundary label="The Catalog screen">
-                  <Suspense fallback={<LoadingScreen what="the Catalog" />}>
+              <TabsContent value="catalog" aria-label={t('shell.tab.catalog')} className="pt-4">
+                <ErrorBoundary label={t('shell.screen.catalog')}>
+                  <Suspense fallback={<LoadingScreen what={t('shell.loading.catalog')} />}>
                     <Catalog />
                   </Suspense>
                 </ErrorBoundary>
               </TabsContent>
-              <TabsContent value="skills" aria-label="Global Skills" className="pt-4">
-                <ErrorBoundary label="The Global Skills screen">
-                  <Suspense fallback={<LoadingScreen what="Global Skills" />}>
+              <TabsContent value="skills" aria-label={t('shell.tab.skills')} className="pt-4">
+                <ErrorBoundary label={t('shell.screen.skills')}>
+                  <Suspense fallback={<LoadingScreen what={t('shell.loading.skills')} />}>
                     <Skills environment={environment} />
                   </Suspense>
                 </ErrorBoundary>
               </TabsContent>
               {/* Kept mounted: a typed token or an edited account field is a draft. */}
               <TabsContent value="integrations" forceMount className="pt-4 data-[state=inactive]:hidden">
-                <ErrorBoundary label="The Integrations screen">
+                <ErrorBoundary label={t('shell.screen.integrations')}>
                   <Integrations environment={environment} active={tab === 'integrations'} onAccountChanged={onAccountChanged} />
                 </ErrorBoundary>
               </TabsContent>
@@ -384,7 +388,7 @@ export function App() {
           <RecheckOnEntitled refused={listRefused} recheck={recheckProjects} />
           {frame}
           {profileShown ? (
-            <ProfilePage backTo={TAB_LABELS[tab] ?? 'Projects'} onBack={closeProfile} group={profileGroup} />
+            <ProfilePage backTo={tabLabel(t, tab)} onBack={closeProfile} group={profileGroup} />
           ) : null}
         </AccountGate>
         {/* Write results land here, outside every layout — see `toasts.tsx`. */}
@@ -419,19 +423,28 @@ function RecheckOnEntitled({ refused, recheck }: { refused: { current: boolean }
   return null;
 }
 
-const TAB_LABELS: Readonly<Record<string, string>> = {
-  projects: 'Projects',
-  board: 'Board',
-  integrations: 'Integrations',
-  catalog: 'Catalog',
-  skills: 'Global Skills',
-};
+function tabLabel(t: Translate, tab: string): string {
+  switch (tab) {
+    case 'board':
+      return t('shell.tab.board');
+    case 'integrations':
+      return t('shell.tab.integrations');
+    case 'catalog':
+      return t('shell.tab.catalog');
+    case 'skills':
+      return t('shell.tab.skills');
+    default:
+      return t('shell.tab.projects');
+  }
+}
 
 /** The screens reached from the header menu rather than from a tab. */
-const MENU_ITEMS: NavMenuItem[] = [
-  { value: 'catalog', label: 'Catalog' },
-  { value: 'skills', label: 'Global Skills' },
-];
+function menuItems(t: Translate): NavMenuItem[] {
+  return [
+    { value: 'catalog', label: t('shell.tab.catalog') },
+    { value: 'skills', label: t('shell.tab.skills') },
+  ];
+}
 
 /**
  * The status bar fixed to the bottom of every screen: this app's version and the harness's,
@@ -466,13 +479,14 @@ function StatusBar({
  * stable version.
  */
 function AppVersion({ version }: { version: string }) {
+  const t = useT();
   return (
     <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      app {version}
+      {t('shell.status.app', { version })}
       {isPrerelease(version) ? (
-        <Hint content="A pre-release build, for testing">
+        <Hint content={t('shell.status.betaHint')}>
           <Badge className="bg-warning text-warning-foreground">
-            beta
+            {t('shell.status.beta')}
           </Badge>
         </Hint>
       ) : null}
@@ -492,23 +506,26 @@ function CliLine({
   /** The first run shows no harness version: an internal version number means nothing there (ADR-0030 section 3). */
   hideHarness: boolean;
 }) {
+  const t = useT();
   if (busy || resolution === null) {
-    return <span className="text-xs text-muted-foreground">Looking for a devteam CLI…</span>;
+    return <span className="text-xs text-muted-foreground">{t('shell.status.looking')}</span>;
   }
   if (!resolution.found) {
     return (
       <span className="flex items-center gap-2 text-xs text-destructive">
         <CircleAlert className="size-3.5" aria-hidden="true" />
-        No devteam CLI found.
+        {t('shell.status.noCli')}
         <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={onRetry}>
-          Look again
+          {t('shell.common.lookAgain')}
         </Button>
       </span>
     );
   }
   if (hideHarness) return null;
   return (
-    <span className="text-xs text-muted-foreground">harness {resolution.cli.storeVersion ?? 'not installed'}</span>
+    <span className="text-xs text-muted-foreground">
+      {t('shell.status.harness', { version: resolution.cli.storeVersion ?? t('shell.status.notInstalled') })}
+    </span>
   );
 }
 
@@ -525,6 +542,7 @@ function CliLine({
  * Renders nothing when both are fine: a banner that is always there is one nobody reads.
  */
 function EnvironmentBanner({ environment, busy }: { environment: EnvironmentReport | null; busy: boolean }) {
+  const t = useT();
   if (environment === null) return null;
   const declarationFailed = environment.declaration.state === 'failed';
   const settingsProblem = environment.settings.problem;
@@ -535,38 +553,52 @@ function EnvironmentBanner({ environment, busy }: { environment: EnvironmentRepo
       <ShieldAlert />
       <AlertTitle>
         {declarationFailed && settingsProblem !== null
-          ? 'Two of this app’s own preconditions are not met'
+          ? t('shell.env.titleBoth')
           : declarationFailed
-            ? 'This app could not declare which store shapes it understands'
-            : 'This app’s settings file could not be used'}
+            ? t('shell.env.titleDeclaration')
+            : t('shell.env.titleSettings')}
       </AlertTitle>
       <AlertDescription>
         {environment.declaration.state === 'failed' ? (
           <>
             <p>
-              <code className="font-mono">{environment.declaration.path}</code> could not be written:{' '}
-              {environment.declaration.detail}
+              <Slot
+                text={t('shell.env.declFailed')}
+                slots={{
+                  path: <code className="font-mono">{environment.declaration.path}</code>,
+                  detail: environment.declaration.detail,
+                }}
+              />
             </p>
             <p>
-              The framework&apos;s write gate binds a client that declares itself, so without this file every call runs
-              ungated.{' '}
+              {t('shell.env.gateExplain')}{' '}
               {environment.withheld.length > 0
-                ? `The app is therefore refusing ${environment.withheld
-                    .map((entry) => `\`devteam ${entry.command}\``)
-                    .join(', ')} rather than running it unchecked.`
+                ? t('shell.env.refusing', {
+                    commands: environment.withheld.map((entry) => `\`devteam ${entry.command}\``).join(', '),
+                  })
                 : null}
             </p>
           </>
         ) : null}
         {settingsProblem !== null ? (
           <p>
-            <code className="font-mono">{environment.settings.path}</code> {settingsProblem}. The CLI search ran{' '}
-            <em>without</em> it, so a <code className="font-mono">cliPath</code> set in that file was not used.
+            <Slot
+              text={t('shell.env.settingsProblem')}
+              slots={{
+                path: <code className="font-mono">{environment.settings.path}</code>,
+                problem: settingsProblem,
+                without: <em>{t('shell.env.without')}</em>,
+                cliPath: <code className="font-mono">cliPath</code>,
+              }}
+            />
           </p>
         ) : null}
         {busy ? null : (
           <p className="text-muted-foreground">
-            Every invocation runs in <code className="font-mono">{environment.workingDirectory}</code>.
+            <Slot
+              text={t('shell.env.workingDir')}
+              slots={{ dir: <code className="font-mono">{environment.workingDirectory}</code> }}
+            />
           </p>
         )}
       </AlertDescription>
@@ -575,6 +607,7 @@ function EnvironmentBanner({ environment, busy }: { environment: EnvironmentRepo
 }
 
 function NoCli({ resolution, onRetry }: { resolution: CliResolution | null; onRetry: () => void }) {
+  const t = useT();
   const rejected = resolution !== null && !resolution.found ? resolution.rejected : [];
   const remedy = resolution !== null && !resolution.found ? resolution.remedy : [];
   const searched = resolution !== null && !resolution.found ? resolution.searchedCount : 0;
@@ -596,11 +629,11 @@ function NoCli({ resolution, onRetry }: { resolution: CliResolution | null; onRe
       </picture>
       <Alert variant="destructive">
         <CircleAlert />
-        <AlertTitle>No devteam CLI on this host</AlertTitle>
+        <AlertTitle>{t('shell.noCli.title')}</AlertTitle>
         <AlertDescription>
           <p>
-            This app is a client of the <code className="font-mono">devteam</code> CLI and deliberately ships no copy of
-            it. {searched} location{searched === 1 ? '' : 's'} were checked
+            <Slot text={t('shell.noCli.intro')} slots={{ devteam: <code className="font-mono">devteam</code> }} />{' '}
+            {t(searched === 1 ? 'shell.noCli.checkedOne' : 'shell.noCli.checkedMany', { count: searched })}
             {bySource.length > 0 ? ':' : '.'}
           </p>
           {bySource.length > 0 ? (
@@ -629,7 +662,7 @@ function NoCli({ resolution, onRetry }: { resolution: CliResolution | null; onRe
           <div className="flex flex-wrap items-center gap-2">
             {hostPlatform() === 'win32' || hostPlatform() === 'darwin' ? <InstallCliButton onInstalled={onRetry} /> : null}
             <Button variant="outline" size="sm" onClick={onRetry}>
-              Look again
+              {t('shell.common.lookAgain')}
             </Button>
           </div>
         </AlertDescription>
@@ -646,15 +679,16 @@ function NoCli({ resolution, onRetry }: { resolution: CliResolution | null; onRe
  * verdict the user has to go looking for is not one the app said.
  */
 function HandshakeBanner({ handshake }: { handshake: OperationResult<HandshakeView> | null }) {
+  const t = useT();
   if (handshake === null) return null;
   if (!handshake.ok) {
     return (
       <Alert variant="destructive" className="mb-4">
         <CircleAlert />
-        <AlertTitle>The compatibility check could not be completed</AlertTitle>
+        <AlertTitle>{t('shell.handshake.failedTitle')}</AlertTitle>
         <AlertDescription>
           <p>{handshake.message}</p>
-          <p className="text-muted-foreground">The app stays read-only until it can be answered.</p>
+          <p className="text-muted-foreground">{t('shell.handshake.failedHint')}</p>
         </AlertDescription>
       </Alert>
     );
@@ -666,7 +700,7 @@ function HandshakeBanner({ handshake }: { handshake: OperationResult<HandshakeVi
     return (
       <Alert variant="destructive" className="mb-4">
         <CircleAlert />
-        <AlertTitle>Compatibility with this store is unknown</AlertTitle>
+        <AlertTitle>{t('shell.handshake.unknownTitle')}</AlertTitle>
         <AlertDescription>
           <p>{view.summary}</p>
           <p className="text-muted-foreground">{view.detail}</p>
@@ -683,13 +717,10 @@ function HandshakeBanner({ handshake }: { handshake: OperationResult<HandshakeVi
     return (
       <Alert variant="destructive" className="mb-4">
         <Lock />
-        <AlertTitle>This store keeps records in a shape this app does not understand</AlertTitle>
+        <AlertTitle>{t('shell.handshake.readOnlyTitle')}</AlertTitle>
         <AlertDescription>
           <p>{view.summary}</p>
-          <p className="text-muted-foreground">
-            Everything below is still readable. Upgrade the app before it writes to this store — dropping the check
-            would only hide the mismatch.
-          </p>
+          <p className="text-muted-foreground">{t('shell.handshake.readOnlyBody')}</p>
         </AlertDescription>
       </Alert>
     );
@@ -711,28 +742,32 @@ function hostPlatform() {
  * became a row of their own.
  */
 function UnsignedBuildNotice() {
+  const t = useT();
   return (
     <Alert variant="destructive" className="mb-4">
       <ShieldAlert />
       {hostPlatform() === 'win32' ? (
         <>
-          <AlertTitle>This build is not signed</AlertTitle>
+          <AlertTitle>{t('shell.unsigned.winTitle')}</AlertTitle>
           <AlertDescription>
             <p>
-              No Authenticode certificate exists for this project yet, so this installer is unsigned and Windows
-              SmartScreen warns before it runs. Do not distribute it, and do not treat the{' '}
-              <code className="font-mono">.exe</code> as shippable.
+              <Slot text={t('shell.unsigned.winBody')} slots={{ file: <code className="font-mono">.exe</code> }} />
             </p>
           </AlertDescription>
         </>
       ) : (
         <>
-          <AlertTitle>This build is not signed or notarised</AlertTitle>
+          <AlertTitle>{t('shell.unsigned.macTitle')}</AlertTitle>
           <AlertDescription>
             <p>
-              No Apple Developer ID exists for this project yet, so nothing here has been through{' '}
-              <code className="font-mono">codesign</code> or <code className="font-mono">notarytool</code>. Do not
-              distribute it, and do not treat the <code className="font-mono">.dmg</code> as shippable.
+              <Slot
+                text={t('shell.unsigned.macBody')}
+                slots={{
+                  codesign: <code className="font-mono">codesign</code>,
+                  notarytool: <code className="font-mono">notarytool</code>,
+                  file: <code className="font-mono">.dmg</code>,
+                }}
+              />
             </p>
           </AlertDescription>
         </>

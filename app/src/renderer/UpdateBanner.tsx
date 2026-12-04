@@ -4,6 +4,7 @@ import { AlertTriangle, CircleArrowUp, CircleCheck, Loader2 } from 'lucide-react
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Problem } from './Problem.js';
+import { useT } from './i18n/LanguageProvider.js';
 import { unreachable } from './useOperation.js';
 import { WriteButton } from './WriteButton.js';
 import type { EnvironmentReport, OperationResult, UpdateCheck, UpdateReport } from '../shared/api.js';
@@ -17,6 +18,7 @@ import type { EnvironmentReport, OperationResult, UpdateCheck, UpdateReport } fr
  * that notice named and takes focus. Nothing installs until the button is pressed.
  */
 export function UpdateBanner({ environment, checkNonce }: { environment: EnvironmentReport | null; checkNonce: number }) {
+  const t = useT();
   const [check, setCheck] = useState<UpdateCheck | null>(null);
   const [updating, setUpdating] = useState(false);
   const [outcome, setOutcome] = useState<OperationResult<UpdateReport> | null>(null);
@@ -65,22 +67,23 @@ export function UpdateBanner({ environment, checkNonce }: { environment: Environ
     return (
       <Alert role="status" variant={problems.length > 0 ? 'destructive' : 'default'} className="mb-4">
         {problems.length > 0 ? <AlertTriangle aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
-        <AlertTitle>Updated to {version}</AlertTitle>
+        <AlertTitle>{t('shell.update.done', { version })}</AlertTitle>
         <AlertDescription>
           <p>
             {problems.length > 0
-              ? `${problems.length} project${problems.length === 1 ? '' : 's'} could not be synced: ${problems.map((problem) => problem.error).join('; ')}`
+              ? t(problems.length === 1 ? 'shell.update.problemsOne' : 'shell.update.problemsMany', {
+                  count: problems.length,
+                  errors: problems.map((problem) => problem.error).join('; '),
+                })
               : synced === 0
-                ? 'No project was moved to it; pinned projects stay on their version.'
-                : `${synced} project${synced === 1 ? '' : 's'} now run${synced === 1 ? 's' : ''} the new version.`}
+                ? t('shell.update.noneMoved')
+                : t(synced === 1 ? 'shell.update.syncedOne' : 'shell.update.syncedMany', { count: synced })}
           </p>
           {integrityVerified === false ? (
-            <p className="text-muted-foreground">
-              The download's checksum was not verified: this release publishes no digest to check it against.
-            </p>
+            <p className="text-muted-foreground">{t('shell.update.unverified')}</p>
           ) : null}
           <Button variant="outline" size="sm" onClick={() => setDismissed(true)}>
-            Dismiss
+            {t('shell.update.dismiss')}
           </Button>
         </AlertDescription>
       </Alert>
@@ -93,16 +96,16 @@ export function UpdateBanner({ environment, checkNonce }: { environment: Environ
       ref={banner}
       tabIndex={-1}
       role="region"
-      aria-label="Update available"
+      aria-label={t('shell.update.region')}
       className="mb-4 space-y-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <Alert>
         <CircleArrowUp aria-hidden="true" />
-        <AlertTitle>Version {check.latest_version} available</AlertTitle>
+        <AlertTitle>{t('shell.update.title', { version: check.latest_version })}</AlertTitle>
         <AlertDescription>
           <p>
-            {check.current === null ? 'No version is active yet.' : `This machine runs ${check.current}.`} Updating
-            installs {check.latest_version} and moves every project that is not pinned to it.
+            {check.current === null ? t('shell.update.noActive') : t('shell.update.machineRuns', { version: check.current })}{' '}
+            {t('shell.update.explain', { version: check.latest_version })}
           </p>
           <WriteButton
             command="update"
@@ -114,14 +117,14 @@ export function UpdateBanner({ environment, checkNonce }: { environment: Environ
             {updating ? (
               <>
                 <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
-                Updating…
+                {t('shell.update.updating')}
               </>
             ) : (
-              'Update now'
+              t('shell.update.now')
             )}
           </WriteButton>
           <p role="status" className="sr-only">
-            {updating ? 'Updating…' : ''}
+            {updating ? t('shell.update.updating') : ''}
           </p>
         </AlertDescription>
       </Alert>

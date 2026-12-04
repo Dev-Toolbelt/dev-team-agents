@@ -1,12 +1,11 @@
 /**
  * Every user-visible string of the New project flow, read from the translation catalog.
- * Components call `useCopy()`; code outside the area that has not moved to the catalog yet reads
- * the English `COPY`.
+ * Components call `useCopy()`.
  */
 
 import { useMemo } from 'react';
 
-import { createTranslator, type Translate } from '../../shared/i18n/index.js';
+import type { Translate } from '../../shared/i18n/index.js';
 import { useT } from '../i18n/LanguageProvider.js';
 
 type Vars = Readonly<Record<string, string | number>>;
@@ -239,5 +238,3 @@ export function useCopy(): Copy {
   return useMemo(() => buildCopy(t), [t]);
 }
 
-/** English only, for code outside the area that has not moved to the catalog yet. */
-export const COPY: Copy = buildCopy(createTranslator('en'));

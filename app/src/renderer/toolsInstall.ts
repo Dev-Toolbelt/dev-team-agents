@@ -2,6 +2,7 @@ import { toast } from 'sonner';
 
 import { summarizeTools } from '../shared/toolsSummary.js';
 import { toastFailure, toastPartialFailure, toastResult } from './toasts.js';
+import { storeTranslator } from './i18n/languageStore.js';
 import { unreachable } from './useOperation.js';
 
 const TOOLS_TOAST_ID = 'tools-install';
@@ -15,7 +16,7 @@ const TOOLS_TOAST_ID = 'tools-install';
  * still done.
  */
 export async function runToolsInstall(): Promise<void> {
-  toast.loading('Installing helper tools — this can take a few minutes', { id: TOOLS_TOAST_ID });
+  toast.loading(storeTranslator()('shell.tools.installing'), { id: TOOLS_TOAST_ID });
   try {
     const result = await window.devteam.installTools();
     toast.dismiss(TOOLS_TOAST_ID);
@@ -23,7 +24,7 @@ export async function runToolsInstall(): Promise<void> {
       toastFailure(result, TOOLS_TOAST_ID);
       return;
     }
-    const outcome = summarizeTools(result.data);
+    const outcome = summarizeTools(result.data, storeTranslator());
     if (outcome.kind === 'installed') toastResult(result, outcome.title, TOOLS_TOAST_ID);
     else if (outcome.kind === 'problem') toastPartialFailure(outcome.title, outcome.detail);
   } catch (error) {

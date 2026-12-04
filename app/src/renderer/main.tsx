@@ -3,9 +3,18 @@ import { createRoot } from 'react-dom/client';
 
 import { App } from './App.js';
 import { ErrorBoundary } from './ErrorBoundary.js';
-import { LanguageProvider } from './i18n/LanguageProvider.js';
+import { LanguageProvider, useT } from './i18n/LanguageProvider.js';
 import { readInitialLanguage } from './i18n/boot.js';
 import './index.css';
+
+function RootBoundary() {
+  const t = useT();
+  return (
+    <ErrorBoundary label={t('shell.errorBoundary.appLabel')}>
+      <App />
+    </ErrorBoundary>
+  );
+}
 
 const container = document.getElementById('root');
 if (container === null) throw new Error('index.html is missing #root');
@@ -16,9 +25,7 @@ void readInitialLanguage().then((initial) => {
   root.render(
     <StrictMode>
       <LanguageProvider initial={initial}>
-        <ErrorBoundary label="The app">
-          <App />
-        </ErrorBoundary>
+        <RootBoundary />
       </LanguageProvider>
     </StrictMode>,
   );
