@@ -55,8 +55,8 @@ Fill the Portuguese of the menu, tray, notification and About modules created in
 **Covers**: S1, S2, S7
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract step 3
 **Depends on**: TASK-014
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 13:19
 **Finished**: —
 **Time spent**: —
 
