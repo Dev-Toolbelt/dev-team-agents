@@ -1,7 +1,7 @@
 # Sprint 4 — Portuguese release
 
 **Goal**: Portuguese is enabled for every user in a single release, documented in both READMEs.
-**Started**: —
+**Started**: 2026-12-04 18:00
 **Finished**: —
 **Time spent**: —
 **Runs with**: none
@@ -76,8 +76,8 @@ Describe the App language setting (the Settings screen in the navigation menu, t
 **Covers**: S1, S11, S12
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` § Implementation Notes · contract § Settings screen (app-level) (amended for D-020)
 **Depends on**: TASK-007, TASK-011, TASK-013
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 18:00
 **Finished**: —
 **Time spent**: —
 
