@@ -31,6 +31,20 @@ Nas configurações de um projeto, as integrações abrem a partir de cartões e
 
 **New project > Static site** começa um site de cliente a partir de uma única tela: escolha a pasta, o repositório no GitHub, os arquivos de briefing do cliente, as referências de logomarca e se o site usa NuviCMS. O app prepara o projeto, cria o repositório e roda o briefing, o guia de SEO, o mapa de conteúdo, o kit de logomarca (com o conjunto de favicons), o design system, a imagem de compartilhamento social e três propostas de layout em alta fidelidade, mostrando cada etapa em andamento. Depois para e espera a escolha de direção do cliente; quando você a registra, a execução monta o protótipo dessa direção, com todas as páginas, e o plano de implementação, cuja primeira sprint prepara o projeto Astro (ADR-0086).
 
+### Idioma do app
+
+Abra **Configurações** no menu de navegação, ao lado de Catálogo e Skills globais. A tela não precisa de projeto. O grupo **App** traz o **Idioma do app**, que é salvo assim que você escolhe:
+
+- **Automático** (padrão): segue o idioma do sistema operacional. Em um computador configurado em português, o app usa Português (Brasil); em qualquer outro idioma, usa English.
+- **English**
+- **Português (Brasil)**
+
+A configuração vale para a conta de usuário do sistema operacional deste computador. Ela cobre todas as telas, os menus nativos, a bandeja, a janela Sobre, as caixas de diálogo do app e as notificações do sistema. Um texto sem tradução aparece em English.
+
+O Idioma do app é separado do **Idioma da conversa**, a preferência `language`, que define o idioma em que os agentes respondem a você. Alterar um não altera o outro.
+
+Datas e números seguem o formato regional do sistema operacional. Valores em dinheiro são sempre exibidos em dólares americanos (US$).
+
 ### Só a linha de comando
 
 ```bash

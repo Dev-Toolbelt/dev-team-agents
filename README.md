@@ -31,6 +31,20 @@ In a project's settings, integrations open from cards in a grid. The Git tab can
 
 **New project > Static site** starts a client site from one screen: pick the folder, the GitHub repository, the client's briefing files and logo references, and whether the site uses NuviCMS. The app sets the project up, creates the repository and runs the briefing, the SEO guide, the content map, the logo kit (with the favicon set), the design system, the social share image and three high-fidelity layout proposals, showing each step as it goes. It then stops for the client's choice of direction; once you record it, the run builds the prototype of that direction, every page, and the implementation plan, whose first sprint sets up the Astro project (ADR-0086).
 
+### App language
+
+Open **Settings** from the navigation menu, next to Catalog and Global Skills. The screen needs no project. Its **App** group holds **App language**, which is saved as soon as you choose it:
+
+- **Auto** (default): follows the operating system's language. A computer set to Portuguese uses Português (Brasil); any other language uses English.
+- **English**
+- **Português (Brasil)**
+
+The setting applies to this computer's operating system user account. It covers every screen, the native menus, the tray, the About window, the app dialogs and the system notifications. A text without a translation appears in English.
+
+App language is separate from **Conversation language**, the `language` preference that sets the language the agents reply in. Changing one does not change the other.
+
+Dates and numbers follow the operating system's regional format. Money is always shown in US dollars.
+
 ### CLI only
 
 ```bash
