@@ -11,6 +11,7 @@ export const en = {
   'account.tab': 'Account',
   'account.avatar': 'Account: {who}',
   'account.signedOutAvatar': 'Sign in',
+  'account.screen': 'The Account screen',
   // sign-in
   'signin.title': 'Sign in to Dev Team Agents',
   'signin.lead': 'An account is needed to use the app. Choose how to sign in.',
@@ -180,6 +181,7 @@ export const ptBR: Record<keyof typeof en, string> = {
   'account.tab': 'Conta',
   'account.avatar': 'Conta: {who}',
   'account.signedOutAvatar': 'Entrar',
+  'account.screen': 'A tela da conta',
   'signin.title': 'Entre no Dev Team Agents',
   'signin.lead': 'É preciso ter uma conta para usar o app. Escolha como entrar.',
   'signin.google': 'Continuar com o Google',

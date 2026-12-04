@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { ErrorBoundary } from '../ErrorBoundary.js';
 import { BackNav } from '../BackNav.js';
 import { Profile } from './Profile.js';
+import { useAccountTranslator } from './strings.js';
 
 /**
  * The Account screen as a page of its own: no tabs, no menu, no footer, only a way back to
@@ -10,6 +11,7 @@ import { Profile } from './Profile.js';
  * strip is the window's drag area, as the header's is elsewhere.
  */
 export function ProfilePage({ backTo, onBack, group }: { backTo: string; onBack: () => void; group?: string | undefined }) {
+  const t = useAccountTranslator();
   // Opening the page puts the focus on its heading, without scrolling past a deep-linked group.
   useEffect(() => {
     document.getElementById('account-heading')?.focus({ preventScroll: true });
@@ -23,7 +25,7 @@ export function ProfilePage({ backTo, onBack, group }: { backTo: string; onBack:
         </div>
       </div>
       <main className="relative min-h-0 flex-1 overflow-auto px-6 py-5">
-        <ErrorBoundary label="The Account screen">
+        <ErrorBoundary label={t('account.screen')}>
           <Profile group={group} />
         </ErrorBoundary>
       </main>
