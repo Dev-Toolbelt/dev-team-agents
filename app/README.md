@@ -121,9 +121,12 @@ Finding a file named `devteam` is not enough: the app runs `devteam version --js
 each candidate and rejects anything that answers without a `compat` block, so another
 program with the same name cannot be mistaken for the CLI.
 
-The status bar at the bottom of every screen shows the app's own version (`app 0.1.0`, from
-`app/package.json`) beside the harness's (`harness 2.49.0-dev.1`, the store version the CLI
-reports). Both are semantic versions on separate lines; the app's is bumped
+The ☰ menu shows the app's own version (`app 0.1.0`, from `app/package.json`) and the
+harness's (`harness 2.49.0-dev.1`, the store version the CLI reports) at its bottom, on every
+screen. The status bar at the bottom of the other tabs shows the same two versions. The Board
+tab hides the status bar, because the task board and its Canvas use a layout with only the
+fixed header, so the body gets the full height. Both are semantic versions on separate lines;
+the app's is bumped
 with the app change it describes (`CLAUDE-md/versioning.md`). While the app version is a pre-release — `0.x`, or any version
 with a suffix such as `-beta.1` — a **beta** badge sits next to it; the first stable
 version the release step stamps drops it with no other change (`src/shared/appVersion.ts`).
