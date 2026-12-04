@@ -2,6 +2,8 @@
  * The account avatar the main process hands the renderer (`main/accountAvatar.ts`), without
  * Electron: the filesystem and the image decode are injected.
  */
+import { join, resolve } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -15,9 +17,11 @@ import {
 } from '../src/main/accountAvatar.js';
 import type { AuthAvatarAnswer } from '../src/shared/api.js';
 
-const ROOT = '/cache/.avatar-cache';
+// Platform-native on purpose: `loadAvatar` resolves its paths, which on Windows turns `/cache` into
+// `D:\cache`, so the mocks below must compare and return the same resolved form.
+const ROOT = resolve('/cache/.avatar-cache');
 const UUID = '0b9e6a3c-5d1f-4c2a-9a77-3f1e8d2b4c60';
-const FILE = `${ROOT}/${UUID}/provider.img`;
+const FILE = join(ROOT, UUID, 'provider.img');
 const ENCODED = (bytes: string) => `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`;
 
 function pngHeader(width: number, height: number): Buffer {
@@ -139,7 +143,7 @@ describe('loadAvatar', () => {
     ['another file name', `${ROOT}/${UUID}/avatar.png`],
     ['a folder that is not a UUID', `${ROOT}/someone/provider.img`],
     ['the file straight in the root', `${ROOT}/provider.img`],
-    ['a path outside the root', '/etc/passwd'],
+    ['a path outside the root', resolve('/etc/passwd')],
     ['a sibling folder that only shares the root name as a prefix', `${ROOT}-other/${UUID}/provider.img`],
     ['a way out through ..', `${ROOT}/${UUID}/../../../etc/provider.img`],
   ])('is null for %s, and opens nothing', async (_name, path) => {
@@ -149,18 +153,19 @@ describe('loadAvatar', () => {
   });
 
   it('is null when the path, a link inside the root, resolves outside it', async () => {
-    const { all, open } = deps({ realpath: (path) => Promise.resolve(path === FILE ? '/home/me/private.png' : path) });
+    const { all, open } = deps({ realpath: (path) => Promise.resolve(path === FILE ? resolve('/home/me/private.png') : path) });
     expect(await loadAvatar(all, answer())).toBeNull();
     expect(open).not.toHaveBeenCalled();
   });
 
   it('compares real paths: a root reached through a link still contains its own files', async () => {
-    const real = `/private${ROOT}`;
+    const real = resolve('/private/cache/.avatar-cache');
+    const realFile = join(real, UUID, 'provider.img');
     const { all, open } = deps({
-      realpath: (path) => Promise.resolve(path === ROOT ? real : path === FILE ? `${real}/${UUID}/provider.img` : path),
+      realpath: (path) => Promise.resolve(path === ROOT ? real : path === FILE ? realFile : path),
     });
     expect(await loadAvatar(all, answer())).not.toBeNull();
-    expect(open).toHaveBeenCalledWith(`${real}/${UUID}/provider.img`);
+    expect(open).toHaveBeenCalledWith(realFile);
   });
 
   it('is null for a symlink, and opens nothing', async () => {
