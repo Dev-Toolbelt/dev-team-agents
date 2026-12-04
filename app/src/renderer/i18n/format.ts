@@ -67,3 +67,29 @@ export function formatUsd(value: number, locale: string, options?: { readonly ma
 export function groupSeparator(locale: string): string {
   return new Intl.NumberFormat(locale).formatToParts(1_000_000).find((part) => part.type === 'group')?.value ?? '';
 }
+
+/** The character a region puts before the decimals (`,` pt-BR, `.` en-US). */
+export function decimalSeparator(locale: string): string {
+  return new Intl.NumberFormat(locale).formatToParts(1.5).find((part) => part.type === 'decimal')?.value ?? '.';
+}
+
+/**
+ * The digits of a whole number typed with thousands separators, or the text unchanged when it is not
+ * validly grouped, so a decimal such as `1,5` is never read as a larger integer. Accepted separators:
+ * the region's own, spaces, `_`, and `,` when the region does not use it for decimals.
+ */
+export function ungroupDigits(text: string, locale: string): string {
+  if (/^\d+$/.test(text)) return text;
+  const decimal = decimalSeparator(locale);
+  const separators = new Set([groupSeparator(locale), ' ', '\u00a0', '\u202f', '_']);
+  if (decimal !== ',') separators.add(',');
+  separators.delete(decimal);
+  separators.delete('');
+  for (const separator of separators) {
+    const parts = text.split(separator);
+    if (parts.length > 1 && /^\d{1,3}$/.test(parts[0] ?? '') && parts.slice(1).every((part) => /^\d{3}$/.test(part))) {
+      return parts.join('');
+    }
+  }
+  return text;
+}
