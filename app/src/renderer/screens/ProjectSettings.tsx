@@ -54,7 +54,6 @@ import {
   type Field,
   type GroupId,
 } from '../preferences/schema.js';
-import { AppLanguageGroup } from '../preferences/AppLanguageGroup.js';
 import type {
   EnvironmentReport,
   PreferenceChange,
@@ -666,8 +665,6 @@ export function ProjectSettings({
                       </div>
                     </section>
                   ))}
-
-                  <AppLanguageGroup />
 
                   {others.length > 0 ? (
                     <section

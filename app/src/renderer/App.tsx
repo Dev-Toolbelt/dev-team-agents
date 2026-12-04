@@ -6,12 +6,13 @@ import { Badge } from '@/components/ui/badge';
 import { Toaster } from '@/components/ui/sonner';
 import { Button } from '@/components/ui/button';
 import { Slot } from './git/Slot.js';
-import { useT } from './i18n/LanguageProvider.js';
+import { useAppLanguage, useT } from './i18n/LanguageProvider.js';
 import { Hint } from '@/components/ui/tooltip';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Board } from './screens/Board.js';
 import { Integrations } from './screens/Integrations.js';
 import { Projects } from './screens/Projects.js';
+import { Settings } from './screens/Settings.js';
 import { NavMenu, type NavMenuItem } from './NavMenu.js';
 import { NotificationBell } from './NotificationBell.js';
 import { UpdateBanner } from './UpdateBanner.js';
@@ -62,6 +63,7 @@ const Skills = lazyScreen(() => import('./screens/Skills.js').then((module) => m
  */
 export function App() {
   const t = useT();
+  const appLanguage = useAppLanguage();
   const [build, setBuild] = useState<BuildInfo | null>(null);
   const [resolution, setResolution] = useState<CliResolution | null>(null);
   const [environment, setEnvironment] = useState<EnvironmentReport | null>(null);
@@ -249,7 +251,7 @@ export function App() {
           <div className="flex size-9 shrink-0 items-center justify-center self-center" data-slot="nav-menu-slot">
             {screen === 'tabs' ? (
               <NavMenu
-                items={menuItems(t)}
+                items={menuItems(t, appLanguage.enabled)}
                 current={tab}
                 onSelect={setTab}
                 footer={
@@ -370,7 +372,7 @@ export function App() {
                   onBack={() => setTab(previousTab !== null && previousTab !== 'board' ? previousTab : 'projects')}
                 />
               </TabsContent>
-              {/* Catalog and Global Skills have no trigger in the strip: the header
+              {/* Catalog, Global Skills and Settings have no trigger in the strip: the header
                   menu selects them through the same `tab` state. Each panel is
                   named here, since Radix would label it by a trigger that does not exist. */}
               <TabsContent value="catalog" aria-label={t('shell.tab.catalog')} className="pt-4">
@@ -385,6 +387,11 @@ export function App() {
                   <Suspense fallback={<LoadingScreen what={t('shell.loading.skills')} />}>
                     <Skills environment={environment} />
                   </Suspense>
+                </ErrorBoundary>
+              </TabsContent>
+              <TabsContent value="settings" aria-label={t('shell.tab.settings')} className="pt-4">
+                <ErrorBoundary label={t('shell.screen.settings')}>
+                  <Settings />
                 </ErrorBoundary>
               </TabsContent>
               {/* Kept mounted: a typed token or an edited account field is a draft. */}
@@ -466,16 +473,20 @@ function tabLabel(t: Translate, tab: string): string {
       return t('shell.tab.catalog');
     case 'skills':
       return t('shell.tab.skills');
+    case 'settings':
+      return t('shell.tab.settings');
     default:
       return t('shell.tab.projects');
   }
 }
 
 /** The screens reached from the header menu rather than from a tab. */
-function menuItems(t: Translate): NavMenuItem[] {
+function menuItems(t: Translate, settingsShown: boolean): NavMenuItem[] {
   return [
     { value: 'catalog', label: t('shell.tab.catalog') },
     { value: 'skills', label: t('shell.tab.skills') },
+    // Only while the launch lock is off: the screen holds nothing else yet (S12).
+    ...(settingsShown ? [{ value: 'settings', label: t('shell.tab.settings') }] : []),
   ];
 }
 
