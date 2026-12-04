@@ -6,6 +6,6 @@ export const en = {
 } as const;
 
 export const ptBR: Record<keyof typeof en, string> = {
-  'menu.about': '',
-  'menu.help': '',
+  'menu.about': 'Sobre o {app}',
+  'menu.help': 'Ajuda',
 };

@@ -12,6 +12,7 @@
 
 import { app, BrowserWindow, ipcMain } from 'electron';
 
+import { mainTranslator, setMainLanguageSource } from './mainTranslator.js';
 import { isTrustedSender, trustedHandler, type RendererTarget } from './security.js';
 import { readSettings, writeAppLanguage } from './settings.js';
 
@@ -28,6 +29,8 @@ import {
 type Target = Pick<RendererTarget, 'indexUrl' | 'devServerOrigin'>;
 
 export interface AppLanguageIpcDeps {
+  /** Runs after the translator follows a saved change and the window event is sent; a throw never fails the save. */
+  readonly onLanguageChanged?: (state: AppLanguageState) => void | Promise<void>;
   /** The main window: may read and change the language. */
   readonly trustedRenderer: Target;
   /** The About window: may read it only. */
@@ -50,7 +53,12 @@ function stateFor(choice: AppLanguageChoice): AppLanguageState {
   };
 }
 
+/** The accessor every main-process message goes through; see `mainTranslator.ts`. */
+export { mainTranslator };
+
 export function registerAppLanguageIpc(deps: AppLanguageIpcDeps): void {
+  setMainLanguageSource({ userDataDir: deps.userDataDir, systemLanguages: () => app.getPreferredSystemLanguages() });
+  void mainTranslator();
   const refuse = (current: AppLanguageChoice, key: MessageKey): AppLanguageAnswer => ({
     ok: false,
     message: createTranslator(stateFor(current).resolved)(key),
@@ -76,8 +84,19 @@ export function registerAppLanguageIpc(deps: AppLanguageIpcDeps): void {
         return refuse(current, 'preferences.appLanguage.saveFailed');
       }
       const state = stateFor(choice);
+      // The language is saved: nothing after this may fail the answer or skip the broadcast.
+      try {
+        await mainTranslator();
+      } catch (error) {
+        process.stderr.write(`dev-team-agents: the main-process language was not refreshed: ${String(error)}\n`);
+      }
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) window.webContents.send(CHANNELS.appLanguageChanged, state);
+      }
+      try {
+        await deps.onLanguageChanged?.(state);
+      } catch (error) {
+        process.stderr.write(`dev-team-agents: a language change callback failed: ${String(error)}\n`);
       }
       return { ok: true, state };
     }),

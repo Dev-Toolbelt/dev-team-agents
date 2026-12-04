@@ -26,6 +26,9 @@ Same list as the Terminology section of `docs/backlog/overview-app-i18n.md`. The
 - skill
 - prompt
 - bind (the "devteam bind" step and "Tipo de bind": it is the command's own name, so the text matches what the user types)
+- build (a packaged version of the app; developers say "build" in Portuguese, so "build de desenvolvimento", "build sem assinatura")
+
+The word for the product itself is "app", never "aplicativo" ("O app está atualizado").
 
 "push" and "stash" are not on that list, so they are translated like any other verb until the overview adds them.
 

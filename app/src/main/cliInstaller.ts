@@ -27,6 +27,8 @@ import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { CliInstallResult } from '../shared/api.js';
+import type { Translate } from '../shared/i18n/index.js';
+import { mainTranslator } from './mainTranslator.js';
 
 export const RELEASES_URL = 'https://api.github.com/repos/Dev-Toolbelt/dev-team-agents/releases?per_page=50';
 export const RELEASES_PAGE = 'https://github.com/Dev-Toolbelt/dev-team-agents/releases';
@@ -160,7 +162,7 @@ export const BREW_FORMULA = 'dev-toolbelt/devteam/devteam';
 export const INSTALL_SCRIPT_COMMAND =
   'curl -fsSL https://raw.githubusercontent.com/Dev-Toolbelt/dev-team-agents/main/scripts/install-cli.sh | bash';
 
-async function installCliMac(deps: InstallerDeps): Promise<CliInstallResult> {
+async function installCliMac(deps: InstallerDeps, t: Translate): Promise<CliInstallResult> {
   const isExecutable = deps.isExecutable ?? defaultIsExecutable;
   let brew: string | null = null;
   for (const candidate of BREW_CANDIDATES) {
@@ -172,16 +174,19 @@ async function installCliMac(deps: InstallerDeps): Promise<CliInstallResult> {
   if (brew === null || deps.runBrew === undefined) {
     return {
       outcome: 'manual',
-      message: 'Homebrew was not found. Open Terminal, paste this command and press Return; then come back and choose Look again.',
+      message: t('dialog.cli.brewMissing'),
       command: INSTALL_SCRIPT_COMMAND,
     };
   }
   const result = await deps.runBrew(brew, ['install', BREW_FORMULA]);
-  if (result.code === 0) return { outcome: 'installed', message: 'devteam is installed.' };
+  if (result.code === 0) return { outcome: 'installed', message: t('dialog.cli.installed') };
   const tail = result.output.trim().slice(-300);
   return {
     outcome: 'failed',
-    message: `Homebrew could not install it (exit ${String(result.code)})${tail === '' ? '.' : `: ${tail}`} The command below installs it without Homebrew.`,
+    message:
+      tail === ''
+        ? t('dialog.cli.brewFailed', { code: String(result.code) })
+        : t('dialog.cli.brewFailedTail', { code: String(result.code), tail }),
     command: INSTALL_SCRIPT_COMMAND,
   };
 }
@@ -230,10 +235,11 @@ async function get(deps: InstallerDeps, url: string, timeoutMs = API_TIMEOUT_MS)
 }
 
 export async function installCli(deps: InstallerDeps): Promise<CliInstallResult> {
-  if (deps.platform === 'darwin') return installCliMac(deps);
+  const t = await mainTranslator();
+  if (deps.platform === 'darwin') return installCliMac(deps, t);
   const arch = installerArch(deps.arch);
   if (deps.platform !== 'win32' || arch === null) {
-    return { outcome: 'unsupported', message: 'The app installs the CLI on Windows (x64, arm64) and macOS only.' };
+    return { outcome: 'unsupported', message: t('dialog.cli.unsupported') };
   }
 
   let choice: InstallerChoice | null;
@@ -241,12 +247,12 @@ export async function installCli(deps: InstallerDeps): Promise<CliInstallResult>
     const releases = (await (await get(deps, RELEASES_URL)).json()) as Release[];
     choice = pickRelease(Array.isArray(releases) ? releases : [], arch);
   } catch (error) {
-    return { outcome: 'failed', message: `Could not read the releases from GitHub: ${String(error)}` };
+    return { outcome: 'failed', message: t('dialog.cli.releasesFailed', { reason: String(error) }) };
   }
   if (choice === null) {
     return {
       outcome: 'no-release',
-      message: `No published release carries a Windows ${arch} CLI installer yet. See ${RELEASES_PAGE}.`,
+      message: t('dialog.cli.noRelease', { arch, page: RELEASES_PAGE }),
     };
   }
 
@@ -263,16 +269,16 @@ export async function installCli(deps: InstallerDeps): Promise<CliInstallResult>
       return {
         outcome: 'checksum-mismatch',
         version: choice.version,
-        message: `${choice.installer.name} does not match the SHA-256 its release lists, so it was not run.`,
+        message: t('dialog.cli.checksum', { name: choice.installer.name }),
       };
     }
     const path = join(dir, choice.installer.name);
     await writeFile(path, installerBytes);
     await markAsDownloaded(path, choice.installer.browser_download_url);
     const code = await deps.runInstaller(path);
-    if (code === 0) return { outcome: 'installed', version: choice.version, message: `devteam ${choice.version} is installed.` };
-    if (code === NSIS_CANCELLED) return { outcome: 'cancelled', version: choice.version, message: 'The installer was cancelled.' };
-    return { outcome: 'failed', version: choice.version, message: `The installer exited with ${String(code)}.` };
+    if (code === 0) return { outcome: 'installed', version: choice.version, message: t('dialog.cli.installedVersion', { version: choice.version }) };
+    if (code === NSIS_CANCELLED) return { outcome: 'cancelled', version: choice.version, message: t('dialog.cli.cancelled') };
+    return { outcome: 'failed', version: choice.version, message: t('dialog.cli.exited', { code: String(code) }) };
   } catch (error) {
     return { outcome: 'failed', version: choice.version, message: String(error) };
   } finally {

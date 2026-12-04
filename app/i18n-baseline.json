@@ -1,9 +1,2 @@
 { "areas": {
-  "about": ["src/renderer/about/", "src/main/aboutWindow.ts"],
-  "account": ["src/main/accountIpc.ts"],
-  "dialog": ["src/main/ipc.ts", "src/main/dockerIpc.ts", "src/main/gitIpc.ts", "src/main/taskBoardIpc.ts", "src/main/taskGraphIpc.ts", "src/main/workflowIpc.ts", "src/main/projectFolderIpc.ts", "src/main/notificationIpc.ts", "src/main/cliInstaller.ts", "src/main/appUpdater.ts", "src/main/background.ts", "src/main/filePreview.ts", "src/main/firstTaskLauncher.ts", "src/main/machineFix.ts", "src/main/taskBoard.ts", "src/main/taskGraph.ts", "src/main/workflowPreview.ts", "src/main/workflowSupervisor.ts"],
-  "menu": ["src/main/index.ts"],
-  "notification": ["src/main/notifications.ts"],
-  "shell": ["src/renderer/NotificationBell.tsx"],
-  "tray": ["src/main/index.ts"]
 } }

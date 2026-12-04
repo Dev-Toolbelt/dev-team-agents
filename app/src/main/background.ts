@@ -19,6 +19,8 @@
  */
 
 import type { BackgroundSettings, LoginItemStatus } from '../shared/api.js';
+import type { Translate } from '../shared/i18n/index.js';
+import { englishTranslator } from './mainTranslator.js';
 
 /**
  * What `app.getLoginItemSettings()` returns, reduced to the fields this reads. `status`
@@ -41,23 +43,23 @@ export function loginItemState(
   os: OsLoginItem,
   platform: NodeJS.Platform,
   packaged: boolean,
+  t: Translate = englishTranslator,
 ): BackgroundSettings {
   if (!packaged) {
     return {
       openAtLogin: chosen,
       loginItemStatus: 'unsupported',
-      detail:
-        'A development build runs the stock Electron binary, which is not this app: there is nothing to register. It works in a packaged build.',
+      detail: t('dialog.login.development'),
     };
   }
   if (platform === 'darwin' && os.status !== undefined) {
     const status = macStatus(os.status);
-    return { openAtLogin: chosen, loginItemStatus: status, detail: MAC_DETAIL[status] };
+    return { openAtLogin: chosen, loginItemStatus: status, detail: macDetail(status, t) };
   }
   return {
     openAtLogin: chosen,
     loginItemStatus: os.openAtLogin ? 'enabled' : 'disabled',
-    detail: chosen && !os.openAtLogin ? 'The system did not record the login item.' : null,
+    detail: chosen && !os.openAtLogin ? t('dialog.login.notRecorded') : null,
   };
 }
 
@@ -75,21 +77,17 @@ function macStatus(status: string): LoginItemStatus {
   }
 }
 
-const MAC_DETAIL: Readonly<Record<LoginItemStatus, string | null>> = {
-  enabled: null,
-  disabled: null,
-  'requires-approval':
-    'macOS registered it but needs your approval: System Settings → General → Login Items.',
-  'not-registered':
-    'macOS did not register it. This build is not signed, and macOS may refuse login items from unsigned apps.',
-  unsupported: null,
-};
+function macDetail(status: LoginItemStatus, t: Translate): string | null {
+  if (status === 'requires-approval') return t('dialog.login.requiresApproval');
+  if (status === 'not-registered') return t('dialog.login.notRegistered');
+  return null;
+}
 
 /** The tray tooltip: the app, and how much is waiting. */
-export function trayTooltip(appName: string, unread: number, paused: boolean): string {
+export function trayTooltip(appName: string, unread: number, paused: boolean, t: Translate = englishTranslator): string {
   const parts = [appName];
-  if (unread > 0) parts.push(`${unread} new notification${unread === 1 ? '' : 's'}`);
-  if (paused) parts.push('notifications paused');
+  if (unread > 0) parts.push(t('tray.tooltip.unread', { count: unread }));
+  if (paused) parts.push(t('tray.tooltip.paused'));
   return parts.join(' — ');
 }
 

@@ -44,6 +44,8 @@ import { createWorkflowThumbnail } from './workflowThumbnail.js';
 import { WorkflowSupervisor } from './workflowSupervisor.js';
 import { StoreGcScheduler, readStoreGcLastRun, writeStoreGcLastRun } from './storeGc.js';
 import { loginItemOptions, loginItemState, shouldHideOnClose, trayTitle, trayTooltip } from './background.js';
+import { currentMainTranslator, mainTranslator } from './mainTranslator.js';
+import { applicationMenuTemplate, trayMenuTemplate } from './menuTemplates.js';
 import { readSettings, writeBoardSettings, writeOpenAtLogin } from './settings.js';
 import { CHANNELS, CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, type AppIntent, type BackgroundSettings, type CliResolution, type NotificationFeed, type ProjectId } from '../shared/api.js';
 import { ABOUT_CHANNELS, type AboutFactsView, type AboutLinkKind } from '../shared/about.js';
@@ -142,35 +144,29 @@ function developmentIcon(): Electron.NativeImage | null {
 }
 
 /**
- * The application menu. macOS keeps Electron's default — its app menu already carries
- * "About Dev Team Agents", labelled from `app.setName`. Windows' default has no About at
- * all, so a Help menu is appended to the default roles rather than the menu rebuilt.
+ * The application menu, built from the catalog (`menuTemplates.ts`) and rebuilt when the app
+ * language changes. The OS-supplied items stay roles; see the template for what is added.
  */
 function installMenu(): void {
-  const about = () => aboutWindow?.open();
-  if (process.platform === 'darwin') {
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate([
-        {
-          label: DISPLAY_NAME,
-          submenu: [{ label: `About ${DISPLAY_NAME}`, click: about }, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }],
-        },
-        { role: 'editMenu' },
-        { role: 'viewMenu' },
-        { role: 'windowMenu' },
-      ]),
-    );
-    return;
-  }
   Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      { role: 'fileMenu' },
-      { role: 'editMenu' },
-      { role: 'viewMenu' },
-      { role: 'windowMenu' },
-      { label: 'Help', submenu: [{ label: `About ${DISPLAY_NAME}`, click: about }] },
-    ]),
+    Menu.buildFromTemplate(
+      applicationMenuTemplate(currentMainTranslator(), {
+        platform: process.platform,
+        appName: DISPLAY_NAME,
+        onAbout: () => aboutWindow?.open(),
+      }),
+    ),
   );
+}
+
+/** Rebuilds what the app language shows natively; a failure is logged and never reaches the language change. */
+function rebuildNativeMenus(): void {
+  try {
+    installMenu();
+    refreshTray(lastTrayFeed ?? center?.snapshot() ?? EMPTY_FEED);
+  } catch (error) {
+    process.stderr.write(`dev-team-agents: native menus were not rebuilt: ${String(error)}\n`);
+  }
 }
 
 // ── background mode (phase 2) ─────────────────────────────────────────────────
@@ -298,35 +294,26 @@ function aboutLink(kind: AboutLinkKind): string | null {
   return parsed.pathname === base || /^\/Dev-Toolbelt\/dev-team-agents\/releases\/tag\/app-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(parsed.pathname) ? parsed.toString() : null;
 }
 
+const EMPTY_FEED: NotificationFeed = { status: 'starting', detail: null, items: [], unread: 0, paused: false };
+/** The feed the tray last showed, so a language change can redraw it without waiting for a new one. */
+let lastTrayFeed: NotificationFeed | null = null;
+
 function refreshTray(feed: NotificationFeed): void {
+  lastTrayFeed = feed;
   if (tray === null) return;
-  tray.setToolTip(trayTooltip(DISPLAY_NAME, feed.unread, feed.paused));
+  const t = currentMainTranslator();
+  tray.setToolTip(trayTooltip(DISPLAY_NAME, feed.unread, feed.paused, t));
   if (process.platform === 'darwin') tray.setTitle(trayTitle(feed.unread));
-  const recent = feed.items.slice(0, 5);
   tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: `Open ${DISPLAY_NAME}`, click: () => showWindow() },
-      { type: 'separator' },
-      {
-        label: 'Recent notifications',
-        enabled: recent.length > 0,
-        submenu:
-          recent.length > 0
-            ? recent.map((item) => ({
-                label: `${item.projectName}: ${item.message}`.slice(0, 80),
-                click: () => showWindow(item.projectId),
-              }))
-            : [{ label: 'None yet', enabled: false }],
-      },
-      {
-        label: 'Pause notifications',
-        type: 'checkbox',
-        checked: feed.paused,
-        click: (menuItem) => center?.setPaused(menuItem.checked),
-      },
-      { type: 'separator' },
-      { label: `Quit ${DISPLAY_NAME}`, click: quitForReal },
-    ]),
+    Menu.buildFromTemplate(
+      trayMenuTemplate(t, feed, {
+        appName: DISPLAY_NAME,
+        onOpen: () => showWindow(),
+        onOpenProject: (projectId) => showWindow(projectId),
+        onPause: (paused) => center?.setPaused(paused),
+        onQuit: quitForReal,
+      }),
+    ),
   );
 }
 
@@ -341,7 +328,7 @@ function createTray(): void {
     // macOS opens the menu on click by convention; Windows shows the app.
     if (process.platform !== 'darwin') showWindow();
   });
-  refreshTray(center?.snapshot() ?? { status: 'starting', detail: null, items: [], unread: 0, paused: false });
+  refreshTray(center?.snapshot() ?? EMPTY_FEED);
 }
 
 function showNative(notice: NativeNotice): void {
@@ -364,7 +351,7 @@ function showNative(notice: NativeNotice): void {
 async function currentBackgroundSettings(): Promise<BackgroundSettings> {
   const chosen = (await readSettings(app.getPath('userData'))).openAtLogin;
   const os = app.getLoginItemSettings(loginItemOptions(process.platform));
-  return loginItemState(chosen, os, process.platform, app.isPackaged);
+  return loginItemState(chosen, os, process.platform, app.isPackaged, await mainTranslator());
 }
 
 async function setOpenAtLogin(enabled: boolean): Promise<BackgroundSettings> {
@@ -580,6 +567,7 @@ function onReady(): void {
     indexUrl: DEV_SERVER === null ? ABOUT_TARGET.indexUrl : new URL('/about.html', DEV_SERVER).toString(),
     packaged: app.isPackaged,
     check: () => appUpdater!.check(),
+    translate: currentMainTranslator,
   });
   appUpdater.subscribe((state) => {
     aboutWindow?.send(state);
@@ -638,6 +626,7 @@ function onReady(): void {
   });
 
   center = new NotificationCenter({
+    translate: currentMainTranslator,
     startStream: async (handlers) => {
       const ctx = await ipc.context();
       return ctx === null ? null : watchNotifications(ctx, handlers);
@@ -681,7 +670,7 @@ function onReady(): void {
         return {
           ok: false,
           kind: 'unavailable',
-          message: 'No devteam CLI was found.',
+          message: (await mainTranslator())('dialog.board.graphNoCli'),
           exitCode: null,
           command: 'devteam tasks list',
           durationMs: 0,
@@ -723,12 +712,12 @@ function onReady(): void {
     trustedHandler(RENDERER_TARGET, async (_event, raw: unknown) => {
       const request = parseProjectMetricsRequest(raw);
       if (request === 'project') {
-        return { ok: false, kind: 'usage', message: 'That project id is not valid.', exitCode: null, command: 'devteam insights report', durationMs: 0 };
+        return { ok: false, kind: 'usage', message: (await mainTranslator())('dialog.board.projectIdInvalid'), exitCode: null, command: 'devteam insights report', durationMs: 0 };
       }
-      if (request === 'range') return { ok: false, kind: 'usage', message: 'The trend dates are not valid.', exitCode: null, command: 'devteam insights report', durationMs: 0 };
+      if (request === 'range') return { ok: false, kind: 'usage', message: (await mainTranslator())('dialog.insights.rangeInvalid'), exitCode: null, command: 'devteam insights report', durationMs: 0 };
       const ctx = await ipc.context();
       return ctx === null
-        ? { ok: false, kind: 'unavailable', message: 'No devteam CLI was found.', exitCode: null, command: 'devteam insights report', durationMs: 0 }
+        ? { ok: false, kind: 'unavailable', message: (await mainTranslator())('dialog.board.graphNoCli'), exitCode: null, command: 'devteam insights report', durationMs: 0 }
         : projectMetrics(ctx, request.projectId, request.range);
     }),
   );
@@ -808,7 +797,22 @@ function onReady(): void {
     log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
   });
 
-  registerAppLanguageIpc({ trustedRenderer: RENDERER_TARGET, trustedAboutRenderer: ABOUT_TARGET, userDataDir: app.getPath('userData') });
+  registerAppLanguageIpc({
+    trustedRenderer: RENDERER_TARGET,
+    trustedAboutRenderer: ABOUT_TARGET,
+    userDataDir: app.getPath('userData'),
+    onLanguageChanged: () => {
+      center?.refreshLanguage();
+      rebuildNativeMenus();
+      aboutWindow?.retitle();
+    },
+  });
+  // The menus above were built before the saved language was read; draw them again once it is known.
+  mainTranslator()
+    .then(rebuildNativeMenus)
+    .catch((error: unknown) => {
+      process.stderr.write(`dev-team-agents: the main-process language was not read at start: ${String(error)}\n`);
+    });
 
   registerNotificationIpc({
     trustedRenderer: RENDERER_TARGET,

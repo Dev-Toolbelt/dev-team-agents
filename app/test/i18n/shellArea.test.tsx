@@ -121,9 +121,9 @@ describe('terminology and tone [spec:app-interface-translation#S10]', () => {
 });
 
 describe('the area is enforced by the completeness check [spec:app-interface-translation#S10]', () => {
-  it('lists only the notification bell under shell in the baseline', () => {
+  it('lists no shell file in the baseline', () => {
     const baseline = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'i18n-baseline.json'), 'utf8')) as { areas: Record<string, string[]> };
-    expect(baseline.areas.shell).toEqual(['src/renderer/NotificationBell.tsx']);
+    expect(baseline.areas.shell ?? []).toEqual([]);
   });
 });
 

@@ -12,6 +12,8 @@
  * Imports nothing from `electron`; `index.ts` injects the native pieces.
  */
 
+import { englishTranslator, mainTranslator } from './mainTranslator.js';
+import type { Translate } from '../shared/i18n/index.js';
 import type {
   BoardFeed,
   BoardProject,
@@ -42,12 +44,12 @@ export interface TaskGraphDeps {
 const UNSUPPORTED = /invalid choice|unrecognized arguments/i;
 
 /** What the renderer is told; the CLI's own message is kept as the detail. */
-export function toTaskGraphResult(result: OperationResult<TaskGraph> | null): TaskGraphResult {
-  if (result === null) return { ok: false, reason: 'unavailable', detail: 'No devteam CLI was found.' };
+export function toTaskGraphResult(result: OperationResult<TaskGraph> | null, t: Translate = englishTranslator): TaskGraphResult {
+  if (result === null) return { ok: false, reason: 'unavailable', detail: t('dialog.board.graphNoCli') };
   if (result.ok) return { ok: true, graph: result.data };
   if (result.kind === 'unavailable') return { ok: false, reason: 'unavailable', detail: result.message };
   if (result.kind === 'usage' && UNSUPPORTED.test(result.message)) {
-    return { ok: false, reason: 'unsupported', detail: 'The installed devteam CLI cannot draw the canvas yet; update it.' };
+    return { ok: false, reason: 'unsupported', detail: t('dialog.board.graphUnsupported') };
   }
   return { ok: false, reason: 'error', detail: result.hint === undefined ? result.message : `${result.message} ${result.hint}` };
 }
@@ -161,7 +163,10 @@ export class TaskGraphRunner {
   private readOnce(projectId: ProjectId): Promise<TaskGraphResult> {
     return this.deps
       .run(projectId)
-      .then(toTaskGraphResult, (error: unknown): TaskGraphResult => ({ ok: false, reason: 'error', detail: String(error) }));
+      .then(
+        async (result) => toTaskGraphResult(result, await mainTranslator()),
+        (error: unknown): TaskGraphResult => ({ ok: false, reason: 'error', detail: String(error) }),
+      );
   }
 
   private read(projectId: ProjectId, entry: Entry): Promise<TaskGraphResult> {

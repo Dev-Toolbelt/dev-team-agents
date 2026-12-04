@@ -9,6 +9,8 @@
 
 import { ipcMain } from 'electron';
 
+import { mainTranslator } from './mainTranslator.js';
+
 import { CHANNELS, type ProjectId, type TaskGraphResult } from '../shared/api.js';
 import { trustedHandler, type RendererTarget } from './security.js';
 
@@ -96,16 +98,16 @@ export class GraphSubscriptions {
   }
 }
 
-const REFUSED: TaskGraphResult = { ok: false, reason: 'error', detail: 'That project id is not valid.' };
 
 export function registerTaskGraphIpc(deps: TaskGraphIpcDeps): GraphSubscriptions {
   const subscriptions = new GraphSubscriptions(deps);
   const handle = (channel: string, listener: Parameters<typeof trustedHandler>[1]): void =>
     ipcMain.handle(channel, trustedHandler(deps.trustedRenderer, listener));
 
-  handle(CHANNELS.taskGraph, (_event, raw: unknown): Promise<TaskGraphResult> => {
+  handle(CHANNELS.taskGraph, async (_event, raw: unknown): Promise<TaskGraphResult> => {
     const projectId = graphProjectId(raw);
-    return projectId === null ? Promise.resolve(REFUSED) : deps.get(projectId);
+    if (projectId !== null) return deps.get(projectId);
+    return { ok: false, reason: 'error', detail: (await mainTranslator())('dialog.board.projectIdInvalid') };
   });
   handle(CHANNELS.taskGraphSubscribe, (event: { readonly sender: Sender }, raw: unknown): boolean => {
     const projectId = graphProjectId(raw);
