@@ -486,7 +486,8 @@ grep -lF "spawn these three agents **in parallel" CLAUDE.md AGENTS.md 2>/dev/nul
 for f in CLAUDE.md AGENTS.md; do grep -qF '#### `backend-developer`' "$f" 2>/dev/null && ! grep -qE 'devteam:routing v[0-9]+' "$f" && echo "STALE: verbose routing in $f"; done
 # routing block older than the installed template → STALE: routing v<N> (any older marker, one check).
 # The template is read where the bound version installed it: vendored tree, then each provider's skills.
-CUR=; for t in .dev-team-agents/skills/shared/auto-routing/SKILL.md .claude/skills/auto-routing/SKILL.md .codex/skills/dev-team-agents/shared/auto-routing/SKILL.md .opencode/skills/dev-team-agents/shared/auto-routing/SKILL.md; do [ -n "$CUR" ] || CUR=$(grep -oE '^[[:space:]]*<!-- devteam:routing v[0-9]+ -->[[:space:]]*$' "$t" 2>/dev/null | head -1 | grep -oE 'v[0-9]+' | tr -d v || true); done
+SKILL_CANDIDATES() { printf '%s\n' ".dev-team-agents/skills/$1/$2/SKILL.md" ".claude/skills/$2/SKILL.md" ".codex/skills/dev-team-agents/$1/$2/SKILL.md" ".opencode/skills/dev-team-agents/$1/$2/SKILL.md"; }   # one ordered list of installed-skill locations; the same line is in the docs-layout block (blocks may run in separate shells)
+CUR=; for t in $(SKILL_CANDIDATES shared auto-routing); do [ -n "$CUR" ] || CUR=$(grep -oE '^[[:space:]]*<!-- devteam:routing v[0-9]+ -->[[:space:]]*$' "$t" 2>/dev/null | head -1 | grep -oE 'v[0-9]+' | tr -d v || true); done
 [ -n "$CUR" ] || echo "UNKNOWN: routing template version"
 for f in CLAUDE.md AGENTS.md; do v=$(grep -oE '^[[:space:]]*<!-- devteam:routing v[0-9]+ -->[[:space:]]*$' "$f" 2>/dev/null | head -1 | grep -oE 'v[0-9]+' | tr -d v || true); [ -n "$v" ] && [ -n "$CUR" ] && [ "$v" -lt "$CUR" ] && echo "STALE: routing v$v in $f"; done
 # codex/opencode in this project (same signals as providers.detect_in_project) → AGENTS.md needs the section too
@@ -789,7 +790,8 @@ Not a finding. Report `Docs layout — development` as OK and add **one** INFO l
 DP() { bash .dev-team-agents/scripts/doc-path.sh "$1" 2>/dev/null; }   # redefined: each block may run in its own shell
 # A skill is read where the bound version installed it: the vendored tree, then each provider's skills
 # (link and copy binds keep no skills under .dev-team-agents/).
-SKILL_FILE() { for t in ".dev-team-agents/skills/$1/$2/SKILL.md" ".claude/skills/$2/SKILL.md" ".codex/skills/dev-team-agents/$1/$2/SKILL.md" ".opencode/skills/dev-team-agents/$1/$2/SKILL.md"; do [ -f "$t" ] && { echo "$t"; return 0; }; done; return 0; }
+SKILL_CANDIDATES() { printf '%s\n' ".dev-team-agents/skills/$1/$2/SKILL.md" ".claude/skills/$2/SKILL.md" ".codex/skills/dev-team-agents/$1/$2/SKILL.md" ".opencode/skills/dev-team-agents/$1/$2/SKILL.md"; }   # identical to the Category 6 line
+SKILL_FILE() { for t in $(SKILL_CANDIDATES "$1" "$2"); do [ -f "$t" ] && { echo "$t"; return 0; }; done; return 0; }
 SKEL="$(SKILL_FILE shared docs-templates)"
 [ -n "$SKEL" ] && echo "SKEL: $SKEL" || echo "UNKNOWN: docs-templates skill"
 T=.dev-team-agents/templates
