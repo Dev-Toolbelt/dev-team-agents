@@ -51,8 +51,8 @@ Confirm the completeness baseline is empty and the check passes, then set `APP_L
 **Worktree branch**: `docs/app-language-readme`
 **Spec**: none — documentation only, required by the Auto-Docs and README sync rules
 **Depends on**: TASK-003, TASK-005
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 18:15
 **Finished**: —
 **Time spent**: —
 
@@ -76,10 +76,10 @@ Describe the App language setting (the Settings screen in the navigation menu, t
 **Covers**: S1, S11, S12
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` § Implementation Notes · contract § Settings screen (app-level) (amended for D-020)
 **Depends on**: TASK-007, TASK-011, TASK-013
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-04 18:00
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 18:15
+**Time spent**: 0d 0h 15m
 
 **Description**:
 Add a "Settings" item to the navigation menu next to Catalog and Global Skills, opening an app-level screen reachable with no project, whose "App" group holds the App language control, saved as soon as it is chosen. Remove the control from the project Preferences tab. While the launch lock is off, neither the menu item nor the control is shown (S12). Its help text names the agents' Conversation language, and that field's help text names App language (S11). Runs in this sprint because it edits files that sprint 2's TASK-007, TASK-011 and TASK-013 change.
