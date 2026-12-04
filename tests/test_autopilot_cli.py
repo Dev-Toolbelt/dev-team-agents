@@ -584,7 +584,8 @@ class DecisionLogTest(AutopilotCase):
         self.started()
         with autopilot._lock(self.root):
             started = autopilot._now()
-            self.assertEqual(autopilot.stop_check(self.root, {"session_id": SESSION})["block"], False)
+            with unittest.mock.patch.object(autopilot, "HOOK_LOCK_TIMEOUT", 0.1):
+                self.assertEqual(autopilot.stop_check(self.root, {"session_id": "stranger"})["block"], False)
             self.assertEqual(autopilot.defer_from_hook(self.root, {"tool_name": "Bash"}), {"id": None})
             self.assertLess(autopilot._now() - started, 10)
 
@@ -796,6 +797,93 @@ class StopCheckTest(AutopilotCase):
             self.assertEqual(autopilot.stop_check(self.root, junk), {"block": False, "reason": ""})
         (self.run_dir(run) / "run.json").write_text("{not json")
         self.assertEqual(autopilot.stop_check(self.root, {"session_id": SESSION}), {"block": False, "reason": ""})
+
+    def busy_stop(self, run, offset=10, **payload):
+        """A Stop while another process holds the run lock; returns the result and whether anything was written."""
+        from devteam import lock
+        path = self.run_dir(run)
+        before = {p.name: p.read_bytes() for p in path.iterdir() if p.is_file()}
+        with unittest.mock.patch.object(autopilot, "HOOK_LOCK_TIMEOUT", 0.1):
+            with lock.Lock(str(autopilot._state_dir(self.root) / autopilot.LOCK_NAME), timeout=1.0):
+                result = self.stop(offset=offset, **payload)
+        after = {p.name: p.read_bytes() for p in path.iterdir() if p.is_file()}
+        return result, before == after
+
+    def test_a_busy_lock_still_continues_the_sessions_own_active_run_without_writing(self):
+        run = self.started()
+        result, untouched = self.busy_stop(run)
+        self.assertTrue(result["block"])
+        self.assertIn("lock was busy", result["reason"])
+        self.assertIn(run["run_id"], result["reason"])
+        self.assertTrue(untouched)
+        self.assertEqual(self.stored(run)["counters"]["continuations"], 0)
+
+    def test_a_busy_lock_does_not_continue_another_session_or_an_expired_or_waiting_run(self):
+        run = self.started(hours=1)
+        for offset, payload in ((10, {"session_id": "stranger"}), (3601, {}),
+                                (10, {"last_assistant_message": "Idle.\n\n[//]: # (autopilot: waiting)"})):
+            result, untouched = self.busy_stop(run, offset=offset, **payload)
+            self.assertEqual(result, {"block": False, "reason": ""}, payload)
+            self.assertTrue(untouched)
+
+    def planted_stop(self, owner):
+        """A Stop while the lock directory holds a hand-written owner record; the planter never runs."""
+        import shutil
+        lock_dir = autopilot._state_dir(self.root) / autopilot.LOCK_NAME
+        lock_dir.mkdir(parents=True)
+        (lock_dir / "owner.json").write_text(json.dumps(owner))
+        try:
+            with unittest.mock.patch.object(autopilot, "HOOK_LOCK_TIMEOUT", 0.1):
+                return self.stop()
+        finally:
+            shutil.rmtree(str(lock_dir), ignore_errors=True)
+
+    def test_a_planted_or_stuck_lock_never_gives_a_lock_free_continuation(self):
+        import socket
+        import time
+        self.started()
+        base = {"host": socket.gethostname(), "token": "x"}
+        for label, owner in (
+                ("pid 1", dict(base, pid=1, acquired_at=time.time())),
+                ("future acquired_at", dict(base, pid=os.getpid(), acquired_at=time.time() + 3600)),
+                ("older than the bound", dict(base, pid=os.getpid(), acquired_at=time.time() - 120)),
+                ("NaN acquired_at", dict(base, pid=os.getpid(), acquired_at=float("nan"))),
+                ("Infinity acquired_at", dict(base, pid=os.getpid(), acquired_at=float("inf"))),
+                ("-Infinity acquired_at", dict(base, pid=os.getpid(), acquired_at=float("-inf"))),
+                ("no pid", dict(base, acquired_at=time.time())),
+                ("other host", dict(base, host="elsewhere", pid=os.getpid(), acquired_at=time.time()))):
+            with self.subTest(label):
+                self.assertEqual(self.planted_stop(owner), {"block": False, "reason": ""})
+
+    def test_a_fresh_live_holder_does_continue_lock_free(self):
+        import socket
+        import time
+        self.started()
+        owner = {"host": socket.gethostname(), "pid": os.getpid(), "acquired_at": time.time() - 5, "token": "x"}
+        self.assertTrue(self.planted_stop(owner)["block"])
+
+    def test_a_busy_lock_allows_no_more_than_the_locked_path_at_the_no_progress_cap(self):
+        run = self.started()
+        self.edit_run(run, no_progress_stops=2)
+        self.assertTrue(self.busy_stop(run)[0]["block"])
+        self.edit_run(run, no_progress_stops=1)
+        self.assertFalse(self.busy_stop(run)[0]["block"])
+
+    def test_a_busy_lock_does_not_continue_a_run_at_a_cap(self):
+        run = self.started()
+        for caps in ({"max_continuations": 0}, {"no_progress_stops": 0}):
+            self.edit_run(run, **caps)
+            result, untouched = self.busy_stop(run)
+            self.assertEqual(result, {"block": False, "reason": ""}, caps)
+            self.assertTrue(untouched)
+
+    def test_a_busy_lock_without_a_session_id_does_not_continue(self):
+        run = self.started()
+        with unittest.mock.patch.object(autopilot, "HOOK_LOCK_TIMEOUT", 0.1):
+            from devteam import lock
+            with lock.Lock(str(autopilot._state_dir(self.root) / autopilot.LOCK_NAME), timeout=1.0):
+                result = autopilot.stop_check(self.root, {}, now=self.t0 + 10)
+        self.assertEqual(result, {"block": False, "reason": ""})
 
     def test_the_cli_answers_in_json_and_never_writes_json_for_a_person(self):
         self.started()

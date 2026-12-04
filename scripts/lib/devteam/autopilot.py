@@ -14,7 +14,14 @@ capped. The one place a hook payload's text is kept is the question a denied que
 
 Hook-only entry points (``arm``, ``pause``, ``stop_check``, ``prime``, ``defer_from_hook``) never raise on
 what they are fed: a hook must never fail loudly nor block on a malformed payload. They return their
-documented default when anything is off. Every write holds ``.autopilot-runs.lock`` and lands
+documented default when anything is off. ``stop_check`` waits ``HOOK_LOCK_TIMEOUT`` for the lock; when it
+is still busy, it reads the run without the lock and continues the session only for an active, unexpired
+run of the same session, and only while the lock's holder is live and recorded within the last
+``LOCKFREE_HOLDER_MAX_AGE`` seconds, whose loop counter is below its cap and whose no-progress counter
+would still be below its cap after the increment the locked path makes. It writes nothing: lock-free
+continuations are not counted (the holder-age rule is what bounds them), and a waiting stop seen
+lock-free is not recorded.
+Every write holds ``.autopilot-runs.lock`` and lands
 atomically; a ``note`` or ``resolve`` rewrites only the line it changes, keeping every other line byte
 for byte (a line this module cannot parse is never dropped).
 
@@ -57,6 +64,11 @@ DECISIONS_FILE = "decisions.jsonl"
 LOCK_NAME = ".autopilot-runs.lock"
 LOCK_TIMEOUT = 5.0
 HOOK_LOCK_TIMEOUT = 2.0
+#: Stop uses the same wait: the opencode plugin runs all of stop.sh within 12 s
+#: (``TASK_BOARD_HOOK_TIMEOUT_MS``) and the task-board hook may already wait up to 10 s of it. Claude Code and
+#: Codex Stop hook timeouts are not verified here.
+#: A lock-free continuation needs a live holder recorded at most this many seconds ago.
+LOCKFREE_HOLDER_MAX_AGE = 60.0
 
 ARMING_TTL = 30 * 60
 DEFAULT_HOURS = 12
@@ -1811,6 +1823,42 @@ def _continue_reason(run, now):
     return head + tail
 
 
+def _stop_gate(run, payload, now):
+    """Pure: what a Stop means for ``run``. One of ``skip``, ``expired``, ``budget-exhausted``, ``waiting``,
+    ``stalled`` (loop cap reached) or ``go`` (continue, subject to the no-progress cap)."""
+    if run is None or run["status"] != "active":
+        return "skip"
+    ids = _session_ids(payload)
+    if ids and run.get("session_id") not in ids:
+        return "skip"
+    caps = run["caps"]
+    if now >= run["started_at"] + caps["hard_max_hours"] * 3600:
+        return "expired"
+    if now >= run["until"]:
+        return "budget-exhausted"
+    if is_waiting(tasks.last_assistant_text(payload) or ""):
+        return "waiting"
+    if run["counters"]["continuations"] >= caps["max_continuations"]:
+        return "stalled"
+    return "go"
+
+
+def _stop_check_unlocked(root, payload, now):
+    """Read-only fallback when the run lock stays busy. Writes nothing; blocks only for the session's own run
+    (a payload without a session id is never enough) when the gate says ``go``, the lock's holder is live and
+    fresh (a planted or stuck lock never qualifies) and the no-progress counter plus one stays below its cap,
+    as the locked path would. Continuations here are not counted and a waiting stop is not recorded."""
+    age = _lock(root).holder_age()
+    if age is None or not (age <= LOCKFREE_HOLDER_MAX_AGE):
+        return {"block": False, "reason": ""}
+    run = _current(root)[1]
+    if (run is not None and _session_ids(payload) and _stop_gate(run, payload, now) == "go"
+            and run["counters"]["no_progress_stops"] + 1 < run["caps"]["no_progress_stops"]):
+        return {"block": True,
+                "reason": _continue_reason(run, now) + " (The run lock was busy, so this check read the run without it.)"}
+    return {"block": False, "reason": ""}
+
+
 def stop_check(root, payload, now=None):
     """Hook-only: whether a Stop must become "continue". Returns ``{"block": bool, "reason": str}``."""
     result = {"block": False, "reason": ""}
@@ -1818,25 +1866,24 @@ def stop_check(root, payload, now=None):
         if not isinstance(payload, dict) or not _bound(root):
             return result
         now = _now() if now is None else now
-        with _lock(root, HOOK_LOCK_TIMEOUT):
+        try:
+            guard = _lock(root, HOOK_LOCK_TIMEOUT).acquire()
+        except ConflictError:
+            return _stop_check_unlocked(root, payload, now)
+        try:
             run_dir, run = _current(root)
-            if run is None or run["status"] != "active":
-                return result
-            ids = _session_ids(payload)
-            if ids and run.get("session_id") not in ids:
+            gate = _stop_gate(run, payload, now)
+            if gate == "skip":
                 return result
             caps, counters = run["caps"], run["counters"]
-            if now >= run["started_at"] + caps["hard_max_hours"] * 3600:
-                _finish(root, run_dir, run, "expired", now)
+            if gate in ("expired", "budget-exhausted"):
+                _finish(root, run_dir, run, gate, now)
                 return result
-            if now >= run["until"]:
-                _finish(root, run_dir, run, "budget-exhausted", now)
-                return result
-            if is_waiting(tasks.last_assistant_text(payload) or ""):
+            if gate == "waiting":
                 _note_waiting(run, now)
                 _write_run(run_dir, run)
                 return result
-            if counters["continuations"] >= caps["max_continuations"]:
+            if gate == "stalled":
                 _finish(root, run_dir, run, "stalled", now)
                 return result
             if _progressed(run_dir, run, _run_cwd(run, root)):
@@ -1850,6 +1897,8 @@ def stop_check(root, payload, now=None):
             counters["last_stop"] = "continued"
             _write_run(run_dir, run)
             result.update(block=True, reason=_continue_reason(run, now))
+        finally:
+            guard.release()
     except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
         result.update(block=False, reason="")
     return result
