@@ -1,5 +1,5 @@
 ---
-status: approved
+status: implemented
 touches: [backend, frontend] # backend = the app's main process (native menus, tray, system notifications, About window); frontend = the notification bell list
 depends_on: [app-language-setting]
 ai: false

@@ -1,5 +1,5 @@
 ---
-status: approved
+status: implemented
 touches: [] # app tooling and its automated checks — no product layer of backend, frontend, database or mobile changes
 depends_on: [app-language-setting]
 ai: false

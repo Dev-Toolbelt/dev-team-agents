@@ -1,5 +1,5 @@
 ---
-status: approved
+status: implemented
 touches: [frontend]
 depends_on: [app-language-setting]
 ai: false

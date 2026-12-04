@@ -1,5 +1,5 @@
 ---
-status: approved
+status: implemented
 touches: [backend, frontend] # backend = the app's main process, which saves the app's own settings; frontend = the app-level Settings screen and every renderer view
 depends_on: []
 ai: false

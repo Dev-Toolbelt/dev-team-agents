@@ -1,6 +1,6 @@
 # Scope: Desktop App in Two Languages (Portuguese BR + English)
 
-**Status:** Approved — scope approved by the user on 2026-12-03 via `/devteam:plan`; A5 confirmed the same day. Specs: `docs/specs/app-language-setting.md`, `docs/specs/app-interface-translation.md`, `docs/specs/app-native-surfaces-translation.md`, `docs/specs/app-regional-formats.md`, `docs/specs/app-translation-completeness.md`. Backlog: `docs/backlog/epics-app-i18n.md`, sprints `docs/backlog/sprints/app-i18n-sprint-1.md` to `app-i18n-sprint-4.md` (index: `docs/backlog/sprints/sprints.md`)
+**Status:** Implemented — all four sprints are `Done` and merged into `main`: sprint 1 (last commit 24a4321), sprints 2 and 3 (merge 8415f64), the validator follow-up (d5a30a1) and sprint 4 (last commit 9765a9e). Portuguese is enabled in code (`APP_LANGUAGE_ENABLED = true`) but not yet released: no app version bump (`app/package.json` stays 0.9.0) and nothing pushed. Scope approved by the user on 2026-12-03 via `/devteam:plan`; A5 confirmed the same day. Specs: `docs/specs/app-language-setting.md`, `docs/specs/app-interface-translation.md`, `docs/specs/app-native-surfaces-translation.md`, `docs/specs/app-regional-formats.md`, `docs/specs/app-translation-completeness.md`. Backlog: `docs/backlog/epics-app-i18n.md`, sprints `docs/backlog/sprints/app-i18n-sprint-1.md` to `app-i18n-sprint-4.md` (index: `docs/backlog/sprints/sprints.md`)
 
 ## Objective
 
