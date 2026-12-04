@@ -348,10 +348,10 @@ class RunTest(StoreTestCase):
         self.assertEqual(len(seams.commits), 3)
         commit = seams.commits[0]
         self.assertEqual((commit["paths"], commit["message"]), ([kit], "feat(brand): add the logo kit"))
-        self.assertEqual(commit["allow_extensions"], ["svg", "png", "ico"])
+        self.assertEqual(commit["allow_extensions"], ["svg", "png", "ico", "html", "webmanifest"])
         self.assertGreater(commit["max_file_bytes"], 0)
         self.assertEqual(commit["forbid_copies_of"], "client-inputs")
-        self.assertIsNone(commit["html"])
+        self.assertEqual(commit["html"], "icon-links")
         og_dir = (Path(workflow.doc_relative_path(self.root, "brand-guide")).parent / "og-image").as_posix()
         og = seams.commits[1]
         self.assertEqual((og["paths"], og["message"]), ([og_dir], "feat(brand): add the social share image"))
@@ -644,7 +644,7 @@ class ProtectedFilesTest(StoreTestCase):
     def test_the_kit_commit_carries_the_limits_of_the_definition(self):
         seams, result = self.run_with(lambda root: None)
         self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
-        self.assertEqual(seams.commit_limits, [{"max_files": 40, "max_text_bytes": None}, {"max_files": 5, "max_text_bytes": None},
+        self.assertEqual(seams.commit_limits, [{"max_files": 130, "max_text_bytes": None}, {"max_files": 5, "max_text_bytes": None},
                                                {"max_files": 300, "max_text_bytes": None}])
 
     def test_a_step_may_add_to_gitignore(self):
@@ -814,7 +814,8 @@ class DefinitionValidationTest(unittest.TestCase):
 
     def test_the_shipped_logo_kit_commit_is_limited(self):
         commit = workflow.load_definition("static-site")["steps"][4]["commit"]
-        self.assertEqual(commit["extensions"], ["svg", "png", "ico"])
+        self.assertEqual(commit["extensions"], ["svg", "png", "ico", "html", "webmanifest"])
+        self.assertEqual((commit["max_files"], commit["html"]), (130, "icon-links"))
         self.assertGreater(commit["max_file_bytes"], 0)
 
 
@@ -1727,6 +1728,9 @@ class StatusArtifactTest(StoreTestCase):
             workflow.artifact(root, "nope")
 
 
+PNG = b"\x89PNG\r\n\x1a\n"
+
+
 class KitFixture(StoreTestCase):
     def setUp(self):
         super().setUp()
@@ -1761,21 +1765,25 @@ class DirectoryFilesTest(KitFixture):
     def test_definition_has_the_shown_kit_and_the_hidden_master(self):
         step = next(s for s in workflow.load_definition("static-site")["steps"] if s["id"] == "logo-kit")
         self.assertEqual([(a["key"], a.get("show", True)) for a in step["artifacts"]],
-                         [("logo-kit", True), ("logo-kit-master", False), ("logo-kit-board", False)])
+                         [("logo-kit", True), ("logo-kit-master", False), ("logo-kit-board", False),
+                          ("logo-kit-icons", False)])
 
     def test_a_kit_without_its_master_or_its_color_board_fails_the_step(self):
         root, kit = self.kit()
         step = next(s for s in workflow.load_definition("static-site")["steps"] if s["id"] == "logo-kit")
         (kit / "logo-principal.svg").write_text("<svg/>")
         self.assertIn("paleta-cores-marca.png", workflow._artifact_problems(root, step, 0))
-        (kit / "paleta-cores-marca.png").write_bytes(b"\x89PNG")
+        (kit / "paleta-cores-marca.png").write_bytes(PNG)
+        (kit / "icones" / "web").mkdir(parents=True)
+        (kit / "icones" / "web" / "trecho-head.html").write_text('<link rel="icon" href="/icones/a.png">\n')
         self.assertIsNone(workflow._artifact_problems(root, step, 0))
         (kit / "logo-principal.svg").unlink()
         self.assertIn("logo-principal.svg", workflow._artifact_problems(root, step, 0))
 
     def test_the_kit_commit_takes_images_only(self):
         step = next(s for s in workflow.load_definition("static-site")["steps"] if s["id"] == "logo-kit")
-        self.assertEqual(step["commit"]["extensions"], ["svg", "png", "ico"])
+        self.assertEqual(step["commit"]["extensions"], ["svg", "png", "ico", "html", "webmanifest"])
+        self.assertEqual(step["commit"]["html"], "icon-links")
 
     def test_files_are_listed_sorted_with_kinds_and_sizes(self):
         root, kit = self.kit()
@@ -1805,7 +1813,9 @@ class DirectoryFilesTest(KitFixture):
     def test_a_hidden_artifact_is_not_returned_but_still_required(self):
         root, kit = self.kit()
         (kit / "logo-principal.svg").write_text("<svg/>")
-        (kit / "paleta-cores-marca.png").write_bytes(b"\x89PNG")
+        (kit / "paleta-cores-marca.png").write_bytes(PNG)
+        (kit / "icones" / "web").mkdir(parents=True)
+        (kit / "icones" / "web" / "trecho-head.html").write_text('<link rel="icon" href="/icones/a.png">\n')
         keys = [a["key"] for a in workflow.artifact(root, "logo-kit")["artifacts"]]
         self.assertEqual(keys, ["logo-kit"])
         step = next(s for s in workflow.load_definition("static-site")["steps"] if s["id"] == "logo-kit")
@@ -1825,9 +1835,9 @@ class ExportTest(KitFixture):
         super().setUp()
         self.root, self.kit_dir = self.kit()
         (self.kit_dir / "logo-principal.svg").write_text("<svg>main</svg>")
-        (self.kit_dir / "cores.png").write_text("# colors")
+        (self.kit_dir / "cores.png").write_bytes(PNG + b"# colors")
         (self.kit_dir / "sub").mkdir()
-        (self.kit_dir / "sub" / "deep.png").write_bytes(b"\x89PNG")
+        (self.kit_dir / "sub" / "deep.png").write_bytes(PNG)
         (self.kit_dir / ".secret").write_text("no")
         (self.kit_dir / ".hiddendir").mkdir()
         (self.kit_dir / ".hiddendir" / "x.png").write_bytes(b"h")
@@ -1851,9 +1861,33 @@ class ExportTest(KitFixture):
         self.assertEqual(self.names_in(to), ["kit-logomarca/cores.png", "kit-logomarca/logo-principal.svg",
                                               "kit-logomarca/sub/deep.png"])
         with zipfile.ZipFile(to) as zf:
-            self.assertEqual(zf.read("kit-logomarca/sub/deep.png"), b"\x89PNG")
-        self.assertEqual(result["bytes"], len("# colors") + len("<svg>main</svg>") + 4)
+            self.assertEqual(zf.read("kit-logomarca/sub/deep.png"), PNG)
+        self.assertEqual(result["bytes"], len(PNG + b"# colors") + len("<svg>main</svg>") + len(PNG))
         self.assertEqual(self.leftovers(to), [])
+
+    def test_the_icon_kit_files_are_vetted_on_export(self):
+        web = self.kit_dir / "icones" / "web"
+        web.mkdir(parents=True)
+        good_head = '<link rel="manifest" href="/icones/web/site.webmanifest">\n'
+        (web / "trecho-head.html").write_text(good_head)
+        (web / "bad-head.html").write_text(good_head + "<script>x</script>\n")
+        (web / "site.webmanifest").write_text(
+            '{"name": "A", "short_name": "A", "theme_color": "#000000", "background_color": "#000000", '
+            '"icons": [{"src": "i.png", "sizes": "1x1", "type": "image/png", "purpose": "any"}]}')
+        (web / "bad.webmanifest").write_text('{"name": "A", "icons": []}')
+        (web / "fake.png").write_bytes(b"<html>")
+        to = self.dest()
+        result = workflow.export(self.root, "logo-kit", to)
+        names = self.names_in(to)
+        for kept in ("icones/web/trecho-head.html", "icones/web/site.webmanifest"):
+            self.assertIn("kit-logomarca/" + kept, names)
+        for left_out in ("bad-head.html", "bad.webmanifest", "fake.png"):
+            self.assertNotIn("kit-logomarca/icones/web/" + left_out, names)
+        self.assertEqual(result["skipped"], 3)
+        for name in ("bad-head.html", "bad.webmanifest", "fake.png"):
+            (self.kit_dir / name).write_bytes((web / name).read_bytes())
+            with self.assertRaises(UsageError):
+                workflow.export(self.root, "logo-kit", self.dest(name), file=name)
 
     def test_one_file_is_copied_byte_for_byte_with_key(self):
         to = self.dest("logo.svg")

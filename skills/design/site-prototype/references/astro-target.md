@@ -14,7 +14,8 @@ What an approved prototype (`skills/design/site-prototype/SKILL.md`) is ported t
   .nvmrc                      # the one Node version (see gaps)
   .env.example                # every env key the build reads, no values
   public/
-    images/                   # images served as they are (logos with aspect-ratio var, favicons)
+    images/                   # images served as they are (logos with aspect-ratio var)
+    icones/                   # the kit's icones/favicon/ and icones/web/, copied as they are
     robots.txt                # generated, not hand-written (see SEO)
   src/
     layouts/BaseLayout.astro  # the only layout: <head>, SEO, fonts preload, header, footer, system slots
@@ -60,7 +61,8 @@ What an approved prototype (`skills/design/site-prototype/SKILL.md`) is ported t
 | `data-system="cookie-banner" / "contact-fab" / "signature"` | `src/components/system/*`, rendered once by `BaseLayout.astro`; `signature` is `AstrotechSignature.astro` |
 | `data-system="404" / "legal-<slug>"` | `src/pages/404.astro` and the legal pages, with the site's standard legal templates |
 | `shared/scripts/<behavior>.js` | A plain `<script>` in the owning component importing typed logic from `src/utils/<behavior>.ts` |
-| `assets/` SVG logos and icons; raster logos and favicons the pages link in `kit-logomarca/` | `public/images/` (logo as `<img>` with an aspect-ratio var) |
+| `assets/` SVG logos and icons; raster logos the pages link in `kit-logomarca/` | `public/images/` (logo as `<img>` with an aspect-ratio var) |
+| The pages' favicon links to `kit-logomarca/icones/` | Copy `icones/favicon/` and `icones/web/` to `public/icones/favicon/` and `public/icones/web/`, keeping the subfolders, and paste `icones/web/trecho-head.html` as is into `BaseLayout.astro`'s `<head>` (its paths already point at `/icones/`); a kit with only `favicon/` has no snippet: write the tags by hand |
 | `assets/client/` photos | `src/assets/` through `astro:assets` `<Image>` (width, height, formats, lazy) |
 | Page `<title>` / meta description | `SEO.astro` props from `src/config/` or the CMS |
 

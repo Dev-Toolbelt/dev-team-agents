@@ -1930,6 +1930,10 @@ def export(root, step_id, to, key=None, file=None, overwrite=False):
     def vet(file_name, data):
         if Path(file_name).suffix.lower() == ".svg" and checks.svg_problem(data):
             return "is an SVG with {}".format(checks.svg_problem(data))
+        if checks.image_problem(Path(file_name).suffix.lower().lstrip("."), data):
+            return checks.image_problem(Path(file_name).suffix.lower().lstrip("."), data)
+        if Path(file_name).suffix.lower() == ".webmanifest" and checks.webmanifest_problem(data):
+            return "is a web manifest with {}".format(checks.webmanifest_problem(data))
         problem = checks.file_problem(file_name, data, commit["html"]) if commit.get("html") else None
         if problem:
             return "is a file with {}".format(problem)

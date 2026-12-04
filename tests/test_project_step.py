@@ -427,7 +427,7 @@ class CommitPathsTest(ProjectStepCase):
         self.assertNotIn(str(self.root), json.dumps(events))
 
     def test_allow_extensions(self):
-        (self.root / "a.png").write_bytes(b"png")
+        (self.root / "a.png").write_bytes(b"\x89PNG\r\n\x1a\npng")
         (self.root / "b.exe").write_bytes(b"exe")
         (self.root / "c").write_bytes(b"none")
         result, _ = self.commit(["a.png", "b.exe", "c"], allow_extensions=["png", "svg"])
@@ -630,6 +630,159 @@ class CommitPathsTest(ProjectStepCase):
         result, _ = self.commit(sorted(hostile) + ["good.html"], allow_extensions=["html"], html="meta-tags")
         self.assertEqual(sorted(result["skipped"]), sorted(hostile))
         self.assertEqual(self.committed_files(), ["good.html"])
+
+    ICON_LINKS = (
+        '<link rel="icon" href="/icones/favicon/favicon.ico" sizes="16x16 24x24 32x32 48x48 64x64 128x128 256x256">\n'
+        '<link rel="icon" href="/icones/favicon/favicon.svg" type="image/svg+xml" sizes="any">\n'
+        '<link rel="icon" href="/icones/favicon/favicon-32.png" type="image/png" sizes="32x32">\n'
+        '<link rel="apple-touch-icon" href="/icones/web/apple-touch-icon.png" sizes="180x180">\n'
+        '<link rel="manifest" href="/icones/web/site.webmanifest">\n'
+        '<meta name="theme-color" content="#0C3B25">\n'
+    )
+    MANIFEST = (
+        '{"name": "Brand", "short_name": "Brand", "theme_color": "#0C3B25", "background_color": "#0C3B25", '
+        '"icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}, '
+        '{"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]}'
+    )
+
+    def test_icon_links_accepts_the_canonical_snippet_and_refuses_anything_else(self):
+        self.assertIsNone(project_step.html_problem(self.ICON_LINKS.encode(), "icon-links"))
+        self.assertIsNone(project_step.html_problem(self.ICON_LINKS.rstrip("\n").encode(), "icon-links"))
+        self.assertIsNone(project_step.html_problem(self.ICON_LINKS.replace("\n", "\r\n").encode(), "icon-links"))
+        line = '<link rel="icon" href="/icones/a.png">\n'
+        bad = [
+            self.ICON_LINKS + "<!-- x -->\n",
+            self.ICON_LINKS + "<script>alert(1)</script>\n",
+            '<link rel="icon" href="https://acme.test/a.png">\n',
+            '<link rel="icon" href="/icones/../x.png">\n',
+            '<link rel="icon" href="/icones//x.png">\n',
+            '<link rel="icon" href="javascript:alert(1)">\n',
+            '<link rel="icon" href="/icones/a.png" onload="x()">\n',
+            '<link rel="stylesheet" href="/icones/a.css">\n',
+            '<meta name="theme-color" content="red">\n',
+            line * 11,
+            "\n",
+            '<link rel="manifest" href="/icones/a.png">\n',
+            '<link rel="icon" href="/icones/a.png" type="image/svg+xml">\n',
+            '<link rel="icon" href="/icones/a.svg" type="image/png">\n',
+            '<link rel="icon" href="/icones/a.ico" type="image/vnd.microsoft.icon">\n',
+            '<link rel="apple-touch-icon" href="/icones/a.svg">\n',
+            '<link rel="icon" href="/icones/a.webmanifest">\n',
+            '<link rel="icon" href="/icones/a.png" sizes="1x1" data-x="..">\n',
+        ]
+        for text in bad:
+            with self.subTest(text=text[:50]):
+                self.assertIsNotNone(project_step.html_problem(text.encode(), "icon-links"))
+        self.assertIsNotNone(project_step.html_problem(self.ICON_LINKS.encode("utf-16"), "icon-links"))
+
+    def test_icon_links_and_meta_tags_are_read_as_written(self):
+        link = '<link rel="icon" href="/icones/a.png">'
+        meta = '<meta property="og:title" content="Acme">'
+        cases = {
+            "blank": link + "\n\n" + link + "\n",
+            "trailing blank": link + "\n\n",
+            "empty": "",
+            "leading space": " " + link + "\n",
+            "trailing space": link + " \n",
+            "tab": "\t" + link + "\n",
+            "nbsp": "\u00a0" + link + "\n",
+            "vt": link + "\x0b\n",
+            "ff": link + "\x0c\n",
+            "fs": "\x1c" + link + "\n",
+            "nel": link + "\x85\n",
+            "ls": link + "\u2028" + link + "\n",
+            "ps": link + "\u2029" + link + "\n",
+            "lone cr": link + "\r" + link + "\n",
+            "bom": "\ufeff" + link + "\n",
+            "zwsp": link + "\u200b\n",
+        }
+        for name, text in cases.items():
+            with self.subTest(name=name, mode="icon-links"):
+                self.assertIsNotNone(project_step.html_problem(text.encode("utf-8"), "icon-links"))
+        too_big = ('<link rel="icon" href="/icones/' + "a" * 100 + '.png" sizes="' + " ".join(["1234x1234"] * 10) + '">\n') * 10
+        self.assertGreater(len(too_big), 2048)
+        self.assertIsNotNone(project_step.html_problem(too_big.encode(), "icon-links"))
+        meta_cases = {name: text.replace(link, meta) for name, text in cases.items() if name != "empty"}
+        meta_cases["empty"] = ""
+        for name, text in meta_cases.items():
+            with self.subTest(name=name, mode="meta-tags"):
+                self.assertIsNotNone(project_step.html_problem(text.encode("utf-8"), "meta-tags"))
+        self.assertIsNotNone(project_step.html_problem(((meta + "\n") * 21).encode(), "meta-tags"))
+        self.assertIsNone(project_step.html_problem((meta + "\r\n" + meta).encode(), "meta-tags"))
+        self.assertIsNone(project_step.html_problem('<meta property="og:title" content="Caf\u00e9 \u2014 Acme">\n'.encode(), "meta-tags"))
+
+    def test_meta_tags_values_may_hold_zwj_zwnj_and_soft_hyphens_only_there(self):
+        def tag(value, key="og:title"):
+            return '<meta property="{}" content="{}">\n'.format(key, value).encode()
+        for value in ("Family \U0001F468\u200d\U0001F469\u200d\U0001F467", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "inter\u00adnational"):
+            with self.subTest(value=value):
+                self.assertIsNone(project_step.html_problem(tag(value), "meta-tags"))
+        for name, data in {
+            "bidi in value": tag("a\u202eb"),
+            "zwj outside value": '<meta property="og:title"\u200d content="a">\n'.encode(),
+            "zwj in key": tag("a", "og:ti\u200dtle"),
+            "zwj after value": '<meta property="og:title" content="a">\u200d\n'.encode(),
+            "zwj with bidi": tag("a\u200d\u202e"),
+        }.items():
+            with self.subTest(name=name):
+                self.assertIsNotNone(project_step.html_problem(data, "meta-tags"))
+        self.assertIsNotNone(project_step.html_problem(b'<link rel="icon" href="/icones/a.png">\n' + "\u200d".encode(), "icon-links"))
+        self.assertIsNotNone(project_step.webmanifest_problem(self.MANIFEST.replace("Brand", "Br\u200dand", 1).encode()))
+
+    def test_webmanifest_accepts_the_canonical_manifest_and_refuses_anything_else(self):
+        self.assertIsNone(project_step.webmanifest_problem(self.MANIFEST.encode()))
+        icon = '{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}'
+        bad = [
+            self.MANIFEST.replace('"name"', '"start_url": "/", "name"'),
+            self.MANIFEST.replace("icon-192.png", "web/icon-192.png"),
+            self.MANIFEST.replace("icon-192.png", "https://x.test/a.png"),
+            self.MANIFEST.replace('"any"', '"monochrome"'),
+            self.MANIFEST.replace('"#0C3B25", "background', '"green", "background'),
+            self.MANIFEST.replace("Brand", "<b>", 1),
+            self.MANIFEST.replace("Brand", "Br\u202eand", 1),
+            self.MANIFEST.replace("Brand", "Br\u200band", 1),
+            self.MANIFEST.replace(', "short_name": "Brand"', ""),
+            self.MANIFEST.replace(', "background_color": "#0C3B25"', ""),
+            self.MANIFEST.replace(', "purpose": "any"', "", 1),
+            self.MANIFEST.replace(', "type": "image/png"', "", 1),
+            '{"name": "A", "name": "B", "icons": [%s]}' % icon,
+            '{"name": "A"}',
+            '{"name": "A", "icons": []}',
+            "[]",
+            "{not json",
+        ]
+        for text in bad:
+            with self.subTest(text=text[:60]):
+                self.assertIsNotNone(project_step.webmanifest_problem(text.encode()))
+        self.assertIsNotNone(project_step.webmanifest_problem(self.MANIFEST.encode("utf-16")))
+        self.assertIsNotNone(project_step.webmanifest_problem(b"\xef\xbb\xbf" + self.MANIFEST.encode()))
+        self.assertIsNotNone(project_step.webmanifest_problem(self.MANIFEST.replace("Brand", "B" * 9000, 1).encode()))
+
+    def test_png_and_ico_files_must_carry_their_signature(self):
+        png, ico = b"\x89PNG\r\n\x1a\nrest", b"\x00\x00\x01\x00rest"
+        self.assertIsNone(project_step.image_problem("png", png))
+        self.assertIsNone(project_step.image_problem("ico", ico))
+        self.assertIsNone(project_step.image_problem("svg", b"anything"))
+        self.assertIn("not a PNG", project_step.image_problem("png", b"\x89PNG"))
+        self.assertIn("not an ICO", project_step.image_problem("ico", png))
+        (self.root / "good.png").write_bytes(png)
+        (self.root / "fake.png").write_bytes(b"<html>")
+        (self.root / "good.ico").write_bytes(ico)
+        (self.root / "fake.ico").write_bytes(png)
+        result, _ = self.commit(["good.png", "fake.png", "good.ico", "fake.ico"], allow_extensions=["png", "ico"])
+        self.assertEqual(sorted(result["skipped"]), ["fake.ico", "fake.png"])
+        self.assertEqual(self.committed_files(), ["good.ico", "good.png"])
+
+    def test_icon_links_commit_skips_a_bad_head_file_and_a_bad_manifest(self):
+        (self.root / "kit" / "web").mkdir(parents=True)
+        (self.root / "kit" / "web" / "trecho-head.html").write_text(self.ICON_LINKS)
+        (self.root / "kit" / "web" / "site.webmanifest").write_text(self.MANIFEST)
+        (self.root / "kit" / "bad").mkdir()
+        (self.root / "kit" / "bad" / "trecho-head.html").write_text(self.ICON_LINKS + "<script>x</script>\n")
+        (self.root / "kit" / "bad" / "site.webmanifest").write_text('{"name": "A", "icons": [], "x": 1}')
+        result, _ = self.commit(["kit"], allow_extensions=["html", "webmanifest"], html="icon-links")
+        self.assertEqual(sorted(result["skipped"]), ["kit/bad/site.webmanifest", "kit/bad/trecho-head.html"])
+        self.assertEqual(self.committed_files(), ["kit/web/site.webmanifest", "kit/web/trecho-head.html"])
 
     def test_html_is_not_checked_without_the_option(self):
         (self.root / "page.html").write_text("<script>alert(1)</script>\n")

@@ -233,6 +233,16 @@
       ],
       "why": "Autonomous execution is no longer triggered by natural language, which any text in the session can imitate: it runs only under an active autopilot run armed by the user's own typed command or chosen Autopilot option; a natural-language request only gets the /devteam:autopilot suggestion",
       "source": "docs/development/adrs/0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md"
+    },
+    {
+      "id": "favorites-guarantee-ranking",
+      "pattern": "\\b(favou?rites?|preferred sources?)\\b.{0,80}(\\b(guarantees?|guaranteed|boosts?|improves?|raises?|increases?)\\b.{0,60}\\b(rank(s|ed|ing|ings)?|citations?|cited)\\b|\\brank(s|ed)? (higher|better)\\b)",
+      "allow": [
+        "\\b(no|not|neither|nor|never|none|doesn't|does not|isn't|without)\\b",
+        "\\b(only|chance|likelihood|more likely)\\b"
+      ],
+      "why": "Google favorites (preferred sources) only make a site's content more likely to appear for the users who chose it; they guarantee no ranking or citation, and Google's button or link is optional",
+      "source": "https://developers.google.com/search/docs/appearance/preferred-sources"
     }
   ]
 }

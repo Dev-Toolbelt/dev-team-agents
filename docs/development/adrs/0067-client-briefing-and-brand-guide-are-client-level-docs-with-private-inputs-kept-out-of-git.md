@@ -35,6 +35,8 @@ written by `/devteam:og-image`. Unlike `layout-proposals` (decision 9) and `kit-
 not archived as `-v<N>`: git history keeps the committed versions, and the step refuses to overwrite
 uncommitted changes in that directory.
 
+**Amended 2026-12-04.** (Decision 10.) The kit is now the full icon kit, not only the master and its variants: `icones/` holds the vectors, PNGs, favicon files and `web/`, and two integration files, `icones/web/site.webmanifest` and `icones/web/trecho-head.html`, are text beside the images. The kit still has no written guide. Which icon goes where is recorded in the doc that owns the visual decisions: `brand-guide` (written by `/devteam:brand`) or `design-system-full` (written by `/devteam:design-system`). The capped `design-system` doc holds values only, as the 2026-11-29 amendment requires, and it does not carry icon usage.
+
 ## Consequences
 
 ### Positive

@@ -151,7 +151,9 @@ The Canvas outline and details may show a turn's prompt identity and a review sp
 findings, but the renderer does not parse reports or inspect provider records. Trace capture redacts
 and caps prompt text before persistence and records an evidenced origin (`user`, `model`, or
 `unknown`). Review reports keep their existing count marker and may add bounded structured detail:
-canonical severity plus an explicit `open`, `resolved`, `deferred`, or `not_done` disposition.
+canonical severity plus an explicit `open`, `unknown`, `resolved`, `deferred`, or `not_done`
+disposition; `unknown` (the reviewer cannot state the status) counts as actionable like `open`, and
+the Canvas shows it as status unavailable, never as resolved.
 Missing or invalid detail degrades to the existing count and `details unavailable`; absence never
 means resolved, deferred or not done. These fields extend schema 1 under ADR-0014. The existing
 machine-local trace storage and Canvas retention continue to apply.

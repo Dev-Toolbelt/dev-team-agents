@@ -57,7 +57,7 @@ Report the generated path, the CMS option, the page and field counts, the Open I
 ## Session close (mandatory)
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): a `### product-analyst` sub-heading with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
-2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` to commit the generated doc, then `/devteam:logo-kit` for the logo kit and favicon set, and `/devteam:design-system` for the design system and its `tokens.css`.
+2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` to commit the generated doc, then `/devteam:logo-kit` for the logo kit and icon kit, and `/devteam:design-system` for the design system and its `tokens.css`.
 
 ## Unattended run
 

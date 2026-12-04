@@ -39,6 +39,16 @@ Which tool answers what, and who can run it (as last verified 2026-11-04). The e
 - A Google-selected canonical that differs from the declared one means conflicting signals — check internal links, sitemap and redirects (`crawl-index-control.md` § Canonical rules)
 - Bing Webmaster Tools offers the equivalent reports for Bing, whose index is also used by some third-party search products; set it up alongside Search Console
 
+**Performance report capabilities** (as last verified 2026-12-04):
+
+| Capability | What it does |
+|---|---|
+| [Branded queries filter](https://developers.google.com/search/blog/2025/11/search-console-branded-filter) | An AI-assisted system classifies queries as branded or non-branded; all eligible sites since 2026-03-11. Top-level properties only (not path or subdomain properties) with enough query and impression volume. Reporting only, no effect on ranking |
+| Multimodal search type ([announcement](https://developers.google.com/search/blog/2026/09/web-multimodal-in-sc), [help](https://support.google.com/webmasters/answer/7576553)) | Under Web: searches where an image was part of the query (Google Lens, Circle to Search, image uploads, Chrome "Search this image"). Launched 2026-09-24, global. Specific text query data isn't available for this traffic ([dimensions](https://support.google.com/webmasters/answer/17011259)) |
+| [AI-powered configuration](https://developers.google.com/search/blog/2025/12/ai-powered-configuration) | Natural-language description sets filters, comparisons and metrics. Experimental, limited set of sites; Search results report only (not Discover or News); cannot sort or export |
+
+- In AI Mode a follow-up question is counted as a new query ([Performance report help](https://support.google.com/webmasters/answer/7042828)). When reading AI Mode query data, do not report the resulting spread across queries as a drop in demand
+
 ## Server log analysis
 
 Logs show every request crawlers make; Search Console reports aggregates. Filter to **verified** crawler IPs (`crawl-index-control.md` § CDN, WAF and bot protection) — User-Agent alone includes impostors.
