@@ -64,4 +64,4 @@ Users mark a site as a favorite; content from it is more likely to appear, with 
 | Extra requirement | In AI Overviews and AI Mode only, the site must be included in generative AI features in Search Console. It does not apply to Top Stories |
 | Sending users to it | Google's official JavaScript button (recommended), or a link to the favorites tool with the site address in the `q` parameter. Neither is required to appear as a favorite |
 
-Gate voice: report the button or link as an optional finding. It is the user's choice, so never state it as a ranking or citation guarantee. A site still using "Preferred Sources" wording should read "Add to favorites" (per the documentation).
+Gate voice: the severity of a missing button or link is set in `SKILL.md` § Quality Gate Output Format. It is the user's choice, so never state it as a ranking or citation guarantee. A site still using "Preferred Sources" wording should read "Add to favorites" (per the documentation).

@@ -273,4 +273,4 @@ Each finding is one line:
 
 A missing sitemap is a `BLOCKER` only on a large site (more than about 500 pages, Google's threshold — [sitemaps overview](https://developers.google.com/search/docs/crawling-indexing/sitemaps/overview), as last verified 2026-11-04) or a site whose pages are not reachable through internal links; otherwise it is an `ISSUE`.
 
-Everything else non-passing is `ISSUE` — except the absence of a practice listed in § AI Search › Not needed for Google, which is never a finding. `BLOCKED` verdict when any `BLOCKER` is present.
+Everything else non-passing is `ISSUE` — except the absence of a practice listed in § AI Search › Not needed for Google, or of the Google favorites (preferred sources) button or link (`references/search-appearance.md` § Favorites), which is never a finding. `BLOCKED` verdict when any `BLOCKER` is present.
