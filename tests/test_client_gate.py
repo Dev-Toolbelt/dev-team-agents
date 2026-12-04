@@ -1046,15 +1046,34 @@ class PreSplitStoreTest(ClientGateTestCase):
     # `NEEDS_MACHINE_LAYOUT` gives it, which the migration-error tests already cover.
     # `cred local copy-value` is excluded for `cred get`'s reason: it appends an audit line
     # on every run, refused or not (ADR-0046).
-    #: Live readings that change between the two runs of one command, whatever the layout:
-    #: `docker doctor` reports the engine disk's free space. Masked before the answers are
-    #: compared, so the sweep measures the layout and not the disk.
+    #: Live readings that change between the two runs of one command, whatever the layout.
+    #: `docker doctor` reports the engine disk's free space (masked by the patterns below,
+    #: for the text form too) and probes the Docker engine itself: the `daemon` check and every
+    #: other check that is a reading of the engine (`docker-cli`, `socket`, `context`,
+    #: `compose`, `disk`) plus the top-level `engine` object can flip between two runs on a
+    #: runner whose engine is slow or restarting (`"fix": null` in one run, `"Start the
+    #: engine, then retry"` in the next). They are masked before the answers are compared, so
+    #: the sweep measures the layout and not the machine. The `ports` check is NOT masked: it
+    #: resolves the compose files from the project root, which the layout does govern.
     LIVE_READINGS = (
         (re.compile(r'("(?:free|total)_bytes":\s*)\d+'), r"\g<1>0"),
         (re.compile(r"\d+\.\d GiB"), "N GiB"),
     )
+    LIVE_ENGINE_CHECKS = frozenset({"docker-cli", "daemon", "socket", "context", "compose", "disk"})
 
     def stable(self, out):
+        try:
+            document = json.loads(out)
+        except ValueError:
+            document = None
+        if isinstance(document, dict) and isinstance(document.get("checks"), list):
+            if "engine" in document:
+                document["engine"] = "<live>"
+            for check in document["checks"]:
+                if isinstance(check, dict) and check.get("id") in self.LIVE_ENGINE_CHECKS:
+                    for key in [k for k in check if k != "id"]:
+                        check[key] = "<live>"
+            out = json.dumps(document, indent=2, sort_keys=True)
         for pattern, replacement in self.LIVE_READINGS:
             out = pattern.sub(replacement, out)
         return out
