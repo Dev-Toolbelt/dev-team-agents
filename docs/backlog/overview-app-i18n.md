@@ -37,6 +37,8 @@ The dev-team-agents desktop app is shown only in English today, apart from the A
 | D5 | Untranslated content: agent output, user content and file contents; messages and errors coming from the command-line tool; technical identifiers (commands, file paths, branch names, preference keys, agent and skill IDs). A notification is translated by its stable code only when its structured fields build the whole text; otherwise the message is shown exactly as received. The hooks write that message in the agents' conversation language, so an English app with a Portuguese conversation language may show a Portuguese notification |
 | D6 | Every new or changed interface text ships in both languages in the same change. The automated checks fail when an English text has no Portuguese counterpart; the English fallback is a runtime safety net, not an allowed state |
 | D7 | Built area by area over several sprints. The selector stays hidden and the app stays in English (Auto included) until every area is translated; Portuguese is then enabled in a single release |
+| D8 | Validation messages that the app's screens and its background process share (for example "A project needs a name.") are interface text: they are shown in the app language, and in English when no language is given. Checks on malformed data passed inside the app stay in English (added 2026-12-04, D-019) |
+| D9 | The automated checks also catch messages returned by the app's validation and error helpers, not only text placed on a screen. Helpers that only report malformed data from inside the app are exempt by name, on one documented list. A one-time sweep of the app's background process and shared code fixes every such message already in place (added 2026-12-04, D-027) |
 
 ## Terminology
 
