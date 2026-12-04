@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Empty, Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import type { CatalogEntry, CatalogKind } from '../../shared/api.js';
 
 /** The select's "no category filter" value — not a category name the CLI can emit. */
@@ -35,6 +36,7 @@ function compareCategories(a: string, b: string): number {
  * Sorting, grouping and both filters are client-side over the listing already fetched.
  */
 export function Listing({ kind }: { kind: CatalogKind }) {
+  const t = useT();
   const [filter, setFilter] = useState('');
   const [category, setCategory] = useState(ALL_CATEGORIES);
   // Component state only: the app has no per-viewer persistence pattern for view toggles.
@@ -70,6 +72,7 @@ export function Listing({ kind }: { kind: CatalogKind }) {
   if (state.phase === 'loading') return <Loading what={`devteam catalog ${kind}`} />;
   if (!state.result.ok) return <Problem problem={state.result} />;
 
+  const kindLabel = t(`catalog.kind.${kind}`);
   const groupsByCategory = kind === 'skills';
   const narrowed = filter.trim() !== '' || activeCategory !== ALL_CATEGORIES;
 
@@ -80,33 +83,39 @@ export function Listing({ kind }: { kind: CatalogKind }) {
           type="search"
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
-          placeholder={`Filter ${kind}…`}
-          aria-label={`Filter ${kind}`}
+          placeholder={t('catalog.listing.filterPlaceholder', { kind: kindLabel })}
+          aria-label={t('catalog.listing.filterLabel', { kind: kindLabel })}
           className="max-w-sm"
         />
         {kind === 'commands' && featured.length > 0 ? (
           <Button type="button" variant="outline" aria-pressed={showAllCommands} onClick={() => setShowAllCommands((on) => !on)}>
-            {showAllCommands ? `Show featured commands (${featured.length})` : `Show all commands (${all.length})`}
+            {showAllCommands
+              ? t('catalog.listing.showFeatured', { count: featured.length })
+              : t('catalog.listing.showAll', { count: all.length })}
           </Button>
         ) : null}
         {groupsByCategory ? (
           <select
             value={activeCategory}
             onChange={(event) => setCategory(event.target.value)}
-            aria-label="Filter skills by category"
+            aria-label={t('catalog.listing.categoryLabel')}
             className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
           >
-            <option value={ALL_CATEGORIES}>All categories</option>
+            <option value={ALL_CATEGORIES}>{t('catalog.listing.allCategories')}</option>
             {categories.map((each) => (
               <option key={each} value={each}>
-                {each}
+                {each === UNCATEGORIZED ? t('catalog.listing.uncategorized') : each}
               </option>
             ))}
           </select>
         ) : null}
       </div>
       {entries.length === 0 ? (
-        <Empty>{all.length === 0 || !narrowed ? `No ${kind} in the bound version.` : `No ${kind} match the filters.`}</Empty>
+        <Empty>
+          {all.length === 0 || !narrowed
+            ? t('catalog.listing.emptyBound', { kind: kindLabel })
+            : t('catalog.listing.emptyMatch', { kind: kindLabel })}
+        </Empty>
       ) : groupsByCategory ? (
         <GroupedByCategory entries={entries} />
       ) : (
@@ -120,6 +129,7 @@ function GroupedByCategory({ entries }: { entries: readonly CatalogEntry[] }) {
   // The heading id comes from useId, never from the category name, which may hold
   // characters an id cannot.
   const idPrefix = useId();
+  const t = useT();
   const groups = useMemo(() => {
     const byCategory = new Map<string, CatalogEntry[]>();
     for (const entry of entries) {
@@ -134,7 +144,7 @@ function GroupedByCategory({ entries }: { entries: readonly CatalogEntry[] }) {
       {groups.map(([each, members], index) => (
         <section key={each} aria-labelledby={`${idPrefix}-${index}`} className="space-y-2">
           <h3 id={`${idPrefix}-${index}`} className="text-sm font-semibold">
-            {each} <span className="font-normal text-muted-foreground">({members.length})</span>
+            {each === UNCATEGORIZED ? t('catalog.listing.uncategorized') : each} <span className="font-normal text-muted-foreground">({members.length})</span>
           </h3>
           <EntryTable kind="skills" entries={members} />
         </section>
@@ -144,16 +154,17 @@ function GroupedByCategory({ entries }: { entries: readonly CatalogEntry[] }) {
 }
 
 function EntryTable({ kind, entries }: { kind: CatalogKind; entries: readonly CatalogEntry[] }) {
+  const t = useT();
   const showsTier = kind === 'agents';
 
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead scope="col">Name</TableHead>
-          {showsTier ? <TableHead scope="col">Tier</TableHead> : null}
-          {showsTier ? <TableHead scope="col">Model</TableHead> : null}
-          <TableHead scope="col">Description</TableHead>
+          <TableHead scope="col">{t('catalog.table.name')}</TableHead>
+          {showsTier ? <TableHead scope="col">{t('catalog.table.tier')}</TableHead> : null}
+          {showsTier ? <TableHead scope="col">{t('catalog.table.model')}</TableHead> : null}
+          <TableHead scope="col">{t('catalog.table.description')}</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -165,7 +176,7 @@ function EntryTable({ kind, entries }: { kind: CatalogKind; entries: readonly Ca
               <span className="font-mono text-xs text-primary">{entry.name}</span>
               {entry.malformed === true ? (
                 <Badge variant="destructive" className="ml-2">
-                  malformed
+                  {t('catalog.badge.malformed')}
                 </Badge>
               ) : null}
             </TableCell>
@@ -178,7 +189,7 @@ function EntryTable({ kind, entries }: { kind: CatalogKind; entries: readonly Ca
                   the payload can say about it, and the summary's count is unactionable
                   without it. The name shown is a fallback from the path. */}
               {entry.malformed === true ? (
-                <span className="text-destructive">{entry.error ?? 'could not be read; the CLI gave no reason'}</span>
+                <span className="text-destructive">{entry.error ?? t('catalog.listing.noReason')}</span>
               ) : (
                 (entry.description ?? '—')
               )}

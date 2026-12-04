@@ -48,6 +48,7 @@ Same list as the Terminology section of `docs/backlog/overview-app-i18n.md`. The
 - secret = "segredo", credentials = "credenciais", keychain = "chaveiro do sistema operacional", secret store = "cofre de segredos": plain Portuguese for what the person sees on the Credentials and Integrations screens. "token" stays as written, as in the rest of the app.
 - Reference to a password manager ("op://", "bw://") = "referência do gerenciador de senhas": the scheme text itself stays as typed.
 - Plugin names, manifest labels and install hints, integration and provider names, and credential names are shown as received, never translated.
+- Catalog and Global Skills: provider = "provedor", tier = "nível", quarantine = "quarentena" (of the store), symlink = "link simbólico" ("atalho" on the short badge), "the bound version" = "a versão do bind" (bind stays English). The agent, skill and command names, descriptions, categories, tiers, models, roots, paths and CLI errors shown beside them are as received.
 
 ## Product names never translated
 

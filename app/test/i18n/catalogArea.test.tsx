@@ -378,7 +378,7 @@ describe('the Global Skills screen [spec:app-interface-translation#S7]', () => {
     switchTo('pt-BR');
     await waitFor(() => expect(within(screen.getByRole('dialog')).queryByText('Remove alpha?')).not.toBeInTheDocument());
     const after = within(screen.getByRole('dialog'));
-    expect(after.getByText(/alpha/)).toBeInTheDocument();
+    expect(after.getAllByText(/alpha/).length).toBeGreaterThan(0);
     expect(after.getByText('/home/u/.claude/skills/alpha')).toBeInTheDocument();
     expect(after.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     expect(after.queryByText(/is a folder\./)).not.toBeInTheDocument();
@@ -418,7 +418,7 @@ describe('the Global Skills screen [spec:app-interface-translation#S7]', () => {
         listSkills: vi.fn(() =>
           Promise.resolve(ok({ provider: 'all' as const, roots: [], skills: [skill()] })),
         ),
-        showSkill: showSkill as never,
+        showSkill,
       }),
     );
     const user = userEvent.setup();

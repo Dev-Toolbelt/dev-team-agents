@@ -4,7 +4,10 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useOperation, type Load } from '../useOperation.js';
 import { Listing } from './CatalogListing.js';
+import { Slot } from '../git/Slot.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import type { CatalogKind, CatalogSummary } from '../../shared/api.js';
+import type { Translate } from '../../shared/i18n/index.js';
 
 const KINDS: readonly CatalogKind[] = ['agents', 'skills', 'commands'];
 
@@ -16,6 +19,7 @@ const KINDS: readonly CatalogKind[] = ['agents', 'skills', 'commands'];
  * the CLI per keystroke would be a process spawn per character.
  */
 export function Catalog() {
+  const t = useT();
   const [kind, setKind] = useState<CatalogKind>('agents');
 
   const summary = useOperation(() => window.devteam.catalogSummary());
@@ -25,12 +29,12 @@ export function Catalog() {
       <header className="flex items-baseline justify-between gap-4">
         <div>
           <h2 id="catalog-heading" className="text-base font-semibold">
-            Catalog
+            {t('catalog.title')}
           </h2>
           <CatalogSummaryLine state={summary.state} />
         </div>
         <Button variant="outline" size="sm" onClick={summary.reload}>
-          Refresh
+          {t('catalog.refresh')}
         </Button>
       </header>
 
@@ -47,7 +51,7 @@ export function Catalog() {
         <TabsList>
           {KINDS.map((each) => (
             <TabsTrigger key={each} value={each}>
-              {each}
+              {t(`catalog.kind.${each}`)}
             </TabsTrigger>
           ))}
         </TabsList>
@@ -61,7 +65,15 @@ export function Catalog() {
   );
 }
 
+/** Leaves a placeholder in a translated text so `Slot` can put an element there. */
+const slotOf = (name: string): string => `{${name}}`;
+
 const SUMMARY_KINDS: readonly CatalogKind[] = KINDS;
+
+/** A count and its noun, in the singular for exactly one. */
+function countText(t: Translate, kind: CatalogKind, count: number): string {
+  return t(count === 1 ? `catalog.count.${kind}One` : `catalog.count.${kind}Many`, { count });
+}
 
 /**
  * What `devteam catalog` actually returned.
@@ -74,7 +86,8 @@ const SUMMARY_KINDS: readonly CatalogKind[] = KINDS;
  * rather than left implicit.
  */
 function CatalogSummaryLine({ state }: { state: Load<CatalogSummary> }) {
-  if (state.phase === 'loading') return <p className="text-sm text-muted-foreground">Reading the catalog…</p>;
+  const t = useT();
+  if (state.phase === 'loading') return <p className="text-sm text-muted-foreground">{t('catalog.summary.loading')}</p>;
   if (!state.result.ok) {
     return <p className="text-sm text-destructive">{state.result.message}</p>;
   }
@@ -84,15 +97,25 @@ function CatalogSummaryLine({ state }: { state: Load<CatalogSummary> }) {
   return (
     <div className="space-y-1">
       <p className="text-sm text-muted-foreground">
-        Version <span className="font-mono">{version ?? 'unknown'}</span> ·{' '}
-        {SUMMARY_KINDS.map((kind) => `${counts[kind]} ${kind}`).join(' · ')}
+        <Slot
+          text={t('catalog.summary.version', {
+            counts: SUMMARY_KINDS.map((kind) => countText(t, kind, counts[kind])).join(' · '),
+            version: slotOf('version'),
+          })}
+          slots={{ version: <span className="font-mono">{version ?? t('catalog.summary.unknown')}</span> }}
+        />
       </p>
       {/* A project is named, never shown by its UUID — the id means nothing on screen. */}
-      {project_id !== null ? <p className="text-xs text-muted-foreground">Resolved against a bound project.</p> : null}
+      {project_id !== null ? <p className="text-xs text-muted-foreground">{t('catalog.summary.bound')}</p> : null}
       {broken.length > 0 ? (
         <p className="text-sm text-destructive">
-          {broken.map((kind) => `${malformed[kind]} ${kind}`).join(' · ')} could not be read. They are listed below,
-          marked <span className="font-semibold">malformed</span>, with the error from the CLI.
+          <Slot
+            text={t('catalog.summary.malformed', {
+              broken: broken.map((kind) => countText(t, kind, malformed[kind])).join(' · '),
+              label: slotOf('label'),
+            })}
+            slots={{ label: <span className="font-semibold">{t('catalog.badge.malformed')}</span> }}
+          />
         </p>
       ) : null}
     </div>
