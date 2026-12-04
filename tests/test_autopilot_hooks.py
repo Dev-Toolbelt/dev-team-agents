@@ -33,7 +33,15 @@ HOOKS = REPO_ROOT / "scripts" / "hooks"
 QUESTION = "Which database should the new service use?"
 OPTIONS = [{"label": "Postgres"}, {"label": "MySQL"}]
 LOGGED = re.compile(r"^\[DEVTEAM:AUTOPILOT\] Logged as (D-\d{3,})\. ")
-WAITING_MARKER = "All steps wait on you. <!-- autopilot: waiting -->"
+#: Both forms of the waiting marker: the invisible link reference definition and the older HTML comment.
+WAITING_MARKERS = {"invisible": "All steps wait on you.\n\n[//]: # (autopilot: waiting)",
+                   "html comment": "All steps wait on you.\n<!-- autopilot: waiting -->"}
+#: Looks like the new form but is not a whole line, so the stop is still blocked.
+NOT_WAITING = {"inline": "All steps wait on you. [//]: # (autopilot: waiting) as I said.",
+               "backticks": "Write `<!-- autopilot: waiting -->` when idle.",
+               "followed by text": "[//]: # (autopilot: waiting)\nAnd one more thing.",
+               "four-space code block": "Example:\n\n    <!-- autopilot: waiting -->",
+               "tab code block": "Example:\n\n\t<!-- autopilot: waiting -->"}
 
 
 def _text(provider):
@@ -1006,9 +1014,10 @@ class StopHookTest(HookCase):
     def test_it_does_not_continue_a_paused_ended_or_waiting_run(self):
         run = self.started()
         for provider in providers.ALL_PROVIDERS:
-            with self.subTest(provider=provider, state="waiting"):
-                result = self.run_hook(self.SCRIPT, self.stop_payload(provider, WAITING_MARKER), provider, as_file=True)
-                self.assertEqual((result.returncode, result.stderr), (0, ""))
+            for form, marker in WAITING_MARKERS.items():
+                with self.subTest(provider=provider, state="waiting", form=form):
+                    result = self.run_hook(self.SCRIPT, self.stop_payload(provider, marker), provider, as_file=True)
+                    self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertEqual(self.stored(run)["counters"]["continuations"], 0)
         self.pause()
         for provider in providers.ALL_PROVIDERS:
@@ -1018,6 +1027,20 @@ class StopHookTest(HookCase):
         for provider in providers.ALL_PROVIDERS:
             with self.subTest(provider=provider, state="ended"):
                 self.assertEqual(self.run_hook(self.SCRIPT, self.stop_payload(provider), provider, as_file=True).returncode, 0)
+
+    def test_a_waiting_form_that_is_not_a_whole_line_does_not_let_the_stop_through(self):
+        # One run, with the no-progress and continuation caps raised: restarting a run between cases made a hook call
+        # race the previous run's lock on a loaded machine and fail open.
+        run = self.started()
+        stored = self.stored(run)
+        stored["caps"].update(no_progress_stops=1000, max_continuations=1000)
+        (self.run_dir(run) / "run.json").write_text(json.dumps(stored), encoding="utf-8")
+        for provider in providers.ALL_PROVIDERS:
+            for form, text in NOT_WAITING.items():
+                with self.subTest(provider=provider, form=form):
+                    result = self.run_hook(self.SCRIPT, self.stop_payload(provider, text), provider, as_file=True)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual(self.stored(run)["counters"].get("waiting_stops", 0), 0)
 
     def test_another_session_and_no_run_never_block(self):
         self.assertEqual(self.run_hook(self.SCRIPT, self.stop_payload("codex"), "codex", as_file=True).returncode, 0)

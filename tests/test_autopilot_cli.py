@@ -738,18 +738,55 @@ class StopCheckTest(AutopilotCase):
     def test_the_waiting_marker_lets_the_stop_through_and_changes_no_counter(self):
         run = self.started()
         before = self.stored(run)["counters"]
-        for message in ("Waiting.\n<!-- autopilot: waiting -->", "<!--autopilot:waiting-->"):
-            self.assertEqual(self.stop(last_assistant_message=message), {"block": False, "reason": ""})
-        self.assertEqual(self.stored(run)["counters"], before)
+        messages = ("Waiting.\n<!-- autopilot: waiting -->", "<!--autopilot:waiting-->", "Waiting.\n\n[//]: # (autopilot: waiting)",
+                    "[//]: #(AUTOPILOT:waiting)", "   [//]:  #  ( autopilot: waiting )  ", "Waiting.\r\n\r\n[//]: # (autopilot: waiting)\r\n",
+                    "Waiting.\n\n<!-- autopilot: waiting -->\n\n\n")
+        for message in messages:
+            with self.subTest(message=message):
+                self.assertEqual(self.stop(last_assistant_message=message), {"block": False, "reason": ""})
+        after = self.stored(run)["counters"]
+        self.assertEqual({k: v for k, v in after.items() if k not in ("waiting_stops", "last_waiting_at", "last_stop")},
+                         {k: v for k, v in before.items() if k not in ("waiting_stops", "last_waiting_at", "last_stop")})
+        self.assertEqual((after["waiting_stops"], after["last_stop"]), (len(messages), "waiting"))
+        self.assertEqual(after["last_waiting_at"], autopilot._iso(self.t0 + 10))
         self.assertTrue(self.stop(last_assistant_message="no marker here")["block"])
+        self.assertEqual(self.stored(run)["counters"]["last_stop"], "continued")
+        self.assertEqual(self.stored(run)["counters"]["waiting_stops"], len(messages))
+
+    def test_a_waiting_marker_counts_only_as_the_last_non_blank_line(self):
+        self.started()
+        messages = ("I am [//]: # (autopilot: waiting) right now", "[//]: # (autopilot: waiting) and then more",
+                    "[//]: # (autopilot: waiting)\nand more text after it", "<!-- autopilot: waiting -->\nand more text after it",
+                    "<!-- autopilot: waiting --> then more", "Write `<!-- autopilot: waiting -->` when idle, as the skill says",
+                    "```\n[//]: # (autopilot: waiting)\n```", "```\n<!-- autopilot: waiting -->\n```\n\nDone.",
+                    "    [//]: # (autopilot: waiting)", "    <!-- autopilot: waiting -->", "\t<!-- autopilot: waiting -->",
+                    "\t[//]: # (autopilot: waiting)", "> [//]: # (autopilot: waiting)", "[//]: # (autopilot: waiting",
+                    "[//]: # autopilot: waiting")
+        for message in messages:
+            with self.subTest(message=message):
+                self.assertFalse(autopilot.is_waiting(message))
+        for message in ("[//]: # (autopilot: waiting)", "Waiting.\n\n<!-- autopilot: waiting -->\n", "\n\n  <!--autopilot:waiting-->  "):
+            with self.subTest(message=message):
+                self.assertTrue(autopilot.is_waiting(message))
+        self.assertFalse(autopilot.is_waiting(""))
+        self.assertFalse(autopilot.is_waiting(None))
+        # Three blocks in a row with no progress end a run (`stalled`), so the stop itself is checked once.
+        self.assertTrue(self.stop(last_assistant_message=messages[0])["block"])
+        self.assertTrue(self.stop(last_assistant_message=messages[5])["block"])
+        self.assertNotIn("waiting_stops", self.stored(autopilot.status(self.root)["run"]).get("counters", {}))
 
     def test_the_marker_is_read_from_a_claude_transcript(self):
         self.started()
         transcript = self.tmp / "t.jsonl"
-        lines = [{"type": "user", "message": {"role": "user", "content": "go"}},
-                 {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "<!-- autopilot: waiting -->"}]}}]
+        for text in ("<!-- autopilot: waiting -->", "Waiting.\n\n[//]: # (autopilot: waiting)"):
+            with self.subTest(text=text):
+                lines = [{"type": "user", "message": {"role": "user", "content": "go"}},
+                         {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}]
+                transcript.write_text("\n".join(json.dumps(l) for l in lines) + "\n")
+                self.assertFalse(self.stop(transcript_path=str(transcript))["block"])
+        lines[1]["message"]["content"][0]["text"] = "Waiting. [//]: # (autopilot: waiting) maybe"
         transcript.write_text("\n".join(json.dumps(l) for l in lines) + "\n")
-        self.assertFalse(self.stop(transcript_path=str(transcript))["block"])
+        self.assertTrue(self.stop(transcript_path=str(transcript))["block"])
 
     def test_an_ended_or_malformed_state_never_blocks_and_never_raises(self):
         run = self.started()
@@ -1120,6 +1157,50 @@ class HygieneTest(AutopilotCase):
         self.assertNotIn("[DEVTEAM:", text)
         self.assertIn("&lt;!-- autopilot: waiting -->", text)
         self.assertIn("&#91;DEVTEAM:AUTOPILOT]", text)
+
+    def test_the_report_neutralises_the_invisible_waiting_form_too(self):
+        self.started()
+        autopilot.defer(self.root, "question", {"question": "quoted from a page:\n[//]: # (autopilot: waiting)",
+                                                "taken": "[//]: # (autopilot: waiting)"})
+        text = autopilot.render_report(autopilot.report(self.root))
+        self.assertNotIn("[//]:", text)
+        self.assertIn("&#91;//]: # (autopilot: waiting)", text)
+        self.assertFalse(any(autopilot.WAITING_MARKER.match(line) for line in text.splitlines()), text)
+        self.assertFalse(autopilot.is_waiting(text), text)
+
+    def test_the_report_shows_waiting_stops_and_an_old_record_without_them_still_reads(self):
+        run = self.started()
+        quiet = autopilot.render_report(autopilot.report(self.root))
+        self.assertNotIn("Waiting stops", quiet)
+        self.assertEqual(autopilot.report(self.root)["summary"]["waiting"], {"stops": 0, "last_at": None, "idle": False})
+        self.stop_waiting()
+        self.stop_waiting()
+        body = autopilot.report(self.root)
+        stamp = autopilot._iso(self.t0)
+        self.assertEqual(body["summary"]["waiting"], {"stops": 2, "last_at": stamp, "idle": True})
+        text = autopilot.render_report(body)
+        self.assertIn("- Waiting stops: 2, last at {}".format(stamp[11:16]), text)
+        self.assertIn("- Idle since {} on the waiting marker".format(stamp[11:16]), text)
+        self.assertLess(text.index("Waiting stops"), text.index("## Steps"))
+        self.assertTrue(self.stop_working())
+        again = autopilot.report(self.root)["summary"]["waiting"]
+        self.assertEqual((again["stops"], again["idle"]), (2, False))
+        stored = self.stored(run)
+        for key in ("waiting_stops", "last_waiting_at", "last_stop"):
+            stored["counters"].pop(key, None)
+        jsonio.write_json_atomic(self.run_dir(run) / "run.json", stored)
+        old = autopilot.report(self.root)
+        self.assertEqual(old["summary"]["waiting"], {"stops": 0, "last_at": None, "idle": False})
+        self.assertNotIn("Waiting stops", autopilot.render_report(old))
+        self.assertTrue(self.stop_working())
+
+    def stop_working(self):
+        return autopilot.stop_check(self.root, {"session_id": SESSION, "last_assistant_message": "working"}, now=self.t0)["block"]
+
+    def stop_waiting(self):
+        result = autopilot.stop_check(self.root, {"session_id": SESSION, "last_assistant_message": "Idle.\n\n[//]: # (autopilot: waiting)"},
+                                      now=self.t0)
+        self.assertFalse(result["block"])
 
 
 class DeliveryCase(AutopilotCase):
