@@ -102,7 +102,7 @@ describe('bell popover [spec:app-interface-translation#S8]', () => {
     expect(within(panel).getByRole('button', { name: 'Notification settings' })).toBeVisible();
   });
 
-  it('under pt-BR says the level word and relative time in Portuguese while the message stays as received', async () => {
+  it('under pt-BR says the level word and relative time in Portuguese while the message stays as received [spec:app-interface-translation#S9]', async () => {
     const message = 'Context window approaching its limit (≈57%).';
     mount('pt-BR', notificationFeed({
       unread: 3,
