@@ -2,8 +2,8 @@
 
 **Goal**: The catalog, the language state and setting, the completeness check and regional formats are in place, with Portuguese still locked and no visible change other than regional formats.
 **Started**: 2026-12-03 20:04
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-03 21:27
+**Time spent**: 0d 1h 23m
 **Runs with**: none
 **Agents**: `frontend-developer`, `backend-developer`
 
@@ -115,10 +115,10 @@ Preload surface and renderer provider so every view reads the current language a
 **Covers**: S1, S2, S3, S4, S5
 **Refs**: contract `app-language-setting-contract.md` (`regionalLocale`)
 **Depends on**: TASK-003
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-03 21:00
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-03 21:27
+**Time spent**: 0d 0h 27m
 
 **Description**:
 Format every date, number and money amount in the app with the computer's regional locale exposed by TASK-002/003, including the places fixed to the English format today. Money stays in US dollars and keeps its current precision. Not behind the launch lock: users see it as soon as the sprint ships. Done here, before the area sprints, because it touches the same formatting helpers the area tasks translate around.
