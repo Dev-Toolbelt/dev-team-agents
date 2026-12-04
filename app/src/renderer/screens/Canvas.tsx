@@ -411,14 +411,14 @@ function CanvasBoard({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       <CanvasNotices graph={fullGraph} />
 
       <div
         ref={fullScreen.ref}
         data-full-screen={fullScreen.on ? 'overlay' : 'off'}
         {...(fullScreen.on ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Canvas full screen' } : {})}
-        className={`flex min-h-0 gap-3 ${fullScreen.on ? 'fixed inset-0 z-50 bg-background p-3' : 'h-[max(28rem,calc(100vh-17rem))]'}`}
+        className={`flex min-h-0 gap-3 ${fullScreen.on ? 'fixed inset-0 z-50 bg-background p-3' : 'min-h-[28rem] flex-1'}`}
       >
           <div className="min-w-0 flex-1 overflow-hidden rounded-lg border" aria-label="Canvas" role="region">
             <CanvasClock.Provider value={tick}>

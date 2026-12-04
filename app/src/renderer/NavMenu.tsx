@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Check, Menu } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -6,6 +6,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
@@ -24,10 +25,13 @@ export function NavMenu({
   items,
   current,
   onSelect,
+  footer,
 }: {
   items: NavMenuItem[];
   current: string;
   onSelect: (value: string) => void;
+  /** Read-only information under the items, after a separator: the app and harness versions. */
+  footer?: ReactNode;
 }) {
   const active = items.some((item) => item.value === current);
   const chose = useRef(false);
@@ -72,6 +76,14 @@ export function NavMenu({
             {item.label}
           </DropdownMenuItem>
         ))}
+        {footer !== undefined ? (
+          <>
+            <DropdownMenuSeparator />
+            <div role="group" aria-label="Versions" className="flex flex-col gap-1 px-2 py-1.5">
+              {footer}
+            </div>
+          </>
+        ) : null}
       </DropdownMenuContent>
     </DropdownMenu>
   );
