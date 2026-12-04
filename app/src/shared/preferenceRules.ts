@@ -151,29 +151,44 @@ export function integerRange(key: string): { readonly min: number; readonly max:
   return rule.auto === undefined ? { min: rule.min, max: rule.max } : { min: rule.min, max: rule.max, auto: rule.auto };
 }
 
-/** Why `value` may not be written to `key`, or `null`. The message is shown to the user as-is. */
-export function valueProblem(key: string, value: PreferenceValue): string | null {
+/**
+ * Why `value` may not be written to `key`, or `null`. The message is shown to the user as-is: English
+ * by default (the CLI path), or the catalog text when the caller passes its translator.
+ */
+export function valueProblem(key: string, value: PreferenceValue, t?: Translate): string | null {
   const rule = PREFERENCE_RULES[key];
-  if (rule === undefined) return `\`${key}\` is not a preference this app edits.`;
+  if (rule === undefined) {
+    return say(t, 'preferences.problem.unknownKey', `\`${key}\` is not a preference this app edits.`, { key });
+  }
   switch (rule.kind) {
     case 'readonly':
-      return `\`${key}\` is read-only here.`;
+      return say(t, 'preferences.problem.readOnly', `\`${key}\` is read-only here.`, { key });
     case 'boolean':
-      return typeof value === 'boolean' ? null : `\`${key}\` must be on or off.`;
+      return typeof value === 'boolean' ? null : say(t, 'preferences.problem.onOrOff', `\`${key}\` must be on or off.`, { key });
     case 'nullable-boolean':
-      return value === null || typeof value === 'boolean' ? null : `\`${key}\` must be yes, no or auto-detect.`;
+      return value === null || typeof value === 'boolean'
+        ? null
+        : say(t, 'preferences.problem.yesNoAuto', `\`${key}\` must be yes, no or auto-detect.`, { key });
     case 'integer':
-      if (typeof value !== 'number' || !Number.isInteger(value)) return `\`${key}\` must be a whole number.`;
+      if (typeof value !== 'number' || !Number.isInteger(value)) {
+        return say(t, 'preferences.problem.wholeNumber', `\`${key}\` must be a whole number.`, { key });
+      }
       if (rule.auto !== undefined && value === rule.auto) return null;
-      return value >= rule.min && value <= rule.max ? null : `\`${key}\` must be between ${rule.min} and ${rule.max}.`;
-    case 'choice':
+      return value >= rule.min && value <= rule.max
+        ? null
+        : say(t, 'preferences.problem.between', `\`${key}\` must be between ${rule.min} and ${rule.max}.`, { key, min: rule.min, max: rule.max });
+    case 'choice': {
+      const values = rule.values.join(', ');
       return typeof value === 'string' && rule.values.includes(value)
         ? null
-        : `\`${key}\` must be one of: ${rule.values.join(', ')}.`;
+        : say(t, 'preferences.problem.oneOf', `\`${key}\` must be one of: ${values}.`, { key, values });
+    }
     case 'text': {
-      if (value === null) return rule.nullable ? null : `\`${key}\` cannot be empty.`;
-      if (typeof value !== 'string') return `\`${key}\` must be text.`;
-      return textProblem(value) ?? rule.validate(value);
+      if (value === null) {
+        return rule.nullable ? null : say(t, 'preferences.problem.cannotBeEmpty', `\`${key}\` cannot be empty.`, { key });
+      }
+      if (typeof value !== 'string') return say(t, 'preferences.problem.mustBeText', `\`${key}\` must be text.`, { key });
+      return textProblem(value, t) ?? rule.validate(value, t);
     }
   }
 }

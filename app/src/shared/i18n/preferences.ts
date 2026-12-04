@@ -137,6 +137,15 @@ export const en = {
   'preferences.problem.pathInside': 'The path must stay inside the project (no "..").',
   'preferences.problem.pathDash': 'A path cannot begin with "-".',
   'preferences.problem.browserName': 'Use the browser’s name, e.g. brave.',
+  'preferences.problem.unknownKey': '`{key}` is not a preference this app edits.',
+  'preferences.problem.readOnly': '`{key}` is read-only here.',
+  'preferences.problem.onOrOff': '`{key}` must be on or off.',
+  'preferences.problem.yesNoAuto': '`{key}` must be yes, no or auto-detect.',
+  'preferences.problem.wholeNumber': '`{key}` must be a whole number.',
+  'preferences.problem.between': '`{key}` must be between {min} and {max}.',
+  'preferences.problem.oneOf': '`{key}` must be one of: {values}.',
+  'preferences.problem.cannotBeEmpty': '`{key}` cannot be empty.',
+  'preferences.problem.mustBeText': '`{key}` must be text.',
 } as const;
 
 export const ptBR: Record<keyof typeof en, string> = {
@@ -276,4 +285,13 @@ export const ptBR: Record<keyof typeof en, string> = {
   'preferences.problem.pathInside': 'O caminho precisa ficar dentro do projeto (sem "..").',
   'preferences.problem.pathDash': 'Um caminho não pode começar com "-".',
   'preferences.problem.browserName': 'Use o nome do navegador, por exemplo brave.',
+  'preferences.problem.unknownKey': '`{key}` não é uma preferência que este app edita.',
+  'preferences.problem.readOnly': '`{key}` é somente leitura aqui.',
+  'preferences.problem.onOrOff': '`{key}` precisa estar ligado ou desligado.',
+  'preferences.problem.yesNoAuto': '`{key}` precisa ser sim, não ou detecção automática.',
+  'preferences.problem.wholeNumber': '`{key}` precisa ser um número inteiro.',
+  'preferences.problem.between': '`{key}` precisa estar entre {min} e {max}.',
+  'preferences.problem.oneOf': '`{key}` precisa ser um destes: {values}.',
+  'preferences.problem.cannotBeEmpty': '`{key}` não pode ficar vazio.',
+  'preferences.problem.mustBeText': '`{key}` precisa ser um texto.',
 };

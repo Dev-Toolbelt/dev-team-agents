@@ -1327,13 +1327,13 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       for (const change of parsed) {
         const field = fields.get(change.key);
         if (field === undefined) {
-          return refusedPlugin('plugin config set', `\`${change.key}\` is not a setting \`${name}\` declares.`);
+          return refusedPlugin('plugin config set', tx('dialog.app.pluginUnknownKey', { key: change.key, name }));
         }
         if (!isEditable(field)) {
           return refusedPlugin('plugin config set', tx('dialog.app.pluginCannotEdit', { key: change.key, type: String(field.type) }));
         }
         if (change.action === 'set') {
-          const problem = pluginValueProblem(field, change.value);
+          const problem = pluginValueProblem(field, change.value, tx);
           if (problem !== null) return refusedPlugin('plugin config set', `\`${change.key}\`: ${problem}`);
         }
       }
@@ -1723,7 +1723,7 @@ export function parsePreferenceChanges(raw: unknown): PreferenceChange[] | strin
     const rule = PREFERENCE_RULES[name];
     if (rule === undefined || rule.kind === 'readonly') return `\`${name}\` is not a preference this app edits`;
     if (action === 'set') {
-      const invalid = valueProblem(name, value as PreferenceValue);
+      const invalid = valueProblem(name, value as PreferenceValue, tx);
       if (invalid !== null) return invalid;
     }
     if (seen.has(name)) return `\`${name}\` appears twice in one batch`;
