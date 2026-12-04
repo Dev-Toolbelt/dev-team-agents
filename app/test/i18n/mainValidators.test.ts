@@ -14,7 +14,14 @@ import type * as I18n from '../../src/shared/i18n/index.js';
 import type * as ApiModule from '../../src/shared/api.js';
 import { createTranslator } from '../../src/shared/i18n/index.js';
 import { pluginValueProblem } from '../../src/shared/pluginRules.js';
-import { valueProblem } from '../../src/shared/preferenceRules.js';
+import {
+  validateBranchName,
+  validateBrowserName,
+  validateLanguageTag,
+  validateRelativePath,
+  valueProblem,
+} from '../../src/shared/preferenceRules.js';
+import type { Translate } from '../../src/shared/i18n/index.js';
 import { readLauncherManifest, resolveFixtureBinary } from '../fixtures/launcher-manifest.js';
 
 const FAKE = fileURLToPath(new URL('../fixtures/fake-devteam-write.mjs', import.meta.url));
@@ -116,6 +123,9 @@ describe('valueProblem takes an optional translator', () => {
     expect(valueProblem('telemetry', 'yes', pt)).toBe('`telemetry` precisa estar ligado ou desligado.');
     expect(valueProblem('review_gate_mode', 'never', pt)).toBe('`review_gate_mode` precisa ser um destes: ask, auto, skip.');
     expect(valueProblem('auto_update', true, pt)).toBe('`auto_update` é somente leitura aqui.');
+    expect(valueProblem('ci_cd_detected', 'x', pt)).toBe('`ci_cd_detected` precisa ser sim, não ou detecção automática.');
+    expect(valueProblem('worktree_path', null, pt)).toBe('`worktree_path` não pode ficar vazio.');
+    expect(valueProblem('language', 5, pt)).toBe('`language` precisa ser um texto.');
     expect(valueProblem('not_a_key', 1, pt)).toBe('`not_a_key` não é uma preferência que este app edita.');
   });
 
@@ -131,5 +141,40 @@ describe('valueProblem takes an optional translator', () => {
     expect(valueProblem('auto_update', true)).toBe('`auto_update` is read-only here.');
     expect(valueProblem('not_a_key', 1)).toBe('`not_a_key` is not a preference this app edits.');
     expect(valueProblem('update_check_interval_hours', 0, en)).toBe(valueProblem('update_check_interval_hours', 0));
+  });
+});
+
+describe('the inline English fallback matches the English catalog, one row per refusal kind', () => {
+  const rows: ReadonlyArray<readonly [string, (t?: Translate) => string | null]> = [
+    ['unknownKey', (t) => valueProblem('not_a_key', 1, t)],
+    ['readOnly', (t) => valueProblem('auto_update', true, t)],
+    ['onOrOff', (t) => valueProblem('telemetry', 'yes', t)],
+    ['yesNoAuto', (t) => valueProblem('ci_cd_detected', 'x', t)],
+    ['wholeNumber', (t) => valueProblem('update_check_interval_hours', 1.5, t)],
+    ['between', (t) => valueProblem('update_check_interval_hours', 0, t)],
+    ['oneOf', (t) => valueProblem('review_gate_mode', 'never', t)],
+    ['cannotBeEmpty', (t) => valueProblem('worktree_path', null, t)],
+    ['mustBeText', (t) => valueProblem('language', 5, t)],
+    ['emptyOrSpaces', (t) => valueProblem('language', ' en', t)],
+    ['noDash', (t) => valueProblem('language', '-x', t)],
+    ['controlChars', (t) => valueProblem('language', 'a\u0001b', t)],
+    ['reserved', (t) => valueProblem('language', 'null', t)],
+    ['tooLong', (t) => valueProblem('language', 'a'.repeat(201), t)],
+    ['languageTag', (t) => validateLanguageTag('not a tag', t)],
+    ['branchDash', (t) => validateBranchName('-x', t)],
+    ['branchSpaces', (t) => validateBranchName('a b', t)],
+    ['branchChars', (t) => validateBranchName('a~b', t)],
+    ['branchSequences', (t) => validateBranchName('a..b', t)],
+    ['branchEnds', (t) => validateBranchName('a/', t)],
+    ['pathRelative', (t) => validateRelativePath('/abs', t)],
+    ['pathInside', (t) => validateRelativePath('a/../b', t)],
+    ['pathDash', (t) => validateRelativePath('-x', t)],
+    ['browserName', (t) => validateBrowserName('--', t)],
+  ];
+
+  it.each(rows)('%s', (_kind, run) => {
+    const fallback = run();
+    expect(fallback).not.toBeNull();
+    expect(run(en)).toBe(fallback);
   });
 });
