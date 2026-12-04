@@ -95,10 +95,10 @@ Translate the About window and update it on the language change event; version n
 **Covers**: S5, S6, S7
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract step 4
 **Depends on**: TASK-015
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-04 14:07
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 14:18
+**Time spent**: 0d 0h 11m
 
 **Description**:
 Show a notification's translated text in the system notice, the tray's recent list and the bell only when its code has a translation and its structured fields build the whole text; otherwise show the message exactly as received (amended S5/S6). Remove the `notification` entry from `app/i18n-baseline.json`. Waits for TASK-015 because the tray list is built in the same place as the tray menu.
