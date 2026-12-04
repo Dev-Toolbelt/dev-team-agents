@@ -1,3 +1,5 @@
+import { formatNumber, regionalLocale } from '../i18n/format.js';
+
 /** A file size for people: 512 B, 4.2 KB, 18 MB. */
 export function formatBytes(bytes: number): string {
   const size = Math.max(0, Number.isFinite(bytes) ? bytes : 0);
@@ -9,5 +11,5 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     unit += 1;
   }
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+  return `${formatNumber(value < 10 ? value : Math.round(value), regionalLocale(), value < 10 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : undefined)} ${units[unit]}`;
 }

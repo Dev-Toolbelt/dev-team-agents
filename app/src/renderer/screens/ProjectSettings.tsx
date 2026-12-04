@@ -64,6 +64,7 @@ import type {
   ProjectPreferencesView,
   ProjectRecord,
 } from '../../shared/api.js';
+import { formatNumber, regionalLocale } from '../i18n/format.js';
 
 /** The CLI subcommand the save runs — what `EnvironmentReport.withheld` is keyed by. */
 const SAVE_COMMAND = 'prefs set';
@@ -956,7 +957,7 @@ function FieldRow({
 function describeValue(value: unknown): string {
   if (value === null) return 'not set';
   if (typeof value === 'boolean') return value ? 'on' : 'off';
-  if (typeof value === 'number') return value.toLocaleString('en-US');
+  if (typeof value === 'number') return formatNumber(value, regionalLocale());
   if (typeof value === 'string') return `“${value}”`;
   return JSON.stringify(value);
 }
@@ -1245,7 +1246,7 @@ function ContextMeter({ states }: { states: ReadonlyMap<string, FieldState> }) {
   // `0` is auto: the window depends on the model that runs, so there is no token count to show.
   const tokens = (percent: number) =>
     typeof contextWindow === 'number' && contextWindow > 0
-      ? ` (${Math.round((contextWindow * percent) / 100).toLocaleString('en-US')} tokens)`
+      ? ` (${formatNumber(Math.round((contextWindow * percent) / 100), regionalLocale())} tokens)`
       : '';
   return (
     <div className="space-y-2 pb-4">

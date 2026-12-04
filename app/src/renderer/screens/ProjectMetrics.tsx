@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatTokens } from "../canvasModel.js";
+import { formatMoment, formatNumber, formatUsd, regionalLocale } from "../i18n/format.js";
 import { Loading, Problem } from "../Problem.js";
 import { unreachable } from "../useOperation.js";
 import type {
@@ -29,16 +30,12 @@ function money(value: string | null): string {
   if (value === null) return "n/a";
   const amount = Number(value);
   return Number.isFinite(amount)
-    ? amount.toLocaleString(undefined, {
-        style: "currency",
-        currency: "USD",
-        maximumFractionDigits: 4,
-      })
+    ? formatUsd(amount, regionalLocale(), { maximumFractionDigits: 4 })
     : "n/a";
 }
 function averageTokens(value: number | null): string {
   return value !== null && value < 1000
-    ? value.toLocaleString(undefined, { maximumFractionDigits: 2 })
+    ? formatNumber(value, regionalLocale(), { maximumFractionDigits: 2 })
     : formatTokens(value);
 }
 function cost(value: CostEstimate): string {
@@ -87,7 +84,7 @@ function formatDate(value: string | null): string {
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime())
     ? "n/a"
-    : parsed.toLocaleDateString(undefined, {
+    : formatMoment(parsed, regionalLocale(), {
         year: "numeric",
         month: "short",
         day: "numeric",
@@ -663,7 +660,7 @@ function Dashboard({
       formatDate(metrics.history_started_at),
       history === null
         ? undefined
-        : `${history.calendar} · ${history.days.toLocaleString()} total days`,
+        : `${history.calendar} · ${formatNumber(history.days, regionalLocale())} total days`,
     ],
   ] as const;
   const failed = metrics.status_costs.filter((row) =>

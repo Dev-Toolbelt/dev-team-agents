@@ -7,6 +7,7 @@ import type {
   GitStatus,
   GitWorktree,
 } from '../../shared/api.js';
+import { formatMoment, regionalLocale } from '../i18n/format.js';
 
 /**
  * Pure presentation rules of the Git tab (docs/development/git-integration-app-tab.md), kept apart from the
@@ -98,11 +99,9 @@ export function relativeTime(iso: string | null | undefined, now: number = Date.
   return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' }).format(Math.round(seconds / size), unit);
 }
 
-const clockFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-
 /** `12:18:04`, the time of a last good read. */
 export function formatClock(at: Date): string {
-  return clockFormat.format(at);
+  return formatMoment(at, regionalLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
 /** `Nov 30, 2026, 12:18 PM`; `—` for a value that is not a date. */
@@ -110,7 +109,7 @@ export function formatDateTime(iso: string | null | undefined): string {
   if (iso === null || iso === undefined) return '—';
   const at = Date.parse(iso);
   if (!Number.isFinite(at)) return '—';
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(at);
+  return formatMoment(at, regionalLocale(), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 // ── worktrees ────────────────────────────────────────────────────────────────────

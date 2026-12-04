@@ -37,6 +37,7 @@ import { pathUnderRoot } from '../pathDisplay.js';
 import { Loading, Problem } from '../Problem.js';
 import { toastAnswer, toastFailure, toastInfo, toastPartialFailure, toastRefusal } from '../toasts.js';
 import { useAction, useOperation } from '../useOperation.js';
+import { formatMoment, regionalLocale } from '../i18n/format.js';
 
 /** How often the status alone is read while the tab is on show. */
 export const DOCKER_AUTO_REFRESH_MS = 10_000;
@@ -72,7 +73,7 @@ function useDocumentVisible(): boolean {
   return visible;
 }
 
-const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const formatClock = (at: Date): string => formatMoment(at, regionalLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 /**
  * The Docker tab of one project's screen (ADR-0081, S53-S60, S75-S78): what runs in Docker for this
@@ -404,7 +405,7 @@ export function ProjectDockerEnvironment({
               Map compose files
             </Button>
           ) : null}
-          {updatedAt !== null ? <span className="text-xs tabular-nums text-muted-foreground">Updated {timeFormat.format(updatedAt)}</span> : null}
+          {updatedAt !== null ? <span className="text-xs tabular-nums text-muted-foreground">Updated {formatClock(updatedAt)}</span> : null}
           <Button variant="outline" size="sm" aria-busy={manual && refreshing} onClick={refreshNow}>
             <RefreshCw className={manual && refreshing ? 'animate-spin' : undefined} aria-hidden="true" />
             Refresh

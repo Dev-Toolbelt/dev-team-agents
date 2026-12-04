@@ -7,9 +7,10 @@ import { Hint } from '@/components/ui/tooltip';
 import type { PluginAction, PluginRunResult, ProjectRecord } from '../../shared/api.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
+import { formatNumber, regionalLocale } from '../i18n/format.js';
 
 export function formatDuration(ms: number): string {
-  return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${formatNumber(ms / 1000, regionalLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
 }
 
 /**

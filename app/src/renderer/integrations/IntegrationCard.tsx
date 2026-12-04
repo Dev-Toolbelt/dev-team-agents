@@ -18,6 +18,7 @@ import { IntegrationDialog } from './IntegrationDialog.js';
 import { IntegrationLogo } from './IntegrationLogo.js';
 import { changedValues, fieldStates, standingOf, type FieldDrafts } from './model.js';
 import { TokenInput } from './TokenInput.js';
+import { formatMoment, regionalLocale } from '../i18n/format.js';
 
 export type IntegrationMode = 'account' | 'project';
 
@@ -45,7 +46,7 @@ function CheckedAt({ iso }: { iso: string }) {
   if (Number.isNaN(date.getTime())) return <time dateTime={iso}>{iso}</time>;
   return (
     <time dateTime={iso} title={iso}>
-      {new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)}
+      {formatMoment(date, regionalLocale(), { dateStyle: 'medium', timeStyle: 'short' })}
     </time>
   );
 }

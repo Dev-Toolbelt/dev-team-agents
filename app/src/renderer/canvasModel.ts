@@ -9,6 +9,7 @@
  * children are relative to that frame, which is what React Flow expects of child nodes.
  */
 import type { CostEstimate, GraphEdge, GraphGroup, GraphNode, GraphNodeKind, GraphNodeStatus, GraphPromptOrigin, TaskGraph } from '../shared/api.js';
+import { formatNumber, formatUsd, regionalLocale } from './i18n/format.js';
 
 export const NODE_WIDTH = 264;
 export const NODE_HEIGHT = 132;
@@ -648,12 +649,9 @@ export function formatTokens(tokens: number | null): string {
   if (tokens === null) return 'n/a';
   const n = Math.max(0, Math.round(tokens));
   if (n < 1000) return String(n);
-  if (n < 1_000_000) return `${trimZero((n / 1000).toFixed(n < 10_000 ? 1 : 0))}k`;
-  return `${trimZero((n / 1_000_000).toFixed(1))}M`;
-}
-
-function trimZero(text: string): string {
-  return text.endsWith('.0') ? text.slice(0, -2) : text;
+  const locale = regionalLocale();
+  if (n < 1_000_000) return `${formatNumber(n / 1000, locale, { maximumFractionDigits: n < 10_000 ? 1 : 0 })}k`;
+  return `${formatNumber(n / 1_000_000, locale, { maximumFractionDigits: 1 })}M`;
 }
 
 /**
@@ -676,7 +674,7 @@ export function costLabel(cost: CostEstimate | undefined): string {
   if (cost === undefined || cost.state === 'unknown' || cost.known_usd === null) return 'cost n/a';
   const value = Number(cost.known_usd);
   if (!Number.isFinite(value)) return 'cost n/a';
-  const text = value.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 4 });
+  const text = formatUsd(value, regionalLocale(), { maximumFractionDigits: 4 });
   const suffix = [cost.state === 'partial' ? 'partial' : null, cost.basis === 'legacy_current_catalog' ? 'legacy rate' : null]
     .filter((value): value is string => value !== null)
     .join(', ');

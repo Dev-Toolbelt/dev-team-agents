@@ -10,6 +10,7 @@ import type {
   DockerUpBody,
   OperationResult,
 } from '../../shared/api.js';
+import { formatNumber, regionalLocale } from '../i18n/format.js';
 
 /** Pure presentation rules of the Docker tab (ADR-0081), kept apart from the components so they can be tested alone. */
 
@@ -27,7 +28,7 @@ export function formatBytes(bytes: number | null | undefined): string {
     value /= 1024;
     unit += 1;
   }
-  return unit === 0 ? `${Math.round(value)} B` : `${value.toFixed(1)} ${UNITS[unit]}`;
+  return unit === 0 ? `${Math.round(value)} B` : `${formatNumber(value, regionalLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${UNITS[unit]}`;
 }
 
 /** Two units at most: `45s`, `12m`, `3h 20m`, `2d 4h`; `—` when the service is not running. */

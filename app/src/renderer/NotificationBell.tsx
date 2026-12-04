@@ -12,6 +12,7 @@ import type {
   ProjectId,
 } from '../shared/api.js';
 import { APP_TITLE, MACHINE_CODES, notificationClick } from '../shared/notificationActions.js';
+import { formatDate, regionalLocale } from './i18n/format.js';
 
 const EMPTY: NotificationFeed = { status: 'starting', detail: null, items: [], unread: 0, paused: false };
 
@@ -220,5 +221,5 @@ function relativeTime(epochSeconds: number): string {
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `${hours} h ago`;
-  return new Date(epochSeconds * 1000).toLocaleDateString();
+  return formatDate(epochSeconds * 1000, regionalLocale());
 }

@@ -8,6 +8,7 @@
  */
 
 import type { BoardCounts, BoardProject, BoardSession, BoardTask } from '../shared/api.js';
+import { formatDateTime as formatRegionalDateTime, regionalLocale } from './i18n/format.js';
 
 export type Period = 'today' | '7d' | '30d' | 'all';
 
@@ -71,17 +72,11 @@ export function formatDurationMinutes(seconds: number): string {
 }
 
 /**
- * A moment as date plus `HH:mm` in the viewer's locale (`02/10/2026 10:47` under pt-BR), 24-hour
- * clock. `locale` and `timeZone` exist for the tests; the app passes neither.
+ * A moment as date plus `HH:mm` in the computer's regional format (`02/10/2026 10:47` under pt-BR),
+ * 24-hour clock. `locale` and `timeZone` exist for the tests; the app passes neither.
  */
-export function formatDateTime(epochSeconds: number, locale?: string, timeZone?: string): string {
-  const at = new Date(epochSeconds * 1000);
-  const zone = timeZone !== undefined ? { timeZone } : {};
-  // Two formatters joined by a space: one combined format puts a locale's own separator
-  // (`02/10/2026, 10:47`) between the halves.
-  const date = new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric', ...zone }).format(at);
-  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...zone }).format(at);
-  return `${date} ${time}`;
+export function formatDateTime(epochSeconds: number, locale: string = regionalLocale(), timeZone?: string): string {
+  return formatRegionalDateTime(epochSeconds * 1000, locale, timeZone === undefined ? undefined : { timeZone });
 }
 
 /**

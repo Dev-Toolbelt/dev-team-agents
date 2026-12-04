@@ -1,0 +1,71 @@
+import { useAppLanguage } from './LanguageProvider.js';
+import { getAppLanguageState } from './languageStore.js';
+
+/**
+ * The one place the renderer formats dates, numbers and money. They follow the computer's regional
+ * format (`regionalLocale` of the app language state), never the app language; money is always US
+ * dollars, never converted. The format-scan guard in test/i18n/regionalCallSites.test.ts fails a
+ * call site that formats outside this file, unless the line says `i18n-format-exempt` and why.
+ */
+
+type Moment = Date | number;
+
+interface ZoneOption {
+  readonly timeZone?: string;
+}
+
+function runtimeLocale(): string {
+  return new Intl.DateTimeFormat().resolvedOptions().locale;
+}
+
+/** The regional locale of the provider's state; the runtime default while none is mounted. */
+export function regionalLocale(): string {
+  const locale = getAppLanguageState()?.regionalLocale ?? '';
+  return locale === '' ? runtimeLocale() : locale;
+}
+
+/** The hook form, which re-renders the component when the state changes. */
+export function useRegionalLocale(): string {
+  const locale = useAppLanguage().regionalLocale;
+  return locale === '' ? runtimeLocale() : locale;
+}
+
+const zone = (options: ZoneOption | undefined): ZoneOption => (options?.timeZone === undefined ? {} : { timeZone: options.timeZone });
+
+/** Day, month and year, two-digit day and month (`03/12/2026` pt-BR, `12/03/2026` en-US). */
+export function formatDate(at: Moment, locale: string, options?: ZoneOption): string {
+  return new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric', ...zone(options) }).format(at);
+}
+
+/**
+ * The date, a space and a 24-hour `HH:mm`. Two formatters joined by a space: one combined format puts
+ * a locale's own separator (`03/12/2026, 13:47`) between the halves.
+ */
+export function formatDateTime(at: Moment, locale: string, options?: ZoneOption): string {
+  const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...zone(options) }).format(at);
+  return `${formatDate(at, locale, options)} ${time}`;
+}
+
+/** A moment in a style the caller picks (`dateStyle`, a clock with seconds, a short month) in the regional format. */
+export function formatMoment(at: Moment, locale: string, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(locale, options).format(at);
+}
+
+export function formatNumber(
+  value: number,
+  locale: string,
+  options?: { readonly minimumFractionDigits?: number; readonly maximumFractionDigits?: number },
+): string {
+  return new Intl.NumberFormat(locale, options).format(value);
+}
+
+/** US dollars with the regional separators: two decimals, or up to `maximumFractionDigits` when more is asked. */
+export function formatUsd(value: number, locale: string, options?: { readonly maximumFractionDigits?: number }): string {
+  const maximum = options?.maximumFractionDigits ?? 2;
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: Math.min(2, maximum),
+    maximumFractionDigits: maximum,
+  }).format(value);
+}

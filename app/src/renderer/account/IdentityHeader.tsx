@@ -5,8 +5,9 @@ import { initialsOf } from '../../shared/accountRules.js';
 import type { AuthProfile, AuthState } from '../../shared/api.js';
 import { authProviderLabel } from '../providers/ProviderIcon.js';
 import { useAccount } from './AccountContext.js';
-import { currentLocale, type Translate } from './strings.js';
+import { type Translate } from './strings.js';
 import { Avatar } from './support.js';
+import { formatDate, regionalLocale } from '../i18n/format.js';
 
 const DAY_SECONDS = 86_400;
 
@@ -61,7 +62,7 @@ export function IdentityHeader({
   const email = state.account?.email ?? null;
   const { status, trial_ends_at: ends } = state.entitlement;
   const licensed = status === 'active' || status === 'trial';
-  const date = ends === null ? null : new Date(ends * 1000).toLocaleDateString(currentLocale());
+  const date = ends === null ? null : formatDate(ends * 1000, regionalLocale());
   return (
     <header className="flex flex-wrap items-center gap-4 rounded-xl border bg-gradient-to-b from-primary/10 to-background px-5 py-5">
       <Avatar initials={initialsOf(name, email)} src={avatar.src} className="size-16 text-xl ring-1 ring-border" />

@@ -20,6 +20,7 @@ import {
   validateLanguageTag,
   validateRelativePath,
 } from '../../shared/preferenceRules.js';
+import { formatNumber, regionalLocale } from '../i18n/format.js';
 
 // The validators live beside the rules the main process enforces; re-exported so the
 // screen and its tests have one import path for presentation concerns.
@@ -381,7 +382,7 @@ export type Parsed = { readonly ok: true; readonly value: PreferenceValue } | { 
 
 /** Digits only, with the grouping the field displays. Anything else is left for the validator. */
 export function formatInteger(value: number, grouped: boolean): string {
-  return grouped ? value.toLocaleString('en-US') : String(value);
+  return grouped ? formatNumber(value, regionalLocale()) : String(value);
 }
 
 export function parseDraft(field: Field, input: DraftInput): Parsed {
