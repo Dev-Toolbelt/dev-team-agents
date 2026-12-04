@@ -33,8 +33,8 @@
 **Covers**: S13
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract step 5
 **Depends on**: TASK-006, TASK-007, TASK-008, TASK-009, TASK-010, TASK-011, TASK-012, TASK-013, TASK-016, TASK-017, TASK-020, TASK-021, TASK-022, TASK-023
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 18:50
 **Finished**: —
 **Time spent**: —
 
@@ -96,10 +96,10 @@ Add a "Settings" item to the navigation menu next to Catalog and Global Skills, 
 **Covers**: S2, S3, S5 (completeness) · S1, S2, S11 (interface translation) · S8 (native surfaces)
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · native-surfaces contract § Messages written by the app's own process · precedent: `app/src/shared/pluginRules.ts`, `app/src/shared/preferenceRules.ts`
 **Depends on**: TASK-004, TASK-006, TASK-007, TASK-021
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-04 18:20
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 18:50
+**Time spent**: 0d 0h 30m
 
 **Description**:
 `projectNameProblem` (`app/src/shared/api.ts`) and `folderNameProblem` (`app/src/shared/projectFolders.ts`) return English sentences that users see in the new-project form, the project title editor, the folder dialogs of the project list and the project-rename answer of `app/src/main/ipc.ts`. The completeness lint misses them because it does not check text a function returns. This task closes both gaps (user decisions D-019 and D-027):
