@@ -89,6 +89,12 @@ describe('the `auth` commands this app may run', () => {
     expect(argvProblem(['auth', 'profile', 'email', '--new', 'a@b.co', '--confirm'])).toBeNull();
     expect(argvProblem(['auth', 'delete', '--send-code'])).toBeNull();
     expect(argvProblem(['auth', 'delete', '--yes'])).toBeNull();
+    expect(argvProblem(['auth', 'profile', 'avatar', 'show'])).toBeNull();
+  });
+
+  it('take no operand and no flag on the avatar command', () => {
+    expect(argvProblem(['auth', 'profile', 'avatar', 'show', '/etc/passwd'])).not.toBeNull();
+    expect(argvProblem(['auth', 'profile', 'avatar', 'show', '--path'])).not.toBeNull();
   });
 
   it('have no flag and no operand that could carry a secret', () => {

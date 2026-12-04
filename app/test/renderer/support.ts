@@ -563,6 +563,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     authPasswordResetFinish: vi.fn(() => Promise.reject(new Error('authPasswordResetFinish is not stubbed'))),
     authPasswordChange: vi.fn(() => Promise.reject(new Error('authPasswordChange is not stubbed'))),
     authProfileGet: vi.fn(() => Promise.resolve(ok(authProfile()))),
+    authAvatar: vi.fn(() => Promise.resolve({ src: null, source: 'initials' as const })),
     authProfileUpdate: vi.fn(() => Promise.reject(new Error('authProfileUpdate is not stubbed'))),
     authEmailChangeStart: vi.fn(() => Promise.reject(new Error('authEmailChangeStart is not stubbed'))),
     authEmailChangeConfirm: vi.fn(() => Promise.reject(new Error('authEmailChangeConfirm is not stubbed'))),

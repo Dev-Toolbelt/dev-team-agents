@@ -145,6 +145,16 @@ async function main() {
     if (current !== 'correct-horse-battery') return fail(1, 'invalid credentials', 'invalid_credentials');
     return next === null ? fail(2, 'expected a value on stdin', 'usage') : emit({ ok: true, changed: true, other_sessions_revoked: true });
   }
+  if (a === 'profile' && b === 'avatar') {
+    const root = '/cache/.avatar-cache';
+    const file = `${root}/0b9e6a3c-5d1f-4c2a-9a77-3f1e8d2b4c60/provider.img`;
+    if (scenario === 'avatar_failed') return fail(1, 'no avatar cache', 'not_configured');
+    if (scenario === 'avatar_unknown_source') return emit({ ok: true, source: 'twitter', path: file, root, updated_at: null });
+    if (scenario === 'avatar_no_root') return emit({ ok: true, source: 'google', path: file, updated_at: null });
+    if (scenario === 'avatar_no_path') return emit({ ok: true, source: 'github', path: null, root, updated_at: null });
+    if (scenario === 'avatar_initials') return emit({ ok: true, source: 'initials', path: null, root, updated_at: null });
+    return emit({ ok: true, source: 'google', path: file, root, updated_at: '2026-12-03T10:00:00Z' });
+  }
   if (a === 'profile' && (b === 'show' || b === undefined || b.startsWith('-'))) {
     return emit({
       ok: true,

@@ -19,10 +19,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   asAuthState,
+  authAvatarShow,
   authCheck,
   authDeleteConfirm,
   authDeleteStart,
@@ -145,6 +146,80 @@ describe.skipIf(skipOnWindows)('reads', () => {
   it('maps the profile with its identities', async () => {
     const result = await authProfileGet(context());
     expect(result.ok && result.data.identities).toEqual([{ id: 'i-1', provider: 'email', email: 'ana@example.com' }]);
+  });
+});
+
+describe.skipIf(skipOnWindows)('the account avatar', () => {
+  const FILE = '/cache/.avatar-cache/0b9e6a3c-5d1f-4c2a-9a77-3f1e8d2b4c60/provider.img';
+  const ROOT = '/cache/.avatar-cache';
+
+  it('maps `auth profile avatar show` with its source, path and root', async () => {
+    const result = await authAvatarShow(context('avatar_google'));
+    expect(result.ok && result.data).toEqual({ source: 'google', path: FILE, root: ROOT, updated_at: '2026-12-03T10:00:00Z' });
+    const [call] = await invocations();
+    expect(call?.argv).toEqual(['auth', 'profile', 'avatar', 'show']);
+  });
+
+  it('keeps a missing path or root as null, for main to refuse', async () => {
+    const noRoot = await authAvatarShow(context('avatar_no_root'));
+    expect(noRoot.ok && noRoot.data).toMatchObject({ source: 'google', path: FILE, root: null });
+    const noPath = await authAvatarShow(context('avatar_no_path'));
+    expect(noPath.ok && noPath.data).toMatchObject({ source: 'github', path: null, root: ROOT });
+    const initials = await authAvatarShow(context('avatar_initials'));
+    expect(initials.ok && initials.data).toMatchObject({ source: 'initials', path: null });
+  });
+
+  it('refuses a source it does not know, and a failed command', async () => {
+    expect((await authAvatarShow(context('avatar_unknown_source'))).ok).toBe(false);
+    expect((await authAvatarShow(context('avatar_failed'))).ok).toBe(false);
+  });
+
+  describe('the authAvatar channel', () => {
+    const PICTURE = 'data:image/png;base64,QQ==';
+
+    function channel(scenario: string, loadAvatar: (answer: unknown) => Promise<string | null>) {
+      const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
+      registerAccountIpc({
+        handle: (name, listener) => handlers.set(name, listener),
+        context: () => Promise.resolve(context(scenario)),
+        loadAvatar: loadAvatar,
+      });
+      return handlers.get(CHANNELS.authAvatar) as () => Promise<unknown>;
+    }
+
+    it('answers the picture and its source, and nothing that names a path', async () => {
+      const load = vi.fn(() => Promise.resolve(PICTURE));
+      const reply = await channel('avatar_google', load)();
+      expect(reply).toEqual({ src: PICTURE, source: 'google' });
+      expect(JSON.stringify(reply)).not.toMatch(/avatar-cache|provider\.img|\/cache/);
+      // Main is handed the path and the root; the renderer never is.
+      expect(load).toHaveBeenCalledWith({ source: 'google', path: FILE, root: ROOT, updated_at: '2026-12-03T10:00:00Z' });
+    });
+
+    it('answers initials when there is no CLI, or the lookup of it fails', async () => {
+      const handlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
+      const load = vi.fn(() => Promise.resolve(PICTURE));
+      registerAccountIpc({ handle: (name, listener) => handlers.set(name, listener), context: () => Promise.resolve(null), loadAvatar: load });
+      expect(await (handlers.get(CHANNELS.authAvatar) as () => Promise<unknown>)()).toEqual({ src: null, source: 'initials' });
+      handlers.clear();
+      registerAccountIpc({ handle: (name, listener) => handlers.set(name, listener), context: () => Promise.reject(new Error('gone')), loadAvatar: load });
+      expect(await (handlers.get(CHANNELS.authAvatar) as () => Promise<unknown>)()).toEqual({ src: null, source: 'initials' });
+      expect(load).not.toHaveBeenCalled();
+    });
+
+    it('answers initials when the CLI command fails, without trying to load', async () => {
+      const load = vi.fn(() => Promise.resolve(PICTURE));
+      expect(await channel('avatar_failed', load)()).toEqual({ src: null, source: 'initials' });
+      expect(await channel('avatar_unknown_source', load)()).toEqual({ src: null, source: 'initials' });
+      expect(load).not.toHaveBeenCalled();
+    });
+
+    it('answers initials when the loader gives nothing or throws', async () => {
+      expect(await channel('avatar_google', () => Promise.resolve(null))()).toEqual({ src: null, source: 'initials' });
+      expect(
+        await channel('avatar_google', () => Promise.reject(new Error('decode crashed')))(),
+      ).toEqual({ src: null, source: 'initials' });
+    });
   });
 });
 
