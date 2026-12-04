@@ -113,6 +113,7 @@ Forces:
 - Exact product names in `app/src/shared/i18n/productNames.json` are skipped by the lint.
 - The Account area and the agent catalog follow `legacyAreaLanguage`, so they use the OS language while the App language is locked.
 - Open before S13: unowned messages in `src/main/accountIpc.ts`; an app-level home for the App language setting (today in the project Preferences tab); and the agent-catalog helper, which has no screen consumer yet.
+- 2026-12-04: D-020 moves the App language control to an app-level Settings screen (TASK-022) and D-019 has main-process messages in `src/main` translated with the main-process translator (TASK-021); both amend the contracts, not this decision.
 
 ## Alternatives Considered
 

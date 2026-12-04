@@ -8,7 +8,7 @@ ai: false
 ## Spec — Native surfaces and notification translation
 
 ### User Story
-As a Portuguese-speaking user, I want the app's menus, tray, system notifications and About window in Portuguese, so that the app reads in one language outside its main window too.
+As a Portuguese-speaking user, I want the app's menus, tray, system notifications, About window and the messages its own process writes in Portuguese, so that the app reads in one language outside its main window too.
 
 ### Context
 Covers requirement 3 (native surfaces) and decision D5 of `docs/backlog/overview-app-i18n.md`: the app translates a notification by its stable code only when the notification's structured fields build the whole text; otherwise it shows the message exactly as received. Notifications arrive from the dev-team-agents hooks with a stable code and a message the hooks write in the agents' conversation language, so an English app with a Portuguese conversation language may show a Portuguese notification. Their format does not change.
@@ -55,6 +55,11 @@ Covers requirement 3 (native surfaces) and decision D5 of `docs/backlog/overview
 - When the user changes App language
 - Then the native menus, tray menu and About window use the new language without a restart, notifications shown from then on use it, and system notifications already on screen are left as they were
 
+**Scenario S8: Messages written by the app's own process**
+- Given the interface language is Portuguese
+- When an operation the app runs in its background process (account sign-in and sign-up, Git, Docker, task board, workflows, project folders, updates, CLI installation, file preview) is refused or fails with a message the app itself writes
+- Then that message is in Portuguese wherever it is shown, while a message the app passes through from the command-line tool stays exactly as received (overview D5)
+
 ### Out of Scope
 - The text of notifications produced by the hooks or the command-line tool, and their format
 - Menu items the operating system supplies itself
@@ -66,3 +71,4 @@ Covers requirement 3 (native surfaces) and decision D5 of `docs/backlog/overview
 
 ### Amendment Log
 - 2026-12-03 | product-analyst | Context, S5 and S6: a notification is translated by code only when its structured fields build the whole text; otherwise the message is shown as received, in the language the hooks wrote it | User decision: the hooks write messages in the agents' conversation language, not always English
+- 2026-12-04 | product-analyst | User Story and new S8: messages written by the app's own background process are translated; command-line tool messages passed through stay as received | User decision D-019: these messages had no owning scenario

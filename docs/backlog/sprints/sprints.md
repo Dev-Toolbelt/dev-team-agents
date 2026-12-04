@@ -4,5 +4,5 @@
 |-------|--------|-------|-----------------|---------|----------|------------|--------|
 | app-i18n | [sprint-1](app-i18n-sprint-1.md) | Foundation | Catalog, language setting (locked), completeness check, regional formats | 2026-12-03 20:04 | 2026-12-03 21:27 | 0d 1h 23m | Done |
 | app-i18n | [sprint-2](app-i18n-sprint-2.md) | Interface areas | Every main-window area in Portuguese, behind the lock (runs with sprint 3) | — | — | — | Planned |
-| app-i18n | [sprint-3](app-i18n-sprint-3.md) | Native surfaces | Menus, tray, dialogs, About window and notifications in Portuguese (runs with sprint 2) | — | — | — | Planned |
-| app-i18n | [sprint-4](app-i18n-sprint-4.md) | Portuguese release | Lock flipped for every user, READMEs updated | — | — | — | Planned |
+| app-i18n | [sprint-3](app-i18n-sprint-3.md) | Native surfaces | Menus, tray, dialogs, About window, notifications and the app process's own messages in Portuguese (runs with sprint 2) | — | — | — | Planned |
+| app-i18n | [sprint-4](app-i18n-sprint-4.md) | Portuguese release | App-level Settings screen, lock flipped for every user, READMEs updated | — | — | — | Planned |
