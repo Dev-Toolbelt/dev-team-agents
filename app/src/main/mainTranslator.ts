@@ -27,6 +27,8 @@ export const englishTranslator: Translate = createTranslator('en');
 
 let source: LanguageSource | null = null;
 let latest: Translate = englishTranslator;
+/** Counts the calls started, so an older refresh that ends late cannot replace a newer answer. */
+let started = 0;
 
 export function setMainLanguageSource(next: LanguageSource): void {
   source = next;
@@ -34,14 +36,16 @@ export function setMainLanguageSource(next: LanguageSource): void {
 
 /** The translator for the language resolved at this moment. */
 export async function mainTranslator(): Promise<Translate> {
+  const mine = ++started;
   const current = source;
   if (current === null || !APP_LANGUAGE_ENABLED) {
-    latest = englishTranslator;
-    return latest;
+    if (mine === started) latest = englishTranslator;
+    return englishTranslator;
   }
   const { appLanguage } = await readSettings(current.userDataDir);
-  latest = createTranslator(resolveUiLanguage(appLanguage, current.systemLanguages(), APP_LANGUAGE_ENABLED));
-  return latest;
+  const translator = createTranslator(resolveUiLanguage(appLanguage, current.systemLanguages(), APP_LANGUAGE_ENABLED));
+  if (mine === started) latest = translator;
+  return translator;
 }
 
 /**

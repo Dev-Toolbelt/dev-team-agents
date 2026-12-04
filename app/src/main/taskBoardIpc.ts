@@ -106,13 +106,14 @@ export function registerTaskBoardIpc(deps: TaskBoardIpcDeps): void {
 
   handle(CHANNELS.boardSettings, () => deps.boardSettings());
   handle(CHANNELS.setBoardSettings, async (_event, raw: unknown): Promise<BoardSettingsAnswer> => {
-    const problem = boardSettingsProblem(raw);
+    const t = await mainTranslator();
+    const problem = boardSettingsProblem(raw, t);
     if (problem !== null) return { ok: false, message: problem };
     const { staleAfterMinutes, doneRetentionHours, directTodoTtlHours } = raw as BoardSettings;
     try {
       return { ok: true, settings: await deps.saveBoardSettings({ staleAfterMinutes, doneRetentionHours, directTodoTtlHours }) };
     } catch (error) {
-      return { ok: false, message: (await mainTranslator())('dialog.board.settingsNotSaved', { error: String(error) }) };
+      return { ok: false, message: t('dialog.board.settingsNotSaved', { error: String(error) }) };
     }
   });
 }

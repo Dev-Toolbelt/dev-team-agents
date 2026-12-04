@@ -82,7 +82,7 @@ export function registerAppLanguageIpc(deps: AppLanguageIpcDeps): void {
         return refuse(current, 'preferences.appLanguage.saveFailed');
       }
       const state = stateFor(choice);
-      void mainTranslator();
+      await mainTranslator();
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) window.webContents.send(CHANNELS.appLanguageChanged, state);
       }

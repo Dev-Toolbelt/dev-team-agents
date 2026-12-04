@@ -892,7 +892,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     if (launch === undefined || launch === null) {
       return { launched: false, message: tx('dialog.app.noReadOnly') };
     }
-    const problem = launchArgvProblem(launch.argv);
+    const problem = launchArgvProblem(launch.argv, tx);
     if (problem !== null) return { launched: false, message: problem };
     if (deps.launchTerminal === undefined) return { launched: false, message: tx('dialog.app.noTerminal') };
     return deps.launchTerminal(path, launch.argv);
