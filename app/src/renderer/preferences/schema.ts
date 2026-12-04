@@ -76,7 +76,7 @@ export type Control =
   | {
       readonly type: 'select';
       readonly options: readonly ChoiceOption[];
-      readonly other?: { readonly label: MessageKey; readonly placeholder: MessageKey; readonly validate: (text: string) => string | null };
+      readonly other?: { readonly label: MessageKey; readonly placeholder: MessageKey; readonly validate: (text: string, t?: Translate) => string | null };
     }
   /** A short fixed list rendered as radio cards, each with its consequence. */
   | { readonly type: 'cards'; readonly options: readonly ChoiceOption[] }
@@ -85,7 +85,7 @@ export type Control =
       readonly type: 'text';
       readonly placeholder: MessageKey;
       readonly nullable: boolean;
-      readonly validate: (text: string) => string | null;
+      readonly validate: (text: string, t?: Translate) => string | null;
     }
   | { readonly type: 'readonly'; readonly reason: MessageKey };
 
@@ -418,13 +418,13 @@ export function parseDraft(field: Field, input: DraftInput, t: Translate = creat
 
   if (control.type === 'text') {
     if (text === '') return control.nullable ? { ok: true, value: null } : { ok: false, error: t('preferences.validation.notEmpty') };
-    const error = textProblem(text) ?? control.validate(text);
+    const error = textProblem(text, t) ?? control.validate(text, t);
     return error === null ? { ok: true, value: text } : { ok: false, error };
   }
 
   if (control.type === 'select' && control.other !== undefined) {
     if (text === '') return { ok: false, error: t('preferences.validation.enterValueOrPick') };
-    const error = textProblem(text) ?? control.other.validate(text);
+    const error = textProblem(text, t) ?? control.other.validate(text, t);
     return error === null ? { ok: true, value: text } : { ok: false, error };
   }
 

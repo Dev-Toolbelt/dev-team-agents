@@ -126,7 +126,7 @@ describe('choosing an option [spec:app-language-setting#S5] [spec:app-language-s
     const user = userEvent.setup();
     await user.selectOptions(await screen.findByLabelText('Conversation language'), 'es');
     await user.selectOptions(screen.getByLabelText('App language'), 'pt-BR');
-    expect(screen.getByLabelText('Conversation language')).toHaveValue('es');
+    expect(screen.getByLabelText('Idioma da conversa')).toHaveValue('es');
   });
 
   it('puts the choice back and says why when the write is refused', async () => {
@@ -148,7 +148,7 @@ describe('independent of Conversation language [spec:app-language-setting#S11]',
     const conversation = await screen.findByLabelText('Conversation language');
     const before = (conversation as HTMLSelectElement).value;
     await userEvent.setup().selectOptions(screen.getByLabelText('App language'), 'pt-BR');
-    expect(screen.getByLabelText('Conversation language')).toHaveValue(before);
+    expect(screen.getByLabelText('Idioma da conversa')).toHaveValue(before);
     expect(bridge.updateProjectPreferences).not.toHaveBeenCalled();
   });
 
