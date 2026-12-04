@@ -11,7 +11,7 @@
  *                    read by eslint.config.mjs and passed as the `programmerErrors` option
  *   - a listed function is not reported; an entry whose function is absent from its file is reported
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -98,6 +98,12 @@ describe('what the returned-text check leaves alone [spec:app-translation-comple
     expect(await lint(`export function messageBuilder() { return 'Built a message here.'; }\n`)).toHaveLength(0);
   });
 
+  it('reports a one-word lowercase literal returned from a ...Problem function', async () => {
+    const found = await lint(`export function nameProblem(n: string) { if (!n) return 'unavailable'; return null; }\n`);
+    expect(found).toHaveLength(1);
+    expect(found[0]?.message).toContain('unavailable');
+  });
+
   it('does not report a letterless returned literal', async () => {
     expect(await lint(`export function nameProblem() { return '12 / 34'; }\n`)).toHaveLength(0);
   });
@@ -146,5 +152,22 @@ describe('the committed allowlist file [spec:app-translation-completeness#S5]', 
     const config = readFileSync(join(APP_DIR, 'eslint.config.mjs'), 'utf8');
     expect(config).toContain('i18n-programmer-errors.json');
     expect(config).toMatch(/programmerErrors/);
+  });
+
+  it('names an existing file that still declares each listed function, apart from what is linted [spec:app-translation-completeness#S5]', () => {
+    const parsed = JSON.parse(readFileSync(join(APP_DIR, 'i18n-programmer-errors.json'), 'utf8')) as { functions: Entry[] };
+    for (const item of parsed.functions) {
+      const path = join(APP_DIR, item.file);
+      expect(existsSync(path), `${item.file} exists`).toBe(true);
+      const name = item.function.replace(/[$]/g, '\\$&');
+      const declared = new RegExp(`function\\s+${name}\\b|\\b(?:const|let|var)\\s+${name}\\b[^=\\n]*=\\s*(?:async\\s*)?(?:function\\b|\\(|\\w+\\s*=>)`);
+      expect(declared.test(readFileSync(path, 'utf8')), `${item.file} declares ${item.function}`).toBe(true);
+    }
+  });
+
+  it('gives every entry its own reason', () => {
+    const parsed = JSON.parse(readFileSync(join(APP_DIR, 'i18n-programmer-errors.json'), 'utf8')) as { functions: Entry[] };
+    const reasons = parsed.functions.map((item) => item.reason);
+    expect(new Set(reasons).size).toBe(reasons.length);
   });
 });
