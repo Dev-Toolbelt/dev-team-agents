@@ -49,6 +49,7 @@ export function ArtifactPanel({
       answer,
       success,
       COPY.run.actionRefused,
+      // Joined, not a template literal: the hardcoded-text lint rule reads a template as visible text.
       ['artifact', stepId, key, action].join('-'),
     );
   }

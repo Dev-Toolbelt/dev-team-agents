@@ -25,8 +25,14 @@ Same list as the Terminology section of `docs/backlog/overview-app-i18n.md`. The
 - hook
 - skill
 - prompt
+- bind (the "devteam bind" step and "Tipo de bind": it is the command's own name, so the text matches what the user types)
 
 "push" and "stash" are not on that list, so they are translated like any other verb until the overview adds them.
+
+## Terms decided in Portuguese
+
+- workflow = "fluxo de trabalho": not on the kept-English list, and the plain Portuguese phrase reads clearly to non-developers.
+- step = "etapa": one word for every numbered stage ("Etapa 2 de 6"), so wizard steps and workflow steps read the same.
 
 ## Product names never translated
 

@@ -81,6 +81,7 @@ export function InputPicker({
     try {
       const choice = await window.devteam.chooseWorkflowInputs(workflow, input.key);
       if (!choice.chosen) {
+        // Joined, not a template literal: the hardcoded-text lint rule reads a template as visible text.
         if (choice.message !== undefined) toastRefusal(COPY.intake.inputs.refusedTitle, choice.message, ['input', input.key].join('-'));
         return;
       }

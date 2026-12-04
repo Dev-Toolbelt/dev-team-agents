@@ -287,7 +287,7 @@ export const en = {
 export const ptBR: Record<keyof typeof en, string> = {
   // first-run wizard
   'onboarding.wizard.title': 'Primeiros passos',
-  'onboarding.wizard.lead': 'Alguns passos rápidos e seu primeiro resultado aparece na tela. Não há nada para ler antes.',
+  'onboarding.wizard.lead': 'Algumas etapas rápidas e seu primeiro resultado aparece na tela. Não há nada para ler antes.',
   'onboarding.wizard.progressLabel': 'Progresso',
   'onboarding.wizard.stepWord': 'Etapa {index} de {total}',
   'onboarding.wizard.steps.cli': 'Instalar',

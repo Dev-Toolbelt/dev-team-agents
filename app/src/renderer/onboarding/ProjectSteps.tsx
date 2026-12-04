@@ -13,7 +13,7 @@ import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
 import { runToolsInstall } from '../toolsInstall.js';
 import { unreachable } from '../useOperation.js';
 import { Busy, CommandBox, useFocusOnMount } from './CopyButton.js';
-import { useCopy } from './copy.js';
+import { useCopy, type Copy } from './copy.js';
 import { commandLabel, firstTaskCopyText, providerChoices, usableProviders, type Choices, type ProviderState } from './model.js';
 
 /** The folder the person chose, what was found in it and what they will start with. */
@@ -118,7 +118,7 @@ export function ConfirmStep({
             >
               {providers.map((entry) => (
                 <option key={entry.name} value={entry.name}>
-                  {providerOptionLabel(entry.name, entry.state)}
+                  {providerOptionLabel(COPY, entry.name, entry.state)}
                 </option>
               ))}
             </select>
@@ -327,8 +327,7 @@ export function DoneStep({ project, started, onFinish }: { project: Project; sta
   );
 }
 
-function providerOptionLabel(name: string, state: ProviderState): string {
-  const COPY = useCopy();
+function providerOptionLabel(COPY: Copy, name: string, state: ProviderState): string {
   const label = providerLabel(name);
   if (state === 'installed') return COPY.confirm.providerInstalled(label);
   if (state === 'broken') return COPY.confirm.providerBroken(label);
