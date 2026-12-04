@@ -177,6 +177,7 @@ export function stepDurations(
   running: boolean,
   currentSeconds?: number,
   asOf?: number,
+  t: Translate = createTranslator('en'),
 ): readonly { readonly status: string; readonly label: string; readonly seconds: number; readonly current: boolean }[] {
   const merged: Record<string, number> = { ...task.durations };
   const step = currentStep(task);
@@ -193,7 +194,7 @@ export function stepDurations(
     .filter((status) => (merged[status] ?? 0) > 0 || status === step)
     .map((status) => ({
       status,
-      label: stepLabel(status),
+      label: stepLabel(status, t),
       seconds: merged[status] ?? 0,
       current: status === step,
     }));

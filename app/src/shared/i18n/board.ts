@@ -265,6 +265,8 @@ export const en = {
   'board.toolbar.fullScreen': 'Full screen',
   'board.toolbar.reset': 'Reset layout',
   'board.toolbar.resetHint': 'Reset layout: put every moved node back',
+  'board.pr.openPull': 'Open pull request {label} in browser',
+  'board.pr.openMerge': 'Open merge request {label} in browser',
 } as const;
 
 export const ptBR: Record<keyof typeof en, string> = {
@@ -527,4 +529,6 @@ export const ptBR: Record<keyof typeof en, string> = {
   'board.toolbar.fullScreen': 'Tela cheia',
   'board.toolbar.reset': 'Restaurar layout',
   'board.toolbar.resetHint': 'Restaurar layout: devolve cada nó movido ao lugar',
+  'board.pr.openPull': 'Abrir pull request {label} no navegador',
+  'board.pr.openMerge': 'Abrir merge request {label} no navegador',
 };

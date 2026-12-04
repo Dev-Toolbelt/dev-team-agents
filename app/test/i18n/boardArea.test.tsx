@@ -25,6 +25,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
 import { Board } from '../../src/renderer/screens/Board.js';
+import { PrBadge } from '../../src/renderer/screens/PrBadge.js';
 import type { AppLanguageState, BoardFeed, TaskGraphResult } from '../../src/shared/api.js';
 import { en, ptBR } from '../../src/shared/i18n/board.js';
 import productNames from '../../src/shared/i18n/productNames.json';
@@ -283,7 +284,7 @@ describe('the canvas [spec:app-interface-translation#S3]', () => {
     expect(screen.queryByRole('textbox', { name: 'Search canvas hierarchy' })).not.toBeInTheDocument();
   });
 
-  it('says in Portuguese when the installed CLI has no graph command', async () => {
+  it('says in Portuguese when the installed CLI has no graph command, with the devteam name as received [spec:app-interface-translation#S9]', async () => {
     const user = userEvent.setup();
     mountBoard('pt-BR', sampleFeed(), { ok: false, reason: 'unsupported', detail: null });
     await openProjectTab(user);
@@ -307,3 +308,26 @@ describe('the canvas [spec:app-interface-translation#S3]', () => {
   });
 });
 
+
+describe('the pull request and merge request badge [spec:app-interface-translation#S3]', () => {
+  const request = { project_id: 'p', session_id: 's', task_key: null, link: { type: 'pr' as const, index: 0, expect: '45' } };
+
+  it('names the action in Portuguese and keeps the number as received [S9]', () => {
+    installBridge(fakeBridge({}));
+    inLanguage('pt-BR', (
+      <>
+        <PrBadge pr={{ kind: 'pr', number: 45, url: 'https://github.com/acme/shop/pull/45', state: 'open' }} request={request} />
+        <PrBadge pr={{ kind: 'mr', number: 7, url: 'https://gitlab.com/acme/shop/-/merge_requests/7', state: 'open' }} request={request} />
+      </>
+    ));
+    expect(screen.getByRole('button', { name: 'Abrir pull request #45 no navegador' })).toHaveTextContent('#45');
+    expect(screen.getByRole('button', { name: 'Abrir merge request !7 no navegador' })).toHaveTextContent('!7');
+    expect(screen.queryByRole('button', { name: /in browser/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the English name unchanged [spec:app-interface-translation#S11]', () => {
+    installBridge(fakeBridge({}));
+    inLanguage('en', <PrBadge pr={{ kind: 'pr', number: 45, url: 'https://github.com/acme/shop/pull/45', state: 'open' }} request={request} />);
+    expect(screen.getByRole('button', { name: 'Open pull request #45 in browser' })).toBeInTheDocument();
+  });
+});

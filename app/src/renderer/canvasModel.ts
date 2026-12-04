@@ -703,6 +703,7 @@ export function agentLabel(node: Pick<GraphNode, 'kind' | 'agent' | 'label' | 'p
 export function nodeDescription(node: Pick<GraphNode, 'kind' | 'agent' | 'label' | 'description' | 'persona'>): string | null {
   const text = node.description?.trim() ?? '';
   if (text === '') return null;
+  // English on purpose: this only strips an "<agent>:" prefix from text the CLI owns, never shows the label.
   const agent = agentLabel(node);
   const prefix = `${agent}:`;
   if (text.length > prefix.length && text.slice(0, prefix.length).toLowerCase() === prefix.toLowerCase()) {

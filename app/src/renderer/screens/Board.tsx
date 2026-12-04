@@ -42,7 +42,6 @@ import { BoardTabs, panelId, tabId } from './BoardTabs.js';
 import type { BoardCardRef } from './Canvas.js';
 import {
   PERIODS,
-  stepLabel,
   basename,
   boardProjectName,
   disambiguatedNames,
@@ -1300,7 +1299,7 @@ const TaskCard = memo(function TaskCard({
   const running = isRunning(session, task);
   const inColumn = timeInColumn(session, task, now, running, asOf);
   // Done is where a task ends, not a step it spends time in: the row says when it finished.
-  const steps = stepDurations(task, now, running, inColumn, asOf).filter((step) => step.status !== 'completed');
+  const steps = stepDurations(task, now, running, inColumn, asOf, t).filter((step) => step.status !== 'completed');
   // Only the in-progress card is on the one-second clock; the others refresh once a minute, so
   // their seconds would be stale the moment they are drawn.
   const format = task.column === 'in_progress' ? formatDuration : formatDurationMinutes;
@@ -1394,7 +1393,7 @@ const TaskCard = memo(function TaskCard({
             {steps.map((step) => (
               <li key={step.status} className="flex justify-between gap-4">
                 <span>
-                  {stepLabel(step.status, t)}
+                  {step.label}
                   {step.current ? ' ' + t('board.card.now') : ''}
                 </span>
                 <span className="tabular-nums">{format(step.seconds)}</span>
