@@ -29,9 +29,10 @@ const TOAST_METHODS = new Set(['error', 'success', 'message', 'warning', 'info',
 
 const hasLetters = (text) => /\p{L}/u.test(text);
 
-/** A single token holding a path or identifier punctuation, or a kebab-case id, is a technical value, not prose. */
+/** A single token holding a path or identifier punctuation, a kebab-case id or a dot-prefixed file extension is a technical value, not prose. */
 const isTechnicalToken = (text) =>
-  /^\S+$/.test(text) && (/[/\\_:#@]|\w\.\w/.test(text) || /^[a-z0-9]+(-[a-z0-9]+)+$/.test(text));
+  /^\S+$/.test(text) &&
+  (/[/\\_:#@]|\w\.\w/.test(text) || /^[a-z0-9]+(-[a-z0-9]+)+$/.test(text) || /^\.\w+$/.test(text));
 
 function isUserText(text) {
   const trimmed = text.trim();

@@ -65,9 +65,6 @@ export function Catalog() {
   );
 }
 
-/** Leaves a placeholder in a translated text so `Slot` can put an element there. */
-const slotOf = (name: string): string => `{${name}}`;
-
 const SUMMARY_KINDS: readonly CatalogKind[] = KINDS;
 
 /** A count and its noun, in the singular for exactly one. */
@@ -100,7 +97,7 @@ function CatalogSummaryLine({ state }: { state: Load<CatalogSummary> }) {
         <Slot
           text={t('catalog.summary.version', {
             counts: SUMMARY_KINDS.map((kind) => countText(t, kind, counts[kind])).join(' · '),
-            version: slotOf('version'),
+            version: '{version}',
           })}
           slots={{ version: <span className="font-mono">{version ?? t('catalog.summary.unknown')}</span> }}
         />
@@ -112,9 +109,9 @@ function CatalogSummaryLine({ state }: { state: Load<CatalogSummary> }) {
           <Slot
             text={t('catalog.summary.malformed', {
               broken: broken.map((kind) => countText(t, kind, malformed[kind])).join(' · '),
-              label: slotOf('label'),
+              badge: '{badge}',
             })}
-            slots={{ label: <span className="font-semibold">{t('catalog.badge.malformed')}</span> }}
+            slots={{ badge: <span className="font-semibold">{t('catalog.badge.malformed')}</span> }}
           />
         </p>
       ) : null}

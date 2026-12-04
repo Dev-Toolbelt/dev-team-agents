@@ -40,10 +40,6 @@ function providerFilters(t: Translate): readonly { readonly value: SkillProvider
   return [{ value: 'all', label: t('catalog.skills.allProviders') }, ...PROVIDER_CHOICES];
 }
 
-/** File extensions of the archives an install accepts; technical names, shown as written. */
-const ZIP_EXTENSION = '.zip';
-const SKILL_EXTENSION = '.skill';
-
 /** Fixed locale, so the order is the same on every machine and in CI. */
 const collator = new Intl.Collator('en');
 
@@ -503,8 +499,8 @@ function InstallDialog({
               text={t('catalog.skills.installDescription', { file: '{file}', zip: '{zip}', skill: '{skill}' })}
               slots={{
                 file: <span className="font-mono">SKILL.md</span>,
-                zip: <span className="font-mono">{ZIP_EXTENSION}</span>,
-                skill: <span className="font-mono">{SKILL_EXTENSION}</span>,
+                zip: <span className="font-mono">.zip</span>,
+                skill: <span className="font-mono">.skill</span>,
               }}
             />
           </DialogDescription>
