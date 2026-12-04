@@ -135,10 +135,10 @@ Translate the bell's own interface text (headings, buttons, empty state, accessi
 **Covers**: S4, S8
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` § Implementation Notes · glossary
 **Depends on**: none
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-04 12:52
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 13:17
+**Time spent**: 0d 0h 25m
 
 **Description**:
 Move every user-visible message the app's background process writes into the `dialog` and `account` catalog modules and write its Portuguese, following the glossary. Scope is exactly the paths of the `dialog` and `account` entries of `app/i18n-baseline.json` (the IPC handlers, `accountIpc.ts` refusal messages, the updater, the CLI installer, file preview and the other listed files), including the app's native dialogs among them. A message passed through from the command-line tool stays as received (D5). Remove both entries from the baseline. Owns the `dialog` module; TASK-014 does not touch it.
