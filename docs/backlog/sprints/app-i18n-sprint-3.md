@@ -1,7 +1,7 @@
 # Sprint 3 — Native surfaces and notifications
 
 **Goal**: Menus, tray, dialogs, About window, system notifications, the notification bell and the messages written by the app's own process follow the app language, still behind the launch lock.
-**Started**: —
+**Started**: 2026-12-04 12:32
 **Finished**: —
 **Time spent**: —
 **Runs with**: `app-i18n-sprint-2`
@@ -35,8 +35,8 @@
 **Covers**: S1, S2, S3, S5
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract § Dependency Order step 2
 **Depends on**: TASK-003, TASK-004
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 12:32
 **Finished**: —
 **Time spent**: —
 
