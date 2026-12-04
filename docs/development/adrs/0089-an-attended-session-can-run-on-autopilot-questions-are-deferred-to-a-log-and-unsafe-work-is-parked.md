@@ -94,8 +94,8 @@ While a run is active:
   continue a plain name, which is what a built name looks like once quotes are stripped; or a glob or
   brace form of it) and holds any write indicator (a redirection, `tee`, `cp`, `mv`, `ln`, `rm`,
   `mkdir`, `sed -i`, `open(`, `shutil` and the like) is refused, while a bare `autopilot-<name>` (a
-  worktree path, a hook script) passes. Accepted false positive: a read naming the records with any
-  `>` (`2>&1` too) is refused, and so is a search for the bare `autopilot-` prefix or a `*run*` glob
+  worktree path, a hook script) passes. Accepted false positive: a read naming the records with a `>`
+  that writes anywhere but the null device or another descriptor is refused, and so is a search for the bare `autopilot-` prefix or a `*run*` glob
   with a `>`. A method call on the prefix (`'autopilot-'.join(…)`) counts as a built name. Not caught, best effort (§ 13 U1): a `cd` into the records in one call
   and a relative write in a later one. An Edit/Write-family
   path naming `autopilot-runs` or resolving into the run directory. Reads, diffs and `git add` of the
@@ -429,6 +429,44 @@ end a turn by carrying a marker as its last line, and now each such stop is visi
 **Sections touched.** Section 4 (the Stop continuation and the marker), section 9 (the report) and section 10
 (Continue-after-Stop row: Claude Code live finding; Codex and opencode marker rendering unchecked, worst case it shows
 as text like the old form).
+
+### 16. Follow-up amendment (2026-12-04)
+
+**What changed.** Four parts.
+
+- **Guard exemptions.** Redirects that write no file are not a write: `[N]>/dev/null`, `&>/dev/null`, their `>>`
+  forms, `[N]>&M` and `[N]>&-`. The null device must be a whole word, so `>/dev/null*`, `>/dev/null$X` and
+  `>/dev/null?` are still read as writes. `nul` is the null device on Windows only; on POSIX it is a file name.
+  In a run, `GIT_CONFIG_GLOBAL=` or `GIT_CONFIG_SYSTEM=` set to the null device is not the global git config, and any
+  other value of either is refused outright. `git config --global`, `--system` and `-f`/`--file` naming a global,
+  system or repository config file are refused whatever the key, unless the call only reads. The writers a
+  `2>/dev/null` used to cover by accident are now write indicators: `sort -o`, `uniq`, `sponge`, `split`, `patch`,
+  `curl -o/-O/--output`, `wget -O`, `--output=`, `tar` with `-x`, `-c` or `-C`, `unzip -d` and `base64 -o`; the
+  flag writers match on the flag, so `sort file`, `curl -s url` and `tar -tf` pass.
+- **Stop lock.** `stop-check` waits the hook lock timeout (2 s). If the lock stays busy, it reads the run without the
+  lock and writes nothing, and continues the session only when all of these hold: the run is active and belongs
+  to this session; neither the time budget nor the hard maximum is reached; the last message does not end with the
+  waiting marker; the loop counter is below its cap and the no-progress counter plus one is below its cap, as on the
+  locked path; and the lock's holder is a live process, not pid 1, recorded no more than 60 s ago and not in the
+  future. A planted or stuck lock therefore never gives an unbounded series of continuations. Known limit: these
+  lock-free continuations are not counted, so the holder-age rule is the only bound on them, and a waiting stop
+  seen lock-free is not recorded. The wait stays short because the opencode plugin runs all of `stop.sh` within
+  12 s (`TASK_BOARD_HOOK_TIMEOUT_MS`) and the task-board hook may already take up to 10 s of it; the Claude Code
+  and Codex Stop hook timeouts are not verified here (section 10, Continue-after-Stop row).
+- **Claude Code transcript.** The transcript walk skips sub-agent entries (`isSidechain`), so a sub-agent's text is
+  never read as the session's last message. The same walk finds the review marker at Stop, so a review marker
+  written inside a sub-agent is no longer seen there either.
+
+**Why.**
+
+- A read-only command with `2>/dev/null` was refused as a write to the records or to the global config whenever the
+  null device was configured as git's global config, as in CI and the test runs. Stripping those redirects exposed
+  global config writes and records writers that the redirect had hidden, hence the added refusals.
+- A loaded machine that missed the 2 s lock let the session stop, and the run stayed idle with nothing in the
+  report. A longer wait would have outlasted the opencode budget, so the fallback continues instead of waiting.
+
+**Sections touched.** Sections 4 (the guard and the Stop continuation), 10 (the Stop timeout facts), 14 (the known
+limits above; the guard stays best effort) and 15 (the waiting marker's recording has the lock-free gap).
 
 ## Consequences
 
