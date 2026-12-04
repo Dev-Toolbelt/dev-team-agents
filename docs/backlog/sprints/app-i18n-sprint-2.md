@@ -1,7 +1,7 @@
 # Sprint 2 — Interface areas
 
 **Goal**: Every screen area of the main window has Portuguese text and is enforced by the completeness check, still behind the launch lock.
-**Started**: —
+**Started**: 2026-12-04 12:32
 **Finished**: —
 **Time spent**: —
 **Runs with**: `app-i18n-sprint-3`
@@ -32,8 +32,8 @@
 **Covers**: S1, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 12:32
 **Finished**: —
 **Time spent**: —
 
