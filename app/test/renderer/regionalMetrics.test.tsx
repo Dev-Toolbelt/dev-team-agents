@@ -32,7 +32,7 @@ function mount(regionalLocale: string) {
       appLanguage: () => Promise.resolve(state),
       setAppLanguage: vi.fn(),
       onAppLanguageChanged: () => () => undefined,
-    }) as never,
+    }),
   );
   return render(
     <LanguageProvider initial={state}>
