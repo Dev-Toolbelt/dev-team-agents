@@ -75,10 +75,10 @@ Build the application menu and tray menu from the translator, and rebuild both o
 **Covers**: S3, S7
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md`
 **Depends on**: TASK-014
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-04 13:47
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 13:56
+**Time spent**: 0d 0h 9m
 
 **Description**:
 Translate the About window and update it on the language change event; version numbers and build identifiers stay as they are. Remove the `about` entry from `app/i18n-baseline.json`.
