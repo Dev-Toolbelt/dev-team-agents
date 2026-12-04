@@ -3,7 +3,7 @@
 **Date:** 2026-12-03  
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
-**Applies to:** `app/src/shared/i18n/*`, `app/src/main/settings.ts`, `app/src/main/index.ts`, `app/src/main/notifications.ts`, `app/src/main/aboutWindow.ts`, `app/src/preload/*`, `app/src/renderer/account/strings.ts`, `app/src/shared/notificationActions.ts`
+**Applies to:** `app/src/shared/i18n/*`, `app/src/main/settings.ts`, `app/src/main/index.ts`, `app/src/main/notifications.ts`, `app/src/main/aboutWindow.ts`, `app/src/preload/*`, `app/src/renderer/account/strings.ts`, `app/src/shared/notificationActions.ts`, `app/eslint-rules/*`, `app/i18n-baseline.json`
 
 ## Context
 
@@ -103,6 +103,16 @@ Forces:
 ### Neutral
 - Adding a third language is one more table per area plus a widening of the resolution rule.
 - The renderer waits for one IPC round trip before its first render.
+
+## Implementation Notes
+
+**Added 2026-12-03** during sprint `app-i18n-1`. The decision above is unchanged.
+
+- The completeness lint (`app/eslint-rules/no-untranslated-text.mjs`) also reports text held in data: visible keys (`label`, `help`, `title`, `description`, `message`, `placeholder`, `hint`, `detail`, `note`) in object literals, JSX-expression literals, and toast helper arguments.
+- `app/i18n-baseline.json` lists every unmigrated path, one area per line. Step S13 requires it to be empty.
+- Exact product names in `app/src/shared/i18n/productNames.json` are skipped by the lint.
+- The Account area and the agent catalog follow `legacyAreaLanguage`, so they use the OS language while the App language is locked.
+- Open before S13: unowned messages in `src/main/accountIpc.ts`; an app-level home for the App language setting (today in the project Preferences tab); and the agent-catalog helper, which has no screen consumer yet.
 
 ## Alternatives Considered
 
