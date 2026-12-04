@@ -190,7 +190,7 @@ jobs:
       # Uploaded straight after the rewrite and before anything else runs, so the
       # artifact is that step's output and not a later step's idea of it.
       - name: Upload the rewritten formula for the verify job
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bumped-homebrew-formula
           path: packaging/homebrew/devteam.rb
@@ -684,7 +684,7 @@ jobs:
           fi
 
       - name: Upload macOS release artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-mac
           path: |
@@ -784,7 +784,7 @@ jobs:
           "signed=$signed" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Upload Windows release artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: app-win
           path: |
@@ -916,7 +916,7 @@ jobs:
           cat devteam-app.rb
 
       - name: Upload the cask
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: homebrew-cask-devteam-app
           path: devteam-app.rb
