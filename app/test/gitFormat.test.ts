@@ -197,9 +197,9 @@ describe('notices', () => {
 describe('refs and tips', () => {
   it('lists local names, the current one marked, then remote branches as remote/name', () => {
     expect(refOptions(branches())).toEqual([
-      { value: 'main', label: 'main (current)', group: 'Local' },
-      { value: 'feat/x', label: 'feat/x', group: 'Local' },
-      { value: 'origin/main', label: 'origin/main', group: 'Remote' },
+      { value: 'main', label: 'main (current)', group: 'local' },
+      { value: 'feat/x', label: 'feat/x', group: 'local' },
+      { value: 'origin/main', label: 'origin/main', group: 'remote' },
     ]);
   });
 

@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cleanDisabledReason,
   cleanFeedback,
-  COPY,
+  copyFor,
   downDisabledReason,
   downFeedback,
   engineLine,
@@ -21,7 +21,10 @@ import {
   upDisabledReason,
   upFeedback,
 } from '../src/renderer/docker/format.js';
+import { createTranslator } from '../src/shared/i18n/index.js';
 import type { DockerCleanBody, DockerDownBody, DockerEngine, DockerStack, DockerStatus, DockerStopBody, DockerUpBody } from '../src/shared/api.js';
+
+const COPY = copyFor(createTranslator('en'));
 
 const ENGINE: DockerEngine = {
   available: true,

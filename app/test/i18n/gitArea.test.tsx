@@ -255,7 +255,8 @@ describe('the Docker environment [spec:app-interface-translation#S4]', () => {
     mountDocker('pt-BR', answer([], true));
     await waitFor(() => expect(document.querySelectorAll('h1,h2,h3').length).toBeGreaterThan(0));
     expect(screen.queryByText('No stack exists for this project')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Stacks' })).not.toBeInTheDocument();
+    // "Stacks" is a kept-English term (GLOSSARY.md), so the heading is the catalog's Portuguese text, whatever it is.
+    expect(screen.getByRole('heading', { name: ptBR['git.docker.screen.stacks'] })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Up this project's stack/ })).not.toBeInTheDocument();
   });
 
