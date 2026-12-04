@@ -27,6 +27,7 @@ The autopilot consent hook arms a session when the user answers a question tool 
 - A translated label such as `Autopilot — só commits locais (Recomendado)` fails the equality test. Put the user's language in the option `description`, and keep the `label` in English.
 - A `(Recommended)` suffix breaks the match too. Show the recommendation in the description or the question text.
 - A `not_armed` refusal is a question-design fault, not a run fault. Re-ask the consent question with the exact labels, then start again.
+- An exact label can still leave the session unarmed. In app-i18n sprint 4, `devteam autopilot start` refused with `not_armed` twice after the user chose `Autopilot — local commits only` verbatim. Observed, not verified: the session had been compacted earlier, and its working directory was a linked worktree. A PreToolUse guard blocks shell lines that name autopilot with a hook-only verb, so the session could not inspect the hook. Choose `Run attended` and investigate `scripts/hooks/post-tool-use/06-autopilot-consent.sh` outside the session. Do not assume a cause.
 
 ## References
 - `scripts/hooks/post-tool-use/06-autopilot-consent.sh` (header describes the gate)
