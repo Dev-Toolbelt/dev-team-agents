@@ -17,7 +17,7 @@ const productNames: readonly string[] = (
   JSON.parse(readFileSync(resolve(__dirname, '../../src/shared/i18n/productNames.json'), 'utf8')) as { names: string[] }
 ).names;
 /** Single-word technical labels the glossary has no Portuguese for. */
-const KEPT_ENGLISH = ['Electron'];
+const KEPT_ENGLISH = ['Electron', 'Build'];
 
 const AREAS = { menu, tray, about, notification } as const;
 const KNOWN_NOTIFICATION_CODES = [
