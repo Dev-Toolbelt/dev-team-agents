@@ -29,7 +29,7 @@ import os
 import threading
 import time
 
-from . import creds, entitlement, jsonio, paths
+from . import auth_avatar, creds, entitlement, jsonio, paths
 from . import secrets as secrets_module
 from .auth_gotrue import REASON_SESSION_EXPIRED, Rejected
 from .errors import ConflictError, EnvError
@@ -214,6 +214,7 @@ def save_session(session, provider, now=None):
         jsonio.write_json_atomic(meta_path(), meta)
         if previous and not same_account:
             entitlement.clear_cache()
+            auth_avatar.forget(previous["account_id"])
     _remember(session["access_token"], session["expires_in"], user["id"])
     return meta
 
@@ -385,4 +386,6 @@ def _clear_steps(meta_file):
         pass
     except OSError:
         report["session_record_removed"] = False
+    # After the record is gone: a fetch still in flight checks the record before it writes.
+    auth_avatar.forget_all()
     return report

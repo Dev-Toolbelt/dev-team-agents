@@ -611,8 +611,14 @@ STORE_NEUTRAL = {
     "writes only the machine-local session records",
     ("auth", "password", "change"): "changes the password on the account server; writes only "
     "the machine-local session records",
-    ("auth", "profile"): "reads the account profile from the account server",
-    ("auth", "profile", "show"): "reads the account profile from the account server",
+    ("auth", "profile"): "reads the account profile from the account server; may refresh the "
+    "machine-local avatar cache",
+    ("auth", "profile", "show"): "reads the account profile from the account server; may refresh "
+    "the machine-local avatar cache",
+    ("auth", "profile", "avatar"): "reads the account and refreshes the provider image in the "
+    "machine-local avatar cache",
+    ("auth", "profile", "avatar", "show"): "reads the account and refreshes the provider image in "
+    "the machine-local avatar cache",
     ("auth", "profile", "update"): "writes the display name on the account server",
     ("auth", "profile", "identities"): "lists the linked sign-in methods",
     ("auth", "profile", "email"): "starts or confirms an email change on the account server",

@@ -60,6 +60,8 @@ class FakeIdP:
         self.statuses = {}
         self.default_status = "active"
         self.oauth_emails = {"google": "oauth.person@example.com", "github": "oauth.person@example.com"}
+        #: extra ``identity_data`` keys (``avatar_url`` / ``picture``) a browser sign-in or link adds, per provider.
+        self.oauth_identity_extra = {}
         self.refresh_delay = 0.0
         self.fixed_code = None
         #: what ``GET /auth/v1/settings`` reports under ``external``; the three known providers are on by default.
@@ -93,7 +95,9 @@ class FakeIdP:
             self.counter += 1
             return self.counter
 
-    def add_user(self, email, password=PASSWORD, confirmed=True, banned=False, name=None, provider="email"):
+    def add_user(
+        self, email, password=PASSWORD, confirmed=True, banned=False, name=None, provider="email", identity_extra=None
+    ):
         user = {
             "id": str(uuid.uuid4()),
             "email": email,
@@ -102,7 +106,15 @@ class FakeIdP:
             "banned": banned,
             "display_name": name,
             "provider": provider,
-            "identities": [{"identity_id": str(uuid.uuid4()), "provider": provider, "email": email}],
+            "identities": [
+                {
+                    "identity_id": str(uuid.uuid4()),
+                    "provider": provider,
+                    "email": email,
+                    "identity_extra": dict(identity_extra or {}),
+                }
+            ],
+            "metadata_extra": {},
             "pending_email": None,
             "change_codes": {},
             "change_ok": set(),
@@ -145,10 +157,17 @@ class FakeIdP:
             "email": user["email"],
             "new_email": user["pending_email"],
             "created_at": "2026-10-01T00:00:00Z",
-            "user_metadata": {"display_name": user["display_name"]} if user["display_name"] else {},
+            "user_metadata": dict(
+                {"display_name": user["display_name"]} if user["display_name"] else {},
+                **user.get("metadata_extra", {}),
+            ),
             "app_metadata": {"provider": user["provider"]},
             "identities": [
-                {"identity_id": i["identity_id"], "provider": i["provider"], "identity_data": {"email": i["email"]}}
+                {
+                    "identity_id": i["identity_id"],
+                    "provider": i["provider"],
+                    "identity_data": dict({"email": i["email"]}, **i.get("identity_extra", {})),
+                }
                 for i in user["identities"]
             ],
         }
@@ -435,11 +454,18 @@ class FakeIdP:
             user = self.user_by_id(query["link"])
             if all(i["provider"] != provider for i in user["identities"]):
                 user["identities"].append(
-                    {"identity_id": str(uuid.uuid4()), "provider": provider, "email": self.oauth_emails[provider]}
+                    {
+                        "identity_id": str(uuid.uuid4()),
+                        "provider": provider,
+                        "email": self.oauth_emails[provider],
+                        "identity_extra": dict(self.oauth_identity_extra.get(provider, {})),
+                    }
                 )
         else:
             email = self.oauth_emails[provider]
-            user = self.users.get(email) or self.add_user(email, password=None, provider=provider)
+            user = self.users.get(email) or self.add_user(
+                email, password=None, provider=provider, identity_extra=self.oauth_identity_extra.get(provider)
+            )
         code = "pkce-{}".format(self.next())
         self.pkce[code] = {"challenge": query["code_challenge"], "user": user}
         sep = "&" if "?" in redirect else "?"
