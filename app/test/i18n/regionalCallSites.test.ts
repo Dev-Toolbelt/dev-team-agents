@@ -117,7 +117,8 @@ describe('money [spec:app-regional-formats#S3] [spec:app-regional-formats#S4] [s
 });
 
 describe('no call site is left outside the shared helpers [spec:app-regional-formats#S2]', () => {
-  const root = join(import.meta.dirname, '..', '..', 'src', 'renderer');
+  const src = join(import.meta.dirname, '..', '..', 'src');
+  const root = src;
   const files: string[] = [];
   const walk = (dir: string): void => {
     for (const name of readdirSync(dir)) {
@@ -126,13 +127,14 @@ describe('no call site is left outside the shared helpers [spec:app-regional-for
       else if (/\.tsx?$/.test(name)) files.push(full);
     }
   };
-  walk(root);
+  for (const area of ['renderer', 'main', 'shared']) walk(join(src, area));
 
-  const FORBIDDEN = /\.toLocale(Date|Time)?String\(|new Intl\.(NumberFormat|DateTimeFormat)\(|\.toFixed\(/;
+  // Intl.RelativeTimeFormat (git/format.ts) is language, not region, and Intl.PluralRules is not a format.
+  const FORBIDDEN = /\.toLocale(Date|Time)?String\s*\(|\bIntl\.(NumberFormat|DateTimeFormat|ListFormat)\s*\(|\.toFixed\s*\(|\.toPrecision\s*\(/;
 
   it('formats dates, numbers and money only through app/src/renderer/i18n/format.ts', () => {
     const offenders = files
-      .filter((f) => relative(root, f) !== join('i18n', 'format.ts'))
+      .filter((f) => relative(root, f) !== join('renderer', 'i18n', 'format.ts'))
       .flatMap((f) =>
         readFileSync(f, 'utf8')
           .split('\n')
