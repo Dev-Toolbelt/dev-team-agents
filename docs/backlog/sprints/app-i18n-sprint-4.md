@@ -51,10 +51,10 @@ Confirm the completeness baseline is empty and the check passes, then set `APP_L
 **Worktree branch**: `docs/app-language-readme`
 **Spec**: none — documentation only, required by the Auto-Docs and README sync rules
 **Depends on**: TASK-003, TASK-005
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-04 18:15
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 18:20
+**Time spent**: 0d 0h 5m
 
 **Description**:
 Describe the App language setting (the Settings screen in the navigation menu, the three choices, Auto behavior, independence from Conversation language, regional formats and USD) in `README.md` and the matching section of `README.pt-BR.md`, in the same change.
@@ -96,8 +96,8 @@ Add a "Settings" item to the navigation menu next to Catalog and Global Skills, 
 **Covers**: S2, S3, S5 (completeness) · S1, S2, S11 (interface translation) · S8 (native surfaces)
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · native-surfaces contract § Messages written by the app's own process · precedent: `app/src/shared/pluginRules.ts`, `app/src/shared/preferenceRules.ts`
 **Depends on**: TASK-004, TASK-006, TASK-007, TASK-021
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 18:20
 **Finished**: —
 **Time spent**: —
 
