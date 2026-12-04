@@ -10,6 +10,13 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type * as I18n from '../../src/shared/i18n/index.js';
+
+vi.mock('../../src/shared/i18n/index.js', async (orig) => ({
+  ...(await orig<typeof I18n>()),
+  APP_LANGUAGE_ENABLED: true,
+}));
+
 import { NotificationBell } from '../../src/renderer/NotificationBell.js';
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
 import type { AppLanguageState } from '../../src/shared/api.js';

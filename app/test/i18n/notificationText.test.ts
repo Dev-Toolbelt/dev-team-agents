@@ -19,6 +19,13 @@ import { join, resolve } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import type * as I18n from '../../src/shared/i18n/index.js';
+
+vi.mock('../../src/shared/i18n/index.js', async (orig) => ({
+  ...(await orig<typeof I18n>()),
+  APP_LANGUAGE_ENABLED: true,
+}));
+
 import { createTranslator } from '../../src/shared/i18n/index.js';
 import { notificationText } from '../../src/shared/notificationText.js';
 import { trayMenuTemplate } from '../../src/main/menuTemplates.js';
