@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { IntegrationView } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
 
 /**
  * The write-only secret field. It is never pre-filled: a stored token is shown as a fact
@@ -34,6 +35,7 @@ export function TokenInput({
   onRemove: () => void;
   removeDisabledReason: string | null;
 }) {
+  const t = useT();
   const showInput = !auth.has_token || auth.stale || replacing;
   const helpId = `${id}-help`;
   return (
@@ -58,15 +60,15 @@ export function TokenInput({
               disabled={disabled}
               autoComplete="off"
               spellCheck={false}
-              placeholder={auth.has_token ? 'Paste the new token' : 'Paste a token'}
+              placeholder={auth.has_token ? t('integrations.token.pasteNew') : t('integrations.token.paste')}
               aria-describedby={auth.help !== null ? helpId : undefined}
               className="font-mono"
               onChange={(event) => onChange(event.target.value)}
             />
-            <p className="text-xs text-muted-foreground">Write-only: stored in the OS keychain, never shown again.</p>
+            <p className="text-xs text-muted-foreground">{t('integrations.token.writeOnly')}</p>
             {auth.has_token && !auth.stale ? (
               <Button variant="link" size="sm" className="h-auto p-0 text-xs" disabled={disabled} onClick={onCancelReplace}>
-                Keep the stored token
+                {t('integrations.token.keepStored')}
               </Button>
             ) : null}
           </>
@@ -74,10 +76,10 @@ export function TokenInput({
           <div className="flex flex-wrap items-center gap-2">
             <span className="flex items-center gap-1.5 text-sm">
               <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
-              Stored in {auth.backend ?? 'the secret store'}
+              {auth.backend !== null ? t('integrations.token.storedIn', { backend: auth.backend }) : t('integrations.token.storedInStore')}
             </span>
             <Button variant="outline" size="sm" disabled={disabled} onClick={onReplace}>
-              Replace<span className="sr-only"> token</span>
+              {t('integrations.token.replace')}<span className="sr-only"> {t('integrations.token.word')}</span>
             </Button>
             <Button
               variant="outline"
@@ -86,7 +88,7 @@ export function TokenInput({
               title={removeDisabledReason ?? undefined}
               onClick={onRemove}
             >
-              Remove<span className="sr-only"> token</span>
+              {t('integrations.token.remove')}<span className="sr-only"> {t('integrations.token.word')}</span>
             </Button>
           </div>
         )}

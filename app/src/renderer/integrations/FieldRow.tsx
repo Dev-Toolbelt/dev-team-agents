@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import type { IntegrationResources, OperationResult } from '../../shared/api.js';
 import { SELECT_CLASS } from '../formStyles.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import type { FieldState } from './model.js';
 
@@ -43,6 +44,7 @@ export function FieldRow({
   /** The control under its label rather than beside it — where the form belongs to the label above it. */
   stacked?: boolean;
 }) {
+  const t = useT();
   const { field, display, changed, error } = state;
   const id = `${idPrefix}-${field.key}`;
   const helpId = `${id}-help`;
@@ -103,13 +105,13 @@ export function FieldRow({
     >
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          {changed ? <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" title="Changed" /> : null}
+          {changed ? <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" title={t('integrations.common.changed')} /> : null}
           <Label id={labelId} htmlFor={id} className="text-sm font-medium">
             {field.label}
           </Label>
           {field.required ? (
             <Badge variant="outline" className="font-normal text-muted-foreground">
-              required
+              {t('integrations.common.required')}
             </Badge>
           ) : null}
         </div>
@@ -121,7 +123,7 @@ export function FieldRow({
         {changed ? (
           <Button variant="link" size="sm" className="h-auto p-0 text-xs" disabled={disabled} onClick={onUndo}>
             <Undo2 aria-hidden="true" />
-            Undo<span className="sr-only"> {field.label}</span>
+            {t('integrations.common.undo')}<span className="sr-only"> {field.label}</span>
           </Button>
         ) : null}
       </div>
@@ -137,7 +139,7 @@ export function FieldRow({
             className={SELECT_CLASS}
             onChange={(event) => onDraft(event.target.value)}
           >
-            {!field.options.some((option) => option.value === display) ? <option value="">Select…</option> : null}
+            {!field.options.some((option) => option.value === display) ? <option value="">{t('integrations.common.select')}</option> : null}
             {field.options.map((option) => (
               <option key={option.value} value={option.value}>
                 {option.label}
@@ -152,12 +154,12 @@ export function FieldRow({
             aria-describedby={pickerOpen && options?.ok === true ? undefined : describedBy}
           >
             <p className={cn('text-sm', display === '' && 'text-muted-foreground')}>
-              {display === '' ? 'Nothing selected' : (labelOf(display) ?? display)}
+              {display === '' ? t('integrations.field.nothingSelected') : (labelOf(display) ?? display)}
             </p>
-            {display !== '' && !canLoad ? <span className="text-xs text-muted-foreground">(connect the account to see its name)</span> : null}
+            {display !== '' && !canLoad ? <span className="text-xs text-muted-foreground">{t('integrations.field.connectToSee')}</span> : null}
             {display !== '' && !field.required ? (
-              <Button variant="link" size="sm" className="h-auto p-0 text-xs" disabled={disabled} aria-label={`Clear ${field.label}`} aria-describedby={labelId} onClick={() => onDraft('')}>
-                Clear
+              <Button variant="link" size="sm" className="h-auto p-0 text-xs" disabled={disabled} aria-label={t('integrations.field.clearLabel', { label: field.label })} aria-describedby={labelId} onClick={() => onDraft('')}>
+                {t('integrations.field.clear')}
               </Button>
             ) : null}
           </div>
@@ -182,7 +184,7 @@ export function FieldRow({
         ) : null}
         {suggestion !== null ? (
           <Button variant="outline" size="sm" disabled={disabled} onClick={() => onDraft(suggestion)}>
-            Use detected: {suggestion}
+            {t('integrations.field.useDetected', { value: suggestion })}
           </Button>
         ) : null}
         {picker ? (
@@ -196,7 +198,7 @@ export function FieldRow({
                 aria-describedby={labelId}
                 onClick={() => void openPicker()}
               >
-                {loading ? 'Loading…' : 'Load options'}
+                {loading ? t('integrations.field.loading') : t('integrations.field.loadOptions')}
               </Button>
             ) : null}
             {pickerOpen && options !== null && options.ok ? (
@@ -212,14 +214,14 @@ export function FieldRow({
                     if (event.target.value !== '') onDraft(event.target.value);
                   }}
                 >
-                  <option value="">{options.data.items.length === 0 ? 'No options found' : 'Choose…'}</option>
+                  <option value="">{options.data.items.length === 0 ? t('integrations.field.noOptions') : t('integrations.field.choose')}</option>
                   {options.data.items.map((item) => (
                     <option key={item.value} value={item.value}>
                       {item.label}
                     </option>
                   ))}
                 </select>
-                {options.data.truncated ? <p className="text-xs text-muted-foreground">Only the first options are listed.</p> : null}
+                {options.data.truncated ? <p className="text-xs text-muted-foreground">{t('integrations.field.truncated')}</p> : null}
               </div>
             ) : null}
             {pickerOpen && options !== null && !options.ok ? <Problem problem={options} /> : null}

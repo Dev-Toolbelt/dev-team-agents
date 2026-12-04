@@ -19,8 +19,13 @@ import { IntegrationLogo } from './IntegrationLogo.js';
 import { changedValues, fieldStates, standingOf, type FieldDrafts } from './model.js';
 import { TokenInput } from './TokenInput.js';
 import { formatMoment, regionalLocale } from '../i18n/format.js';
+import { useT } from '../i18n/LanguageProvider.js';
+import { Slot } from '../git/Slot.js';
 
 export type IntegrationMode = 'account' | 'project';
+
+/** What the card last saved, kept as a fact so it reads in the language shown now. */
+type Saved = { readonly kind: 'settings' } | { readonly kind: 'project'; readonly count: number } | { readonly kind: 'disconnected' };
 
 type Failure = Extract<OperationResult<never>, { ok: false }>;
 /** A project save is a run of config writes; it stops at the first failure and says which keys landed. */
@@ -87,6 +92,7 @@ export function IntegrationCard({
   /** Project mode: take the person to the account tab to connect. */
   onConnectAccount?: (() => void) | undefined;
 }) {
+  const t = useT();
   const uid = useId();
   const name = view.name;
   const isAccount = mode === 'account';
@@ -95,7 +101,7 @@ export function IntegrationCard({
   const [replacing, setReplacing] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [lastTest, setLastTest] = useState<IntegrationTestResult | null>(null);
-  const [saved, setSaved] = useState<string | null>(null);
+  const [saved, setSaved] = useState<Saved | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [partial, setPartial] = useState<WriteOutcome['failed']>(null);
 
@@ -119,7 +125,7 @@ export function IntegrationCard({
     return { applied, view: last, failed: null };
   });
 
-  const states = useMemo(() => fieldStates(view, mode, drafts), [view, mode, drafts]);
+  const states = useMemo(() => fieldStates(view, mode, drafts, t), [view, mode, drafts, t]);
   const changes = useMemo(() => changedValues(states), [states]);
   const changedCount = Object.keys(changes).length;
   const tokenTyped = isAccount && token !== '';
@@ -155,13 +161,13 @@ export function IntegrationCard({
   const canSave = dirtyCount > 0 && invalid === 0 && !needsToken && !retypeToken && !saveGate.withheld && !running && !projectUnbound;
   const status =
     invalid > 0
-      ? `${invalid} value${invalid === 1 ? ' needs' : 's need'} fixing before you can save`
+      ? t(invalid === 1 ? 'integrations.common.statusInvalidOne' : 'integrations.common.statusInvalidMany', { count: invalid })
       : needsToken
-        ? 'Enter a token to connect'
+        ? t('integrations.card.needsToken')
         : retypeToken
-          ? 'Changing the address requires re-entering the token'
+          ? t('integrations.card.retypeToken')
           : dirtyCount > 0
-          ? `${dirtyCount} unsaved change${dirtyCount === 1 ? '' : 's'}`
+          ? t(dirtyCount === 1 ? 'integrations.common.unsavedOne' : 'integrations.common.unsavedMany', { count: dirtyCount })
           : '';
 
   const lastSave = isAccount ? (connector.state.phase === 'done' ? connector.state.result : null) : null;
@@ -188,7 +194,7 @@ export function IntegrationCard({
       setDrafts({});
       onView(result.data.integration);
       reportTest(result.data.test);
-      setSaved('Settings saved.');
+      setSaved({ kind: 'settings' });
       setWarning(result.data.warning);
       return;
     }
@@ -196,7 +202,7 @@ export function IntegrationCard({
     if (outcome.view !== null) onView(outcome.view);
     setDrafts((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => !outcome.applied.includes(key))));
     if (outcome.failed !== null) setPartial(outcome.failed);
-    else setSaved(`Saved ${outcome.applied.length} change${outcome.applied.length === 1 ? '' : 's'} to this project. It is committed with the project, so commit the file to share it.`);
+    else setSaved({ kind: 'project', count: outcome.applied.length });
   }
 
   async function test() {
@@ -217,7 +223,7 @@ export function IntegrationCard({
     setToken('');
     setReplacing(false);
     onView(result.data.integration);
-    setSaved(`${view.title} is disconnected. The token was removed; the settings are kept.`);
+    setSaved({ kind: 'disconnected' });
   }
 
   function discard() {
@@ -228,11 +234,20 @@ export function IntegrationCard({
     setSaved(null);
   }
 
-  const reasonFor = (gate: ReturnType<typeof gateFor>) => (gate.withheld ? `Withheld: ${gate.reason}` : null);
+  const reasonFor = (gate: ReturnType<typeof gateFor>) => (gate.withheld ? t('integrations.common.withheld', { reason: gate.reason }) : null);
   const testReason =
-    reasonFor(testGate) ?? (!view.auth.has_token ? 'Connect first: there is no token to test.' : dirtyCount > 0 ? 'Save or discard changes first.' : null);
-  const removeReason = reasonFor(disconnectGate) ?? (dirtyCount > 0 ? 'Save or discard changes first.' : null);
-  const standing = standingOf(view);
+    reasonFor(testGate) ??
+    (!view.auth.has_token ? t('integrations.card.connectFirst') : dirtyCount > 0 ? t('integrations.common.saveOrDiscard') : null);
+  const removeReason = reasonFor(disconnectGate) ?? (dirtyCount > 0 ? t('integrations.common.saveOrDiscard') : null);
+  const standing = standingOf(view, t);
+  const savedText =
+    saved === null
+      ? null
+      : saved.kind === 'settings'
+        ? t('integrations.card.settingsSaved')
+        : saved.kind === 'project'
+          ? t(saved.count === 1 ? 'integrations.common.projectSavedOne' : 'integrations.common.projectSavedMany', { count: saved.count })
+          : t('integrations.card.disconnected', { title: view.title });
   const shownResult = lastTest;
   const accountReadout = view.status.checked_at !== null || view.status.facts.length > 0 || view.status.summary !== '';
   // In a project, the account is only identified, not managed: the summary ("Signed in as …")
@@ -245,13 +260,13 @@ export function IntegrationCard({
 
   const notices = (
     <p aria-live="polite" className="sr-only">
-      {saving ? 'Saving…' : testing ? 'Testing the connection…' : disconnecting ? 'Disconnecting…' : (saved ?? status)}
+      {saving ? t('integrations.card.savingLive') : testing ? t('integrations.card.testingLive') : disconnecting ? t('integrations.card.disconnectingLive') : (savedText ?? status)}
     </p>
   );
 
   const testButton = (
     <Button variant="outline" size="sm" disabled={testReason !== null || running} onClick={() => void test()}>
-      {testing ? 'Testing…' : 'Test connection'}
+      {testing ? t('integrations.card.testing') : t('integrations.card.test')}
     </Button>
   );
   const disconnectButton = (
@@ -261,7 +276,7 @@ export function IntegrationCard({
       disabled={removeReason !== null || !view.auth.has_token || running}
       onClick={() => setConfirmDisconnect(true)}
     >
-      Disconnect
+      {t('integrations.card.disconnect')}
     </Button>
   );
 
@@ -282,7 +297,7 @@ export function IntegrationCard({
               type="button"
               className="text-left outline-none after:absolute after:inset-0 after:rounded-xl after:content-['']"
               aria-haspopup="dialog"
-              aria-label={`Open ${view.title} settings`}
+              aria-label={t('integrations.card.openSettings', { title: view.title })}
               onClick={() => onOpenChange(name, true)}
             >
               {view.title}
@@ -304,7 +319,7 @@ export function IntegrationCard({
         onDiscard={discard}
       >
       <div className="space-y-2 border-t px-5 py-4">
-        <h4 className="text-sm font-medium">{isAccount ? 'Connection' : 'Account'}</h4>
+        <h4 className="text-sm font-medium">{isAccount ? t('integrations.card.connection') : t('integrations.card.account')}</h4>
         {accountReadout ? (
           <StatusFacts
             summary={view.status.summary}
@@ -315,30 +330,30 @@ export function IntegrationCard({
         ) : null}
         {isAccount && view.status.checked_at !== null ? (
           <p className="text-xs text-muted-foreground">
-            Last checked <CheckedAt iso={view.status.checked_at} />.
+            <Slot text={t('integrations.card.lastChecked')} slots={{ time: <CheckedAt iso={view.status.checked_at} /> }} />
           </p>
         ) : null}
         {isAccount && staleToken ? (
           <div className={BAD} role="status">
             <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-            <span>The account address changed since the token was stored. Enter a new token to reconnect.</span>
+            <span>{t('integrations.card.staleAddress')}</span>
           </div>
         ) : null}
         {isAccount ? (
           <p className="flex items-start gap-2 text-xs text-muted-foreground">
             <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span>The token and these settings belong to you and apply to every project on this machine.</span>
+            <span>{t('integrations.card.appliesToAll')}</span>
           </p>
         ) : null}
         {!isAccount && (!view.connected || staleToken) ? (
           <div className={BAD} role="status">
             <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
             <span className="flex-1">
-              {view.title} is not connected{staleToken ? ' (its token needs reconnecting)' : ''}. Connect it in the Integrations tab first.
+              {t(staleToken ? 'integrations.card.notConnectedStale' : 'integrations.card.notConnected', { title: view.title })}
             </span>
             {onConnectAccount !== undefined ? (
               <Button variant="outline" size="sm" onClick={onConnectAccount}>
-                Open Integrations
+                {t('integrations.card.openIntegrations')}
               </Button>
             ) : null}
           </div>
@@ -352,26 +367,26 @@ export function IntegrationCard({
         {lastTestRun !== null && !lastTestRun.ok ? <Problem problem={lastTestRun} /> : null}
         {lastDisconnect !== null && !lastDisconnect.ok ? <Problem problem={lastDisconnect} /> : null}
         {isAccount && testGate.withheld ? (
-          <p className="text-xs text-muted-foreground">Testing is unavailable right now: {testGate.reason}.</p>
+          <p className="text-xs text-muted-foreground">{t('integrations.card.testUnavailable', { reason: testGate.reason })}</p>
         ) : null}
       </div>
 
       <div className="border-t">
         {isAccount || settingsNotes ? (
           <div className="px-5 pt-4">
-            {isAccount ? <h4 className="text-sm font-medium">Account settings</h4> : null}
-            {projectUnbound ? <p className="pt-1 text-xs text-muted-foreground">This project is not bound, so it has no project settings to edit.</p> : null}
+            {isAccount ? <h4 className="text-sm font-medium">{t('integrations.card.accountSettings')}</h4> : null}
+            {projectUnbound ? <p className="pt-1 text-xs text-muted-foreground">{t('integrations.card.notBound')}</p> : null}
             {!isAccount && view.project_problem !== null ? (
               <div className={`${BAD} mt-2`} role="status">
                 <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-                <span>The committed settings file could not be read, so it is treated as empty: {view.project_problem}</span>
+                <span>{t('integrations.card.projectProblem', { problem: view.project_problem })}</span>
               </div>
             ) : null}
           </div>
         ) : null}
         <fieldset disabled={running} aria-busy={saving} className="min-w-0 divide-y px-5">
           <legend className="sr-only">
-            {view.title} {isAccount ? 'account' : 'project'} settings
+            {t(isAccount ? 'integrations.card.legendAccount' : 'integrations.card.legendProject', { title: view.title })}
           </legend>
           {isAccount ? (
             <TokenInput
@@ -398,7 +413,7 @@ export function IntegrationCard({
               disabled={running || projectUnbound}
               detected={isAccount ? undefined : view.detected[state.field.key]}
               loadOptions={isAccount ? undefined : (kind) => window.devteam.integrationResources(name, kind, projectId)}
-              loadDisabledReason={view.connected ? null : 'Connect the account first.'}
+              loadDisabledReason={view.connected ? null : t('integrations.card.connectAccountFirst')}
               onDraft={(value) => {
                 setSaved(null);
                 setDrafts((previous) => ({ ...previous, [state.field.key]: value }));
@@ -409,10 +424,10 @@ export function IntegrationCard({
           ))}
         </fieldset>
         <div className="space-y-2 px-5 pb-2">
-          {saved !== null ? (
+          {savedText !== null ? (
             <div role="status" className={GOOD}>
               <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-              {saved}
+              {savedText}
             </div>
           ) : null}
           {warning !== null ? (
@@ -425,7 +440,7 @@ export function IntegrationCard({
           {partial !== null ? (
             <div className="space-y-2">
               <p className="text-sm">
-                <span className="font-medium">{partial.key}</span> and anything after it are still unsaved.
+                <Slot text={t('integrations.common.partialUnsaved')} slots={{ key: <span className="font-medium">{partial.key}</span> }} />
               </p>
               <Problem problem={partial.problem} />
             </div>
@@ -435,7 +450,7 @@ export function IntegrationCard({
           inline
           sticky
           shortcut={false}
-          label={`${view.title} unsaved changes`}
+          label={t('integrations.common.unsavedLabel', { title: view.title })}
           dirtyCount={dirtyCount}
           invalid={invalid}
           status={status}
@@ -469,17 +484,17 @@ export function IntegrationCard({
       <Dialog open={confirmDisconnect} onOpenChange={setConfirmDisconnect}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Disconnect {view.title}?</DialogTitle>
+            <DialogTitle>{t('integrations.card.disconnectTitle', { title: view.title })}</DialogTitle>
             <DialogDescription>
-              The stored token is deleted from this machine. Your account and project settings are kept, so connecting again only needs a new token.
+              {t('integrations.card.disconnectBody')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmDisconnect(false)}>
-              Keep connected
+              {t('integrations.card.keepConnected')}
             </Button>
             <Button variant="destructive" onClick={() => void disconnect()}>
-              Disconnect
+              {t('integrations.card.disconnect')}
             </Button>
           </DialogFooter>
         </DialogContent>

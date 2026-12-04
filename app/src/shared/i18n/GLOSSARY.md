@@ -42,6 +42,10 @@ Same list as the Terminology section of `docs/backlog/overview-app-i18n.md`. The
 - Git states "staged", "detached", "upstream", "fetch", "HEAD", "rebase" and the Docker words "stack", "compose", "container", "volume" stay English: they are the names the tools print, so the text matches the terminal. "Up" and "Down" on a stack read "Subir" and "Derrubar"; "Stop" reads "Parar".
 - step = "etapa": one word for every numbered stage ("Etapa 2 de 6"), so wizard steps and workflow steps read the same.
 
+- secret = "segredo", credentials = "credenciais", keychain = "chaveiro do sistema operacional", secret store = "cofre de segredos": plain Portuguese for what the person sees on the Credentials and Integrations screens. "token" stays as written, as in the rest of the app.
+- Reference to a password manager ("op://", "bw://") = "referência do gerenciador de senhas": the scheme text itself stays as typed.
+- Plugin names, manifest labels and install hints, integration and provider names, and credential names are shown as received, never translated.
+
 ## Product names never translated
 
 The lint skips a text that is exactly one of these names. The list lives in `productNames.json` next to this file and must match this section.

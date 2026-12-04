@@ -11,7 +11,9 @@ import { Switch } from '@/components/ui/switch';
 import { Hint } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, CREDENTIALS_STORED_PENDING, type CredentialsSecretLeaf } from '../../shared/api.js';
+import type { Translate } from '../../shared/i18n/index.js';
 import { SELECT_CLASS } from '../formStyles.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import {
   coerce,
   editProblem,
@@ -40,7 +42,7 @@ const slug = (pointer: string): string =>
 /** How long the copy button shows its check mark. */
 const COPIED_MS = 2000;
 
-const labelOf = (path: Path): string => path.map(String).join(' › ') || 'the file';
+const labelOf = (path: Path, t: Translate): string => path.map(String).join(' › ') || t('integrations.cred.theFile');
 
 /**
  * A ghost button with a tooltip. `label` is the accessible name, naming the row it acts on;
@@ -141,6 +143,7 @@ export function CredentialsEditor({
   pending: ReadonlySet<string>;
   onForget: (pointer: string) => void;
 }) {
+  const t = useT();
   const [query, setQuery] = useState('');
   const [bulk, setBulk] = useState<Bulk | null>(null);
   const dragged = useRef<Path | null>(null);
@@ -158,8 +161,8 @@ export function CredentialsEditor({
           <Input
             type="search"
             value={query}
-            placeholder="Search keys and visible values"
-            aria-label="Search credentials"
+            placeholder={t('integrations.cred.searchPlaceholder')}
+            aria-label={t('integrations.cred.searchLabel')}
             className="pl-8"
             onChange={(event) => setQuery(event.target.value)}
           />
@@ -167,16 +170,16 @@ export function CredentialsEditor({
         {hasGroups ? (
           <>
             <IconAction
-              label="Expand all groups"
-              hint={searching ? 'Clear the search first' : 'Expand all'}
+              label={t('integrations.cred.expandAllLabel')}
+              hint={searching ? t('integrations.cred.clearSearchFirst') : t('integrations.cred.expandAll')}
               disabled={searching}
               onClick={() => setBulk({ open: true })}
             >
               <ChevronsUpDown aria-hidden="true" />
             </IconAction>
             <IconAction
-              label="Collapse all groups"
-              hint={searching ? 'Clear the search first' : 'Collapse all'}
+              label={t('integrations.cred.collapseAllLabel')}
+              hint={searching ? t('integrations.cred.clearSearchFirst') : t('integrations.cred.collapseAll')}
               disabled={searching}
               onClick={() => setBulk({ open: false })}
             >
@@ -185,7 +188,7 @@ export function CredentialsEditor({
           </>
         ) : null}
       </div>
-      {empty ? <p className="text-sm text-muted-foreground">Nothing matches “{query.trim()}”. Secret values are never searched.</p> : null}
+      {empty ? <p className="text-sm text-muted-foreground">{t('integrations.cred.noMatch', { query: query.trim() })}</p> : null}
       <Children ctx={ctx} path={[]} node={doc} depth={0} />
       {hits === null ? <AddControls ctx={ctx} parent={[]} /> : null}
     </div>
@@ -193,6 +196,7 @@ export function CredentialsEditor({
 }
 
 function Children({ ctx, path, node, depth }: { ctx: Ctx; path: Path; node: unknown; depth: number }) {
+  const t = useT();
   const entries: [string | number, unknown][] = Array.isArray(node)
     ? node.map((item, index) => [index, item])
     : isRecord(node)
@@ -226,7 +230,7 @@ function Children({ ctx, path, node, depth }: { ctx: Ctx; path: Path; node: unkn
     if (landing < 0 || landing >= keys.length) return;
     place(key, delta === -1 ? (keys[landing] ?? null) : (keys[at + 2] ?? null));
     setRefocus(pointerOf([...path, isList ? landing : key]));
-    setAnnouncement(`Moved ${labelOf([...path, key])} to position ${landing + 1} of ${keys.length}`);
+    setAnnouncement(t('integrations.cred.moved', { name: labelOf([...path, key], t), position: landing + 1, total: keys.length }));
   };
   const accepts = (): boolean => {
     const source = ctx.dragged.current;
@@ -266,7 +270,7 @@ function Children({ ctx, path, node, depth }: { ctx: Ctx; path: Path; node: unkn
         onStep={(delta) => step(row, delta)}
       />
     ) : null;
-  if (shown.length === 0 && ctx.hits === null) return <p className="text-sm text-muted-foreground">Empty.</p>;
+  if (shown.length === 0 && ctx.hits === null) return <p className="text-sm text-muted-foreground">{t('integrations.cred.empty')}</p>;
   return (
     <>
       <span className="sr-only" role="status">
@@ -329,8 +333,9 @@ function DragHandle({
   onEnd: () => void;
   onStep: (delta: -1 | 1) => void;
 }) {
+  const t = useT();
   return (
-    <Hint content={blockedByPending ? 'Save or discard the pending secret first' : 'Drag to reorder, or use the up and down arrows'}>
+    <Hint content={blockedByPending ? t('integrations.cred.dragBlocked') : t('integrations.cred.dragHint')}>
       <span className="inline-flex">
         <Button
           id={`${slug(pointerOf(path))}-drag`}
@@ -339,7 +344,7 @@ function DragHandle({
           size="sm"
           disabled={disabled}
           draggable={!disabled}
-          aria-label={`Reorder ${labelOf(path)}`}
+          aria-label={t('integrations.cred.reorderLabel', { name: labelOf(path, t) })}
           aria-keyshortcuts="ArrowUp ArrowDown"
           className="h-7 cursor-grab px-1 text-muted-foreground active:cursor-grabbing"
           onDragStart={(event) => {
@@ -381,6 +386,7 @@ function Group({
   stripe?: Stripe;
   handle?: ReactNode;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(ctx.bulk?.open ?? depth < 2);
   // A fresh object per click, so repeating an action still reaches a group toggled by hand since.
   useEffect(() => {
@@ -395,8 +401,8 @@ function Group({
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         {handle}
         <IconAction
-          label={`${expanded ? 'Collapse' : 'Expand'} ${labelOf(path)}`}
-          hint={expanded ? 'Collapse' : 'Expand'}
+          label={t(expanded ? 'integrations.cred.collapseLabel' : 'integrations.cred.expandLabel', { name: labelOf(path, t) })}
+          hint={expanded ? t('integrations.cred.collapse') : t('integrations.cred.expand')}
           className="h-7 px-1"
           aria-expanded={expanded}
           aria-controls={`${id}-body`}
@@ -405,9 +411,9 @@ function Group({
           {expanded ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
         </IconAction>
         <KeyName path={path} id={`${id}-name`} />
-        <span className="text-xs text-muted-foreground">{isList ? `list · ${node.length}` : 'group'}</span>
+        <span className="text-xs text-muted-foreground">{isList ? t('integrations.cred.listCount', { count: node.length }) : t('integrations.cred.group')}</span>
         {production.own || production.inherited ? (
-          <Badge variant="destructive">{production.own ? 'Production' : 'Production (inherited)'}</Badge>
+          <Badge variant="destructive">{production.own ? t('integrations.cred.production') : t('integrations.cred.productionInherited')}</Badge>
         ) : null}
         <div className="ml-auto flex items-center gap-2">
           {!isList ? (
@@ -415,10 +421,10 @@ function Group({
               <Switch
                 checked={production.own}
                 disabled={ctx.disabled}
-                aria-label={`${labelOf(path)} is production`}
+                aria-label={t('integrations.cred.isProduction', { name: labelOf(path, t) })}
                 onCheckedChange={(on) => ctx.onEdit({ kind: 'production', path, on })}
               />
-              Production
+              {t('integrations.cred.production')}
             </label>
           ) : null}
           <RowActions ctx={ctx} path={path} />
@@ -473,9 +479,12 @@ function Field({ ctx, path, value, stripe = 'even', handle }: { ctx: Ctx; path: 
 }
 
 function TextField({ ctx, path, id, value }: { ctx: Ctx; path: Path; id: string; value: unknown }) {
+  const t = useT();
   const shown = scalarText(value);
   const [text, setText] = useState(shown);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  // Derived from the text typed, so it reads in the language shown now.
+  const problem = invalid ? coerce(text, value, t).problem : null;
   const pointer = pointerOf(path);
   // A reload or an undo changes the value from outside: follow it unless the field holds an error.
   useEffect(() => {
@@ -488,7 +497,7 @@ function TextField({ ctx, path, id, value }: { ctx: Ctx; path: Path; id: string;
         value={text}
         disabled={ctx.disabled}
         spellCheck={false}
-        placeholder={value === null ? 'null' : undefined}
+        placeholder={value === null ? String(value) : undefined}
         aria-labelledby={`${id}-name`}
         aria-invalid={problem !== null || undefined}
         aria-describedby={problem !== null ? `${id}-error` : undefined}
@@ -496,8 +505,8 @@ function TextField({ ctx, path, id, value }: { ctx: Ctx; path: Path; id: string;
         onChange={(event) => {
           const next = event.target.value;
           setText(next);
-          const parsed = coerce(next, value);
-          setProblem(parsed.problem);
+          const parsed = coerce(next, value, t);
+          setInvalid(parsed.problem !== null);
           ctx.onProblem(pointer, parsed.problem);
           if (parsed.problem === null) ctx.onEdit({ kind: 'value', path, value: parsed.value });
         }}
@@ -515,15 +524,15 @@ function TextField({ ctx, path, id, value }: { ctx: Ctx; path: Path; id: string;
 const SECURE_STORES: ReadonlySet<string> = new Set(['keychain', 'dpapi', 'op', 'bw']);
 
 /** What `stored` says about where a secret lives, in words; `null` when the view did not say. */
-function storedLabel(stored: string | null | undefined): string | null {
+function storedLabel(stored: string | null | undefined, t: Translate): string | null {
   if (stored === undefined || stored === null) return null;
-  if (stored === CREDENTIALS_STORED_PENDING) return 'Will be stored outside the file when you save';
-  if (stored === 'op') return 'Stored in 1Password';
-  if (stored === 'bw') return 'Stored in Bitwarden';
-  if (stored === 'insecure') return 'Stored outside the file, without encryption';
-  if (stored === 'invalid') return 'Malformed reference — the value cannot be read';
-  if (SECURE_STORES.has(stored)) return 'Stored securely';
-  return 'Stored outside the file';
+  if (stored === CREDENTIALS_STORED_PENDING) return t('integrations.cred.stored.pending');
+  if (stored === 'op') return t('integrations.cred.stored.op');
+  if (stored === 'bw') return t('integrations.cred.stored.bw');
+  if (stored === 'insecure') return t('integrations.cred.stored.insecure');
+  if (stored === 'invalid') return t('integrations.cred.stored.invalid');
+  if (SECURE_STORES.has(stored)) return t('integrations.cred.stored.secure');
+  return t('integrations.cred.stored.other');
 }
 
 /** Whether the secret is a list item: a list has no `$secrets`, so the CLI refuses to store a typed value there. */
@@ -536,11 +545,12 @@ const inList = (path: Path): boolean => typeof path[path.length - 1] === 'number
  * there is one. A value that can be copied is one held in the file as loaded (ADR-0046).
  */
 function SecretField({ ctx, path, id, isSet, leaf }: { ctx: Ctx; path: Path; id: string; isSet: boolean; leaf: CredentialsSecretLeaf | null }) {
+  const t = useT();
   const [mode, setMode] = useState<'view' | 'value' | 'reference'>('view');
   const [text, setText] = useState('');
   const pointer = pointerOf(path);
   const stored = leaf?.stored;
-  const label = storedLabel(stored);
+  const label = storedLabel(stored, t);
   const plaintext = isSet && stored === null;
   const listItem = inList(path);
   const pending = ctx.pending.has(pointer);
@@ -570,7 +580,7 @@ function SecretField({ ctx, path, id, isSet, leaf }: { ctx: Ctx; path: Path; id:
   }, [pending, pointer, ctx]);
   if (mode !== 'view') {
     const reference = mode === 'reference';
-    const problem = text === '' ? null : reference ? referenceProblem(text) : secretValueProblem(text);
+    const problem = text === '' ? null : reference ? referenceProblem(text, t) : secretValueProblem(text, t);
     return (
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -582,7 +592,7 @@ function SecretField({ ctx, path, id, isSet, leaf }: { ctx: Ctx; path: Path; id:
             disabled={ctx.disabled}
             autoComplete={reference ? 'off' : 'new-password'}
             spellCheck={false}
-            placeholder={reference ? 'op://vault/item/field or bw://item-uuid/field' : isSet ? 'Enter the new value' : 'Enter a value'}
+            placeholder={reference ? t('integrations.cred.referencePlaceholder') : isSet ? t('integrations.cred.enterNew') : t('integrations.cred.enterValue')}
             aria-labelledby={`${id}-name`}
             aria-invalid={problem !== null || undefined}
             aria-describedby={problem !== null ? `${id}-error` : undefined}
@@ -591,7 +601,7 @@ function SecretField({ ctx, path, id, isSet, leaf }: { ctx: Ctx; path: Path; id:
               const next = event.target.value;
               setText(next);
               // Whatever the field holds that is not valid sends nothing: the pending write is dropped.
-              const invalid = next === '' ? 'Enter a value' : reference ? referenceProblem(next) : secretValueProblem(next);
+              const invalid = next === '' ? t('integrations.cred.enterValue') : reference ? referenceProblem(next, t) : secretValueProblem(next, t);
               ctx.onProblem(pointer, invalid);
               if (invalid !== null) forgetOwn();
               else ctx.onEdit(reference ? { kind: 'reference', path, ref: next } : { kind: 'secret-value', path, value: next });
@@ -603,23 +613,23 @@ function SecretField({ ctx, path, id, isSet, leaf }: { ctx: Ctx; path: Path; id:
               variant="ghost"
               size="sm"
               disabled={ctx.disabled}
-              aria-label={reference ? `Type a value for ${labelOf(path)} instead` : `Use a password manager reference for ${labelOf(path)}`}
+              aria-label={t(reference ? 'integrations.cred.typeInstead' : 'integrations.cred.useReferenceLabel', { name: labelOf(path, t) })}
               onClick={() => {
                 finish();
                 setMode(reference ? 'value' : 'reference');
               }}
             >
-              {reference ? 'Type a value' : 'Use password manager reference'}
+              {reference ? t('integrations.cred.typeValue') : t('integrations.cred.useReference')}
             </Button>
           ) : null}
-          <Button type="button" variant="ghost" size="sm" disabled={ctx.disabled} aria-label={`Cancel editing ${labelOf(path)}`} onClick={finish}>
-            Cancel
+          <Button type="button" variant="ghost" size="sm" disabled={ctx.disabled} aria-label={t('integrations.cred.cancelEditing', { name: labelOf(path, t) })} onClick={finish}>
+            {t('integrations.cred.cancel')}
           </Button>
         </div>
         <p id={`${id}-error`} aria-live="polite" className="text-xs text-destructive">
           {problem}
         </p>
-        {!reference ? <p className="text-xs text-muted-foreground">Stored outside the file when you save, not written in it.</p> : null}
+        {!reference ? <p className="text-xs text-muted-foreground">{t('integrations.cred.storedOnSave')}</p> : null}
       </div>
     );
   }
@@ -633,7 +643,7 @@ function SecretField({ ctx, path, id, isSet, leaf }: { ctx: Ctx; path: Path; id:
           ) : (
             <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
           )}
-          {label ?? (isSet ? 'Set' : 'Not set')}
+          {label ?? (isSet ? t('integrations.cred.set') : t('integrations.cred.notSet'))}
         </span>
         {!listItem ? (
           <Button
@@ -641,10 +651,10 @@ function SecretField({ ctx, path, id, isSet, leaf }: { ctx: Ctx; path: Path; id:
             variant="outline"
             size="sm"
             disabled={ctx.disabled}
-            aria-label={`${isSet ? 'Replace' : 'Set'} ${labelOf(path)}`}
+            aria-label={t(isSet ? 'integrations.cred.replaceLabel' : 'integrations.cred.setLabel', { name: labelOf(path, t) })}
             onClick={() => setMode('value')}
           >
-            {isSet ? 'Replace' : 'Set'}
+            {isSet ? t('integrations.cred.replace') : t('integrations.cred.setAction')}
           </Button>
         ) : null}
         <Button
@@ -652,17 +662,17 @@ function SecretField({ ctx, path, id, isSet, leaf }: { ctx: Ctx; path: Path; id:
           variant="ghost"
           size="sm"
           disabled={ctx.disabled}
-          aria-label={`Use a password manager reference for ${labelOf(path)}`}
+          aria-label={t('integrations.cred.useReferenceLabel', { name: labelOf(path, t) })}
           onClick={() => setMode('reference')}
         >
-          Use password manager reference
+          {t('integrations.cred.useReference')}
         </Button>
         {isSet && leaf !== null && stored !== CREDENTIALS_STORED_PENDING && stored !== 'invalid' ? <CopySecret ctx={ctx} path={path} /> : null}
       </div>
       {plaintext ? (
         <div className="flex flex-wrap items-center gap-2 text-xs text-destructive">
           <TriangleAlert className="size-3.5" aria-hidden="true" />
-          <span>Stored as plain text in the file.</span>
+          <span>{t('integrations.cred.plaintext')}</span>
           {!listItem ? (
             <Button
               type="button"
@@ -671,10 +681,10 @@ function SecretField({ ctx, path, id, isSet, leaf }: { ctx: Ctx; path: Path; id:
               className="h-6 px-2 text-xs"
               disabled={ctx.disabled || whySecure !== null}
               aria-describedby={whySecure !== null ? `${id}-secure-why` : undefined}
-              aria-label={`Secure ${labelOf(path)} now`}
+              aria-label={t('integrations.cred.secureNowLabel', { name: labelOf(path, t) })}
               onClick={() => ctx.onSecureNow(pointer)}
             >
-              Secure now
+              {t('integrations.cred.secureNow')}
             </Button>
           ) : null}
           {!listItem && whySecure !== null ? (
@@ -690,6 +700,7 @@ function SecretField({ ctx, path, id, isSet, leaf }: { ctx: Ctx; path: Path; id:
 
 /** Copies the stored value without it ever reaching this screen: the main process writes the clipboard. */
 function CopySecret({ ctx, path }: { ctx: Ctx; path: Path }) {
+  const t = useT();
   const [state, setState] = useState<'idle' | 'copying' | 'copied'>('idle');
   useEffect(() => {
     if (state !== 'copied') return;
@@ -698,8 +709,8 @@ function CopySecret({ ctx, path }: { ctx: Ctx; path: Path }) {
   }, [state]);
   return (
     <IconAction
-      label={`Copy the value of ${labelOf(path)}`}
-      hint={ctx.copyBlocked ?? `Copy the value. The clipboard is cleared after ${CREDENTIALS_CLIPBOARD_CLEAR_SECONDS} s`}
+      label={t('integrations.cred.copyLabel', { name: labelOf(path, t) })}
+      hint={ctx.copyBlocked ?? t('integrations.cred.copyHint', { seconds: CREDENTIALS_CLIPBOARD_CLEAR_SECONDS })}
       disabled={ctx.disabled || ctx.copyBlocked !== null || state === 'copying'}
       onClick={() => {
         setState('copying');
@@ -718,24 +729,25 @@ function CopySecret({ ctx, path }: { ctx: Ctx; path: Path }) {
  * never revealed from here; unmarking a marked one asks first, since the value shows after saving.
  */
 function SecretToggle({ ctx, path, value, markedHere }: { ctx: Ctx; path: Path; value: unknown; markedHere: boolean }) {
+  const t = useT();
   const [confirm, setConfirm] = useState(false);
   if (typeof path[path.length - 1] !== 'string') return null;
   const looksSecret = isSecretLeaf(value) && !value.marked && !markedHere;
   // A value held outside the file is always a secret: unmarking would only expose the reference.
   if (isSecretLeaf(value) && typeof value.stored === 'string') {
     const stored = value.stored;
-    const words = storedLabel(stored) ?? 'Stored outside the file';
+    const words = storedLabel(stored, t) ?? t('integrations.cred.stored.other');
     const hint = SECURE_STORES.has(stored)
-      ? 'Stored outside the file: always a secret'
+      ? t('integrations.cred.hintAlwaysSecret')
       : stored === 'invalid'
-        ? 'Malformed reference: replace it'
+        ? t('integrations.cred.hintMalformed')
         : stored === CREDENTIALS_STORED_PENDING
-          ? 'Moves out of the file when you save'
-          : 'Stored without encryption: always a secret';
+          ? t('integrations.cred.hintMoves')
+          : t('integrations.cred.hintUnencrypted');
     return (
-      <IconAction label={`Secret: ${labelOf(path)}. ${words}`} hint={hint} disabled onClick={() => undefined}>
+      <IconAction label={t('integrations.cred.secretLabel', { name: labelOf(path, t), words })} hint={hint} disabled onClick={() => undefined}>
         <Lock aria-hidden="true" />
-        Secret
+        {t('integrations.cred.secret')}
       </IconAction>
     );
   }
@@ -743,23 +755,23 @@ function SecretToggle({ ctx, path, value, markedHere }: { ctx: Ctx; path: Path; 
     return (
       <>
         <IconAction
-          label={`Secret: unmark ${labelOf(path)}`}
-          hint="Secret: write-only here and hidden from command output. Click to stop treating it as one"
+          label={t('integrations.cred.unmarkLabel', { name: labelOf(path, t) })}
+          hint={t('integrations.cred.unmarkHint')}
           disabled={ctx.disabled}
           onClick={() => setConfirm(true)}
         >
           <Lock aria-hidden="true" />
-          Secret
+          {t('integrations.cred.secret')}
         </IconAction>
         <Dialog open={confirm} onOpenChange={setConfirm}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>Stop treating {labelOf(path)} as a secret?</DialogTitle>
-              <DialogDescription>After you save, its value is shown here and in the command output.</DialogDescription>
+              <DialogTitle>{t('integrations.cred.unmarkTitle', { name: labelOf(path, t) })}</DialogTitle>
+              <DialogDescription>{t('integrations.cred.unmarkBody')}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
               <Button variant="outline" onClick={() => setConfirm(false)}>
-                Keep it secret
+                {t('integrations.cred.keepSecret')}
               </Button>
               <Button
                 variant="destructive"
@@ -768,7 +780,7 @@ function SecretToggle({ ctx, path, value, markedHere }: { ctx: Ctx; path: Path; 
                   ctx.onEdit({ kind: 'secret', path, marked: false });
                 }}
               >
-                Show the value
+                {t('integrations.cred.showValue')}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -778,17 +790,13 @@ function SecretToggle({ ctx, path, value, markedHere }: { ctx: Ctx; path: Path; 
   }
   return (
     <IconAction
-      label={`${looksSecret ? 'Mark secret' : 'Not secret'}: mark ${labelOf(path)} as secret`}
-      hint={
-        looksSecret
-          ? 'Hidden because it looks like a secret. Mark it to keep it hidden on purpose'
-          : 'Visible value. Click to mark it as a secret'
-      }
+      label={t(looksSecret ? 'integrations.cred.markSecretLabel' : 'integrations.cred.notSecretLabel', { name: labelOf(path, t) })}
+      hint={looksSecret ? t('integrations.cred.markHintLooks') : t('integrations.cred.markHintVisible')}
       disabled={ctx.disabled}
       onClick={() => ctx.onEdit({ kind: 'secret', path, marked: true })}
     >
       {looksSecret ? <ShieldAlert aria-hidden="true" /> : <LockOpen aria-hidden="true" />}
-      {looksSecret ? 'Mark secret' : 'Not secret'}
+      {looksSecret ? t('integrations.cred.markSecret') : t('integrations.cred.notSecret')}
     </IconAction>
   );
 }
@@ -807,6 +815,7 @@ function KeyName({ path, id }: { path: Path; id: string }) {
 }
 
 function RowActions({ ctx, path }: { ctx: Ctx; path: Path }) {
+  const t = useT();
   const key = path[path.length - 1];
   return (
     <div className="flex items-center">
@@ -814,15 +823,15 @@ function RowActions({ ctx, path }: { ctx: Ctx; path: Path }) {
       {typeof key === 'string' ? <MoveButton ctx={ctx} path={path} /> : null}
       {typeof key === 'string' && isContainer(valueAt(ctx.doc, path)) ? (
         <IconAction
-          label={`Duplicate ${labelOf(path)}`}
-          hint="Duplicate"
+          label={t('integrations.cred.duplicateLabel', { name: labelOf(path, t) })}
+          hint={t('integrations.cred.duplicate')}
           disabled={ctx.disabled}
           onClick={() => ctx.onEdit({ kind: 'duplicate', path })}
         >
           <CopyPlus aria-hidden="true" />
         </IconAction>
       ) : null}
-      <IconAction label={`Remove ${labelOf(path)}`} hint="Remove" danger disabled={ctx.disabled} onClick={() => ctx.onEdit({ kind: 'remove', path })}>
+      <IconAction label={t('integrations.cred.removeLabel', { name: labelOf(path, t) })} hint={t('integrations.cred.remove')} danger disabled={ctx.disabled} onClick={() => ctx.onEdit({ kind: 'remove', path })}>
         <Trash2 aria-hidden="true" />
       </IconAction>
     </div>
@@ -831,16 +840,17 @@ function RowActions({ ctx, path }: { ctx: Ctx; path: Path }) {
 
 /** Renaming happens in a small dialog, so the row keeps one layout whatever its type. */
 function RenameButton({ ctx, path }: { ctx: Ctx; path: Path }) {
+  const t = useT();
   const key = String(path[path.length - 1]);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(key);
   const edit: Edit = { kind: 'rename', path, to: text };
-  const problem = text.trim() === key ? null : editProblem(ctx.doc, edit);
+  const problem = text.trim() === key ? null : editProblem(ctx.doc, edit, t);
   return (
     <>
       <IconAction
-        label={`Rename ${labelOf(path)}`}
-        hint="Rename"
+        label={t('integrations.cred.renameLabel', { name: labelOf(path, t) })}
+        hint={t('integrations.cred.rename')}
         disabled={ctx.disabled}
         onClick={() => {
           setText(key);
@@ -860,11 +870,11 @@ function RenameButton({ ctx, path }: { ctx: Ctx; path: Path }) {
             }}
           >
             <DialogHeader>
-              <DialogTitle>Rename {labelOf(path)}</DialogTitle>
-              <DialogDescription>A secret keeps its value: it is renamed in the file, never read.</DialogDescription>
+              <DialogTitle>{t('integrations.cred.renameTitle', { name: labelOf(path, t) })}</DialogTitle>
+              <DialogDescription>{t('integrations.cred.renameBody')}</DialogDescription>
             </DialogHeader>
             <div className="my-4 space-y-1">
-              <Label htmlFor={`${slug(pointerOf(path))}-rename`}>New name</Label>
+              <Label htmlFor={`${slug(pointerOf(path))}-rename`}>{t('integrations.cred.newName')}</Label>
               <Input
                 id={`${slug(pointerOf(path))}-rename`}
                 value={text}
@@ -877,10 +887,10 @@ function RenameButton({ ctx, path }: { ctx: Ctx; path: Path }) {
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-                Cancel
+                {t('integrations.cred.cancel')}
               </Button>
               <Button type="submit" disabled={problem !== null}>
-                Rename
+                {t('integrations.cred.rename')}
               </Button>
             </DialogFooter>
           </form>
@@ -892,6 +902,7 @@ function RenameButton({ ctx, path }: { ctx: Ctx; path: Path }) {
 
 /** Move a field or group into another group, or to the top of the file. A secret keeps its mark. */
 function MoveButton({ ctx, path }: { ctx: Ctx; path: Path }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const targets = open ? moveTargets(ctx.doc, path) : [];
   const [choice, setChoice] = useState('');
@@ -900,8 +911,8 @@ function MoveButton({ ctx, path }: { ctx: Ctx; path: Path }) {
   return (
     <>
       <IconAction
-        label={`Move ${labelOf(path)}`}
-        hint="Move to another group"
+        label={t('integrations.cred.moveLabel', { name: labelOf(path, t) })}
+        hint={t('integrations.cred.moveHint')}
         disabled={ctx.disabled}
         onClick={() => {
           setChoice('');
@@ -921,11 +932,11 @@ function MoveButton({ ctx, path }: { ctx: Ctx; path: Path }) {
             }}
           >
             <DialogHeader>
-              <DialogTitle>Move {labelOf(path)}</DialogTitle>
-              <DialogDescription>It keeps its name and value; a secret stays a secret where it lands.</DialogDescription>
+              <DialogTitle>{t('integrations.cred.moveTitle', { name: labelOf(path, t) })}</DialogTitle>
+              <DialogDescription>{t('integrations.cred.moveBody')}</DialogDescription>
             </DialogHeader>
             <div className="my-4 space-y-1">
-              <Label htmlFor={id}>Move into</Label>
+              <Label htmlFor={id}>{t('integrations.cred.moveInto')}</Label>
               {targets.length > 0 ? (
                 <select
                   id={id}
@@ -935,22 +946,22 @@ function MoveButton({ ctx, path }: { ctx: Ctx; path: Path }) {
                 >
                   {targets.map((target) => (
                     <option key={pointerOf(target)} value={pointerOf(target)}>
-                      {target.length === 0 ? 'The top of the file' : labelOf(target)}
+                      {target.length === 0 ? t('integrations.cred.topOfFile') : labelOf(target, t)}
                     </option>
                   ))}
                 </select>
               ) : (
                 <p role="status" className="text-sm text-muted-foreground">
-                  No other group can take it: create one first, or rename the key that clashes.
+                  {t('integrations.cred.noTarget')}
                 </p>
               )}
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-                Cancel
+                {t('integrations.cred.cancel')}
               </Button>
               <Button type="submit" disabled={selected === undefined}>
-                Move
+                {t('integrations.cred.move')}
               </Button>
             </DialogFooter>
           </form>
@@ -962,6 +973,7 @@ function MoveButton({ ctx, path }: { ctx: Ctx; path: Path }) {
 
 /** "Add field" and "Add group" for an object; "Add item" and "Add group" for a list. */
 function AddControls({ ctx, parent }: { ctx: Ctx; parent: Path }) {
+  const t = useT();
   const [adding, setAdding] = useState<'field' | 'group' | null>(null);
   const [name, setName] = useState('');
   const [value, setValue] = useState('');
@@ -982,29 +994,29 @@ function AddControls({ ctx, parent }: { ctx: Ctx; parent: Path }) {
           variant="outline"
           size="sm"
           disabled={ctx.disabled}
-          aria-label={`${isList ? 'Add item' : 'Add field'} to ${labelOf(parent)}`}
+          aria-label={t(isList ? 'integrations.cred.addItemLabel' : 'integrations.cred.addFieldLabel', { name: labelOf(parent, t) })}
           onClick={() => setAdding('field')}
         >
           <Plus aria-hidden="true" />
-          {isList ? 'Add item' : 'Add field'}
+          {isList ? t('integrations.cred.addItem') : t('integrations.cred.addField')}
         </Button>
         <Button
           type="button"
           variant="outline"
           size="sm"
           disabled={ctx.disabled}
-          aria-label={`Add group to ${labelOf(parent)}`}
+          aria-label={t('integrations.cred.addGroupLabel', { name: labelOf(parent, t) })}
           onClick={() => setAdding('group')}
         >
           <FolderPlus aria-hidden="true" />
-          Add group
+          {t('integrations.cred.addGroup')}
         </Button>
       </div>
     );
   }
   const edit: Edit = { kind: 'add', parent, key: isList ? null : name, value: adding === 'group' ? {} : value };
   const problem =
-    secret && !isList && adding === 'field' && value !== '' ? (secretValueProblem(value) ?? editProblem(ctx.doc, edit)) : editProblem(ctx.doc, edit);
+    secret && !isList && adding === 'field' && value !== '' ? (secretValueProblem(value, t) ?? editProblem(ctx.doc, edit, t)) : editProblem(ctx.doc, edit, t);
   return (
     <form
       className="flex flex-wrap items-end gap-2 rounded-md border border-dashed p-2"
@@ -1024,7 +1036,7 @@ function AddControls({ ctx, parent }: { ctx: Ctx; parent: Path }) {
       {!isList ? (
         <div className="space-y-1">
           <Label htmlFor={`${id}-name`} className="text-xs">
-            {adding === 'group' ? 'Group name' : 'Field name'}
+            {adding === 'group' ? t('integrations.cred.groupName') : t('integrations.cred.fieldName')}
           </Label>
           <Input id={`${id}-name`} value={name} autoFocus className="h-8 w-44 font-mono" onChange={(event) => setName(event.target.value)} />
         </div>
@@ -1032,7 +1044,7 @@ function AddControls({ ctx, parent }: { ctx: Ctx; parent: Path }) {
       {adding === 'field' ? (
         <div className="min-w-40 flex-1 space-y-1">
           <Label htmlFor={`${id}-value`} className="text-xs">
-            Value
+            {t('integrations.cred.value')}
           </Label>
           <Input
             id={`${id}-value`}
@@ -1048,14 +1060,14 @@ function AddControls({ ctx, parent }: { ctx: Ctx; parent: Path }) {
       {adding === 'field' && !isList ? (
         <label className="flex h-8 items-center gap-1.5 text-xs">
           <Checkbox checked={secret} onCheckedChange={(checked) => setSecret(checked === true)} />
-          Secret
+          {t('integrations.cred.secret')}
         </label>
       ) : null}
       <Button type="submit" size="sm" disabled={problem !== null || ctx.disabled}>
-        Add
+        {t('integrations.cred.add')}
       </Button>
       <Button type="button" variant="ghost" size="sm" onClick={reset}>
-        Cancel
+        {t('integrations.cred.cancel')}
       </Button>
       {problem !== null && name !== '' ? (
         <p aria-live="polite" className="w-full text-xs text-destructive">

@@ -4,6 +4,8 @@ import { Plus, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { PluginFieldPicker, ProjectId } from '../../shared/api.js';
+import { createTranslator, type Translate } from '../../shared/i18n/index.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { PathPicker } from './PathPicker.js';
 import { listItemProblem } from '../../shared/pluginRules.js';
 
@@ -15,11 +17,12 @@ import { listItemProblem } from '../../shared/pluginRules.js';
 export function addListItem(
   list: readonly string[],
   raw: string,
+  t: Translate = createTranslator('en'),
 ): { readonly ok: true; readonly list: readonly string[] } | { readonly ok: false; readonly error: string } {
   const item = raw.trim();
-  const problem = listItemProblem(item);
+  const problem = listItemProblem(item, t);
   if (problem !== null) return { ok: false, error: problem };
-  if (list.includes(item)) return { ok: false, error: `"${item}" is already in the list.` };
+  if (list.includes(item)) return { ok: false, error: t('integrations.list.alreadyListed', { item }) };
   return { ok: true, list: [...list, item] };
 }
 
@@ -54,13 +57,14 @@ export function ListEditor({
   picker?: PluginFieldPicker | null;
   projectId?: ProjectId | undefined;
 }) {
+  const t = useT();
   const [text, setText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const errorId = useId();
 
   function add() {
-    const result = addListItem(value, text);
+    const result = addListItem(value, text, t);
     if (!result.ok) {
       setError(result.error);
       return;
@@ -74,7 +78,7 @@ export function ListEditor({
   const addButton = (
     <Button type="button" variant="outline" disabled={disabled} onClick={add}>
       <Plus aria-hidden="true" />
-      Add<span className="sr-only"> to {label}</span>
+      {t('integrations.list.add')}<span className="sr-only"> {t('integrations.list.addTo', { label })}</span>
     </Button>
   );
 
@@ -92,7 +96,7 @@ export function ListEditor({
                 variant="ghost"
                 size="icon-sm"
                 disabled={disabled}
-                aria-label={`Remove ${item} from ${label}`}
+                aria-label={t('integrations.list.removeFrom', { item, label })}
                 onClick={() => {
                   onChange(value.filter((entry) => entry !== item));
                   inputRef.current?.focus();
@@ -104,7 +108,7 @@ export function ListEditor({
           ))}
         </ul>
       ) : (
-        <p className="text-xs italic text-muted-foreground">Nothing listed yet.</p>
+        <p className="text-xs italic text-muted-foreground">{t('integrations.list.nothingListed')}</p>
       )}
       {picker !== null && projectId !== undefined ? (
         <PathPicker

@@ -6,6 +6,7 @@ import {
   type CredentialsPatchOp,
   type CredentialsSecretLeaf,
 } from '../../shared/api.js';
+import { createTranslator, type Translate } from '../../shared/i18n/index.js';
 
 /**
  * The free-form credentials file as the editor sees it (ADR-0024).
@@ -77,19 +78,19 @@ const BW_REFERENCE =
 /* eslint-enable no-control-regex */
 
 /** Why `text` is not a reference the user may write by hand (it mirrors the CLI's check), or `null`. */
-export function referenceProblem(text: string): string | null {
+export function referenceProblem(text: string, t: Translate = createTranslator('en')): string | null {
   const ref = text.trim();
   return OP_REFERENCE.test(ref) || BW_REFERENCE.test(ref)
     ? null
-    : 'Use op://vault/item/field (1Password) or bw://item-uuid/field (Bitwarden)';
+    : t('integrations.doc.referenceProblem');
 }
 
 /** Why `text` cannot be stored as a secret value, or `null`. Mirrors the CLI's limits (ADR-0010, ADR-0053). */
-export function secretValueProblem(text: string): string | null {
+export function secretValueProblem(text: string, t: Translate = createTranslator('en')): string | null {
   if (new TextEncoder().encode(text).length > CREDENTIALS_MAX_SECRET_BYTES) {
-    return `Too long: a secret holds at most ${CREDENTIALS_MAX_SECRET_BYTES} bytes`;
+    return t('integrations.doc.secretTooLong', { max: CREDENTIALS_MAX_SECRET_BYTES });
   }
-  return /[\n\r\0]/.test(text) ? 'A secret cannot contain a line break or NUL' : null;
+  return /[\n\r\0]/.test(text) ? t('integrations.doc.secretBreak') : null;
 }
 
 /** What `cred local show` would report as `stored` for a reference typed by hand. */
@@ -236,33 +237,33 @@ export type Edit =
   | { kind: 'production'; path: Path; on: boolean };
 
 /** Why `edit` cannot be made against `doc`, or `null`. */
-export function editProblem(doc: Doc, edit: Edit): string | null {
-  if (edit.kind === 'reference') return referenceProblem(edit.ref);
-  if (edit.kind === 'secret-value') return secretValueProblem(edit.value);
+export function editProblem(doc: Doc, edit: Edit, t: Translate = createTranslator('en')): string | null {
+  if (edit.kind === 'reference') return referenceProblem(edit.ref, t);
+  if (edit.kind === 'secret-value') return secretValueProblem(edit.value, t);
   const parentOf = (path: Path): unknown => valueAt(doc, path.slice(0, -1));
   if (edit.kind === 'add' && edit.key !== null) {
     const key = edit.key.trim();
-    if (key === '') return 'A name is required';
-    if (key.startsWith('$')) return 'Names starting with $ are reserved';
+    if (key === '') return t('integrations.doc.nameRequired');
+    if (key.startsWith('$')) return t('integrations.doc.nameReserved');
     if (isRecord(valueAt(doc, edit.parent)) && key in (valueAt(doc, edit.parent) as Record<string, unknown>)) {
-      return `"${key}" already exists here`;
+      return t('integrations.doc.exists', { key });
     }
   }
   if (edit.kind === 'rename') {
     const to = edit.to.trim();
-    if (to === '') return 'A name is required';
-    if (to.startsWith('$')) return 'Names starting with $ are reserved';
+    if (to === '') return t('integrations.doc.nameRequired');
+    if (to.startsWith('$')) return t('integrations.doc.nameReserved');
     const parent = parentOf(edit.path);
-    if (isRecord(parent) && to !== edit.path[edit.path.length - 1] && to in parent) return `"${to}" already exists here`;
+    if (isRecord(parent) && to !== edit.path[edit.path.length - 1] && to in parent) return t('integrations.doc.exists', { key: to });
   }
   if (edit.kind === 'move') {
     const key = edit.path[edit.path.length - 1];
-    if (typeof key !== 'string') return 'Only a named field or group can be moved';
-    if (pointerOf(edit.path.slice(0, -1)) === pointerOf(edit.into)) return 'It is already in that group';
-    if (isInside(edit.into, edit.path)) return 'A group cannot move inside itself';
+    if (typeof key !== 'string') return t('integrations.doc.onlyNamed');
+    if (pointerOf(edit.path.slice(0, -1)) === pointerOf(edit.into)) return t('integrations.doc.alreadyThere');
+    if (isInside(edit.into, edit.path)) return t('integrations.doc.insideSelf');
     const target = valueAt(doc, edit.into);
-    if (!isRecord(target) || isSecretLeaf(target)) return 'Pick a group to move it into';
-    if (key in target) return `That group already has "${key}"`;
+    if (!isRecord(target) || isSecretLeaf(target)) return t('integrations.doc.pickGroup');
+    if (key in target) return t('integrations.doc.targetHas', { key });
   }
   return null;
 }
@@ -431,11 +432,11 @@ export function scalarText(value: unknown): string {
 }
 
 /** Parse the text typed into a field the way the value it replaces was typed. */
-export function coerce(text: string, previous: unknown): { value: unknown; problem: string | null } {
+export function coerce(text: string, previous: unknown, t: Translate = createTranslator('en')): { value: unknown; problem: string | null } {
   if (typeof previous === 'number') {
     const trimmed = text.trim();
     if (trimmed !== '' && Number.isFinite(Number(trimmed))) return { value: Number(trimmed), problem: null };
-    return { value: text, problem: 'Must be a number' };
+    return { value: text, problem: t('integrations.doc.mustBeNumber') };
   }
   return { value: text, problem: null };
 }

@@ -4,6 +4,7 @@
  * testable without a DOM. Nothing here knows an integration by name.
  */
 import type { IntegrationField, IntegrationFieldScope, IntegrationView } from '../../shared/api.js';
+import { createTranslator, type Translate } from '../../shared/i18n/index.js';
 import type { Standing } from '../cards/CardShell.js';
 
 export type FieldDrafts = Readonly<Record<string, string>>;
@@ -11,22 +12,22 @@ export type FieldDrafts = Readonly<Record<string, string>>;
 const AMBER = 'border-amber-500/60 text-amber-800 dark:text-amber-300';
 
 /** The one badge a card leads with. Problems the last test found outrank a plain "Connected". */
-export function standingOf(view: IntegrationView): Standing {
-  if (view.auth.stale) return { label: 'Token needs reconnecting', variant: 'outline', className: AMBER };
+export function standingOf(view: IntegrationView, t: Translate = createTranslator('en')): Standing {
+  if (view.auth.stale) return { label: t('integrations.standing.tokenStale'), variant: 'outline', className: AMBER };
   switch (view.status.state) {
     case 'invalid_token':
-      return { label: 'Invalid token', variant: 'destructive' };
+      return { label: t('integrations.standing.invalidToken'), variant: 'destructive' };
     case 'rate_limited':
-      return { label: 'Rate limited', variant: 'outline', className: AMBER };
+      return { label: t('integrations.standing.rateLimited'), variant: 'outline', className: AMBER };
     case 'unreachable':
-      return { label: 'Unreachable', variant: 'outline', className: AMBER };
+      return { label: t('integrations.standing.unreachable'), variant: 'outline', className: AMBER };
     default:
   }
-  if (!view.connected) return { label: 'Not connected', variant: 'secondary' };
+  if (!view.connected) return { label: t('integrations.standing.notConnected'), variant: 'secondary' };
   if (view.status.state === 'connected') {
-    return { label: 'Connected', variant: 'outline', className: 'border-green-600 text-green-800 dark:text-green-300' };
+    return { label: t('integrations.standing.connected'), variant: 'outline', className: 'border-green-600 text-green-800 dark:text-green-300' };
   }
-  return { label: 'Not tested', variant: 'outline', className: 'text-muted-foreground' };
+  return { label: t('integrations.standing.notTested'), variant: 'outline', className: 'text-muted-foreground' };
 }
 
 /** The value in `values` for a field, falling back to its declared default, then to nothing. */
@@ -64,12 +65,17 @@ export interface FieldState {
 }
 
 /** One state per visible field; a required field left blank is an error, never a silent write. */
-export function fieldStates(view: IntegrationView, scope: IntegrationFieldScope, drafts: FieldDrafts): FieldState[] {
+export function fieldStates(
+  view: IntegrationView,
+  scope: IntegrationFieldScope,
+  drafts: FieldDrafts,
+  t: Translate = createTranslator('en'),
+): FieldState[] {
   const values = scopeValues(view, scope);
   return visibleFields(view, scope, drafts).map((field) => {
     const display = effectiveValue(field, values, drafts);
     const changed = field.key in drafts && display !== savedValue(field, values);
-    const error = field.required && display.trim() === '' ? 'This is required.' : null;
+    const error = field.required && display.trim() === '' ? t('integrations.rules.required') : null;
     return { field, display, changed, error };
   });
 }

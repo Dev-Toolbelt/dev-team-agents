@@ -4,6 +4,7 @@ import { FileText, FolderOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { PluginFieldPicker, ProjectId } from "../../shared/api.js";
+import { useT } from "../i18n/LanguageProvider.js";
 
 /**
  * A read-only display of a chosen project-relative path and the button that asks the main
@@ -36,6 +37,7 @@ export function PathPicker({
   onPick: (path: string) => void;
   trailing?: ReactNode;
 }) {
+  const t = useT();
   const [refusal, setRefusal] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const refusalId = useId();
@@ -49,7 +51,7 @@ export function PathPicker({
       if (answer.picked) onPick(answer.path);
       else if (answer.refused !== undefined) setRefusal(answer.refused);
     } catch {
-      setRefusal("The picker could not be opened.");
+      setRefusal(t('integrations.picker.failed'));
     } finally {
       setAsking(false);
     }
@@ -64,7 +66,7 @@ export function PathPicker({
           value={value}
           placeholder={
             placeholder ??
-            (picker === "directory" ? "No directory chosen" : "No file chosen")
+            (picker === "directory" ? t('integrations.picker.noDirectory') : t('integrations.picker.noFile'))
           }
           spellCheck={false}
           autoComplete="off"
@@ -83,10 +85,10 @@ export function PathPicker({
           onClick={() => void choose()}
         >
           <Icon aria-hidden="true" />
-          Choose…
+          {t('integrations.picker.choose')}
           <span className="sr-only">
             {" "}
-            {picker === "directory" ? "directory" : "file"} for {label}
+            {t(picker === "directory" ? 'integrations.picker.directoryFor' : 'integrations.picker.fileFor', { label })}
           </span>
         </Button>
         {trailing}

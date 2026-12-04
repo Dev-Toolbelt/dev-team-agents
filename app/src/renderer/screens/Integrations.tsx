@@ -1,4 +1,5 @@
 import type { EnvironmentReport } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { IntegrationCards } from '../integrations/IntegrationList.js';
 
 /**
@@ -16,11 +17,10 @@ export function Integrations({
   /** An account write or test succeeded: the project screens' account readouts are now stale. */
   onAccountChanged?: (() => void) | undefined;
 }) {
+  const t = useT();
   return (
-    <section aria-label="Integrations" className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        Connect an account once; every project on this machine can then use it. Tokens are kept in the OS keychain and are never shown again.
-      </p>
+    <section aria-label={t('integrations.title')} className="space-y-4">
+      <p className="text-sm text-muted-foreground">{t('integrations.intro')}</p>
       <IntegrationCards mode="account" projectId={null} environment={environment} active={active} onAccountChanged={onAccountChanged} />
     </section>
   );

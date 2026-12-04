@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import type { Standing } from '../cards/CardShell.js';
+import { useT } from '../i18n/LanguageProvider.js';
 
 /**
  * The editor of one integration, opened from its tile. Closing it (Escape, the X, the backdrop) while
@@ -35,6 +36,7 @@ export function IntegrationDialog({
   onDiscard: () => void;
   children: React.ReactNode;
 }) {
+  const t = useT();
   const [asking, setAsking] = useState(false);
 
   function request(next: boolean) {
@@ -65,21 +67,21 @@ export function IntegrationDialog({
               </div>
             </div>
           </DialogHeader>
-          <DialogBody className="mx-0 px-0" aria-label={`${title} settings`}>{children}</DialogBody>
+          <DialogBody className="mx-0 px-0" aria-label={t('integrations.dialog.settingsLabel', { title })}>{children}</DialogBody>
         </DialogContent>
       </Dialog>
 
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Discard unsaved changes?</DialogTitle>
+            <DialogTitle>{t('integrations.dialog.discardTitle')}</DialogTitle>
             <DialogDescription>
-              {dirtyCount} unsaved change{dirtyCount === 1 ? '' : 's'} to {title} will be lost.
+              {t(dirtyCount === 1 ? 'integrations.dialog.discardBodyOne' : 'integrations.dialog.discardBodyMany', { count: dirtyCount, title })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setAsking(false)}>
-              Keep editing
+              {t('integrations.common.keepEditing')}
             </Button>
             <Button
               variant="destructive"
@@ -89,7 +91,7 @@ export function IntegrationDialog({
                 onClose();
               }}
             >
-              Discard changes
+              {t('integrations.dialog.discardChanges')}
             </Button>
           </DialogFooter>
         </DialogContent>

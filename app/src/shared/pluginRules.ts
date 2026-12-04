@@ -8,6 +8,7 @@
  */
 
 import type { PluginConfigField, PluginConfigValue } from './api.js';
+import { createTranslator, type Translate } from './i18n/index.js';
 
 /** ADR-0019 § 1: `^[a-z][a-z0-9-]{1,31}$`. */
 export const PLUGIN_NAME = /^[a-z][a-z0-9-]{1,31}$/;
@@ -31,11 +32,11 @@ function hasControlCharacter(text: string): boolean {
 }
 
 /** Why one list entry cannot be used, or `null`. Shared with the list editor's Add button. */
-export function listItemProblem(item: string): string | null {
-  if (item.trim() === '') return 'Enter a value first.';
-  if (item.trim() !== item) return 'Remove the spaces around the value.';
-  if (hasControlCharacter(item)) return 'This cannot contain control characters.';
-  if (item.length > MAX_TEXT_LENGTH) return `Keep each entry under ${MAX_TEXT_LENGTH} characters.`;
+export function listItemProblem(item: string, t: Translate = createTranslator('en')): string | null {
+  if (item.trim() === '') return t('integrations.rules.enterValue');
+  if (item.trim() !== item) return t('integrations.rules.trimSpaces');
+  if (hasControlCharacter(item)) return t('integrations.rules.noControl');
+  if (item.length > MAX_TEXT_LENGTH) return t('integrations.rules.entryTooLong', { max: MAX_TEXT_LENGTH });
   return null;
 }
 
@@ -47,45 +48,45 @@ export function listItemProblem(item: string): string | null {
  * A negative integer starts with a dash for the same reason, so it is refused with its own
  * message — the CLI's argv cannot carry it.
  */
-export function pluginValueProblem(field: PluginConfigField, value: unknown): string | null {
+export function pluginValueProblem(field: PluginConfigField, value: unknown, t: Translate = createTranslator('en')): string | null {
   switch (field.type) {
     case 'boolean':
-      return typeof value === 'boolean' ? null : 'This must be on or off.';
+      return typeof value === 'boolean' ? null : t('integrations.rules.mustBeOnOff');
     case 'integer': {
-      if (typeof value !== 'number' || !Number.isSafeInteger(value)) return 'Enter a whole number.';
-      if (value < 0) return 'Negative numbers cannot be passed to the CLI.';
-      if (field.min !== null && value < field.min) return `Must be at least ${field.min}.`;
-      if (field.max !== null && value > field.max) return `Must be at most ${field.max}.`;
+      if (typeof value !== 'number' || !Number.isSafeInteger(value)) return t('integrations.rules.wholeNumber');
+      if (value < 0) return t('integrations.rules.noNegative');
+      if (field.min !== null && value < field.min) return t('integrations.rules.atLeast', { min: field.min });
+      if (field.max !== null && value > field.max) return t('integrations.rules.atMost', { max: field.max });
       return null;
     }
     case 'string': {
-      if (typeof value !== 'string') return 'This must be text.';
-      if (value.trim() === '') return 'This cannot be empty; remove the setting instead.';
-      if (value.trim() !== value) return 'Remove the spaces around the value.';
-      if (value.startsWith('-')) return 'This cannot begin with "-".';
-      if (hasControlCharacter(value)) return 'This cannot contain control characters.';
-      if (value.length > MAX_TEXT_LENGTH) return `Keep this under ${MAX_TEXT_LENGTH} characters.`;
+      if (typeof value !== 'string') return t('integrations.rules.mustBeText');
+      if (value.trim() === '') return t('integrations.rules.notEmpty');
+      if (value.trim() !== value) return t('integrations.rules.trimSpaces');
+      if (value.startsWith('-')) return t('integrations.rules.noDash');
+      if (hasControlCharacter(value)) return t('integrations.rules.noControl');
+      if (value.length > MAX_TEXT_LENGTH) return t('integrations.rules.textTooLong', { max: MAX_TEXT_LENGTH });
       return null;
     }
     case 'enum': {
-      if (typeof value !== 'string') return 'Pick one of the listed options.';
-      return field.options.some((option) => option.value === value) ? null : 'Pick one of the listed options.';
+      if (typeof value !== 'string') return t('integrations.rules.pickListed');
+      return field.options.some((option) => option.value === value) ? null : t('integrations.rules.pickListed');
     }
     case 'string_list': {
-      if (!Array.isArray(value)) return 'This must be a list.';
-      if (value.length > MAX_LIST_ITEMS) return `Keep the list under ${MAX_LIST_ITEMS} entries.`;
+      if (!Array.isArray(value)) return t('integrations.rules.mustBeList');
+      if (value.length > MAX_LIST_ITEMS) return t('integrations.rules.listTooLong', { max: MAX_LIST_ITEMS });
       const seen = new Set<string>();
       for (const item of value as unknown[]) {
-        if (typeof item !== 'string') return 'Every entry must be text.';
-        const problem = listItemProblem(item);
+        if (typeof item !== 'string') return t('integrations.rules.entryMustBeText');
+        const problem = listItemProblem(item, t);
         if (problem !== null) return problem;
-        if (seen.has(item)) return `"${item}" is listed twice.`;
+        if (seen.has(item)) return t('integrations.rules.listedTwice', { item });
         seen.add(item);
       }
       return null;
     }
     default:
-      return `This app cannot edit a setting of type "${field.type}".`;
+      return t('integrations.rules.unsupportedType', { type: field.type });
   }
 }
 

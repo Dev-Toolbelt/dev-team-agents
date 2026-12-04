@@ -8,6 +8,7 @@
  */
 
 import type { PluginConfigChange, PluginConfigField, PluginConfigValue } from '../../shared/api.js';
+import { createTranslator, type Translate } from '../../shared/i18n/index.js';
 import { isBlank, isEditable, pluginValueProblem, samePluginValue } from '../../shared/pluginRules.js';
 
 export type Drafts = Readonly<Record<string, unknown>>;
@@ -30,6 +31,7 @@ export function fieldDraftState(
   field: PluginConfigField,
   config: Readonly<Record<string, unknown>>,
   drafts: Drafts,
+  t: Translate = createTranslator('en'),
 ): FieldDraftState {
   const saved = savedValue(field, config);
   if (!(field.key in drafts)) return { display: saved, value: undefined, error: null, changed: false };
@@ -42,24 +44,24 @@ export function fieldDraftState(
       return {
         display: draft,
         value: undefined,
-        error: field.required ? 'This is required.' : 'Enter a whole number.',
+        error: field.required ? t('integrations.rules.required') : t('integrations.rules.wholeNumber'),
         changed: true,
       };
     }
-    if (!/^-?\d+$/.test(text)) return { display: draft, value: undefined, error: 'Enter a whole number.', changed: true };
+    if (!/^-?\d+$/.test(text)) return { display: draft, value: undefined, error: t('integrations.rules.wholeNumber'), changed: true };
     candidate = Number(text);
   }
 
   // A string field left empty means "no value": it is sent as `unset`, not as a blank.
   if (field.type === 'string' && typeof candidate === 'string' && candidate === '') {
-    const error = field.required ? 'This is required.' : null;
+    const error = field.required ? t('integrations.rules.required') : null;
     return { display: draft, value: undefined, error, changed: !isBlank(saved) };
   }
 
-  const problem = pluginValueProblem(field, candidate);
+  const problem = pluginValueProblem(field, candidate, t);
   if (problem !== null) return { display: draft, value: undefined, error: problem, changed: true };
   if (field.required && isBlank(candidate)) {
-    return { display: draft, value: undefined, error: 'This is required.', changed: true };
+    return { display: draft, value: undefined, error: t('integrations.rules.required'), changed: true };
   }
   return {
     display: draft,
@@ -81,13 +83,14 @@ export function draftBatch(
   fields: readonly PluginConfigField[],
   config: Readonly<Record<string, unknown>>,
   drafts: Drafts,
+  t: Translate = createTranslator('en'),
 ): DraftBatch {
   const changes: PluginConfigChange[] = [];
   const invalid: string[] = [];
   const dirtyKeys: string[] = [];
   for (const field of fields) {
     if (!isEditable(field) || !(field.key in drafts)) continue;
-    const state = fieldDraftState(field, config, drafts);
+    const state = fieldDraftState(field, config, drafts, t);
     if (!state.changed) continue;
     dirtyKeys.push(field.key);
     if (state.error !== null) {
