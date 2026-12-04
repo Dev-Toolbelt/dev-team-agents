@@ -154,7 +154,7 @@ describe('navigation and forms in Portuguese [spec:app-interface-translation#S8]
     expect(body()).not.toMatch(/Discard|Save changes|Unsaved changes/);
   });
 
-  it('shows the saving state and a withheld reason in Portuguese, the reason as received [S9]', async () => {
+  it('shows the saving state and a withheld reason in Portuguese, the reason as received [spec:app-interface-translation#S9]', async () => {
     const user = userEvent.setup();
     inLanguage('pt-BR', <SaveBar dirtyCount={1} invalid={0} status="1 edit" saving={false} canSave={false} withheld="the CLI says no" onDiscard={vi.fn()} onSave={vi.fn()} />);
     await user.hover(screen.getByRole('button', { name: /Salvar alterações/ }));
@@ -177,7 +177,7 @@ describe('write buttons and gating [spec:app-interface-translation#S8]', () => {
     expect(button.getAttribute('aria-label')).not.toContain(NOT_CHECKED);
   });
 
-  it('keeps the reason the CLI supplies as received [S9]', () => {
+  it('keeps the reason the CLI supplies as received [spec:app-interface-translation#S9]', () => {
     const env = environment({ withheld: [{ command: 'bind', reason: 'a reason from the CLI' }] });
     inLanguage('pt-BR', <WriteButton command="bind" environment={env}>Bind</WriteButton>);
     expect(screen.getByRole('button').getAttribute('aria-label')).toContain('a reason from the CLI');
@@ -193,11 +193,11 @@ describe('write buttons and gating [spec:app-interface-translation#S8]', () => {
     expect(received).toEqual({ withheld: true, reason: 'from the CLI' });
   });
 
-  it('gateFor keeps the English reason in English [S11]', () => {
+  it('gateFor keeps the English reason in English [spec:app-interface-translation#S11]', () => {
     expect(gateFor(null, ['bind'], createTranslator('en'))).toEqual({ withheld: true, reason: NOT_CHECKED });
   });
 
-  it('keeps the English withheld label unchanged [S11]', () => {
+  it('keeps the English withheld label unchanged [spec:app-interface-translation#S11]', () => {
     inLanguage('en', <WriteButton command="bind" environment={null}>Bind</WriteButton>);
     expect(screen.getByRole('button').getAttribute('aria-label')).toBe(`Bind — withheld: ${NOT_CHECKED}`);
   });
@@ -208,7 +208,7 @@ describe('the error boundary, loading, problem and notice [spec:app-interface-tr
     throw new Error('render exploded');
   }
 
-  it('shows the fallback in Portuguese with the error message as received [S9]', () => {
+  it('shows the fallback in Portuguese with the error message as received [spec:app-interface-translation#S9]', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     inLanguage('pt-BR', <ErrorBoundary label="A tela de Skills"><Boom /></ErrorBoundary>);
     expect(screen.getByText(/inesperado/)).toBeInTheDocument();
@@ -225,7 +225,7 @@ describe('the error boundary, loading, problem and notice [spec:app-interface-tr
     expect(body()).toMatch(/inesperado/);
   });
 
-  it('keeps the English fallback unchanged [S11]', () => {
+  it('keeps the English fallback unchanged [spec:app-interface-translation#S11]', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     inLanguage('en', <ErrorBoundary label="The Skills screen"><Boom /></ErrorBoundary>);
     expect(screen.getByText('The Skills screen hit an unexpected error')).toBeInTheDocument();
@@ -240,20 +240,20 @@ describe('the error boundary, loading, problem and notice [spec:app-interface-tr
     expect(body()).not.toMatch(/Running|Loading Catalog/);
   });
 
-  it('keeps the English loading text unchanged [S11]', () => {
+  it('keeps the English loading text unchanged [spec:app-interface-translation#S11]', () => {
     inLanguage('en', <><Loading what="devteam status" /><LoadingScreen what="Catalog" /></>);
     expect(screen.getByText('Running devteam status…')).toBeInTheDocument();
     expect(screen.getByText('Loading Catalog…')).toBeInTheDocument();
   });
 
-  it('shows the notice heading in Portuguese and the CLI notice as received [S9]', () => {
+  it('shows the notice heading in Portuguese and the CLI notice as received [spec:app-interface-translation#S9]', () => {
     inLanguage('pt-BR', <Notice result={{ ok: true, notice: 'warning from stderr' }} />);
     expect(screen.getByText('warning from stderr')).toBeInTheDocument();
     expect(body()).not.toContain('The command succeeded and reported this');
     expect(body()).toMatch(/comando/);
   });
 
-  it('shows a problem under a Portuguese title with the CLI message, hint and command as received [S9]', () => {
+  it('shows a problem under a Portuguese title with the CLI message, hint and command as received [spec:app-interface-translation#S9]', () => {
     const problem = fail('cli said no', { kind: 'conflict', hint: 'Run `devteam bind`.', exitCode: 3 });
     inLanguage('pt-BR', <Problem problem={problem} />);
     expect(screen.getByText('cli said no')).toBeInTheDocument();
@@ -262,14 +262,14 @@ describe('the error boundary, loading, problem and notice [spec:app-interface-tr
     expect(body()).toContain('exit 3');
   });
 
-  it('keeps the English problem title unchanged [S11]', () => {
+  it('keeps the English problem title unchanged [spec:app-interface-translation#S11]', () => {
     inLanguage('en', <Problem problem={fail('x', { kind: 'conflict' })} />);
     expect(screen.getByText('The CLI refused the request')).toBeInTheDocument();
   });
 });
 
 describe('toasts [spec:app-interface-translation#S8]', () => {
-  it('titles a failed operation in Portuguese with the CLI message as received [S9]', async () => {
+  it('titles a failed operation in Portuguese with the CLI message as received [spec:app-interface-translation#S9]', async () => {
     inLanguage('pt-BR', <></>);
     toastFailure(fail('raw cli message', { kind: 'conflict' }), 'toast-1');
     expect(await screen.findByText('raw cli message')).toBeInTheDocument();
@@ -284,7 +284,7 @@ describe('toasts [spec:app-interface-translation#S8]', () => {
     expect(body()).not.toContain('Installing helper tools');
   });
 
-  it('keeps the English installing toast unchanged [S11]', async () => {
+  it('keeps the English installing toast unchanged [spec:app-interface-translation#S11]', async () => {
     installBridge(fakeBridge({ installTools: vi.fn((): Promise<OperationResult<ToolsReport>> => new Promise(() => undefined)) }));
     inLanguage('en', <></>);
     void runToolsInstall();
@@ -305,7 +305,7 @@ describe('the update banner [spec:app-interface-translation#S8]', () => {
     expect(body()).toContain('2.1.0');
   });
 
-  it('keeps the English banner unchanged [S11]', async () => {
+  it('keeps the English banner unchanged [spec:app-interface-translation#S11]', async () => {
     installBridge(fakeBridge({ checkForUpdate: vi.fn(() => Promise.resolve(ok(check))) }));
     inLanguage('en', <UpdateBanner environment={environment()} checkNonce={0} />);
     expect(await screen.findByText('Version 2.2.0 available')).toBeInTheDocument();
@@ -340,7 +340,7 @@ describe('the Install CLI button [spec:app-interface-translation#S8]', () => {
     expect(await screen.findByText(/Installed 2\.1\.0\..*O app ainda não a encontrou/)).toBeInTheDocument();
   });
 
-  it('shows the command with a Portuguese copy button, the command as received [S9]', async () => {
+  it('shows the command with a Portuguese copy button, the command as received [spec:app-interface-translation#S9]', async () => {
     const user = userEvent.setup();
     installBridge(fakeBridge({ installCli: vi.fn((): Promise<CliInstallResult> => Promise.resolve({ outcome: 'failed', message: 'No Homebrew.', command: 'brew install x/y' })) }));
     inLanguage('pt-BR', <InstallCliButton onInstalled={vi.fn()} />);
@@ -358,7 +358,7 @@ describe('the Install CLI button [spec:app-interface-translation#S8]', () => {
     expect(body()).not.toContain('could not be started');
   });
 
-  it('keeps the English button unchanged [S11]', () => {
+  it('keeps the English button unchanged [spec:app-interface-translation#S11]', () => {
     installBridge(fakeBridge());
     inLanguage('en', <InstallCliButton onInstalled={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Install the CLI' })).toBeInTheDocument();
