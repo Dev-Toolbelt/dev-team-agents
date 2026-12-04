@@ -14,6 +14,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Table, TableBody, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Hint } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Empty, needsRepair } from '../Problem.js';
 import { toastBatch, toastFailure, toastResult } from '../toasts.js';
 import { unreachable } from '../useOperation.js';
@@ -70,6 +71,10 @@ function newFolderId(): string {
  * keeps its in-flight state. Results are reported as toasts, never written into the table.
  */
 export function useProjectSyncs(onChanged: () => void, onRepair?: (projectId: string) => void) {
+  // The latest translator, read where a result lands: a sync outlives the render that started it.
+  const translate = useT();
+  const tRef = useRef(translate);
+  tRef.current = translate;
   const [rows, setRows] = useState<ReadonlyMap<string, RowSyncState>>(new Map());
   const [bulk, setBulk] = useState<BulkSyncState>(IDLE_BULK);
   const changed = useRef(onChanged);
@@ -94,13 +99,15 @@ export function useProjectSyncs(onChanged: () => void, onRepair?: (projectId: st
     setRow(id, { phase: 'pending' });
     const result = await window.devteam.syncProject(id).catch(unreachable);
     setRow(id, IDLE_ROW);
+    // Joined, not a template literal: the hardcoded-text lint rule reads a template as visible text.
+    const toastId = ['sync', id].join('-');
     // A refusal the Repair flow answers carries its way out, instead of a hint to go run a
     // command in a terminal.
     const repair = onRepairRef.current;
     if (!result.ok && needsRepair(result) && repair !== undefined) {
-      toastFailure(result, `sync-${id}`, { label: 'Repair…', onClick: () => repair(id) });
+      toastFailure(result, toastId, { label: tRef.current('projects.common.repair'), onClick: () => repair(id) });
     } else {
-      toastResult(result, `Synced ${name}`, `sync-${id}`);
+      toastResult(result, tRef.current('projects.list.synced', { name }), toastId);
     }
     if (result.ok && mounted.current) changed.current();
   }
@@ -121,8 +128,10 @@ export function useProjectSyncs(onChanged: () => void, onRepair?: (projectId: st
     // Before the mount check: a toast is app-wide, so the result is still worth reporting
     // when the screen that started the run is gone.
     const stopped = done < targets.length;
+    const say = tRef.current;
     toastBatch(
-      `Synced ${done - failures.length} of ${projectCount(targets.length)}.${stopped ? ` Stopped before the other ${targets.length - done}.` : ''}`,
+      say('projects.list.bulkDone', { done: done - failures.length, projects: projectCount(say, targets.length) }) +
+        (stopped ? ' ' + say('projects.list.bulkStopped', { count: targets.length - done }) : ''),
       failures,
     );
     if (!mounted.current) return;
@@ -179,6 +188,7 @@ export function ProjectList({
   /** Screen-wide actions shown beside New folder; `Projects` owns their state. */
   toolbar?: ReactNode;
 }) {
+  const t = useT();
   // Only ever mounted for a successful listing, so these are the bound projects: pruning
   // against them can never run on a failed or loading `list`.
   const boundIds = useMemo(() => new Set(projects.map((project) => project.project_id)), [projects]);
@@ -254,9 +264,10 @@ export function ProjectList({
     const moving = ids.filter((id) => folderOf(folders, id) !== folderId);
     if (clearSelection) setSelected(new Set());
     if (moving.length === 0) return;
-    const subject = moving.length === 1 ? nameOf(moving[0]!) : projectCount(moving.length);
+    const subject = moving.length === 1 ? nameOf(moving[0]!) : projectCount(t, moving.length);
     apply((state) => moveProjects(state, moving, folderId), {
-      announce: target === undefined ? `Moved ${subject} out of its folder.` : `Moved ${subject} to “${target.name}”.`,
+      announce:
+        target === undefined ? t('projects.list.movedOut', { subject }) : t('projects.list.movedTo', { subject, folder: target.name }),
     });
   }
 
@@ -317,7 +328,7 @@ export function ProjectList({
         {noFolderRows.map((project) => renderRow(project, 0))}
         {noFolderRows.length === 0 ? (
           <EmptyGroupRow columns={COLUMNS}>
-            <span className="inline-block w-full rounded-md border border-dashed border-primary/50 py-2">Drop here to take it out of its folder</span>
+            <span className="inline-block w-full rounded-md border border-dashed border-primary/50 py-2">{t('projects.list.dropOut')}</span>
           </EmptyGroupRow>
         ) : null}
       </TableBody>
@@ -365,7 +376,7 @@ export function ProjectList({
         />,
         rows,
         expanded,
-        'Empty — drag projects here, or use “Move to folder” on a row.',
+        t('projects.list.emptyFolder'),
         node.depth,
       ),
       ...(expanded ? node.children.flatMap(renderFolder) : []),
@@ -394,7 +405,7 @@ export function ProjectList({
           // Dragging a selected row carries the whole selection; an unselected one goes alone.
           const ids = isSelected ? selectedVisible : [id];
           setDragging(ids);
-          setDragChip(event, ids.length === 1 ? nameOf(id) : `Moving ${projectCount(ids.length)}`);
+          setDragChip(event, ids.length === 1 ? nameOf(id) : t('projects.list.moving', { projects: projectCount(t, ids.length) }));
         }}
         onDragEnd={() => {
           setDragging(null);
@@ -415,7 +426,7 @@ export function ProjectList({
                 variant="ghost"
                 size="icon-xs"
                 disabled={!ready}
-                aria-label={`Move ${displayName(project.path, id, projectNames)} to a folder`}
+                aria-label={t('projects.list.moveAria', { name: displayName(project.path, id, projectNames) })}
               >
                 <FolderInput />
               </Button>
@@ -435,12 +446,12 @@ export function ProjectList({
             which rows are on screen is exactly the kind of update a screen reader user
             would otherwise miss entirely. */}
         <p aria-live="polite" className="text-xs text-muted-foreground">
-          Showing {filteredProjects.length} of {projectCount(projects.length)}.
-          {status !== '' ? ` ${status}` : ''}
+          {t('projects.list.showing', { shown: filteredProjects.length, projects: projectCount(t, projects.length) })}
+          {status !== '' ? ' ' + status : ''}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {toolbar}
-          <Hint content="Group projects on this screen — nothing in any project changes">
+          <Hint content={t('projects.list.groupTip')}>
             <Button
               variant="outline"
               size="xs"
@@ -448,7 +459,7 @@ export function ProjectList({
               onClick={() => setFolderDialog({ kind: 'create', parentId: null, moveIds: [] })}
             >
               <FolderPlus />
-              New folder
+              {t('projects.list.newFolder')}
             </Button>
           </Hint>
         </div>
@@ -457,11 +468,11 @@ export function ProjectList({
       {unavailable ? (
         <Alert variant="destructive" role="alert">
           <AlertTriangle aria-hidden="true" />
-          <AlertTitle>The folders could not be read</AlertTitle>
+          <AlertTitle>{t('projects.list.unreadableTitle')}</AlertTitle>
           <AlertDescription>
-            <p>Projects are shown ungrouped, and folders cannot be changed until they are read, so nothing overwrites them.</p>
+            <p>{t('projects.list.unreadableBody')}</p>
             <Button variant="outline" size="xs" className="mt-2" onClick={retry}>
-              Try again
+              {t('projects.common.tryAgain')}
             </Button>
           </AlertDescription>
         </Alert>
@@ -469,11 +480,11 @@ export function ProjectList({
       {error !== null ? (
         <Alert variant="destructive" role="alert">
           <AlertTriangle aria-hidden="true" />
-          <AlertTitle>The folder change was undone</AlertTitle>
+          <AlertTitle>{t('projects.list.undoneTitle')}</AlertTitle>
           <AlertDescription>
             <p>{error}</p>
             <Button variant="outline" size="xs" className="mt-2" onClick={dismissError}>
-              Dismiss
+              {t('projects.list.dismiss')}
             </Button>
           </AlertDescription>
         </Alert>
@@ -483,7 +494,7 @@ export function ProjectList({
         // Distinct from the "nothing is bound yet" empty state: that one means there is
         // nothing to show the user at all, this one means there is something, just not
         // anything these filters let through — the fix is "loosen a filter".
-        <Empty>No bound project matches these filters.</Empty>
+        <Empty>{t('projects.list.noMatch')}</Empty>
       ) : (
         <>
           {selectedVisible.length > 0 || bulk.phase === 'running' ? (
@@ -510,16 +521,16 @@ export function ProjectList({
                   <Checkbox
                     checked={selectionOf(visibleIds)}
                     onCheckedChange={(checked) => select(visibleIds, checked === true)}
-                    aria-label="Select every project shown"
+                    aria-label={t('projects.list.selectAllShown')}
                   />
                 </TableHead>
-                <TableHead scope="col">Project</TableHead>
-                <TableHead scope="col">Version</TableHead>
-                <TableHead scope="col">Mode</TableHead>
-                <TableHead scope="col">Providers</TableHead>
-                <TableHead scope="col">Worktree</TableHead>
-                <TableHead scope="col">Notifications</TableHead>
-                <TableHead scope="col">Actions</TableHead>
+                <TableHead scope="col">{t('projects.list.colProject')}</TableHead>
+                <TableHead scope="col">{t('projects.list.colVersion')}</TableHead>
+                <TableHead scope="col">{t('projects.list.colMode')}</TableHead>
+                <TableHead scope="col">{t('projects.list.colProviders')}</TableHead>
+                <TableHead scope="col">{t('projects.list.colWorktree')}</TableHead>
+                <TableHead scope="col">{t('projects.list.colNotifications')}</TableHead>
+                <TableHead scope="col">{t('projects.list.colActions')}</TableHead>
               </TableRow>
             </TableHeader>
             {hasFolders ? (
@@ -541,14 +552,16 @@ export function ProjectList({
         }}
         // From the last dialog shown, so the text does not flip to "New folder" while a
         // rename dialog animates out.
-        title={shownDialog?.kind === 'rename' ? `Rename “${shownDialog.folder.name}”` : 'New folder'}
+        title={shownDialog?.kind === 'rename' ? t('projects.list.renameTitle', { name: shownDialog.folder.name }) : t('projects.list.newFolder')}
         description={
           shownDialog?.kind === 'create' && shownDialog.moveIds.length > 0
-            ? `The ${projectCount(shownDialog.moveIds.length)} you chose will move into it.`
-            : 'Folders only group rows on this screen, on this machine. Nothing in any project changes.'
+            ? shownDialog.moveIds.length === 1
+              ? t('projects.list.moveIntoOne', { count: 1 })
+              : t('projects.list.moveIntoMany', { count: shownDialog.moveIds.length })
+            : t('projects.list.foldersOnlyGroup')
         }
         initialName={shownDialog?.kind === 'rename' ? shownDialog.folder.name : ''}
-        submitLabel={shownDialog?.kind === 'rename' ? 'Rename' : 'Create folder'}
+        submitLabel={shownDialog?.kind === 'rename' ? t('projects.list.rename') : t('projects.list.createFolder')}
         problemFor={(name) =>
           folderDialog === null
             ? null
@@ -560,14 +573,16 @@ export function ProjectList({
           if (folderDialog === null) return;
           if (folderDialog.kind === 'rename') {
             const id = folderDialog.folder.id;
-            apply((state) => renameFolder(state, id, name), { announce: `Renamed the folder to “${name}”.` });
+            apply((state) => renameFolder(state, id, name), { announce: t('projects.list.renamedAnnounce', { name }) });
             return;
           }
           const id = newFolderId();
           const { parentId, moveIds } = folderDialog;
           apply((state) => moveProjects(createFolder(state, id, name, parentId), moveIds, id), {
             announce:
-              moveIds.length > 0 ? `Created “${name}” and moved ${projectCount(moveIds.length)} into it.` : `Created the folder “${name}”.`,
+              moveIds.length > 0
+              ? t('projects.list.createdMoved', { name, projects: projectCount(t, moveIds.length) })
+              : t('projects.list.created', { name }),
           });
           if (moveIds.length > 0) setSelected(new Set());
         }}
@@ -583,7 +598,7 @@ export function ProjectList({
         onConfirm={() => {
           if (deleting === null) return;
           const { id, name } = deleting;
-          apply((state) => deleteFolder(state, id), { announce: `Deleted the folder “${name}”.` });
+          apply((state) => deleteFolder(state, id), { announce: t('projects.list.deleted', { name }) });
         }}
       />
     </>

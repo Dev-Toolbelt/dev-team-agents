@@ -119,7 +119,12 @@ describe('the area is enforced by the completeness check [spec:app-interface-tra
   it('no longer lists projects in the baseline', () => {
     const baseline = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'i18n-baseline.json'), 'utf8')) as { areas: Record<string, string[]> };
     expect(Object.keys(baseline.areas)).not.toContain('projects');
-    expect(Object.values(baseline.areas).flat().filter((p) => p.includes('renderer/screens/Project') || p.includes('renderer/files/'))).toEqual([]);
+    // ProjectGit, ProjectDockerEnvironment and ProjectPlugins belong to the git and integrations areas.
+    const otherAreas = ['ProjectGit', 'ProjectDockerEnvironment', 'ProjectPlugins', 'ProjectIntegrations'];
+    const left = Object.values(baseline.areas)
+      .flat()
+      .filter((p) => (p.includes('renderer/screens/Project') && !otherAreas.some((name) => p.endsWith(name))) || p.includes('renderer/files/'));
+    expect(left).toEqual([]);
   });
 });
 
@@ -272,7 +277,8 @@ describe('the file cards [spec:app-interface-translation#S2]', () => {
     ));
     const item = screen.getByRole('listitem');
     expect(item).toHaveTextContent('logo.png');
-    expect(item).not.toHaveTextContent('Image');
+    // A whole word: the Portuguese "Imagem" contains the letters of "Image".
+    expect(item.textContent).not.toMatch(/\bImage\b/);
     expect(screen.queryByRole('button', { name: 'Open logo.png' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove logo.png' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('button').length).toBeGreaterThan(0);

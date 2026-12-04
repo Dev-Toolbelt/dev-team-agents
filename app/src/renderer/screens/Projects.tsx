@@ -29,7 +29,9 @@ import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon, providerChoiceLabel } from '../providers/ProviderIcon.js';
 import { NewProjectMenu } from '../newProject/NewProjectMenu.js';
 import { RunBanner } from '../newProject/RunBanner.js';
-import { COPY as NEW_PROJECT_COPY } from '../newProject/copy.js';
+import { useCopy } from '../newProject/copy.js';
+import { useT } from '../i18n/LanguageProvider.js';
+import type { Translate } from '../../shared/i18n/index.js';
 import { runAt } from '../newProject/findRun.js';
 import type { FlowView } from '../newProject/flowView.js';
 import { useWorkflowRuns } from '../newProject/useWorkflowRuns.js';
@@ -99,6 +101,13 @@ export function Projects({
   /** Bumped when an account write made each project's Integrations tab stale. */
   integrationsNonce?: number;
 }) {
+  const t = useT();
+  const COPY = useCopy();
+  // The latest texts, read where an async result lands: a toast follows the language at that moment.
+  const tRef = useRef(t);
+  tRef.current = t;
+  const copyRef = useRef(COPY);
+  copyRef.current = COPY;
   const { state, refreshing, reload: reloadList } = useOperation((): ReturnType<typeof window.devteam.listProjects> => window.devteam.listProjects());
   const [bindOpen, setBindOpen] = useState(false);
   const syncAll = useAction(() => window.devteam.syncAllProjects());
@@ -148,7 +157,7 @@ export function Projects({
   async function openResumable(path: string) {
     const found = await runAt(path, definitions);
     if (found.found === 'run') openRun(found.snapshot);
-    else if (found.found === 'none') toastInfo(NEW_PROJECT_COPY.resume.none(found.path), 'workflow-resume-none');
+    else if (found.found === 'none') toastInfo(copyRef.current.resume.none(found.path), 'workflow-resume-none');
     else toastFailure(found.result, 'workflow-resume-error');
   }
 
@@ -204,7 +213,7 @@ export function Projects({
         } else if (askedForId.current.get(path) !== listed) {
           askedForId.current.delete(path);
           dropPendingName(path);
-          toastRefusal(NEW_PROJECT_COPY.intake.name.notSaved, NEW_PROJECT_COPY.intake.name.notListed, 'workflow-project-name');
+          toastRefusal(copyRef.current.intake.name.notSaved, copyRef.current.intake.name.notListed, 'workflow-project-name');
         }
         continue;
       }
@@ -216,7 +225,7 @@ export function Projects({
           setProjectNames((previous) => ({ ...previous, [id]: name }));
           setNamesNonce((n) => n + 1);
         } else {
-          toastRefusal(NEW_PROJECT_COPY.intake.name.notSaved, problem, 'workflow-project-name');
+          toastRefusal(copyRef.current.intake.name.notSaved, problem, 'workflow-project-name');
         }
         dropPendingName(path);
       };
@@ -284,7 +293,7 @@ export function Projects({
     return (
       // Its own boundary: a flow chunk that fails to load must not unmount Projects and
       // drop the runs it is tracking.
-      <ErrorBoundary label="The new-project flow">
+      <ErrorBoundary label={t('projects.page.flowBoundary')}>
         <Suspense fallback={<LoadingScreen what="the new-project flow" />}>
           <NewProjectFlow
             view={flow}
@@ -318,7 +327,7 @@ export function Projects({
       <div className="space-y-3">
         <Problem problem={state.result} />
         <Button variant="outline" size="sm" onClick={reload}>
-          Try again
+          {t('projects.common.tryAgain')}
         </Button>
       </div>
     );
@@ -335,12 +344,12 @@ export function Projects({
         {waiting !== undefined ? (
           <Alert className="mb-4" role="status">
             <AlertTitle>
-              A notification asked to open {displayName(waiting.path, waiting.project_id, projectNames)}
+              {t('projects.page.notification', { name: displayName(waiting.path, waiting.project_id, projectNames) })}
             </AlertTitle>
             <AlertDescription>
               {healthCheck !== null && healthCheck.projectId === waiting.project_id
-                ? 'It opens, and runs its health check, when you leave these settings.'
-                : 'It opens when you leave these settings.'}
+                ? t('projects.page.opensWithCheck')
+                : t('projects.page.opensLater')}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -418,10 +427,10 @@ export function Projects({
   const filtering = normalizedFilterText !== '' || filterMode !== 'all' || filterProviders.size > 0;
 
   const refreshButton = (
-    <Hint content="Reload the project list from the CLI">
+    <Hint content={t('projects.page.refreshTip')}>
       <Button variant="outline" size="xs" onClick={reload}>
         <RefreshCw className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
-        Refresh
+        {t('projects.common.refresh')}
       </Button>
     </Hint>
   );
@@ -431,13 +440,13 @@ export function Projects({
       <header className="flex flex-wrap items-baseline justify-between gap-4">
         <div>
           <h2 id="projects-heading" className="text-base font-semibold">
-            Projects
+            {t('projects.page.title')}
           </h2>
           {/* A reload no longer replaces the table — see `useOperation`'s `refreshing`. This
               is how the refresh stays visible without unmounting the row that a write action
               just wrote a notice into. `aria-live` so it is announced rather than only seen. */}
           <p aria-live="polite" className="text-xs text-muted-foreground">
-            {refreshing ? 'Refreshing the project list…' : null}
+            {refreshing ? t('projects.page.refreshing') : null}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -448,11 +457,11 @@ export function Projects({
             command="bind"
             environment={environment}
             size="sm"
-            tooltip="Bind a new project directory to this store"
+            tooltip={t('projects.page.bindTip')}
             onClick={() => setBindOpen(true)}
           >
             <Plus />
-            Bind project
+            {t('projects.page.bind')}
           </WriteButton>
         </div>
       </header>
@@ -460,7 +469,7 @@ export function Projects({
       <RunBanner runs={runs} definitions={definitions} onView={(path) => setFlow({ kind: 'run', path })} />
 
       {projects.length === 0 ? (
-        <Empty>Nothing is bound yet. Use Bind project above to choose a project directory.</Empty>
+        <Empty>{t('projects.page.empty')}</Empty>
       ) : (
         <>
           <ProjectFilters
@@ -498,7 +507,7 @@ export function Projects({
                   environment={environment}
                   variant="outline"
                   size="xs"
-                  tooltip="Re-apply the current harness version to every bound project that is not pinned"
+                  tooltip={t('projects.page.syncAllTip')}
                   disabled={syncAll.state.phase === 'pending' || syncs.busy}
                   onClick={() => {
                     void syncAll.run().then((result) => {
@@ -506,14 +515,14 @@ export function Projects({
                         toastFailure(result);
                         return;
                       }
-                      if (result.data.problems.length > 0) toastPartialFailure(syncAllSummary(result.data), result.notice);
-                      else toastResult(result, syncAllSummary(result.data));
+                      if (result.data.problems.length > 0) toastPartialFailure(syncAllSummary(tRef.current, result.data), result.notice);
+                      else toastResult(result, syncAllSummary(tRef.current, result.data));
                       reload();
                     });
                   }}
                 >
                   <FolderSync aria-hidden="true" />
-                  {syncAll.state.phase === 'pending' ? 'Syncing all…' : 'Sync all'}
+                  {syncAll.state.phase === 'pending' ? t('projects.page.syncingAll') : t('projects.page.syncAll')}
                 </WriteButton>
                 {refreshButton}
               </>
@@ -557,10 +566,10 @@ export function Projects({
   );
 }
 
-function syncAllSummary(report: SyncAllReport): string {
+function syncAllSummary(t: Translate, report: SyncAllReport): string {
   return (
-    `Synced ${report.synced.length} project${report.synced.length === 1 ? '' : 's'}.` +
-    (report.problems.length > 0 ? ` ${report.problems.length} could not be synced.` : '')
+    t(report.synced.length === 1 ? 'projects.page.syncedOne' : 'projects.page.syncedMany', { count: report.synced.length }) +
+    (report.problems.length > 0 ? ' ' + t('projects.page.syncProblems', { count: report.problems.length }) : '')
   );
 }
 
@@ -590,28 +599,29 @@ function ProjectFilters({
   providers: ReadonlySet<BindProvider>;
   onToggleProvider: (provider: BindProvider, checked: boolean) => void;
 }) {
+  const t = useT();
   return (
     <div className="flex flex-wrap items-end gap-4 rounded-md border border-border p-3">
       <div className="grid gap-1.5">
-        <Label htmlFor="project-filter-text">Filter by name or path</Label>
+        <Label htmlFor="project-filter-text">{t('projects.filter.text')}</Label>
         <Input
           id="project-filter-text"
           value={text}
           onChange={(event) => onText(event.target.value)}
-          placeholder="e.g. my-project or /repo/my-project"
+          placeholder={t('projects.filter.placeholder')}
           className="w-64"
         />
       </div>
 
       <div className="grid gap-1.5">
-        <Label htmlFor="project-filter-mode">Mode</Label>
+        <Label htmlFor="project-filter-mode">{t('projects.filter.mode')}</Label>
         <select
           id="project-filter-mode"
           value={mode}
           onChange={(event) => onMode(event.target.value as BindMode | 'all')}
           className={NATIVE_SELECT_CLASS}
         >
-          <option value="all">All modes</option>
+          <option value="all">{t('projects.filter.allModes')}</option>
           {MODES.map((candidate) => (
             <option key={candidate} value={candidate}>
               {MODE_LABELS[candidate]}
@@ -625,7 +635,7 @@ function ProjectFilters({
           beside it. `h-9` puts the checkboxes on the input's centre line. */}
       <div role="group" aria-labelledby="project-filter-providers" className="grid gap-1.5">
         <Label id="project-filter-providers" asChild>
-          <span>Providers</span>
+          <span>{t('projects.filter.providers')}</span>
         </Label>
         <div className="flex h-9 flex-wrap items-center gap-3">
           {PROVIDERS.map((provider) => (
@@ -680,6 +690,7 @@ function BindDialog({
    */
   repair?: { readonly path: string; readonly name: string } | undefined;
 }) {
+  const t = useT();
   const [path, setPath] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [providers, setProviders] = useState<ReadonlySet<BindProvider>>(new Set());
@@ -755,7 +766,7 @@ function BindDialog({
       .catch((): OperationResult<MigrationPlan> => ({
         ok: false,
         kind: 'unavailable',
-        message: 'the app could not ask whether this directory has a v2 install',
+        message: t('projects.bind.detectFailed'),
         exitCode: null,
         command: 'devteam migrate',
         durationMs: 0,
@@ -823,11 +834,11 @@ function BindDialog({
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{repair !== undefined ? `Repair ${repair.name}` : 'Bind a project'}</DialogTitle>
+          <DialogTitle>{repair !== undefined ? t('projects.bind.titleRepair', { name: repair.name }) : t('projects.bind.title')}</DialogTitle>
           <DialogDescription>
             {repair !== undefined
-              ? 'Its files are out of step with its registration. A v2 install still here is migrated; otherwise the project is bound again under its registered id. Nothing changes until you confirm.'
-              : 'Choose a directory, then confirm which providers and mode to bind it with.'}
+              ? t('projects.bind.descRepair')
+              : t('projects.bind.desc')}
           </DialogDescription>
         </DialogHeader>
 
@@ -851,9 +862,9 @@ function BindDialog({
             {path === null ? (
               <div className="space-y-2">
                 <Button type="button" variant="outline" size="sm" onClick={chooseDirectory}>
-                  Choose directory…
+                  {t('projects.bind.choose')}
                 </Button>
-                <p className="font-mono text-xs text-muted-foreground">No directory chosen yet.</p>
+                <p className="font-mono text-xs text-muted-foreground">{t('projects.bind.none')}</p>
               </div>
             ) : (
               // Colour is never the only signal: the icon and the word "chosen" carry the
@@ -874,7 +885,7 @@ function BindDialog({
                   <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
                 )}
                 <span className="min-w-0 flex-1 truncate" title={path}>
-                  {alreadyBound === undefined ? 'Directory chosen: ' : 'Already bound: '}
+                  {alreadyBound === undefined ? t('projects.bind.chosen') : t('projects.bind.alreadyBound')}
                   <span className="font-mono text-xs">{path}</span>
                 </span>
                 <Button
@@ -882,10 +893,10 @@ function BindDialog({
                   variant="ghost"
                   size="sm"
                   className="h-7 shrink-0"
-                  aria-label="Choose a different directory"
+                  aria-label={t('projects.bind.chooseDifferentAria')}
                   onClick={chooseDirectory}
                 >
-                  Change…
+                  {t('projects.bind.change')}
                 </Button>
               </div>
             )}
@@ -893,14 +904,14 @@ function BindDialog({
             {alreadyBound !== undefined ? (
               <p role="alert" className="text-sm text-destructive">
                 {isSameDirectory(alreadyBound.path, path ?? '', HOST_PLATFORM)
-                  ? `This project is already bound as ${alreadyBound.name}.`
-                  : `This directory is inside ${alreadyBound.name}, which is already bound.`}{' '}
-                Choose a different directory.
+                  ? t('projects.bind.sameProject', { name: alreadyBound.name })
+                  : t('projects.bind.inside', { name: alreadyBound.name })}{' '}
+                {t('projects.bind.chooseDifferent')}
               </p>
             ) : null}
             {checking ? (
               <p className="text-xs text-muted-foreground" aria-live="polite">
-                Checking whether this directory already has dev-team-agents…
+                {t('projects.bind.checking')}
               </p>
             ) : null}
             {v2 !== null ? <V2Detected plan={v2} /> : null}
@@ -911,7 +922,7 @@ function BindDialog({
             {path !== null && alreadyBound === undefined ? (
               <>
                 <div className="grid gap-2">
-                  <Label htmlFor="bind-project-name">Project name</Label>
+                  <Label htmlFor="bind-project-name">{t('projects.bind.name')}</Label>
                   <Input
                     id="bind-project-name"
                     value={name}
@@ -919,13 +930,13 @@ function BindDialog({
                     placeholder={basename(path)}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Only shown in this app. Clear it to use the directory name.
+                    {t('projects.bind.nameNote')}
                   </p>
                 </div>
 
                 <fieldset className="space-y-2">
-                  <legend className="text-sm font-medium">Providers</legend>
-                  <p className="text-xs text-muted-foreground">Leave all unchecked to use the CLI&apos;s own default.</p>
+                  <legend className="text-sm font-medium">{t('projects.bind.providers')}</legend>
+                  <p className="text-xs text-muted-foreground">{t('projects.bind.providersNote')}</p>
                   <div className="flex flex-wrap gap-x-5 gap-y-2">
                   {PROVIDERS.map((provider) => (
                     <div key={provider} className="flex items-center gap-2">
@@ -952,7 +963,7 @@ function BindDialog({
 
                 <fieldset className="space-y-2">
                   <legend id="bind-mode-legend" className="text-sm font-medium">
-                    Mode
+                    {t('projects.bind.mode')}
                   </legend>
                   <ModeChoice labelledBy="bind-mode-legend" idPrefix="mode" value={mode} onChange={setMode} />
                 </fieldset>
@@ -968,7 +979,7 @@ function BindDialog({
         <DialogFooter>
           {reviewing && migrated === null ? (
             <Button variant="outline" disabled={migrate.state.phase === 'pending'} onClick={() => setReviewing(false)}>
-              Back
+              {t('projects.bind.back')}
             </Button>
           ) : (
             <Button
@@ -976,16 +987,16 @@ function BindDialog({
               disabled={bind.state.phase === 'pending' || migrate.state.phase === 'pending'}
               onClick={close}
             >
-              {bound || migrated ? 'Close' : 'Cancel'}
+              {bound || migrated ? t('projects.common.close') : t('projects.common.cancel')}
             </Button>
           )}
           {bound || migrated ? (
-            <Button onClick={close}>Done</Button>
+            <Button onClick={close}>{t('projects.common.done')}</Button>
           ) : v2 !== null && reviewing ? (
             <WriteButton
               command="migrate"
               environment={environment}
-              tooltip="Quarantine the v2 framework, keep its memory, bind, and take the old paths out of git's index"
+              tooltip={t('projects.bind.migrateTip')}
               disabled={reviewed === null || migrate.state.phase === 'pending'}
               onClick={() => {
                 void migrate.run().then((result) => {
@@ -993,19 +1004,19 @@ function BindDialog({
                 });
               }}
             >
-              {migrate.state.phase === 'pending' ? 'Migrating…' : 'Migrate'}
+              {migrate.state.phase === 'pending' ? t('projects.bind.migrating') : t('projects.bind.migrate')}
             </WriteButton>
           ) : v2 !== null ? (
             <WriteButton
               command="migrate"
               environment={environment}
-              tooltip="Show exactly what the migration will do before anything changes"
+              tooltip={t('projects.bind.reviewTip')}
               onClick={() => {
                 setReviewing(true);
                 void review.run();
               }}
             >
-              Review migration
+              {t('projects.bind.review')}
             </WriteButton>
           ) : (
             <WriteButton
@@ -1027,7 +1038,7 @@ function BindDialog({
                 });
               }}
             >
-              {bind.state.phase === 'pending' ? 'Binding…' : 'Bind'}
+              {bind.state.phase === 'pending' ? t('projects.bind.binding') : t('projects.bind.bind')}
             </WriteButton>
           )}
         </DialogFooter>
@@ -1036,26 +1047,24 @@ function BindDialog({
   );
 }
 
-const V2_LAYOUT_LABELS: Record<string, string> = {
-  root: 'in .dev-team-agents/',
-  'pre-root': 'in .claude/dev-team-agents/ (pre-v2.1.0)',
-};
-
-function v2Label(plan: { readonly layout: string; readonly install_dir: string }): string {
-  return V2_LAYOUT_LABELS[plan.layout] ?? `in ${plan.install_dir}/`;
+function v2Label(t: Translate, plan: { readonly layout: string; readonly install_dir: string }): string {
+  if (plan.layout === 'root') return t('projects.migration.layoutRoot');
+  if (plan.layout === 'pre-root') return t('projects.migration.layoutPreRoot');
+  return t('projects.migration.layoutOther', { dir: plan.install_dir });
 }
 
 /** Shown as soon as the chosen directory turns out to hold a v2 install. */
 function V2Detected({ plan }: { plan: MigrationPlan }) {
+  const t = useT();
   return (
     <Alert>
       <AlertTriangle aria-hidden="true" />
-      <AlertTitle>dev-team-agents v2 found</AlertTitle>
+      <AlertTitle>{t('projects.migration.foundTitle')}</AlertTitle>
       <AlertDescription>
         {/* Two lines at most (reuse guideline `app_support_copy`): what happens, what to do.
             The quarantine, the kept memory and the untracked paths are itemised in the plan. */}
         <p>
-          Found {v2Label(plan)}. It will be migrated, not bound — nothing is deleted. Review the plan first.
+          {t('projects.migration.foundBody', { label: v2Label(t, plan) })}
         </p>
       </AlertDescription>
     </Alert>
@@ -1080,21 +1089,22 @@ function PathList({ title, paths }: { title: string; paths: readonly string[] })
 }
 
 function MigrationPlanSummary({ plan }: { plan: MigrationPlan }) {
+  const t = useT();
   const untrack = [...plan.git_tracked, ...plan.git_tracked_artifacts];
   return (
     <div className="space-y-2 text-sm">
       <p>
-        v2 install {v2Label(plan)} · providers {plan.providers.join(', ') || '(detected)'} · mode {plan.mode}
+        {t('projects.migration.planLine', { label: v2Label(t, plan), providers: plan.providers.join(', ') || t('projects.migration.detected'), mode: plan.mode })}
       </p>
       <div>
-        <p className="font-medium">What the migration does:</p>
+        <p className="font-medium">{t('projects.migration.does')}</p>
         <ul className="list-inside list-disc text-xs text-muted-foreground">
           {plan.actions.map((action, index) => (
             <li key={index}>{action}</li>
           ))}
         </ul>
       </div>
-      <PathList title="Leaves git's index (the files stay on disk, nothing is committed)" paths={untrack} />
+      <PathList title={t('projects.migration.leavesIndex')} paths={untrack} />
     </div>
   );
 }
@@ -1105,41 +1115,42 @@ function MigrationPlanSummary({ plan }: { plan: MigrationPlan }) {
  * and a user who did not expect them would think something went wrong.
  */
 function MigrationReportSummary({ report, name }: { report: MigrationReport; name: string }) {
+  const t = useT();
   return (
     <div className="space-y-2 text-sm">
       <div className="flex items-center gap-2 text-green-700 dark:text-green-400">
         <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
         <p className="font-medium">
-          {name} is migrated and bound (version {report.version}).
+          {t('projects.migration.done', { name, version: report.version })}
         </p>
       </div>
       {report.quarantine_dir !== null ? (
         <p>
-          The old framework is in <span className="font-mono text-xs">{report.quarantine_dir}</span>.
+          {t('projects.migration.oldIn')} <span className="font-mono text-xs">{report.quarantine_dir}</span>.
         </p>
       ) : null}
       {report.memory_moved.map((move) => (
         <p key={move.from}>
-          Memory kept: <span className="font-mono text-xs">{move.from}</span> →{' '}
-          <span className="font-mono text-xs">{move.to}</span>. Upgrade the project from its row to move it into the
-          store.
+          {t('projects.migration.memoryKept')} <span className="font-mono text-xs">{move.from}</span> →{' '}
+          <span className="font-mono text-xs">{move.to}</span>
+          {t('projects.migration.memoryAfter')}
         </p>
       ))}
       {report.context_paths_added.length > 0 ? (
         <p>
-          Agents now also read <span className="font-mono text-xs">{report.context_paths_added.join(', ')}</span>.
+          {t('projects.migration.agentsRead')} <span className="font-mono text-xs">{report.context_paths_added.join(', ')}</span>.
         </p>
       ) : null}
       {report.untracked.length > 0 ? (
         <p>
-          {report.untracked.length} old path{report.untracked.length === 1 ? '' : 's'} left git&apos;s index. Review
-          them with <span className="font-mono text-xs">git status</span> and commit.
+          {t(report.untracked.length === 1 ? 'projects.migration.untrackedOne' : 'projects.migration.untrackedMany', { count: report.untracked.length })}{' '}
+          <code className="font-mono text-xs">git status</code> {t('projects.migration.andCommit')}
         </p>
       ) : null}
       {report.untrack_problem !== null ? (
-        <p className="text-amber-700 dark:text-amber-400">Nothing was untracked: {report.untrack_problem}.</p>
+        <p className="text-amber-700 dark:text-amber-400">{t('projects.migration.untrackProblem', { problem: report.untrack_problem })}</p>
       ) : null}
-      <PathList title="Removed from git's index" paths={report.untracked} />
+      <PathList title={t('projects.migration.removedIndex')} paths={report.untracked} />
     </div>
   );
 }
@@ -1154,10 +1165,12 @@ function MigrationReportSummary({ report, name }: { report: MigrationReport; nam
  * from the project — the sentence says where it went.
  */
 function PreferencesImportSummary({ report }: { report: PreferencesImport }) {
+  const t = useT();
   if (report.problem !== null) {
     return (
       <p className="text-amber-700 dark:text-amber-400">
-        Preferences in <span className="font-mono text-xs">{report.source}</span> were not imported: {report.problem}.
+        {t('projects.prefsImport.before')} <span className="font-mono text-xs">{report.source}</span>{' '}
+        {t('projects.prefsImport.after', { problem: report.problem })}
       </p>
     );
   }
@@ -1166,18 +1179,18 @@ function PreferencesImportSummary({ report }: { report: PreferencesImport }) {
     <div className="space-y-1">
       <p>
         {count === 0
-          ? 'The old preferences file held nothing new for this project.'
-          : `${count} preference${count === 1 ? ' was' : 's were'} imported from the old preferences file.`}{' '}
-        The file was moved out of the project; edit these values from the project&apos;s settings from now on.
+          ? t('projects.prefsImport.none')
+          : t(count === 1 ? 'projects.prefsImport.one' : 'projects.prefsImport.many', { count })}{' '}
+        {t('projects.prefsImport.moved')}
       </p>
       {report.conflicts.length > 0 ? (
         <p className="text-xs text-muted-foreground">
-          Kept this project&apos;s current value for: <span className="font-mono">{report.conflicts.join(', ')}</span>.
+          {t('projects.prefsImport.kept')} <span className="font-mono">{report.conflicts.join(', ')}</span>.
         </p>
       ) : null}
       {report.ignored.length > 0 ? (
         <p className="text-xs text-muted-foreground">
-          Not imported: <span className="font-mono">{report.ignored.map((item) => `${item.key} (${item.reason})`).join(', ')}</span>.
+          {t('projects.prefsImport.ignored')} <span className="font-mono">{report.ignored.map((item) => `${item.key} (${item.reason})`).join(', ')}</span>.
         </p>
       ) : null}
     </div>
@@ -1185,17 +1198,19 @@ function PreferencesImportSummary({ report }: { report: PreferencesImport }) {
 }
 
 function BindResultSummary({ report, name }: { report: BindReport | null; name: string }) {
+  const t = useT();
   if (report === null) return null;
   return (
     <div className="space-y-2 text-sm">
       <p>
-        <strong className="font-semibold">{name}</strong> is bound — version {report.version}, mode {report.mode}.
+        <strong className="font-semibold">{name}</strong>
+        {t('projects.bindResult.tail', { version: report.version, mode: report.mode })}
       </p>
       {report.preferences_import != null ? <PreferencesImportSummary report={report.preferences_import} /> : null}
       {report.merged_project_files.length > 0 ? (
         <div>
           <p className="font-medium">
-            These files were merged into the project&apos;s own config — commit them yourself:
+            {t('projects.bindResult.merged')}
           </p>
           <ul className="list-inside list-disc font-mono text-xs text-muted-foreground">
             {report.merged_project_files.map((path) => (

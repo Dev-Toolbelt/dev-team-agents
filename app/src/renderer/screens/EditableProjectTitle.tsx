@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { PROJECT_NAME_MAX_LENGTH, projectNameProblem } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
 
 /**
  * The project's display name as the screen's title, edited in place: the title reads as text
@@ -37,6 +38,7 @@ export function EditableProjectTitle({
   /** Shown after the name in the heading, outside the editable part (" · Settings"). */
   suffix?: ReactNode;
 }) {
+  const t = useT();
   const inputId = useId();
   const errorId = useId();
   const hintId = useId();
@@ -86,10 +88,10 @@ export function EditableProjectTitle({
         return;
       }
       onRenamed(projectId, name ?? undefined);
-      toast.success(name === null ? `Name reset to “${folderName}”` : `Renamed to “${name}”`, { duration: 4_000 });
+      toast.success(name === null ? t('projects.title.reset', { name: folderName }) : t('projects.title.renamed', { name }), { duration: 4_000 });
       close();
     } catch (caught) {
-      setError(`The name could not be saved: ${caught instanceof Error ? caught.message : String(caught)}`);
+      setError(t('projects.title.saveFailed', { message: caught instanceof Error ? caught.message : String(caught) }));
     } finally {
       setPending(false);
     }
@@ -122,7 +124,7 @@ export function EditableProjectTitle({
       <form onSubmit={submit} onKeyDown={onKeyDown} className="space-y-1" noValidate>
         {/* The heading stays in the outline while the name is edited; the field is its content. */}
         <h2 id={headingId} ref={headingRef} tabIndex={-1} className="sr-only">
-          {shown} · Settings
+          {t('projects.title.withSettings', { name: shown })}
         </h2>
         <Input
           id={inputId}
@@ -132,7 +134,7 @@ export function EditableProjectTitle({
           maxLength={PROJECT_NAME_MAX_LENGTH + 40}
           readOnly={pending}
           aria-busy={pending}
-          aria-label="Project name"
+          aria-label={t('projects.title.fieldLabel')}
           aria-invalid={shownError !== null}
           aria-describedby={[hintId, shownError !== null ? errorId : null].filter(Boolean).join(' ')}
           onChange={(event) => {
@@ -143,7 +145,7 @@ export function EditableProjectTitle({
         />
         <div className="flex flex-wrap items-start justify-between gap-2">
           <p id={hintId} className="text-xs text-muted-foreground">
-            Shown in this app only. Leave it empty to use the folder name. Enter saves, Esc cancels.
+            {t('projects.title.hint')}
           </p>
           <div className="flex gap-1">
             <Button
@@ -152,11 +154,11 @@ export function EditableProjectTitle({
               size="icon"
               className="size-7"
               disabled={pending || invalid !== null}
-              aria-label="Save name"
+              aria-label={t('projects.title.save')}
             >
               <Check aria-hidden="true" />
             </Button>
-            <Button type="button" variant="outline" size="icon" className="size-7" disabled={pending} aria-label="Cancel" onClick={close}>
+            <Button type="button" variant="outline" size="icon" className="size-7" disabled={pending} aria-label={t('projects.common.cancel')} onClick={close}>
               <X aria-hidden="true" />
             </Button>
           </div>
@@ -187,7 +189,7 @@ export function EditableProjectTitle({
       </h2>
       {/* A description, not part of the name, and outside the heading: it still reads "<name> · Settings". */}
       <span id={renameHintId} hidden>
-        Click to rename
+        {t('projects.title.clickToRename')}
       </span>
     </>
   );

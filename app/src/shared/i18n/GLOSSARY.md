@@ -29,6 +29,11 @@ Same list as the Terminology section of `docs/backlog/overview-app-i18n.md`. The
 
 "push" and "stash" are not on that list, so they are translated like any other verb until the overview adds them.
 
+## Also kept in English
+
+- store, harness, upgrade: the command and component names the CLI uses ("devteam upgrade", the global store, the harness version), so the text matches what the user sees in a terminal.
+- Worktree is a column and a tab name, kept as in the glossary list above.
+
 ## Terms decided in Portuguese
 
 - workflow = "fluxo de trabalho": not on the kept-English list, and the plain Portuguese phrase reads clearly to non-developers.

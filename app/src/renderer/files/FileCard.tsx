@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { X } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { FILES_COPY } from './copy.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { KIND_ICONS, extensionOf, kindLabel, kindOfName } from './fileKind.js';
 import { ThumbCard } from './ThumbCard.js';
 import type { PreviewState } from './usePreviewQueue.js';
@@ -33,17 +33,18 @@ export const FileCard = memo(function FileCard({
   onOpen?: (file: CardFile) => void;
   onRemove?: (id: string) => void;
 }) {
+  const t = useT();
   const kind = kindOfName(file.name);
   const showing = preview?.phase === 'ready' ? 'image' : preview?.phase === 'loading' ? 'loading' : 'icon';
   return (
     <ThumbCard
       name={file.name}
       size={file.size}
-      kind={kindLabel(kind, extensionOf(file.name))}
+      kind={kindLabel(kind, extensionOf(file.name), t)}
       showing={showing}
       preview={preview}
       icon={KIND_ICONS[kind]}
-      {...(onOpen !== undefined ? { onOpen: () => onOpen(file), openLabel: FILES_COPY.open(file.name) } : {})}
+      {...(onOpen !== undefined ? { onOpen: () => onOpen(file), openLabel: t('projects.files.open', { name: file.name }) } : {})}
     >
       {onRemove !== undefined ? (
         <Button
@@ -51,7 +52,7 @@ export const FileCard = memo(function FileCard({
           variant="secondary"
           size="icon-xs"
           disabled={disabled}
-          aria-label={FILES_COPY.remove(file.name)}
+          aria-label={t('projects.files.remove', { name: file.name })}
           data-remove-id={file.id}
           onClick={() => onRemove(file.id)}
           className="absolute top-1 right-1 opacity-90"

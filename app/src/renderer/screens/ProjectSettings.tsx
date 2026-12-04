@@ -65,6 +65,8 @@ import type {
   ProjectRecord,
 } from '../../shared/api.js';
 import { formatNumber, regionalLocale } from '../i18n/format.js';
+import { useT } from '../i18n/LanguageProvider.js';
+import type { Translate } from '../../shared/i18n/index.js';
 
 /** The CLI subcommand the save runs — what `EnvironmentReport.withheld` is keyed by. */
 const SAVE_COMMAND = 'prefs set';
@@ -163,6 +165,7 @@ export function ProjectSettings({
   /** The health check request was taken; the caller drops it so a later visit does not rerun it. */
   onHealthCheckConsumed?: (() => void) | undefined;
 }) {
+  const t = useT();
   const [dialog, setDialog] = useState<'pin' | 'unbind' | null>(null);
   const projectId = project.project_id;
   const healthCheck = useProjectHealthCheck(projectId, healthCheckNonce, onHealthCheckConsumed ?? (() => undefined), environment);
@@ -324,7 +327,7 @@ export function ProjectSettings({
 
   const gate: Withheld =
     environment === null
-      ? { withheld: true, reason: 'the app has not finished checking its own preconditions' }
+      ? { withheld: true, reason: t('projects.settings.gateStarting') }
       : isWithheld(environment.withheld, SAVE_COMMAND);
   // Busy until the reload lands, not only while the CLI runs: the form is disabled for the
   // whole window, so an edit made in it cannot be dropped along with the saved drafts.
@@ -408,14 +411,14 @@ export function ProjectSettings({
 
   const status =
     blockingErrors > 0
-      ? `${blockingErrors} value${blockingErrors === 1 ? ' needs' : 's need'} fixing before you can save`
+      ? t(blockingErrors === 1 ? 'projects.settings.needFixingOne' : 'projects.settings.needFixingMany', { count: blockingErrors })
       : dirty
-        ? `${dirtyCount} unsaved change${dirtyCount === 1 ? '' : 's'}`
+        ? t(dirtyCount === 1 ? 'projects.settings.unsavedOne' : 'projects.settings.unsavedMany', { count: dirtyCount })
         : '';
 
   const header = (
     <header className="space-y-3">
-      <BackNav to="Projects" onBack={requestBack} />
+      <BackNav to={t('projects.settings.back')} onBack={requestBack} />
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div className="min-w-0">
           <EditableProjectTitle
@@ -425,7 +428,7 @@ export function ProjectSettings({
             onRenamed={onRenamed ?? (() => undefined)}
             headingId="settings-heading"
             headingRef={headingRef}
-            suffix={<span className="font-normal text-muted-foreground"> · Settings</span>}
+            suffix={<span className="font-normal text-muted-foreground">{t('projects.settings.suffix')}</span>}
           />
           <ProjectPath projectId={projectId} path={project.path} />
         </div>
@@ -434,33 +437,33 @@ export function ProjectSettings({
             <Hint content={bindModeDescription(project.mode) || bindModeLabel(project.mode)}>
               <Badge
                 variant="outline"
-                aria-label={[`Bind mode ${bindModeLabel(project.mode)}`, bindModeDescription(project.mode)].filter(Boolean).join(': ')}
+                aria-label={[t('projects.settings.bindModeAria', { label: bindModeLabel(project.mode) }), bindModeDescription(project.mode)].filter(Boolean).join(': ')}
               >
-                Bind: {bindModeLabel(project.mode)}
+                {t('projects.settings.bindBadge', { label: bindModeLabel(project.mode) })}
               </Badge>
             </Hint>
           ) : null}
-          {loaded !== null ? <Badge variant="outline">harness {loaded.version}</Badge> : null}
+          {loaded !== null ? <Badge variant="outline">{t('projects.settings.harness', { version: loaded.version })}</Badge> : null}
           <HealthCheckButton running={healthCheck.running} environment={environment} onRun={healthCheck.run} />
           <WriteButton
             command="pin"
             environment={environment}
             variant="outline"
             size="sm"
-            tooltip="Hold this project on a specific version, or release the pin"
+            tooltip={t('projects.settings.pinTip')}
             onClick={() => setDialog('pin')}
           >
-            Pin…
+            {t('projects.settings.pin')}
           </WriteButton>
           <WriteButton
             command="unbind"
             environment={environment}
             variant="destructive"
             size="sm"
-            tooltip="Remove this project from the store — asks for confirmation first"
+            tooltip={t('projects.settings.unbindTip')}
             onClick={() => setDialog('unbind')}
           >
-            Unbind…
+            {t('projects.settings.unbind')}
           </WriteButton>
         </div>
       </div>
@@ -497,22 +500,22 @@ export function ProjectSettings({
           if (next === 'git') setGitVisited(true);
         }}
       >
-        <TabsList aria-label="Project settings sections">
-          <TabsTrigger value="metrics">Metrics</TabsTrigger>
+        <TabsList aria-label={t('projects.settings.tabsAria')}>
+          <TabsTrigger value="metrics">{t('projects.settings.tabMetrics')}</TabsTrigger>
           <TabsTrigger value="preferences">
-            Preferences
+            {t('projects.settings.tabPreferences')}
             <TabCount count={dirtyCount} />
           </TabsTrigger>
           <TabsTrigger value="plugins">
-            Plugins
+            {t('projects.settings.tabPlugins')}
             <TabCount count={pluginDirty} />
           </TabsTrigger>
           <TabsTrigger value="integrations">
-            Integrations
+            {t('projects.settings.tabIntegrations')}
             <TabCount count={integrationDirty} />
           </TabsTrigger>
           <TabsTrigger value="credentials">
-            Credentials
+            {t('projects.settings.tabCredentials')}
             <TabCount count={credentialsDirty} />
           </TabsTrigger>
           <TabsTrigger value="docker">Docker</TabsTrigger>
@@ -521,7 +524,7 @@ export function ProjectSettings({
 
         {/* Both panels stay mounted (`forceMount`) so switching tabs keeps every draft. */}
         <TabsContent value="metrics" forceMount className="mt-3 space-y-5 data-[state=inactive]:hidden">
-          <ErrorBoundary label="The project metrics dashboard">
+          <ErrorBoundary label={t('projects.settings.metricsBoundary')}>
             <Suspense fallback={<LoadingScreen what="the project metrics dashboard" />}>
               <ProjectMetrics projectId={projectId} active={active && tab === 'metrics'} />
             </Suspense>
@@ -531,7 +534,7 @@ export function ProjectSettings({
           {/* Mounted for the screen's whole life, so a change of text is announced; a region
               created together with its text is often missed by screen readers. */}
           <p aria-live="polite" className="sr-only">
-            {busy ? 'Saving…' : refreshing ? 'Reloading preferences…' : status}
+            {busy ? t('projects.settings.saving') : refreshing ? t('projects.settings.reloading') : status}
           </p>
 
 
@@ -540,7 +543,7 @@ export function ProjectSettings({
             <div className="space-y-4">
               <Problem problem={problem} />
               <Button variant="outline" size="sm" onClick={reload}>
-                Try again
+                {t('projects.common.tryAgain')}
               </Button>
             </div>
           ) : null}
@@ -550,8 +553,8 @@ export function ProjectSettings({
               {gate.withheld ? (
                 <Alert>
                   <Info />
-                  <AlertTitle>Saving is unavailable right now</AlertTitle>
-                  <AlertDescription>You can still review every value. Reason: {gate.reason}.</AlertDescription>
+                  <AlertTitle>{t('projects.settings.gateTitle')}</AlertTitle>
+                  <AlertDescription>{t('projects.settings.gateBody', { reason: gate.reason })}</AlertDescription>
                 </Alert>
               ) : null}
 
@@ -561,8 +564,7 @@ export function ProjectSettings({
                   className="flex items-center gap-2 rounded-md border border-green-600 bg-green-50 px-3 py-2 text-sm text-green-900 dark:border-green-500 dark:bg-green-950 dark:text-green-200"
                 >
                   <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                  Saved {saved.applied.length} change{saved.applied.length === 1 ? '' : 's'} to this project. Agents read the new
-                  values from their next run.
+                  {t(saved.applied.length === 1 ? 'projects.settings.savedOne' : 'projects.settings.savedMany', { count: saved.applied.length })}
                 </div>
               ) : null}
               {lastSave !== null && !lastSave.ok ? <Problem problem={lastSave} /> : null}
@@ -570,19 +572,22 @@ export function ProjectSettings({
                 <div className="space-y-2">
                   <p className="text-sm">
                     {lastSave.data.applied.length === 0
-                      ? 'Nothing was saved.'
-                      : `${lastSave.data.applied.length} change${lastSave.data.applied.length === 1 ? ' was' : 's were'} saved (${lastSave.data.applied.map((change) => FIELD_BY_KEY.get(change.key)?.label ?? change.key).join(', ')}) before one failed.`}{' '}
+                      ? t('projects.settings.nothingSaved')
+                      : t(lastSave.data.applied.length === 1 ? 'projects.settings.partialOne' : 'projects.settings.partialMany', {
+                          count: lastSave.data.applied.length,
+                          list: lastSave.data.applied.map((change) => FIELD_BY_KEY.get(change.key)?.label ?? change.key).join(', '),
+                        })}{' '}
                     <span className="font-medium">
                       {FIELD_BY_KEY.get(lastSave.data.failed.change.key)?.label ?? lastSave.data.failed.change.key}
                     </span>{' '}
-                    and anything after it are still unsaved.
+                    {t('projects.settings.andAfter')}
                   </p>
                   <Problem problem={lastSave.data.failed.problem} />
                 </div>
               ) : null}
 
               <div className="grid gap-6 lg:grid-cols-[11rem_minmax(0,1fr)]">
-                <nav aria-label="Settings sections" className="hidden lg:block">
+                <nav aria-label={t('projects.settings.sectionsNav')} className="hidden lg:block">
                   <ul className="sticky top-0 space-y-1 text-sm">
                     {groups.map(({ group }) => {
                       const count = changedIn(group.id);
@@ -606,7 +611,7 @@ export function ProjectSettings({
                             {group.title}
                             {count > 0 ? (
                               <span className="rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground">
-                                <span className="sr-only">, changed: </span>
+                                <span className="sr-only">{t('projects.settings.changedSr')}</span>
                                 {count}
                               </span>
                             ) : null}
@@ -666,10 +671,10 @@ export function ProjectSettings({
                     >
                       <header className="rounded-t-xl border-b bg-muted/40 px-5 py-4">
                         <h3 id="settings-other-title" className="text-base font-semibold tracking-tight">
-                          Other
+                          {t('projects.settings.other')}
                         </h3>
                         <p className="text-sm text-muted-foreground">
-                          Keys this app does not know how to edit yet. Change them with{' '}
+                          {t('projects.settings.otherBody')}{' '}
                           <code className="font-mono text-xs">devteam prefs set</code>.
                         </p>
                       </header>
@@ -679,7 +684,7 @@ export function ProjectSettings({
                             <dt className="flex items-center gap-2 font-mono text-xs">
                               {key}
                               <OriginBadge origin={loaded?.origin[key]} />
-                              {loaded?.unknown.includes(key) ? <Badge variant="destructive">unknown key</Badge> : null}
+                              {loaded?.unknown.includes(key) ? <Badge variant="destructive">{t('projects.settings.unknownKey')}</Badge> : null}
                             </dt>
                             <dd className="font-mono text-xs text-muted-foreground">{JSON.stringify(loaded?.values[key])}</dd>
                           </div>
@@ -759,26 +764,24 @@ export function ProjectSettings({
       <Dialog open={confirmLeave} onOpenChange={setConfirmLeave}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{unsavedTotal > 0 ? 'Discard unsaved changes?' : 'Leave while an action runs?'}</DialogTitle>
+            <DialogTitle>{unsavedTotal > 0 ? t('projects.settings.leaveUnsavedTitle') : t('projects.settings.leaveRunningTitle')}</DialogTitle>
             <DialogDescription>
               {unsavedTotal > 0 ? (
                 <>
-                  {unsavedTotal} change{unsavedTotal === 1 ? '' : 's'} to {name} will be lost.
+                  {t(unsavedTotal === 1 ? 'projects.settings.leaveUnsavedOne' : 'projects.settings.leaveUnsavedMany', { count: unsavedTotal, name })}
                 </>
               ) : null}
               {unsavedTotal > 0 && runningTotal > 0 ? ' ' : null}
               {runningTotal > 0 ? (
                 <>
-                  {runningTotal === 1 ? 'An action is' : `${runningTotal} actions are`} still running. Leaving does not
-                  stop {runningTotal === 1 ? 'it' : 'them'}: {runningTotal === 1 ? 'it keeps' : 'they keep'} running in the
-                  background and its result will not be shown here.
+                  {t(runningTotal === 1 ? 'projects.settings.leaveRunningOne' : 'projects.settings.leaveRunningMany', { count: runningTotal })}
                 </>
               ) : null}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmLeave(false)}>
-              {unsavedTotal > 0 ? 'Keep editing' : 'Stay'}
+              {unsavedTotal > 0 ? t('projects.settings.keepEditing') : t('projects.settings.stay')}
             </Button>
             <Button
               variant="destructive"
@@ -787,7 +790,7 @@ export function ProjectSettings({
                 onBack();
               }}
             >
-              {unsavedTotal > 0 ? 'Discard and leave' : 'Leave'}
+              {unsavedTotal > 0 ? t('projects.settings.discardLeave') : t('projects.settings.leave')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -814,10 +817,11 @@ export function ProjectSettings({
 
 /** The unsaved-edit count on a tab, announced as text and not only as a number. */
 function TabCount({ count }: { count: number }) {
+  const t = useT();
   if (count === 0) return null;
   return (
     <span className="rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground">
-      <span className="sr-only">, unsaved changes: </span>
+      <span className="sr-only">{t('projects.settings.unsavedSr')}</span>
       {count}
     </span>
   );
@@ -825,35 +829,36 @@ function TabCount({ count }: { count: number }) {
 
 // ── a field ──────────────────────────────────────────────────────────────────────
 
-const ORIGIN_LABELS: Record<string, { label: string; hint: string; className: string }> = {
+const originLabels = (t: Translate): Record<string, { label: string; hint: string; className: string }> => ({
   project: {
-    label: 'This project',
-    hint: 'Set in this project’s own layer.',
+    label: t('projects.settings.originProject'),
+    hint: t('projects.settings.originProjectHint'),
     className: 'border-primary/40 bg-primary/10 text-foreground',
   },
   global: {
-    label: 'Global',
-    hint: 'Inherited from your global preferences, shared by every project on this machine.',
+    label: t('projects.settings.originGlobal'),
+    hint: t('projects.settings.originGlobalHint'),
     className: 'text-muted-foreground',
   },
   defaults: {
-    label: 'Default',
-    hint: 'The value this harness version ships with.',
+    label: t('projects.settings.originDefault'),
+    hint: t('projects.settings.originDefaultHint'),
     className: 'text-muted-foreground',
   },
   'consent-withheld': {
-    label: 'Not opted in',
-    hint: 'A consent setting nobody has turned on. It stays off until you enable it.',
+    label: t('projects.settings.originConsent'),
+    hint: t('projects.settings.originConsentHint'),
     className: 'border-amber-500/50 text-amber-700 dark:text-amber-400',
   },
-};
+});
 
 function OriginBadge({ origin }: { origin: PreferenceOrigin | undefined }) {
+  const t = useT();
   if (origin === undefined) return null;
-  const known = ORIGIN_LABELS[origin] ?? { label: origin, hint: `Set in the ${origin} layer.`, className: '' };
+  const known = originLabels(t)[origin] ?? { label: origin, hint: t('projects.settings.originOtherHint', { origin }), className: '' };
   return (
     <Hint content={known.hint}>
-      <Badge variant="outline" className={cn('font-normal', known.className)} aria-label={`${known.label}: ${known.hint}`}>
+      <Badge variant="outline" className={cn('font-normal', known.className)} aria-label={t('projects.settings.originAria', { label: known.label, hint: known.hint })}>
         {known.label}
       </Badge>
     </Hint>
@@ -875,6 +880,7 @@ function FieldRow({
   onUndo: () => void;
   onReset: () => void;
 }) {
+  const t = useT();
   const id = `pref-${field.key}`;
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
@@ -894,7 +900,7 @@ function FieldRow({
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           {state.changed ? (
-            <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" title="Changed" />
+            <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" title={t('projects.settings.changed')} />
           ) : null}
           <Label id={`${id}-label`} htmlFor={readonly ? undefined : id} className="text-sm font-medium">
             {field.label}
@@ -902,15 +908,15 @@ function FieldRow({
           {state.resetPending ? (
             <Badge variant="outline" className="font-normal text-muted-foreground">
               {state.inherited === undefined
-                ? 'reverts to the inherited value on save'
-                : `reverts to ${describeValue(state.inherited)} on save`}
+                ? t('projects.settings.revertsInherited')
+                : t('projects.settings.revertsTo', { value: describeValue(t, state.inherited) })}
             </Badge>
           ) : state.draft === undefined ? (
             <OriginBadge origin={state.origin} />
           ) : null}
           {field.consent === true ? (
             <Badge variant="outline" className="font-normal text-muted-foreground">
-              consent
+              {t('projects.settings.consent')}
             </Badge>
           ) : null}
         </div>
@@ -922,13 +928,13 @@ function FieldRow({
           {state.changed ? (
             <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={onUndo}>
               <Undo2 aria-hidden="true" />
-              Undo
+              {t('projects.settings.undo')}
             </Button>
           ) : state.origin === 'project' && !readonly ? (
-            <Hint content="Remove this value from the project so the global or default value applies again">
+            <Hint content={t('projects.settings.resetTip')}>
               <Button variant="link" size="sm" className="h-auto p-0 text-xs text-muted-foreground" onClick={onReset}>
                 <RotateCcw aria-hidden="true" />
-                Reset to inherited
+                {t('projects.settings.reset')}
               </Button>
             </Hint>
           ) : null}
@@ -954,9 +960,9 @@ function FieldRow({
 }
 
 /** A value as a person reads it, for the reset badge. */
-function describeValue(value: unknown): string {
-  if (value === null) return 'not set';
-  if (typeof value === 'boolean') return value ? 'on' : 'off';
+function describeValue(t: Translate, value: unknown): string {
+  if (value === null) return t('projects.settings.valueNotSet');
+  if (typeof value === 'boolean') return value ? t('projects.settings.valueOn') : t('projects.settings.valueOff');
   if (typeof value === 'number') return formatNumber(value, regionalLocale());
   if (typeof value === 'string') return `“${value}”`;
   return JSON.stringify(value);
@@ -985,6 +991,7 @@ function Control({
   describedBy: string;
   onDraft: (input: DraftInput) => void;
 }) {
+  const t = useT();
   const { control } = field;
   const invalid = state.error !== null;
   const disabled = state.resetPending;
@@ -1015,12 +1022,12 @@ function Control({
             onCheckedChange={(next) => onDraft({ kind: 'value', value: next })}
           />
           <span className="text-sm text-muted-foreground" aria-hidden="true">
-            {checked ? 'On' : 'Off'}
+            {checked ? t('projects.common.on') : t('projects.common.off')}
           </span>
         </div>
         {list !== null ? (
           <p className="text-xs text-muted-foreground">
-            Currently muted for: {list.map(String).join(', ')} (set from the CLI). Switching replaces the list.
+            {t('projects.settings.mutedFor', { list: list.map(String).join(', ') })}
           </p>
         ) : null}
       </div>
@@ -1061,7 +1068,7 @@ function Control({
             aria-invalid={invalid || undefined}
             aria-describedby={autoNow ? `${describedBy} ${autoId}` : describedBy}
             className="pr-20 tabular-nums"
-            placeholder={control.auto !== undefined ? 'Auto' : undefined}
+            placeholder={control.auto !== undefined ? t('projects.settings.auto') : undefined}
             onChange={(event) => onDraft({ kind: 'text', text: event.target.value })}
             onBlur={() => {
               // Masking on blur, not per keystroke, so the caret never jumps mid-edit.
@@ -1085,12 +1092,12 @@ function Control({
           </span>
           {autoNow ? (
             <span id={autoId} className="sr-only">
-              Auto: set automatically.
+              {t('projects.settings.autoSr')}
             </span>
           ) : null}
         </div>
         {control.presets !== undefined ? (
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label={`${field.label} presets`}>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('projects.settings.presets', { label: field.label })}>
             {control.presets.map((preset) => (
               <Button
                 key={preset.label}
@@ -1215,7 +1222,7 @@ function Control({
       </select>
       {otherMode && control.other !== undefined ? (
         <Input
-          aria-label={`${field.label}, custom value`}
+          aria-label={t('projects.settings.customValue', { label: field.label })}
           value={otherText}
           placeholder={control.other.placeholder}
           spellCheck={false}
@@ -1239,6 +1246,7 @@ function Control({
  * window is not something a person can judge, "110,000 tokens" is.
  */
 function ContextMeter({ states }: { states: ReadonlyMap<string, FieldState> }) {
+  const t = useT();
   const warning = states.get('context_window_percent_warning')?.effective;
   const limit = states.get('context_window_percent_limit')?.effective;
   const contextWindow = states.get('model_max_tokens')?.effective;
@@ -1246,21 +1254,21 @@ function ContextMeter({ states }: { states: ReadonlyMap<string, FieldState> }) {
   // `0` is auto: the window depends on the model that runs, so there is no token count to show.
   const tokens = (percent: number) =>
     typeof contextWindow === 'number' && contextWindow > 0
-      ? ` (${formatNumber(Math.round((contextWindow * percent) / 100), regionalLocale())} tokens)`
+      ? ' ' + t('projects.settings.meterTokens', { count: formatNumber(Math.round((contextWindow * percent) / 100), regionalLocale()) })
       : '';
   return (
     <div className="space-y-2 pb-4">
       <div
         className="relative h-2 overflow-hidden rounded-full bg-muted"
         role="img"
-        aria-label={`Warning from ${warning}% and critical from ${limit}% of the context window`}
+        aria-label={t('projects.settings.meterAria', { warning, limit })}
       >
         <div className="absolute inset-y-0 bg-amber-500/70" style={{ left: `${warning}%`, width: `${limit - warning}%` }} />
         <div className="absolute inset-y-0 right-0 bg-destructive/70" style={{ left: `${limit}%` }} />
       </div>
       <p className="text-xs text-muted-foreground">
-        Agents warn at <span className="font-medium text-foreground">{warning}%</span>
-        {tokens(warning)} and go critical at <span className="font-medium text-foreground">{limit}%</span>
+        {t('projects.settings.meterWarn')} <span className="font-medium text-foreground">{warning}%</span>
+        {tokens(warning)} {t('projects.settings.meterCritical')} <span className="font-medium text-foreground">{limit}%</span>
         {tokens(limit)}.
       </p>
     </div>

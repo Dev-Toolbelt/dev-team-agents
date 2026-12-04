@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2 } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
 import { isWithheld } from '../writeActionGating.js';
@@ -53,23 +54,24 @@ export function HealthCheckButton({
   environment: EnvironmentReport | null;
   onRun: () => void;
 }) {
+  const t = useT();
   return (
     <WriteButton
       command="doctor"
       environment={environment}
       variant="outline"
       size="sm"
-      tooltip="Check this project's bind, links and store, and record the check"
+      tooltip={t('projects.health.tooltip')}
       onClick={onRun}
       disabled={running}
     >
       {running ? (
         <>
           <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
-          Checking…
+          {t('projects.health.checking')}
         </>
       ) : (
-        'Health check'
+        t('projects.health.button')
       )}
     </WriteButton>
   );
@@ -77,12 +79,13 @@ export function HealthCheckButton({
 
 /** What the last run found: a clean pass, the findings that need attention, or why it could not run. */
 export function HealthCheckResult({ running, result }: { running: boolean; result: OperationResult<DoctorReport> | null }) {
+  const t = useT();
   if (running) {
     return (
       <Alert role="status">
         <Loader2 className="motion-safe:animate-spin" aria-hidden="true" />
-        <AlertTitle>Running the health check…</AlertTitle>
-        <AlertDescription>Checking this project's bind, links and the store.</AlertDescription>
+        <AlertTitle>{t('projects.health.runningTitle')}</AlertTitle>
+        <AlertDescription>{t('projects.health.runningBody')}</AlertDescription>
       </Alert>
     );
   }
@@ -94,9 +97,11 @@ export function HealthCheckResult({ running, result }: { running: boolean; resul
     return (
       <Alert role="status">
         <CheckCircle2 aria-hidden="true" />
-        <AlertTitle>Health check passed</AlertTitle>
+        <AlertTitle>{t('projects.health.passedTitle')}</AlertTitle>
         <AlertDescription>
-          {result.data.findings.length} check{result.data.findings.length === 1 ? '' : 's'} ran with nothing to fix.
+          {result.data.findings.length === 1
+            ? t('projects.health.passedOne', { count: 1 })
+            : t('projects.health.passedMany', { count: result.data.findings.length })}
         </AlertDescription>
       </Alert>
     );
@@ -105,7 +110,7 @@ export function HealthCheckResult({ running, result }: { running: boolean; resul
     <Alert role="status" variant={result.data.status === 'fail' ? 'destructive' : 'default'}>
       <AlertTriangle aria-hidden="true" />
       <AlertTitle>
-        The health check found {attention.length} issue{attention.length === 1 ? '' : 's'}
+        {attention.length === 1 ? t('projects.health.foundOne', { count: 1 }) : t('projects.health.foundMany', { count: attention.length })}
       </AlertTitle>
       <AlertDescription>
         <ul className="list-disc space-y-1 pl-4">
