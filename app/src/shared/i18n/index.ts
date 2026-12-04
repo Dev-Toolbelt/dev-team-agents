@@ -44,7 +44,10 @@ export function legacyAreaLanguage(state: {
   return state.enabled ? state.resolved : resolveUiLanguage('auto', [state.systemLanguage], true);
 }
 
-export type MessageKey = keyof EnglishTables;
+/** `a.b.one` and `a.b.other` are the forms of one plural text, asked for as `a.b` with a numeric `count`. */
+type PluralBase<K> = K extends `${infer Base}.one` | `${infer Base}.other` ? Base : never;
+
+export type MessageKey = keyof EnglishTables | PluralBase<keyof EnglishTables>;
 
 export type Translate = (key: MessageKey, vars?: Readonly<Record<string, string | number>>) => string;
 

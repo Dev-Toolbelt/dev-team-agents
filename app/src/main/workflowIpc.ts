@@ -23,6 +23,9 @@ import { basename, extname, isAbsolute, relative, resolve, sep } from 'node:path
 
 import { ipcMain } from 'electron';
 
+import { currentMainTranslator } from './mainTranslator.js';
+import type { Translate } from '../shared/i18n/index.js';
+
 import {
   startWorkflowRun,
   workflowArtifacts,
@@ -135,15 +138,20 @@ export interface WorkflowIpcDeps {
   readonly now?: () => number;
 }
 
-const NO_CLI: Extract<OperationResult<never>, { ok: false }> = {
-  ok: false,
-  kind: 'unavailable',
-  message: 'No `devteam` CLI was found on this host.',
-  hint: 'Install it with the devteam installer, or point the app at one with DEVTEAM_CLI_PATH.',
-  exitCode: null,
-  command: 'devteam',
-  durationMs: 0,
-};
+/** The translator of the language resolved now: every message below is built when it is refused, never at load. */
+const tx: Translate = (key, vars) => currentMainTranslator()(key, vars);
+
+function noCli(): Extract<OperationResult<never>, { ok: false }> {
+  return {
+    ok: false,
+    kind: 'unavailable',
+    message: tx('dialog.cliMissing'),
+    hint: tx('dialog.cliMissingHint'),
+    exitCode: null,
+    command: 'devteam',
+    durationMs: 0,
+  };
+}
 
 function refusedResult(command: string, message: string): Extract<OperationResult<never>, { ok: false }> {
   return {
@@ -160,7 +168,6 @@ const refusedAction = (message: string): WorkflowActionAnswer => ({
   ok: false,
   message,
 });
-const NOT_OFFERED = 'This app never offered that folder. Choose it again.';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -176,36 +183,36 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export function parseWorkflowRequest(raw: unknown): WorkflowRequest | string;
 export function parseWorkflowRequest(raw: unknown, partial: true): WorkflowPreflightRequest | string;
 export function parseWorkflowRequest(raw: unknown, partial = false): WorkflowPreflightRequest | string {
-  if (!isRecord(raw)) return 'a workflow request must be an object';
+  if (!isRecord(raw)) return tx('dialog.workflow.request.object');
   const { workflow, path, provider, repository, visibility, mode, inputs, options } = raw;
-  if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return 'that is not a workflow name';
-  if (typeof path !== 'string') return 'a workflow request must name a string `path`';
+  if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return tx('dialog.workflow.request.name');
+  if (typeof path !== 'string') return tx('dialog.workflow.request.path');
   const noProvider = partial && provider === null;
-  if (!noProvider && !PROVIDERS.includes(provider as Provider)) return 'that is not a provider this app knows';
+  if (!noProvider && !PROVIDERS.includes(provider as Provider)) return tx('dialog.workflow.request.provider');
   const noRepository = partial && repository === '';
   if (!noRepository && (typeof repository !== 'string' || !WORKFLOW_REPOSITORY.test(repository) || /^\.{1,2}$/.test(repository.split('/')[1] ?? ''))) {
-    return 'a repository is `owner/name`';
+    return tx('dialog.workflow.request.repository');
   }
-  if (visibility !== 'private' && visibility !== 'public') return 'visibility is private or public';
-  if (!isBindMode(mode)) return 'a bind mode is link, auto, copy or vendored';
-  if (!isRecord(inputs)) return '`inputs` must be an object';
+  if (visibility !== 'private' && visibility !== 'public') return tx('dialog.workflow.request.visibility');
+  if (!isBindMode(mode)) return tx('dialog.workflow.request.bindMode');
+  if (!isRecord(inputs)) return tx('dialog.workflow.request.inputs');
   const rebuilt: Record<string, string[]> = {};
   for (const [key, ids] of Object.entries(inputs)) {
-    if (!WORKFLOW_INPUT_KEY.test(key)) return 'an input key is lowercase letters, digits, hyphens and underscores';
+    if (!WORKFLOW_INPUT_KEY.test(key)) return tx('dialog.workflow.request.inputKey');
     if (
       !Array.isArray(ids) ||
       ids.length > WORKFLOW_INPUT_LIMITS.maxFiles ||
       !ids.every((entry): entry is string => typeof entry === 'string')
     ) {
-      return `the files for \`${key}\` are not a short list of ids`;
+      return tx('dialog.workflow.request.fileIds', { key });
     }
     rebuilt[key] = [...new Set(ids)];
   }
-  if (options !== undefined && !isRecord(options)) return '`options` must be an object';
+  if (options !== undefined && !isRecord(options)) return tx('dialog.workflow.request.options');
   const chosen: Record<string, string> = {};
   for (const [key, value] of Object.entries(options ?? {})) {
-    if (!WORKFLOW_OPTION_KEY.test(key)) return 'an option key is lowercase letters, digits, hyphens and underscores';
-    if (typeof value !== 'string' || !WORKFLOW_OPTION_VALUE.test(value)) return `\`${key}\` has a value that is not a plain token`;
+    if (!WORKFLOW_OPTION_KEY.test(key)) return tx('dialog.workflow.request.optionKey');
+    if (typeof value !== 'string' || !WORKFLOW_OPTION_VALUE.test(value)) return tx('dialog.workflow.request.optionValue', { key });
     chosen[key] = value;
   }
   return {
@@ -241,7 +248,7 @@ export async function artifactPathProblem(
     noun: 'document',
     allowDirectory,
     extensions: WORKFLOW_ARTIFACT_EXTENSIONS,
-    wrongKind: 'Only Markdown and HTML documents can be opened from here.',
+    wrongKind: tx('dialog.workflow.onlyDocs'),
   });
 }
 
@@ -259,7 +266,7 @@ export async function artifactFileProblem(
     noun: 'file',
     allowDirectory: false,
     ...(extensions !== undefined ? { extensions } : {}),
-    wrongKind: 'That kind of file is not shown here.',
+    wrongKind: tx('dialog.workflow.wrongKind'),
   });
 }
 
@@ -278,15 +285,19 @@ async function pathInsideProject(
 ): Promise<PathAnswer> {
   const root = await realpath(projectPath).catch(() => null);
   const real = await realpath(resolve(projectPath, target)).catch(() => null);
-  if (root === null || real === null) return { ok: false, message: `That ${rule.noun} could not be found on disk.` };
-  if (!insideFolder(root, real)) return { ok: false, message: `That ${rule.noun} is outside the project folder.` };
+  if (root === null || real === null) {
+    return { ok: false, message: tx(rule.noun === 'document' ? 'dialog.workflow.documentNotFound' : 'dialog.workflow.fileNotFound') };
+  }
+  if (!insideFolder(root, real)) {
+    return { ok: false, message: tx(rule.noun === 'document' ? 'dialog.workflow.documentOutside' : 'dialog.workflow.fileOutside') };
+  }
   const info = await stat(real).catch(() => null);
   if (rule.allowDirectory && info !== null && info.isDirectory()) return { ok: true, path: real };
   if (rule.extensions !== undefined && !rule.extensions.includes(extname(real).toLowerCase())) {
     return { ok: false, message: rule.wrongKind };
   }
   if (info === null || !info.isFile()) {
-    return { ok: false, message: rule.noun === 'document' ? 'That document is not a regular file.' : 'That is not a regular file.' };
+    return { ok: false, message: tx(rule.noun === 'document' ? 'dialog.workflow.documentNotRegular' : 'dialog.workflow.fileNotRegular') };
   }
   return { ok: true, path: real };
 }
@@ -401,9 +412,9 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   async function checkFile(path: string, extensions: readonly string[]): Promise<number | string> {
     const name = basename(path);
     const extension = extname(name).slice(1).toLowerCase();
-    if (extensions.length > 0 && !extensions.includes(extension)) return `${name}: this kind of file is not accepted here.`;
+    if (extensions.length > 0 && !extensions.includes(extension)) return tx('dialog.workflow.file.notAccepted', { name });
     const info = await stat(path).catch(() => null);
-    if (info === null || !info.isFile()) return `${name}: not a regular file.`;
+    if (info === null || !info.isFile()) return tx('dialog.workflow.file.notRegular', { name });
     return info.size;
   }
 
@@ -412,16 +423,16 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     const defined = await definitionsFor(ctx);
     if (typeof defined === 'string') return defined;
     const definition = defined.find((entry) => entry.name === request.workflow);
-    if (definition === undefined) return 'That workflow is not one the CLI lists.';
+    if (definition === undefined) return tx('dialog.workflow.notListed');
     const resolved: { key: string; path: string }[] = [];
     let total = 0;
     for (const [key, ids] of Object.entries(request.inputs)) {
       const input = definition.inputs.find((entry) => entry.key === key);
-      if (input === undefined) return `\`${key}\` is not an input of this workflow.`;
+      if (input === undefined) return tx('dialog.workflow.file.notAnInput', { key });
       for (const id of ids) {
         const remembered = files.get(id);
         if (remembered === undefined || remembered.workflow !== request.workflow || remembered.key !== key) {
-          return 'A chosen file is no longer available. Choose it again.';
+          return tx('dialog.workflow.file.gone');
         }
         const size = await checkFile(remembered.path, input.extensions);
         if (typeof size === 'string') return size;
@@ -429,8 +440,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         resolved.push({ key, path: remembered.path });
       }
     }
-    if (resolved.length > WORKFLOW_INPUT_LIMITS.maxFiles) return `At most ${String(WORKFLOW_INPUT_LIMITS.maxFiles)} files can be sent.`;
-    if (total > WORKFLOW_INPUT_LIMITS.maxTotalBytes) return 'Those files are too large to send together.';
+    if (resolved.length > WORKFLOW_INPUT_LIMITS.maxFiles) return tx('dialog.workflow.file.atMost', { max: String(WORKFLOW_INPUT_LIMITS.maxFiles) });
+    if (total > WORKFLOW_INPUT_LIMITS.maxTotalBytes) return tx('dialog.workflow.tooLarge');
     return resolved;
   }
 
@@ -478,16 +489,16 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     | string
   > {
     const folder = folderOf(projectPath);
-    if (folder === null) return NOT_OFFERED;
-    if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step)) return 'That is not a step.';
-    if (typeof key !== 'string' || key === '' || key.length > 256) return 'That is not a document.';
+    if (folder === null) return tx('dialog.workflow.notOffered');
+    if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step)) return tx('dialog.workflow.notStep');
+    if (typeof key !== 'string' || key === '' || key.length > 256) return tx('dialog.workflow.notDocument');
     const ctx = await deps.context();
-    if (ctx === null) return NO_CLI.message;
+    if (ctx === null) return noCli().message;
     // Asked again rather than remembered: the path acted on is the CLI's current answer.
     const listed = await (cached ? cachedListing(ctx, folder, step) : workflowArtifacts(ctx, folder, step));
     if (!listed.ok) return listed.message;
     const artifact = listed.data.artifacts.find((entry) => entry.key === key);
-    if (artifact === undefined) return 'That document was not produced by this step.';
+    if (artifact === undefined) return tx('dialog.workflow.notProducedDocument');
     return { folder, artifact };
   }
 
@@ -508,11 +519,11 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   > {
     const found = await artifactOf(projectPath, step, key, cached);
     if (typeof found === 'string') return found;
-    if (found.artifact.files === undefined && found.artifact.kind !== 'directory') return 'That is not a folder of files.';
+    if (found.artifact.files === undefined && found.artifact.kind !== 'directory') return tx('dialog.workflow.notFolderOfFiles');
     if (file === undefined) return { ...found, entry: null };
-    if (typeof file !== 'string' || !isPlainFileName(file)) return 'That is not a file of this folder.';
+    if (typeof file !== 'string' || !isPlainFileName(file)) return tx('dialog.workflow.notFileOfFolder');
     const entry = found.artifact.files?.find((candidate) => candidate.name === file);
-    if (entry === undefined) return 'That file was not produced by this step.';
+    if (entry === undefined) return tx('dialog.workflow.notProducedFile');
     return { ...found, entry };
   }
 
@@ -525,8 +536,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   ): Promise<WorkflowSaveAnswer> {
     const refuse = (message: string): WorkflowSaveAnswer => ({ saved: false, cancelled: false, message });
     const folder = folderOf(projectPath);
-    if (folder === null) return refuse(NOT_OFFERED);
-    if (saving.has(folder)) return refuse('A save is already in progress for this project.');
+    if (folder === null) return refuse(tx('dialog.workflow.notOffered'));
+    if (saving.has(folder)) return refuse(tx('dialog.workflow.saveBusy'));
     saving.add(folder);
     try {
       const found = await kitOf(projectPath, step, key, whole ? undefined : file);
@@ -535,17 +546,17 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         ? await artifactPathProblem(found.folder, found.artifact.path, true)
         : await artifactFileProblem(found.folder, found.entry.path);
       if (!checked.ok) return refuse(checked.message);
-      if (found.entry === null && !(await stat(checked.path).catch(() => null))?.isDirectory()) return refuse('That is not a folder of files.');
+      if (found.entry === null && !(await stat(checked.path).catch(() => null))?.isDirectory()) return refuse(tx('dialog.workflow.notFolderOfFiles'));
       const defaultName = found.entry !== null ? found.entry.name : `${basename(checked.path)}.zip`;
       const extension = extname(defaultName).slice(1).toLowerCase();
       const chosen = await deps.showSaveDialog({
-        title: found.entry !== null ? 'Save file' : 'Save all as .zip',
+        title: found.entry !== null ? tx('dialog.workflow.saveFile') : tx('dialog.workflow.saveZip'),
         defaultName,
-        filters: extension === '' ? [] : [{ name: found.entry !== null ? extension.toUpperCase() : 'Zip archive', extensions: [extension] }],
+        filters: extension === '' ? [] : [{ name: found.entry !== null ? extension.toUpperCase() : tx('dialog.workflow.zipArchive'), extensions: [extension] }],
       });
       if (chosen.canceled || chosen.filePath === undefined || chosen.filePath === '') return { saved: false, cancelled: true };
       const ctx = await deps.context();
-      if (ctx === null) return refuse(NO_CLI.message);
+      if (ctx === null) return refuse(noCli().message);
       // The dialog already asked about replacing an existing file, so the CLI is told to.
       const exported = await workflowExport(ctx, {
         path: found.folder,
@@ -556,7 +567,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       });
       return exported.ok ? { saved: true } : refuse(exported.message);
     } catch {
-      return refuse('The file could not be saved.');
+      return refuse(tx('dialog.workflow.notSaved'));
     } finally {
       saving.delete(folder);
     }
@@ -570,7 +581,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   return {
     workflowList: async () => {
       const ctx = await deps.context();
-      if (ctx === null) return NO_CLI;
+      if (ctx === null) return noCli();
       const result = await workflowList(ctx);
       if (result.ok) definitions = result.data.workflows;
       return result;
@@ -578,7 +589,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
 
     chooseWorkflowFolder: async () => {
       const result = await deps.showOpenDialog({
-        title: 'Choose the project folder',
+        title: tx('dialog.workflow.chooseFolder'),
         properties: ['openDirectory', 'createDirectory'],
       });
       const path = result.filePaths[0];
@@ -588,17 +599,17 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     },
 
     chooseWorkflowInputs: async (workflow, key): Promise<WorkflowInputChoice> => {
-      if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return { chosen: false, message: 'That is not a workflow.' };
-      if (typeof key !== 'string' || !WORKFLOW_INPUT_KEY.test(key)) return { chosen: false, message: 'That is not an input.' };
+      if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return { chosen: false, message: tx('dialog.workflow.notWorkflow') };
+      if (typeof key !== 'string' || !WORKFLOW_INPUT_KEY.test(key)) return { chosen: false, message: tx('dialog.workflow.notInput') };
       const ctx = await deps.context();
-      if (ctx === null) return { chosen: false, message: NO_CLI.message };
+      if (ctx === null) return { chosen: false, message: noCli().message };
       const defined = await definitionsFor(ctx);
       if (typeof defined === 'string') return { chosen: false, message: defined };
       const input = defined.find((entry) => entry.name === workflow)?.inputs.find((entry) => entry.key === key);
       if (input === undefined)
         return {
           chosen: false,
-          message: 'That workflow does not ask for that input.',
+          message: tx('dialog.workflow.noSuchInput'),
         };
       const picked = await deps.showOpenDialog({
         title: input.label,
@@ -612,7 +623,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       for (const path of picked.filePaths) {
         const name = basename(path);
         if (accepted.length >= WORKFLOW_INPUT_LIMITS.maxFiles) {
-          refused.push(`${name}: at most ${String(WORKFLOW_INPUT_LIMITS.maxFiles)} files at a time.`);
+          refused.push(tx('dialog.workflow.file.atATime', { name, max: String(WORKFLOW_INPUT_LIMITS.maxFiles) }));
           continue;
         }
         const size = await checkFile(path, input.extensions);
@@ -621,7 +632,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           continue;
         }
         if (total + size > WORKFLOW_INPUT_LIMITS.maxTotalBytes) {
-          refused.push(`${name}: too large to send with the others.`);
+          refused.push(tx('dialog.workflow.file.tooLargeWithOthers', { name }));
           continue;
         }
         total += size;
@@ -655,21 +666,21 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     },
 
     openWorkflowInput: async (id, mode): Promise<WorkflowActionAnswer> => {
-      if (mode !== 'preview' && mode !== 'system') return refusedAction('That is not a way to open a file.');
+      if (mode !== 'preview' && mode !== 'system') return refusedAction(tx('dialog.workflow.notOpenMode'));
       const remembered = typeof id === 'string' ? files.get(id) : undefined;
-      if (remembered === undefined) return refusedAction('That file is no longer available. Choose it again.');
+      if (remembered === undefined) return refusedAction(tx('dialog.workflow.fileGone'));
       try {
         const ctx = await deps.context();
-        if (ctx === null) return refusedAction(NO_CLI.message);
+        if (ctx === null) return refusedAction(noCli().message);
         const defined = await definitionsFor(ctx);
         if (typeof defined === 'string') return refusedAction(defined);
         const input = defined.find((entry) => entry.name === remembered.workflow)?.inputs.find((entry) => entry.key === remembered.key);
-        if (input === undefined) return refusedAction('That file does not belong to an input of this workflow.');
+        if (input === undefined) return refusedAction(tx('dialog.workflow.fileNotInput'));
         // Checked again now: the file may have been replaced since it was chosen.
         const size = await checkFile(remembered.path, input.extensions);
         if (typeof size === 'string') return refusedAction(size);
         const real = await realpath(remembered.path).catch(() => null);
-        if (real === null) return refusedAction(`${remembered.name}: could not be found on disk.`);
+        if (real === null) return refusedAction(tx('dialog.workflow.open.notFound', { name: remembered.name }));
         // Everything below is judged on the file that will actually be opened, not on the name
         // that was picked: `brief.pdf` may be a link to a script, and the operating system runs
         // a file by what it is. So the real name must be accepted by the input too, and must be a
@@ -677,25 +688,25 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         const realName = basename(real);
         const realCheck = await checkFile(real, input.extensions);
         if (typeof realCheck === 'string' || kindOfName(realName) === 'file') {
-          return refusedAction(`${remembered.name} is not a kind of file this app opens.`);
+          return refusedAction(tx('dialog.workflow.open.notOpened', { name: remembered.name }));
         }
         if (mode === 'preview') {
           const kind = filePreviewKind(realName);
-          if (kind === null) return refusedAction(`${remembered.name} cannot be shown in the app. Open it with its own program instead.`);
+          if (kind === null) return refusedAction(tx('dialog.workflow.open.notShown', { name: remembered.name }));
           deps.openFilePreview(real, kind);
           return { ok: true };
         }
         // What the app can show, it shows: a PDF or an SVG handed to a browser or a reader would
         // run its scripts there, outside the preview window's bounds. The screen never asks for
         // this; the refusal is for a renderer that would.
-        if (filePreviewKind(realName) !== null) return refusedAction(`${remembered.name} opens in the app's own preview.`);
+        if (filePreviewKind(realName) !== null) return refusedAction(tx('dialog.workflow.open.ownPreview', { name: remembered.name }));
         // A swap between the checks above and this call is still possible; it is bounded by the
         // user having chosen this file a moment ago, in their own session. A link put at the real
         // path in that gap is refused here, which narrows it further.
         const last = await lstat(real).catch(() => null);
-        if (last === null || !last.isFile()) return refusedAction(`${remembered.name} is not a kind of file this app opens.`);
+        if (last === null || !last.isFile()) return refusedAction(tx('dialog.workflow.open.notOpened', { name: remembered.name }));
         const failure = await deps.openInSystem(real);
-        return failure === '' ? { ok: true } : refusedAction(`${remembered.name} could not be opened: ${failure}`);
+        return failure === '' ? { ok: true } : refusedAction(tx('dialog.workflow.open.failed', { name: remembered.name, reason: failure }));
       } catch (error) {
         return refusedAction(error instanceof Error ? error.message : String(error));
       }
@@ -705,9 +716,9 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     // answers the same question for the bind flow and checks that flow's folders, not these.
     workflowDetect: async (projectPath) => {
       const folder = pickedFolderOf(projectPath);
-      if (folder === null) return refusedResult('detect', NOT_OFFERED);
+      if (folder === null) return refusedResult('detect', tx('dialog.workflow.notOffered'));
       const ctx = await deps.context();
-      if (ctx === null) return NO_CLI;
+      if (ctx === null) return noCli();
       return detect(ctx, folder);
     },
 
@@ -715,9 +726,9 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       const request = parseWorkflowRequest(raw, true);
       if (typeof request === 'string') return refusedResult('workflow preflight', request);
       const folder = pickedFolderOf(request.path);
-      if (folder === null) return refusedResult('workflow preflight', NOT_OFFERED);
+      if (folder === null) return refusedResult('workflow preflight', tx('dialog.workflow.notOffered'));
       const ctx = await deps.context();
-      if (ctx === null) return NO_CLI;
+      if (ctx === null) return noCli();
       const invocation = await invocationFor(ctx, request, folder);
       if (typeof invocation === 'string') return refusedResult('workflow preflight', invocation);
       return workflowPreflight(ctx, invocation);
@@ -727,17 +738,17 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       const request = parseWorkflowRequest(raw);
       if (typeof request === 'string') return { started: false, message: request };
       const folder = pickedFolderOf(request.path);
-      if (folder === null) return { started: false, message: NOT_OFFERED };
+      if (folder === null) return { started: false, message: tx('dialog.workflow.notOffered') };
       if (deps.supervisor.isRunning(folder))
         return {
           started: false,
-          message: 'That folder already has a run in progress.',
+          message: tx('dialog.workflow.runInProgress'),
         };
       const ctx = await deps.gatedContext('workflow run');
       if (ctx === null)
         return {
           started: false,
-          message: 'Running a workflow is withheld until the app has declared its schemas to the CLI.',
+          message: tx('dialog.workflow.runWithheld'),
         };
       const invocation = await invocationFor(ctx, request, folder);
       if (typeof invocation === 'string') return { started: false, message: invocation };
@@ -746,32 +757,32 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
 
     workflowResume: async (projectPath): Promise<WorkflowStartAnswer> => {
       const folder = folderOf(projectPath);
-      if (folder === null) return { started: false, message: NOT_OFFERED };
+      if (folder === null) return { started: false, message: tx('dialog.workflow.notOffered') };
       if (deps.supervisor.isRunning(folder))
         return {
           started: false,
-          message: 'That folder already has a run in progress.',
+          message: tx('dialog.workflow.runInProgress'),
         };
       const read = await deps.context();
-      if (read === null) return { started: false, message: NO_CLI.message };
+      if (read === null) return { started: false, message: noCli().message };
       const status = await workflowStatus(read, folder);
       if (!status.ok) return { started: false, message: status.message };
       const record = status.data.run;
       if (record === null)
         return {
           started: false,
-          message: 'There is no earlier run to continue in that folder.',
+          message: tx('dialog.workflow.noEarlierRun'),
         };
       if (record.provider === null || record.repository === null)
         return {
           started: false,
-          message: 'The earlier run did not record its provider and repository.',
+          message: tx('dialog.workflow.noProvider'),
         };
       const ctx = await deps.gatedContext('workflow run');
       if (ctx === null)
         return {
           started: false,
-          message: 'Running a workflow is withheld until the app has declared its schemas to the CLI.',
+          message: tx('dialog.workflow.runWithheld'),
         };
       return startRun(
         folder,
@@ -790,20 +801,20 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
 
     workflowStop: (projectPath) => {
       const folder = folderOf(projectPath);
-      if (folder === null) return Promise.resolve(refusedAction(NOT_OFFERED));
+      if (folder === null) return Promise.resolve(refusedAction(tx('dialog.workflow.notOffered')));
       // Saying "stopping" when nothing runs would leave the user waiting for an end that never comes.
-      if (!deps.supervisor.stop(folder)) return Promise.resolve(refusedAction('No run is in progress in that folder.'));
+      if (!deps.supervisor.stop(folder)) return Promise.resolve(refusedAction(tx('dialog.workflow.noRunToStop')));
       return Promise.resolve({ ok: true });
     },
 
     workflowAnswer: async (projectPath, step, choice, notes): Promise<WorkflowActionAnswer> => {
       const folder = folderOf(projectPath);
-      if (folder === null) return refusedAction(NOT_OFFERED);
-      if (typeof step !== 'string' || typeof choice !== 'string' || typeof notes !== 'string') return refusedAction('That is not an answer.');
+      if (folder === null) return refusedAction(tx('dialog.workflow.notOffered'));
+      if (typeof step !== 'string' || typeof choice !== 'string' || typeof notes !== 'string') return refusedAction(tx('dialog.workflow.notAnswer'));
       // The CLI refuses an answer while a run is live; saying so here spares a spawn and words it for the screen.
-      if (deps.supervisor.isRunning(folder)) return refusedAction('That folder has a run in progress. Stop it before answering.');
+      if (deps.supervisor.isRunning(folder)) return refusedAction(tx('dialog.workflow.stopFirst'));
       const ctx = await deps.gatedContext('workflow answer');
-      if (ctx === null) return refusedAction('Answering is withheld until the app has declared its schemas to the CLI.');
+      if (ctx === null) return refusedAction(tx('dialog.workflow.answerWithheld'));
       const answered = await workflowAnswer(ctx, { path: folder, step, choice, notes });
       return answered.ok ? { ok: true } : refusedAction(answered.message);
     },
@@ -815,7 +826,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
 
     workflowRuns: async () => {
       const ctx = await deps.context();
-      if (ctx === null) return NO_CLI;
+      if (ctx === null) return noCli();
       const result = await workflowRuns(ctx);
       // The CLI's own registry named these folders. A resumable run's becomes one the calls on an
       // existing run accept; a new run still needs the dialog. The renderer never names a path itself.
@@ -825,17 +836,17 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
 
     workflowStatus: async (projectPath) => {
       const folder = folderOf(projectPath);
-      if (folder === null) return refusedResult('workflow status', NOT_OFFERED);
+      if (folder === null) return refusedResult('workflow status', tx('dialog.workflow.notOffered'));
       const ctx = await deps.context();
-      return ctx === null ? NO_CLI : workflowStatus(ctx, folder);
+      return ctx === null ? noCli() : workflowStatus(ctx, folder);
     },
 
     workflowArtifact: async (projectPath, step) => {
       const folder = folderOf(projectPath);
-      if (folder === null) return refusedResult('workflow artifact', NOT_OFFERED);
-      if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step)) return refusedResult('workflow artifact', 'That is not a step.');
+      if (folder === null) return refusedResult('workflow artifact', tx('dialog.workflow.notOffered'));
+      if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step)) return refusedResult('workflow artifact', tx('dialog.workflow.notStep'));
       const ctx = await deps.context();
-      return ctx === null ? NO_CLI : workflowArtifacts(ctx, folder, step);
+      return ctx === null ? noCli() : workflowArtifacts(ctx, folder, step);
     },
 
     revealWorkflowArtifact: async (projectPath, step, key) => {
@@ -854,9 +865,9 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       if (!checked.ok) return refusedAction(checked.message);
       // A page an unattended session wrote never goes to the user's browser; only HTML is previewed.
       if (extname(checked.path).toLowerCase() !== '.html')
-        return refusedAction('Only HTML documents can be previewed. Use Show in folder for the rest.');
+        return refusedAction(tx('dialog.workflow.htmlOnly'));
       const root = await realpath(found.folder).catch(() => null);
-      if (root === null) return refusedAction('The project folder could not be found on disk.');
+      if (root === null) return refusedAction(tx('dialog.folderNotOnDisk'));
       deps.openPreview(checked.path, root);
       return { ok: true };
     },
@@ -864,7 +875,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     copyWorkflowArtifact: async (projectPath, step, key) => {
       const found = await artifactOf(projectPath, step, key);
       if (typeof found === 'string') return refusedAction(found);
-      if (found.artifact.content === null) return refusedAction('That document is too large to copy. Open it instead.');
+      if (found.artifact.content === null) return refusedAction(tx('dialog.workflow.documentTooLarge'));
       await deps.writeClipboard(found.artifact.content);
       return { ok: true };
     },

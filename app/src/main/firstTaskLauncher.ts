@@ -21,6 +21,8 @@ import { chmod, mkdtemp, writeFile } from 'node:fs/promises';
 import { posix, win32 } from 'node:path';
 
 import type { LaunchFirstTaskAnswer } from '../shared/api.js';
+import type { Translate } from '../shared/i18n/index.js';
+import { englishTranslator, mainTranslator } from './mainTranslator.js';
 import { joinQuoted, quoteCmd, quotePosix } from '../shared/shellQuote.js';
 
 /** A provider's executable name: letters, digits, dot, underscore, dash. No path, no flag-looking name. */
@@ -29,18 +31,18 @@ const MAX_ARGS = 32;
 const MAX_ARG_LENGTH = 4000;
 
 /** Why an argv is not something to run, or `null`. The renderer never sees the argv; main does. */
-export function launchArgvProblem(argv: unknown): string | null {
-  if (!Array.isArray(argv) || argv.length === 0 || argv.length > MAX_ARGS) return 'the launch command is not a short, non-empty list';
+export function launchArgvProblem(argv: unknown, t: Translate = englishTranslator): string | null {
+  if (!Array.isArray(argv) || argv.length === 0 || argv.length > MAX_ARGS) return t('dialog.terminal.argvShort');
   for (const entry of argv) {
-    if (typeof entry !== 'string' || entry.length > MAX_ARG_LENGTH || entry.includes('\0')) return 'the launch command has an argument that cannot be passed safely';
+    if (typeof entry !== 'string' || entry.length > MAX_ARG_LENGTH || entry.includes('\0')) return t('dialog.terminal.argvUnsafe');
   }
-  if (!BINARY_NAME.test(argv[0] as string)) return 'the launch command does not start with a plain program name';
+  if (!BINARY_NAME.test(argv[0] as string)) return t('dialog.terminal.argvName');
   return null;
 }
 
 /** Folders are quoted, but a leading `-` after `cd` would still be read as an option on some shells. */
-function folderProblem(cwd: string): string | null {
-  if (cwd === '' || cwd.includes('\0')) return 'the folder is not usable';
+function folderProblem(cwd: string, t: Translate): string | null {
+  if (cwd === '' || cwd.includes('\0')) return t('dialog.terminal.folderUnusable');
   return null;
 }
 
@@ -98,18 +100,19 @@ export interface LauncherDeps {
 }
 
 export async function launchInTerminal(deps: LauncherDeps, cwd: string, argv: readonly string[]): Promise<LaunchFirstTaskAnswer> {
-  const argvIssue = launchArgvProblem(argv);
+  const t = await mainTranslator();
+  const argvIssue = launchArgvProblem(argv, t);
   if (argvIssue !== null) return { launched: false, message: argvIssue };
-  const folderIssue = folderProblem(cwd);
+  const folderIssue = folderProblem(cwd, t);
   if (folderIssue !== null) return { launched: false, message: folderIssue };
   if (deps.platform !== 'darwin' && deps.platform !== 'win32') {
-    return { launched: false, message: 'Opening a terminal is not supported on this system.' };
+    return { launched: false, message: t('dialog.terminal.unsupported') };
   }
 
   const windows = deps.platform === 'win32';
   const script = windows ? batchScript(cwd, argv) : posixScript(cwd, argv);
   if (script === null) {
-    return { launched: false, message: 'This folder or command has a character that cannot be passed to a terminal safely.' };
+    return { launched: false, message: t('dialog.terminal.charUnsafe') };
   }
 
   // The separator follows the platform the script is for, not the one this code runs on.
@@ -128,13 +131,13 @@ export async function launchInTerminal(deps: LauncherDeps, cwd: string, argv: re
     scriptPath = pathApi.join(dir, windows ? 'first-task.cmd' : 'first-task.command');
     await writeScript(scriptPath, script);
   } catch (error) {
-    return { launched: false, message: `The terminal script could not be written: ${error instanceof Error ? error.message : String(error)}` };
+    return { launched: false, message: t('dialog.terminal.scriptFailed', { reason: error instanceof Error ? error.message : String(error) }) };
   }
 
   for (const spec of terminalCommands(deps.platform, scriptPath)) {
     if (await deps.start(spec)) return { launched: true };
   }
-  return { launched: false, message: 'No terminal could be opened.' };
+  return { launched: false, message: t('dialog.terminal.none') };
 }
 
 /** The real start: detached, no shell, no output; resolved when the process exists or could not. */

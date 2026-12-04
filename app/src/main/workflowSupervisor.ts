@@ -27,6 +27,8 @@ import type {
 } from '../shared/api.js';
 import { WORKFLOW_FINDING_LIMIT, reduceWorkflowEvent } from '../shared/workflowReducer.js';
 import type { NativeNotice } from './notifications.js';
+import { currentMainTranslator, mainTranslator } from './mainTranslator.js';
+import type { Translate } from '../shared/i18n/index.js';
 
 /** Activity lines a snapshot keeps; the oldest are dropped past it. */
 export const WORKFLOW_ACTIVITY_LIMIT = 200;
@@ -82,25 +84,30 @@ export function applyWorkflowEvent(
   };
 }
 
-function describeEnd(end: StreamEnd): string {
+function describeEnd(end: StreamEnd, t: Translate): string {
   switch (end.kind) {
     case 'spawn-failed':
-      return `The workflow could not be started: ${end.detail}`;
+      return t('dialog.workflow.startFailed', { detail: end.detail });
     case 'protocol':
-      return `The workflow stream broke: ${end.detail}`;
+      return t('dialog.workflow.streamBroke', { detail: end.detail });
     case 'exited': {
-      const tail = end.stderr.trim().split('\n').pop()?.trim() ?? '';
-      const how = end.signal !== null ? `was stopped by ${end.signal}` : `exited with code ${String(end.code)}`;
-      return tail === '' ? `The workflow ${how} without finishing.` : `The workflow ${how} without finishing: ${tail.slice(0, 300)}`;
+      const tail = end.stderr.trim().split('\n').pop()?.trim().slice(0, 300) ?? '';
+      if (end.signal !== null) {
+        return tail === ''
+          ? t('dialog.workflow.endSignal', { signal: end.signal })
+          : t('dialog.workflow.endSignalTail', { signal: end.signal, tail });
+      }
+      const code = String(end.code);
+      return tail === '' ? t('dialog.workflow.endCode', { code }) : t('dialog.workflow.endCodeTail', { code, tail });
     }
   }
 }
 
-const NOTICE_BODY: Readonly<Record<Exclude<WorkflowEndReason, 'stdin-closed'>, string>> = {
-  completed: 'Your project is ready.',
-  failed: 'A step failed. Open the project to see which.',
-  'needs-input': 'A step needs your input. Open the project to continue.',
-};
+const NOTICE_BODY_KEY = {
+  completed: 'dialog.workflow.noticeCompleted',
+  failed: 'dialog.workflow.noticeFailed',
+  'needs-input': 'dialog.workflow.noticeInput',
+} as const satisfies Record<Exclude<WorkflowEndReason, 'stdin-closed'>, string>;
 
 /** Starts the child with the supervisor's handlers; a string is the reason it was refused (no CLI, a refused argv). */
 export type WorkflowLaunch = (handlers: WorkflowStreamHandlers) => Promise<StreamHandle | string>;
@@ -133,7 +140,7 @@ export class WorkflowSupervisor {
    */
   async start(projectPath: string, launch: WorkflowLaunch): Promise<{ readonly ok: true; readonly snapshot: WorkflowSnapshot } | { readonly ok: false; readonly message: string }> {
     const key = workflowRunKey(projectPath);
-    if (this.runs.get(key)?.ended === false) return { ok: false, message: 'That folder already has a run in progress.' };
+    if (this.runs.get(key)?.ended === false) return { ok: false, message: (await mainTranslator())('dialog.workflow.runInProgress') };
     const run: Run = { snapshot: emptySnapshot(projectPath), handle: null, stopRequested: false, ended: false, seq: 0 };
     // Registered before the child exists: a second `start` that arrives while the CLI is being
     // resolved must see this one.
@@ -147,7 +154,7 @@ export class WorkflowSupervisor {
     try {
       started = await launch(handlers);
     } catch (error) {
-      started = `The workflow could not be started: ${String(error)}`;
+      started = (await mainTranslator())('dialog.workflow.startFailed', { detail: String(error) });
     }
     if (typeof started === 'string') {
       this.runs.delete(key);
@@ -197,7 +204,7 @@ export class WorkflowSupervisor {
       event: 'end',
       reason,
       failed_step: reason === 'failed' ? failedStep : null,
-      ...(reason === 'failed' ? { problem: describeEnd(end) } : {}),
+      ...(reason === 'failed' ? { problem: describeEnd(end, currentMainTranslator()) } : {}),
     };
     this.apply(run, event);
   }
@@ -207,9 +214,10 @@ export class WorkflowSupervisor {
     run.ended = true;
     const reason = run.snapshot.end?.reason;
     if (reason === undefined || reason === 'stdin-closed') return;
+    const t = currentMainTranslator();
     this.deps.notify({
-      title: run.snapshot.workflow ?? 'Workflow',
-      body: NOTICE_BODY[reason],
+      title: run.snapshot.workflow ?? t('dialog.workflow.noticeTitle'),
+      body: t(NOTICE_BODY_KEY[reason]),
       persistent: reason !== 'completed',
       onClick: () => this.deps.showWindow(),
     });

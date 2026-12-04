@@ -20,6 +20,7 @@ import { pathToFileURL } from 'node:url';
 import { BrowserWindow, session } from 'electron';
 
 import type { FilePreviewKind } from '../shared/fileKinds.js';
+import { currentMainTranslator } from './mainTranslator.js';
 import { windowWebPreferences } from './security.js';
 import { PREVIEW_PROXY, PREVIEW_WEBRTC_POLICY, type PreviewContents, type PreviewSession } from './workflowPreview.js';
 
@@ -89,7 +90,7 @@ export function openFilePreview(file: string, kind: FilePreviewKind, packaged: b
   const window = new BrowserWindow({
     width: kind === 'audio' ? 520 : 1000,
     height: kind === 'audio' ? 220 : 760,
-    title: `Preview: ${basename(file)}`,
+    title: currentMainTranslator()('dialog.preview.title', { name: basename(file) }),
     autoHideMenuBar: true,
     // The same flags as every window, no preload, and the throwaway session.
     webPreferences: { ...filePreviewWebPreferences(kind, packaged), session: preview },

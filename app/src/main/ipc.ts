@@ -21,6 +21,9 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path';
 
 import { dialog, ipcMain, type NativeImage } from 'electron';
 
+import { currentMainTranslator } from './mainTranslator.js';
+import type { Translate } from '../shared/i18n/index.js';
+
 import { DECLARATION_FILE_NAME, performHandshakeCall, writeDeclarationFile } from '../cli/declaration.js';
 import {
   applyUpgrade,
@@ -190,7 +193,7 @@ const SKILL_ARCHIVE_EXTENSIONS = ['zip', 'skill'];
  */
 function skillPickerOptions(platform: NodeJS.Platform): Electron.OpenDialogOptions {
   return {
-    title: 'Select a skill folder, its SKILL.md, or a .zip/.skill archive',
+    title: tx('dialog.app.skillPicker'),
     properties: platform === 'darwin' ? ['openFile', 'openDirectory'] : ['openFile'],
     filters: [{ name: 'Skill (folder, SKILL.md, .zip, .skill)', extensions: [...SKILL_ARCHIVE_EXTENSIONS, 'md'] }],
   };
@@ -339,15 +342,20 @@ export interface IpcDependencies {
   readonly secretClipboard?: SecretClipboard;
 }
 
-const NO_CLI: OperationResult<never> = {
-  ok: false,
-  kind: 'unavailable',
-  message: 'No `devteam` CLI was found on this host.',
-  hint: 'Install it with the devteam installer, or point the app at one with DEVTEAM_CLI_PATH.',
-  exitCode: null,
-  command: 'devteam',
-  durationMs: 0,
-};
+/** The translator of the language resolved now: each message below is built when it is refused. */
+const tx: Translate = (key, vars) => currentMainTranslator()(key, vars);
+
+function noCli(): OperationResult<never> {
+  return {
+    ok: false,
+    kind: 'unavailable',
+    message: tx('dialog.cliMissing'),
+    hint: tx('dialog.cliMissingHint'),
+    exitCode: null,
+    command: 'devteam',
+    durationMs: 0,
+  };
+}
 
 /**
  * The problem returned instead of running a mutating command the app cannot declare for.
@@ -362,8 +370,8 @@ function undeclaredRefusal(command: string, detail: string): OperationResult<nev
   return {
     ok: false,
     kind: 'refused',
-    message: `\`devteam ${command}\` can change the store, and this app could not write the schema declaration that lets the framework refuse it. It was not run.`,
-    hint: `The declaration file could not be written: ${detail}. Fix that — a read-only or full user-data directory is the usual cause — then retry.`,
+    message: tx('dialog.app.undeclared', { command }),
+    hint: tx('dialog.app.undeclaredHint', { detail }),
     exitCode: null,
     command: `devteam ${command}`,
     durationMs: 0,
@@ -394,15 +402,15 @@ const FORBIDDEN_PROJECT_DIRS = ['.git', '.dev-team-agents'];
  */
 export async function projectRelativeChoice(realRoot: string, chosen: string): Promise<ProjectPathPick> {
   const real = await realpath(chosen).catch(() => null);
-  if (real === null) return { picked: false, refused: 'That location could not be read.' };
+  if (real === null) return { picked: false, refused: tx('dialog.app.locationUnreadable') };
   const rel = relative(realRoot, real);
-  if (rel === '') return { picked: false, refused: 'Choose something inside the project, not the project folder itself.' };
+  if (rel === '') return { picked: false, refused: tx('dialog.app.locationIsRoot') };
   if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-    return { picked: false, refused: 'That location is outside the project. Choose something inside it.' };
+    return { picked: false, refused: tx('dialog.app.locationOutside') };
   }
   const parts = rel.split(sep);
   if (parts.some((part) => FORBIDDEN_PROJECT_DIRS.includes(part))) {
-    return { picked: false, refused: 'That location is inside .git or .dev-team-agents, which a setting cannot point to.' };
+    return { picked: false, refused: tx('dialog.app.locationForbidden') };
   }
   return { picked: true, path: parts.join('/') };
 }
@@ -517,7 +525,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     command: string,
   ): Promise<{ readonly ready: true; readonly ctx: CliContext } | { readonly ready: false; readonly problem: OperationResult<never> }> {
     const ctx = await context();
-    if (ctx === null) return { ready: false, problem: NO_CLI };
+    if (ctx === null) return { ready: false, problem: noCli() };
     if (ctx.declarationFile === undefined) {
       const declared = await ensureDeclaration();
       return {
@@ -538,7 +546,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
    */
   async function resolveProject(projectId: string): Promise<{ readonly path: string } | OperationResult<never>> {
     const ctx = await context();
-    if (ctx === null) return NO_CLI;
+    if (ctx === null) return noCli();
     const listing = await listProjects(ctx);
     if (!listing.ok) return listing;
     const found = listing.data.projects.find((project) => project.project_id === projectId);
@@ -546,7 +554,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       return {
         ok: false,
         kind: 'refused',
-        message: `\`${projectId}\` is not a project this app's registry knows about.`,
+        message: tx('dialog.app.projectUnknown', { project: projectId }),
         exitCode: null,
         command: 'devteam list',
         durationMs: 0,
@@ -572,7 +580,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     return {
       ok: false,
       kind: 'refused',
-      message: `\`devteam ${command}\` was not given an argument this app recognises.`,
+      message: tx('dialog.argumentRefused', { command: `devteam ${command}` }),
       exitCode: null,
       command: `devteam ${command}`,
       durationMs: 0,
@@ -661,7 +669,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
   let installing: Promise<CliInstallResult> | null = null;
   handle(CHANNELS.installCli, async (): Promise<CliInstallResult> => {
     if (deps.installCli === undefined) {
-      return { outcome: 'unsupported', message: 'This build cannot install the CLI on this platform.' };
+      return { outcome: 'unsupported', message: tx('dialog.app.cliInstallUnsupported') };
     }
     installing ??= deps.installCli().finally(() => {
       installing = null;
@@ -672,7 +680,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
   handle(CHANNELS.handshake, async (): Promise<OperationResult<HandshakeView>> => {
     if (handshake !== null) return handshake;
     const ctx = await context();
-    if (ctx === null) return NO_CLI;
+    if (ctx === null) return noCli();
     // The real argument vector and the real duration. They were fabricated as
     // `'devteam compat --json'` and `0`, which the UI then rendered as fact.
     const started = generation;
@@ -692,7 +700,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
 
   handle(CHANNELS.listProjects, async () => {
     const ctx = await context();
-    return ctx === null ? NO_CLI : listProjects(ctx);
+    return ctx === null ? noCli() : listProjects(ctx);
   });
 
   // Spawns nothing — reads this app's own settings file. See `BindRequest.name`'s
@@ -705,20 +713,20 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
   // Spawns no mutating command — the name is this app's own record, like `bind`'s `name`.
   // The project id is checked against the registry so a stray id cannot grow the file.
   handle(CHANNELS.renameProject, async (_event, rawId: unknown, rawName: unknown): Promise<RenameProjectAnswer> => {
-    if (typeof rawId !== 'string' || rawId === '' || rawId.length > 128) return { ok: false, message: 'The project could not be identified.' };
+    if (typeof rawId !== 'string' || rawId === '' || rawId.length > 128) return { ok: false, message: tx('dialog.app.projectUnidentified') };
     if (rawName !== null) {
-      if (typeof rawName !== 'string') return { ok: false, message: 'The name is not text.' };
+      if (typeof rawName !== 'string') return { ok: false, message: tx('dialog.app.nameNotText') };
       const problem = projectNameProblem(rawName);
       if (problem !== null) return { ok: false, message: problem };
     }
     const known = await listPaths();
-    if (known === null) return { ok: false, message: 'The project list could not be read, so the name was not changed.' };
-    if (!known.has(rawId)) return { ok: false, message: 'That project is not bound to this store.' };
+    if (known === null) return { ok: false, message: tx('dialog.app.projectListUnreadable') };
+    if (!known.has(rawId)) return { ok: false, message: tx('dialog.app.projectNotBound') };
     try {
       if (rawName === null) await clearProjectName(deps.userDataDir, rawId);
       else await writeProjectName(deps.userDataDir, rawId, rawName);
     } catch (error) {
-      return { ok: false, message: `The name could not be saved: ${error instanceof Error ? error.message : String(error)}` };
+      return { ok: false, message: tx('dialog.app.nameNotSaved', { reason: error instanceof Error ? error.message : String(error) }) };
     } finally {
       settings = null;
     }
@@ -733,14 +741,14 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
 
   handle(CHANNELS.saveProjectFolders, async (_event, raw: unknown): Promise<ProjectFoldersAnswer> => {
     const problem = projectFoldersProblem(raw);
-    if (problem !== null) return { ok: false, message: `The folders were not saved: ${problem}.` };
+    if (problem !== null) return { ok: false, message: tx('dialog.app.foldersRefused', { problem }) };
     // Written from a rebuilt copy, never from the renderer's own object: the check above
     // proves the shape, and this makes sure the shape is all that gets stored.
     const folders = sanitizeProjectFolders(raw as ProjectFolders);
     try {
       await writeProjectFolders(deps.userDataDir, folders);
     } catch (error) {
-      return { ok: false, message: `The folders could not be saved: ${error instanceof Error ? error.message : String(error)}` };
+      return { ok: false, message: tx('dialog.app.foldersNotSaved', { reason: error instanceof Error ? error.message : String(error) }) };
     } finally {
       // Stale either way: a failed write may still have been preceded by a successful read.
       settings = null;
@@ -750,12 +758,12 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
 
   handle(CHANNELS.catalogSummary, async () => {
     const ctx = await context();
-    return ctx === null ? NO_CLI : catalogSummary(ctx);
+    return ctx === null ? noCli() : catalogSummary(ctx);
   });
 
   handle(CHANNELS.catalogListing, async (_event, kind: unknown) => {
     const ctx = await context();
-    if (ctx === null) return NO_CLI;
+    if (ctx === null) return noCli();
     // The renderer names a kind, not a command. An unrecognised one is refused here
     // rather than forwarded, so nothing the renderer sends can become an argv entry
     // that was not on this list.
@@ -763,7 +771,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       return {
         ok: false,
         kind: 'refused',
-        message: `unknown catalog kind: ${String(kind)}`,
+        message: tx('dialog.app.unknownCatalogKind', { kind: String(kind) }),
         exitCode: null,
         command: 'devteam catalog',
         durationMs: 0,
@@ -774,7 +782,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
 
   handle(CHANNELS.catalogEntry, async (_event, name: unknown) => {
     const ctx = await context();
-    if (ctx === null) return NO_CLI;
+    if (ctx === null) return noCli();
     return catalogEntry(ctx, typeof name === 'string' ? name : '');
   });
 
@@ -828,12 +836,12 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
   });
 
   handle(CHANNELS.runMachineFix, async (_event, index: unknown): Promise<MachineFixAnswer> => {
-    if (typeof index !== 'number' || !Number.isInteger(index)) return { ran: false, message: 'That fix is not one this app offered.' };
+    if (typeof index !== 'number' || !Number.isInteger(index)) return { ran: false, message: tx('dialog.app.fixNotOffered') };
     const entry = machineFixes[index];
     if (entry === undefined || entry.fix === null || !entry.autoFixable) {
-      return { ran: false, message: 'That fix is not one this app offered.' };
+      return { ran: false, message: tx('dialog.app.fixNotOffered') };
     }
-    if (deps.runFix === undefined) return { ran: false, message: 'This build cannot run fixes. Copy the command and run it yourself.' };
+    if (deps.runFix === undefined) return { ran: false, message: tx('dialog.app.fixUnavailable') };
     const resolved = await ensureResolution();
     return deps.runFix(entry.fix, resolved.found ? resolved.cli.path : null);
   });
@@ -843,7 +851,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       return refusedRequest('detect', 'this app never offered that directory; call chooseProjectDirectory first');
     }
     const ctx = await context();
-    if (ctx === null) return NO_CLI;
+    if (ctx === null) return noCli();
     const result = await detect(ctx, path);
     if (result.ok) firstTasks.set(path, result.data.first_task?.launch ?? null);
     return result;
@@ -878,15 +886,15 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
 
   handle(CHANNELS.launchFirstTask, async (_event, path: unknown): Promise<LaunchFirstTaskAnswer> => {
     if (typeof path !== 'string' || !offeredDirectories.has(path)) {
-      return { launched: false, message: 'This app never offered that folder.' };
+      return { launched: false, message: tx('dialog.app.folderNotOffered') };
     }
     const launch = firstTasks.get(path);
     if (launch === undefined || launch === null) {
-      return { launched: false, message: 'This provider has no read-only mode, so the app does not open it for you.' };
+      return { launched: false, message: tx('dialog.app.noReadOnly') };
     }
     const problem = launchArgvProblem(launch.argv);
     if (problem !== null) return { launched: false, message: problem };
-    if (deps.launchTerminal === undefined) return { launched: false, message: 'This build cannot open a terminal.' };
+    if (deps.launchTerminal === undefined) return { launched: false, message: tx('dialog.app.noTerminal') };
     return deps.launchTerminal(path, launch.argv);
   });
 
@@ -1059,7 +1067,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       const resolved = await resolveProject(projectId);
       if (!('path' in resolved)) return resolved;
       const ctx = await context();
-      if (ctx === null) return NO_CLI;
+      if (ctx === null) return noCli();
       const current = await prefsList(ctx, resolved.path);
       if (!current.ok) return current;
       // The app's own working directory is its `userData`, never a project, so `prefs list`
@@ -1075,7 +1083,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
 
   handle(CHANNELS.listSkills, async (_event, provider: unknown): Promise<OperationResult<SkillList>> => {
     const ctx = await context();
-    if (ctx === null) return NO_CLI;
+    if (ctx === null) return noCli();
     if (!SKILL_FILTERS.includes(provider as SkillProviderFilter)) return refusedBadArgument('skills list');
     return listSkills(ctx, provider as SkillProviderFilter);
   });
@@ -1084,7 +1092,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     CHANNELS.showSkill,
     async (_event, name: unknown, root: unknown): Promise<OperationResult<SkillDetail>> => {
       const ctx = await context();
-      if (ctx === null) return NO_CLI;
+      if (ctx === null) return noCli();
       if (typeof name !== 'string' || typeof root !== 'string') return refusedBadArgument('skills show');
       return showSkill(ctx, name, root);
     },
@@ -1112,14 +1120,14 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       },
     });
     const validated = validateSkillInstallRequest(request);
-    if (typeof validated === 'string') return refused(`\`devteam skills install\` was refused: ${validated}`);
+    if (typeof validated === 'string') return refused(tx('dialog.app.refusedWith', { command: 'devteam skills install', reason: validated }));
     // Gate before the picker: a withheld action must not open a dialog and then fail.
     const gated = await gatedContext('skills install');
     if (!gated.ready) return { picked: true, source: '', result: gated.problem };
 
     let chosen: { readonly path: string; readonly kind: 'folder' | 'archive' | 'file' };
     if (validated.source === 'previous') {
-      if (lastSkillSource === null) return refused('There is no previous source to retry; choose one again.');
+      if (lastSkillSource === null) return refused(tx('dialog.app.noPreviousSource'));
       chosen = lastSkillSource;
     } else {
       const picked = await dialog.showOpenDialog(skillPickerOptions(process.platform));
@@ -1129,7 +1137,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       lastSkillSource = chosen;
     }
     if (chosen.kind === 'archive' && validated.link) {
-      return refused('`devteam skills install` was refused: --link works only with a folder, not an archive.');
+      return refused(tx('dialog.app.refusedWith', { command: 'devteam skills install', reason: tx('dialog.app.skillLinkFolder') }));
     }
     const result = await installSkill(gated.ctx, chosen.path, {
       providers: validated.providers,
@@ -1149,7 +1157,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
         return refusedBadArgument('skills remove');
       }
       const ctx = await context();
-      if (ctx === null) return NO_CLI;
+      if (ctx === null) return noCli();
       // The target must be a skill this session's own `skills list` returns, and not a
       // managed one — the CLI refuses that at exit 4, but a refusal before the argv is built
       // is the same posture `resolveProject` takes for the project lifecycle.
@@ -1160,7 +1168,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
         return {
           ok: false,
           kind: 'refused',
-          message: `\`${name}\` is not a skill in the \`${root}\` root.`,
+          message: tx('dialog.app.notSkillInRoot', { name, root }),
           exitCode: null,
           command: 'devteam skills list',
           durationMs: 0,
@@ -1170,7 +1178,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
         return {
           ok: false,
           kind: 'refused',
-          message: `\`${name}\` is managed by dev-team-agents and is not removed from here.`,
+          message: tx('dialog.app.skillManaged', { name }),
           exitCode: null,
           command: 'devteam skills remove',
           durationMs: 0,
@@ -1197,7 +1205,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       if (typeof projectId !== 'string') return refusedBadArgument('prefs set');
       const parsed = parsePreferenceChanges(changes);
       if (typeof parsed === 'string') {
-        return refusedPreferences(`\`devteam prefs set\` was refused: ${parsed}`);
+        return refusedPreferences(tx('dialog.app.refusedWith', { command: 'devteam prefs set', reason: parsed }));
       }
       const resolved = await resolveProject(projectId);
       if (!('path' in resolved)) return resolved;
@@ -1210,7 +1218,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       const stranger = parsed.find((change) => !known.has(change.key));
       if (stranger !== undefined) {
         return refusedPreferences(
-          `\`${stranger.key}\` is not a preference store version ${listing.data.version} declares.`,
+          tx('dialog.app.strangerKey', { key: stranger.key, version: String(listing.data.version) }),
         );
       }
 
@@ -1218,7 +1226,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
         (change) => change.action === 'set' && CONSENT_KEYS.has(change.key) && change.value === true,
       );
       if (consenting.length > 0 && !(await confirmConsent(consenting.map((change) => change.key), deps.dialogIcon ?? null))) {
-        return refusedPreferences('Turning on a consent setting was not confirmed, so nothing was saved.');
+        return refusedPreferences(tx('dialog.app.consentUnconfirmed'));
       }
 
       const started = Date.now();
@@ -1266,7 +1274,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     const listing = await pluginList(ctx, path);
     if (!listing.ok) return listing;
     const plugin = listing.data.plugins.find((entry) => entry.name === name);
-    if (plugin === undefined) return refusedPlugin(command, `\`${name}\` is not a plugin this project's \`plugin list\` returned.`);
+    if (plugin === undefined) return refusedPlugin(command, tx('dialog.app.notPlugin', { name }));
     return { plugin };
   }
 
@@ -1275,7 +1283,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     const resolved = await resolveProject(projectId);
     if (!('path' in resolved)) return resolved;
     const ctx = await context();
-    if (ctx === null) return NO_CLI;
+    if (ctx === null) return noCli();
     return pluginList(ctx, resolved.path);
   });
 
@@ -1322,7 +1330,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
           return refusedPlugin('plugin config set', `\`${change.key}\` is not a setting \`${name}\` declares.`);
         }
         if (!isEditable(field)) {
-          return refusedPlugin('plugin config set', `\`${change.key}\` is a ${field.type} setting this app cannot edit.`);
+          return refusedPlugin('plugin config set', tx('dialog.app.pluginCannotEdit', { key: change.key, type: String(field.type) }));
         }
         if (change.action === 'set') {
           const problem = pluginValueProblem(field, change.value);
@@ -1378,7 +1386,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     const resolved = await integrationProject(projectId);
     if (!('path' in resolved)) return resolved;
     const ctx = await context();
-    if (ctx === null) return NO_CLI;
+    if (ctx === null) return noCli();
     return integrationList(ctx, resolved.path);
   });
 
@@ -1393,7 +1401,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     ): Promise<OperationResult<IntegrationConnectReport>> => {
       if (typeof name !== 'string') return refusedBadArgument('integration connect');
       const problem = integrationFieldsProblem(fields) ?? integrationTokenProblem(token);
-      if (problem !== null) return refusedRequest('integration connect', `\`devteam integration connect\` was refused: ${problem}`);
+      if (problem !== null) return refusedRequest('integration connect', tx('dialog.app.refusedWith', { command: 'devteam integration connect', reason: problem }));
       const resolved = await integrationProject(projectId);
       if (!('path' in resolved)) return resolved;
       const gated = await gatedContext('integration connect');
@@ -1469,7 +1477,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       const resolved = await integrationProject(projectId);
       if (!('path' in resolved)) return resolved;
       const ctx = await context();
-      if (ctx === null) return NO_CLI;
+      if (ctx === null) return noCli();
       return integrationResources(ctx, resolved.path, name, kind);
     },
   );
@@ -1484,7 +1492,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     const resolved = await resolveProject(projectId);
     if (!('path' in resolved)) return resolved;
     const ctx = await context();
-    if (ctx === null) return NO_CLI;
+    if (ctx === null) return noCli();
     return credentialsLocalShow(ctx, resolved.path);
   });
 
@@ -1502,10 +1510,10 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     async (_event, projectId: unknown, expectHash: unknown, ops: unknown): Promise<OperationResult<CredentialsLocalView>> => {
       if (typeof projectId !== 'string') return refusedBadArgument('cred local patch');
       if (typeof expectHash !== 'string' || !CREDENTIALS_HASH.test(expectHash)) {
-        return refusedRequest('cred local patch', '`devteam cred local patch` was refused: the expected hash is 64 hex characters');
+        return refusedRequest('cred local patch', tx('dialog.app.refusedWith', { command: 'devteam cred local patch', reason: tx('dialog.app.credHash') }));
       }
       if (!isCredentialsOps(ops)) {
-        return refusedRequest('cred local patch', `\`devteam cred local patch\` was refused: ${credentialsOpsProblem(ops) ?? 'invalid edits'}`);
+        return refusedRequest('cred local patch', tx('dialog.app.refusedWith', { command: 'devteam cred local patch', reason: credentialsOpsProblem(ops) ?? tx('dialog.app.credInvalidEdits') }));
       }
       const resolved = await resolveProject(projectId);
       if (!('path' in resolved)) return resolved;
@@ -1531,7 +1539,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     async (_event, projectId: unknown, pointers: unknown): Promise<OperationResult<CredentialsSecureReport>> => {
       if (typeof projectId !== 'string') return refusedBadArgument('cred local secure');
       if (!Array.isArray(pointers) || pointers.length === 0 || pointers.length > CREDENTIALS_MAX_SECURE_POINTERS || pointers.some((pointer) => credentialsPointerProblem(pointer) !== null)) {
-        return refusedRequest('cred local secure', '`devteam cred local secure` was refused: the pointers are invalid');
+        return refusedRequest('cred local secure', tx('dialog.app.refusedWith', { command: 'devteam cred local secure', reason: tx('dialog.app.credPointers') }));
       }
       const resolved = await resolveProject(projectId);
       if (!('path' in resolved)) return resolved;
@@ -1548,20 +1556,20 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     async (_event, projectId: unknown, expectHash: unknown, pointer: unknown): Promise<OperationResult<CredentialsSecretCopied>> => {
       if (typeof projectId !== 'string') return refusedBadArgument('cred local copy-value');
       if (typeof expectHash !== 'string' || !CREDENTIALS_HASH.test(expectHash) || typeof pointer !== 'string') {
-        return refusedRequest('cred local copy-value', '`devteam cred local copy-value` was refused: invalid request');
+        return refusedRequest('cred local copy-value', tx('dialog.app.refusedWith', { command: 'devteam cred local copy-value', reason: tx('dialog.app.credInvalidRequest') }));
       }
       const clipboard = deps.secretClipboard;
-      if (clipboard === undefined) return refusedRequest('cred local copy-value', 'This build cannot copy secrets.');
+      if (clipboard === undefined) return refusedRequest('cred local copy-value', tx('dialog.app.noCopySecrets'));
       const resolved = await resolveProject(projectId);
       if (!('path' in resolved)) return resolved;
       const ctx = await context();
-      if (ctx === null) return NO_CLI;
+      if (ctx === null) return noCli();
       const result = await credentialsLocalCopyValue(ctx, resolved.path, pointer, expectHash);
       if (!result.ok) return result;
       try {
         await clipboard.copy(result.data.value);
       } catch {
-        return refusedRequest('cred local copy-value', 'The clipboard refused the value.');
+        return refusedRequest('cred local copy-value', tx('dialog.app.clipboardRefused'));
       }
       // Built field by field: nothing else from the CLI's answer (its stderr `notice`) goes back.
       return {
@@ -1576,17 +1584,17 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
 
   handle(CHANNELS.pickProjectPath, async (_event, projectId: unknown, picker: unknown): Promise<ProjectPathPick> => {
     if (typeof projectId !== 'string' || (picker !== 'directory' && picker !== 'file')) {
-      return { picked: false, refused: 'That request was not a project and a picker kind this app knows.' };
+      return { picked: false, refused: tx('dialog.app.pickerRequest') };
     }
     const resolved = await resolveProject(projectId);
     if (!('path' in resolved)) {
-      return { picked: false, refused: resolved.ok ? 'That project could not be resolved.' : resolved.message };
+      return { picked: false, refused: resolved.ok ? tx('dialog.app.projectUnresolved') : resolved.message };
     }
     const root = await realpath(resolved.path).catch(() => null);
-    if (root === null) return { picked: false, refused: 'The project folder could not be found on disk.' };
+    if (root === null) return { picked: false, refused: tx('dialog.folderNotOnDisk') };
     const dir = picker === 'directory';
     const chosen = await dialog.showOpenDialog({
-      title: dir ? 'Choose a source directory' : 'Choose a file',
+      title: dir ? tx('dialog.app.chooseDirectory') : tx('dialog.app.chooseFile'),
       defaultPath: root,
       properties: dir ? ['openDirectory', 'dontAddToRecent'] : ['openFile', 'dontAddToRecent'],
     });
@@ -1611,7 +1619,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       const found = await findPlugin(gated.ctx, resolved.path, name, 'plugin run');
       if (!('plugin' in found)) return found;
       const action = found.plugin.actions.find((entry) => entry.id === actionId);
-      if (action === undefined) return refusedPlugin('plugin run', `\`${name}\` declares no action \`${actionId}\`.`);
+      if (action === undefined) return refusedPlugin('plugin run', tx('dialog.app.pluginNoAction', { name, action: actionId }));
       return pluginRun(gated.ctx, resolved.path, name, actionId, action.timeout_seconds);
     },
   );
@@ -1666,14 +1674,11 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       const named = names[projectId];
       if (named !== undefined) return named;
       const path = (await projectPaths()).get(projectId);
-      return path !== undefined ? basename(path) : 'a bound project';
+      return path !== undefined ? basename(path) : tx('dialog.app.boundProject');
     },
   };
 }
 
-const CONSENT_LABELS: Readonly<Record<string, string>> = {
-  telemetry: 'anonymous usage telemetry',
-};
 
 /**
  * The user's own yes, asked in a native dialog the renderer cannot draw or answer. Consent
@@ -1683,15 +1688,16 @@ const CONSENT_LABELS: Readonly<Record<string, string>> = {
  * nothing in a bound project (ADR-0071) and `PREFERENCE_RULES` marks it `readonly`.
  */
 async function confirmConsent(keys: readonly string[], icon: NativeImage | null): Promise<boolean> {
-  const names = keys.map((key) => CONSENT_LABELS[key] ?? key).join(' and ');
+  const labels = keys.map((key) => (key === 'telemetry' ? tx('dialog.app.consentTelemetry') : key));
+  const names = labels.reduce((first, second) => tx('dialog.app.consentJoin', { first, second }));
   const { response } = await dialog.showMessageBox({
     ...(icon !== null ? { icon } : {}),
     type: 'question',
-    buttons: ['Turn on', 'Cancel'],
+    buttons: [tx('dialog.app.consentTurnOn'), tx('dialog.cancel')],
     defaultId: 1,
     cancelId: 1,
-    message: `Turn on ${names} for this project?`,
-    detail: 'This is an opt-in setting. You can turn it off again from the project settings at any time.',
+    message: tx('dialog.app.consentMessage', { names }),
+    detail: tx('dialog.app.consentDetail'),
   });
   return response === 0;
 }

@@ -44,6 +44,7 @@ import { createWorkflowThumbnail } from './workflowThumbnail.js';
 import { WorkflowSupervisor } from './workflowSupervisor.js';
 import { StoreGcScheduler, readStoreGcLastRun, writeStoreGcLastRun } from './storeGc.js';
 import { loginItemOptions, loginItemState, shouldHideOnClose, trayTitle, trayTooltip } from './background.js';
+import { mainTranslator } from './mainTranslator.js';
 import { readSettings, writeBoardSettings, writeOpenAtLogin } from './settings.js';
 import { CHANNELS, CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, type AppIntent, type BackgroundSettings, type CliResolution, type NotificationFeed, type ProjectId } from '../shared/api.js';
 import { ABOUT_CHANNELS, type AboutFactsView, type AboutLinkKind } from '../shared/about.js';
@@ -364,7 +365,7 @@ function showNative(notice: NativeNotice): void {
 async function currentBackgroundSettings(): Promise<BackgroundSettings> {
   const chosen = (await readSettings(app.getPath('userData'))).openAtLogin;
   const os = app.getLoginItemSettings(loginItemOptions(process.platform));
-  return loginItemState(chosen, os, process.platform, app.isPackaged);
+  return loginItemState(chosen, os, process.platform, app.isPackaged, await mainTranslator());
 }
 
 async function setOpenAtLogin(enabled: boolean): Promise<BackgroundSettings> {

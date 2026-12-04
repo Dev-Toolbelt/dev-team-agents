@@ -1,9 +1,7 @@
 { "areas": {
   "about": ["src/renderer/about/", "src/main/aboutWindow.ts"],
-  "account": ["src/main/accountIpc.ts"],
   "board": ["src/renderer/screens/Board", "src/renderer/screens/Canvas.tsx", "src/renderer/screens/CanvasGroup", "src/renderer/screens/CanvasNode", "src/renderer/screens/CanvasOutline", "src/renderer/screens/CanvasToolbar", "src/renderer/cards/", "src/renderer/boardModel.ts", "src/renderer/canvasModel.ts", "src/renderer/taskLinks.ts"],
   "catalog": ["src/renderer/screens/Catalog", "src/renderer/screens/Skills"],
-  "dialog": ["src/main/ipc.ts", "src/main/dockerIpc.ts", "src/main/gitIpc.ts", "src/main/taskBoardIpc.ts", "src/main/taskGraphIpc.ts", "src/main/workflowIpc.ts", "src/main/projectFolderIpc.ts", "src/main/notificationIpc.ts", "src/main/cliInstaller.ts", "src/main/appUpdater.ts", "src/main/background.ts", "src/main/filePreview.ts", "src/main/firstTaskLauncher.ts", "src/main/machineFix.ts", "src/main/taskBoard.ts", "src/main/taskGraph.ts", "src/main/workflowPreview.ts", "src/main/workflowSupervisor.ts"],
   "git": ["src/renderer/git/", "src/renderer/docker/", "src/renderer/screens/ProjectGit", "src/renderer/screens/ProjectDockerEnvironment"],
   "integrations": ["src/renderer/credentials/", "src/renderer/integrations/", "src/renderer/plugins/", "src/renderer/screens/Integrations", "src/renderer/screens/ProjectPlugins"],
   "menu": ["src/main/index.ts"],

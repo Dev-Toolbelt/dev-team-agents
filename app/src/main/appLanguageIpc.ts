@@ -12,6 +12,7 @@
 
 import { app, BrowserWindow, ipcMain } from 'electron';
 
+import { mainTranslator, setMainLanguageSource } from './mainTranslator.js';
 import { isTrustedSender, trustedHandler, type RendererTarget } from './security.js';
 import { readSettings, writeAppLanguage } from './settings.js';
 
@@ -50,7 +51,12 @@ function stateFor(choice: AppLanguageChoice): AppLanguageState {
   };
 }
 
+/** The accessor every main-process message goes through; see `mainTranslator.ts`. */
+export { mainTranslator };
+
 export function registerAppLanguageIpc(deps: AppLanguageIpcDeps): void {
+  setMainLanguageSource({ userDataDir: deps.userDataDir, systemLanguages: () => app.getPreferredSystemLanguages() });
+  void mainTranslator();
   const refuse = (current: AppLanguageChoice, key: MessageKey): AppLanguageAnswer => ({
     ok: false,
     message: createTranslator(stateFor(current).resolved)(key),
@@ -76,6 +82,7 @@ export function registerAppLanguageIpc(deps: AppLanguageIpcDeps): void {
         return refuse(current, 'preferences.appLanguage.saveFailed');
       }
       const state = stateFor(choice);
+      void mainTranslator();
       for (const window of BrowserWindow.getAllWindows()) {
         if (!window.isDestroyed()) window.webContents.send(CHANNELS.appLanguageChanged, state);
       }

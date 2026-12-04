@@ -15,6 +15,7 @@
  */
 
 import type { StreamEnd, StreamHandle } from '../cli/stream.js';
+import { currentMainTranslator } from './mainTranslator.js';
 import { TaskStreamRefused, type TaskWatchEvent } from '../cli/operations.js';
 import type {
   BoardFeed,
@@ -153,7 +154,7 @@ export class TaskBoard {
       this.deps.log?.(`task board: refresh failed: ${result.message}`);
       return { ...this.snapshot(), refreshError: result.message };
     } else {
-      return { ...this.snapshot(), refreshError: 'the task list could not be read' };
+      return { ...this.snapshot(), refreshError: currentMainTranslator()('dialog.board.refreshUnreadable') };
     }
     return this.snapshot();
   }
@@ -192,10 +193,10 @@ export class TaskBoard {
     } catch (error) {
       if (current() && error instanceof TaskStreamRefused) {
         // Deterministic: the same argv is refused on every retry, so do not loop.
-        this.set({ status: 'unavailable', detail: `The task stream could not be started: ${error.message}.` });
+        this.set({ status: 'unavailable', detail: currentMainTranslator()('dialog.board.streamRefused', { reason: error.message }) });
         return;
       }
-      if (current()) this.scheduleRetry(`the task stream could not start: ${String(error)}`);
+      if (current()) this.scheduleRetry(currentMainTranslator()('dialog.board.streamCouldNotStart', { detail: String(error) }));
       return;
     } finally {
       if (generation === this.generation) this.spawning = false;
@@ -205,7 +206,7 @@ export class TaskBoard {
       return;
     }
     if (handle === null) {
-      this.set({ status: 'unavailable', detail: 'No devteam CLI was found, so there is nothing to watch.' });
+      this.set({ status: 'unavailable', detail: currentMainTranslator()('dialog.board.streamNoCli') });
       return;
     }
     this.handle = handle;
@@ -260,17 +261,21 @@ export class TaskBoard {
     this.incoming = null;
     if (this.stopped) return;
     if (end.kind === 'exited' && end.code === 3) {
-      const reason = this.streamError ?? lastLine(end.stderr) ?? 'environment error (exit 3)';
-      this.set({ status: 'unavailable', detail: `devteam could not watch tasks: ${reason}` });
+      const t = currentMainTranslator();
+      const reason = this.streamError ?? lastLine(end.stderr) ?? t('dialog.board.streamEnvError');
+      this.set({ status: 'unavailable', detail: t('dialog.board.streamWatchFailed', { reason }) });
       return;
     }
-    const said = this.streamError === null ? '' : `: ${this.streamError}`;
+    const t = currentMainTranslator();
+    const code = String(end.kind === 'exited' ? (end.code ?? end.signal ?? '?') : '');
     const why =
       end.kind === 'exited'
-        ? `the task stream stopped (exit ${end.code ?? end.signal ?? '?'})${said}`
+        ? this.streamError === null
+          ? t('dialog.board.streamStopped', { code })
+          : t('dialog.board.streamStoppedWith', { code, reason: this.streamError })
         : end.kind === 'protocol'
-          ? `the task stream sent something unexpected: ${end.detail}`
-          : `the task stream could not start: ${end.detail}`;
+          ? t('dialog.board.streamUnexpected', { detail: end.detail })
+          : t('dialog.board.streamCouldNotStart', { detail: end.detail });
     this.scheduleRetry(why);
   }
 
@@ -278,7 +283,7 @@ export class TaskBoard {
     if (this.stopped) return;
     const delay = this.backoff;
     this.backoff = Math.min(this.backoff * 2, BOARD_BACKOFF_MAX_MS);
-    this.set({ status: 'retrying', detail: `${detail}. Retrying in ${Math.round(delay / 1000)} s.` });
+    this.set({ status: 'retrying', detail: currentMainTranslator()('dialog.board.retrying', { detail, seconds: Math.round(delay / 1000) }) });
     this.clearRetry();
     this.retryTimer = this.setTimer(() => {
       this.retryTimer = null;

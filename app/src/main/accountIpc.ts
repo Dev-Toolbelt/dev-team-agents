@@ -47,29 +47,34 @@ import {
   type OperationResult,
 } from '../shared/api.js';
 import { createAvatarLoader } from './accountAvatar.js';
+import { mainTranslator } from './mainTranslator.js';
 
 type Failure = Extract<OperationResult<never>, { ok: false }>;
 
-function refusedArgument(command: string): Failure {
+async function refusedArgument(command: string): Promise<Failure> {
+  const t = await mainTranslator();
   return {
     ok: false,
     kind: 'refused',
-    message: `\`devteam ${command}\` was not given an argument this app recognises.`,
+    message: t('dialog.argumentRefused', { command: `devteam ${command}` }),
     exitCode: null,
     command: `devteam ${command}`,
     durationMs: 0,
   };
 }
 
-const NO_CLI: Failure = {
-  ok: false,
-  kind: 'unavailable',
-  message: 'No `devteam` CLI was found on this host.',
-  hint: 'Install it with the devteam installer, or point the app at one with DEVTEAM_CLI_PATH.',
-  exitCode: null,
-  command: 'devteam',
-  durationMs: 0,
-};
+async function noCli(): Promise<Failure> {
+  const t = await mainTranslator();
+  return {
+    ok: false,
+    kind: 'unavailable',
+    message: t('dialog.cliMissing'),
+    hint: t('dialog.cliMissingHint'),
+    exitCode: null,
+    command: 'devteam',
+    durationMs: 0,
+  };
+}
 
 /**
  * The one password sign-up in flight, as two CLI runs: `start` sends the confirmation code
@@ -96,7 +101,7 @@ export class SignUpFlow {
       return {
         ok: false,
         kind: 'refused',
-        message: 'A newer sign-up replaced this one.',
+        message: (await mainTranslator())('account.main.signUpReplaced'),
         exitCode: null,
         command: 'devteam auth login',
         durationMs: 0,
@@ -112,7 +117,7 @@ export class SignUpFlow {
       return {
         ok: false,
         kind: 'refused',
-        message: 'No sign-up is waiting for a code. Start again.',
+        message: (await mainTranslator())('account.main.signUpWaiting'),
         exitCode: null,
         command: 'devteam auth login',
         durationMs: 0,
@@ -147,7 +152,7 @@ export function registerAccountIpc(deps: AccountIpcDeps): { readonly signUp: Sig
   /** Resolve the CLI, then run `call` with it; `NO_CLI` when none was found. */
   async function withCli<T>(call: (ctx: CliContext) => Promise<OperationResult<T>>): Promise<OperationResult<T>> {
     const ctx = await deps.context();
-    return ctx === null ? NO_CLI : call(ctx);
+    return ctx === null ? noCli() : call(ctx);
   }
 
   /**
@@ -165,7 +170,7 @@ export function registerAccountIpc(deps: AccountIpcDeps): { readonly signUp: Sig
       return {
         ok: false,
         kind: 'refused',
-        message: 'This is already in progress.',
+        message: (await mainTranslator())('account.main.inProgress'),
         exitCode: null,
         command: `devteam ${command}`,
         durationMs: 0,

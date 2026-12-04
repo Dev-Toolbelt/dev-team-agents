@@ -18,6 +18,9 @@
 
 import { BrowserWindow, dialog, shell, type NativeImage } from 'electron';
 
+import { englishTranslator, mainTranslator } from './mainTranslator.js';
+import type { Translate } from '../shared/i18n/index.js';
+
 import {
   GIT_PR_STATES,
   GIT_QUERY_MAX,
@@ -57,15 +60,17 @@ import {
 
 type Failure = Extract<OperationResult<never>, { ok: false }>;
 
-const NO_CLI: Failure = {
-  ok: false,
-  kind: 'unavailable',
-  message: 'No `devteam` CLI was found on this host.',
-  hint: 'Install it with the devteam installer, or point the app at one with DEVTEAM_CLI_PATH.',
-  exitCode: null,
-  command: 'devteam',
-  durationMs: 0,
-};
+function noCli(t: Translate): Failure {
+  return {
+    ok: false,
+    kind: 'unavailable',
+    message: t('dialog.cliMissing'),
+    hint: t('dialog.cliMissingHint'),
+    exitCode: null,
+    command: 'devteam',
+    durationMs: 0,
+  };
+}
 
 function refusal(command: string, message: string, reason?: string): Failure {
   return {
@@ -179,41 +184,46 @@ export function cleanupSelectionProblem(preview: GitCleanup | undefined, raw: un
 }
 
 /** What deleting a worktree destroys beyond its tracked files, read from the preview main parsed itself. */
-function worktreeImpact(worktree: GitCleanupWorktree | undefined, branches: readonly string[]): string {
+function worktreeImpact(worktree: GitCleanupWorktree | undefined, branches: readonly string[], t: Translate): string {
   if (worktree === undefined) return '';
   const notes: string[] = [];
   const files = worktree.ignored_files ?? [];
   const count = worktree.ignored_count ?? 0;
-  if (files.length > 0) notes.push(`includes ${count > files.length ? count : files.length} ignored files (e.g. ${files.slice(0, 3).join(', ')})`);
-  else if (worktree.ignored_truncated === true) notes.push('ignored files could not be listed; any present will be deleted');
-  else if (count > 0) notes.push(`includes ${count} ignored files`);
+  if (files.length > 0) {
+    notes.push(t('dialog.git.impact.ignoredExamples', { count: count > files.length ? count : files.length, examples: files.slice(0, 3).join(', ') }));
+  } else if (worktree.ignored_truncated === true) notes.push(t('dialog.git.impact.ignoredUnlisted'));
+  else if (count > 0) notes.push(t('dialog.git.impact.ignored', { count }));
   const nested = worktree.ignored_nested_repos ?? [];
-  if (nested.length > 0) notes.push(`contains nested git repositories (${nested.slice(0, 3).join(', ')})`);
-  if (branches.length > 0) notes.push(`its branch ${branches.join(', ')} is deleted with it`);
+  if (nested.length > 0) notes.push(t('dialog.git.impact.nested', { repos: nested.slice(0, 3).join(', ') }));
+  if (branches.length > 0) notes.push(t('dialog.git.impact.branch', { branches: branches.join(', ') }));
   return notes.length === 0 ? '' : ` (${notes.join('; ')})`;
 }
 
 /** The cleanup dialog: exactly the local branches, remote branches and worktrees the confirmed selection will remove. */
-export function cleanupDialog(selection: GitCleanupSelection, preview?: GitCleanup): MessageBoxSpec {
+export function cleanupDialog(selection: GitCleanupSelection, preview?: GitCleanup, t: Translate = englishTranslator): MessageBoxSpec {
   const total = selection.branches.length + selection.remote.length + selection.worktrees.length;
   const parts: string[] = [];
-  if (selection.branches.length > 0) parts.push(`Local branches (${selection.branches.length}):\n${listed(selection.branches, 10)}`);
-  if (selection.remote.length > 0) parts.push(`Remote branches (${selection.remote.length}), deleted on the remote:\n${listed(selection.remote, 10)}`);
+  if (selection.branches.length > 0) {
+    parts.push(t('dialog.git.cleanup.local', { count: selection.branches.length, list: listed(selection.branches, 10, t) }));
+  }
+  if (selection.remote.length > 0) {
+    parts.push(t('dialog.git.cleanup.remote', { count: selection.remote.length, list: listed(selection.remote, 10, t) }));
+  }
   if (selection.worktrees.length > 0) {
     const lines = selection.worktrees.map((path) => {
       const entry = preview?.worktrees.find((worktree) => worktree.path === path);
       const linked = preview?.branches.filter((branch) => branch.worktree === path && selection.branches.includes(branch.name)).map((branch) => branch.name) ?? [];
-      return `${plain(path)}${worktreeImpact(entry, linked)}`;
+      return `${plain(path)}${worktreeImpact(entry, linked, t)}`;
     });
-    const generic = preview === undefined ? '\n\nIgnored files inside these worktrees are deleted with them.' : '';
-    parts.push(`Worktrees (${selection.worktrees.length}):\n${listed(lines, 10)}${generic}`);
+    const generic = preview === undefined ? `\n\n${t('dialog.git.cleanup.ignoredWarning')}` : '';
+    parts.push(t('dialog.git.cleanup.worktrees', { count: selection.worktrees.length, list: `${listed(lines, 10, t)}${generic}` }));
   }
   return {
     type: 'warning',
-    title: 'Clean up Git',
-    message: `Delete ${total} ${total === 1 ? 'item' : 'items'}?`,
-    detail: `${parts.join('\n\n')}\n\nThis cannot be undone from the app.`,
-    buttons: ['Delete', 'Cancel'],
+    title: t('dialog.git.cleanup.title'),
+    message: t('dialog.git.cleanup.message', { count: total }),
+    detail: `${parts.join('\n\n')}\n\n${t('dialog.git.cleanup.final')}`,
+    buttons: [t('dialog.git.cleanup.confirm'), t('dialog.cancel')],
     defaultId: 1,
     cancelId: 1,
   };
@@ -289,12 +299,12 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
 
   async function target(projectId: unknown, command: string): Promise<{ id: string; ctx: CliContext; root: string } | Failure> {
     if (typeof projectId !== 'string' || projectId === '' || projectId.length > 128) {
-      return refusal(command, `\`devteam git ${command}\` was not given an argument this app recognises.`);
+      return refusal(command, (await mainTranslator())('dialog.argumentRefused', { command: `devteam git ${command}` }));
     }
     const resolved = await deps.resolveProject(projectId);
-    if (!('path' in resolved)) return resolved.ok ? NO_CLI : resolved;
+    if (!('path' in resolved)) return resolved.ok ? noCli(await mainTranslator()) : resolved;
     const ctx = await deps.context();
-    if (ctx === null) return NO_CLI;
+    if (ctx === null) return noCli(await mainTranslator());
     return { id: projectId, ctx, root: resolved.path };
   }
 
@@ -309,14 +319,14 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
   /** The listed, non-prunable worktree path for `raw`; one reload on a miss. */
   async function worktreePath(found: Found, raw: unknown, command: string): Promise<string | Failure> {
     const wanted = plainString(raw, MAX_PATH);
-    if (wanted === null) return refusal(command, `\`devteam git ${command}\` was not given a worktree this app recognises.`);
+    if (wanted === null) return refusal(command, (await mainTranslator())('dialog.git.worktreeArgument', { command: `devteam git ${command}` }));
     const listed = (): boolean =>
       of(found.id).worktrees?.worktrees.some((entry) => entry.path === wanted && !entry.prunable) === true;
     if (listed()) return wanted;
     const reloaded = await loadWorktrees(found);
     if (!reloaded.ok) return reloaded;
     if (listed()) return wanted;
-    return refusal(command, 'That worktree is not one of this project\'s worktrees. Refresh the tab.', 'unknown_worktree');
+    return refusal(command, (await mainTranslator())('dialog.git.notWorktree'), 'unknown_worktree');
   }
 
   return {
@@ -351,31 +361,32 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
       if ('ok' in found) return found;
       const path = await worktreePath(found, worktree, 'log');
       if (typeof path !== 'string') return path;
+      const t = await mainTranslator();
       if (request === null || typeof request !== 'object' || Array.isArray(request)) {
-        return refusal('log', '`devteam git log` was not given an argument this app recognises.');
+        return refusal('log', t('dialog.argumentRefused', { command: 'devteam git log' }));
       }
       const raw = request as Partial<Record<keyof GitLogRequest, unknown>>;
       const skip = raw.skip;
       if (typeof skip !== 'number' || !Number.isInteger(skip) || skip < 0 || skip > MAX_SKIP) {
-        return refusal('log', 'A log offset is a non-negative whole number.');
+        return refusal('log', t('dialog.git.logOffset'));
       }
       const checked: { ref?: string; tip?: string; skip: number; query?: string } = { skip };
       if (raw.ref !== undefined) {
         const ref = plainString(raw.ref, MAX_REF);
         const branches = of(found.id).branches.get(path);
-        if (ref === null) return refusal('log', 'That is not a branch name.');
-        if (branches === undefined) return refusal('log', 'Refresh the tab first: the branches of this worktree have not been read yet.', 'unknown_ref');
-        if (!knownRefs(branches).has(ref)) return refusal('log', 'That is not a branch of this repository. Refresh the tab.', 'unknown_ref');
+        if (ref === null) return refusal('log', t('dialog.git.notBranchName'));
+        if (branches === undefined) return refusal('log', t('dialog.git.branchesNotRead'), 'unknown_ref');
+        if (!knownRefs(branches).has(ref)) return refusal('log', t('dialog.git.notBranch'), 'unknown_ref');
         checked.ref = ref;
       }
       if (raw.tip !== undefined) {
         const tip = validSha(raw.tip);
-        if (tip === null) return refusal('log', 'A tip is a full 40- or 64-character commit hash.');
+        if (tip === null) return refusal('log', t('dialog.git.tipHash'));
         checked.tip = tip;
       }
       if (raw.query !== undefined) {
         const query = normalizeQuery(raw.query);
-        if (query === null) return refusal('log', `A search is 1 to ${GIT_QUERY_MAX} characters, without control characters.`);
+        if (query === null) return refusal('log', t('dialog.git.search', { max: GIT_QUERY_MAX }));
         checked.query = query;
       }
       return gitLog(found.ctx, found.root, path, checked);
@@ -385,7 +396,7 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
       const found = await target(projectId, 'commit');
       if ('ok' in found) return found;
       const checked = validSha(sha);
-      if (checked === null) return refusal('commit', 'A commit is named by its full 40- or 64-character hash.');
+      if (checked === null) return refusal('commit', (await mainTranslator())('dialog.git.commitHash'));
       const result = await gitCommit(found.ctx, found.root, checked);
       if (result.ok) {
         remember(of(found.id).commits, checked, new Set(result.data.files.map((file) => file.path)), MAX_COMMITS_KEPT);
@@ -396,10 +407,11 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
     async diff(projectId, worktree, targetRaw, path) {
       const found = await target(projectId, 'diff');
       if ('ok' in found) return found;
+      const t = await mainTranslator();
       const file = plainString(path, MAX_PATH);
-      if (file === null) return refusal('diff', 'That is not a file path this app recognises.');
+      if (file === null) return refusal('diff', t('dialog.git.notFilePath'));
       if (targetRaw === null || typeof targetRaw !== 'object' || Array.isArray(targetRaw)) {
-        return refusal('diff', '`devteam git diff` was not given an argument this app recognises.');
+        return refusal('diff', t('dialog.argumentRefused', { command: 'devteam git diff' }));
       }
       const raw = targetRaw as { kind?: unknown; sha?: unknown };
       const worktreeOrFailure = await worktreePath(found, worktree, 'diff');
@@ -407,18 +419,18 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
       let diffTarget: GitDiffTarget;
       if (raw.kind === 'commit') {
         const sha = validSha(raw.sha);
-        if (sha === null) return refusal('diff', 'A commit is named by its full 40- or 64-character hash.');
+        if (sha === null) return refusal('diff', t('dialog.git.commitHash'));
         const files = of(found.id).commits.get(sha);
-        if (files === undefined) return refusal('diff', 'Open the commit first: its file list has not been read yet.', 'unknown_file');
-        if (!files.has(file)) return refusal('diff', 'That file is not part of this commit.', 'unknown_file');
+        if (files === undefined) return refusal('diff', t('dialog.git.openCommitFirst'), 'unknown_file');
+        if (!files.has(file)) return refusal('diff', t('dialog.git.notInCommit'), 'unknown_file');
         diffTarget = { kind: 'commit', sha };
       } else if (raw.kind === 'staged' || raw.kind === 'unstaged') {
         const status = of(found.id).status.get(worktreeOrFailure);
-        if (status === undefined) return refusal('diff', 'Refresh the tab first: the changes of this worktree have not been read yet.', 'unknown_file');
-        if (!diffablePaths(status, raw.kind).has(file)) return refusal('diff', 'That file is not in the changes list. Refresh the tab.', 'unknown_file');
+        if (status === undefined) return refusal('diff', t('dialog.git.changesNotRead'), 'unknown_file');
+        if (!diffablePaths(status, raw.kind).has(file)) return refusal('diff', t('dialog.git.notInChanges'), 'unknown_file');
         diffTarget = { kind: raw.kind };
       } else {
-        return refusal('diff', '`devteam git diff` was not given an argument this app recognises.');
+        return refusal('diff', t('dialog.argumentRefused', { command: 'devteam git diff' }));
       }
       return gitDiff(found.ctx, found.root, worktreeOrFailure, diffTarget, file);
     },
@@ -427,7 +439,7 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
       const found = await target(projectId, 'prs');
       if ('ok' in found) return found;
       if (typeof state !== 'string' || !(GIT_PR_STATES as readonly string[]).includes(state)) {
-        return refusal('prs', 'A pull request state is open, closed, merged or all.');
+        return refusal('prs', (await mainTranslator())('dialog.git.prState'));
       }
       const result = await gitPrs(found.ctx, found.root, state as (typeof GIT_PR_STATES)[number]);
       if (result.ok) of(found.id).prs = result.data;
@@ -449,9 +461,10 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
     },
 
     async cleanupApply(projectId, selection) {
+      const t = await mainTranslator();
       const refuse = (why: string): Failure => {
         deps.log?.(`git cleanup refused: ${why}`);
-        return refusal('cleanup', 'That cleanup was not run. Review the preview again.', 'cleanup_refused');
+        return refusal('cleanup', t('dialog.git.cleanupNotRun'), 'cleanup_refused');
       };
       if (!deps.appWindowFocused()) return refuse('app window not focused');
       const found = await target(projectId, 'cleanup');
@@ -462,7 +475,7 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
       cleaning.add(found.id);
       try {
         // Main owns the question: only the affirmative button of this dialog runs the cleanup.
-        if ((await deps.showMessageBox(cleanupDialog(checked.selection, of(found.id).previews?.get(checked.selection.digest)))).response !== 0) return refuse('declined in the confirmation dialog');
+        if ((await deps.showMessageBox(cleanupDialog(checked.selection, of(found.id).previews?.get(checked.selection.digest), t))).response !== 0) return refuse('declined in the confirmation dialog');
         const result = await gitCleanupApply(found.ctx, found.root, checked.selection);
         // The digest names a preview that no longer holds, whatever the answer was.
         of(found.id).cleanup = undefined;
@@ -475,9 +488,10 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
     },
 
     async openPr(projectId, number) {
+      const t = await mainTranslator();
       const refuse = (why: string): GitOpenPrAnswer => {
         deps.log?.(`git pr link refused: ${why}`);
-        return { ok: false, message: 'That link could not be opened.' };
+        return { ok: false, message: t('dialog.linkRefused') };
       };
       if (!deps.appWindowFocused()) return refuse('app window not focused');
       const found = await target(projectId, 'prs');
@@ -496,14 +510,14 @@ export function createGitHandlers(deps: GitIpcDeps): GitHandlers {
       }
       if (!mayOpen()) {
         deps.log?.('git pr link refused: rate limited');
-        return { ok: false, message: 'Links are opening too fast. Wait a moment and try again.' };
+        return { ok: false, message: t('dialog.linkRateLimited') };
       }
       try {
         await deps.openExternal(verdict.canonical);
         deps.log?.(`git pr link opened: github_pr on ${verdict.host}`);
         return { ok: true };
       } catch {
-        return { ok: false, message: 'The browser could not be opened.' };
+        return { ok: false, message: t('dialog.browserFailed') };
       }
     },
   };
