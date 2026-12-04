@@ -474,7 +474,9 @@ describe('Project kanban', () => {
 
   it('shows the project name without its path', async () => {
     await openKanban();
-    expect(screen.getByRole('heading', { level: 3, name: 'storefront' })).toBeInTheDocument();
+    // The project name is the last crumb of the page heading; there is no heading of its own.
+    expect(screen.getByRole('heading', { level: 2, name: /^Task board\s*storefront$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3, name: 'storefront' })).not.toBeInTheDocument();
     expect(screen.queryByText('/repo/storefront')).not.toBeInTheDocument();
   });
 
@@ -530,8 +532,8 @@ describe('Board tabs', () => {
     await user.click(await card('storefront'));
     expect(order()).toEqual(['Overview', 'storefront', 'billing']);
     expect(screen.getByRole('tab', { name: 'storefront' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('heading', { name: 'storefront' })).toBeVisible();
-    expect(screen.queryByRole('heading', { name: 'billing' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Task board\s*storefront$/ })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: /billing/ })).not.toBeInTheDocument();
   });
 
   it('keeps a kanban filter when switching tabs and back', async () => {

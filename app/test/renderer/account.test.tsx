@@ -43,6 +43,12 @@ function mountGate(bridge: DevteamBridge) {
 const checkReturning = (state: AuthState) =>
   vi.fn(() => Promise.resolve(ok(state, { outcome: state.entitled ? 'success' : 'findings' })));
 
+/**
+ * The Account page is drawn after the tabs, which stay mounted (the Board among them, hidden by CSS
+ * that jsdom does not apply) and carry their own way back: the page's is the last one in the tree.
+ */
+const accountBack = () => screen.getAllByRole('button', { name: /back to projects/i }).at(-1)!;
+
 describe('the gate', () => {
   it('shows nothing of the app until the first answer', async () => {
     const pending = deferred<ReturnType<typeof ok<AuthState>>>();
@@ -1057,8 +1063,8 @@ describe('the shell', () => {
     await user.click(avatar);
     expect(await screen.findByRole('heading', { level: 2, name: 'Ana Souza' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Account' })).not.toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Back' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /back to projects/i }));
+    expect(screen.getAllByRole('navigation', { name: 'Back' }).at(-1)).toBeInTheDocument();
+    await user.click(accountBack());
     expect(screen.queryByRole('heading', { level: 2, name: 'Ana Souza' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Projects' })).toBeInTheDocument();
   });
@@ -1081,7 +1087,7 @@ describe('the shell', () => {
     await user.click(avatar);
     const heading = await screen.findByRole('heading', { level: 2, name: 'Ana Souza' });
     await waitFor(() => expect(heading).toHaveFocus());
-    await user.click(screen.getByRole('button', { name: /back to projects/i }));
+    await user.click(accountBack());
     await waitFor(() => expect(screen.getByRole('button', { name: /account: ana souza/i })).toHaveFocus());
   });
 
@@ -1108,7 +1114,8 @@ describe('the shell', () => {
     await user.type(await screen.findByLabelText(/^code/i), GOOD_CODE);
     await user.click(screen.getByRole('button', { name: /^sign in$/i }));
     expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'Back' })).not.toBeInTheDocument();
+    // The Account page is gone; its heading is what names it (the Board's own way back stays mounted).
+    expect(screen.queryByRole('heading', { level: 2, name: 'Ana Souza' })).not.toBeInTheDocument();
   });
 
   it('shows no notification bell and no account button before the account is entitled', async () => {
@@ -1134,7 +1141,7 @@ describe('the shell', () => {
     expect(await screen.findByText('Name saved.')).toBeInTheDocument();
     await waitFor(() => expect(authCheck).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('heading', { name: /could not be checked/i })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /back to projects/i }));
+    await user.click(accountBack());
     expect(screen.getByRole('tab', { name: 'Projects' })).toBeInTheDocument();
   });
 
