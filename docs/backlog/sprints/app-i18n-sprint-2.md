@@ -112,10 +112,10 @@ Move every interface text of this area into its catalog module. The task's scope
 **Covers**: S5, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-04 14:07
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 14:24
+**Time spent**: 0d 0h 17m
 
 **Description**:
 Move every interface text of this area into its catalog module. The task's scope is exactly the paths listed under the `integrations` entry of `app/i18n-baseline.json`, including text held in data objects that the completeness lint reports, and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the `integrations` entry from the baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording in one batch per sprint, before the sprint branch is merged.
@@ -132,8 +132,8 @@ Move every interface text of this area into its catalog module. The task's scope
 **Covers**: S6, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 14:24
 **Finished**: —
 **Time spent**: —
 
