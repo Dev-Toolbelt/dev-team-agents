@@ -3,7 +3,7 @@
  * built from. The model and every rule live in `shared/projectFolders.ts`; this file only
  * renders them and saves through the bridge.
  */
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
   Check,
   ChevronRight,
@@ -76,6 +76,11 @@ export function projectCount(t: Translate, count: number): string {
  */
 export function useProjectFolders(boundIds: ReadonlySet<string> | null) {
   const t = useT();
+  // The latest translator: a save outlives the render that queued it.
+  const tRef = useRef(t);
+  useLayoutEffect(() => {
+    tRef.current = t;
+  });
   const [folders, setFolders] = useState<ProjectFolders>(NO_FOLDERS);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [readNonce, setReadNonce] = useState(0);
@@ -111,7 +116,7 @@ export function useProjectFolders(boundIds: ReadonlySet<string> | null) {
   /** A silent change that fails is undone silently too: the user never asked for it. */
   function rollBack(message: string, silent: boolean): void {
     generation.current += 1;
-    failure.current = { message: silent ? t('projects.folders.saveFailedShort') : message, dropped: 0 };
+    failure.current = { message: silent ? tRef.current('projects.folders.saveFailedShort') : message, dropped: 0 };
     latest.current = confirmed.current;
     setFolders(confirmed.current);
     if (silent) return;
@@ -139,7 +144,7 @@ export function useProjectFolders(boundIds: ReadonlySet<string> | null) {
       if (started !== generation.current) {
         failure.current.dropped += 1;
         const { message, dropped } = failure.current;
-        setError(t(dropped === 1 ? 'projects.folders.undoneOne' : 'projects.folders.undoneMany', { message, count: dropped }));
+        setError(tRef.current(dropped === 1 ? 'projects.folders.undoneOne' : 'projects.folders.undoneMany', { message, count: dropped }));
         return;
       }
       try {
@@ -147,7 +152,7 @@ export function useProjectFolders(boundIds: ReadonlySet<string> | null) {
         if (answer.ok) confirmed.current = answer.folders;
         else rollBack(answer.message, silent);
       } catch (reason) {
-        rollBack(t('projects.folders.saveFailed', { reason: String(reason) }), silent);
+        rollBack(tRef.current('projects.folders.saveFailed', { reason: String(reason) }), silent);
       }
     };
     // The terminal `catch` keeps one unexpected throw from poisoning every later save.

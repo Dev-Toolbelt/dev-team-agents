@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FolderSync, Plus, RefreshCw } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -105,9 +105,11 @@ export function Projects({
   const COPY = useCopy();
   // The latest texts, read where an async result lands: a toast follows the language at that moment.
   const tRef = useRef(t);
-  tRef.current = t;
   const copyRef = useRef(COPY);
-  copyRef.current = COPY;
+  useLayoutEffect(() => {
+    tRef.current = t;
+    copyRef.current = COPY;
+  });
   const { state, refreshing, reload: reloadList } = useOperation((): ReturnType<typeof window.devteam.listProjects> => window.devteam.listProjects());
   const [bindOpen, setBindOpen] = useState(false);
   const syncAll = useAction(() => window.devteam.syncAllProjects());

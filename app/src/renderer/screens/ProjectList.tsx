@@ -5,7 +5,7 @@
  * `Projects.tsx` owns the listing and the filters and hands this the result; this owns
  * everything about how the rows are arranged and acted on in bulk.
  */
-import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { AlertTriangle, FolderInput, FolderPlus } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -74,7 +74,9 @@ export function useProjectSyncs(onChanged: () => void, onRepair?: (projectId: st
   // The latest translator, read where a result lands: a sync outlives the render that started it.
   const translate = useT();
   const tRef = useRef(translate);
-  tRef.current = translate;
+  useLayoutEffect(() => {
+    tRef.current = translate;
+  });
   const [rows, setRows] = useState<ReadonlyMap<string, RowSyncState>>(new Map());
   const [bulk, setBulk] = useState<BulkSyncState>(IDLE_BULK);
   const changed = useRef(onChanged);
