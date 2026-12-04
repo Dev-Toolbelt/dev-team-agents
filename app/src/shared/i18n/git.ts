@@ -938,7 +938,7 @@ export const ptBR: Record<keyof typeof en, string> = {
   'git.docker.screen.remoteTitle': 'Contexto remoto do Docker',
   'git.docker.screen.warningsTitle': 'Avisos do Docker',
   'git.docker.screen.remoteBody': 'Este projeto usa o contexto do Docker "{context}"{endpoint}, que não está neste computador. O devteam só lê dele. Parar, Limpar órfãs, Subir e Derrubar estão desativados.',
-  'git.docker.screen.stacks': 'Stacks do projeto',
+  'git.docker.screen.stacks': 'Stacks',
   'git.docker.screen.stacksNote': 'Parar interrompe as stacks deste checkout e mantém os volumes. As stacks dos worktrees não são alteradas.',
   'git.docker.screen.stopTip': 'Parar as stacks deste checkout',
   'git.docker.screen.stopDisabled': 'Parar — desativado: {reason}',

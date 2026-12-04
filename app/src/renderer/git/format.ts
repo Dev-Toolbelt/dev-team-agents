@@ -252,14 +252,14 @@ export function prBadge(pr: Pick<GitPr, 'state' | 'draft'>): PrBadge {
 export interface RefOption {
   readonly value: string;
   readonly label: string;
-  readonly group: 'Local' | 'Remote';
+  readonly group: 'local' | 'remote';
 }
 
 /** Every ref a log may start from: local names as listed, remote branches as `<remote>/<name>`. */
 export function refOptions(branches: Pick<GitBranches, 'local' | 'remote' | 'current'>, t: Translate = ENGLISH): readonly RefOption[] {
   return [
-    ...branches.local.map((branch): RefOption => ({ value: branch.name, label: branch.name === branches.current ? t('git.refCurrent', { name: branch.name }) : branch.name, group: 'Local' })),
-    ...branches.remote.map((branch): RefOption => ({ value: `${branch.remote}/${branch.name}`, label: `${branch.remote}/${branch.name}`, group: 'Remote' })),
+    ...branches.local.map((branch): RefOption => ({ value: branch.name, label: branch.name === branches.current ? t('git.refCurrent', { name: branch.name }) : branch.name, group: 'local' })),
+    ...branches.remote.map((branch): RefOption => ({ value: `${branch.remote}/${branch.name}`, label: `${branch.remote}/${branch.name}`, group: 'remote' })),
   ];
 }
 

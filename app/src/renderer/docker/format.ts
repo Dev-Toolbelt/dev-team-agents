@@ -25,7 +25,6 @@ function counted(t: Translate, one: MessageKey, many: MessageKey, count: number)
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
 
-export const NOT_MEASURED = ENGLISH('git.docker.notMeasured');
 
 /** Base 1024, one decimal above 1 KB (`1.4 GB`), `0 B` for zero, `Not measured` for an absent value (S73): never `0 B`, never a dash. */
 export function formatBytes(bytes: number | null | undefined, t: Translate = ENGLISH): string {
@@ -95,9 +94,6 @@ export function copyFor(t: Translate) {
     usageFastNote: t('git.docker.usageFastNote'),
   } as const;
 }
-
-/** The same reasons in English, for a caller with no translator (a model test). */
-export const COPY = copyFor(ENGLISH);
 
 function unavailableReason(engine: DockerEngine, t: Translate): string {
   return engineAlert(engine.reason, t).title + '.';
@@ -322,4 +318,3 @@ export function composeSourceLabel(source: 'root' | 'mapped', t: Translate = ENG
   return t(source === 'root' ? 'git.docker.source.root' : 'git.docker.source.mapped');
 }
 
-export const MAP_STACK_RUNNING = ENGLISH('git.docker.mapStackRunning');

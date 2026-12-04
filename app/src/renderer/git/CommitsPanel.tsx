@@ -193,10 +193,10 @@ export function CommitsPanel({
               onChange={(event) => onRef(event.target.value === '' ? null : event.target.value)}
             >
               <option value="">{t('git.commits.headOption', { label: headLabel })}</option>
-              {(['Local', 'Remote'] as const).map((group) => {
+              {(['local', 'remote'] as const).map((group) => {
                 const inGroup = options.filter((option) => option.group === group);
                 return inGroup.length === 0 ? null : (
-                  <optgroup key={group} label={t(group === 'Local' ? 'git.group.local' : 'git.group.remote')}>
+                  <optgroup key={group} label={t(group === 'local' ? 'git.group.local' : 'git.group.remote')}>
                     {inGroup.map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}
