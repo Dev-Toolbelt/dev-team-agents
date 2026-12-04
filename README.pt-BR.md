@@ -39,7 +39,7 @@ Abra **Configurações** no menu de navegação, ao lado de Catálogo e Skills g
 - **English**
 - **Português (Brasil)**
 
-A configuração vale para a conta de usuário do sistema operacional deste computador. Ela cobre todas as telas, os menus nativos, a bandeja, a janela Sobre, as caixas de diálogo do app e as notificações do sistema que o app consegue traduzir. Um texto sem tradução aparece em English. O conteúdo fornecido pela linha de comando, como entradas do catálogo, mensagens, erros e dicas da CLI, e as notificações que o app não consegue traduzir, é mostrado como foi recebido e pode aparecer no idioma dos agentes.
+A configuração vale para a conta de usuário do sistema operacional deste computador. Ela cobre todas as telas, os menus nativos, a bandeja, a janela Sobre, as caixas de diálogo do app e as notificações do sistema que o app consegue traduzir. Um texto sem tradução aparece em inglês. O conteúdo fornecido pela linha de comando, como entradas do catálogo, mensagens, erros e dicas da CLI, é mostrado como foi recebido. O mesmo vale para as notificações que o app não consegue traduzir, que podem aparecer no idioma dos agentes.
 
 O Idioma do app é separado do **Idioma da conversa**, a preferência `language`, que define o idioma em que os agentes respondem a você. Alterar um não altera o outro.
 
