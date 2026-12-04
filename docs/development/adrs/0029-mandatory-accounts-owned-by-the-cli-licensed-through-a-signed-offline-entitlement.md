@@ -3,6 +3,7 @@
 **Date:** 2026-10-02  
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
+**Amended by:** [ADR-0091](0091-account-avatars-come-from-the-sign-in-provider-fetched-by-the-cli-and-shown-as.md) — the avatar is the sign-in provider's image, fetched by the CLI and shown as a `data:` URL, with initials as the fallback  
 **Applies to:** `app/src/renderer/App.tsx`, `app/src/renderer/account/AccountGate.tsx`, `app/src/renderer/account/AccountContext.tsx`, `scripts/lib/devteam/auth_oauth.py`, `scripts/lib/devteam/auth_oauth_page.py`  
 
 ## Context
@@ -681,3 +682,19 @@ speaks the user's language. It stays static and inert; item 6 is amended accordi
 - The style hash is computed from the style block, so an edit to the style cannot fall out of the CSP.
 - security-specialist reviewed the change with no blocking findings.
 - Provider-neutral: the page is served by the CLI, the same for every provider.
+
+### 2026-12-03 — the avatar comes from the sign-in provider (ADR-0091)
+
+**Decision.** § 2 rendered the avatar from the initials only, so `img-src` would never widen. ADR-0091
+replaces that: the avatar is the image of a linked Google or GitHub identity, fetched and cached by the
+CLI under an exact host allow-list, and handed to the renderer as a re-encoded `data:` PNG by the main
+process. Initials stay the fallback.
+
+**What changed.**
+- `auth profile show` gains an `avatar` object, and `auth profile avatar show` is new; both are additive.
+- The renderer's CSP is unchanged (`img-src 'self' data:`, `connect-src 'none'`).
+- Sign-out and account deletion also delete the machine-local avatar cache.
+
+**Consequences.**
+- The sentence in § 2 that reads "The avatar is rendered from the user's initials" no longer holds;
+  ADR-0091 is the rule for avatars.
