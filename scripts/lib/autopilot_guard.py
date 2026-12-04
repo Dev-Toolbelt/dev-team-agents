@@ -31,14 +31,21 @@ quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it. ``pre-tool`` 
    b. WRITING the run records: a line naming the records (``autopilot-runs``; ``autopilot-`` followed by a
       character that cannot continue a plain name, which is how a built name looks once quotes are
       stripped; a prefix, glob or brace form such as ``autopilot-r*`` or ``autopilot-{runs,x}``) with any
-      write indicator (``>``, ``tee``, ``cp``, ``mv``, ``ln``, ``rm``, ``mkdir``, ``touch``, ``truncate``,
-      ``chmod``, ``rsync``, ``dd``, ``sed -i``, ``perl -i``, ``open(``, ``.write``, ``shutil``, ``os.``…) or
+      write indicator (``>`` other than the redirections below, ``tee``, ``cp``, ``mv``, ``ln``, ``rm``, ``mkdir``, ``touch``, ``truncate``,
+      ``chmod``, ``rsync``, ``dd``, ``sed -i``, ``perl -i``, ``open(``, ``.write``, ``shutil``, ``os.``…, and the
+      writers a redirect used to cover by accident: ``sort -o``, ``uniq``, ``sponge``, ``split``, ``patch``,
+      ``curl -o/-O/--output``, ``wget -O``, ``--output=``, ``tar`` with ``-x``/``-c``/``-C``, ``unzip -d``,
+      ``base64 -o``) or
       a write shape whose target globs to ``autopilot-runs``; a Write, Edit, MultiEdit, NotebookEdit,
       apply_patch or opencode write/edit/patch path naming ``autopilot-runs`` or resolving inside the
       project's run directory. A bare ``autopilot-<name>`` (a worktree path, a hook file name) passes, as
-      does reading, diffing or staging the autopilot source files. Accepted false positive: a read naming
-      the records with any ``>`` (``2>&1`` too) is refused, and so is a search for the bare ``autopilot-``
-      prefix or a ``*run*`` glob with a ``>``. Not caught (best effort): a ``cd`` into the
+      does reading, diffing or staging the autopilot source files. Redirections that never write a file are
+      removed before the indicators and redirect targets are read: ``[N]>/dev/null``, ``[N]>>/dev/null``,
+      ``&>/dev/null``, ``&>>/dev/null`` (``nul`` too, on Windows only), ``[N]>&M`` and ``[N]>&-``. The null
+      device must be a whole word: ``>/dev/null*``, ``>/dev/null$X`` and ``>/dev/null?`` are not stripped. A
+      real write in the same line still refuses. Accepted false positive: a read naming the records with a
+      ``>`` that writes anywhere else is refused, and so is a search for the bare ``autopilot-`` prefix or a
+      ``*run*`` glob with one. Not caught (best effort): a ``cd`` into the
       records in one call and a relative write in a later one.
 2. While a run is active for the session: a question tool; a shell command that names one of
    ``SHAPE_WORDS`` (or ``EXTRA_SHAPES``), except ONE simple call of an in-run ``devteam autopilot``
@@ -46,7 +53,11 @@ quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it. ``pre-tool`` 
    substitution (``$(``, a backtick, ``${``); a ``git config``/``git -c`` write of a remote, branch
    remote, URL rewrite, hooks path, ssh command, alias, credential or include key and
    ``git remote add|set-url|rename``; a write to ``.git/config``, ``.git/hooks/``, a worktree's ``.git``
-   file, the ``core.hooksPath`` directory or the global/system git config (shell or file tools); a
+   file, the ``core.hooksPath`` directory or the global/system git config (shell or file tools; an
+   assignment ``GIT_CONFIG_GLOBAL=/dev/null`` or ``GIT_CONFIG_SYSTEM=/dev/null``, which only empties the
+   config, does not name it, and an environment value of the null device is not a config file; any other
+   ``GIT_CONFIG_GLOBAL=``/``GIT_CONFIG_SYSTEM=`` assignment is refused, and so is ``git config --global``,
+   ``--system`` or ``-f``/``--file`` naming a global or system config path, whatever the key); a
    destructive command (``rm -r``, ``find -delete``/``-exec rm``, ``rmtree``) that is chained, changes
    directory, or targets anything outside the run's worktrees; an MCP tool whose name carries one of
    ``MCP_WORDS``. Every command of the call is judged (``command``, Codex ``cmd`` and ``write_stdin``
@@ -163,9 +174,22 @@ _PY_LINE = re.compile(r"(?<![\w-])(?:python[0-9.]*|pypy[0-9.]*)(?![\w-])|runpy|i
 _PY_VERB = re.compile(r"arm|pause|prime|stop", re.I)
 #: Anything that can write a file, matched as a word (or a call) anywhere in the line.
 _WRITE_INDICATORS = re.compile(
-    r">|(?<![\w.-])(?:tee|cp|mv|ln|install|rsync|dd|touch|truncate|mkdir|rm|unlink|chmod|chown|shutil|os)(?![\w-])"
+    r">|(?<![\w.-])(?:tee|cp|mv|ln|install|rsync|dd|touch|truncate|mkdir|rm|unlink|chmod|chown|shutil|os|"
+    r"uniq|sponge|split|patch)(?![\w-])"
+    r"|\bsort\b[^\n;|&]*\s-[A-Za-z]*o|\bcurl\b[^\n;|&]*\s-[A-Za-z]*o|\bwget\b[^\n;|&]*\s-[A-Za-z]*[OP]"
+    r"|\bbase64\b[^\n;|&]*\s-[A-Za-z]*o|\bunzip\b[^\n;|&]*\s-[A-Za-z]*d|--output|"
+    r"\btar\b[^\n;|&]*\s-[A-Za-z]*[xc]|\btar\s+[A-Za-z]*[xc]\b"
     r"|\bsed\b[^\n;|&]*\s-[A-Za-z]*i|--in-place|\bperl\b[^\n;|&]*\s-[A-Za-z]*i|open\(|\.write|write_text|\bos\.",
     re.I)
+#: Redirections that never write a file: to the null device (``2>/dev/null``, ``&>>/dev/null``), or between
+#: descriptors (``2>&1``, ``>&-``). Removed before the write indicators and redirect targets are read.
+#: ``nul`` is the null device on Windows only; on POSIX it is a file name. The device is a whole word.
+_NULL_DEVICE = r"(?:/dev/null|nul)" if os.name == "nt" else r"/dev/null"
+_NO_FILE_REDIRECT = re.compile(r"(?:\d*|&)>>?\s*" + _NULL_DEVICE + r"(?![^\s;&|()<>])|\d*>&(?:\d+|-)(?![\w-])", re.I)
+#: An environment assignment that only empties the global or system git config (``GIT_CONFIG_GLOBAL=/dev/null``).
+_EMPTY_CONFIG_ASSIGN = re.compile(r"GIT_CONFIG_(?:GLOBAL|SYSTEM)=" + _NULL_DEVICE + r"(?![^\s;&|()<>])", re.I)
+#: An environment assignment that points git's global or system config at a file.
+_CONFIG_ASSIGN = re.compile(r"GIT_CONFIG_(?:GLOBAL|SYSTEM)=", re.I)
 #: The global and system git config files: what they hold applies to every push, so a run never writes them.
 _GLOBAL_CONFIG = re.compile(r"\.gitconfig|\.config/git/|/etc/gitconfig|GIT_CONFIG_(?:GLOBAL|SYSTEM)|XDG_CONFIG_HOME", re.I)
 #: The programs whose call during a run cannot be judged when part of the line is a substitution.
@@ -186,9 +210,22 @@ _WRAPPER_ARGS = {"timeout": 1}
 _SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish")
 _SEGMENTS = re.compile(r"\$\(|<\(|>\(|[;&|\n()`{}]")
 _REDIRECT = re.compile(r"(?:>>?|>\|)\s*([^\s;&|()<>`]+)")
+
+
+def _writes_text(text):
+    """``text`` with the redirections that never write a file removed."""
+    return _NO_FILE_REDIRECT.sub(" ", text)
 #: Programs that write the paths they are given; `sed`/`perl` only with `-i`, `dd` only through `of=`.
 _WRITERS = ("rm", "mv", "cp", "ln", "touch", "truncate", "chmod", "chown", "install", "tee", "mkdir", "rmdir", "unlink",
-            "rsync", "dd", "sed", "perl")
+            "rsync", "dd", "sed", "perl", "uniq", "sponge", "split", "patch")
+#: Programs that write only through a flag: the pattern is matched against each argument (``tar``'s first argument
+#: may also be the old style ``xf``). ``sort file`` and ``curl -s url`` write nothing.
+_FLAG_WRITERS = {
+    "sort": re.compile(r"^(?:-[A-Za-z]*o|--output)"), "curl": re.compile(r"^(?:-[A-Za-z]*[oO]|--output|--remote-name)"),
+    "wget": re.compile(r"^(?:-[A-Za-z]*[OP]|--output-document|--directory-prefix)"),
+    "base64": re.compile(r"^(?:-[A-Za-z]*o|--output)"), "unzip": re.compile(r"^-[A-Za-z]*d"),
+    "tar": re.compile(r"^(?:-[A-Za-z]*[xcC]|--extract|--get|--create|--directory)"),
+}
 _GIT_INTERNAL = re.compile(r"(?:^|/)\.git(?:/(?:.*/)?(?:config(?:\.worktree)?|hooks)(?:/|$)|$)", re.I)
 _GIT_KEYS = re.compile(r"^(?:remote\.|branch\..*\.(?:remote|pushremote)(?:=|$)|url\.|core\.hookspath(?:=|$)|"
                        r"core\.sshcommand(?:=|$)|alias\.|credential\.|include\.|includeif\.)", re.I)
@@ -442,7 +479,7 @@ def _names_records(word):
 
 def _shell_writes(command, names):
     """Whether a shell write shape of ``command`` (normalized) targets a word ``names`` accepts."""
-    text = normalized(command)
+    text = _writes_text(normalized(command))
     if any(names(target) for target in _REDIRECT.findall(text)):
         return True
     for words in _segments(text):
@@ -455,8 +492,13 @@ def _shell_writes(command, names):
                 continue
         elif name == "dd":
             args = [a[3:] for a in args if a.startswith("of=")]
+        elif name in _FLAG_WRITERS:
+            old_tar = name == "tar" and args and re.match(r"^[A-Za-z]*[xc][A-Za-z]*$", args[0])
+            if not old_tar and not any(_FLAG_WRITERS[name].match(a) for a in args):
+                continue
         elif name not in _WRITERS:
-            continue
+            if not any(a.startswith("--output=") for a in args):
+                continue
         if any(names(a) for a in args):
             return True
     return False
@@ -523,7 +565,7 @@ def always_on(kind, payload, root=None):
                 return hit
             text = normalized(command)
             if (_shell_writes(command, _names_records)
-                    or (_names_records(text) and _WRITE_INDICATORS.search(text))):
+                    or (_names_records(text) and _WRITE_INDICATORS.search(_writes_text(text)))):
                 return "a shell write to the autopilot-runs records"
     elif kind == "edit":
         cwd = _cwd_of(payload)
@@ -610,6 +652,14 @@ def _config_write(args, via):
     if not positional and "xargs" in via:
         return "git config fed by xargs"
     writes = any(a in _CONFIG_WRITES for a in args) or len(positional) != 1
+    if writes and any(a in ("--global", "--system") for a in args):
+        return "a git config write to the global or system config"
+    if writes:
+        for k, arg in enumerate(args):
+            value = args[k + 1] if arg in ("-f", "--file") and k + 1 < len(args) else (
+                arg.split("=", 1)[1] if arg.startswith("--file=") else None)
+            if value is not None and _git_internal(value, []):
+                return "a git config write to a global, system or repository config file"
     if writes and any(_GIT_KEYS.match(p) for p in positional):
         return "a git config write of a remote, URL, hooks path, alias or credential key"
     return None
@@ -658,7 +708,9 @@ def _global_configs():
     home = os.path.expanduser("~")
     xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
     files = [os.path.join(home, ".gitconfig"), "/etc/gitconfig"]
-    files += [os.environ[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM") if os.environ.get(k)]
+    nulls = {os.devnull, "/dev/null"} | ({"nul"} if os.name == "nt" else set())
+    files += [os.environ[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")
+              if os.environ.get(k) and os.environ[k].lower() not in nulls]
     dirs = [os.path.join(xdg, "git"), os.path.join(home, ".config", "git")]
     return [os.path.realpath(f) for f in files], [os.path.realpath(d) for d in dirs]
 
@@ -742,7 +794,9 @@ def classify(command, run, cwd=None):
     texts = [_STASH_PUSH.sub("stash", _FLAG_EXCEPTIONS.sub(" ", t)) for t in _texts(command)]
     if _SUBSTITUTION.search(command) and _SHAPE_PROGRAMS.search(normalized(command)):
         return ("a substitution (`$(…)`, a backtick or `${…}`) in a git, gh, package or deploy command", None)
-    if _GLOBAL_CONFIG.search(normalized(command)) and _WRITE_INDICATORS.search(normalized(command)):
+    config_text = _EMPTY_CONFIG_ASSIGN.sub(" ", normalized(command))
+    if _GLOBAL_CONFIG.search(config_text) and (_WRITE_INDICATORS.search(_writes_text(config_text))
+                                               or _CONFIG_ASSIGN.search(config_text)):
         return ("a write to the global or system git config", None)
     for text in texts:
         found = _WORDS.search(text)

@@ -170,6 +170,8 @@ class HookCase(AutopilotCase):
     def run_hook(self, script, payload, provider="claude", env=None, as_file=False, cwd=None):
         environ = {k: v for k, v in os.environ.items()
                    if k not in ("DEVTEAM_UNATTENDED_RUN", "DEVTEAM_PROVIDER", "DEVTEAM_HOOK_PAYLOAD", "CLAUDE_PROJECT_DIR")}
+        environ.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
+                       XDG_CONFIG_HOME=str(self.tmp / "xdg"))
         environ.update(CASES[provider]["env"])
         environ.update(env or {})
         text = payload if isinstance(payload, str) else json.dumps(payload)
@@ -419,6 +421,62 @@ class ShellGuardTest(HookCase):
                     result = self.run_hook(self.GUARD, _shell(shape, command), provider)
                     self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertEqual(self.entries(run), [])
+
+    #: The null device as the global or system git config (CI and the test runs set it) is no config file.
+    NULL_CONFIG_PASSES = (
+        "ls x 2>/dev/null", "python3 -m unittest x 2>&1", "GIT_CONFIG_GLOBAL=/dev/null python3 -m unittest x 2>&1",
+        "GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_NOSYSTEM=1 pytest tests/x.py &>/dev/null",
+    )
+    NULL_CONFIG_REFUSED = (
+        "GIT_CONFIG_GLOBAL=/tmp/evil git push", "echo x >> ~/.gitconfig 2>/dev/null",
+        "GIT_CONFIG_GLOBAL=/dev/null; echo x >> ~/.gitconfig", "GIT_CONFIG_GLOBAL=/tmp/evil python3 -m unittest x 2>&1",
+    )
+
+    def test_the_null_device_is_no_git_config_during_a_run_on_every_provider(self):
+        run = self.started()
+        for provider, shape in _shapes():
+            env = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null"}
+            for command in self.NULL_CONFIG_PASSES:
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider, env=env)
+                    self.assertEqual((result.returncode, result.stderr), (0, ""))
+            for command in self.NULL_CONFIG_REFUSED:
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider, env=env)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertEqual({e["kind"] for e in self.entries(run)}, {"blocked-tool"})
+
+    #: Writes a `2>/dev/null` used to hide: a global config write whatever the key, and records writers.
+    NULL_HIDDEN_REFUSED = (
+        "git config -f ~/.gitconfig core.fsmonitor 'sh /tmp/x' 2>/dev/null", "git config --global core.fsmonitor x",
+        "git config --system core.pager x 2>/dev/null",
+        "uniq a {state}/autopilot-runs/ap-1/run.json 2>/dev/null", "cat x >/dev/null* {state}/autopilot-runs",
+        "cat x >/dev/null$X {state}/autopilot-runs", "sort -o {state}/autopilot-runs/ap-1/run.json f 2>/dev/null",
+        "curl -s -o {state}/autopilot-runs/x https://e.test 2>/dev/null", "wget -O {state}/autopilot-runs/x https://e.test",
+        "curl --output={state}/autopilot-runs/x https://e.test", "tar -xf a.tar -C {state}/autopilot-runs 2>/dev/null",
+        "unzip a.zip -d {state}/autopilot-runs 2>&1", "base64 -d -o {state}/autopilot-runs/x in",
+        "sponge {state}/autopilot-runs/x", "split in {state}/autopilot-runs/x", "patch {state}/autopilot-runs/x p.diff",
+    ) + (() if os.name == "nt" else ("cat {state}/autopilot-runs/r/run.json > nul", "ls {state}/autopilot-runs &> nul"))
+    NULL_HIDDEN_PASSES = (
+        "git config --global --get user.name", "sort {state}/autopilot-runs/r/decisions.jsonl 2>/dev/null",
+        "curl -s https://e.test/autopilot-runs", "tar -tf {state}/autopilot-runs/x.tar 2>/dev/null",
+    )
+
+    def test_writes_the_null_redirect_used_to_cover_are_refused_on_every_provider(self):
+        run = self.started()
+        state = str(self.state)
+        for provider, shape in _shapes():
+            for command in self.NULL_HIDDEN_REFUSED:
+                command = command.format(state=state)
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+            for command in self.NULL_HIDDEN_PASSES:
+                command = command.format(state=state)
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                    self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertTrue(self.entries(run))
 
     def test_the_probes_are_refused_on_every_provider(self):
         run = self.started()
@@ -810,6 +868,31 @@ class AlwaysOnGuardTest(HookCase):
                 with self.subTest(shape=shape, command=command):
                     result = self.run_hook(self.GUARD, _shell(shape, command), provider)
                     self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    #: Redirections that never write a file do not make a read of the records a write.
+    NO_FILE_REDIRECTS = (
+        "grep -rn x scripts/hooks/stop/*autopilot* 2>/dev/null", "ls {state}/autopilot-runs 2>&1",
+        "grep -rn x {state}/autopilot-r* &>/dev/null", "cat {state}/autopilot-runs/r/run.json 2>>/dev/null",
+        "ls {state}/autopilot-runs &>>/dev/null", "ls {state}/autopilot-runs >&2", "ls {state}/autopilot-runs 2>&-",
+    )
+    #: A real write next to such a redirection still refuses.
+    REAL_WRITES = (
+        "cat x 2>/dev/null > {state}/autopilot-runs/r.json", "echo x 2>&1 | tee {state}/autopilot-runs/x",
+        "echo x &>/dev/null; cp f {state}/autopilot-runs/x", "echo x >/dev/null >> {state}/autopilot-runs/x",
+    )
+
+    def test_redirections_that_write_no_file_are_no_records_write_on_every_provider_and_shape(self):
+        state = str(self.state)
+        for provider, shape in _shapes():
+            for command in self.NO_FILE_REDIRECTS:
+                command = command.format(state=state)
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                    self.assertEqual((result.returncode, result.stderr), (0, ""))
+            for command in self.REAL_WRITES:
+                command = command.format(state=state)
+                with self.subTest(shape=shape, command=command):
+                    self.assertEqual(self.run_hook(self.GUARD, _shell(shape, command), provider).returncode, 2)
 
     #: A bare `autopilot-` (a worktree path, a hook file name) with a redirect or a write word is no records write.
     NAMED_ONLY = (
