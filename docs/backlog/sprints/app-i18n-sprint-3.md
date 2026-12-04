@@ -35,10 +35,10 @@
 **Covers**: S1, S2, S3, S5
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract § Dependency Order step 2
 **Depends on**: TASK-003, TASK-004
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-04 12:32
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 12:44
+**Time spent**: 0d 0h 12m
 
 **Description**:
 Fill the Portuguese of the menu, tray, notification and About modules created in TASK-001 (the `dialog` and `account` modules belong to TASK-021), including the notification-code texts that are built entirely from structured fields. Follow the glossary.
