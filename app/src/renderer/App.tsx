@@ -228,6 +228,12 @@ export function App() {
     <div className={`flex h-full flex-col ${profileShown ? 'hidden' : ''}`}>
       <header className="app-drag border-b bg-card/60 px-6 pt-8 pb-4">
         <div className="no-drag flex flex-wrap items-center gap-x-3 gap-y-1">
+          {/* The menu is first, left of the logo, so it is the first stop of the Tab order. Its
+              slot keeps its width while the menu is absent (first run, no CLI), so the logo
+              does not jump. */}
+          <div className="flex size-9 shrink-0 items-center justify-center self-center" data-slot="nav-menu-slot">
+            {screen === 'tabs' ? <NavMenu items={MENU_ITEMS} current={tab} onSelect={setTab} /> : null}
+          </div>
           {/* The lockup with the slogan cropped off, not the symbol and not the full
               composition. The guide warns against the slogan at a size that hurts its
               legibility, which is why this row carried the symbol alone before —
@@ -258,7 +264,6 @@ export function App() {
             />
           </h1>
           <div className="ml-auto flex items-center gap-2 self-center">
-            {screen === 'tabs' ? <NavMenu items={MENU_ITEMS} current={tab} onSelect={setTab} /> : null}
             {/* Notification text and the account are for an entitled account only. */}
             {screen === 'tabs' ? (
               <Unlocked>

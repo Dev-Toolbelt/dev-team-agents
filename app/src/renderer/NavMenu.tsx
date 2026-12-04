@@ -46,6 +46,7 @@ export function NavMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
+        align="start"
         onCloseAutoFocus={(event) => {
           if (!chose.current) return;
           chose.current = false;

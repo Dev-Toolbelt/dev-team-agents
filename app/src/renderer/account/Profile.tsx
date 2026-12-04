@@ -104,6 +104,7 @@ function SignedIn({ state, group }: { state: AuthState; group: string | undefine
                 onChanged={() => {
                   profile.reload();
                   void account.recheck();
+                  account.reloadAvatar();
                 }}
               />
             )}

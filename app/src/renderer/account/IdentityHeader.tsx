@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { initialsOf } from '../../shared/accountRules.js';
 import type { AuthProfile, AuthState } from '../../shared/api.js';
 import { authProviderLabel } from '../providers/ProviderIcon.js';
+import { useAccount } from './AccountContext.js';
 import { currentLocale, type Translate } from './strings.js';
 import { Avatar } from './support.js';
 
@@ -39,7 +40,8 @@ function trialChip(t: Translate, endsAt: number): string {
 /**
  * Who this is and the state of the account, from the CLI's own document: the name, the
  * address, the licence, whether it was checked online and, once the profile loads, how the
- * account was created. The header does not wait for the profile.
+ * account was created. The header does not wait for the profile. The avatar is the provider's
+ * picture when there is one, else the initials.
  */
 export function IdentityHeader({
   t,
@@ -54,6 +56,7 @@ export function IdentityHeader({
   signingOut: boolean;
   onSignOut: () => void;
 }) {
+  const { avatar } = useAccount();
   const name = state.account?.display_name ?? null;
   const email = state.account?.email ?? null;
   const { status, trial_ends_at: ends } = state.entitlement;
@@ -61,7 +64,7 @@ export function IdentityHeader({
   const date = ends === null ? null : new Date(ends * 1000).toLocaleDateString(currentLocale());
   return (
     <header className="flex flex-wrap items-center gap-4 rounded-xl border bg-gradient-to-b from-primary/10 to-background px-5 py-5">
-      <Avatar initials={initialsOf(name, email)} className="size-16 text-xl ring-1 ring-border" />
+      <Avatar initials={initialsOf(name, email)} src={avatar.src} className="size-16 text-xl ring-1 ring-border" />
       <div className="min-w-0 flex-1 space-y-1.5">
         <div>
           <h2 id="account-heading" tabIndex={-1} className="truncate text-[21px] leading-tight font-semibold outline-hidden">

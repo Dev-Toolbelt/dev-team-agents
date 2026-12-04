@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import type { AuthState, EntitlementStatus, OperationResult } from '../../shared/api.js';
+import type { AuthAvatarImage, AuthState, EntitlementStatus, OperationResult } from '../../shared/api.js';
 import { unreachable } from '../useOperation.js';
 
 /** What the shell needs to decide between the app, the account screens and a banner. */
@@ -27,7 +27,13 @@ export interface AccountValue {
   readonly recheck: () => Promise<void>;
   /** A sign-in just produced this document: take it as the current answer. */
   readonly apply: (state: AuthState) => void;
+  /** The picture to show (a `data:` URL made by the main process); `src: null` means initials. */
+  readonly avatar: AuthAvatarImage;
+  /** Ask for the picture again: the profile changed, or a sign-in method was linked or unlinked. */
+  readonly reloadAvatar: () => void;
 }
+
+const NO_AVATAR: AuthAvatarImage = { src: null, source: 'initials' };
 
 const AccountContext = createContext<AccountValue | null>(null);
 
@@ -57,6 +63,8 @@ export function viewOf(result: OperationResult<AuthState>): AccountView {
  */
 export function AccountProvider({ enabled, children }: { enabled: boolean; children: ReactNode }) {
   const [view, setView] = useState<AccountView>({ kind: 'loading' });
+  const [avatar, setAvatar] = useState<AuthAvatarImage>(NO_AVATAR);
+  const [avatarNonce, setAvatarNonce] = useState(0);
   const generation = useRef(0);
   const lastAsked = useRef(0);
 
@@ -119,6 +127,30 @@ export function AccountProvider({ enabled, children }: { enabled: boolean; child
     };
   }, [enabled, ask]);
 
+  // The picture is asked for only once the account is entitled — never while the gate is still
+  // deciding — and again when `reloadAvatar` says the profile changed. It never blocks anything:
+  // until it arrives (or when it fails) the screens show initials.
+  const entitled = view.kind === 'entitled';
+  useEffect(() => {
+    if (!entitled) {
+      setAvatar(NO_AVATAR);
+      return undefined;
+    }
+    let live = true;
+    window.devteam
+      .authAvatar()
+      .then((next) => {
+        if (live) setAvatar(next);
+      })
+      .catch(() => {
+        if (live) setAvatar(NO_AVATAR);
+      });
+    return () => {
+      live = false;
+    };
+  }, [entitled, avatarNonce]);
+  const reloadAvatar = useCallback(() => setAvatarNonce((nonce) => nonce + 1), []);
+
   const value = useMemo<AccountValue>(
     () => ({
       view,
@@ -126,8 +158,10 @@ export function AccountProvider({ enabled, children }: { enabled: boolean; child
       refresh,
       recheck,
       apply,
+      avatar,
+      reloadAvatar,
     }),
-    [view, refresh, recheck, apply],
+    [view, refresh, recheck, apply, avatar, reloadAvatar],
   );
   return <AccountContext.Provider value={value}>{children}</AccountContext.Provider>;
 }

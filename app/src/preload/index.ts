@@ -269,6 +269,7 @@ const bridge: DevteamBridge = {
   authPasswordChange: (current: string, next: string) =>
     ipcRenderer.invoke(CHANNELS.authPasswordChange, text(current), text(next)),
   authProfileGet: () => ipcRenderer.invoke(CHANNELS.authProfileGet),
+  authAvatar: () => ipcRenderer.invoke(CHANNELS.authAvatar),
   authProfileUpdate: (name: string) => ipcRenderer.invoke(CHANNELS.authProfileUpdate, text(name)),
   authEmailChangeStart: (newEmail: string) => ipcRenderer.invoke(CHANNELS.authEmailChangeStart, text(newEmail)),
   authEmailChangeConfirm: (newEmail: string, codeNew: string, codeCurrent: string | null) =>

@@ -201,8 +201,60 @@ export function Field({
   );
 }
 
-/** The initials avatar: decorative, the accessible name is carried by the button around it. */
-export function Avatar({ initials, className = '' }: { initials: string; className?: string }) {
+/**
+ * The account's avatar: the sign-in provider's picture when there is one (`src`, a `data:` URL
+ * made by the main process), else the initials. A picture that fails to load falls back to
+ * initials too. Decorative: the accessible name is carried by the button around it.
+ */
+export function Avatar({
+  initials,
+  src = null,
+  onImageError,
+  className = '',
+}: {
+  initials: string;
+  src?: string | null;
+  onImageError?: () => void;
+  className?: string;
+}) {
+  // Keyed by the picture, so a new picture starts without the last one's failure.
+  return src === null ? (
+    <InitialsAvatar initials={initials} className={className} />
+  ) : (
+    <PictureAvatar key={src} initials={initials} src={src} onImageError={onImageError} className={className} />
+  );
+}
+
+function PictureAvatar({
+  initials,
+  src,
+  onImageError,
+  className,
+}: {
+  initials: string;
+  src: string;
+  onImageError: (() => void) | undefined;
+  className: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <InitialsAvatar initials={initials} className={className} />;
+  return (
+    <span aria-hidden="true" className={`inline-flex size-8 shrink-0 overflow-hidden rounded-full bg-muted ${className}`}>
+      <img
+        src={src}
+        alt=""
+        draggable={false}
+        className="size-full object-cover"
+        onError={() => {
+          setFailed(true);
+          onImageError?.();
+        }}
+      />
+    </span>
+  );
+}
+
+function InitialsAvatar({ initials, className }: { initials: string; className: string }) {
   return (
     <span
       aria-hidden="true"

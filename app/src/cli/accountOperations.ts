@@ -28,6 +28,8 @@ import {
 } from '../shared/accountRules.js';
 import type {
   AuthAccount,
+  AuthAvatarAnswer,
+  AuthAvatarSource,
   AuthDeleted,
   AuthDisplayName,
   AuthEmailChanged,
@@ -148,6 +150,8 @@ function asIdentities(raw: unknown): AuthIdentity[] {
   );
 }
 
+const AVATAR_SOURCES: readonly AuthAvatarSource[] = ['google', 'github', 'initials'];
+
 function asProfile(body: Record<string, unknown>): AuthProfile | string {
   const raw = body['account'];
   if (!isRecord(raw) || typeof raw['id'] !== 'string') return 'no `account`';
@@ -213,6 +217,16 @@ export async function authCheck(context: CliContext): Promise<OperationResult<Au
 
 export function authProfileGet(context: CliContext): Promise<OperationResult<AuthProfile>> {
   return run(context, ['auth', 'profile', 'show'], asProfile);
+}
+
+/** `auth profile avatar show`: where the CLI cached the picture, for main to check and read. */
+function asAvatarAnswer(body: Record<string, unknown>): AuthAvatarAnswer | string {
+  if (!AVATAR_SOURCES.includes(body['source'] as AuthAvatarSource)) return 'no `source`';
+  return { source: body['source'] as AuthAvatarSource, path: text(body['path']), root: text(body['root']), updated_at: text(body['updated_at']) };
+}
+
+export function authAvatarShow(context: CliContext): Promise<OperationResult<AuthAvatarAnswer>> {
+  return run(context, ['auth', 'profile', 'avatar', 'show'], asAvatarAnswer);
 }
 
 // ── sign-in ───────────────────────────────────────────────────────────────────────

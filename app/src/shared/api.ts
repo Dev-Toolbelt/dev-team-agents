@@ -2048,6 +2048,8 @@ export interface DevteamBridge {
   readonly authPasswordResetFinish: (email: string, code: string, newPassword: string) => Promise<OperationResult<AuthState>>;
   readonly authPasswordChange: (current: string, next: string) => Promise<OperationResult<AuthPasswordChanged>>;
   readonly authProfileGet: () => Promise<OperationResult<AuthProfile>>;
+  /** The signed-in account's picture as a `data:` URL; never rejects, `src: null` means initials. */
+  readonly authAvatar: () => Promise<AuthAvatarImage>;
   readonly authProfileUpdate: (name: string) => Promise<OperationResult<AuthDisplayName>>;
   readonly authEmailChangeStart: (newEmail: string) => Promise<OperationResult<AuthSent>>;
   /** `codeCurrent: null` skips the second code (the one sent to the old address). */
@@ -2766,6 +2768,29 @@ export interface AuthIdentity {
 }
 
 /** `auth profile show`. */
+/** Where an account's picture comes from; `initials` means there is none. */
+export type AuthAvatarSource = 'google' | 'github' | 'initials';
+
+/**
+ * What `auth profile avatar show` answers: the CLI's cache folder and the file in it, which only
+ * main ever reads. Both are paths, so neither ever crosses to the renderer.
+ */
+export interface AuthAvatarAnswer {
+  readonly source: AuthAvatarSource;
+  readonly path: string | null;
+  readonly root: string | null;
+  readonly updated_at: string | null;
+}
+
+/**
+ * The picture the screens show: a `data:image/png` URL main made from the CLI's cached file
+ * (a centred 256 px square), or `null` when there is none, in which case initials are shown.
+ */
+export interface AuthAvatarImage {
+  readonly src: string | null;
+  readonly source: AuthAvatarSource;
+}
+
 export interface AuthProfile {
   readonly id: string;
   readonly email: string | null;
@@ -3264,6 +3289,7 @@ export const CHANNELS = {
   authPasswordResetFinish: 'devteam:auth-password-reset-finish',
   authPasswordChange: 'devteam:auth-password-change',
   authProfileGet: 'devteam:auth-profile-get',
+  authAvatar: 'devteam:auth-avatar',
   authProfileUpdate: 'devteam:auth-profile-update',
   authEmailChangeStart: 'devteam:auth-email-change-start',
   authEmailChangeConfirm: 'devteam:auth-email-change-confirm',

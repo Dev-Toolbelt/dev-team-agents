@@ -16,6 +16,7 @@ import {
   authDeleteStart,
   authEmailChangeConfirm,
   authEmailChangeStart,
+  authAvatarShow,
   authIdentityLink,
   authIdentityUnlink,
   authLoginOAuth,
@@ -36,7 +37,16 @@ import { cancelInFlight } from '../cli/invoke.js';
 import { OAUTH_CANCEL_KEY } from '../cli/accountOperations.js';
 import type { CliContext } from '../cli/operations.js';
 import { AUTH_PROVIDERS } from '../shared/accountRules.js';
-import { CHANNELS, type AuthProvider, type AuthSignUpPending, type AuthState, type OperationResult } from '../shared/api.js';
+import {
+  CHANNELS,
+  type AuthAvatarAnswer,
+  type AuthAvatarImage,
+  type AuthProvider,
+  type AuthSignUpPending,
+  type AuthState,
+  type OperationResult,
+} from '../shared/api.js';
+import { createAvatarLoader } from './accountAvatar.js';
 
 type Failure = Extract<OperationResult<never>, { ok: false }>;
 
@@ -123,6 +133,8 @@ export interface AccountIpcDeps {
   /** `ipcMain.handle` behind the sender check — see `trustedHandler` in `security.ts`. */
   readonly handle: (channel: string, listener: (event: unknown, ...args: unknown[]) => unknown) => void;
   readonly context: () => Promise<CliContext | null>;
+  /** The picture's `data:` URL from the CLI's answer; the real one reads and checks the file (`accountAvatar.ts`). */
+  readonly loadAvatar?: (answer: AuthAvatarAnswer) => Promise<string | null>;
 }
 
 const isString = (value: unknown): value is string => typeof value === 'string';
@@ -171,6 +183,19 @@ export function registerAccountIpc(deps: AccountIpcDeps): { readonly signUp: Sig
   handle(CHANNELS.authCheck, () => withCli(authCheck));
   handle(CHANNELS.authLogout, () => withCli(authLogout));
   handle(CHANNELS.authProfileGet, () => withCli(authProfileGet));
+  // The renderer gets a `data:` URL or nothing, never the path: any failure is "no picture".
+  const loadAvatar = deps.loadAvatar ?? createAvatarLoader();
+  handle(CHANNELS.authAvatar, async (): Promise<AuthAvatarImage> => {
+    const none: AuthAvatarImage = { src: null, source: 'initials' };
+    try {
+      const answer = await withCli(authAvatarShow);
+      if (!answer.ok) return none;
+      const src = await loadAvatar(answer.data);
+      return src === null ? none : { src, source: answer.data.source };
+    } catch {
+      return none;
+    }
+  });
   handle(CHANNELS.authDeleteStart, () => withCli(authDeleteStart));
 
   handle(CHANNELS.authLoginOAuth, (_event, provider) =>

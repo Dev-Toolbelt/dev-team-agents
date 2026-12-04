@@ -489,7 +489,8 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   ...GIT_SHAPES,
 });
 
-const MAX_COMMAND_WORDS = 3;
+/** The longest command in the table, in words, so a longer one added later is never cut short. */
+const MAX_COMMAND_WORDS = Math.max(...Object.keys(COMMAND_SHAPES).map((name) => name.split(' ').length));
 
 /**
  * Why this argv may not be spawned, or `null` when it may.
