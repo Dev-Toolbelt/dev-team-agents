@@ -3,112 +3,147 @@
     {
       "file": "src/cli/accountOperations.ts",
       "function": "providerProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a sign-in provider that is not one this app knows, from a malformed renderer request. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/onboardingOperations.ts",
       "function": "folderProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a project folder argument that is empty, starts with `-` (would read as a flag) or holds a NUL byte, before an argv is built. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "argvProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects an argv outside the allowed command shapes (unknown command, stray flag, wrong operand count) before a process exists. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "pinProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a pin version that is not `vX.Y.Z`. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "preferenceArgumentProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a preference key or value of the wrong shape (key characters, non-finite number, unsupported value type) from the renderer. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "pluginNameProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a plugin name that is not lowercase letters, digits and dashes. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "pluginKeyProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a plugin config key that is not letters, digits and underscores. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "pluginArgumentProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a plugin config value that is empty or begins with `-` (would read as a flag). The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "integrationNameProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects an integration name that is not lowercase letters, digits and dashes. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "integrationKindProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects an integration resource kind that is not lowercase letters, digits and dashes. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "integrationKeyProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects an integration field key that is not letters, digits and underscores. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "integrationValueProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects an integration field value that is empty, starts with `-`, is too long or holds control characters. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "integrationFieldsProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects an integration fields payload that is not an object of bounded strings. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "integrationTokenProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects an integration token that is not a bounded string without line breaks. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "credentialsPointerProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a credentials JSON pointer that does not start with `/`, is too long or holds control characters. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "credentialsOpsProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a credentials edit list that is not a bounded array of well-formed `set`, `set-secret`, `unset`, `move`, `copy` or `reorder` edits. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/operations.ts",
       "function": "skillTargetProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a skill name or skill root id that is not a bare directory name or id. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/workflowOperations.ts",
       "function": "invocationProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a workflow start request with an unknown workflow, provider, repository shape, visibility, bind mode, input file or option key and value. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/workflowOperations.ts",
       "function": "answerProblem",
-      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+      "reason": "Rejects a workflow answer whose step id, choice id or notes are malformed; the notes field is capped by `maxLength` in the form, so the limit is not reachable from it. The answer is a `refused` failure shown as technical detail under a translated heading."
     },
     {
       "file": "src/cli/resolve.ts",
       "function": "worldWritableDirProblem",
-      "reason": "One of the rejected-candidate diagnostics (file mode, shim kind, the CLI's own `version --json` answer) listed in monospace beside the candidate's path; the others carry CLI-supplied text, so the line is shown as received."
+      "reason": "One of the app-written rejected-candidate diagnostics (with the file, shim and `version --json` probe strings in this file) listed in a monospace list beside each searched path, shown as received like the other searched places; translating the set is a follow-up."
     },
     {
       "file": "src/shared/projectFolders.ts",
       "function": "projectFoldersProblem",
-      "reason": "Write-side guard of the whole folders state the renderer sent over IPC; main wraps the sentence in the translated `dialog.app.foldersRefused` message, so it is the technical detail, not user input."
+      "reason": "Write-side check of the whole folders state the renderer sent over IPC; main wraps its sentence in the translated `dialog.app.foldersRefused`."
     },
     {
       "file": "src/shared/projectFolders.ts",
       "function": "projectIdProblem",
-      "reason": "Write-side guard of the whole folders state the renderer sent over IPC; main wraps the sentence in the translated `dialog.app.foldersRefused` message, so it is the technical detail, not user input."
+      "reason": "Rejects a membership entry whose project id is empty or too long, inside the folders state check; main wraps the sentence in `dialog.app.foldersRefused`."
+    },
+    {
+      "file": "src/shared/accountRules.ts",
+      "function": "emailProblem",
+      "reason": "Validates an email field and returns a `FieldProblem` code that `fieldMessage` maps to a `field.*` catalog text. Returns a code the caller maps to catalog text, never shown as is."
+    },
+    {
+      "file": "src/shared/accountRules.ts",
+      "function": "codeProblem",
+      "reason": "Validates a verification code field and returns a `FieldProblem` code that `fieldMessage` maps to a `field.*` catalog text. Returns a code the caller maps to catalog text, never shown as is."
+    },
+    {
+      "file": "src/shared/accountRules.ts",
+      "function": "newPasswordProblem",
+      "reason": "Validates a new-password field and returns a `FieldProblem` code that `fieldMessage` maps to a `field.*` catalog text. Returns a code the caller maps to catalog text, never shown as is."
+    },
+    {
+      "file": "src/shared/accountRules.ts",
+      "function": "signInPasswordProblem",
+      "reason": "Validates a sign-in password field and returns a `FieldProblem` code that `fieldMessage` maps to a `field.*` catalog text. Returns a code the caller maps to catalog text, never shown as is."
+    },
+    {
+      "file": "src/shared/accountRules.ts",
+      "function": "displayNameProblem",
+      "reason": "Validates a display-name field and returns a `FieldProblem` code that `fieldMessage` maps to a `field.*` catalog text. Returns a code the caller maps to catalog text, never shown as is."
+    },
+    {
+      "file": "src/renderer/newProject/intakeModel.ts",
+      "function": "repositoryProblem",
+      "reason": "Validates the `owner/name` repository field and returns `empty` or `invalid`; the field shows the translated `invalid` copy. Returns a code the caller maps to catalog text, never shown as is."
+    },
+    {
+      "file": "src/renderer/newProject/intakeModel.ts",
+      "function": "repositoryNameProblem",
+      "reason": "Validates the repository name field and returns `empty` or `invalid`; the field shows the translated `invalidName` copy. Returns a code the caller maps to catalog text, never shown as is."
     }
   ]
 }

@@ -34,9 +34,6 @@ const TOAST_METHODS = new Set(['error', 'success', 'message', 'warning', 'info',
 
 const RETURNING_NAME = /(Problem|Message|Error)$/;
 
-/** A returned single lowercase word is a code the caller maps to text (`'empty'`, `'required'`), not prose. */
-const CODE_WORD = /^[a-z]+$/;
-
 const hasLetters = (text) => /\p{L}/u.test(text);
 
 /** A single token holding a path or identifier punctuation, a kebab-case id or a dot-prefixed file extension is a technical value, not prose. */
@@ -204,7 +201,7 @@ export default {
       if (name === undefined || !RETURNING_NAME.test(name) || exemptNames.has(name)) return;
       for (const node of textNodes(expression)) {
         const text = staticText(node);
-        if (text !== undefined && isUserText(text) && !CODE_WORD.test(text.trim())) report(node, text, undefined, name);
+        if (text !== undefined && isUserText(text)) report(node, text, undefined, name);
       }
     };
     const noteFunction = (fn) => {
