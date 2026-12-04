@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { groupSeparator } from '../../src/renderer/i18n/format.js';
+import { decimalSeparator, groupSeparator } from '../../src/renderer/i18n/format.js';
 import { setAppLanguageState } from '../../src/renderer/i18n/languageStore.js';
 import { formatTokens } from '../../src/renderer/canvasModel.js';
 import { formatBytes as dockerBytes } from '../../src/renderer/docker/format.js';
@@ -41,13 +41,20 @@ describe('a grouped integer survives the draft round trip [spec:app-regional-for
     }
   });
 
-  it('shows 200.000 under pt-BR and accepts it, and still accepts a pasted 200,000', () => {
+  it('shows 200.000 under pt-BR and accepts it, with spaces and underscores too', () => {
     region('pt-BR');
     expect(formatInteger(200_000, true)).toBe('200.000');
-    expect(parseDraft(grouped!, { kind: 'text', text: '200.000' })).toEqual({ ok: true, value: 200_000 });
+    for (const text of ['200.000', '200 000', '200_000', '200000']) {
+      expect(parseDraft(grouped!, { kind: 'text', text })).toEqual({ ok: true, value: 200_000 });
+    }
+    expect(parseDraft(grouped!, { kind: 'text', text: '1.234.567' })).toEqual({ ok: true, value: 1_234_567 });
+  });
+
+  it('accepts a pasted 200,000 where a comma groups thousands, and not where it is the decimal mark', () => {
+    region('en-US');
     expect(parseDraft(grouped!, { kind: 'text', text: '200,000' })).toEqual({ ok: true, value: 200_000 });
-    expect(parseDraft(grouped!, { kind: 'text', text: '200 000' })).toEqual({ ok: true, value: 200_000 });
-    expect(parseDraft(grouped!, { kind: 'text', text: '200_000' })).toEqual({ ok: true, value: 200_000 });
+    region('pt-BR');
+    expect(parseDraft(grouped!, { kind: 'text', text: '200,000' })).toEqual({ ok: false, error: 'Whole numbers only.' });
   });
 
   it('en-US still refuses a decimal point as not whole', () => {
@@ -72,5 +79,28 @@ describe('sizes, durations and token counts never gain a thousands separator [sp
     expect(plain(fileBytes(2000 * 1024 * 1024 * 1024))).toBe('2000 GB');
     expect(plain(dockerBytes(1500 * 1024 ** 4))).toMatch(/^1500[.,]0 TB$/);
     expect(formatDuration(1_500_000)).toMatch(/^1500[.,]0 s$/);
+  });
+});
+
+describe('a decimal or a badly grouped number is refused, never read as a larger integer [spec:app-regional-formats#S2]', () => {
+  const refused = { ok: false, error: 'Whole numbers only.' };
+
+  it.each(['pt-BR', 'de-DE'])('%s: 1,5  1,50  1.5  12.34  1.23.456', (locale) => {
+    region(locale);
+    for (const text of ['1,5', '1,50', '1.5', '12.34', '1.23.456']) {
+      expect(parseDraft(grouped!, { kind: 'text', text }), text).toEqual(refused);
+    }
+  });
+
+  it('en-US: 1.5, 1,5 and 12,34', () => {
+    region('en-US');
+    for (const text of ['1.5', '1,5', '12,34']) {
+      expect(parseDraft(grouped!, { kind: 'text', text }), text).toEqual(refused);
+    }
+  });
+
+  it('knows each region\'s decimal mark', () => {
+    expect(decimalSeparator('pt-BR')).toBe(',');
+    expect(decimalSeparator('en-US')).toBe('.');
   });
 });
