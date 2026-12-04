@@ -12,7 +12,9 @@ import type {
   ProjectId,
 } from '../shared/api.js';
 import { APP_TITLE, MACHINE_CODES, notificationClick } from '../shared/notificationActions.js';
+import { notificationText } from '../shared/notificationText.js';
 import { formatDate, regionalLocale } from './i18n/format.js';
+import { useT } from './i18n/LanguageProvider.js';
 
 const EMPTY: NotificationFeed = { status: 'starting', detail: null, items: [], unread: 0, paused: false };
 
@@ -172,6 +174,7 @@ export function NotificationBell({
 }
 
 function NotificationRow({ item, onOpen }: { item: AppNotification; onOpen: () => void }) {
+  const t = useT();
   const { icon: Icon, tone, word } = presentation(item);
   return (
     <li>
@@ -191,7 +194,7 @@ function NotificationRow({ item, onOpen }: { item: AppNotification; onOpen: () =
             </time>
           </span>
           <span className="sr-only">{word}: </span>
-          <span className="block text-sm whitespace-pre-line text-muted-foreground">{item.message}</span>
+          <span className="block text-sm whitespace-pre-line text-muted-foreground">{notificationText(item, t)}</span>
         </span>
       </button>
     </li>

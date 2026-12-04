@@ -22,7 +22,14 @@
 import type { StreamEnd, StreamHandle } from '../cli/stream.js';
 import type { WatchEvent } from '../cli/operations.js';
 import type { AppIntent, AppNotification, NotificationFeed, ProjectId, QueuedNotification } from '../shared/api.js';
+import { createTranslator, type Translate } from '../shared/i18n/index.js';
 import { APP_TITLE, notificationClick, notificationTitle } from '../shared/notificationActions.js';
+import { notificationText } from '../shared/notificationText.js';
+
+const english: Translate = createTranslator('en');
+
+/** A status line built from the language, so a language change can rebuild it. */
+type DetailBuilder = (t: Translate) => string;
 
 /** Items kept for the bell. */
 export const FEED_LIMIT = 50;
@@ -76,9 +83,13 @@ export interface NotificationCenterDeps {
   readonly setTimer?: (fn: () => void, ms: number) => unknown;
   readonly clearTimer?: (handle: unknown) => void;
   readonly log?: (message: string) => void;
+  /** The translator for the language at this moment; English when omitted. */
+  readonly translate?: () => Translate;
 }
 
 export class NotificationCenter {
+  /** Builds the feed's current `detail`; `null` when there is none. */
+  private detailBuilder: DetailBuilder | null = null;
   private feed: NotificationFeed = { status: 'starting', detail: null, items: [], unread: 0, paused: false };
   private handle: StreamHandle | null = null;
   private stopped = false;
@@ -163,6 +174,11 @@ export class NotificationCenter {
     await this.spawn();
   }
 
+  /** The language changed: rebuild the status detail in it and send the feed again. */
+  refreshLanguage(): void {
+    this.updateDetail({}, this.detailBuilder);
+  }
+
   markRead(): NotificationFeed {
     this.update({ unread: 0 });
     return this.feed;
@@ -196,7 +212,7 @@ export class NotificationCenter {
         },
       });
     } catch (error) {
-      if (current()) this.scheduleRetry(`the notification stream could not start: ${String(error)}`);
+      if (current()) this.scheduleRetry((t) => t('dialog.notifications.startFailed', { detail: String(error) }));
       return;
     } finally {
       if (generation === this.generation) this.spawning = false;
@@ -207,7 +223,7 @@ export class NotificationCenter {
       return;
     }
     if (handle === null) {
-      this.update({ status: 'unavailable', detail: 'No devteam CLI was found, so there is nothing to watch.' });
+      this.updateDetail({ status: 'unavailable' }, (t) => t('dialog.notifications.noCli'));
       return;
     }
     this.handle = handle;
@@ -219,7 +235,7 @@ export class NotificationCenter {
     switch (event.event) {
       case 'ready':
         this.streamReady = true;
-        this.update({ status: 'live', detail: null });
+        this.updateDetail({ status: 'live' }, null);
         this.flushBacklog();
         // Healthy only once it has stayed up: then the next failure starts from the
         // shortest delay again.
@@ -254,29 +270,31 @@ export class NotificationCenter {
       // Environment: typically a store whose layout migration this app may not run.
       // Retrying cannot fix it; saying so can. Under `--json` the reason arrives as the
       // stream's `error` event; stderr is the fallback.
-      const reason = this.streamError ?? lastLine(end.stderr) ?? 'environment error (exit 3)';
-      this.deps.log?.(`notifications: stream unavailable, not retrying: ${reason}`);
-      this.update({ status: 'unavailable', detail: `devteam could not watch notifications: ${reason}` });
+      const said = this.streamError ?? lastLine(end.stderr);
+      const reason = (t: Translate) => said ?? t('dialog.notifications.environmentError');
+      this.deps.log?.(`notifications: stream unavailable, not retrying: ${reason(english)}`);
+      this.updateDetail({ status: 'unavailable' }, (t) => t('dialog.notifications.unavailable', { reason: reason(t) }));
       return;
     }
     const said = this.streamError === null ? '' : `: ${this.streamError}`;
-    const why =
+    const why: DetailBuilder = (t) =>
       end.kind === 'exited'
-        ? `the notification stream stopped (exit ${end.code ?? end.signal ?? '?'})${said}`
+        ? t('dialog.notifications.stopped', { code: end.code ?? end.signal ?? '?', said })
         : end.kind === 'protocol'
-          ? `the notification stream sent something unexpected: ${end.detail}`
-          : `the notification stream could not start: ${end.detail}`;
+          ? t('dialog.notifications.unexpected', { detail: end.detail })
+          : t('dialog.notifications.startFailed', { detail: end.detail });
     this.scheduleRetry(why);
   }
 
-  private scheduleRetry(detail: string): void {
+  private scheduleRetry(why: DetailBuilder): void {
     if (this.stopped) return;
     const delay = this.backoff;
     this.backoff = Math.min(this.backoff * 2, BACKOFF_MAX_MS);
     // The banner is transient; a crash loop that leaves no line anywhere is undiagnosable
     // in a packaged build.
-    this.deps.log?.(`notifications: ${detail}; retrying in ${Math.round(delay / 1000)} s`);
-    this.update({ status: 'retrying', detail: `${detail}. Retrying in ${Math.round(delay / 1000)} s.` });
+    const seconds = Math.round(delay / 1000);
+    this.deps.log?.(`notifications: ${why(english)}; retrying in ${seconds} s`);
+    this.updateDetail({ status: 'retrying' }, (t) => t('dialog.notifications.retrying', { reason: why(t), seconds }));
     this.clearRetry();
     this.retryTimer = this.setTimer(() => {
       this.retryTimer = null;
@@ -343,8 +361,9 @@ export class NotificationCenter {
     });
 
     if (!this.feed.paused && this.deps.nativeSupported()) {
-      if (items.length > BACKLOG_BANNER_LIMIT) this.deps.showNative(summaryNotice(items, this.deps.openProject));
-      else for (const item of items) this.deps.showNative(singleNotice(item, this.deps));
+      const t = this.t();
+      if (items.length > BACKLOG_BANNER_LIMIT) this.deps.showNative(summaryNotice(items, this.deps.openProject, t));
+      else for (const item of items) this.deps.showNative(singleNotice(item, this.deps, t));
     }
     // Acknowledged whether or not a banner was shown: it is in the bell either way, and
     // an unacknowledged record would be replayed by every future stream.
@@ -367,6 +386,15 @@ export class NotificationCenter {
     return this.ackChain;
   }
 
+  private t(): Translate {
+    return this.deps.translate?.() ?? english;
+  }
+
+  private updateDetail(patch: Partial<NotificationFeed>, detail: DetailBuilder | null): void {
+    this.detailBuilder = detail;
+    this.update({ ...patch, detail: detail === null ? null : detail(this.t()) });
+  }
+
   private update(patch: Partial<NotificationFeed>): void {
     this.feed = { ...this.feed, ...patch };
     this.deps.onFeedChange(this.feed);
@@ -379,11 +407,11 @@ function byNewest(a: AppNotification, b: AppNotification): number {
 
 type ClickDeps = Pick<NotificationCenterDeps, 'openProject' | 'openIntent' | 'showApp'>;
 
-function singleNotice(item: AppNotification, deps: ClickDeps): NativeNotice {
+function singleNotice(item: AppNotification, deps: ClickDeps, t: Translate): NativeNotice {
   const click = notificationClick(item);
   return {
     title: notificationTitle(item),
-    body: item.message,
+    body: notificationText(item, t),
     persistent: item.level === 'critical',
     onClick: () => {
       if (click.kind === 'intent') deps.openIntent(click.intent);
@@ -394,7 +422,11 @@ function singleNotice(item: AppNotification, deps: ClickDeps): NativeNotice {
 }
 
 /** One banner for a backlog: how many, from which projects; a click opens the newest. */
-function summaryNotice(items: readonly AppNotification[], openProject: (projectId: ProjectId) => void): NativeNotice {
+function summaryNotice(
+  items: readonly AppNotification[],
+  openProject: (projectId: ProjectId) => void,
+  t: Translate,
+): NativeNotice {
   const newest = [...items].sort(byNewest)[0]!;
   const projects = [...new Set(items.map((item) => item.projectName))];
   const where =
@@ -405,7 +437,7 @@ function summaryNotice(items: readonly AppNotification[], openProject: (projectI
   const rest = `${items.length} notifications from ${where}. They are all in the bell.`;
   return {
     title: APP_TITLE,
-    body: critical ? `${critical.message}\n${rest}` : rest,
+    body: critical ? `${notificationText(critical, t)}\n${rest}` : rest,
     persistent: critical !== undefined,
     onClick: () => openProject(newest.projectId),
   };

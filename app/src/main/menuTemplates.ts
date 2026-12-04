@@ -10,6 +10,7 @@ import type { MenuItemConstructorOptions } from 'electron';
 
 import type { NotificationFeed, ProjectId } from '../shared/api.js';
 import type { Translate } from '../shared/i18n/index.js';
+import { notificationText } from '../shared/notificationText.js';
 
 export interface ApplicationMenuOptions {
   readonly platform: NodeJS.Platform;
@@ -64,7 +65,7 @@ export interface TrayMenuHandlers {
 const RECENT_LIMIT = 5;
 const LABEL_LIMIT = 80;
 
-/** The tray menu: open, the recent notifications (their text exactly as received), pause, quit. */
+/** The tray menu: open, the recent notifications (translated when their code has a catalog entry), pause, quit. */
 export function trayMenuTemplate(
   t: Translate,
   feed: Pick<NotificationFeed, 'items' | 'paused'>,
@@ -80,7 +81,7 @@ export function trayMenuTemplate(
       submenu:
         recent.length > 0
           ? recent.map((item) => ({
-              label: `${item.projectName}: ${item.message}`.slice(0, LABEL_LIMIT),
+              label: `${item.projectName}: ${notificationText(item, t)}`.slice(0, LABEL_LIMIT),
               click: () => handlers.onOpenProject(item.projectId),
             }))
           : [{ label: t('tray.none'), enabled: false }],

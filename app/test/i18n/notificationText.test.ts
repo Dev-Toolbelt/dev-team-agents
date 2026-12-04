@@ -53,7 +53,7 @@ describe('notificationText [spec:app-native-surfaces-translation#S5]', () => {
   });
 
   it('shows the message as received when the record has no code at all', () => {
-    expect(notificationText({ message: 'Build is green' } as never, pt)).toBe('Build is green');
+    expect(notificationText({ message: 'Build is green' }, pt)).toBe('Build is green');
   });
 });
 
@@ -144,10 +144,10 @@ describe('system notice [spec:app-native-surfaces-translation#S5]', () => {
   it('a critical record leads a summary banner with its text by the same rule', async () => {
     const h = build(() => pt);
     await h.center.start();
-    h.emit({ event: 'ready', projects: 1 });
     for (let i = 0; i < 4; i += 1) {
       h.emit({ event: 'notification', notification: queued('b' + i, i === 0 ? { code: 'health_check.never', message: NEVER_EN, level: 'critical' } : {}) });
     }
+    h.emit({ event: 'ready', projects: 1 });
     await h.flush();
     expect(h.shown).toHaveLength(1);
     expect(h.shown[0]!.body).toContain(NEVER_PT);

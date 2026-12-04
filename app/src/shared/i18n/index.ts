@@ -84,7 +84,7 @@ const OWNERS: ReadonlyMap<string, AreaTables> = (() => {
 })();
 
 /** Shown for a key no area defines: visible, English, and neither blank nor a raw key (S9). */
-const MISSING_TEXT = '[missing text]';
+export const MISSING_TEXT = '[missing text]';
 
 export function createTranslator(language: UiLanguage): Translate {
   return (key, vars) => {

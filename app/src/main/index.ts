@@ -626,6 +626,7 @@ function onReady(): void {
   });
 
   center = new NotificationCenter({
+    translate: currentMainTranslator,
     startStream: async (handlers) => {
       const ctx = await ipc.context();
       return ctx === null ? null : watchNotifications(ctx, handlers);
@@ -801,6 +802,7 @@ function onReady(): void {
     trustedAboutRenderer: ABOUT_TARGET,
     userDataDir: app.getPath('userData'),
     onLanguageChanged: () => {
+      center?.refreshLanguage();
       rebuildNativeMenus();
       aboutWindow?.retitle();
     },
