@@ -567,6 +567,7 @@ function onReady(): void {
     indexUrl: DEV_SERVER === null ? ABOUT_TARGET.indexUrl : new URL('/about.html', DEV_SERVER).toString(),
     packaged: app.isPackaged,
     check: () => appUpdater!.check(),
+    translate: currentMainTranslator,
   });
   appUpdater.subscribe((state) => {
     aboutWindow?.send(state);
@@ -799,7 +800,10 @@ function onReady(): void {
     trustedRenderer: RENDERER_TARGET,
     trustedAboutRenderer: ABOUT_TARGET,
     userDataDir: app.getPath('userData'),
-    onLanguageChanged: rebuildNativeMenus,
+    onLanguageChanged: () => {
+      rebuildNativeMenus();
+      aboutWindow?.retitle();
+    },
   });
   // The menus above were built before the saved language was read; draw them again once it is known.
   mainTranslator()

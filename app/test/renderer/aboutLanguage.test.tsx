@@ -101,13 +101,13 @@ describe('About update states in Portuguese [spec:app-native-surfaces-translatio
     expect(screen.getByRole('heading', { name: 'A versão 0.8.0 está disponível' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Atualizar agora' })).toBeEnabled();
 
-    emitState({ kind: 'downloading', version: '0.8.0', percent: 42 } as AboutUpdateState);
+    emitState({ kind: 'downloading', version: '0.8.0', percent: 42 });
     expect(screen.getByRole('heading', { name: 'Baixando a versão 0.8.0' })).toBeVisible();
     expect(screen.getByText('42% baixado')).toBeVisible();
-    emitState({ kind: 'downloading', version: '0.8.0', percent: null } as AboutUpdateState);
+    emitState({ kind: 'downloading', version: '0.8.0', percent: null });
     expect(screen.getByText('Preparando a atualização assinada…')).toBeVisible();
 
-    emitState({ kind: 'ready', version: '0.8.0' } as AboutUpdateState);
+    emitState({ kind: 'ready', version: '0.8.0' });
     expect(screen.getByRole('heading', { name: 'Atualização pronta' })).toBeVisible();
     expect(screen.getByText('Reinicie o Dev Team Agents para concluir a instalação.')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Reiniciar e instalar' })).toBeEnabled();
@@ -115,7 +115,7 @@ describe('About update states in Portuguese [spec:app-native-surfaces-translatio
     emitState({ kind: 'restarting' } as AboutUpdateState);
     expect(screen.getByText('Reiniciando para instalar a atualização…')).toBeVisible();
 
-    emitState({ kind: 'unsupported', reason: 'unsigned', releaseUrl: 'https://example.test/r' } as AboutUpdateState);
+    emitState({ kind: 'unsupported', reason: 'unsigned', releaseUrl: 'https://example.test/r' });
     expect(screen.getByText('As atualizações automáticas não estão disponíveis')).toBeVisible();
     expect(screen.getByText('Esta build sem assinatura só pode ser atualizada manualmente pela página da versão.')).toBeVisible();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Abrir a versão' }));
@@ -144,7 +144,7 @@ describe('About update states in Portuguese [spec:app-native-surfaces-translatio
     expect(await screen.findByText('Não foi possível baixar a atualização. Tente de novo.')).toBeVisible();
     cleanup();
 
-    const install = setup({ kind: 'ready', version: '0.8.0' } as AboutUpdateState, { fail: 'install' });
+    const install = setup({ kind: 'ready', version: '0.8.0' }, { fail: 'install' });
     install.view(lang('pt-BR'));
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Reiniciar e instalar' }));
     expect(await screen.findByText('Não foi possível iniciar o instalador. Tente de novo.')).toBeVisible();

@@ -1,5 +1,4 @@
 { "areas": {
-  "about": ["src/renderer/about/", "src/main/aboutWindow.ts"],
   "board": ["src/renderer/screens/Board", "src/renderer/screens/Canvas.tsx", "src/renderer/screens/CanvasGroup", "src/renderer/screens/CanvasNode", "src/renderer/screens/CanvasOutline", "src/renderer/screens/CanvasToolbar", "src/renderer/cards/", "src/renderer/boardModel.ts", "src/renderer/canvasModel.ts", "src/renderer/taskLinks.ts"],
   "catalog": ["src/renderer/screens/Catalog", "src/renderer/screens/Skills"],
   "git": ["src/renderer/git/", "src/renderer/docker/", "src/renderer/screens/ProjectGit", "src/renderer/screens/ProjectDockerEnvironment"],
