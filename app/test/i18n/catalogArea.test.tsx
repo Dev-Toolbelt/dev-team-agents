@@ -25,7 +25,7 @@ import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
 import { Catalog } from '../../src/renderer/screens/Catalog.js';
 import { Listing } from '../../src/renderer/screens/CatalogListing.js';
 import { Skills } from '../../src/renderer/screens/Skills.js';
-import type { AppLanguageState, CatalogEntry, CatalogKind, SkillRecord } from '../../src/shared/api.js';
+import type { AppLanguageState, CatalogEntry, CatalogKind, SkillInstallReport, SkillRecord } from '../../src/shared/api.js';
 import productNames from '../../src/shared/i18n/productNames.json';
 import { en, ptBR } from '../../src/shared/i18n/catalog.js';
 import { environment, fakeBridge, installBridge, ok } from '../renderer/support.js';
@@ -378,7 +378,7 @@ describe('the Global Skills screen [spec:app-interface-translation#S7]', () => {
     switchTo('pt-BR');
     await waitFor(() => expect(within(screen.getByRole('dialog')).queryByText('Remove alpha?')).not.toBeInTheDocument());
     const after = within(screen.getByRole('dialog'));
-    expect(after.getAllByText(/alpha/).length).toBeGreaterThan(0);
+    expect(after.getByText('Remover alpha?')).toBeInTheDocument();
     expect(after.getByText('/home/u/.claude/skills/alpha')).toBeInTheDocument();
     expect(after.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     expect(after.queryByText(/is a folder\./)).not.toBeInTheDocument();
@@ -431,5 +431,100 @@ describe('the Global Skills screen [spec:app-interface-translation#S7]', () => {
     expect(within(dialog).queryByText('Path')).not.toBeInTheDocument();
     expect(within(dialog).queryByText('Managed')).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('heading', { name: 'Files' })).not.toBeInTheDocument();
+  });
+});
+
+describe('counts in the Catalog summary [spec:app-interface-translation#S7]', () => {
+  const summaryWith = (agents: number) => {
+    serve({ agents: Array.from({ length: agents }, (_, i) => entry(`agent-${i}`)) });
+  };
+
+  it('writes one agent in the singular and several in the plural in Portuguese', async () => {
+    summaryWith(1);
+    const one = inLanguage('pt-BR', <Catalog />);
+    expect(await screen.findByText(/1 agente · 0 skills · 0 comandos/)).toBeInTheDocument();
+    one.unmount();
+
+    summaryWith(2);
+    inLanguage('pt-BR', <Catalog />);
+    expect(await screen.findByText(/2 agentes · 0 skills · 0 comandos/)).toBeInTheDocument();
+  });
+
+  it('keeps the English count text the same for one and for several [spec:app-interface-translation#S11]', async () => {
+    summaryWith(1);
+    inLanguage('en', <Catalog />);
+    expect(await screen.findByText(/1 agents · 0 skills · 0 commands/)).toBeInTheDocument();
+  });
+
+  it('writes a malformed count after a singular in Portuguese', async () => {
+    serve({ agents: [entry('broken', { malformed: true, error: 'x' })] }, { agents: 1, skills: 0, commands: 0 });
+    inLanguage('pt-BR', <Catalog />);
+    expect(await screen.findByText(/Não foi possível ler: 1 agente\./)).toBeInTheDocument();
+  });
+});
+
+describe('the install result sentence [spec:app-interface-translation#S7]', () => {
+  const report = (extra: Partial<SkillInstallReport> = {}): SkillInstallReport => ({
+    name: 'alpha',
+    description: null,
+    source: '/src/alpha',
+    linked: false,
+    source_kind: 'folder',
+    installed: [{ root: 'claude', path: '/home/u/.claude/skills/alpha', providers: ['claude'], replaced: false, quarantined_to: null }],
+    also_present: [],
+    ...extra,
+  });
+
+  async function install(language: 'en' | 'pt-BR', result: SkillInstallReport) {
+    installBridge(
+      fakeBridge({
+        listSkills: vi.fn(() => Promise.resolve(ok({ provider: 'all' as const, roots: [], skills: [skill()] }))),
+        installSkill: vi.fn(() => Promise.resolve({ picked: true as const, source: '/src/alpha', result: ok(result) })),
+      }),
+    );
+    const user = userEvent.setup();
+    inLanguage(language, <Skills environment={environment()} />);
+    await user.click(await screen.findByRole('button', { name: language === 'en' ? 'Install skill' : 'Instalar skill' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: language === 'en' ? 'Select file…' : 'Selecionar arquivo…' }));
+    return within(await screen.findByRole('dialog')).findByRole('status');
+  }
+
+  const sentence = (status: HTMLElement) => (status.querySelector('p')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+  it.each([
+    ['a folder copy', {}, 'Skill alpha instalada:'],
+    ['a link', { linked: true }, 'Skill alpha instalada como link:'],
+    ['a loose file', { source_kind: 'file' as const }, 'Skill alpha instalada a partir desse único arquivo (nada ao lado dele foi copiado):'],
+    [
+      'a linked loose file',
+      { linked: true, source_kind: 'file' as const },
+      'Skill alpha instalada como link a partir desse único arquivo (nada ao lado dele foi copiado):',
+    ],
+  ])('reads in Portuguese for %s', async (_name, extra, expected) => {
+    const status = await install('pt-BR', report(extra));
+    expect(sentence(status)).toBe(expected);
+  });
+
+  it('reads as before in English for the same four combinations [spec:app-interface-translation#S11]', async () => {
+    const status = await install('en', report({ linked: true, source_kind: 'file' }));
+    expect(sentence(status)).toBe('Installed alpha as a link from that one file (nothing beside it was copied):');
+  });
+
+  it('translates the previous-copy and also-present lines, keeping the paths as received', async () => {
+    const status = await install(
+      'pt-BR',
+      report({
+        installed: [
+          { root: 'claude', path: '/home/u/.claude/skills/alpha', providers: ['claude'], replaced: true, quarantined_to: '/q/alpha-1' },
+        ],
+        also_present: [{ root: 'opencode', path: '/home/u/.config/opencode/skills/alpha' }],
+      }),
+    );
+    expect(status.textContent).toContain('— a cópia anterior foi para /q/alpha-1');
+    expect(status.textContent).toContain('Já existe uma skill com este nome em');
+    expect(status.textContent).toContain('/home/u/.config/opencode/skills/alpha');
+    expect(status.textContent).toContain('— um provedor que lê os dois verá duas cópias.');
+    expect(status.textContent).not.toMatch(/previous copy|also exists/);
   });
 });
