@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { LayoutGrid, X } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -30,12 +30,15 @@ export function BoardTabs({
   onSelect,
   onClose,
   onMove,
+  trailing,
 }: {
   tabs: readonly BoardTab[];
   active: string | null;
   onSelect: (id: string | null) => void;
   onClose: (id: string) => void;
   onMove: (id: string, toIndex: number) => void;
+  /** Sits at the right end of the strip's row, outside the tab list: the open project's view switch. */
+  trailing?: ReactNode;
 }) {
   const t = useT();
   const buttons = useRef(new Map<string | null, HTMLButtonElement>());
@@ -130,92 +133,95 @@ export function BoardTabs({
   }
 
   return (
-    <div
-      role="tablist"
-      aria-label={t('board.tabs.list')}
-      // Scrolls sideways when the tabs outgrow the width, with no scrollbar: the strip is a single row.
-      className="flex items-end gap-1 overflow-x-auto overflow-y-hidden border-b px-1 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      <button
-        ref={register(null)}
-        type="button"
-        role="tab"
-        id={tabId(null)}
-        aria-selected={active === null}
-        aria-controls={panelId(null)}
-        tabIndex={active === null ? 0 : -1}
-        onClick={() => onSelect(null)}
-        onKeyDown={(event) => onKeyDown(event, null)}
-        className={tabClass(active === null, 'px-3', true)}
+    <div className="flex items-end gap-3 border-b">
+      <div
+        role="tablist"
+        aria-label={t('board.tabs.list')}
+        // Scrolls sideways when the tabs outgrow the width, with no scrollbar: the strip is a single row.
+        className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto overflow-y-hidden px-1 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
       >
-        <LayoutGrid className="size-4 shrink-0" aria-hidden="true" />
-        {t('board.tabs.overview')}
-      </button>
-      {tabs.map((tab) => {
-        const selected = tab.id === active;
-        return (
-          <div
-            key={tab.id}
-            draggable
-            data-testid={`board-tab-${tab.id}`}
-            data-drop={drop?.id === tab.id ? drop.side : undefined}
-            onDragStart={(event) => onDragStart(event, tab.id)}
-            onDragOver={(event) => onDragOver(event, tab.id)}
-            onDragLeave={(event) => {
-              // Crossing into the tab's own buttons is not leaving the tab.
-              if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-              setDrop((each) => (each?.id === tab.id ? null : each));
-            }}
-            onDrop={onDrop}
-            onDragEnd={endDrag}
-            onMouseDown={(event) => {
-              // The middle button would start the platform's autoscroll instead of closing.
-              if (event.button === 1) event.preventDefault();
-            }}
-            onAuxClick={(event) => {
-              if (event.button === 1) close(tab.id, false);
-            }}
-            className={cn(
-              tabClass(selected, 'pr-1 pl-3'),
-              'relative max-w-56 cursor-grab active:cursor-grabbing',
-              drop?.id === tab.id && drop.side === 'before' && 'before:absolute before:inset-y-1 before:-left-0.5 before:w-0.5 before:rounded before:bg-primary',
-              drop?.id === tab.id && drop.side === 'after' && 'after:absolute after:inset-y-1 after:-right-0.5 after:w-0.5 after:rounded after:bg-primary',
-            )}
-          >
-            <button
-              ref={register(tab.id)}
-              type="button"
-              role="tab"
-              id={tabId(tab.id)}
-              aria-selected={selected}
-              aria-controls={panelId(tab.id)}
-              aria-keyshortcuts="Delete Control+Shift+ArrowLeft Control+Shift+ArrowRight"
-              tabIndex={selected ? 0 : -1}
-              title={tab.name}
-              onClick={() => onSelect(tab.id)}
-              onKeyDown={(event) => onKeyDown(event, tab.id)}
-              className="min-w-0 truncate text-left outline-hidden"
-            >
-              {tab.name}
-            </button>
-            {/* Hidden from assistive tech: a tablist holds only tabs, and Delete closes the focused tab. */}
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-hidden="true"
-              aria-label={t('board.tabs.close', { name: tab.name })}
-              title={t('board.tabs.closeTitle')}
-              onClick={() => close(tab.id, false)}
+        <button
+          ref={register(null)}
+          type="button"
+          role="tab"
+          id={tabId(null)}
+          aria-selected={active === null}
+          aria-controls={panelId(null)}
+          tabIndex={active === null ? 0 : -1}
+          onClick={() => onSelect(null)}
+          onKeyDown={(event) => onKeyDown(event, null)}
+          className={tabClass(active === null, 'px-3', true)}
+        >
+          <LayoutGrid className="size-4 shrink-0" aria-hidden="true" />
+          {t('board.tabs.overview')}
+        </button>
+        {tabs.map((tab) => {
+          const selected = tab.id === active;
+          return (
+            <div
+              key={tab.id}
+              draggable
+              data-testid={`board-tab-${tab.id}`}
+              data-drop={drop?.id === tab.id ? drop.side : undefined}
+              onDragStart={(event) => onDragStart(event, tab.id)}
+              onDragOver={(event) => onDragOver(event, tab.id)}
+              onDragLeave={(event) => {
+                // Crossing into the tab's own buttons is not leaving the tab.
+                if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+                setDrop((each) => (each?.id === tab.id ? null : each));
+              }}
+              onDrop={onDrop}
+              onDragEnd={endDrag}
+              onMouseDown={(event) => {
+                // The middle button would start the platform's autoscroll instead of closing.
+                if (event.button === 1) event.preventDefault();
+              }}
+              onAuxClick={(event) => {
+                if (event.button === 1) close(tab.id, false);
+              }}
               className={cn(
-                'rounded p-0.5',
-                selected ? 'text-primary-foreground/70 hover:bg-black/15 hover:text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                tabClass(selected, 'pr-1 pl-3'),
+                'relative max-w-56 cursor-grab active:cursor-grabbing',
+                drop?.id === tab.id && drop.side === 'before' && 'before:absolute before:inset-y-1 before:-left-0.5 before:w-0.5 before:rounded before:bg-primary',
+                drop?.id === tab.id && drop.side === 'after' && 'after:absolute after:inset-y-1 after:-right-0.5 after:w-0.5 after:rounded after:bg-primary',
               )}
             >
-              <X className="size-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        );
-      })}
+              <button
+                ref={register(tab.id)}
+                type="button"
+                role="tab"
+                id={tabId(tab.id)}
+                aria-selected={selected}
+                aria-controls={panelId(tab.id)}
+                aria-keyshortcuts="Delete Control+Shift+ArrowLeft Control+Shift+ArrowRight"
+                tabIndex={selected ? 0 : -1}
+                title={tab.name}
+                onClick={() => onSelect(tab.id)}
+                onKeyDown={(event) => onKeyDown(event, tab.id)}
+                className="min-w-0 truncate text-left outline-hidden"
+              >
+                {tab.name}
+              </button>
+              {/* Hidden from assistive tech: a tablist holds only tabs, and Delete closes the focused tab. */}
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-hidden="true"
+                aria-label={t('board.tabs.close', { name: tab.name })}
+                title={t('board.tabs.closeTitle')}
+                onClick={() => close(tab.id, false)}
+                className={cn(
+                  'rounded p-0.5',
+                  selected ? 'text-primary-foreground/70 hover:bg-black/15 hover:text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {trailing !== undefined ? <div className="shrink-0 pb-1">{trailing}</div> : null}
     </div>
   );
 }
