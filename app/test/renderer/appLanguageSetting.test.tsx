@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LanguageProvider, useT } from '../../src/renderer/i18n/LanguageProvider.js';
 import { App } from '../../src/renderer/App.js';
+import { Settings } from '../../src/renderer/screens/Settings.js';
 import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
 import type { AppLanguageAnswer, AppLanguageState, DevteamBridge } from '../../src/shared/api.js';
 import { environment, fakeBridge, installBridge, project } from './support.js';
@@ -103,10 +104,22 @@ describe('hidden until Portuguese is enabled [spec:app-language-setting#S12]', (
     expect(screen.queryByRole('heading', { name: 'App' })).not.toBeInTheDocument();
   });
 
-  it('keeps the control off a project Preferences tab either way', async () => {
+  it('renders no App language control on the Settings screen itself', () => {
+    const state = languageState({ enabled: false });
+    bridgeFor(state);
+    render(
+      <LanguageProvider initial={state}>
+        <Settings />
+      </LanguageProvider>,
+    );
+    expect(screen.queryByLabelText(APP_LANGUAGE)).not.toBeInTheDocument();
+  });
+
+  it('keeps the Conversation language help as it was before this scope while locked', async () => {
     mountPreferences(languageState({ enabled: false }));
     await screen.findByLabelText('Conversation language');
-    expect(screen.queryByLabelText(APP_LANGUAGE)).not.toBeInTheDocument();
+    expect(screen.getByText('The language agents use when talking to you. Documentation stays in English.')).toBeInTheDocument();
+    expect(screen.queryByText(/set in Settings/)).not.toBeInTheDocument();
   });
 });
 
@@ -193,6 +206,13 @@ describe('choosing an option [spec:app-language-setting#S5] [spec:app-language-s
 });
 
 describe('independent of Conversation language [spec:app-language-setting#S11]', () => {
+  it('shows the S11 Conversation language help only once unlocked [spec:app-language-setting#S12]', async () => {
+    mountPreferences(languageState({ enabled: true }));
+    await screen.findByLabelText('Conversation language');
+    expect(screen.getByText(/set in Settings/)).toBeInTheDocument();
+  });
+
+
   it('the App language help names Conversation language and says it is set in each project Preferences', async () => {
     await mountSettings(languageState());
     await screen.findByLabelText('App language');

@@ -64,7 +64,7 @@ import type {
   ProjectRecord,
 } from '../../shared/api.js';
 import { formatNumber, regionalLocale } from '../i18n/format.js';
-import { useT } from '../i18n/LanguageProvider.js';
+import { useAppLanguage, useT } from '../i18n/LanguageProvider.js';
 import type { Translate } from '../../shared/i18n/index.js';
 
 /** The CLI subcommand the save runs — what `EnvironmentReport.withheld` is keyed by. */
@@ -883,6 +883,7 @@ function FieldRow({
   onReset: () => void;
 }) {
   const t = useT();
+  const appLanguageEnabled = useAppLanguage().enabled;
   const id = `pref-${field.key}`;
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
@@ -923,7 +924,7 @@ function FieldRow({
           ) : null}
         </div>
         <p id={helpId} className="text-xs text-muted-foreground">
-          {t(field.help)}
+          {t(field.key === 'language' && !appLanguageEnabled ? 'preferences.field.language.helpLocked' : field.help)}
           {dimmed && field.dependsOn !== undefined ? <span className="block italic">{t(field.dependsOn.note)}</span> : null}
         </p>
         <div className="flex gap-3 pt-0.5">
