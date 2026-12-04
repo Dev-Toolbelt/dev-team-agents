@@ -25,7 +25,7 @@ import type { AppLanguageState } from '../../src/shared/api.js';
 import { en, ptBR } from '../../src/shared/i18n/onboarding.js';
 import productNames from '../../src/shared/i18n/productNames.json';
 import { fakeBridge, installBridge, workflowDefinition } from '../renderer/support.js';
-import { fillIntake, githubMissing, intakeBridge } from '../renderer/newProjectSupport.js';
+import { githubMissing, intakeBridge } from '../renderer/newProjectSupport.js';
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -140,7 +140,7 @@ describe('the first-run wizard [spec:app-interface-translation#S1]', () => {
 describe('the new-project intake and its mode choice [spec:app-interface-translation#S1]', () => {
   const props = { definition: workflowDefinition(), onBack: vi.fn(), onStarted: vi.fn(), onOpenIntegrations: vi.fn() };
 
-  it('shows Portuguese when the language is pt-BR', async () => {
+  it('shows Portuguese when the language is pt-BR', () => {
     installBridge(intakeBridge(githubMissing));
     inLanguage('pt-BR', <IntakeScreen {...props} />);
 
@@ -165,7 +165,13 @@ describe('the new-project intake and its mode choice [spec:app-interface-transla
     const user = userEvent.setup();
     installBridge(intakeBridge(githubMissing));
     inLanguage('pt-BR', <IntakeScreen {...props} />);
-    await fillIntake(user);
+    // The shared helper clicks English labels, so the same steps use the Portuguese ones here.
+    await user.click(screen.getByRole('button', { name: 'Escolher pasta…' }));
+    await screen.findByText('/work/site');
+    await user.type(await screen.findByLabelText('Repositório do GitHub'), 'acme/site');
+    const section = screen.getByRole('region', { name: '3. Client briefing files' });
+    await user.click(within(section).getByRole('button', { name: 'Adicionar arquivos…' }));
+    await within(section).findByText('briefing.pdf');
 
     expect(await screen.findByText(/GitHub is not connected\./)).toBeInTheDocument();
     expect(screen.getByText('Connect GitHub in Integrations.')).toBeInTheDocument();

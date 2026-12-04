@@ -13,7 +13,7 @@ import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
 import { runToolsInstall } from '../toolsInstall.js';
 import { unreachable } from '../useOperation.js';
 import { Busy, CommandBox, useFocusOnMount } from './CopyButton.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import { commandLabel, firstTaskCopyText, providerChoices, usableProviders, type Choices, type ProviderState } from './model.js';
 
 /** The folder the person chose, what was found in it and what they will start with. */
@@ -34,6 +34,7 @@ function Heading({ id, children }: { id: string; children: string }) {
 
 /** Click 1: choose the folder. The picker is the main process's; what is inside is the CLI's to say. */
 export function FolderStep({ onChosen }: { onChosen: (path: string, detect: DetectReport) => void }) {
+  const COPY = useCopy();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Extract<OperationResult<never>, { ok: false }> | null>(null);
 
@@ -80,6 +81,7 @@ export function ConfirmStep({
   onConfirm: () => void;
   onBack: () => void;
 }) {
+  const COPY = useCopy();
   const { detect, choices } = project;
   const providers = providerChoices(detect);
   const stacks = detect.stack.all.length > 0 ? detect.stack.all : detect.stack.primary !== null ? [detect.stack.primary] : [];
@@ -203,6 +205,7 @@ export function StartStep({
   onStarted: (started: Started) => void;
   onBack: () => void;
 }) {
+  const COPY = useCopy();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Extract<OperationResult<never>, { ok: false }> | null>(null);
   const task = project.detect.first_task;
@@ -259,6 +262,7 @@ export function StartStep({
 
 /** The result: the terminal opened (or the command to copy), and the five commands to try next. */
 export function DoneStep({ project, started, onFinish }: { project: Project; started: Started; onFinish: () => void }) {
+  const COPY = useCopy();
   const [launch, setLaunch] = useState<LaunchFirstTaskAnswer | null>(started.launch);
   const { report } = started;
   const task = report.first_task;
@@ -324,6 +328,7 @@ export function DoneStep({ project, started, onFinish }: { project: Project; sta
 }
 
 function providerOptionLabel(name: string, state: ProviderState): string {
+  const COPY = useCopy();
   const label = providerLabel(name);
   if (state === 'installed') return COPY.confirm.providerInstalled(label);
   if (state === 'broken') return COPY.confirm.providerBroken(label);

@@ -7,7 +7,7 @@ import type {
   WorkflowSaveAnswer,
 } from "../../shared/api.js";
 import { toastAnswer, toastRefusal } from "../toasts.js";
-import { COPY } from "./copy.js";
+import { useCopy } from "./copy.js";
 import { KIND_ICONS } from "../files/fileKind.js";
 import { ThumbCard } from "../files/ThumbCard.js";
 import { usePreviewQueue, type PreviewState } from "../files/usePreviewQueue.js";
@@ -29,6 +29,7 @@ const ImageCard = memo(function ImageCard({
   disabled: boolean;
   onDownload: (name: string) => void;
 }) {
+  const COPY = useCopy();
   // A preview not asked for yet reads as loading, so the card does not flash the icon for a paint.
   const showing =
     preview?.phase === "ready"
@@ -89,6 +90,7 @@ export const ArtifactGallery = memo(function ArtifactGallery({
   /** Stable across renders, so the gallery is not drawn again for a change that is not its own. */
   onReveal: (key: string) => void;
 }) {
+  const COPY = useCopy();
   const [saving, setSaving] = useState<Saving | null>(null);
   const inFlight = useRef(false);
   const images = files.filter((file) => file.kind === "image");

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NATIVE_SELECT_CLASS } from '../nativeSelect.js';
-import { COPY } from './copy.js';
+import { useCopy, type Copy } from './copy.js';
 import { repositoryNameProblem, repositoryProblem, splitRepository } from './intakeModel.js';
 
 /** One place a repository can live: the signed-in account, or an organization it belongs to. */
@@ -40,10 +40,11 @@ export function useRepositoryOwners(): OwnersState {
 }
 
 /** The picker's two groups, in this order: the person's own account, then the organizations. */
-const GROUPS = [
-  { label: COPY.intake.repository.personalGroup, personal: true },
-  { label: COPY.intake.repository.organizationsGroup, personal: false },
-] as const;
+const groupsOf = (COPY: Copy) =>
+  [
+    { label: COPY.intake.repository.personalGroup, personal: true },
+    { label: COPY.intake.repository.organizationsGroup, personal: false },
+  ] as const;
 
 /** Alphabetical whatever the case, so `astrotechsh` sits beside `AstrotechLabs`. */
 const byLogin = (a: RepositoryOwner, b: RepositoryOwner): number => a.login.localeCompare(b.login, undefined, { sensitivity: 'base' });
@@ -73,6 +74,8 @@ export function RepositoryField({
   note: string | null;
   disabled?: boolean;
 }) {
+  const COPY = useCopy();
+  const GROUPS = groupsOf(COPY);
   const [owner, setOwner] = useState('');
   const [name, setName] = useState('');
   // What the fallback field holds: `value` is `''` for anything that is not a usable repository,

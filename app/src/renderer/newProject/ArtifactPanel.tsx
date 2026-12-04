@@ -9,7 +9,7 @@ import type {
 import { toastAnswer } from "../toasts.js";
 import { ArtifactGallery } from "./ArtifactGallery.js";
 import { Markdown } from "./Markdown.js";
-import { COPY } from "./copy.js";
+import { useCopy } from "./copy.js";
 
 type Action = "reveal" | "open" | "copy";
 
@@ -25,6 +25,7 @@ export function ArtifactPanel({
   stepTitle: string;
   artifacts: readonly WorkflowArtifact[];
 }) {
+  const COPY = useCopy();
   async function act(action: Action, key: string) {
     const bridge = window.devteam;
     let answer: WorkflowActionAnswer;
@@ -48,7 +49,7 @@ export function ArtifactPanel({
       answer,
       success,
       COPY.run.actionRefused,
-      `artifact-${stepId}-${key}-${action}`,
+      ['artifact', stepId, key, action].join('-'),
     );
   }
 

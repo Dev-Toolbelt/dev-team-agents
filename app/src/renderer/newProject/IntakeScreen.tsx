@@ -17,7 +17,7 @@ import { ProviderChoice, type DetectState } from './ProviderChoice.js';
 import { RepositoryField, useRepositoryOwners } from './RepositoryField.js';
 import { SectionProblems } from './SectionProblems.js';
 import { SectionTitle } from './SectionTitle.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import {
   EMPTY_DRAFT,
   effectiveOptions,
@@ -60,6 +60,7 @@ export function IntakeScreen({
   onStarted: (snapshot: WorkflowSnapshot, name: string) => void;
   onOpenIntegrations: (() => void) | undefined;
 }) {
+  const COPY = useCopy();
   const [draft, setDraft] = useState<IntakeDraft>(EMPTY_DRAFT);
   const [detect, setDetect] = useState<DetectState>({ phase: 'idle' });
   const [starting, setStarting] = useState(false);

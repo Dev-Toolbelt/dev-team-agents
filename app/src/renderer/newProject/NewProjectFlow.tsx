@@ -4,7 +4,7 @@ import { BackNav } from '../BackNav.js';
 import { IntakeScreen } from './IntakeScreen.js';
 import { ResumePicker } from './ResumePicker.js';
 import { RunScreen } from './RunScreen.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import type { FlowView } from './flowView.js';
 
 /** The New project flow's screens, one at a time: the intake form, the runs to resume, and a folder's run. */
@@ -30,6 +30,7 @@ export function NewProjectFlow({
   nameOf: (path: string, projectId?: string) => string;
   onOpenIntegrations: (() => void) | undefined;
 }) {
+  const COPY = useCopy();
   const definitions = list !== null && list.ok ? list.data.workflows : [];
   if (view.kind === 'intake') {
     const definition = definitions.find((candidate) => candidate.name === view.workflow);

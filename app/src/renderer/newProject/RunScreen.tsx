@@ -10,7 +10,7 @@ import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { toastAnswer, toastRefusal } from '../toasts.js';
 import { ApprovalPanel } from './ApprovalPanel.js';
 import { StepCard } from './StepCard.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import { formatDuration } from '../boardModel.js';
 import { currentStep, endKind, groupActivity, pendingApproval, runSeconds, type EndKind } from './runModel.js';
 import { useStepArtifacts, type ArtifactsState } from './useStepArtifacts.js';
@@ -58,6 +58,7 @@ export function RunScreen({
   onBack: () => void;
   onResumed: (snapshot: WorkflowSnapshot) => void;
 }) {
+  const COPY = useCopy();
   const [opened, setOpened] = useState<Readonly<Record<string, boolean>>>({});
   const [confirmStop, setConfirmStop] = useState(false);
   const [resuming, setResuming] = useState(false);
@@ -214,6 +215,7 @@ function EndNotice({
   totalSeconds: number | null;
   resumeButton: React.ReactNode;
 }) {
+  const COPY = useCopy();
   if (kind === null) return null;
   const end = COPY.run.end;
   if (kind === 'completed') {

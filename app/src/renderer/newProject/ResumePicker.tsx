@@ -7,7 +7,7 @@ import { Empty, LoadingScreen, Problem } from '../Problem.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { toastRefusal } from '../toasts.js';
 import { useOperation } from '../useOperation.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 
 /**
  * "Resume a workflow…": the registered projects whose last run can continue (`workflow status
@@ -27,6 +27,7 @@ export function ResumePicker({
   /** Resolves once the run's screen is open, or the attempt failed and said so. */
   onOpen: (path: string) => Promise<void>;
 }) {
+  const COPY = useCopy();
   const { state } = useOperation((): ReturnType<typeof window.devteam.workflowRuns> => window.devteam.workflowRuns());
   const [opening, setOpening] = useState<string | null>(null);
   const headingRef = useFocusOnMount<HTMLHeadingElement>();

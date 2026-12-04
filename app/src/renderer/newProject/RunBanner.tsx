@@ -2,7 +2,7 @@ import { Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import type { WorkflowDefinition, WorkflowSnapshot } from '../../shared/api.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import { currentStep, isLive } from './runModel.js';
 
 /** One compact line per run of this session that has not ended, with a way back to its screen. */
@@ -15,6 +15,7 @@ export function RunBanner({
   definitions: readonly WorkflowDefinition[];
   onView: (path: string) => void;
 }) {
+  const COPY = useCopy();
   const live = Object.values(runs).filter(isLive);
   if (live.length === 0) return null;
   return (

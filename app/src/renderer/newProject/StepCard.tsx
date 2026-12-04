@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import type { WorkflowActivityEntry, WorkflowStepState, WorkflowSubstepState } from '../../shared/api.js';
 import { ActivityLog } from './ActivityLog.js';
 import { ArtifactPanel } from './ArtifactPanel.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import { Elapsed } from './Elapsed.js';
 import { StepStatus } from './stepStatus.js';
 import type { ArtifactsState } from './useStepArtifacts.js';
@@ -46,6 +46,7 @@ export const StepCard = memo(function StepCard({
   isApproval: boolean;
   onRetryDocuments: (stepId: string) => void;
 }) {
+  const COPY = useCopy();
   const bodyId = `step-body-${step.id}`;
   // A step that has not started is locked: there is nothing in it to open yet. It reads as a
   // dashed, flat card with a lock in place of the chevron and a muted title, and it is not a

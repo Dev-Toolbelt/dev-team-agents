@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { CheckCircle2, Circle, CircleAlert, FileText, FolderGit2, Image, Loader2, Plug, SlidersHorizontal } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import type { SectionState } from './intakeModel.js';
 
 export type SectionIcon = 'document' | 'image' | 'folder' | 'tool' | 'options';
@@ -22,6 +22,7 @@ const ICONS = {
  * optional section with nothing in it shows no mark at all.
  */
 export function SectionTitle({ id, number, icon, state = 'empty', children }: { id: string; number: number; icon: SectionIcon; state?: SectionState; children: ReactNode }) {
+  const COPY = useCopy();
   const Icon = ICONS[icon];
   return (
     // The state sits beside the heading, not in it: a section is named by its heading

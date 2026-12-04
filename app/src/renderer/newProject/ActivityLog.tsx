@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
 import type { WorkflowActivityEntry } from '../../shared/api.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 
 /** Within this many pixels of the end counts as "at the bottom". */
 const BOTTOM_SLACK = 24;
@@ -20,6 +20,7 @@ const LEVEL_CLASS = {
  * command behind a shell line, a file's full path) is cut to one row and opens when clicked.
  */
 export const ActivityLog = memo(function ActivityLog({ entries, label }: { entries: readonly WorkflowActivityEntry[]; label: string }) {
+  const COPY = useCopy();
   const box = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   // Where the box was at its last scroll, to tell the reader scrolling up from the content growing.

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 
 /** Moves focus to an element when it mounts, so a step change is announced and keyboard users land on it. */
 export function useFocusOnMount<T extends HTMLElement>() {
@@ -27,7 +27,9 @@ export function Busy({ text }: { text: string }) {
  * A command in a read-only box with a button that copies it. The text stays selectable, so
  * when the clipboard is refused the person can still copy it by hand.
  */
-export function CommandBox({ text, label = COPY.machine.copy }: { text: string; label?: string }) {
+export function CommandBox({ text, label }: { text: string; label?: string }) {
+  const COPY = useCopy();
+  const buttonLabel = label ?? COPY.machine.copy;
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   async function copy() {
@@ -43,7 +45,7 @@ export function CommandBox({ text, label = COPY.machine.copy }: { text: string; 
     <div className="flex flex-col gap-2">
       <pre
         tabIndex={0}
-        aria-label="Command"
+        aria-label={COPY.commandLabel}
         className="overflow-x-auto rounded-md border bg-muted px-3 py-2 font-mono text-xs break-all whitespace-pre-wrap"
       >
         {text}
@@ -51,7 +53,7 @@ export function CommandBox({ text, label = COPY.machine.copy }: { text: string; 
       <div className="flex items-center gap-3">
         <Button type="button" variant="outline" size="sm" onClick={() => void copy()}>
           {state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          {label}
+          {buttonLabel}
         </Button>
         <span role="status" className="text-xs text-muted-foreground">
           {state === 'copied' ? COPY.copyDone : state === 'failed' ? COPY.copyFailed : ''}

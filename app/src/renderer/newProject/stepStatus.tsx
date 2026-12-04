@@ -2,7 +2,7 @@ import { CheckCircle2, Circle, CircleAlert, CircleSlash, Hand, Loader2 } from 'l
 
 import { cn } from '@/lib/utils';
 import type { WorkflowStepStatus } from '../../shared/api.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 
 const ICONS: Readonly<Record<WorkflowStepStatus, { readonly Icon: typeof Circle; readonly tone: string; readonly spin?: boolean }>> = {
   pending: { Icon: Circle, tone: 'text-muted-foreground' },
@@ -15,6 +15,7 @@ const ICONS: Readonly<Record<WorkflowStepStatus, { readonly Icon: typeof Circle;
 
 /** The status as an icon and as a word: colour is never the only cue. */
 export function StepStatus({ status, approval = false }: { status: WorkflowStepStatus; approval?: boolean }) {
+  const COPY = useCopy();
   const { Icon, tone, spin } = ICONS[status];
   // A decision step that has not been answered says it waits for the person, not that it is queued or stuck.
   const waiting = approval && (status === 'pending' || status === 'needs-input');

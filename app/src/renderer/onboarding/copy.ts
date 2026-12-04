@@ -1,121 +1,141 @@
 /**
- * Every word the first-run screens show, in one place (ADR-0030 section 3).
+ * Every word the first-run screens show, read from the translation catalog (ADR-0030 section 3).
  *
  * The first run never mentions how the framework keeps its records: no talk of binding a
- * folder, of a layout, of a store, or of preference layers. Those are the framework's own
- * vocabulary, and a new user needs none of it to get a first result. `test/onboarding.test.ts`
- * walks this object and fails when one of those words appears, so a later edit cannot
- * reintroduce them without a test saying so. Text that comes from the CLI (a finding's
- * message, a command's description) is shown as the CLI wrote it and is not covered here.
+ * folder, of a layout, of a store, or of preference layers. `test/onboarding.test.ts` walks the
+ * English copy and fails when one of those words appears. Text that comes from the CLI (a
+ * finding's message, a command's description) is shown as the CLI wrote it and is not covered here.
  *
- * Keep every user-visible string of `onboarding/` in this file. English only, like the rest of
- * the app outside the account screens.
+ * Components call `useCopy()`; code outside the area that has not moved to the catalog yet reads
+ * the English `COPY`.
  */
 
-export const COPY = {
-  title: 'Get started',
-  lead: 'A few quick steps and your first result is on the screen. There is nothing to read first.',
-  progressLabel: 'Progress',
-  stepWord: (index: number, total: number) => `Step ${index} of ${total}`,
-  steps: {
-    cli: 'Install',
-    signin: 'Sign in',
-    machine: 'This computer',
-    folder: 'Folder',
-    confirm: 'Confirm',
-    start: 'First task',
-  },
+import { useMemo } from 'react';
 
-  cli: {
-    heading: 'Install the devteam tool',
-    body: 'This app works through a small command line tool. Installing it takes about a minute.',
-    install: 'Install the CLI',
-    installing: 'Installing the CLI…',
-    lookAgain: 'Look again',
-    foundAfter: 'The app has not found it yet: choose Look again, or restart the app.',
-    copy: 'Copy command',
-    copied: 'Copied',
-    copyFailed: 'Select the command above and copy it by hand.',
-  },
+import { createTranslator, type Translate } from '../../shared/i18n/index.js';
+import { useT } from '../i18n/LanguageProvider.js';
 
-  machine: {
-    heading: 'Checking this computer',
-    checking: 'Looking at what is installed…',
-    allGood: 'Everything needed is here.',
-    problems: 'A few things need attention before you continue.',
-    fix: 'Fix',
-    fixing: 'Fixing…',
-    fixLabel: (message: string) => `Fix: ${message}`,
-    fixed: 'Fixed. Checking again…',
-    installCommand: 'To install it, run this in a terminal:',
-    copy: 'Copy command',
-    recheck: 'Check again',
-    continueAnyway: 'Continue anyway',
-    continue: 'Continue',
-    failed: 'The check could not be completed.',
-    notAutomatic: 'This one is not fixed automatically.',
-  },
+const P = 'onboarding.wizard.';
 
-  folder: {
-    heading: 'Choose your project folder',
-    body: 'Pick the folder you want to work in. The app looks at what is inside and suggests the rest.',
-    choose: 'Choose a folder',
-    looking: 'Looking at the folder…',
-    changeFolder: 'Choose a different folder',
-  },
+export function buildCopy(t: Translate) {
+  const k = (name: string) => t((P + name) as never);
+  return {
+    title: k('title'),
+    lead: k('lead'),
+    progressLabel: k('progressLabel'),
+    stepWord: (index: number, total: number) => t('onboarding.wizard.stepWord', { index, total }),
+    steps: {
+      cli: k('steps.cli'),
+      signin: k('steps.signin'),
+      machine: k('steps.machine'),
+      folder: k('steps.folder'),
+      confirm: k('steps.confirm'),
+      start: k('steps.start'),
+    },
 
-  confirm: {
-    heading: 'Does this look right?',
-    body: 'This is what the app found. Change anything that is wrong.',
-    folder: 'Folder',
-    provider: 'AI coding tool',
-    providerInstalled: (name: string) => `${name} (installed)`,
-    providerMissing: (name: string) => `${name} (not installed)`,
-    providerBroken: (name: string) => `${name} (not working)`,
-    noProvider: 'No AI coding tool was found on this computer. Pick the one you plan to install.',
-    brokenProvider: (name: string) => `${name} is installed but does not start. Reinstall it, or pick another tool.`,
-    allBroken: 'The AI coding tools on this computer do not start. Reinstall one, or pick the one you plan to install.',
-    stack: 'Main technology',
-    stackUnknown: 'Not recognised',
-    projectType: 'This project is',
-    lowConfidence: 'This is a best guess, so check it.',
-    reasonsLabel: 'Why',
-    looksRight: 'Looks right',
-    back: 'Back',
-  },
+    cli: {
+      heading: k('cli.heading'),
+      body: k('cli.body'),
+      install: k('cli.install'),
+      installing: k('cli.installing'),
+      lookAgain: k('cli.lookAgain'),
+      foundAfter: k('cli.foundAfter'),
+      copy: k('cli.copy'),
+      copied: k('cli.copied'),
+      copyFailed: k('cli.copyFailed'),
+    },
 
-  types: {
-    new: 'A new project',
-    unfinished: 'A project I am still building',
-    maintenance: 'An existing project I maintain',
-  },
+    machine: {
+      heading: k('machine.heading'),
+      checking: k('machine.checking'),
+      allGood: k('machine.allGood'),
+      problems: k('machine.problems'),
+      fix: k('machine.fix'),
+      fixing: k('machine.fixing'),
+      fixLabel: (message: string) => t('onboarding.wizard.machine.fixLabel', { message }),
+      fixed: k('machine.fixed'),
+      installCommand: k('machine.installCommand'),
+      copy: k('machine.copy'),
+      recheck: k('machine.recheck'),
+      continueAnyway: k('machine.continueAnyway'),
+      continue: k('machine.continue'),
+      failed: k('machine.failed'),
+      notAutomatic: k('machine.notAutomatic'),
+    },
 
-  start: {
-    heading: 'Start your first task',
-    body: 'The first task only reads your project and writes a report. It cannot change your files.',
-    noTask: 'There is no first task to suggest for this tool yet. You can still start working in it.',
-    startButton: 'Start first task',
-    starting: 'Setting things up…',
-    back: 'Back',
-  },
+    folder: {
+      heading: k('folder.heading'),
+      body: k('folder.body'),
+      choose: k('folder.choose'),
+      looking: k('folder.looking'),
+      changeFolder: k('folder.changeFolder'),
+    },
 
-  done: {
-    heading: 'You are all set',
-    opened: 'Your first task is open in a terminal window.',
-    notOpened: 'The terminal did not open on its own. Copy the command below and run it in a terminal.',
-    noTerminalTask: 'Open your AI coding tool in the folder to begin.',
-    copyHeading: 'Run it yourself',
-    copy: 'Copy command',
-    openAgain: 'Open it again',
-    commandsHeading: 'Five commands to try next',
-    commandsHint: 'Type one of these in your AI coding tool.',
-    finish: 'Finish',
-    advanced: 'More options are under Advanced settings, in the tabs that appear next.',
-  },
+    confirm: {
+      heading: k('confirm.heading'),
+      body: k('confirm.body'),
+      folder: k('confirm.folder'),
+      provider: k('confirm.provider'),
+      providerInstalled: (name: string) => t('onboarding.wizard.confirm.providerInstalled', { name }),
+      providerMissing: (name: string) => t('onboarding.wizard.confirm.providerMissing', { name }),
+      providerBroken: (name: string) => t('onboarding.wizard.confirm.providerBroken', { name }),
+      noProvider: k('confirm.noProvider'),
+      brokenProvider: (name: string) => t('onboarding.wizard.confirm.brokenProvider', { name }),
+      allBroken: k('confirm.allBroken'),
+      stack: k('confirm.stack'),
+      stackUnknown: k('confirm.stackUnknown'),
+      projectType: k('confirm.projectType'),
+      lowConfidence: k('confirm.lowConfidence'),
+      reasonsLabel: k('confirm.reasonsLabel'),
+      looksRight: k('confirm.looksRight'),
+      back: k('confirm.back'),
+    },
 
-  copyDone: 'Copied',
-  copyFailed: 'Select the text and copy it by hand.',
-} as const;
+    types: {
+      new: k('types.new'),
+      unfinished: k('types.unfinished'),
+      maintenance: k('types.maintenance'),
+    },
+
+    start: {
+      heading: k('start.heading'),
+      body: k('start.body'),
+      noTask: k('start.noTask'),
+      startButton: k('start.startButton'),
+      starting: k('start.starting'),
+      back: k('start.back'),
+    },
+
+    done: {
+      heading: k('done.heading'),
+      opened: k('done.opened'),
+      notOpened: k('done.notOpened'),
+      noTerminalTask: k('done.noTerminalTask'),
+      copyHeading: k('done.copyHeading'),
+      copy: k('done.copy'),
+      openAgain: k('done.openAgain'),
+      commandsHeading: k('done.commandsHeading'),
+      commandsHint: k('done.commandsHint'),
+      finish: k('done.finish'),
+      advanced: k('done.advanced'),
+    },
+
+    copyDone: k('copyDone'),
+    copyFailed: k('copyFailed'),
+    commandLabel: k('commandLabel'),
+  } as const;
+}
+
+export type Copy = ReturnType<typeof buildCopy>;
+
+/** The area's text in the language the app shows. */
+export function useCopy(): Copy {
+  const t = useT();
+  return useMemo(() => buildCopy(t), [t]);
+}
+
+/** English only, for code outside the area that has not moved to the catalog yet. */
+export const COPY: Copy = buildCopy(createTranslator('en'));
 
 /** Every string under `COPY`, functions called with a sample argument, for the wording test. */
 export function allCopy(value: unknown = COPY): string[] {

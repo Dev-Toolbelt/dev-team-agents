@@ -5,7 +5,7 @@ import type { DetectReport } from '../../shared/api.js';
 import type { Provider } from '../../shared/providers.js';
 import { providerChoices } from '../onboarding/model.js';
 import { ProviderIcon, providerChoiceLabel } from '../providers/ProviderIcon.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import { isProvider } from './intakeModel.js';
 
 export type DetectState =
@@ -27,6 +27,7 @@ export function ProviderChoice({
   value: Provider | null;
   onChange: (provider: Provider) => void;
 }) {
+  const COPY = useCopy();
   if (detect.phase === 'idle') return <p className="text-sm text-muted-foreground">{COPY.intake.provider.chooseFolderFirst}</p>;
   if (detect.phase === 'detecting') return <p role="status" className="text-sm text-muted-foreground">{COPY.intake.folder.detecting}</p>;
   if (detect.phase === 'failed') {
