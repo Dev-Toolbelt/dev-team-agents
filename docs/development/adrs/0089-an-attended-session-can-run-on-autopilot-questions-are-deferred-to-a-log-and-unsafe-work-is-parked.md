@@ -132,7 +132,7 @@ While a run is active:
   24 h hard maximum is reached, ending the run with that reason; at the continuation cap (200) or after
   three stops with no progress (no new commit, no newly settled step, counted by high-water mark, and
   no logged decision), ending the run
-  `stalled`; and when the last assistant message carries `<!-- autopilot: waiting -->`, which the
+  `stalled`; and when the last non-blank line of the last assistant message is `[//]: # (autopilot: waiting)` (a link reference definition, invisible in chat; the older `<!-- autopilot: waiting -->` is still accepted; each such stop is counted and reported, section 15), which the
   agent writes while it waits for background work. That marker can only let a session stop, never keep one going.
 - **Compaction re-primes the run.** After a compaction or a resume, `devteam autopilot prime`
   returns at most five lines (run id, the rule, the current step, where the log is) and they reach
@@ -278,7 +278,7 @@ Their `--json` bodies are `{pushed: {remote, branch, refspec, head, push_url}, e
 
 `start --allow` for an authorization the arming does not record is refused with
 `authorization_not_granted`, and a wrapper refuses a run that lacks its authorization. Log entries keep at most 120 characters
-of a command, and the Markdown report escapes `<!--` and `[DEVTEAM:` so a logged string cannot pose
+of a command, and the Markdown report escapes `<!--`, `[//]:` and `[DEVTEAM:` so a logged string cannot pose
 as a marker. The account gate (ADR-0029) exempts the hook leaves, the leaves a running run calls,
 and `report`, which runs unattended at the run's end; `start`, `resume`, `list`, `show` and
 `resolve` are gated. Read and review ones work from the record alone, with no session: `report`
@@ -302,7 +302,7 @@ checked, its fallback is the behavior to plan for.
 | Chosen arming (`Autopilot…` label) | `PostToolUse` on `AskUserQuestion` (matcher wired). Tested with a `tool_response.answers` map. Live: the real `tool_response` shape | `PostToolUse` on `request_user_input(_async)` (matcher wired). Tested with answers nested by question id. Live: that the event fires for the tool, and the answer shape | `tool.execute.after` on `question`, forwarded as `AskUserQuestion` with the answer text in `output`. Tested with the `"q"="a"` text form. Live: the real output text | Typed arming: `/devteam:autopilot start`; with neither, as above |
 | Deny a question | `PreToolUse` exit 2 from `05b-autopilot-guard.sh`. Tested through the dispatcher. Live: the refusal reaches the model as the tool's error | `PreToolUse` exit 2. Tested. Live: the event fires for `request_user_input` (read from the 0.170 source, ADR-0080) and exit 2 blocks it with stderr shown | `tool.execute.before` throws the reason. Tested in the plugin. Live: the thrown Error blocks `question` | The question is shown and waits for the user. A question asked in plain text (Codex Default mode without `default_mode_request_user_input`, ADR-0033) ends the turn, and the Stop continuation sends the model back to the Decision Policy |
 | Deny an approval prompt | A `PermissionRequest` entry (no matcher) prints `decision.behavior: "deny"` with a `message`. Tested. Live: the deny is honoured and the `message` reaches the model | One `PermissionRequest` group holds two hooks, `autopilot-permission.sh` then `session-waiting.sh`; Codex starts every matching hook and relays the decision of the one that prints it. Tested. Live: the deny shape (the Claude form is printed, unconfirmed for Codex); the hooks run only once trusted in `/hooks` | `permission.ask` sets `output.status = "deny"`. Tested in the plugin. Live: the hook runs before the prompt is shown, and the status is honoured | Claude: permission mode `acceptEdits` or `auto`; Codex: hooks trusted and approval policy `never`; opencode: a permission config that allows the plan's edits and commands. All three are pre-flight checks. A prompt that still shows waits for the user |
-| Continue after `Stop` | `Stop` exit 2 from `98-autopilot-continue.sh`; `stop.sh` keeps it when `stop_hook_active` is set (`AUTOPILOT_BLOCK`). Tested. Live: a long chain of continuations | `Stop` exit 2. Tested. Live: Codex continues the turn on it | `session.idle` cannot continue a turn, so the plugin sends the reason back as a prompt (`client.session.promptAsync`, else `prompt`). Tested with stubs. Live: either call starts a new turn | Degraded mode, below |
+| Continue after `Stop` | `Stop` exit 2 from `98-autopilot-continue.sh`; `stop.sh` keeps it when `stop_hook_active` is set (`AUTOPILOT_BLOCK`). Tested. Live: a long chain of continuations. Live run 2026-12-03: the waiting marker rendered visibly in the desktop chat; an invisible form was added | `Stop` exit 2. Tested. Live: Codex continues the turn on it. Live: marker rendering unchecked; worst case it shows as text, like the old form | `session.idle` cannot continue a turn, so the plugin sends the reason back as a prompt (`client.session.promptAsync`, else `prompt`). Tested with stubs. Live: either call starts a new turn. Live: marker rendering unchecked; worst case it shows as text, like the old form | Degraded mode, below |
 | Re-prime after compaction | `SessionStart` with source `compact` or `resume` queues the `prime` lines on the context-hints channel. Tested. Live: the lines reach the model with the next prompt | Same; Codex documents the `compact` and `resume` sources (ADR-0044) | `experimental.session.compacting` pushes the lines to `output.context`. Tested in the plugin. Live: the input carries `sessionID` (without it the prime is not filtered by session, which one run per project keeps safe) | Every Stop continuation restates the run (section 4); the guard hooks hold whatever the model remembers |
 | Pause on user prompt | `UserPromptSubmit` → `pause`. Tested, including the automation prefixes it ignores | Same. Tested | `chat.message` → `pause`. Tested with the plugin's payload. Live: the `[DEVTEAM:AUTOPILOT]` re-prompt reaches `chat.message` with that prefix first, so it does not pause the run | A harness prompt that pauses the run by mistake leaves it `paused-by-user` until `/devteam:autopilot resume`; a typed prompt that does not pause it leaves `/devteam:autopilot stop` |
 | No `session.waiting` during a run | `session-waiting.sh` stays silent for a session with an active run. Tested | Same. Tested | Same, on the `permission.asked` event. Tested | none needed |
@@ -407,6 +407,28 @@ What holds against those is server-side: branch protection on the base branch, n
 token scoped to the repository (section 4). The wrappers' own checks (recorded remote, push URL,
 slug and config hash, the recorded `gh`, hooks disabled) still bound what `push`, `merge` and
 `draft-pr` do, whatever ran before them.
+
+### 15. Waiting-marker amendment (2026-12-03)
+
+Section 14 already exists (Known limits), so this amendment takes the next free number.
+
+**What changed.** The waiting marker has an invisible form, the CommonMark link reference definition
+`[//]: # (autopilot: waiting)`, beside the old `<!-- autopilot: waiting -->`, which stays accepted for runs and
+installs already out there. Either form counts only as the last non-blank line of the last assistant message: an
+inline mention, a quote, a marker followed by more text or a marker inside a fenced block no longer lets a session
+stop. A stop the marker allows is recorded on the run (`counters.waiting_stops`, `counters.last_waiting_at`,
+`counters.last_stop`, all optional and additive) and the report shows it (`Waiting stops: N, last at HH:MM`, and
+`Idle since HH:MM on the waiting marker` while the run is active and its last event is a waiting stop). When a stop
+is allowed is unchanged; a stop is only no longer silent. The report escapes `[//]:` as it does `<!--`.
+
+**Why.** A live run on Claude Code (2026-12-03): the Claude desktop chat renders HTML comments, so the old marker
+showed as literal text. A link reference definition renders as nothing there. The last-line rule and the record close
+the gap the marker leaves in a guard that is best effort (section 14): text read from a tool or a document can still
+end a turn by carrying a marker as its last line, and now each such stop is visible in the morning report.
+
+**Sections touched.** Section 4 (the Stop continuation and the marker), section 9 (the report) and section 10
+(Continue-after-Stop row: Claude Code live finding; Codex and opencode marker rendering unchecked, worst case it shows
+as text like the old form).
 
 ## Consequences
 

@@ -56,7 +56,7 @@ Hooks enforce it: questions and approval prompts are denied (never allowed) and 
   "status": "active|paused-by-user|ended", "end_reason": null,
   "authorizations": {"push": false, "draft_pr": false},
   "steps": [{"id": "1", "title": "…", "status": "pending|running|done|parked|failed", "commits": [], "parked_by": []}],
-  "counters": {"continuations": 0, "no_progress_stops": 0, "last_progress_at": 0, "last_head": "…", "decisions": 0},
+  "counters": {"continuations": 0, "no_progress_stops": 0, "last_progress_at": 0, "last_head": "…", "decisions": 0, "waiting_stops": 0, "last_waiting_at": null, "last_stop": "continued"},
   "caps": {"max_continuations": 200, "no_progress_stops": 3, "hard_max_hours": 24}
 }
 ```
@@ -85,7 +85,7 @@ Hooks enforce it: questions and approval prompts are denied (never allowed) and 
 | `park <step-id> --entry <D-id> [--blocks <step>]…` | agent | Marks the step and its listed dependents `parked`; returns `{run}` |
 | `end [--reason …]` | agent | Ends the run, queues `autopilot.finished`; returns `{run}` |
 | `resume [--until HH:MM \| --for <hours>]` | agent | Added during execution: a `paused-by-user` run becomes `active` again. Needs a fresh arming of the run's own session, from the user's typed `/devteam:autopilot resume` or the chosen `Autopilot — resume it`, consumed like `start`; the run keeps the authorizations it started with; resets the no-progress counters; a new budget stays within the hard max counted from `started_at`. Refuses `not_armed`, `no_paused_run`; returns `{run}` |
-| `stop-check --project-root <dir>` | hook-only | Reads the Stop payload; prints `{"block": bool, "reason": "…"}`. Never blocks when there is no active run, the run is paused or ended, `stop_hook_active` loops past caps, the budget or hard max is reached (then ends the run with that reason), the no-progress cap is reached (ends it `stalled`), or the last assistant message carries `<!-- autopilot: waiting -->` |
+| `stop-check --project-root <dir>` | hook-only | Reads the Stop payload; prints `{"block": bool, "reason": "…"}`. Never blocks when there is no active run, the run is paused or ended, `stop_hook_active` loops past caps, the budget or hard max is reached (then ends the run with that reason), the no-progress cap is reached (ends it `stalled`), or the last non-blank line of the last assistant message is `[//]: # (autopilot: waiting)` (the older `<!-- autopilot: waiting -->` is still accepted; each such stop is counted in `counters.waiting_stops` and reported) |
 | `prime --project-root <dir>` | hook-facing | `{"active": bool, "lines": […]}`, at most 5 lines, for the session-start hint |
 | `report [<run-id>]` | read | `{run, summary: {steps: {status: n}, decisions: {class: n, status: n}, parked: […], commits: […]}}`; without `--json`, the morning report in Markdown |
 | `list` | read | `{runs: [{run_id, command, status, end_reason, started_at, ended_at, decisions}]}` |
