@@ -51,7 +51,7 @@ describe('native catalog Portuguese is filled [spec:app-native-surfaces-translat
       });
 
       it.each(entries)('%s: translates to Portuguese in pt-BR and to English in en', (key, en) => {
-        const vars = { app: 'Dev Team Agents', count: 2, projectName: 'Acme', level: 'info' };
+        const vars = { app: 'Dev Team Agents', count: 2, projectName: 'Acme', level: 'info', version: '1.2.3', path: '/bin/x', year: 2026, percent: 42 };
         expect(createTranslator('pt-BR')(key as MessageKey, vars)).toBe(ptBR[key]!.replace(/\{(\w+)\}/g, (_m, n: string) => String(vars[n as keyof typeof vars])));
         expect(createTranslator('en')(key as MessageKey, vars)).toBe(en.replace(/\{(\w+)\}/g, (_m, n: string) => String(vars[n as keyof typeof vars])));
       });

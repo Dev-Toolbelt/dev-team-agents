@@ -63,21 +63,25 @@ describe('createTranslator', () => {
     expect(createTranslator('en')('account.tab')).toBe('Account');
   });
 
-  it('shows English for a text with no Portuguese translation, never blank or a key [spec:app-language-setting#S9]', () => {
-    // Arrange: native areas ship with `ptBR` empty at this point, so their texts are untranslated
-    const english: Record<string, string> = { ...menu.en, ...tray.en };
-    const portuguese: Record<string, string> = { ...menu.ptBR, ...tray.ptBR };
-    const untranslated = Object.keys(english).filter((k) => (portuguese[k] ?? '') === '');
-    expect(untranslated.length).toBeGreaterThan(0);
-    const t = createTranslator('pt-BR');
-    for (const key of untranslated) {
+  it('shows English for a text with no Portuguese translation, never blank or a key [spec:app-language-setting#S9]', async () => {
+    // Arrange: the tray area loses its Portuguese, so its texts are untranslated
+    vi.resetModules();
+    vi.doMock('../../src/shared/i18n/tray.js', async (original) => {
+      const real = await original<typeof tray>();
+      return { ...real, ptBR: Object.fromEntries(Object.keys(real.ptBR).map((k) => [k, ''])) };
+    });
+    const { createTranslator: create } = await import('../../src/shared/i18n/index.js');
+    const t = create('pt-BR');
+    const english: Record<string, string> = { ...tray.en };
+    for (const key of Object.keys(english)) {
       // Act
-      const text = t(key as never);
+      const text = t(key as never, { app: 'X', count: 1 });
       // Assert
       expect(text).not.toBe('');
       expect(text).not.toBe(key);
-      expect(text).toBe(english[key]);
+      expect(text).toBe(english[key]!.replace('{app}', 'X').replace('{count}', '1'));
     }
+    vi.doUnmock('../../src/shared/i18n/tray.js');
   });
 
   it('keeps the translated texts of a screen in Portuguese while an untranslated one falls back [spec:app-language-setting#S9]', async () => {
