@@ -95,10 +95,10 @@ Missing Portuguese keys are caught by the type system (S1); add the lint rule fo
 **Covers**: S1, S3, S4, S5, S6, S10, S11, S12
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · contract step 3
 **Depends on**: TASK-002
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-03 20:32
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-03 21:00
+**Time spent**: 0d 0h 28m
 
 **Description**:
 Preload surface and renderer provider so every view reads the current language and re-renders on the change event without losing unsaved input. Add the "App" group with "App language" to the Preferences screen, labeled apart from Conversation language, and hidden while the launch lock is off. Switch the Account area and the agent catalog to the contract's legacy-area rule, so they keep following the computer's language until S13 (S12) and follow the setting after it (S10).
@@ -115,8 +115,8 @@ Preload surface and renderer provider so every view reads the current language a
 **Covers**: S1, S2, S3, S4, S5
 **Refs**: contract `app-language-setting-contract.md` (`regionalLocale`)
 **Depends on**: TASK-003
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-03 21:00
 **Finished**: —
 **Time spent**: —
 
