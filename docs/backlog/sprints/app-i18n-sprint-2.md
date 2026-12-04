@@ -2,8 +2,8 @@
 
 **Goal**: Every screen area of the main window has Portuguese text and is enforced by the completeness check, still behind the launch lock.
 **Started**: 2026-12-04 12:32
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 15:19
+**Time spent**: 0d 2h 47m
 **Runs with**: `app-i18n-sprint-3`
 **Agents**: `frontend-developer`
 
@@ -172,10 +172,10 @@ Move every interface text of this area into its catalog module. The task's scope
 **Covers**: S8, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-04 14:52
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 15:19
+**Time spent**: 0d 0h 27m
 
 **Description**:
 Move every interface text of this area into its catalog module. The task's scope is exactly the paths listed under the `shell` entry of `app/i18n-baseline.json`, including text held in data objects that the completeness lint reports, and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove every path of the `shell` entry from the baseline except `src/renderer/NotificationBell.tsx`, which stays listed until sprint 3's TASK-020 migrates it; do not edit that file here. English stays identical (S11). The maintainer reviews the Portuguese wording in one batch per sprint, before the sprint branch is merged.
