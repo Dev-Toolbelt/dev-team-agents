@@ -115,8 +115,8 @@ Show a notification's translated text in the system notice, the tray's recent li
 **Covers**: S8, S9, S10
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-017
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 14:24
 **Finished**: —
 **Time spent**: —
 
