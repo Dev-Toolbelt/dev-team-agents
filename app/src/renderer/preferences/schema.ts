@@ -1,6 +1,10 @@
 /**
  * How the settings screen presents each preference: group, control, validation, unit.
  *
+ * Every text here is a catalog key (`MessageKey`), never a sentence: the screen resolves it with
+ * `useT()` when it renders, so a language switch updates it. Preference keys and stored values
+ * are never translated.
+ *
  * **Presentation only.** The canonical schema — which keys exist and their defaults — is
  * `scripts/lib/preferences-defaults.json`, read by the CLI and returned by `prefs list`. A
  * key `prefs list` returns that is not described here is still shown, as a read-only row
@@ -12,6 +16,7 @@
  */
 
 import type { PreferenceValue } from '../../shared/api.js';
+import { createTranslator, type MessageKey, type Translate } from '../../shared/i18n/index.js';
 import {
   integerRange,
   textProblem,
@@ -30,28 +35,28 @@ export type GroupId = 'general' | 'context' | 'memory' | 'worktrees' | 'notifica
 
 export interface Group {
   readonly id: GroupId;
-  readonly title: string;
-  readonly description: string;
+  readonly title: MessageKey;
+  readonly description: MessageKey;
 }
 
 export const GROUPS: readonly Group[] = [
-  { id: 'general', title: 'General', description: 'Language, updates and what this project shares.' },
+  { id: 'general', title: 'preferences.group.general.title', description: 'preferences.group.general.description' },
   {
     id: 'context',
-    title: 'Context & session',
-    description: 'When agents warn about the context window, how long a dirty tree may go uncommitted, and what context the hooks hand the agent.',
+    title: 'preferences.group.context.title',
+    description: 'preferences.group.context.description',
   },
-  { id: 'memory', title: 'Memory & docs', description: 'How long session memory is kept and when docs count as stale.' },
-  { id: 'worktrees', title: 'Worktrees', description: 'Whether each task gets its own git worktree, and how it is finished.' },
-  { id: 'notifications', title: 'Notifications', description: 'What the harness tells you while agents work.' },
-  { id: 'qa', title: 'Review, QA & CI', description: 'When finished work is reviewed, browser testing and the cached CI detection.' },
+  { id: 'memory', title: 'preferences.group.memory.title', description: 'preferences.group.memory.description' },
+  { id: 'worktrees', title: 'preferences.group.worktrees.title', description: 'preferences.group.worktrees.description' },
+  { id: 'notifications', title: 'preferences.group.notifications.title', description: 'preferences.group.notifications.description' },
+  { id: 'qa', title: 'preferences.group.qa.title', description: 'preferences.group.qa.description' },
 ];
 
 export interface ChoiceOption {
   /** `null` is a real value here: it is what "ask" or "auto-detect" is stored as. */
   readonly value: string | null;
-  readonly label: string;
-  readonly description?: string;
+  readonly label: MessageKey;
+  readonly description?: MessageKey;
 }
 
 export type Control =
@@ -60,10 +65,10 @@ export type Control =
       readonly type: 'integer';
       readonly min: number;
       readonly max: number;
-      readonly unit: string;
+      readonly unit: MessageKey;
       /** Group digits as you type (`200,000`). Only for values large enough to misread. */
       readonly grouped?: boolean;
-      readonly presets?: readonly { readonly label: string; readonly value: number }[];
+      readonly presets?: readonly { readonly label: MessageKey; readonly value: number }[];
       /** The stored value meaning "automatic"; an empty input writes it. */
       readonly auto?: number;
     }
@@ -71,24 +76,24 @@ export type Control =
   | {
       readonly type: 'select';
       readonly options: readonly ChoiceOption[];
-      readonly other?: { readonly label: string; readonly placeholder: string; readonly validate: (text: string) => string | null };
+      readonly other?: { readonly label: MessageKey; readonly placeholder: MessageKey; readonly validate: (text: string) => string | null };
     }
   /** A short fixed list rendered as radio cards, each with its consequence. */
   | { readonly type: 'cards'; readonly options: readonly ChoiceOption[] }
   /** Free text where empty means `null` — the "Auto-detect" state. */
   | {
       readonly type: 'text';
-      readonly placeholder: string;
+      readonly placeholder: MessageKey;
       readonly nullable: boolean;
       readonly validate: (text: string) => string | null;
     }
-  | { readonly type: 'readonly'; readonly reason: string };
+  | { readonly type: 'readonly'; readonly reason: MessageKey };
 
 export interface Field {
   readonly key: string;
   readonly group: GroupId;
-  readonly label: string;
-  readonly help: string;
+  readonly label: MessageKey;
+  readonly help: MessageKey;
   readonly control: Control;
   /** Never rendered: not in its group, and not under "Other" either. What a stored value still does is up to its reader (the recall hook ignores `recall_active: false`, ADR-0048). */
   readonly hidden?: boolean;
@@ -98,7 +103,7 @@ export interface Field {
    */
   readonly consent?: boolean;
   /** Dimmed with this note while the named switch is off. Still editable. */
-  readonly dependsOn?: { readonly key: string; readonly note: string };
+  readonly dependsOn?: { readonly key: string; readonly note: MessageKey };
 }
 
 // ── the table ───────────────────────────────────────────────────────────────────
@@ -108,38 +113,38 @@ export const FIELDS: readonly Field[] = [
   {
     key: 'language',
     group: 'general',
-    label: 'Conversation language',
-    help: 'The language agents use when talking to you. Documentation stays in English.',
+    label: 'preferences.field.language.label',
+    help: 'preferences.field.language.help',
     control: {
       type: 'select',
       options: [
-        { value: 'en', label: 'English' },
-        { value: 'pt-BR', label: 'Português (Brasil)' },
-        { value: 'es', label: 'Español' },
+        { value: 'en', label: 'preferences.option.english' },
+        { value: 'pt-BR', label: 'preferences.option.portuguese' },
+        { value: 'es', label: 'preferences.option.spanish' },
       ],
-      other: { label: 'Other…', placeholder: 'BCP 47 tag, e.g. fr-CA', validate: validateLanguageTag },
+      other: { label: 'preferences.option.other', placeholder: 'preferences.placeholder.languageTag', validate: validateLanguageTag },
     },
   },
   {
     key: 'update_check_interval_hours',
     group: 'general',
-    label: 'Check for updates every',
-    help: 'How often the session start looks for a new version. It only notifies; run devteam update to apply one.',
-    control: { type: 'integer', ...integerRange('update_check_interval_hours'), unit: 'hours', presets: [{ label: 'Daily', value: 24 }, { label: 'Weekly', value: 168 }] },
+    label: 'preferences.field.update_check_interval_hours.label',
+    help: 'preferences.field.update_check_interval_hours.help',
+    control: { type: 'integer', ...integerRange('update_check_interval_hours'), unit: 'preferences.unit.hours', presets: [{ label: 'preferences.preset.daily', value: 24 }, { label: 'preferences.preset.weekly', value: 168 }] },
   },
   {
     key: 'telemetry',
     group: 'general',
-    label: 'Anonymous usage telemetry',
-    help: 'Send anonymous, aggregate usage events. PRIVACY.md lists exactly what is sent.',
+    label: 'preferences.field.telemetry.label',
+    help: 'preferences.field.telemetry.help',
     consent: true,
     control: { type: 'switch' },
   },
   {
     key: 'orchestrator_default',
     group: 'general',
-    label: 'Start Claude Code sessions as the orchestrator',
-    help: 'Run every new Claude Code session as the orchestrator persona. Other providers use /devteam:orchestrate.',
+    label: 'preferences.field.orchestrator_default.label',
+    help: 'preferences.field.orchestrator_default.help',
     control: { type: 'switch' },
   },
 
@@ -147,68 +152,68 @@ export const FIELDS: readonly Field[] = [
   {
     key: 'model_max_tokens',
     group: 'context',
-    label: 'Model context window',
-    help: 'The context size used to turn token counts into a percentage. Auto (empty or 0) uses the window of the model that runs; a number pins it.',
+    label: 'preferences.field.model_max_tokens.label',
+    help: 'preferences.field.model_max_tokens.help',
     control: {
       type: 'integer',
       ...integerRange('model_max_tokens'),
-      unit: 'tokens',
+      unit: 'preferences.unit.tokens',
       grouped: true,
       presets: [
-        { label: 'Auto', value: 0 },
-        { label: '200K', value: 200_000 },
-        { label: '1M', value: 1_000_000 },
+        { label: 'preferences.preset.auto', value: 0 },
+        { label: 'preferences.preset.200k', value: 200_000 },
+        { label: 'preferences.preset.1m', value: 1_000_000 },
       ],
     },
   },
   {
     key: 'context_window_percent_warning',
     group: 'context',
-    label: 'Warn at',
-    help: 'Context usage at which agents emit a warning notification.',
-    control: { type: 'integer', ...integerRange('context_window_percent_warning'), unit: '%' },
+    label: 'preferences.field.context_window_percent_warning.label',
+    help: 'preferences.field.context_window_percent_warning.help',
+    control: { type: 'integer', ...integerRange('context_window_percent_warning'), unit: 'preferences.unit.percent' },
   },
   {
     key: 'context_window_percent_limit',
     group: 'context',
-    label: 'Critical at',
-    help: 'Context usage at which agents emit a critical notification and suggest compacting.',
-    control: { type: 'integer', ...integerRange('context_window_percent_limit'), unit: '%' },
+    label: 'preferences.field.context_window_percent_limit.label',
+    help: 'preferences.field.context_window_percent_limit.help',
+    control: { type: 'integer', ...integerRange('context_window_percent_limit'), unit: 'preferences.unit.percent' },
   },
   {
     key: 'session_no_commit_turns',
     group: 'context',
-    label: 'Remind to commit after',
-    help: 'Turns of work on a dirty tree with no commit before a one-time reminder.',
-    control: { type: 'integer', ...integerRange('session_no_commit_turns'), unit: 'turns' },
+    label: 'preferences.field.session_no_commit_turns.label',
+    help: 'preferences.field.session_no_commit_turns.help',
+    control: { type: 'integer', ...integerRange('session_no_commit_turns'), unit: 'preferences.unit.turns' },
   },
   {
     key: 'recall_active',
     group: 'context',
-    label: 'Prompt recall pointers',
+    label: 'preferences.field.recall_active.label',
     hidden: true,
-    help: 'Point each prompt at the ADR, wiki and reuse entries that match it.',
+    help: 'preferences.field.recall_active.help',
     control: { type: 'switch' },
   },
   {
     key: 'check_active',
     group: 'context',
-    label: 'Pre-PR and pre-push check',
-    help: 'Run devteam check in /devteam:pr and /devteam:push against base-branch decisions.',
+    label: 'preferences.field.check_active.label',
+    help: 'preferences.field.check_active.help',
     control: { type: 'switch' },
   },
   {
     key: 'repair_hints_active',
     group: 'context',
-    label: 'Repair hints',
-    help: 'Surface hints from the repair ledger after repeated command failures.',
+    label: 'preferences.field.repair_hints_active.label',
+    help: 'preferences.field.repair_hints_active.help',
     control: { type: 'switch' },
   },
   {
     key: 'branch_overlap_active',
     group: 'context',
-    label: 'Branch overlap warnings',
-    help: 'Warn about overlapping edits on unmerged branches from teammates.',
+    label: 'preferences.field.branch_overlap_active.label',
+    help: 'preferences.field.branch_overlap_active.help',
     control: { type: 'switch' },
   },
 
@@ -216,29 +221,29 @@ export const FIELDS: readonly Field[] = [
   {
     key: 'session_summary_max_days',
     group: 'memory',
-    label: 'Keep session summaries for',
-    help: 'Entries older than this are trimmed from the session summary.',
-    control: { type: 'integer', ...integerRange('session_summary_max_days'), unit: 'days' },
+    label: 'preferences.field.session_summary_max_days.label',
+    help: 'preferences.field.session_summary_max_days.help',
+    control: { type: 'integer', ...integerRange('session_summary_max_days'), unit: 'preferences.unit.days' },
   },
   {
     key: 'session_summary_max_entries',
     group: 'memory',
-    label: 'Maximum session summary entries',
-    help: 'The session summary is trimmed to this many entries, newest first.',
-    control: { type: 'integer', ...integerRange('session_summary_max_entries'), unit: 'entries' },
+    label: 'preferences.field.session_summary_max_entries.label',
+    help: 'preferences.field.session_summary_max_entries.help',
+    control: { type: 'integer', ...integerRange('session_summary_max_entries'), unit: 'preferences.unit.entries' },
   },
   {
     key: 'docs_stale_after_days',
     group: 'memory',
-    label: 'Docs are stale after',
-    help: 'When project.md and the session summary count as out of date.',
-    control: { type: 'integer', ...integerRange('docs_stale_after_days'), unit: 'days' },
+    label: 'preferences.field.docs_stale_after_days.label',
+    help: 'preferences.field.docs_stale_after_days.help',
+    control: { type: 'integer', ...integerRange('docs_stale_after_days'), unit: 'preferences.unit.days' },
   },
   {
     key: 'auto_learn_before_commit',
     group: 'memory',
-    label: 'Learn before every commit',
-    help: 'Run /devteam:learn before committing, so decisions reach the docs and wiki.',
+    label: 'preferences.field.auto_learn_before_commit.label',
+    help: 'preferences.field.auto_learn_before_commit.help',
     control: { type: 'switch' },
   },
 
@@ -246,56 +251,56 @@ export const FIELDS: readonly Field[] = [
   {
     key: 'worktree_active',
     group: 'worktrees',
-    label: 'Use a worktree per task',
-    help: 'Start each task in its own git worktree without asking. Off: agents ask only for a branch name.',
+    label: 'preferences.field.worktree_active.label',
+    help: 'preferences.field.worktree_active.help',
     control: { type: 'switch' },
   },
   {
     key: 'worktree_base_branch',
     group: 'worktrees',
-    label: 'Base branch',
-    help: 'The branch worktrees start from and merge back into.',
-    dependsOn: { key: 'worktree_active', note: 'Applies when worktrees are on.' },
-    control: { type: 'text', placeholder: 'Auto-detect the default branch', nullable: true, validate: validateBranchName },
+    label: 'preferences.field.worktree_base_branch.label',
+    help: 'preferences.field.worktree_base_branch.help',
+    dependsOn: { key: 'worktree_active', note: 'preferences.note.worktreesOn' },
+    control: { type: 'text', placeholder: 'preferences.placeholder.baseBranch', nullable: true, validate: validateBranchName },
   },
   {
     key: 'worktree_path',
     group: 'worktrees',
-    label: 'Worktree directory',
-    help: 'Where worktrees are created, relative to the project root.',
-    dependsOn: { key: 'worktree_active', note: 'Applies when worktrees are on.' },
-    control: { type: 'text', placeholder: '.worktrees', nullable: false, validate: validateRelativePath },
+    label: 'preferences.field.worktree_path.label',
+    help: 'preferences.field.worktree_path.help',
+    dependsOn: { key: 'worktree_active', note: 'preferences.note.worktreesOn' },
+    control: { type: 'text', placeholder: 'preferences.placeholder.worktreeDir', nullable: false, validate: validateRelativePath },
   },
   {
     key: 'worktree_commit_action',
     group: 'worktrees',
-    label: 'After a commit in a worktree',
-    help: 'What /devteam:commit does once the commit is made.',
-    dependsOn: { key: 'worktree_active', note: 'Applies when worktrees are on.' },
+    label: 'preferences.field.worktree_commit_action.label',
+    help: 'preferences.field.worktree_commit_action.help',
+    dependsOn: { key: 'worktree_active', note: 'preferences.note.worktreesOn' },
     control: {
       type: 'cards',
       options: [
-        { value: 'ask', label: 'Ask each time', description: 'Show the chooser after every commit.' },
-        { value: 'finalize', label: 'Finalize', description: 'Rebase, merge into the base branch and remove the worktree.' },
-        { value: 'rebase', label: 'Rebase only', description: 'Rebase onto the base branch and keep working.' },
-        { value: 'commit-only', label: 'Commit only', description: 'Leave the worktree exactly as it is.' },
+        { value: 'ask', label: 'preferences.option.askEachTime', description: 'preferences.option.commitAction.ask.description' },
+        { value: 'finalize', label: 'preferences.option.commitAction.finalize.label', description: 'preferences.option.commitAction.finalize.description' },
+        { value: 'rebase', label: 'preferences.option.commitAction.rebase.label', description: 'preferences.option.commitAction.rebase.description' },
+        { value: 'commit-only', label: 'preferences.option.commitAction.commitOnly.label', description: 'preferences.option.commitAction.commitOnly.description' },
       ],
     },
   },
   {
     key: 'worktree_docker_isolate',
     group: 'worktrees',
-    label: 'Isolated Docker stack per worktree',
-    help: 'Give each worktree its own Docker Compose project, ports and volumes, when Docker is present.',
-    dependsOn: { key: 'worktree_active', note: 'Applies when worktrees are on.' },
+    label: 'preferences.field.worktree_docker_isolate.label',
+    help: 'preferences.field.worktree_docker_isolate.help',
+    dependsOn: { key: 'worktree_active', note: 'preferences.note.worktreesOn' },
     control: { type: 'switch' },
   },
   // Notifications
   {
     key: 'suppress_notifications',
     group: 'notifications',
-    label: 'Mute notifications',
-    help: 'Silence every harness notification — context warnings, stale docs, commit reminders.',
+    label: 'preferences.field.suppress_notifications.label',
+    help: 'preferences.field.suppress_notifications.help',
     control: { type: 'switch' },
   },
 
@@ -303,46 +308,46 @@ export const FIELDS: readonly Field[] = [
   {
     key: 'review_gate_mode',
     group: 'qa',
-    label: 'Review after changes',
-    help: 'What agents do once work that changed code is finished. A review a command always runs is not affected.',
+    label: 'preferences.field.review_gate_mode.label',
+    help: 'preferences.field.review_gate_mode.help',
     control: {
       type: 'cards',
       options: [
-        { value: 'ask', label: 'Ask each time', description: 'Offer the review, recommended by default, and let you choose.' },
-        { value: 'auto', label: 'Review automatically', description: 'Run the recommended review right away and apply sprint findings, without asking.' },
-        { value: 'skip', label: "Don't review", description: 'Go straight to the commit or PR hand-off, with no review prompt, even for sensitive changes.' },
+        { value: 'ask', label: 'preferences.option.askEachTime', description: 'preferences.option.review.ask.description' },
+        { value: 'auto', label: 'preferences.option.review.auto.label', description: 'preferences.option.review.auto.description' },
+        { value: 'skip', label: 'preferences.option.review.skip.label', description: 'preferences.option.review.skip.description' },
       ],
     },
   },
   {
     key: 'qa_browser',
     group: 'qa',
-    label: 'QA browser',
-    help: 'The browser qa-specialist drives when the in-app browser is unavailable.',
+    label: 'preferences.field.qa_browser.label',
+    help: 'preferences.field.qa_browser.help',
     control: {
       type: 'select',
       options: [
-        { value: null, label: 'Ask on first use' },
-        { value: 'chrome', label: 'Google Chrome' },
-        { value: 'chromium', label: 'Chromium' },
-        { value: 'firefox', label: 'Firefox' },
-        { value: 'safari', label: 'Safari' },
-        { value: 'edge', label: 'Microsoft Edge' },
+        { value: null, label: 'preferences.option.askFirstUse' },
+        { value: 'chrome', label: 'preferences.option.chrome' },
+        { value: 'chromium', label: 'preferences.option.chromium' },
+        { value: 'firefox', label: 'preferences.option.firefox' },
+        { value: 'safari', label: 'preferences.option.safari' },
+        { value: 'edge', label: 'preferences.option.edge' },
       ],
-      other: { label: 'Other…', placeholder: 'Browser name, e.g. brave', validate: validateBrowserName },
+      other: { label: 'preferences.option.other', placeholder: 'preferences.placeholder.browserName', validate: validateBrowserName },
     },
   },
   {
     key: 'ci_cd_detected',
     group: 'qa',
-    label: 'GitHub Actions',
-    help: 'A cached detection that decides whether pushing offers to watch CI. Auto-detect re-checks it.',
+    label: 'preferences.field.ci_cd_detected.label',
+    help: 'preferences.field.ci_cd_detected.help',
     control: {
       type: 'select',
       options: [
-        { value: null, label: 'Auto-detect' },
-        { value: 'true', label: 'Present — offer to watch CI' },
-        { value: 'false', label: 'Absent — push without asking' },
+        { value: null, label: 'preferences.option.autoDetect' },
+        { value: 'true', label: 'preferences.option.ciPresent' },
+        { value: 'false', label: 'preferences.option.ciAbsent' },
       ],
     },
   },
@@ -385,7 +390,8 @@ export function formatInteger(value: number, grouped: boolean): string {
   return grouped ? formatNumber(value, regionalLocale()) : String(value);
 }
 
-export function parseDraft(field: Field, input: DraftInput): Parsed {
+/** `t` defaults to English for callers that have no screen to translate for; every screen passes its own. */
+export function parseDraft(field: Field, input: DraftInput, t: Translate = createTranslator('en')): Parsed {
   const { control } = field;
   if (input.kind === 'value') return { ok: true, value: input.value };
   const text = input.text.trim();
@@ -393,27 +399,31 @@ export function parseDraft(field: Field, input: DraftInput): Parsed {
   if (control.type === 'integer') {
     const digits = ungroupDigits(text, regionalLocale());
     if (digits === '' && control.auto !== undefined) return { ok: true, value: control.auto };
-    if (digits === '') return { ok: false, error: 'Enter a number.' };
-    if (!/^\d+$/.test(digits)) return { ok: false, error: 'Whole numbers only.' };
+    if (digits === '') return { ok: false, error: t('preferences.validation.enterNumber') };
+    if (!/^\d+$/.test(digits)) return { ok: false, error: t('preferences.validation.wholeNumbers') };
     const value = Number(digits);
     if (control.auto !== undefined && value === control.auto) return { ok: true, value };
     if (value < control.min || value > control.max) {
       return {
         ok: false,
-        error: `Between ${formatInteger(control.min, control.grouped === true)} and ${formatInteger(control.max, control.grouped === true)} ${control.unit}.`,
+        error: t('preferences.validation.between', {
+          min: formatInteger(control.min, control.grouped === true),
+          max: formatInteger(control.max, control.grouped === true),
+          unit: t(control.unit),
+        }),
       };
     }
     return { ok: true, value };
   }
 
   if (control.type === 'text') {
-    if (text === '') return control.nullable ? { ok: true, value: null } : { ok: false, error: 'This cannot be empty.' };
+    if (text === '') return control.nullable ? { ok: true, value: null } : { ok: false, error: t('preferences.validation.notEmpty') };
     const error = textProblem(text) ?? control.validate(text);
     return error === null ? { ok: true, value: text } : { ok: false, error };
   }
 
   if (control.type === 'select' && control.other !== undefined) {
-    if (text === '') return { ok: false, error: 'Enter a value, or pick one from the list.' };
+    if (text === '') return { ok: false, error: t('preferences.validation.enterValueOrPick') };
     const error = textProblem(text) ?? control.other.validate(text);
     return error === null ? { ok: true, value: text } : { ok: false, error };
   }
@@ -425,13 +435,16 @@ export function parseDraft(field: Field, input: DraftInput): Parsed {
  * Rules that span two fields. Returned per key so each message sits under the field it
  * is about; both fields of a pair get it, since editing either one fixes it.
  */
-export function crossFieldErrors(values: Readonly<Record<string, PreferenceValue | undefined>>): Record<string, string> {
+export function crossFieldErrors(
+  values: Readonly<Record<string, PreferenceValue | undefined>>,
+  t: Translate = createTranslator('en'),
+): Record<string, string> {
   const errors: Record<string, string> = {};
   const warning = values['context_window_percent_warning'];
   const limit = values['context_window_percent_limit'];
   if (typeof warning === 'number' && typeof limit === 'number' && warning >= limit) {
-    errors['context_window_percent_warning'] = 'The warning has to come before the critical level.';
-    errors['context_window_percent_limit'] = 'The critical level has to be above the warning.';
+    errors['context_window_percent_warning'] = t('preferences.validation.warningBeforeCritical');
+    errors['context_window_percent_limit'] = t('preferences.validation.criticalAboveWarning');
   }
   return errors;
 }

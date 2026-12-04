@@ -260,6 +260,11 @@ export function ProjectSettings({
     setAwaiting(null);
   }, [loaded, awaiting]);
 
+  const labelOf = (key: string): string => {
+    const known = FIELD_BY_KEY.get(key);
+    return known === undefined ? key : t(known.label);
+  };
+
   const fieldStates = useMemo(() => {
     const states = new Map<string, FieldState>();
     if (loaded === null) return states;
@@ -277,7 +282,7 @@ export function ProjectSettings({
         value = inherited;
         display = inherited === undefined ? original : inherited;
       } else if (draft !== undefined) {
-        const parsed = parseDraft(field, draft);
+        const parsed = parseDraft(field, draft, t);
         if (parsed.ok) {
           value = parsed.value;
           display = parsed.value;
@@ -300,13 +305,13 @@ export function ProjectSettings({
         changed: resetPending || (draft !== undefined && (error !== null || !sameValue(value, original))),
       });
     }
-    const cross = crossFieldErrors(effective);
+    const cross = crossFieldErrors(effective, t);
     for (const [key, message] of Object.entries(cross)) {
       const current = states.get(key);
       if (current !== undefined && current.error === null) states.set(key, { ...current, error: message, crossError: true });
     }
     return states;
-  }, [loaded, drafts, resets]);
+  }, [loaded, drafts, resets, t]);
 
   const changes: PreferenceChange[] = [];
   let invalid = 0;
@@ -575,10 +580,10 @@ export function ProjectSettings({
                       ? t('projects.settings.nothingSaved')
                       : t(lastSave.data.applied.length === 1 ? 'projects.settings.partialOne' : 'projects.settings.partialMany', {
                           count: lastSave.data.applied.length,
-                          list: lastSave.data.applied.map((change) => FIELD_BY_KEY.get(change.key)?.label ?? change.key).join(', '),
+                          list: lastSave.data.applied.map((change) => labelOf(change.key)).join(', '),
                         })}{' '}
                     <span className="font-medium">
-                      {FIELD_BY_KEY.get(lastSave.data.failed.change.key)?.label ?? lastSave.data.failed.change.key}
+                      {labelOf(lastSave.data.failed.change.key)}
                     </span>{' '}
                     {t('projects.settings.andAfter')}
                   </p>
@@ -608,7 +613,7 @@ export function ProjectSettings({
                                 : 'border-transparent text-muted-foreground',
                             )}
                           >
-                            {group.title}
+                            {t(group.title)}
                             {count > 0 ? (
                               <span className="rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground">
                                 <span className="sr-only">{t('projects.settings.changedSr')}</span>
@@ -633,9 +638,9 @@ export function ProjectSettings({
                     >
                       <header className="rounded-t-xl border-b bg-muted/40 px-5 py-4">
                         <h3 id={`settings-${group.id}-title`} className="text-base font-semibold tracking-tight">
-                          {group.title}
+                          {t(group.title)}
                         </h3>
-                        <p className="text-sm text-muted-foreground">{group.description}</p>
+                        <p className="text-sm text-muted-foreground">{t(group.description)}</p>
                       </header>
                       <div className="divide-y px-5">
                         {fields.map((field) => {
@@ -903,7 +908,7 @@ function FieldRow({
             <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" title={t('projects.settings.changed')} />
           ) : null}
           <Label id={`${id}-label`} htmlFor={readonly ? undefined : id} className="text-sm font-medium">
-            {field.label}
+            {t(field.label)}
           </Label>
           {state.resetPending ? (
             <Badge variant="outline" className="font-normal text-muted-foreground">
@@ -921,8 +926,8 @@ function FieldRow({
           ) : null}
         </div>
         <p id={helpId} className="text-xs text-muted-foreground">
-          {field.help}
-          {dimmed && field.dependsOn !== undefined ? <span className="block italic">{field.dependsOn.note}</span> : null}
+          {t(field.help)}
+          {dimmed && field.dependsOn !== undefined ? <span className="block italic">{t(field.dependsOn.note)}</span> : null}
         </p>
         <div className="flex gap-3 pt-0.5">
           {state.changed ? (
@@ -1002,7 +1007,7 @@ function Control({
       <div className="flex items-center gap-2">
         <span className="font-mono text-sm">{JSON.stringify(state.original)}</span>
         <Badge variant="secondary" className="font-normal">
-          {control.reason}
+          {t(control.reason)}
         </Badge>
       </div>
     );
@@ -1088,7 +1093,7 @@ function Control({
             className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground"
             aria-hidden="true"
           >
-            {control.unit}
+            {t(control.unit)}
           </span>
           {autoNow ? (
             <span id={autoId} className="sr-only">
@@ -1097,7 +1102,7 @@ function Control({
           ) : null}
         </div>
         {control.presets !== undefined ? (
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('projects.settings.presets', { label: field.label })}>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('projects.settings.presets', { label: t(field.label) })}>
             {control.presets.map((preset) => (
               <Button
                 key={preset.label}
@@ -1108,7 +1113,7 @@ function Control({
                 aria-pressed={isAuto(preset.value) ? autoNow : current === preset.value}
                 onClick={() => onDraft({ kind: 'text', text: isAuto(preset.value) ? '' : formatInteger(preset.value, grouped) })}
               >
-                {preset.label}
+                {t(preset.label)}
               </Button>
             ))}
           </div>
@@ -1124,7 +1129,7 @@ function Control({
         <Input
             id={id}
             value={text}
-            placeholder={control.placeholder}
+            placeholder={t(control.placeholder)}
             spellCheck={false}
             autoComplete="off"
             disabled={disabled}
@@ -1142,7 +1147,7 @@ function Control({
             disabled={disabled}
             onClick={() => onDraft({ kind: 'text', text: '' })}
           >
-            {control.placeholder}
+            {t(control.placeholder)}
           </Button>
         ) : null}
       </div>
@@ -1173,9 +1178,9 @@ function Control({
             >
               <RadioGroupItem value={encode(option.value)} id={optionId} className="mt-0.5" />
               <span className="space-y-0.5">
-                <span className="block text-sm font-medium">{option.label}</span>
+                <span className="block text-sm font-medium">{t(option.label)}</span>
                 {option.description !== undefined ? (
-                  <span className="block text-xs text-muted-foreground">{option.description}</span>
+                  <span className="block text-xs text-muted-foreground">{t(option.description)}</span>
                 ) : null}
               </span>
             </label>
@@ -1215,16 +1220,16 @@ function Control({
       >
         {control.options.map((option) => (
           <option key={encode(option.value)} value={encode(option.value)}>
-            {option.label}
+            {t(option.label)}
           </option>
         ))}
-        {control.other !== undefined ? <option value={OTHER_OPTION}>{control.other.label}</option> : null}
+        {control.other !== undefined ? <option value={OTHER_OPTION}>{t(control.other.label)}</option> : null}
       </select>
       {otherMode && control.other !== undefined ? (
         <Input
-          aria-label={t('projects.settings.customValue', { label: field.label })}
+          aria-label={t('projects.settings.customValue', { label: t(field.label) })}
           value={otherText}
-          placeholder={control.other.placeholder}
+          placeholder={t(control.other.placeholder)}
           spellCheck={false}
           autoComplete="off"
           autoFocus={state.draft?.kind === 'text' && otherText === ''}
