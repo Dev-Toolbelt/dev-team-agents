@@ -916,5 +916,39 @@ class AgentRefAgeTest(BoardCase):
         self.assertEqual((task["status"], task["interrupted"]), ("cancelled", True))
 
 
+class LastAssistantTextSidechainTest(unittest.TestCase):
+    """A sub-agent's transcript entries never stand in for the main session's final text."""
+
+    def _text(self, entries):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.jsonl")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("\n".join(json.dumps(e) for e in entries) + "\n")
+            return tasks.last_assistant_text({"transcript_path": path})
+
+    @staticmethod
+    def _entry(role, text, sidechain=False):
+        entry = {"type": role, "message": {"role": role, "content": [{"type": "text", "text": text}]}}
+        if sidechain:
+            entry["isSidechain"] = True
+        return entry
+
+    def test_a_sidechain_assistant_entry_after_the_main_final_text_is_skipped(self):
+        entries = [self._entry("user", "go"), self._entry("assistant", "main final"),
+                   self._entry("assistant", "sub-agent chatter", sidechain=True)]
+        self.assertEqual(self._text(entries), "main final")
+
+    def test_a_sidechain_user_entry_does_not_end_the_search(self):
+        entries = [self._entry("user", "go"), self._entry("assistant", "main final"),
+                   self._entry("user", "sub-agent prompt", sidechain=True)]
+        self.assertEqual(self._text(entries), "main final")
+
+    def test_without_sidechain_flags_the_last_assistant_text_still_wins(self):
+        entries = [self._entry("user", "go"), self._entry("assistant", "first"), self._entry("assistant", "last")]
+        self.assertEqual(self._text(entries), "last")
+
+
 if __name__ == "__main__":
     unittest.main()
