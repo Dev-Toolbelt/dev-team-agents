@@ -7,6 +7,11 @@
  * arguments. Not seen: letterless text, single tokens that are paths or identifiers, product
  * names (src/shared/i18n/productNames.json), technical tags (code, pre, kbd), technical
  * attributes, and files under a baseline prefix (areas not migrated yet).
+ *
+ * Also seen: a string or template literal returned from a function whose name ends in
+ * `Problem`, `Message` or `Error`. Programmer-error guards are exempt through the
+ * `programmerErrors` option (app/i18n-programmer-errors.json); an entry whose function no
+ * longer exists in its file is reported.
  */
 
 import { readFileSync } from 'node:fs';
@@ -26,6 +31,11 @@ const DIALOG_KEYS = new Set(['title', 'message', 'detail', 'buttons', 'checkboxL
 const NATIVE_TEXT_SETTERS = new Set(['setToolTip', 'setTitle']);
 const TOAST_HELPER = /^toast[A-Z]\w*$/;
 const TOAST_METHODS = new Set(['error', 'success', 'message', 'warning', 'info', 'loading']);
+
+const RETURNING_NAME = /(Problem|Message|Error)$/;
+
+/** A returned single lowercase word is a code the caller maps to text (`'empty'`, `'required'`), not prose. */
+const CODE_WORD = /^[a-z]+$/;
 
 const hasLetters = (text) => /\p{L}/u.test(text);
 
@@ -66,6 +76,26 @@ function textNodes(node) {
   }
 }
 
+const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
+
+/** The name a function is known by: its declaration, the variable, property or method it is assigned to. */
+function functionName(fn) {
+  if (fn.type === 'FunctionDeclaration') return fn.id?.name;
+  const parent = fn.parent;
+  if (parent?.type === 'VariableDeclarator' && parent.id.type === 'Identifier') return parent.id.name;
+  if ((parent?.type === 'Property' || parent?.type === 'MethodDefinition') && !parent.computed && parent.key.type === 'Identifier') {
+    return parent.key.name;
+  }
+  return undefined;
+}
+
+function enclosingFunction(node) {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (FUNCTION_TYPES.has(parent.type)) return parent;
+  }
+  return undefined;
+}
+
 function propertyName(property) {
   if (property.type !== 'Property') return undefined;
   if (property.key.type === 'Identifier' && !property.computed) return property.key.name;
@@ -92,30 +122,48 @@ export default {
         type: 'object',
         properties: {
           baseline: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } },
+          programmerErrors: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { file: { type: 'string' }, function: { type: 'string' }, reason: { type: 'string' } },
+              required: ['file', 'function', 'reason'],
+              additionalProperties: false,
+            },
+          },
         },
         additionalProperties: false,
       },
     ],
     messages: {
       untranslated: 'Text "{{text}}" is written outside the translation catalog. Use the catalog translator.',
+      untranslatedReturned:
+        'Text "{{text}}" is returned by {{name}}() outside the translation catalog. Use the catalog translator, or list the function in i18n-programmer-errors.json when its text is a programmer error.',
+      staleProgrammerError:
+        'i18n-programmer-errors.json lists "{{name}}" for this file, but no function with that name exists in it. Remove the entry.',
     },
   },
   create(context) {
     const baseline = context.options[0]?.baseline ?? {};
+    const programmerErrors = context.options[0]?.programmerErrors ?? [];
     const prefixes = Object.values(baseline).flat();
     const relative = context.filename.startsWith(context.cwd)
       ? context.filename.slice(context.cwd.length).replace(/^[\\/]+/, '').replaceAll('\\', '/')
       : context.filename.replaceAll('\\', '/');
     if (prefixes.some((prefix) => relative.startsWith(prefix))) return {};
 
+    const exemptNames = new Set(programmerErrors.filter((entry) => entry.file === relative).map((entry) => entry.function));
+    const definedNames = new Set();
+
     const inUiSources = relative.startsWith('src/renderer/') || relative.startsWith('src/main/');
     const sourceCode = context.sourceCode;
     const reported = new Set();
 
-    const report = (node, text, loc) => {
+    const report = (node, text, loc, returnedBy) => {
       if (reported.has(node)) return;
       reported.add(node);
-      context.report({ node, loc, messageId: 'untranslated', data: { text: text.trim() } });
+      const data = { text: text.trim(), name: returnedBy };
+      context.report({ node, loc, messageId: returnedBy === undefined ? 'untranslated' : 'untranslatedReturned', data });
     };
     const checkExpression = (expression) => {
       for (const node of textNodes(expression)) {
@@ -151,7 +199,32 @@ export default {
       }
     };
 
+    const checkReturned = (expression, fn) => {
+      const name = fn && functionName(fn);
+      if (name === undefined || !RETURNING_NAME.test(name) || exemptNames.has(name)) return;
+      for (const node of textNodes(expression)) {
+        const text = staticText(node);
+        if (text !== undefined && isUserText(text) && !CODE_WORD.test(text.trim())) report(node, text, undefined, name);
+      }
+    };
+    const noteFunction = (fn) => {
+      const name = functionName(fn);
+      if (name !== undefined) definedNames.add(name);
+      if (fn.type === 'ArrowFunctionExpression' && fn.body.type !== 'BlockStatement') checkReturned(fn.body, fn);
+    };
+
     return {
+      FunctionDeclaration: noteFunction,
+      FunctionExpression: noteFunction,
+      ArrowFunctionExpression: noteFunction,
+      ReturnStatement(node) {
+        if (node.argument) checkReturned(node.argument, enclosingFunction(node));
+      },
+      'Program:exit'(node) {
+        for (const name of exemptNames) {
+          if (!definedNames.has(name)) context.report({ node, loc: { line: 1, column: 0 }, messageId: 'staleProgrammerError', data: { name } });
+        }
+      },
       JSXText(node) {
         if (!isUserText(node.value) || insideTechnicalTag(node)) return;
         const offset = node.value.search(/\S/);

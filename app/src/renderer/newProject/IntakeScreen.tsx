@@ -11,6 +11,7 @@ import { basename as basenameOf } from '../screens/ProjectRow.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { toastRefusal } from '../toasts.js';
 import { InputPicker } from './InputPicker.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { ModeChoice } from '../ModeChoice.js';
 import { Problem } from '../Problem.js';
 import { ProviderChoice, type DetectState } from './ProviderChoice.js';
@@ -61,6 +62,7 @@ export function IntakeScreen({
   onOpenIntegrations: (() => void) | undefined;
 }) {
   const COPY = useCopy();
+  const t = useT();
   const [draft, setDraft] = useState<IntakeDraft>(EMPTY_DRAFT);
   const [detect, setDetect] = useState<DetectState>({ phase: 'idle' });
   const [starting, setStarting] = useState(false);
@@ -71,7 +73,7 @@ export function IntakeScreen({
   const nameId = useId();
   const nameErrorId = useId();
   const trimmedName = draft.name.trim();
-  const nameProblem = trimmedName === '' ? null : projectNameProblem(draft.name);
+  const nameProblem = trimmedName === '' ? null : projectNameProblem(draft.name, t);
   const [detectAttempt, setDetectAttempt] = useState(0);
   const asking = toPreflightRequest(definition, draft);
   const preflight = usePreflight(asking);

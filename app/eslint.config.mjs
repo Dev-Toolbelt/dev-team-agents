@@ -8,6 +8,9 @@ import i18n from './eslint-rules/index.mjs';
 // Areas whose text is not in the catalog yet; a task removes its area's line when it migrates it.
 const i18nBaseline = JSON.parse(readFileSync(new URL('./i18n-baseline.json', import.meta.url), 'utf8')).areas;
 
+// Functions whose returned messages are programmer errors, not text a user reads.
+const i18nProgrammerErrors = JSON.parse(readFileSync(new URL('./i18n-programmer-errors.json', import.meta.url), 'utf8')).functions;
+
 export default tseslint.config(
   { ignores: ['dist/**', 'release/**', 'node_modules/**'] },
   js.configs.recommended,
@@ -61,7 +64,7 @@ export default tseslint.config(
   {
     files: ['src/**/*.ts', 'src/**/*.tsx'],
     plugins: { i18n },
-    rules: { 'i18n/no-untranslated-text': ['error', { baseline: i18nBaseline }] },
+    rules: { 'i18n/no-untranslated-text': ['error', { baseline: i18nBaseline, programmerErrors: i18nProgrammerErrors }] },
   },
   {
     files: ['test/**/*.ts', 'test/fixtures/**/*.mjs', 'scripts/**/*.mjs'],

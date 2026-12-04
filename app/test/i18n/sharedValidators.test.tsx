@@ -132,8 +132,7 @@ describe('each renderer caller passes the translator [spec:app-interface-transla
     const field = screen.getByRole('textbox');
     await user.clear(field);
     await user.paste('a\u0001b');
-    const message = await screen.findByText((text) => text !== '' && text.length > 10 && /[\u0000-\u001f]|nome/i.test(text) && !text.includes(ENGLISH.control));
-    expect(message).toBeInTheDocument();
+    expectPortuguese((await screen.findByRole('alert')).textContent, ENGLISH.control);
     expect(screen.queryByText(ENGLISH.control)).not.toBeInTheDocument();
   });
 
@@ -145,6 +144,7 @@ describe('each renderer caller passes the translator [spec:app-interface-transla
         projectFolders: vi.fn(() => Promise.resolve({ folders: [...FOLDERS], membership: {} })),
       }),
     );
+    // eslint-disable-next-line @typescript-eslint/require-await
     await act(async () => {
       inPortuguese(<Projects environment={environment()} />);
     });

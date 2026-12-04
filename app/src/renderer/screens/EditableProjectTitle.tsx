@@ -63,7 +63,7 @@ export function EditableProjectTitle({
   }, [editing]);
 
   const trimmed = draft.trim();
-  const invalid = trimmed !== '' ? projectNameProblem(draft) : null;
+  const invalid = trimmed !== '' ? projectNameProblem(draft, t) : null;
   const shownError = error ?? invalid;
 
   function open() {

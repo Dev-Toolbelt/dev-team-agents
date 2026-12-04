@@ -568,8 +568,8 @@ export function ProjectList({
           folderDialog === null
             ? null
             : folderDialog.kind === 'rename'
-              ? folderNameProblem(folders.folders, name, folderDialog.folder.parentId, folderDialog.folder.id)
-              : folderNameProblem(folders.folders, name, folderDialog.parentId)
+              ? folderNameProblem(folders.folders, name, folderDialog.folder.parentId, folderDialog.folder.id, t)
+              : folderNameProblem(folders.folders, name, folderDialog.parentId, null, t)
         }
         onSubmit={(name) => {
           if (folderDialog === null) return;

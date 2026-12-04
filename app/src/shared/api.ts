@@ -15,7 +15,7 @@ import type { ProjectFolders, ProjectFoldersAnswer } from './projectFolders.js';
 import type { Provider } from './providers.js';
 import type { FileOpenMode } from './fileKinds.js';
 import type { AuthGateMode, AuthProvider } from './accountRules.js';
-import type { AppLanguageChoice, UiLanguage } from './i18n/index.js';
+import { createTranslator, type AppLanguageChoice, type Translate, type UiLanguage } from './i18n/index.js';
 
 export type { ProjectFolders, ProjectFoldersAnswer, AuthGateMode, AuthProvider };
 
@@ -361,12 +361,12 @@ export const PROJECT_NAME_MAX_LENGTH = 120;
  * Why `name` cannot be a project's name, or `null` when it can. Shared so the renderer
  * disables Save on exactly the condition the main process would refuse.
  */
-export function projectNameProblem(name: string): string | null {
+export function projectNameProblem(name: string, t: Translate = createTranslator('en')): string | null {
   const trimmed = name.trim();
-  if (trimmed === '') return 'A project needs a name.';
-  if (trimmed.length > PROJECT_NAME_MAX_LENGTH) return `A name is at most ${PROJECT_NAME_MAX_LENGTH} characters.`;
+  if (trimmed === '') return t('projects.name.empty');
+  if (trimmed.length > PROJECT_NAME_MAX_LENGTH) return t('projects.name.tooLong', { max: PROJECT_NAME_MAX_LENGTH });
   // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(trimmed)) return 'A name cannot contain control characters.';
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(trimmed)) return t('projects.name.controlCharacters');
   return null;
 }
 

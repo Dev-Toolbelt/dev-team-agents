@@ -716,7 +716,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     if (typeof rawId !== 'string' || rawId === '' || rawId.length > 128) return { ok: false, message: tx('dialog.app.projectUnidentified') };
     if (rawName !== null) {
       if (typeof rawName !== 'string') return { ok: false, message: tx('dialog.app.nameNotText') };
-      const problem = projectNameProblem(rawName);
+      const problem = projectNameProblem(rawName, currentMainTranslator());
       if (problem !== null) return { ok: false, message: problem };
     }
     const known = await listPaths();
@@ -1315,7 +1315,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     ): Promise<OperationResult<PluginConfigUpdateReport>> => {
       if (typeof projectId !== 'string' || typeof name !== 'string') return refusedBadArgument('plugin config set');
       const parsed = parsePluginConfigChanges(changes);
-      if (typeof parsed === 'string') return refusedPlugin('plugin config set', `\`devteam plugin config set\` was refused: ${parsed}`);
+      if (typeof parsed === 'string') return refusedPlugin('plugin config set', tx('dialog.app.refusedWith', { command: 'devteam plugin config set', reason: parsed }));
       const resolved = await resolveProject(projectId);
       if (!('path' in resolved)) return resolved;
       const gated = await gatedContext('plugin config set');

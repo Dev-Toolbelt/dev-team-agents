@@ -1,0 +1,114 @@
+{
+  "functions": [
+    {
+      "file": "src/cli/accountOperations.ts",
+      "function": "providerProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/onboardingOperations.ts",
+      "function": "folderProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "argvProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "pinProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "preferenceArgumentProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "pluginNameProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "pluginKeyProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "pluginArgumentProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "integrationNameProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "integrationKindProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "integrationKeyProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "integrationValueProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "integrationFieldsProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "integrationTokenProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "credentialsPointerProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "credentialsOpsProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/operations.ts",
+      "function": "skillTargetProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/workflowOperations.ts",
+      "function": "invocationProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/workflowOperations.ts",
+      "function": "answerProblem",
+      "reason": "Guards the shape of a request the renderer sent over IPC (malformed payload, argv safety); the answer is a `refused` failure whose message is shown as technical detail under the translated problem heading, never as text the person typed."
+    },
+    {
+      "file": "src/cli/resolve.ts",
+      "function": "worldWritableDirProblem",
+      "reason": "One of the rejected-candidate diagnostics (file mode, shim kind, the CLI's own `version --json` answer) listed in monospace beside the candidate's path; the others carry CLI-supplied text, so the line is shown as received."
+    },
+    {
+      "file": "src/shared/projectFolders.ts",
+      "function": "projectFoldersProblem",
+      "reason": "Write-side guard of the whole folders state the renderer sent over IPC; main wraps the sentence in the translated `dialog.app.foldersRefused` message, so it is the technical detail, not user input."
+    },
+    {
+      "file": "src/shared/projectFolders.ts",
+      "function": "projectIdProblem",
+      "reason": "Write-side guard of the whole folders state the renderer sent over IPC; main wraps the sentence in the translated `dialog.app.foldersRefused` message, so it is the technical detail, not user input."
+    }
+  ]
+}
