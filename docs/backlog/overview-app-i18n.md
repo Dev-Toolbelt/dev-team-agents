@@ -41,7 +41,7 @@ The dev-team-agents desktop app is shown only in English today, apart from the A
 ## Terminology
 
 - Portuguese text addresses the user as "você", in the same tone as the current Account area.
-- Common development terms stay in English where Brazilian developers use them as-is: sprint, backlog, branch, commit, merge, pull request, worktree, deploy, plugin, hook, skill, prompt. Product names (Docker, Git, GitHub, Jira, Linear) are never translated.
+- Common development terms stay in English where Brazilian developers use them as-is: sprint, backlog, branch, commit, merge, pull request, worktree, deploy, plugin, hook, skill, prompt, build. The desktop application is "app" in Portuguese, never "aplicativo". Product names (Docker, Git, GitHub, Jira, Linear) are never translated. Later terminology choices are recorded in `app/src/shared/i18n/GLOSSARY.md`.
 - A short glossary of these choices is kept with the translations so later areas stay consistent.
 
 ## Requirements
