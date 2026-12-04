@@ -24,9 +24,10 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { currentLocale, currentTranslator } from '../../src/renderer/account/strings.js';
+import { currentLocale, currentTranslator, useAccountTranslator } from '../../src/renderer/account/strings.js';
 import { LanguageProvider, useAppLanguage, useT } from '../../src/renderer/i18n/LanguageProvider.js';
 import { readInitialLanguage } from '../../src/renderer/i18n/boot.js';
+import { setAppLanguageState } from '../../src/renderer/i18n/languageStore.js';
 import type { AppLanguageState, DevteamBridge } from '../../src/shared/api.js';
 import { fakeBridge, installBridge } from './support.js';
 
@@ -201,5 +202,32 @@ describe('Account follows the computer language while locked and the setting onc
     );
     emit(languageState({ enabled: true, choice: 'pt-BR', resolved: 'pt-BR', systemLanguage: 'en-US' }));
     expect(currentTranslator()('account.tab')).toBe('Conta');
+  });
+});
+
+describe('the account hook follows the context value, not the module store [spec:app-language-setting#S10]', () => {
+  function AccountProbe() {
+    const t = useAccountTranslator();
+    return <span data-testid="account">{t('account.tab')}</span>;
+  }
+
+  it('re-renders with the new language and ignores what the store holds', () => {
+    const { emit } = languageBridge(languageState());
+    render(
+      <LanguageProvider initial={languageState({ enabled: true, choice: 'en', resolved: 'en', systemLanguage: 'pt-BR' })}>
+        <AccountProbe />
+      </LanguageProvider>,
+    );
+    expect(screen.getByTestId('account')).toHaveTextContent('Account');
+    act(() => setAppLanguageState(languageState({ enabled: true, resolved: 'pt-BR' })));
+    emit(languageState({ enabled: true, choice: 'pt-BR', resolved: 'pt-BR', systemLanguage: 'pt-BR' }));
+    expect(screen.getByTestId('account')).toHaveTextContent('Conta');
+  });
+
+  it('keeps the computer language outside any provider', () => {
+    vi.stubGlobal('navigator', { language: 'pt-BR' });
+    render(<AccountProbe />);
+    expect(screen.getByTestId('account')).toHaveTextContent('Conta');
+    vi.unstubAllGlobals();
   });
 });
