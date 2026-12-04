@@ -267,7 +267,7 @@ function CostTable({
                     </span>
                   )}
                 </td>
-                <td className="py-2">{formatTokens(row.tokens)}</td>
+                <td className="py-2">{formatTokens(row.tokens, t)}</td>
                 <td className="py-2 text-right tabular-nums">{cost(t, row)}</td>
               </tr>
             ))}
@@ -329,7 +329,7 @@ function DistributionTable({
                 </td>
                 <td className="py-2">{row.activities}</td>
                 {agents ? <td className="py-2">{row.sessions}</td> : null}
-                <td className="py-2">{formatTokens(row.tokens)}</td>
+                <td className="py-2">{formatTokens(row.tokens, t)}</td>
                 <td className="py-2 text-right tabular-nums">{cost(t, row)}</td>
               </tr>
             ))}
@@ -672,7 +672,7 @@ function Dashboard({
       cost(t, summary.average_cost_completed),
       undefined,
     ],
-    [t("projects.metrics.kpiTotalTokens"), formatTokens(summary.total_tokens), undefined],
+    [t("projects.metrics.kpiTotalTokens"), formatTokens(summary.total_tokens, t), undefined],
     [t("projects.metrics.kpiTotalCost"), cost(t, summary.total_cost), undefined],
     [
       t("projects.metrics.kpiSince"),

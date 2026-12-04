@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Hint } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n/LanguageProvider.js';
 
 export type Standing = {
   readonly label: string;
@@ -51,13 +52,14 @@ export function CardShell({
   lockedReason: string | null;
   children: React.ReactNode;
 }) {
+  const t = useT();
   const expanded = open || lockedReason !== null;
   const trigger = (
     <CollapsibleTrigger asChild disabled={lockedReason !== null}>
       <Button
         variant="ghost"
         size="icon-sm"
-        aria-label={`${expanded ? 'Hide' : 'Show'} ${title} details`}
+        aria-label={t(expanded ? 'board.card.hideDetails' : 'board.card.showDetails', { title })}
         title={lockedReason ?? undefined}
       >
         <ChevronRight className={cn('transition-transform', expanded && 'rotate-90')} aria-hidden="true" />

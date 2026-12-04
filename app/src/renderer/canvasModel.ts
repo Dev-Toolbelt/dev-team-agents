@@ -9,6 +9,7 @@
  * children are relative to that frame, which is what React Flow expects of child nodes.
  */
 import type { CostEstimate, GraphEdge, GraphGroup, GraphNode, GraphNodeKind, GraphNodeStatus, GraphPromptOrigin, TaskGraph } from '../shared/api.js';
+import { createTranslator, type MessageKey, type Translate } from '../shared/i18n/index.js';
 import { formatNumber, formatUsd, regionalLocale } from './i18n/format.js';
 
 export const NODE_WIDTH = 264;
@@ -26,11 +27,12 @@ export const COLLAPSED_SESSION_HEIGHT = SESSION_HEADER + 36;
 
 export type CollapseLevel = 'sessions' | 'turns' | 'agents' | 'all';
 
-export const COLLAPSE_LEVELS: readonly { readonly value: CollapseLevel; readonly label: string }[] = [
-  { value: 'sessions', label: 'Sessions only' },
-  { value: 'turns', label: 'Turns' },
-  { value: 'agents', label: 'Top-level agents' },
-  { value: 'all', label: 'Everything' },
+/** The collapse levels, each with the catalog key of its label. */
+export const COLLAPSE_LEVELS: readonly { readonly value: CollapseLevel; readonly label: MessageKey }[] = [
+  { value: 'sessions', label: 'board.collapse.sessions' },
+  { value: 'turns', label: 'board.collapse.turns' },
+  { value: 'agents', label: 'board.collapse.agents' },
+  { value: 'all', label: 'board.collapse.all' },
 ];
 
 export interface XY {
@@ -556,32 +558,36 @@ export function focusSet(graph: TaskGraph, nodeId: string, index: GraphIndex = i
 export type StatusTone = 'running' | 'idle' | 'completed' | 'failed' | 'interrupted' | 'unknown';
 
 /** The status as a tone and the word that always goes with it: never colour alone. */
-export function statusTone(status: GraphNodeStatus | null): { readonly tone: StatusTone; readonly label: string } {
+export function statusTone(
+  status: GraphNodeStatus | null,
+  t: Translate = createTranslator('en'),
+): { readonly tone: StatusTone; readonly label: string } {
   switch (status) {
     case 'running':
-      return { tone: 'running', label: 'Running' };
+      return { tone: 'running', label: t('board.status.running') };
     case 'idle':
       // Idle means the agent stopped and is waiting, often on the user: say so.
-      return { tone: 'idle', label: 'Idle · waiting' };
+      return { tone: 'idle', label: t('board.status.idle') };
     case 'completed':
-      return { tone: 'completed', label: 'Completed' };
+      return { tone: 'completed', label: t('board.status.completed') };
     case 'failed':
-      return { tone: 'failed', label: 'Failed' };
+      return { tone: 'failed', label: t('board.status.failed') };
     case 'interrupted':
-      return { tone: 'interrupted', label: 'Interrupted' };
+      return { tone: 'interrupted', label: t('board.status.interrupted') };
     default:
-      return { tone: 'unknown', label: 'Status unknown' };
+      return { tone: 'unknown', label: t('board.status.unknown') };
   }
 }
 
 export type RoleFamily = 'orchestration' | 'planning' | 'implementation' | 'review-qa' | 'builtin';
 
-export const ROLE_FAMILY_LABEL: Readonly<Record<RoleFamily, string>> = {
-  orchestration: 'Orchestration',
-  planning: 'Planning',
-  implementation: 'Implementation',
-  'review-qa': 'Review and QA',
-  builtin: 'Built-in',
+/** The role family names, as catalog keys. */
+export const ROLE_FAMILY_KEY: Readonly<Record<RoleFamily, MessageKey>> = {
+  orchestration: 'board.role.orchestration',
+  planning: 'board.role.planning',
+  implementation: 'board.role.implementation',
+  'review-qa': 'board.role.review-qa',
+  builtin: 'board.role.builtin',
 };
 
 const ORCHESTRATION = new Set(['orchestrator']);
@@ -645,8 +651,8 @@ export function heatTokens(node: GraphNode): number | null {
 // ── text ─────────────────────────────────────────────────────────────────────
 
 /** `950`, `12.3k`, `1.2M`. */
-export function formatTokens(tokens: number | null): string {
-  if (tokens === null) return 'n/a';
+export function formatTokens(tokens: number | null, t: Translate = createTranslator('en')): string {
+  if (tokens === null) return t('board.na');
   const n = Math.max(0, Math.round(tokens));
   if (n < 1000) return String(n);
   const locale = regionalLocale();
@@ -658,33 +664,36 @@ export function formatTokens(tokens: number | null): string {
  * A node's tokens, `n/a` when usage is unknown, never a misleading 0. The main node does no
  * reported work of its own, so it shows the session's total (its subtree) instead.
  */
-export function nodeTokensLabel(node: Pick<GraphNode, 'kind' | 'tokens' | 'subtree_tokens' | 'usage_complete'>): string {
-  if (!node.usage_complete) return 'n/a';
-  return formatTokens(node.kind === 'main' ? node.subtree_tokens : node.tokens);
+export function nodeTokensLabel(
+  node: Pick<GraphNode, 'kind' | 'tokens' | 'subtree_tokens' | 'usage_complete'>,
+  t: Translate = createTranslator('en'),
+): string {
+  if (!node.usage_complete) return t('board.na');
+  return formatTokens(node.kind === 'main' ? node.subtree_tokens : node.tokens, t);
 }
 
 /** A frame total: marked incomplete when any usage in it is unknown; `n/a` when nothing is known. */
-export function frameTokensLabel(group: Pick<GraphGroup, 'tokens' | 'usage_complete'>): string {
-  if (group.usage_complete) return `${formatTokens(group.tokens)} tokens`;
-  return group.tokens > 0 ? `${formatTokens(group.tokens)}+ tokens (incomplete)` : 'tokens n/a';
+export function frameTokensLabel(group: Pick<GraphGroup, 'tokens' | 'usage_complete'>, t: Translate = createTranslator('en')): string {
+  if (group.usage_complete) return t('board.frameTokens', { tokens: formatTokens(group.tokens, t) });
+  return group.tokens > 0 ? t('board.frameTokensPartial', { tokens: formatTokens(group.tokens, t) }) : t('board.frameTokensNone');
 }
 
 /** Missing or partial published rates stay visible as unknown; they are never rendered as $0. */
-export function costLabel(cost: CostEstimate | undefined): string {
-  if (cost === undefined || cost.state === 'unknown' || cost.known_usd === null) return 'cost n/a';
+export function costLabel(cost: CostEstimate | undefined, t: Translate = createTranslator('en')): string {
+  if (cost === undefined || cost.state === 'unknown' || cost.known_usd === null) return t('board.costNone');
   const value = Number(cost.known_usd);
-  if (!Number.isFinite(value)) return 'cost n/a';
+  if (!Number.isFinite(value)) return t('board.costNone');
   const text = formatUsd(value, regionalLocale(), { maximumFractionDigits: 4 });
-  const suffix = [cost.state === 'partial' ? 'partial' : null, cost.basis === 'legacy_current_catalog' ? 'legacy rate' : null]
+  const suffix = [cost.state === 'partial' ? t('board.costPartial') : null, cost.basis === 'legacy_current_catalog' ? t('board.costLegacy') : null]
     .filter((value): value is string => value !== null)
     .join(', ');
   return suffix === '' ? text : `${text} (${suffix})`;
 }
 
 /** The name an agent node is called by. */
-export function agentLabel(node: Pick<GraphNode, 'kind' | 'agent' | 'label' | 'persona'>): string {
-  if (node.kind === 'main') return node.label ?? (node.persona === 'orchestrator' ? 'Orchestrator' : 'Main session');
-  return node.agent ?? node.label ?? (node.kind === 'builtin' ? 'Built-in agent' : 'Agent');
+export function agentLabel(node: Pick<GraphNode, 'kind' | 'agent' | 'label' | 'persona'>, t: Translate = createTranslator('en')): string {
+  if (node.kind === 'main') return node.label ?? (node.persona === 'orchestrator' ? t('board.agent.orchestrator') : t('board.agent.main'));
+  return node.agent ?? node.label ?? (node.kind === 'builtin' ? t('board.agent.builtin') : t('board.agent.agent'));
 }
 
 /**
@@ -704,9 +713,9 @@ export function nodeDescription(node: Pick<GraphNode, 'kind' | 'agent' | 'label'
 }
 
 /** The one-line name of a node in the outline and the detail panel. */
-export function nodeTitle(node: GraphNode): string {
-  if (node.kind === 'main') return agentLabel(node);
-  const agent = agentLabel(node);
+export function nodeTitle(node: GraphNode, t: Translate = createTranslator('en')): string {
+  if (node.kind === 'main') return agentLabel(node, t);
+  const agent = agentLabel(node, t);
   const description = nodeDescription(node);
   return description !== null ? `${agent}: ${description}` : agent;
 }
@@ -810,7 +819,7 @@ export function filterOutlineTree(items: readonly OutlineItem[], query: string):
  * The whole hierarchy as a tree, regardless of collapse level: session → main node, then the
  * session's loose spans and its turns, each holding its span tree.
  */
-export function outlineTree(graph: TaskGraph, index: GraphIndex = indexGraph(graph)): readonly OutlineItem[] {
+export function outlineTree(graph: TaskGraph, index: GraphIndex = indexGraph(graph), t: Translate = createTranslator('en')): readonly OutlineItem[] {
   const view = visibleGraph(graph, { level: 'all', collapsed: new Set() }, index);
   const spanItems = (nodes: readonly GraphNode[]): OutlineItem[] => {
     const members = new Set(nodes.map((each) => each.id));
@@ -821,8 +830,8 @@ export function outlineTree(graph: TaskGraph, index: GraphIndex = indexGraph(gra
       return {
         id,
         kind: 'node',
-        label: nodeTitle(node),
-        searchText: [id, node.agent, node.status, node.description, nodeTitle(node)].filter((value): value is string => value !== null).join(' '),
+        label: nodeTitle(node, t),
+        searchText: [id, node.agent, node.status, node.description, nodeTitle(node, t)].filter((value): value is string => value !== null).join(' '),
         provider: null,
         status: node.status,
         role: roleFamily(node.agent, node.kind),
@@ -839,8 +848,8 @@ export function outlineTree(graph: TaskGraph, index: GraphIndex = indexGraph(gra
       children.push({
         id: session.main.id,
         kind: 'node',
-        label: nodeTitle(session.main),
-        searchText: [session.main.id, session.main.agent, session.main.status, session.main.description, nodeTitle(session.main)]
+        label: nodeTitle(session.main, t),
+        searchText: [session.main.id, session.main.agent, session.main.status, session.main.description, nodeTitle(session.main, t)]
           .filter((value): value is string => value !== null)
           .join(' '),
         provider: null,

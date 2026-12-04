@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 
 import { LayoutGrid, X } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n/LanguageProvider.js';
 
 export interface BoardTab {
   readonly id: string;
@@ -36,6 +37,7 @@ export function BoardTabs({
   onClose: (id: string) => void;
   onMove: (id: string, toIndex: number) => void;
 }) {
+  const t = useT();
   const buttons = useRef(new Map<string | null, HTMLButtonElement>());
   const dragged = useRef<string | null>(null);
   const [drop, setDrop] = useState<DropTarget | null>(null);
@@ -130,7 +132,7 @@ export function BoardTabs({
   return (
     <div
       role="tablist"
-      aria-label="Board tabs"
+      aria-label={t('board.tabs.list')}
       // Scrolls sideways when the tabs outgrow the width, with no scrollbar: the strip is a single row.
       className="flex items-end gap-1 overflow-x-auto overflow-y-hidden border-b px-1 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
@@ -147,7 +149,7 @@ export function BoardTabs({
         className={tabClass(active === null, 'px-3', true)}
       >
         <LayoutGrid className="size-4 shrink-0" aria-hidden="true" />
-        Overview
+        {t('board.tabs.overview')}
       </button>
       {tabs.map((tab) => {
         const selected = tab.id === active;
@@ -201,8 +203,8 @@ export function BoardTabs({
               type="button"
               tabIndex={-1}
               aria-hidden="true"
-              aria-label={`Close ${tab.name}`}
-              title="Close tab"
+              aria-label={t('board.tabs.close', { name: tab.name })}
+              title={t('board.tabs.closeTitle')}
               onClick={() => close(tab.id, false)}
               className={cn(
                 'rounded p-0.5',

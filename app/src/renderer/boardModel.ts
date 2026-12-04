@@ -8,15 +8,17 @@
  */
 
 import type { BoardCounts, BoardProject, BoardSession, BoardTask } from '../shared/api.js';
+import { createTranslator, type MessageKey, type Translate } from '../shared/i18n/index.js';
 import { formatDateTime as formatRegionalDateTime, regionalLocale } from './i18n/format.js';
 
 export type Period = 'today' | '7d' | '30d' | 'all';
 
-export const PERIODS: readonly { readonly value: Period; readonly label: string }[] = [
-  { value: 'today', label: 'Today' },
-  { value: '7d', label: 'Last 7 days' },
-  { value: '30d', label: 'Last 30 days' },
-  { value: 'all', label: 'All time' },
+/** The period choices, each with the catalog key of its label. */
+export const PERIODS: readonly { readonly value: Period; readonly label: MessageKey }[] = [
+  { value: 'today', label: 'board.period.today' },
+  { value: '7d', label: 'board.period.7d' },
+  { value: '30d', label: 'board.period.30d' },
+  { value: 'all', label: 'board.period.all' },
 ];
 
 const DAY = 86_400;
@@ -112,17 +114,19 @@ export function percentLabels(counts: BoardCounts): readonly [number, number, nu
   return [floors[0]!, floors[1]!, floors[2]!, floors[3]!, floors[4]!];
 }
 
-export const STEP_LABELS: Readonly<Record<string, string>> = {
-  pending: 'To do',
-  in_progress: 'In progress',
-  in_review: 'In Review',
-  pr_created: 'PR/MR Created',
-  completed: 'Done',
-  cancelled: 'Cancelled',
+export const STEP_KEYS: Readonly<Record<string, MessageKey>> = {
+  pending: 'board.step.pending',
+  in_progress: 'board.step.in_progress',
+  in_review: 'board.step.in_review',
+  pr_created: 'board.step.pr_created',
+  completed: 'board.step.completed',
+  cancelled: 'board.step.cancelled',
 };
 
-export function stepLabel(status: string): string {
-  return STEP_LABELS[status] ?? status.replace(/_/g, ' ');
+/** A step's name; a status the app does not know is shown as the CLI sent it. */
+export function stepLabel(status: string, t: Translate = createTranslator('en')): string {
+  const key = STEP_KEYS[status];
+  return key === undefined ? status.replace(/_/g, ' ') : t(key);
 }
 
 const STEP_ORDER = ['pending', 'in_progress', 'in_review', 'pr_created', 'completed', 'cancelled'];
@@ -361,21 +365,22 @@ export function retentionCutoff(retentionHours: number, nowSeconds: number): num
 }
 
 /** A retention as a label: whole days when it divides evenly (`24 hours` reads `1 day`), else hours. */
-export function formatRetention(hours: number): string {
+export function formatRetention(hours: number, t: Translate = createTranslator('en')): string {
   if (hours % 24 === 0) {
     const days = hours / 24;
-    return `${days} ${days === 1 ? 'day' : 'days'}`;
+    return t(days === 1 ? 'board.retention.dayOne' : 'board.retention.dayMany', { count: days });
   }
-  return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  return t(hours === 1 ? 'board.retention.hourOne' : 'board.retention.hourMany', { count: hours });
 }
 
 /** The Done column's note on what the retention hides, or `null` when it hides nothing. */
-export function hiddenNote(hiddenDone: number, hiddenSessions: number): string | null {
+export function hiddenNote(hiddenDone: number, hiddenSessions: number, t: Translate = createTranslator('en')): string | null {
   const parts: string[] = [];
-  if (hiddenDone > 0) parts.push(`${hiddenDone} older done ${hiddenDone === 1 ? 'task' : 'tasks'}`);
-  if (hiddenSessions > 0) parts.push(`${hiddenSessions} ended ${hiddenSessions === 1 ? 'session' : 'sessions'}`);
+  if (hiddenDone > 0) parts.push(t(hiddenDone === 1 ? 'board.hidden.doneOne' : 'board.hidden.doneMany', { count: hiddenDone }));
+  if (hiddenSessions > 0) parts.push(t(hiddenSessions === 1 ? 'board.hidden.endedOne' : 'board.hidden.endedMany', { count: hiddenSessions }));
   if (parts.length === 0) return null;
-  return `${parts.join(' and ')} ${hiddenDone + hiddenSessions === 1 ? 'is' : 'are'} hidden`;
+  const what = parts.length === 2 ? t('board.hidden.join', { first: parts[0]!, second: parts[1]! }) : parts[0]!;
+  return t(hiddenDone + hiddenSessions === 1 ? 'board.hidden.tailOne' : 'board.hidden.tailMany', { what });
 }
 
 /**

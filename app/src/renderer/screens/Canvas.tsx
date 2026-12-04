@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button';
 import { Empty } from '../Problem.js';
 import { formatDateTime, formatDuration, formatRetention, periodCutoff, retentionCutoff, type Period } from '../boardModel.js';
 import {
-  ROLE_FAMILY_LABEL,
+  ROLE_FAMILY_KEY,
   agentLabel,
   costLabel,
   effectiveCollapsed,
@@ -52,6 +52,8 @@ import { CanvasClock, CanvasNode, STATUS_ICON, STATUS_TEXT_CLASS, WorktreeChip, 
 import { CanvasOutline } from './CanvasOutline.js';
 import { CanvasToolbar } from './CanvasToolbar.js';
 import { PrBadge } from './PrBadge.js';
+import { useT } from '../i18n/LanguageProvider.js';
+import type { MessageKey } from '../../shared/i18n/index.js';
 import type { BoardProject, GraphFindingDetail, GraphFindingDisposition, GraphNode, TaskGraph, TaskGraphResult } from '../../shared/api.js';
 
 const NODE_TYPES: NodeTypes = { canvasNode: CanvasNode, canvasGroup: CanvasGroup };
@@ -129,8 +131,9 @@ export function Canvas({
   clock?: () => number;
   onShowOnBoard?: (card: BoardCardRef) => void;
 }) {
+  const t = useT();
   const result = useTaskGraph(project.project_id, active);
-  if (result === null) return <Empty>Loading the canvas…</Empty>;
+  if (result === null) return <Empty>{t('board.canvas.loading')}</Empty>;
   if (!result.ok) return <GraphProblem result={result} />;
   return (
     <ReactFlowProvider>
@@ -148,13 +151,15 @@ export function Canvas({
 }
 
 function GraphProblem({ result }: { result: Extract<TaskGraphResult, { ok: false }> }) {
+  const t = useT();
   if (result.reason === 'unsupported') {
     return (
       <Alert>
         <CircleAlert />
-        <AlertTitle>The installed devteam CLI does not support the canvas</AlertTitle>
+        <AlertTitle>{t('board.canvas.unsupportedTitle')}</AlertTitle>
         <AlertDescription>
-          Update the CLI (run <code className="font-mono">devteam update</code>) to see the canvas. The task board keeps working meanwhile.
+          {t('board.canvas.unsupportedBefore')} <code className="font-mono">devteam update</code>
+          {t('board.canvas.unsupportedAfter')}
         </AlertDescription>
       </Alert>
     );
@@ -162,8 +167,8 @@ function GraphProblem({ result }: { result: Extract<TaskGraphResult, { ok: false
   return (
     <Alert variant="destructive">
       <CircleAlert />
-      <AlertTitle>{result.reason === 'unavailable' ? 'The canvas is not available' : 'The canvas could not be loaded'}</AlertTitle>
-      <AlertDescription>{result.detail ?? 'The task graph could not be read.'}</AlertDescription>
+      <AlertTitle>{result.reason === 'unavailable' ? t('board.canvas.unavailable') : t('board.canvas.loadFailed')}</AlertTitle>
+      <AlertDescription>{result.detail ?? t('board.canvas.graphUnreadable')}</AlertDescription>
     </Alert>
   );
 }
@@ -185,6 +190,7 @@ function CanvasBoard({
   clock: () => number;
   onShowOnBoard: ((card: BoardCardRef) => void) | undefined;
 }) {
+  const t = useT();
   const flow = useReactFlow();
   const coarseNow = Math.max(useClock(clock, 60, active), fullGraph.as_of);
   const cutoff = periodCutoff(period, coarseNow);
@@ -278,12 +284,15 @@ function CanvasBoard({
       }
       const node = view.index.nodes.get(box.id)!;
       const sessionGroup = sessionOf(view.index, node.id) ?? '';
-      const status = statusTone(node.status);
+      const status = statusTone(node.status, t);
       return {
         ...base,
         type: 'canvasNode',
         selected: node.id === selectedId,
-        ariaLabel: `${agentLabel(node)}, ${status.label}${node.description !== null ? `: ${node.description}` : ''}`,
+        ariaLabel:
+          node.description !== null
+            ? t('board.canvas.nodeAriaDescription', { agent: agentLabel(node, t), status: status.label, description: node.description })
+            : t('board.canvas.nodeAria', { agent: agentLabel(node, t), status: status.label }),
         data: {
           node,
           projectId,
@@ -301,7 +310,7 @@ function CanvasBoard({
         },
       };
     });
-  }, [layout, view, graph.groups, projectId, traceProblem, focus, toggle, selectedId, heatOn, maxHeat, collapsed]);
+  }, [layout, view, graph.groups, projectId, traceProblem, focus, toggle, selectedId, heatOn, maxHeat, collapsed, t]);
 
   const flowEdges = useMemo<Edge[]>(
     () =>
@@ -378,7 +387,7 @@ function CanvasBoard({
     const frame = requestAnimationFrame(() => void flow.fitView({ nodes: [{ id }], padding: 0.6, duration: 200, maxZoom: 1.2 }));
     return () => cancelAnimationFrame(frame);
   }, [pendingFit, nodes, flow]);
-  const outline = useMemo(() => outlineTree(graph, view.index), [graph, view.index]);
+  const outline = useMemo(() => outlineTree(graph, view.index, t), [graph, view.index, t]);
 
   const resetLayout = () => {
     clearPositions(projectId);
@@ -398,16 +407,16 @@ function CanvasBoard({
     if (hiddenOld > 0) {
       return (
         <div className="space-y-3">
-          <Empty>Every session in this period finished more than {formatRetention(retentionHours)} ago and is hidden.</Empty>
+          <Empty>{t('board.canvas.allOld', { age: formatRetention(retentionHours, t) })}</Empty>
           <div className="flex justify-center">
             <Button variant="outline" size="sm" onClick={() => setHideOldOn(false)}>
-              Show finished sessions
+              {t('board.canvas.showFinished')}
             </Button>
           </div>
         </div>
       );
     }
-    return <Empty>No session of this project has activity in this period.</Empty>;
+    return <Empty>{t('board.canvas.noActivity')}</Empty>;
   }
 
   return (
@@ -417,10 +426,10 @@ function CanvasBoard({
       <div
         ref={fullScreen.ref}
         data-full-screen={fullScreen.on ? 'overlay' : 'off'}
-        {...(fullScreen.on ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'Canvas full screen' } : {})}
+        {...(fullScreen.on ? { role: 'dialog', 'aria-modal': true, 'aria-label': t('board.canvas.fullScreenDialog') } : {})}
         className={`flex min-h-0 gap-3 ${fullScreen.on ? 'fixed inset-0 z-50 bg-background p-3' : 'h-[max(28rem,calc(100vh-17rem))]'}`}
       >
-          <div className="min-w-0 flex-1 overflow-hidden rounded-lg border" aria-label="Canvas" role="region">
+          <div className="min-w-0 flex-1 overflow-hidden rounded-lg border" aria-label={t('board.canvas.region')} role="region">
             <CanvasClock.Provider value={tick}>
               <ReactFlow<FlowNode, Edge>
                 className="devteam-canvas"
@@ -458,7 +467,7 @@ function CanvasBoard({
                     onHeat={() => setHeatOn((was) => !was)}
                     hideOldOn={hideOldOn}
                     onHideOld={() => setHideOldOn((was) => !was)}
-                    retentionLabel={formatRetention(retentionHours)}
+                    retentionLabel={formatRetention(retentionHours, t)}
                     hiddenCount={hiddenOld}
                     outlineOn={outlineOn}
                     onOutline={() => setOutlineOn((was) => !was)}
@@ -471,7 +480,7 @@ function CanvasBoard({
                 <MiniMap
                   pannable
                   zoomable
-                  ariaLabel="Mini map"
+                  ariaLabel={t('board.canvas.miniMap')}
                   nodeColor={(node) => (node.type === 'canvasGroup' ? 'var(--muted)' : 'var(--muted-foreground)')}
                 />
               </ReactFlow>
@@ -562,8 +571,9 @@ function isToaster(element: Element): boolean {
 }
 
 function CanvasNotices({ graph }: { graph: TaskGraph }) {
+  const t = useT();
   const lines: string[] = [];
-  if (graph.truncated) lines.push('The graph hit its size limit: some agents are not shown.');
+  if (graph.truncated) lines.push(t('board.canvas.truncated'));
   if (lines.length === 0) return null;
   return (
     <div role="status">
@@ -601,12 +611,13 @@ function NodeDetail({
   onClose: () => void;
   onShowOnBoard: ((card: BoardCardRef) => void) | undefined;
 }) {
+  const t = useT();
   const headingId = useId();
   const agentId = useId();
-  const status = statusTone(node.status);
+  const status = statusTone(node.status, t);
   const StatusIcon = STATUS_ICON[status.tone];
   const elapsed = elapsedSeconds(node, now);
-  const agent = agentLabel(node);
+  const agent = agentLabel(node, t);
   const description = node.kind === 'main' ? null : nodeDescription(node);
   return (
     <aside
@@ -632,7 +643,7 @@ function NodeDetail({
             {status.label}
           </p>
         </div>
-        <Button variant="ghost" size="sm" aria-label="Close details" onClick={onClose}>
+        <Button variant="ghost" size="sm" aria-label={t('board.detail.close')} onClick={onClose}>
           <X aria-hidden="true" />
         </Button>
       </div>
@@ -641,37 +652,37 @@ function NodeDetail({
       </h4>
       <dl className="space-y-1.5 text-xs">
         {node.model !== null ? (
-          <DetailRow label="Model">
+          <DetailRow label={t('board.detail.model')}>
             <Badge variant="outline" className="max-w-full border-info font-mono text-foreground">
               <Cpu aria-hidden="true" />
               <span className="truncate">{node.model}</span>
             </Badge>
           </DetailRow>
         ) : null}
-        <DetailRow label="Tokens">
+        <DetailRow label={t('board.detail.tokens')}>
           <Badge variant="secondary" className="tabular-nums">
             <Coins aria-hidden="true" />
-            {nodeTokensLabel(node)}
+            {nodeTokensLabel(node, t)}
           </Badge>
         </DetailRow>
-        <DetailRow label="List-rate estimate">{costLabel(node.kind === 'main' ? node.subtree_cost ?? node.cost : node.cost)}</DetailRow>
+        <DetailRow label={t('board.detail.estimate')}>{costLabel(node.kind === 'main' ? node.subtree_cost ?? node.cost : node.cost, t)}</DetailRow>
         {node.model_costs !== undefined && node.model_costs.length > 1 ? (
-          <DetailRow label="Models">
-            <ul className="space-y-1">{node.model_costs.map((item) => <li key={`${item.provider}:${item.model}`}>{item.provider}/{item.model}: {costLabel(item)}</li>)}</ul>
+          <DetailRow label={t('board.detail.models')}>
+            <ul className="space-y-1">{node.model_costs.map((item) => <li key={`${item.provider}:${item.model}`}>{item.provider}/{item.model}: {costLabel(item, t)}</li>)}</ul>
           </DetailRow>
         ) : null}
-        {elapsed !== null ? <DetailRow label={status.tone === 'running' ? 'Running for' : 'Took'}>{formatDuration(elapsed)}</DetailRow> : null}
-        {node.started_at !== null ? <DetailRow label="Started">{formatDateTime(node.started_at)}</DetailRow> : null}
-        {node.ended_at !== null ? <DetailRow label="Finished">{formatDateTime(node.ended_at)}</DetailRow> : null}
-        <DetailRow label="Role">{ROLE_FAMILY_LABEL[roleFamily(node.agent, node.kind)]}</DetailRow>
-        {node.background ? <DetailRow label="Mode">Background</DetailRow> : null}
+        {elapsed !== null ? <DetailRow label={status.tone === 'running' ? t('board.detail.runningFor') : t('board.detail.took')}>{formatDuration(elapsed)}</DetailRow> : null}
+        {node.started_at !== null ? <DetailRow label={t('board.detail.started')}>{formatDateTime(node.started_at)}</DetailRow> : null}
+        {node.ended_at !== null ? <DetailRow label={t('board.detail.finished')}>{formatDateTime(node.ended_at)}</DetailRow> : null}
+        <DetailRow label={t('board.detail.role')}>{t(ROLE_FAMILY_KEY[roleFamily(node.agent, node.kind)])}</DetailRow>
+        {node.background ? <DetailRow label={t('board.detail.mode')}>{t('board.detail.background')}</DetailRow> : null}
         {node.kind !== 'main' ? <>
-          <DetailRow label="With sub-agents">{node.usage_complete ? formatTokens(node.subtree_tokens) : 'n/a'}</DetailRow>
-          <DetailRow label="With sub-agents estimate">{costLabel(node.subtree_cost ?? node.cost)}</DetailRow>
+          <DetailRow label={t('board.detail.withSubAgents')}>{node.usage_complete ? formatTokens(node.subtree_tokens, t) : t('board.na')}</DetailRow>
+          <DetailRow label={t('board.detail.withSubAgentsEstimate')}>{costLabel(node.subtree_cost ?? node.cost, t)}</DetailRow>
         </> : null}
-        {node.findings !== null ? <DetailRow label="Findings">{node.findings}</DetailRow> : null}
+        {node.findings !== null ? <DetailRow label={t('board.detail.findings')}>{node.findings}</DetailRow> : null}
         {node.worktree !== null ? (
-          <DetailRow label="Worktree">
+          <DetailRow label={t('board.detail.worktree')}>
             <span className="inline-flex items-center gap-1 font-mono">
               <WorktreeChip path={node.worktree.path} branch={node.worktree.branch} />
               {node.worktree.branch ?? node.worktree.path}
@@ -679,7 +690,7 @@ function NodeDetail({
           </DetailRow>
         ) : null}
         {node.pr !== null && node.task_key !== null ? (
-          <DetailRow label="Pull request">
+          <DetailRow label={t('board.detail.pullRequest')}>
             <PrBadge
               pr={node.pr}
               request={{ project_id: projectId, session_id: node.record_id ?? sessionId, task_key: node.task_key, link: { type: 'pr', index: 0, expect: String(node.pr.number) } }}
@@ -690,13 +701,13 @@ function NodeDetail({
       {node.finding_details.length > 0 || (node.findings !== null && node.findings > 0) ? <FindingSummary findings={node.finding_details} total={node.findings ?? 0} /> : null}
       {node.last_output !== null && node.last_output !== '' ? (
         <div className="space-y-1">
-          <h5 className="text-xs font-medium text-muted-foreground">Last output</h5>
+          <h5 className="text-xs font-medium text-muted-foreground">{t('board.detail.lastOutput')}</h5>
           <p className="rounded-md bg-muted/50 p-2 font-mono text-xs break-words [overflow-wrap:anywhere]">{node.last_output}</p>
         </div>
       ) : null}
       {node.todos.length > 0 ? (
         <div className="space-y-1">
-          <h5 className="text-xs font-medium text-muted-foreground">Todos</h5>
+          <h5 className="text-xs font-medium text-muted-foreground">{t('board.detail.todos')}</h5>
           <ul className="space-y-0.5 text-xs">
             {node.todos.map((todo) => (
               <li key={todo.key} className="flex gap-2">
@@ -709,39 +720,40 @@ function NodeDetail({
       ) : null}
       {node.task_key !== null && onShowOnBoard !== undefined ? (
         <Button variant="outline" size="sm" onClick={() => onShowOnBoard({ sessionId: node.record_id ?? sessionId, taskKey: node.task_key! })}>
-          Show on board
+          {t('board.detail.showOnBoard')}
         </Button>
       ) : null}
     </aside>
   );
 }
 
-const FINDING_DISPOSITIONS: readonly { readonly value: GraphFindingDisposition; readonly label: string }[] = [
-  { value: 'open', label: 'Open' },
-  { value: 'resolved', label: 'Resolved' },
-  { value: 'deferred', label: 'Deferred' },
-  { value: 'not_done', label: 'Not done' },
-  { value: 'unknown', label: 'Status unavailable' },
+const FINDING_DISPOSITIONS: readonly { readonly value: GraphFindingDisposition; readonly label: MessageKey }[] = [
+  { value: 'open', label: 'board.finding.open' },
+  { value: 'resolved', label: 'board.finding.resolved' },
+  { value: 'deferred', label: 'board.finding.deferred' },
+  { value: 'not_done', label: 'board.finding.not_done' },
+  { value: 'unknown', label: 'board.finding.unknown' },
 ];
 
 function FindingSummary({ findings, total }: { findings: readonly GraphFindingDetail[]; total: number }) {
+  const t = useT();
   if (findings.length === 0) {
     return (
-      <section aria-label="Finding details" className="space-y-1 rounded-md border border-dashed p-2 text-xs text-muted-foreground">
-        <h5 className="font-medium text-foreground">Status unavailable</h5>
-        <p>Finding details unavailable for this result.</p>
+      <section aria-label={t('board.finding.details')} className="space-y-1 rounded-md border border-dashed p-2 text-xs text-muted-foreground">
+        <h5 className="font-medium text-foreground">{t('board.finding.unknown')}</h5>
+        <p>{t('board.finding.unavailable')}</p>
       </section>
     );
   }
   return (
-    <section aria-label="Finding details" className="space-y-2">
-      <h5 className="text-xs font-medium text-muted-foreground">Finding details</h5>
+    <section aria-label={t('board.finding.details')} className="space-y-2">
+      <h5 className="text-xs font-medium text-muted-foreground">{t('board.finding.details')}</h5>
       {FINDING_DISPOSITIONS.map(({ value, label }) => {
         const grouped = findings.filter((finding) => finding.disposition === value);
         if (grouped.length === 0) return null;
         return (
           <div key={value} className="space-y-1">
-            <p className="text-xs font-medium">{label}</p>
+            <p className="text-xs font-medium">{t(label)}</p>
             <ul className="space-y-1 text-xs">
               {grouped.map((finding) => (
                 <li key={finding.id} className={`rounded-md border p-2 ${finding.severity === 'BLOCKING' ? 'border-destructive bg-destructive/10' : 'border-border'}`}>
@@ -754,7 +766,7 @@ function FindingSummary({ findings, total }: { findings: readonly GraphFindingDe
           </div>
         );
       })}
-      {findings.length < total ? <p className="text-xs text-muted-foreground">Some finding details are unavailable.</p> : null}
+      {findings.length < total ? <p className="text-xs text-muted-foreground">{t('board.finding.someUnavailable')}</p> : null}
     </section>
   );
 }

@@ -31,6 +31,8 @@ import { Label } from '@/components/ui/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Hint } from '@/components/ui/tooltip';
 import { ErrorBoundary, lazyScreen } from '../ErrorBoundary.js';
+import { useT } from '../i18n/LanguageProvider.js';
+import type { MessageKey, Translate } from '../../shared/i18n/index.js';
 import { Empty, LoadingScreen } from '../Problem.js';
 import { destinationOf, openTaskLink as openLink } from '../taskLinks.js';
 import { LINK_BUTTON_CLASS, PrBadge } from './PrBadge.js';
@@ -40,6 +42,7 @@ import { BoardTabs, panelId, tabId } from './BoardTabs.js';
 import type { BoardCardRef } from './Canvas.js';
 import {
   PERIODS,
+  stepLabel,
   basename,
   boardProjectName,
   disambiguatedNames,
@@ -102,11 +105,17 @@ const STATUS_ICON: Readonly<Record<BoardSessionStatus, typeof Activity>> = {
   ended: Moon,
 };
 
-const STATUS_WORD: Readonly<Record<BoardSessionStatus, string>> = {
-  active: 'Active',
-  idle: 'Idle',
-  ended: 'Ended',
+const STATUS_WORD: Readonly<Record<BoardSessionStatus, MessageKey>> = {
+  active: 'board.session.active',
+  idle: 'board.session.idle',
+  ended: 'board.session.ended',
 };
+
+/** What went wrong, kept as a key and the CLI's detail so the sentence follows the language. */
+interface BoardProblem {
+  readonly key: 'board.problem.load' | 'board.problem.refresh';
+  readonly detail: string;
+}
 
 /**
  * Epoch seconds, floored to `bucketSeconds`, re-sampled on that interval so "time in column"
@@ -132,6 +141,7 @@ function useNow(clock: () => number, bucketSeconds: number, enabled: boolean, in
  * narrows it (period, session, retention) and formats it.
  */
 export function Board({ active = true, clock = Date.now }: { active?: boolean; clock?: () => number }) {
+  const t = useT();
   const [feed, setFeed] = useState<BoardFeed>(EMPTY_FEED);
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   const [settings, setSettings] = useState<BoardSettings>(DEFAULT_SETTINGS);
@@ -139,7 +149,7 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
   const [period, setPeriod] = useState<Period>('7d');
   const [refreshing, setRefreshing] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<BoardProblem | null>(null);
   const [projectGone, setProjectGone] = useState(false);
   const loadFailedRef = useRef(false);
   // The overview only shows whole-minute figures (counts, a period cutoff); the seconds live in the kanban.
@@ -169,7 +179,7 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
         if (!live || pushed) return;
         loadFailedRef.current = true;
         setLoadFailed(true);
-        setProblem(`The task board could not be loaded: ${errorText(error)}`);
+        setProblem({ key: 'board.problem.load', detail: errorText(error) });
       },
     );
     window.devteam.projectNames().then(
@@ -218,11 +228,11 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
     try {
       const next = await window.devteam.refreshTaskBoard();
       setFeed(next);
-      if (next.refreshError !== undefined) setProblem(`The task board could not be refreshed: ${next.refreshError}`);
+      if (next.refreshError !== undefined) setProblem({ key: 'board.problem.refresh', detail: next.refreshError });
       loadFailedRef.current = false;
       setLoadFailed(false);
     } catch (error) {
-      setProblem(`The task board could not be refreshed: ${errorText(error)}`);
+      setProblem({ key: 'board.problem.refresh', detail: errorText(error) });
     } finally {
       setRefreshing(false);
     }
@@ -250,15 +260,15 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
       <header className="flex flex-wrap items-baseline justify-between gap-4">
         <div>
           <h2 id="board-heading" className="text-base font-semibold">
-            Task board
+            {t('board.heading')}
           </h2>
           <p className="text-sm text-muted-foreground">
-            The todo lists your agent sessions keep, across every bound project. Read-only.
+            {t('board.lead')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <label className="text-sm" htmlFor="board-period">
-            Period
+            {t('board.period')}
           </label>
           <select
             id="board-period"
@@ -268,13 +278,13 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
           >
             {PERIODS.map((each) => (
               <option key={each.value} value={each.value}>
-                {each.label}
+                {t(each.label)}
               </option>
             ))}
           </select>
           <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={refreshing}>
             <RefreshCw className={refreshing ? 'animate-spin' : ''} aria-hidden="true" />
-            Refresh
+            {t('board.refresh')}
           </Button>
           <BoardSettingsControl settings={settings} onSaved={setSettings} />
         </div>
@@ -283,8 +293,8 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
       {problem !== null ? (
         <Alert variant="destructive">
           <CircleAlert />
-          <AlertTitle>Something went wrong</AlertTitle>
-          <AlertDescription>{problem}</AlertDescription>
+          <AlertTitle>{t('board.problem.title')}</AlertTitle>
+          <AlertDescription>{t(problem.key, { detail: problem.detail })}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -305,7 +315,7 @@ export function Board({ active = true, clock = Date.now }: { active?: boolean; c
           <div role="tabpanel" id={panelId(null)} aria-labelledby={tabId(null)} hidden={tabs.active !== null} className="space-y-4">
             {projectGone && tabs.active === null ? (
               <p className="text-sm text-muted-foreground" role="status">
-                That project no longer has tasks.
+                {t('board.projectGone')}
               </p>
             ) : null}
             <Overview
@@ -353,21 +363,22 @@ function errorText(error: unknown): string {
 }
 
 function StreamNotice({ feed }: { feed: BoardFeed }) {
+  const t = useT();
   if (feed.status === 'live') return null;
   if (feed.status === 'unavailable') {
     return (
       <Alert variant="destructive">
         <CircleAlert />
-        <AlertTitle>The task board is off</AlertTitle>
-        <AlertDescription>{feed.detail ?? 'The task stream cannot run.'}</AlertDescription>
+        <AlertTitle>{t('board.stream.offTitle')}</AlertTitle>
+        <AlertDescription>{feed.detail ?? t('board.stream.cannotRun')}</AlertDescription>
       </Alert>
     );
   }
   return (
     <p className="text-xs text-muted-foreground" role="status">
       {feed.status === 'retrying'
-        ? (feed.detail ?? 'Reconnecting to the task stream.')
-        : 'Waiting for the first snapshot of the task stream.'}
+        ? (feed.detail ?? t('board.stream.reconnecting'))
+        : t('board.stream.waiting')}
     </p>
   );
 }
@@ -387,6 +398,7 @@ function Overview({
   now: number;
   onOpen: (projectId: string) => void;
 }) {
+  const t = useT();
   const views = useMemo(
     () =>
       sortProjectViews(
@@ -399,20 +411,20 @@ function Overview({
   if (views.length === 0) {
     if (feed.status === 'unavailable') return null;
     if (feed.projects.length === 0 && feed.status !== 'live') {
-      return <Empty>{feed.status === 'retrying' ? 'Reconnecting to the task stream…' : 'Loading the task board…'}</Empty>;
+      return <Empty>{feed.status === 'retrying' ? t('board.overview.reconnecting') : t('board.overview.loading')}</Empty>;
     }
     return (
       <Empty>
         {feed.projects.length === 0
-          ? 'No project has tasks yet. When an agent session writes a todo list in a bound project, it shows up here.'
-          : 'No project has tasks in this period.'}
+          ? t('board.overview.none')
+          : t('board.overview.noneInPeriod')}
       </Empty>
     );
   }
 
   return (
     <>
-      <ul className="grid auto-rows-fr gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Projects with tasks">
+      <ul className="grid auto-rows-fr gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label={t('board.overview.list')}>
         {views.map((view) => (
           <li key={view.project.project_id}>
             <ProjectCard view={view} name={boardProjectName(view.project, names)} onOpen={() => onOpen(view.project.project_id)} />
@@ -424,6 +436,7 @@ function Overview({
 }
 
 function ProjectCard({ view, name, onOpen }: { view: ProjectView; name: string; onOpen: () => void }) {
+  const t = useT();
   const { counts } = view;
   return (
     <button
@@ -435,7 +448,7 @@ function ProjectCard({ view, name, onOpen }: { view: ProjectView; name: string; 
         <span className="flex min-w-0 items-center gap-2">
           <span className="min-w-0 truncate text-sm font-semibold">{name}</span>
           {counts.in_progress > 0 ? (
-            <Loader2 className="size-4 shrink-0 animate-spin text-warning" role="img" aria-label={`${counts.in_progress} in progress`} />
+            <Loader2 className="size-4 shrink-0 animate-spin text-warning" role="img" aria-label={t('board.project.inProgress', { count: counts.in_progress })} />
           ) : null}
         </span>
         <span className="flex shrink-0 items-center gap-2 text-muted-foreground">
@@ -445,15 +458,15 @@ function ProjectCard({ view, name, onOpen }: { view: ProjectView; name: string; 
         </span>
       </span>
       <span className="text-xs text-muted-foreground">
-        {view.sessionsTotal} {view.sessionsTotal === 1 ? 'session' : 'sessions'} ({view.sessionsActive} active)
+        {t(view.sessionsTotal === 1 ? 'board.project.sessionsOne' : 'board.project.sessionsMany', { total: view.sessionsTotal, active: view.sessionsActive })}
         {' · '}
-        {counts.total} {counts.total === 1 ? 'task' : 'tasks'}
+        {t(counts.total === 1 ? 'board.tasksOne' : 'board.tasksMany', { count: counts.total })}
       </span>
       <ProgressBar counts={counts} />
       <CountsRow counts={counts} />
       {view.stale > 0 || view.abandoned > 0 || view.withFindings > 0 ? (
         <span className="flex flex-wrap gap-2">
-          {view.withFindings > 0 ? <FindingsBadge label={`${view.withFindings} with findings`} /> : null}
+          {view.withFindings > 0 ? <FindingsBadge label={t('board.project.withFindings', { count: view.withFindings })} /> : null}
           {view.stale > 0 ? <StaleBadge count={view.stale} /> : null}
           {view.abandoned > 0 ? <AbandonedBadge count={view.abandoned} /> : null}
         </span>
@@ -463,25 +476,25 @@ function ProjectCard({ view, name, onOpen }: { view: ProjectView; name: string; 
 }
 
 function StaleBadge({ count }: { count?: number }) {
+  const t = useT();
   return (
     <Badge
       variant="outline"
       className="border-warning text-foreground"
-      title="In progress for longer than the stale threshold in a session that is still running"
+      title={t('board.badge.staleTitle')}
     >
       <Clock aria-hidden="true" />
-      {count === undefined ? 'Stale' : `${count} stale`}
+      {count === undefined ? t('board.badge.stale') : t('board.badge.staleCount', { count })}
     </Badge>
   );
 }
 
-const FINDINGS_HINT = 'Review found issues that are still to be fixed';
-
 function AgentBadge({ name }: { name: string | null }) {
+  const t = useT();
   return (
-    <Badge variant="outline" className="border-info text-foreground" title="A sub-agent run">
+    <Badge variant="outline" className="border-info text-foreground" title={t('board.badge.agentTitle')}>
       <Bot aria-hidden="true" />
-      Agent{name === null ? '' : `: ${name}`}
+      {t('board.badge.agent') + (name === null ? '' : ': ' + name)}
     </Badge>
   );
 }
@@ -494,7 +507,11 @@ function AgentBadge({ name }: { name: string | null }) {
  * while the tooltip is open and describes the button.
  */
 function WorktreeMark({ worktree }: { worktree: BoardWorktree }) {
-  const text = `Worktree: ${worktree.path}${worktree.branch !== null ? ` (branch ${worktree.branch})` : ''}`;
+  const t = useT();
+  const text =
+    worktree.branch !== null
+      ? t('board.badge.worktreeBranch', { path: worktree.path, branch: worktree.branch })
+      : t('board.badge.worktree', { path: worktree.path });
   return (
     <Hint content={text}>
       <button
@@ -509,10 +526,11 @@ function WorktreeMark({ worktree }: { worktree: BoardWorktree }) {
 }
 
 function DirectBadge() {
+  const t = useT();
   return (
-    <Badge variant="outline" className="border-info text-foreground" title="Work the main session did itself, without a plan step or an agent">
+    <Badge variant="outline" className="border-info text-foreground" title={t('board.badge.directTitle')}>
       <Pencil aria-hidden="true" />
-      Direct
+      {t('board.badge.direct')}
     </Badge>
   );
 }
@@ -525,6 +543,7 @@ const TURNS_SHOWN = 3;
  * session does not stretch the card.
  */
 function DirectTurns({ turns }: { turns: readonly BoardTurn[] }) {
+  const t = useT();
   const [all, setAll] = useState(false);
   const id = useId();
   const hidden = Math.max(0, turns.length - TURNS_SHOWN);
@@ -533,12 +552,12 @@ function DirectTurns({ turns }: { turns: readonly BoardTurn[] }) {
   return (
     <div className="mt-2 text-xs text-muted-foreground">
       <p className="sr-only" id={`${id}-label`}>
-        Prompts behind this work, in order
+        {t('board.direct.prompts')}
       </p>
       <ol aria-labelledby={`${id}-label`} start={first + 1} className="list-decimal space-y-0.5 pl-5 marker:tabular-nums">
         {shown.map((turn, index) => (
           <li key={`${turn.at}-${first + index}`} className="break-words [overflow-wrap:anywhere]">
-            {turn.text === '' ? <span title="The prompt was not captured">{'\u2014'}</span> : turn.text}
+            {turn.text === '' ? <span title={t('board.direct.notCaptured')}>{'\u2014'}</span> : turn.text}
           </li>
         ))}
       </ol>
@@ -549,7 +568,7 @@ function DirectTurns({ turns }: { turns: readonly BoardTurn[] }) {
           onClick={() => setAll((was) => !was)}
           className="mt-1 rounded-sm underline-offset-2 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
         >
-          {all ? 'Show fewer' : `+${hidden} earlier`}
+          {all ? t('board.direct.showFewer') : t('board.direct.earlier', { count: hidden })}
         </button>
       ) : null}
     </div>
@@ -557,10 +576,11 @@ function DirectTurns({ turns }: { turns: readonly BoardTurn[] }) {
 }
 
 function IssueBadge({ issue, request }: { issue: BoardRef; request: OpenTaskLinkRequest }) {
-  const name = `Open issue ${issue.key} in browser`;
+  const t = useT();
+  const name = t('board.badge.openIssue', { key: issue.key });
   const destination = destinationOf(issue.url);
   return (
-    <Hint content={destination === '' ? name : `${name} (${destination})`}>
+    <Hint content={destination === '' ? name : name + ' (' + destination + ')'}>
       <button type="button" aria-label={name} onClick={() => void openLink(request)} className={LINK_BUTTON_CLASS}>
         {issue.key}
         <ExternalLink className="size-3" aria-hidden="true" />
@@ -570,19 +590,21 @@ function IssueBadge({ issue, request }: { issue: BoardRef; request: OpenTaskLink
 }
 
 function InterruptedBadge() {
+  const t = useT();
   return (
-    <Badge variant="outline" className="border-warning text-foreground" title="The agent run was interrupted before it finished">
+    <Badge variant="outline" className="border-warning text-foreground" title={t('board.badge.interruptedTitle')}>
       <CircleSlash aria-hidden="true" />
-      Interrupted
+      {t('board.badge.interrupted')}
     </Badge>
   );
 }
 
 function FailedBadge() {
+  const t = useT();
   return (
-    <Badge variant="outline" className="border-destructive text-foreground" title="The agent run failed">
+    <Badge variant="outline" className="border-destructive text-foreground" title={t('board.badge.failedTitle')}>
       <XCircle aria-hidden="true" />
-      Failed
+      {t('board.badge.failed')}
     </Badge>
   );
 }
@@ -593,55 +615,67 @@ function BadgeHint({ text }: { text: string }) {
 }
 
 function FindingsBadge({ label }: { label: string }) {
+  const t = useT();
+  const hint = t('board.badge.findingsHint');
   return (
-    <Badge variant="outline" className="border-destructive text-foreground" title={FINDINGS_HINT}>
+    <Badge variant="outline" className="border-destructive text-foreground" title={hint}>
       <TriangleAlert aria-hidden="true" />
       {label}
-      <BadgeHint text={FINDINGS_HINT} />
+      <BadgeHint text={hint} />
     </Badge>
   );
 }
 
 /** The review badge of a card: the state is always in the words, never only in the colour. */
 function ReviewBadge({ review }: { review: BoardReview }) {
+  const t = useT();
   if (review.state === 'findings') {
     const n = review.findings;
-    return <FindingsBadge label={n === null || n === undefined || n === 0 ? 'Findings' : `${n} ${n === 1 ? 'finding' : 'findings'}`} />;
+    return (
+      <FindingsBadge
+        label={n === null || n === undefined || n === 0 ? t('board.badge.findings') : t(n === 1 ? 'board.badge.findingsOne' : 'board.badge.findingsMany', { count: n })}
+      />
+    );
   }
   if (review.state === 'unknown') {
     return (
       <Badge variant="outline" className="border-info text-foreground">
         <Clock aria-hidden="true" />
-        In review
+        {t('board.badge.inReview')}
       </Badge>
     );
   }
-  const hint = review.state === 'pending' ? 'Waiting for the review result' : 'The review finished but its result has not been read yet';
+  const hint = review.state === 'pending' ? t('board.badge.reviewPendingHint') : t('board.badge.reviewUnreadHint');
   return (
     <Badge variant="outline" className="border-warning text-foreground" title={hint}>
       <Clock aria-hidden="true" />
-      {review.state === 'pending' ? 'Awaiting review' : 'Result not read'}
+      {review.state === 'pending' ? t('board.badge.awaitingReview') : t('board.badge.resultNotRead')}
       <BadgeHint text={hint} />
     </Badge>
   );
 }
 
 function AbandonedBadge({ count }: { count?: number }) {
+  const t = useT();
   return (
     <Badge
       variant="outline"
       className="border-destructive text-foreground"
-      title="Still open when its session ended"
+      title={t('board.badge.abandonedTitle')}
     >
       <TriangleAlert aria-hidden="true" />
-      {count === undefined ? 'Abandoned' : `${count} abandoned`}
+      {count === undefined ? t('board.badge.abandoned') : t('board.badge.abandonedCount', { count })}
     </Badge>
   );
 }
 
 /** Stacked bar plus the figures beside it: the colours alone never carry the meaning. */
 function ProgressBar({ counts }: { counts: BoardCounts }) {
-  const label = `${counts.todo} to do, ${counts.in_progress} in progress, ${counts.in_review} in review, ${counts.pr_created > 0 ? `${counts.pr_created} PR/MR created, ` : ''}${counts.done} done`;
+  const t = useT();
+  const label =
+    counts.pr_created > 0
+      ? t('board.progressPr', { todo: counts.todo, inProgress: counts.in_progress, inReview: counts.in_review, pr: counts.pr_created, done: counts.done })
+      : t('board.progress', { todo: counts.todo, inProgress: counts.in_progress, inReview: counts.in_review, done: counts.done });
   const segment = (value: number) => ({ flex: `${value} 1 0%` });
   return (
     <span role="img" aria-label={label} className="flex h-2 w-full overflow-hidden rounded-full bg-muted">
@@ -655,13 +689,14 @@ function ProgressBar({ counts }: { counts: BoardCounts }) {
 }
 
 function CountsRow({ counts }: { counts: BoardCounts }) {
+  const t = useT();
   const shares = percentLabels(counts);
   const cells: readonly { readonly label: string; readonly value: number; readonly dot: string; readonly share: number }[] = [
-    { label: 'To do', value: counts.todo, dot: 'bg-muted-foreground/40', share: shares[0] },
-    { label: 'In progress', value: counts.in_progress, dot: 'bg-warning', share: shares[1] },
-    { label: 'In Review', value: counts.in_review, dot: 'bg-info', share: shares[2] },
-    { label: 'PR/MR Created', value: counts.pr_created, dot: 'bg-primary', share: shares[3] },
-    { label: 'Done', value: counts.done, dot: 'bg-success', share: shares[4] },
+    { label: t('board.step.pending'), value: counts.todo, dot: 'bg-muted-foreground/40', share: shares[0] },
+    { label: t('board.step.in_progress'), value: counts.in_progress, dot: 'bg-warning', share: shares[1] },
+    { label: t('board.step.in_review'), value: counts.in_review, dot: 'bg-info', share: shares[2] },
+    { label: t('board.step.pr_created'), value: counts.pr_created, dot: 'bg-primary', share: shares[3] },
+    { label: t('board.step.completed'), value: counts.done, dot: 'bg-success', share: shares[4] },
   ];
   return (
     <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
@@ -709,6 +744,7 @@ function ProjectPanel({
   clock: () => number;
   active: boolean;
 }) {
+  const t = useT();
   const [mode, setMode] = useState<ProjectMode>('board');
   const [canvasMounted, setCanvasMounted] = useState(false);
   const [reveal, setReveal] = useState<CardReveal | null>(null);
@@ -720,7 +756,7 @@ function ProjectPanel({
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-base font-semibold">{name}</h3>
-        <div role="group" aria-label="View" className="inline-flex rounded-md border bg-muted/40 p-0.5">
+        <div role="group" aria-label={t('board.panel.view')} className="inline-flex rounded-md border bg-muted/40 p-0.5">
           {(['board', 'canvas'] as const).map((each) => (
             <button
               key={each}
@@ -732,7 +768,7 @@ function ProjectPanel({
               }`}
             >
               {each === 'board' ? <Columns3 className="size-4" aria-hidden="true" /> : <Network className="size-4" aria-hidden="true" />}
-              {each === 'board' ? 'Board' : 'Canvas'}
+              {each === 'board' ? t('board.panel.board') : t('board.panel.canvas')}
             </button>
           ))}
         </div>
@@ -750,8 +786,8 @@ function ProjectPanel({
       {canvasMounted ? (
         <div hidden={mode !== 'canvas'}>
           {/* Its own boundary: a canvas chunk that fails to load costs the canvas, not the board. */}
-          <ErrorBoundary label="The canvas">
-            <Suspense fallback={<LoadingScreen what="the canvas" />}>
+          <ErrorBoundary label={t('board.panel.canvasBoundary')}>
+            <Suspense fallback={<LoadingScreen what={t('board.panel.canvasLoading')} />}>
               <Canvas
                 project={project}
                 period={period}
@@ -799,6 +835,7 @@ function Kanban({
   active: boolean;
   reveal: CardReveal | null;
 }) {
+  const t = useT();
   // Filtering (period cutoff, done retention) and the In Review, To do and Done cards only
   // need a fresh reading once a minute; the per-second tick below exists for in-progress
   // cards alone, and only while one is on screen.
@@ -889,9 +926,9 @@ function Kanban({
       setOnlyFindings(lift.onlyFindings === true);
       return;
     }
-    toast.info('That card is not on the board', {
+    toast.info(t('board.toast.notOnBoard'), {
       id: 'show-on-board',
-      description: 'It falls outside the chosen period or the direct-work lifetime. Widen the period to see it.',
+      description: t('board.toast.notOnBoardBody'),
     });
     // Only a new request runs this; the filters it reads are the ones on screen at that moment.
   }, [reveal]);
@@ -913,7 +950,7 @@ function Kanban({
 
       <div className="flex flex-wrap items-center gap-3">
         <label className="text-sm" htmlFor={sessionSelectId}>
-          Session
+          {t('board.kanban.session')}
         </label>
         <select
           id={sessionSelectId}
@@ -921,20 +958,20 @@ function Kanban({
           onChange={(event) => setSessionId(event.target.value)}
           className={SELECT_CLASS}
         >
-          <option value="all">All sessions</option>
+          <option value="all">{t('board.kanban.allSessions')}</option>
           {sessionsInRange.map((each) => (
             <option key={each.session_id} value={each.session_id}>
-              {sessionLabel(each)}
+              {sessionLabel(each, t)}
             </option>
           ))}
         </select>
         <span className="flex items-center gap-2">
           <Checkbox id={hideId} checked={hideOldDone} onCheckedChange={(checked) => setHideOldDone(checked === true)} />
           <Label htmlFor={hideId} className="text-sm">
-            Hide done older than {formatRetention(settings.doneRetentionHours)}
+            {t('board.kanban.hideDone', { age: formatRetention(settings.doneRetentionHours, t) })}
           </Label>
         </span>
-        <span className="flex items-center gap-2" title={findingsUnavailable ? 'No task in this view has findings' : undefined}>
+        <span className="flex items-center gap-2" title={findingsUnavailable ? t('board.kanban.noFindingsTitle') : undefined}>
           <Checkbox
             id={findingsId}
             checked={findingsOn}
@@ -943,11 +980,11 @@ function Kanban({
             onCheckedChange={(checked) => setOnlyFindings(checked === true)}
           />
           <Label htmlFor={findingsId} className="text-sm">
-            With findings
+            {t('board.kanban.withFindings')}
           </Label>
           {findingsUnavailable ? (
             <span id={findingsHintId} className="sr-only">
-              No task in this view has findings.
+              {t('board.kanban.noFindings')}
             </span>
           ) : null}
         </span>
@@ -957,28 +994,28 @@ function Kanban({
 
       {unshown > 0 ? (
         <p role="status" className="text-xs text-muted-foreground">
-          {unshown} {unshown === 1 ? 'task' : 'tasks'} not shown
+          {t(unshown === 1 ? 'board.kanban.notShownOne' : 'board.kanban.notShownMany', { count: unshown })}
         </p>
       ) : null}
 
       {findingsOn && view.todo.length + view.in_progress.length + view.in_review.length + view.pr_created.length + view.done.length === 0 ? (
         <p role="status" className="rounded-lg bg-muted/40 p-6 text-center text-sm text-muted-foreground">
-          No tasks with findings
+          {t('board.kanban.noFindingTasks')}
         </p>
       ) : (
         <KanbanRow>
-          <Column title="To do" items={view.todo} projectId={project.project_id} now={coarseNow} asOf={project.as_of} />
-          <Column title="In progress" items={view.in_progress} projectId={project.project_id} now={tick} asOf={project.as_of} />
-          <Column title="In Review" items={view.in_review} projectId={project.project_id} now={coarseNow} asOf={project.as_of} />
-          <Column title="PR/MR Created" items={view.pr_created} projectId={project.project_id} now={coarseNow} asOf={project.as_of} />
+          <Column title={t('board.step.pending')} items={view.todo} projectId={project.project_id} now={coarseNow} asOf={project.as_of} />
+          <Column title={t('board.step.in_progress')} items={view.in_progress} projectId={project.project_id} now={tick} asOf={project.as_of} />
+          <Column title={t('board.step.in_review')} items={view.in_review} projectId={project.project_id} now={coarseNow} asOf={project.as_of} />
+          <Column title={t('board.step.pr_created')} items={view.pr_created} projectId={project.project_id} now={coarseNow} asOf={project.as_of} />
           <Column
-            title="Done"
+            title={t('board.step.completed')}
             positive
             projectId={project.project_id}
             items={view.done}
             now={coarseNow}
             asOf={project.as_of}
-            note={hiddenNote(view.hiddenDone, view.hiddenSessions)}
+            note={hiddenNote(view.hiddenDone, view.hiddenSessions, t)}
           />
         </KanbanRow>
       )}
@@ -1024,6 +1061,7 @@ function verticalScroller(element: HTMLElement): HTMLElement | null {
  *   focus lands in a partly visible column, moving the row under the user.
  */
 function KanbanRow({ children }: { children: ReactNode }) {
+  const t = useT();
   const row = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
   const [columnMax, setColumnMax] = useState<number | null>(null);
@@ -1060,7 +1098,7 @@ function KanbanRow({ children }: { children: ReactNode }) {
     <div
       ref={row}
       role="group"
-      aria-label="Kanban columns"
+      aria-label={t('board.kanban.columns')}
       tabIndex={overflowing ? 0 : undefined}
       style={columnMax === null ? undefined : ({ '--kanban-column-max': `${columnMax}px` } as CSSProperties)}
       className="relative flex min-w-0 snap-x snap-proximity scroll-px-1 items-start gap-4 overflow-x-auto pb-2 focus-visible:rounded-lg focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
@@ -1104,8 +1142,8 @@ function CardList({ label, children }: { label: string; children: ReactNode }) {
 /** A native `<option>` cannot truncate with CSS, and a long title would widen the whole select. */
 const OPTION_TITLE_CHARS = 40;
 
-function sessionLabel(session: BoardSession): string {
-  const where = session.branch ?? (session.cwd !== '' ? basename(session.cwd) : 'no branch');
+function sessionLabel(session: BoardSession, t: Translate): string {
+  const where = session.branch ?? (session.cwd !== '' ? basename(session.cwd) : t('board.noBranch'));
   const provider = providerLabel(session.provider);
   if (session.title === null) return `${provider} · ${where} · ${session.session_id.slice(0, 8)}`;
   const title =
@@ -1120,9 +1158,10 @@ function sessionLabel(session: BoardSession): string {
  * title, the per-session counts) is in its tooltip and, for a screen reader, in its text.
  */
 function SessionStrip({ projectId, sessions }: { projectId: string; sessions: readonly BoardSession[] }) {
+  const t = useT();
   if (sessions.length === 0) return null;
   return (
-    <ul aria-label="Sessions" className="flex flex-wrap gap-2">
+    <ul aria-label={t('board.kanban.sessions')} className="flex flex-wrap gap-2">
       {sessions.map((session) => (
         <SessionChip key={session.session_id} projectId={projectId} session={session} />
       ))}
@@ -1131,13 +1170,16 @@ function SessionStrip({ projectId, sessions }: { projectId: string; sessions: re
 }
 
 function SessionChip({ projectId, session }: { projectId: string; session: BoardSession }) {
+  const t = useT();
   const StatusIcon = STATUS_ICON[session.status];
-  const where = session.branch ?? 'no branch';
-  const counts = `${session.counts.todo} to do · ${session.counts.in_progress} in progress${
-    session.counts.in_review > 0 ? ` · ${session.counts.in_review} in review` : ''
-  }${session.counts.pr_created > 0 ? ` · ${session.counts.pr_created} PR/MR created` : ''} · ${session.counts.done} done`;
+  const where = session.branch ?? t('board.noBranch');
+  const counts =
+    t('board.counts.main', { todo: session.counts.todo, inProgress: session.counts.in_progress }) +
+    (session.counts.in_review > 0 ? t('board.counts.review', { count: session.counts.in_review }) : '') +
+    (session.counts.pr_created > 0 ? t('board.counts.pr', { count: session.counts.pr_created }) : '') +
+    t('board.counts.done', { count: session.counts.done });
   const provider = providerLabel(session.provider);
-  const details = [provider, session.title, where, STATUS_WORD[session.status], counts].filter((each) => each !== null).join(' — ');
+  const details = [provider, session.title, where, t(STATUS_WORD[session.status]), counts].filter((each) => each !== null).join(' — ');
   return (
     <li
       className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-card py-1 pr-3 pl-2 text-xs"
@@ -1157,7 +1199,7 @@ function SessionChip({ projectId, session }: { projectId: string; session: Board
         <span className="max-w-[36ch] truncate font-mono">{where}</span>
       )}
       <StatusIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="sr-only">{STATUS_WORD[session.status]}</span>
+      <span className="sr-only">{t(STATUS_WORD[session.status])}</span>
       <span className="sr-only">{counts}</span>
       {session.prs.map((pr, index) => (
         <PrBadge
@@ -1193,6 +1235,7 @@ function Column({
   /** The finished column: a faint success tint, so the end of the flow reads as an arrival. */
   positive?: boolean;
 }) {
+  const t = useT();
   const headingId = useId();
   return (
     <section
@@ -1206,16 +1249,16 @@ function Column({
         {title}
         <span className={`rounded-full px-2 text-xs font-medium tabular-nums ${positive ? 'bg-success/20' : 'bg-muted'}`}>
           <span aria-hidden="true">{items.length}</span>
-          <span className="sr-only">{items.length === 1 ? '1 task' : `${items.length} tasks`}</span>
+          <span className="sr-only">{t(items.length === 1 ? 'board.tasksOne' : 'board.tasksMany', { count: items.length })}</span>
         </span>
       </h4>
       {items.length === 0 ? (
-        <p className="py-2 text-xs text-muted-foreground">Nothing here.</p>
+        <p className="py-2 text-xs text-muted-foreground">{t('board.column.empty')}</p>
       ) : (
         // The cards scroll inside their column, so a long column does not stretch the board and
         // the heading with its count stays in view (`relative` on the list for the same reason as
         // the row).
-        <CardList label={`${title} tasks`}>
+        <CardList label={t('board.column.tasks', { title })}>
           {items.map((item) => (
             <TaskCard
               key={`${item.session.session_id}:${item.task.key}`}
@@ -1247,6 +1290,7 @@ const TaskCard = memo(function TaskCard({
   now: number;
   asOf?: number | undefined;
 }) {
+  const t = useT();
   const { session, task } = item;
   const ids = useId();
   const contentId = `${ids}-content`;
@@ -1260,7 +1304,7 @@ const TaskCard = memo(function TaskCard({
   // Only the in-progress card is on the one-second clock; the others refresh once a minute, so
   // their seconds would be stale the moment they are drawn.
   const format = task.column === 'in_progress' ? formatDuration : formatDurationMinutes;
-  const where = session.branch ?? 'no branch';
+  const where = session.branch ?? t('board.noBranch');
   const split = task.kind === 'agent' ? splitAgentTask(task.content) : null;
   // A direct card is the session's own work, so it carries the session's name — the provider's
   // current title, renames included (the CLI re-reads it) — and the Direct badge says what it is.
@@ -1284,19 +1328,19 @@ const TaskCard = memo(function TaskCard({
         </p>
         {task.kind === 'direct' && task.turns.length > 0 ? <DirectTurns turns={task.turns} /> : null}
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span className="inline-flex items-center gap-1" title={`${providerLabel(session.provider)} session`}>
+          <span className="inline-flex items-center gap-1" title={t('board.card.providerSession', { provider: providerLabel(session.provider) })}>
             <ProviderIcon provider={session.provider} decorative />
             <span className="sr-only">{providerLabel(session.provider)}</span>
             <span className="font-mono">{where}</span>
           </span>
           <span className="inline-flex items-center gap-1">
             <Clock className="size-3" aria-hidden="true" />
-            <span className="sr-only">Time in this column: </span>
+            <span className="sr-only">{t('board.card.timeInColumn')}</span>
             {format(inColumn)}
           </span>
-          <span className="inline-flex items-center gap-1" title="Created at">
+          <span className="inline-flex items-center gap-1" title={t('board.card.createdAt')}>
             <CalendarPlus className="size-3" aria-hidden="true" />
-            <span className="sr-only">Created at </span>
+            <span className="sr-only">{t('board.card.createdAt') + ' '}</span>
             <time dateTime={new Date(task.created_at * 1000).toISOString()} className="tabular-nums">
               {formatDateTime(task.created_at)}
             </time>
@@ -1337,11 +1381,11 @@ const TaskCard = memo(function TaskCard({
             type="button"
             aria-expanded={open}
             aria-controls={detailId}
-            aria-label={`Time per step, ${title}`}
+            aria-label={t('board.card.timePerStepAria', { title })}
             onClick={() => setOpen((was) => !was)}
             className="inline-flex items-center gap-1 rounded-sm underline-offset-2 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
           >
-            Time per step
+            {t('board.card.timePerStep')}
             <ChevronDown className={`size-3 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>
         </div>
@@ -1350,15 +1394,15 @@ const TaskCard = memo(function TaskCard({
             {steps.map((step) => (
               <li key={step.status} className="flex justify-between gap-4">
                 <span>
-                  {step.label}
-                  {step.current ? ' (now)' : ''}
+                  {stepLabel(step.status, t)}
+                  {step.current ? ' ' + t('board.card.now') : ''}
                 </span>
                 <span className="tabular-nums">{format(step.seconds)}</span>
               </li>
             ))}
             {task.completed_at !== null ? (
               <li className="flex justify-between gap-4">
-                <span>Finished at</span>
+                <span>{t('board.card.finishedAt')}</span>
                 <time dateTime={new Date(task.completed_at * 1000).toISOString()} className="tabular-nums">
                   {formatDateTime(task.completed_at)}
                 </time>
@@ -1374,11 +1418,13 @@ const TaskCard = memo(function TaskCard({
 // ── settings ──────────────────────────────────────────────────────────────────
 
 function BoardSettingsControl({ settings, onSaved }: { settings: BoardSettings; onSaved: (settings: BoardSettings) => void }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [stale, setStale] = useState(String(settings.staleAfterMinutes));
   const [retention, setRetention] = useState(String(settings.doneRetentionHours));
   const [directTtl, setDirectTtl] = useState(String(settings.directTodoTtlHours));
-  const [problem, setProblem] = useState<string | null>(null);
+  // What the CLI said as received, or a failure of the call itself, said in the app's language.
+  const [problem, setProblem] = useState<{ readonly text: string } | { readonly failed: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const staleBounds = BOARD_SETTING_BOUNDS.staleAfterMinutes;
@@ -1408,10 +1454,10 @@ function BoardSettingsControl({ settings, onSaved }: { settings: BoardSettings; 
         onSaved(answer.settings);
         setOpen(false);
       } else {
-        setProblem(answer.message);
+        setProblem({ text: answer.message });
       }
     } catch (error) {
-      setProblem(`The settings could not be saved: ${errorText(error)}`);
+      setProblem({ failed: errorText(error) });
     } finally {
       savingRef.current = false;
       setSaving(false);
@@ -1423,13 +1469,13 @@ function BoardSettingsControl({ settings, onSaved }: { settings: BoardSettings; 
       <PopoverTrigger asChild>
         <Button variant="outline" size="sm">
           <Settings2 aria-hidden="true" />
-          Board settings
+          {t('board.settings.title')}
         </Button>
       </PopoverTrigger>
-      <PopoverContent aria-label="Board settings" className="p-4">
+      <PopoverContent aria-label={t('board.settings.title')} className="p-4">
         <form onSubmit={(event) => void save(event)} className="space-y-3">
           <div className="space-y-1">
-            <Label htmlFor="board-stale-after">Stale after (minutes)</Label>
+            <Label htmlFor="board-stale-after">{t('board.settings.staleAfter')}</Label>
             <Input
               id="board-stale-after"
               type="number"
@@ -1440,12 +1486,11 @@ function BoardSettingsControl({ settings, onSaved }: { settings: BoardSettings; 
               onChange={(event) => setStale(event.target.value)}
             />
             <p className="text-xs text-muted-foreground">
-              An in-progress task older than this, in a running session, is flagged stale ({staleBounds.min} to{' '}
-              {staleBounds.max}).
+              {t('board.settings.staleHelp', { min: staleBounds.min, max: staleBounds.max })}
             </p>
           </div>
           <div className="space-y-1">
-            <Label htmlFor="board-done-retention">Show done for (hours)</Label>
+            <Label htmlFor="board-done-retention">{t('board.settings.showDone')}</Label>
             <Input
               id="board-done-retention"
               type="number"
@@ -1456,12 +1501,11 @@ function BoardSettingsControl({ settings, onSaved }: { settings: BoardSettings; 
               onChange={(event) => setRetention(event.target.value)}
             />
             <p className="text-xs text-muted-foreground">
-              Done tasks, ended sessions and finished canvas turns older than this are hidden by default ({retentionBounds.min} to{' '}
-              {retentionBounds.max}).
+              {t('board.settings.showDoneHelp', { min: retentionBounds.min, max: retentionBounds.max })}
             </p>
           </div>
           <div className="space-y-1">
-            <Label htmlFor="board-direct-ttl">Keep unanswered direct work for (hours)</Label>
+            <Label htmlFor="board-direct-ttl">{t('board.settings.keepDirect')}</Label>
             <Input
               id="board-direct-ttl"
               type="number"
@@ -1472,17 +1516,16 @@ function BoardSettingsControl({ settings, onSaved }: { settings: BoardSettings; 
               onChange={(event) => setDirectTtl(event.target.value)}
             />
             <p className="text-xs text-muted-foreground">
-              A Direct work card left in To Do — a turn that only read — is hidden after this long without a new turn (
-              {directTtlBounds.min} to {directTtlBounds.max}).
+              {t('board.settings.keepDirectHelp', { min: directTtlBounds.min, max: directTtlBounds.max })}
             </p>
           </div>
           {problem !== null ? (
             <p role="alert" className="text-xs text-destructive">
-              {problem}
+              {'text' in problem ? problem.text : t('board.problem.save', { detail: problem.failed })}
             </p>
           ) : null}
           <Button size="sm" type="submit" disabled={saving}>
-            Save
+            {t('board.settings.save')}
           </Button>
         </form>
       </PopoverContent>

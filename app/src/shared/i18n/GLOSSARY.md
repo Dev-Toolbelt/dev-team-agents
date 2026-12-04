@@ -37,6 +37,7 @@ Same list as the Terminology section of `docs/backlog/overview-app-i18n.md`. The
 ## Terms decided in Portuguese
 
 - workflow = "fluxo de trabalho": not on the kept-English list, and the plain Portuguese phrase reads clearly to non-developers.
+- canvas = "grafo": the Canvas view draws the agent task graph, and a Portuguese word that names what it shows avoids a loanword that reads as "canvas" the fabric. Task board = "quadro de tarefas", Board = "Quadro".
 - step = "etapa": one word for every numbered stage ("Etapa 2 de 6"), so wizard steps and workflow steps read the same.
 
 ## Product names never translated
