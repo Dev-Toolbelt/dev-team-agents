@@ -28,7 +28,7 @@ export function formatBytes(bytes: number | null | undefined): string {
     value /= 1024;
     unit += 1;
   }
-  return unit === 0 ? `${Math.round(value)} B` : `${formatNumber(value, regionalLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${UNITS[unit]}`;
+  return unit === 0 ? `${Math.round(value)} B` : `${formatNumber(value, regionalLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} ${UNITS[unit]}`;
 }
 
 /** Two units at most: `45s`, `12m`, `3h 20m`, `2d 4h`; `—` when the service is not running. */

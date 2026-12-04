@@ -1,4 +1,3 @@
-import { useAppLanguage } from './LanguageProvider.js';
 import { getAppLanguageState } from './languageStore.js';
 
 /**
@@ -21,12 +20,6 @@ function runtimeLocale(): string {
 /** The regional locale of the provider's state; the runtime default while none is mounted. */
 export function regionalLocale(): string {
   const locale = getAppLanguageState()?.regionalLocale ?? '';
-  return locale === '' ? runtimeLocale() : locale;
-}
-
-/** The hook form, which re-renders the component when the state changes. */
-export function useRegionalLocale(): string {
-  const locale = useAppLanguage().regionalLocale;
   return locale === '' ? runtimeLocale() : locale;
 }
 
@@ -54,7 +47,7 @@ export function formatMoment(at: Moment, locale: string, options: Intl.DateTimeF
 export function formatNumber(
   value: number,
   locale: string,
-  options?: { readonly minimumFractionDigits?: number; readonly maximumFractionDigits?: number },
+  options?: { readonly minimumFractionDigits?: number; readonly maximumFractionDigits?: number; readonly useGrouping?: boolean },
 ): string {
   return new Intl.NumberFormat(locale, options).format(value);
 }
@@ -68,4 +61,9 @@ export function formatUsd(value: number, locale: string, options?: { readonly ma
     minimumFractionDigits: Math.min(2, maximum),
     maximumFractionDigits: maximum,
   }).format(value);
+}
+
+/** The character a region puts between thousands (`.` pt-BR, `,` en-US, a no-break space fr-FR); empty if it has none. */
+export function groupSeparator(locale: string): string {
+  return new Intl.NumberFormat(locale).formatToParts(1_000_000).find((part) => part.type === 'group')?.value ?? '';
 }

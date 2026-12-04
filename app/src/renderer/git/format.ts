@@ -96,6 +96,7 @@ export function relativeTime(iso: string | null | undefined, now: number = Date.
   const magnitude = Math.abs(seconds);
   if (magnitude < 60) return 'just now';
   const [unit, size] = RELATIVE_UNITS.find(([, span]) => magnitude >= span) ?? RELATIVE_UNITS[RELATIVE_UNITS.length - 1]!;
+  // Relative time is language, not region: it stays here for the interface-text sprint.
   return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' }).format(Math.round(seconds / size), unit);
 }
 

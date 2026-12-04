@@ -11,5 +11,5 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     unit += 1;
   }
-  return `${formatNumber(value < 10 ? value : Math.round(value), regionalLocale(), value < 10 ? { minimumFractionDigits: 1, maximumFractionDigits: 1 } : undefined)} ${units[unit]}`;
+  return `${formatNumber(value < 10 ? value : Math.round(value), regionalLocale(), value < 10 ? { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false } : { useGrouping: false })} ${units[unit]}`;
 }

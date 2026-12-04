@@ -20,7 +20,7 @@ import {
   validateLanguageTag,
   validateRelativePath,
 } from '../../shared/preferenceRules.js';
-import { formatNumber, regionalLocale } from '../i18n/format.js';
+import { formatNumber, groupSeparator, regionalLocale } from '../i18n/format.js';
 
 // The validators live beside the rules the main process enforces; re-exported so the
 // screen and its tests have one import path for presentation concerns.
@@ -391,7 +391,8 @@ export function parseDraft(field: Field, input: DraftInput): Parsed {
   const text = input.text.trim();
 
   if (control.type === 'integer') {
-    const digits = text.replace(/[,\s_]/g, '');
+    const group = groupSeparator(regionalLocale());
+    const digits = (group === '' ? text : text.split(group).join('')).replace(/[,\s_]/g, '');
     if (digits === '' && control.auto !== undefined) return { ok: true, value: control.auto };
     if (digits === '') return { ok: false, error: 'Enter a number.' };
     if (!/^\d+$/.test(digits)) return { ok: false, error: 'Whole numbers only.' };

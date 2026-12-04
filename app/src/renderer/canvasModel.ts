@@ -650,8 +650,8 @@ export function formatTokens(tokens: number | null): string {
   const n = Math.max(0, Math.round(tokens));
   if (n < 1000) return String(n);
   const locale = regionalLocale();
-  if (n < 1_000_000) return `${formatNumber(n / 1000, locale, { maximumFractionDigits: n < 10_000 ? 1 : 0 })}k`;
-  return `${formatNumber(n / 1_000_000, locale, { maximumFractionDigits: 1 })}M`;
+  if (n < 1_000_000) return `${formatNumber(n / 1000, locale, { maximumFractionDigits: n < 10_000 ? 1 : 0, useGrouping: false })}k`;
+  return `${formatNumber(n / 1_000_000, locale, { maximumFractionDigits: 1, useGrouping: false })}M`;
 }
 
 /**

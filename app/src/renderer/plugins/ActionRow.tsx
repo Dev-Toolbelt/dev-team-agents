@@ -10,7 +10,7 @@ import { useAction } from '../useOperation.js';
 import { formatNumber, regionalLocale } from '../i18n/format.js';
 
 export function formatDuration(ms: number): string {
-  return ms < 1000 ? `${Math.round(ms)} ms` : `${formatNumber(ms / 1000, regionalLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
+  return ms < 1000 ? `${Math.round(ms)} ms` : `${formatNumber(ms / 1000, regionalLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} s`;
 }
 
 /**
