@@ -2,8 +2,8 @@
 
 **Goal**: Menus, tray, dialogs, About window, system notifications, the notification bell and the messages written by the app's own process follow the app language, still behind the launch lock.
 **Started**: 2026-12-04 12:32
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 14:31
+**Time spent**: 0d 1h 59m
 **Runs with**: `app-i18n-sprint-2`
 **Agents**: `backend-developer`, `frontend-developer`
 
@@ -115,10 +115,10 @@ Show a notification's translated text in the system notice, the tray's recent li
 **Covers**: S8, S9, S10
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-017
-**Status**: [~] In progress
+**Status**: [x] Done
 **Started**: 2026-12-04 14:24
-**Finished**: —
-**Time spent**: —
+**Finished**: 2026-12-04 14:31
+**Time spent**: 0d 0h 7m
 
 **Description**:
 Translate the bell's own interface text (headings, buttons, empty state, accessibility labels) and remove `src/renderer/NotificationBell.tsx`, the last path of the `shell` entry, from `app/i18n-baseline.json` (sprint 2's TASK-013 leaves it there). Kept out of sprint 2 because TASK-017 changes the same component; notification messages stay as TASK-017 decides.
