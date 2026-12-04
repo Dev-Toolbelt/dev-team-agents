@@ -521,7 +521,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     installTools: vi.fn(() => Promise.resolve(ok({ bin_dir: null, platform: null, skipped_all: null, on_path: null, tools: [] }))),
     // Completed by default: the existing screens' tests mount the tabbed app, not the wizard.
     // Locked and English by default: the existing screens' tests see no language setting.
-    appLanguage: vi.fn(() => Promise.resolve({ choice: 'auto' as const, resolved: 'en' as const, systemLanguage: 'en-US', regionalLocale: 'en-US', enabled: false })),
+    appLanguage: vi.fn(() => Promise.resolve({ choice: 'auto' as const, resolved: 'en' as const, systemLanguage: 'en-US', regionalLocale: 'en-US', enabled: true })),
     setAppLanguage: vi.fn(() => Promise.resolve({ ok: false as const, message: 'not stubbed' })),
     onAppLanguageChanged: vi.fn(() => () => undefined),
     onboardingState: vi.fn(() => Promise.resolve({ completed: true })),
