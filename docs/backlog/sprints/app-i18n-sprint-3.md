@@ -135,8 +135,8 @@ Translate the bell's own interface text (headings, buttons, empty state, accessi
 **Covers**: S4, S8
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` § Implementation Notes · glossary
 **Depends on**: none
-**Status**: [ ] Pending
-**Started**: —
+**Status**: [~] In progress
+**Started**: 2026-12-04 12:52
 **Finished**: —
 **Time spent**: —
 
