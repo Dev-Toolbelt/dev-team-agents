@@ -86,6 +86,53 @@ describe('App — the status bar names this app’s version', () => {
   });
 });
 
+describe('App — the footer and the versions around the Board', () => {
+  const boardBridge = (appVersion = '0.0.0') =>
+    installBridge(fakeBridge({ buildInfo: vi.fn(() => Promise.resolve(buildInfo({ appVersion }))) }));
+
+  it('hides the status bar while the Board tab is active and brings it back on the other tabs', async () => {
+    const user = userEvent.setup();
+    boardBridge();
+    render(<App />);
+    await screen.findByRole('tab', { name: 'Projects' });
+    expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Board' }));
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Projects' }));
+    expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+  });
+
+  it('shows the app version with its beta badge and the harness line at the foot of the menu', async () => {
+    const user = userEvent.setup();
+    boardBridge('0.0.0');
+    render(<App />);
+    await user.click(await screen.findByRole('tab', { name: 'Board' }));
+
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    const menu = await screen.findByRole('menu');
+
+    expect(within(menu).getByText('app 0.0.0')).toHaveTextContent('beta');
+    expect(await within(menu).findByText(/^harness /)).toBeInTheDocument();
+  });
+
+  it('leads back from the Board overview to the tab the person came from, and to Projects by default', async () => {
+    const user = userEvent.setup();
+    boardBridge();
+    render(<App />);
+    await user.click(await screen.findByRole('tab', { name: 'Board' }));
+    await user.click(await screen.findByRole('button', { name: 'Back to Projects' }));
+    expect(screen.getByRole('tab', { name: 'Projects', selected: true })).toBeInTheDocument();
+
+    await openFromMenu(user, 'Global Skills');
+    await user.click(screen.getByRole('tab', { name: 'Board' }));
+    await user.click(await screen.findByRole('button', { name: 'Back to Global Skills' }));
+    expect(screen.queryByRole('tab', { name: 'Board', selected: true })).not.toBeInTheDocument();
+    expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+  });
+});
+
 describe('App — pending project handshake', () => {
   it('still renders when takePendingProject rejects', async () => {
     installBridge(fakeBridge({ takePendingProject: vi.fn(() => Promise.reject(new Error('untrusted sender'))) }));
