@@ -128,6 +128,12 @@
           "path": "kit-logomarca/paleta-cores-marca.png",
           "key": "logo-kit-board",
           "show": false
+        },
+        {
+          "beside": "brand-guide",
+          "path": "kit-logomarca/icones/web/trecho-head.html",
+          "key": "logo-kit-icons",
+          "show": false
         }
       ],
       "commit": {
@@ -138,10 +144,13 @@
         "extensions": [
           "svg",
           "png",
-          "ico"
+          "ico",
+          "html",
+          "webmanifest"
         ],
+        "html": "icon-links",
         "max_file_bytes": 5242880,
-        "max_files": 40
+        "max_files": 130
       }
     },
     {
