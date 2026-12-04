@@ -39,7 +39,7 @@ Open **Settings** from the navigation menu, next to Catalog and Global Skills. T
 - **English**
 - **Português (Brasil)**
 
-The setting applies to this computer's operating system user account. It covers every screen, the native menus, the tray, the About window, the app dialogs and the system notifications. A text without a translation appears in English.
+The setting applies to this computer's operating system user account. It covers every screen, the native menus, the tray, the About window, the app dialogs and the system notifications the app can translate. A text without a translation appears in English. Content the command-line tool supplies, such as catalog entries, CLI messages, errors and hints, is shown as received.
 
 App language is separate from **Conversation language**, the `language` preference that sets the language the agents reply in. Changing one does not change the other.
 
