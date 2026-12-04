@@ -6,6 +6,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import type { DockerLogs, OperationResult } from '../../shared/api.js';
 import { SELECT_CLASS } from '../formStyles.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 import { logsFailureMessage } from './format.js';
@@ -40,6 +41,7 @@ export function LogsPanel({
   /** Changes when the owner retargets an already-open panel from a row button; focus follows. Select changes never move it. */
   focusToken: number;
 }) {
+  const t = useT();
   const [tail, setTail] = useState<number>(200);
   const [errorsOnly, setErrorsOnly] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -71,18 +73,18 @@ export function LogsPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 id="docker-logs-heading" ref={headingRef} tabIndex={-1} className="text-sm font-semibold outline-none">
-            Logs
+            {t('git.docker.logs.heading')}
           </h3>
-          <p className="text-xs text-muted-foreground">Log text comes from your containers and is shown as plain text.</p>
+          <p className="text-xs text-muted-foreground">{t('git.docker.logs.plainText')}</p>
         </div>
         <Button variant="ghost" size="sm" onClick={onClose}>
-          Close logs
+          {t('git.docker.logs.close')}
         </Button>
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
-          <Label htmlFor="docker-logs-service">Service</Label>
+          <Label htmlFor="docker-logs-service">{t('git.docker.logs.service')}</Label>
           <select
             id="docker-logs-service"
             className={`${SELECT_CLASS} w-auto`}
@@ -99,7 +101,7 @@ export function LogsPanel({
           </select>
         </div>
         <div className="space-y-1">
-          <Label htmlFor="docker-logs-tail">Last lines</Label>
+          <Label htmlFor="docker-logs-tail">{t('git.docker.logs.lastLines')}</Label>
           <select
             id="docker-logs-tail"
             className={`${SELECT_CLASS} w-auto`}
@@ -116,22 +118,22 @@ export function LogsPanel({
         </div>
         <div className="flex items-center gap-2 pb-1.5">
           <Switch id="docker-logs-errors" checked={errorsOnly} disabled={disabled} onCheckedChange={setErrorsOnly} aria-describedby="docker-logs-errors-help" />
-          <Label htmlFor="docker-logs-errors">Errors only</Label>
+          <Label htmlFor="docker-logs-errors">{t('git.docker.logs.errorsOnly')}</Label>
         </div>
         <Button variant="outline" size="sm" disabled={disabled || gone || refreshing} aria-busy={refreshing} onClick={reload}>
-          Refresh logs
+          {t('git.docker.logs.refresh')}
         </Button>
       </div>
       <p id="docker-logs-errors-help" className="text-xs text-muted-foreground">
-        Keeps lines that mention error, fatal, panic, exception, traceback or critical.
+        {t('git.docker.logs.errorsHelp')}
       </p>
-      {gone ? <p className="text-sm text-muted-foreground">This service is no longer in the stack.</p> : null}
+      {gone ? <p className="text-sm text-muted-foreground">{t('git.docker.logs.gone')}</p> : null}
 
       {failure !== null ? (
         <div className="space-y-2">
-          <Problem problem={{ ...failure, message: logsFailureMessage(failure.reason, failure.message) }} />
+          <Problem problem={{ ...failure, message: logsFailureMessage(failure.reason, failure.message, t) }} />
           <Button variant="outline" size="sm" onClick={reload}>
-            Try again
+            {t('git.tryAgain')}
           </Button>
         </div>
       ) : null}
@@ -142,23 +144,23 @@ export function LogsPanel({
         <>
           {data.lines.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              {errorsOnly ? `No error lines in the last ${tail} lines.` : 'No log lines.'}
+              {errorsOnly ? t('git.docker.logs.noErrors', { tail }) : t('git.docker.logs.noLines')}
             </p>
           ) : (
             <pre
               tabIndex={0}
               role="region"
-              aria-label={`Logs of ${service}`}
+              aria-label={t('git.docker.logs.label', { service })}
               className="max-h-[min(24rem,50vh)] overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 font-mono text-xs"
             >
               {data.lines.join('\n')}
             </pre>
           )}
           <p className="text-xs text-muted-foreground">
-            Showing {data.lines.length} lines
-            {data.tail_capped ? ' · cut to the last 2000' : ''}
-            {data.redactions > 0 ? ` · ${data.redactions} values hidden` : ''}
-            {data.truncated ? ' · some long lines were shortened' : ''}
+            {t('git.docker.logs.showing', { count: data.lines.length })}
+            {data.tail_capped ? ` · ${t('git.docker.logs.capped')}` : ''}
+            {data.redactions > 0 ? ` · ${t('git.docker.logs.redacted', { count: data.redactions })}` : ''}
+            {data.truncated ? ` · ${t('git.docker.logs.shortened')}` : ''}
           </p>
         </>
       )}

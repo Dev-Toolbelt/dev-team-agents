@@ -1,5 +1,5 @@
 import { Container, Loader2, Play, RefreshCw, Square, TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -12,11 +12,10 @@ import {
   cleanFeedback,
   downDisabledReason,
   downFeedback,
-  ENGINE_ALERTS,
+  engineAlert,
   engineLine,
   feedbackSummary,
   logServices,
-  MAP_STACK_RUNNING,
   orderStacks,
   stopDisabledReason,
   stopFeedback,
@@ -25,6 +24,7 @@ import {
   type Feedback,
 } from '../docker/format.js';
 import { normalizeWorktreePath } from '../git/format.js';
+import { Slot } from '../git/Slot.js';
 import { LogsPanel } from '../docker/LogsPanel.js';
 import { MapComposeDialog } from '../docker/MapComposeDialog.js';
 import { OrphansSection } from '../docker/OrphansSection.js';
@@ -38,6 +38,7 @@ import { Loading, Problem } from '../Problem.js';
 import { toastAnswer, toastFailure, toastInfo, toastPartialFailure, toastRefusal } from '../toasts.js';
 import { useAction, useOperation } from '../useOperation.js';
 import { formatMoment, regionalLocale } from '../i18n/format.js';
+import { useT } from '../i18n/LanguageProvider.js';
 
 /** How often the status alone is read while the tab is on show. */
 export const DOCKER_AUTO_REFRESH_MS = 10_000;
@@ -96,6 +97,12 @@ export function ProjectDockerEnvironment({
   /** Called when the mapping dialog opens, for a host that wants to know; the dialog itself is drawn here. */
   onMapCompose?: (() => void) | undefined;
 }) {
+  const t = useT();
+  // Handlers that finish after an await word their toasts and results with the translator of the latest render.
+  const latestT = useRef(t);
+  useLayoutEffect(() => {
+    latestT.current = t;
+  });
   const projectId = project.project_id;
   // The compose files in use are read when the tab opens, after a mapping is saved and after each Up or Down, never on a poll:
   // the next status call carries the request, and the flag is taken so the one after it does not.
@@ -213,7 +220,7 @@ export function ProjectDockerEnvironment({
     seenState.current = state;
     if (state.phase === 'done' && state.result.ok) {
       setUpdatedAt(new Date());
-      if (manual) setAnnounce('Status updated');
+      if (manual) setAnnounce(latestT.current('git.docker.screen.statusUpdated'));
     }
     if (state.phase === 'done') setManual(false);
   }, [state, manual]);
@@ -234,14 +241,14 @@ export function ProjectDockerEnvironment({
 
   async function runStop() {
     const result = await stop.run();
-    applyFeedback(stopFeedback(result), 'docker-stop');
+    applyFeedback(stopFeedback(result, latestT.current), 'docker-stop');
     if (!(result.ok && result.data.outcome === 'cancelled')) reloadAll();
     stopButton.current?.focus();
   }
 
   async function runClean() {
     const result = await clean.run(wantVolumes);
-    applyFeedback(cleanFeedback(result), 'docker-clean');
+    applyFeedback(cleanFeedback(result, latestT.current), 'docker-clean');
     setWantVolumes(false);
     if (!(result.ok && result.data.outcome === 'cancelled')) reloadAll();
     cleanButton.current?.focus();
@@ -300,7 +307,7 @@ export function ProjectDockerEnvironment({
     const operationId = runLog.begin('up', name);
     const result = await up.run(name, operationId);
     setBusy(null);
-    const feedback = upFeedback(result, name);
+    const feedback = upFeedback(result, name, latestT.current);
     const done = result.ok && result.data.outcome === 'done' ? result.data.body : null;
     runLog.finish(operationId, feedbackSummary(feedback), done?.output_dropped ?? 0, done?.project ?? name);
     applyFeedback(feedback, 'docker-up');
@@ -314,7 +321,7 @@ export function ProjectDockerEnvironment({
     const operationId = runLog.begin('down', name);
     const result = await down.run(name, operationId);
     setBusy(null);
-    const feedback = downFeedback(result, name);
+    const feedback = downFeedback(result, name, latestT.current);
     const done = result.ok && result.data.outcome === 'done' ? result.data.body : null;
     runLog.finish(operationId, feedbackSummary(feedback), done?.output_dropped ?? 0, name);
     applyFeedback(feedback, 'docker-down');
@@ -325,8 +332,9 @@ export function ProjectDockerEnvironment({
 
   async function openPort(service: string, hostPort: number) {
     const opened = await window.devteam.dockerOpenPort(projectId, service, hostPort).catch(() => null);
-    if (opened === null) toastRefusal('The link was not opened', 'The app could not reach its main process.', 'docker-port');
-    else if (!opened.ok) toastRefusal('The link was not opened', opened.message, 'docker-port');
+    const say = latestT.current;
+    if (opened === null) toastRefusal(say('git.docker.screen.linkNotOpened'), say('git.mainUnreachable'), 'docker-port');
+    else if (!opened.ok) toastRefusal(say('git.docker.screen.linkNotOpened'), opened.message, 'docker-port');
   }
 
   if (answer === null) {
@@ -337,7 +345,7 @@ export function ProjectDockerEnvironment({
         <div className="space-y-4">
           <Problem problem={failure} />
           <Button variant="outline" size="sm" onClick={reload}>
-            Try again
+            {t('git.tryAgain')}
           </Button>
         </div>
       );
@@ -347,13 +355,13 @@ export function ProjectDockerEnvironment({
 
   const { status, project: compose } = answer;
   const engine = status.engine;
-  const stopReason = stopDisabledReason(status);
-  const cleanReason = cleanDisabledReason(status);
+  const stopReason = stopDisabledReason(status, t);
+  const cleanReason = cleanDisabledReason(status, t);
   const stacks = orderStacks(status.stacks);
   const services = logServices(status);
   // Close the panel when a refresh leaves nothing to show, so a later tick cannot remount it and take focus.
   if (logsFor !== null && (!engine.available || services.length === 0)) setLogsFor(null);
-  const noStackUpReason = upDisabledReason(status, null);
+  const noStackUpReason = upDisabledReason(status, null, t);
   const ownStacks = stacks.filter((stack) => stack.worktree === null);
   const worktreePaths = [...new Set(stacks.flatMap((stack) => (stack.worktree === null ? [] : [stack.worktree])))];
   const idle = stacks.length === 0 && status.orphans.length === 0 && compose !== null;
@@ -372,7 +380,7 @@ export function ProjectDockerEnvironment({
   const stripSource = compose !== null && (compose.files_source === 'root' || compose.files_source === 'mapped') ? compose.files_source : null;
   // The CLI refuses a new mapping while one of this checkout's own stacks has running containers (S98): say so before the click.
   const ownRunning = ownStacks.some((stack) => stack.services.some((service) => service.state === 'running'));
-  const changeReason = ownRunning ? MAP_STACK_RUNNING : pending ? 'An action is running' : null;
+  const changeReason = ownRunning ? t('git.docker.mapStackRunning') : pending ? t('git.docker.actionRunning') : null;
 
 
   const renderStack = (stack: DockerStack) => (
@@ -380,8 +388,8 @@ export function ProjectDockerEnvironment({
       key={`${stack.project}:${stack.working_dir}`}
       stack={stack}
       disabled={pending}
-      upReason={upDisabledReason(status, stack)}
-      downReason={downDisabledReason(status, stack)}
+      upReason={upDisabledReason(status, stack, t)}
+      downReason={downDisabledReason(status, stack, t)}
       pendingAction={busy !== null && busy.project === stack.project ? busy.kind : null}
       onUp={() => void runUp(stack.project)}
       onDown={() => void runDown(stack.project)}
@@ -398,17 +406,17 @@ export function ProjectDockerEnvironment({
   return (
     <div ref={root} className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <p className="text-sm text-muted-foreground">{noDocker ? '' : engine.available ? engineLine(engine) : 'Docker engine'}</p>
+        <p className="text-sm text-muted-foreground">{noDocker ? '' : engine.available ? engineLine(engine, t) : t('git.docker.engine.name')}</p>
         <div className="flex items-center gap-3">
           {unmapped ? (
             <Button variant="outline" size="sm" onClick={openMap}>
-              Map compose files
+              {t('git.docker.card.map')}
             </Button>
           ) : null}
-          {updatedAt !== null ? <span className="text-xs tabular-nums text-muted-foreground">Updated {formatClock(updatedAt)}</span> : null}
+          {updatedAt !== null ? <span className="text-xs tabular-nums text-muted-foreground">{t('git.updatedAt', { time: formatClock(updatedAt) })}</span> : null}
           <Button variant="outline" size="sm" aria-busy={manual && refreshing} onClick={refreshNow}>
             <RefreshCw className={manual && refreshing ? 'animate-spin' : undefined} aria-hidden="true" />
-            Refresh
+            {t('git.refresh')}
           </Button>
         </div>
       </div>
@@ -422,7 +430,7 @@ export function ProjectDockerEnvironment({
         <div className="space-y-2">
           <Problem problem={failure} />
           <Button variant="outline" size="sm" onClick={refreshNow}>
-            Try again
+            {t('git.tryAgain')}
           </Button>
         </div>
       ) : null}
@@ -431,14 +439,14 @@ export function ProjectDockerEnvironment({
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
           <Container className="size-6 text-muted-foreground" aria-hidden="true" />
           <h3 data-docker-heading="" tabIndex={-1} className="font-medium outline-none">
-            This project doesn&apos;t use Docker
+            {t('git.docker.screen.noDocker')}
           </h3>
           <p className="max-w-md text-sm text-muted-foreground">
-            devteam looked for compose.yaml, compose.yml, docker-compose.yml and docker-compose.yaml in the project folder and found none.
+            {t('git.docker.screen.noDockerBody')}
           </p>
           {canMap ? (
             <Button variant="link" size="sm" onClick={openMap}>
-              Map compose files
+              {t('git.docker.card.map')}
             </Button>
           ) : null}
         </div>
@@ -448,15 +456,15 @@ export function ProjectDockerEnvironment({
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
           <Container className="size-6 text-muted-foreground" aria-hidden="true" />
           <h3 data-docker-heading="" tabIndex={-1} className="font-medium outline-none">
-            {invalidMapping ? 'The compose mapping does not work' : 'Found compose files in subfolders'}
+            {invalidMapping ? t('git.docker.screen.invalidMapping') : t('git.docker.screen.foundElsewhere')}
           </h3>
           <p className="max-w-md text-sm text-muted-foreground">
             {invalidMapping
-              ? (compose?.mapping_error ?? 'A mapped file is missing or not allowed.')
-              : `devteam found ${compose?.candidates.length ?? 0} in subfolders (${(compose?.candidates ?? []).slice(0, 3).join(', ')}${(compose?.candidates.length ?? 0) > 3 ? ', …' : ''}). Map them so Up and the stack view use them?`}
+              ? (compose?.mapping_error ?? t('git.docker.screen.mappedMissing'))
+              : t('git.docker.screen.foundBody', { count: compose?.candidates.length ?? 0, files: `${(compose?.candidates ?? []).slice(0, 3).join(', ')}${(compose?.candidates.length ?? 0) > 3 ? ', …' : ''}` })}
           </p>
           <Button variant="outline" size="sm" onClick={openMap}>
-            {invalidMapping ? 'Fix or clear the mapping' : 'Map compose files'}
+            {invalidMapping ? t('git.docker.screen.fixMapping') : t('git.docker.card.map')}
           </Button>
         </div>
       ) : null}
@@ -464,10 +472,10 @@ export function ProjectDockerEnvironment({
       {!noDocker && !engine.available ? (
         <Alert className="border-warning text-foreground">
           <TriangleAlert />
-          <AlertTitle>{engine.reason !== null ? ENGINE_ALERTS[engine.reason].title : 'Docker is not available'}</AlertTitle>
+          <AlertTitle>{engineAlert(engine.reason, t).title}</AlertTitle>
           <AlertDescription>
-            <p>{engine.reason !== null ? ENGINE_ALERTS[engine.reason].body : 'devteam could not talk to Docker. Press Refresh to try again.'}</p>
-            <p className="text-xs text-muted-foreground">For a full check, ask your agent to run devteam docker doctor.</p>
+            <p>{engineAlert(engine.reason, t).body}</p>
+            <p className="text-xs text-muted-foreground">{t('git.docker.engine.doctor')}</p>
           </AlertDescription>
         </Alert>
       ) : null}
@@ -475,14 +483,10 @@ export function ProjectDockerEnvironment({
       {!noDocker && engine.available && (engine.remote || status.warnings.length > 0) ? (
         <Alert className="border-warning text-foreground" role="status">
           <TriangleAlert />
-          <AlertTitle>{engine.remote ? 'Remote Docker context' : 'Docker warnings'}</AlertTitle>
+          <AlertTitle>{engine.remote ? t('git.docker.screen.remoteTitle') : t('git.docker.screen.warningsTitle')}</AlertTitle>
           <AlertDescription>
             {engine.remote ? (
-              <p>
-                This project uses the Docker context &quot;{engine.context ?? 'unknown'}&quot;
-                {engine.endpoint !== null ? ` (${engine.endpoint})` : ''}, which is not on this computer. devteam only reads from it. Stop,
-                Clean orphans, Up and Down are disabled.
-              </p>
+              <p>{t('git.docker.screen.remoteBody', { context: engine.context ?? t('git.unknown'), endpoint: engine.endpoint !== null ? ` (${engine.endpoint})` : '' })}</p>
             ) : null}
             {status.warnings.length > 0 ? (
               <ul className="list-disc pl-5">
@@ -504,25 +508,23 @@ export function ProjectDockerEnvironment({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <h3 id="docker-stacks-heading" data-docker-heading="" tabIndex={-1} className="text-sm font-semibold outline-none">
-              Stacks
+              {t('git.docker.screen.stacks')}
             </h3>
-            <p className="text-xs text-muted-foreground">
-              Stop stops this checkout&apos;s stacks and keeps their volumes. Worktree stacks are not touched.
-            </p>
+            <p className="text-xs text-muted-foreground">{t('git.docker.screen.stacksNote')}</p>
           </div>
           <div className="space-y-1 text-right">
-            <Hint content={stopReason ?? 'Stop this checkout’s stacks'}>
+            <Hint content={stopReason ?? t('git.docker.screen.stopTip')}>
               <span className="inline-flex">
                 <Button
                   ref={stopButton}
                   variant="outline"
                   size="sm"
                   disabled={pending || stopReason !== null}
-                  aria-label={stopReason !== null ? `Stop — disabled: ${stopReason}` : undefined}
+                  aria-label={stopReason !== null ? t('git.docker.screen.stopDisabled', { reason: stopReason }) : undefined}
                   onClick={() => void runStop()}
                 >
                   {stop.state.phase === 'pending' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Square aria-hidden="true" />}
-                  {stop.state.phase === 'pending' ? 'Stopping…' : 'Stop'}
+                  {stop.state.phase === 'pending' ? t('git.docker.screen.stopping') : t('git.docker.screen.stop')}
                 </Button>
               </span>
             </Hint>
@@ -555,28 +557,26 @@ export function ProjectDockerEnvironment({
             <Container className="size-6 text-muted-foreground" aria-hidden="true" />
             {compose !== null && !compose.has_compose ? (
               <p className="max-w-md text-sm text-muted-foreground">
-                <span className="block font-medium text-foreground">This project has no compose file</span>
-                devteam looked for compose.yaml, compose.yml, docker-compose.yml and docker-compose.yaml in the project folder. Add one to
-                run this project in containers.
+                <span className="block font-medium text-foreground">{t('git.docker.screen.noComposeTitle')}</span>
+                {t('git.docker.screen.noComposeBody')}
               </p>
             ) : (
               <>
                 <p className="max-w-md text-sm text-muted-foreground">
-                  <span className="block font-medium text-foreground">No stack exists for this project</span>
-                  Start it here with Up, or in your agent session with <code className={CODE}>/devteam:up</code> when the project starts
-                  through a script.
+                  <span className="block font-medium text-foreground">{t('git.docker.screen.noStackTitle')}</span>
+                  <Slot text={t('git.docker.screen.noStackBody')} slots={{ command: <code className={CODE}>/devteam:up</code> }} />
                 </p>
-                <Hint content={noStackUpReason ?? 'Start this project’s stack (docker compose up -d)'}>
+                <Hint content={noStackUpReason ?? t('git.docker.screen.upTip')}>
                   <span className="inline-flex">
                     <Button
                       size="sm"
                       data-docker-action="up:"
                       disabled={pending || noStackUpReason !== null}
-                      aria-label={noStackUpReason !== null ? `Up this project's stack — disabled: ${noStackUpReason}` : "Up this project's stack"}
+                      aria-label={noStackUpReason !== null ? t('git.docker.screen.upDisabled', { reason: noStackUpReason }) : t('git.docker.screen.upLabel')}
                       onClick={() => void runUp(null)}
                     >
                       {busy?.kind === 'up' && busy.project === null ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
-                      {busy?.kind === 'up' && busy.project === null ? 'Starting…' : 'Up'}
+                      {busy?.kind === 'up' && busy.project === null ? t('git.docker.card.starting') : t('git.docker.card.up')}
                     </Button>
                   </span>
                 </Hint>
@@ -612,15 +612,15 @@ export function ProjectDockerEnvironment({
           wantVolumes={wantVolumes}
           onWantVolumes={setWantVolumes}
           pending={clean.state.phase === 'pending'}
-          disabledReason={pending && clean.state.phase !== 'pending' ? 'An action is running.' : cleanReason}
+          disabledReason={pending && clean.state.phase !== 'pending' ? t('git.docker.screen.actionRunningDot') : cleanReason}
           onClean={() => void runClean()}
         />
       ) : null}
 
       {noDocker ? null : !engine.available ? (
         <div className="space-y-1">
-          <Button variant="destructive" size="sm" disabled aria-label={`Clean orphans — disabled: ${cleanReason ?? ''}`}>
-            Clean orphans
+          <Button variant="destructive" size="sm" disabled aria-label={t('git.docker.orphans.cleanDisabled', { reason: cleanReason ?? '' })}>
+            {t('git.docker.orphans.clean')}
           </Button>
           <p className="text-xs text-muted-foreground">{cleanReason}</p>
         </div>
@@ -636,7 +636,7 @@ export function ProjectDockerEnvironment({
         onSaved={(result) => {
           setMapOpen(false);
           const cleared = result.ok && result.data.cleared;
-          toastAnswer({ ok: true }, `${cleared ? 'Compose mapping cleared' : 'Compose files mapped'}. Commit .dev-team-agents/project.json to share it.`, '', 'docker-map');
+          toastAnswer({ ok: true }, latestT.current(cleared ? 'git.docker.map.cleared' : 'git.docker.map.saved'), '', 'docker-map');
           reloadAll();
         }}
       />

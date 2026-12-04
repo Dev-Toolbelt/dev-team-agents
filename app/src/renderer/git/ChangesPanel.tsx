@@ -2,25 +2,28 @@ import { CircleCheck } from 'lucide-react';
 
 import { Card } from '@/components/ui/card';
 import type { GitStatus } from '../../shared/api.js';
+import type { MessageKey } from '../../shared/i18n/index.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { changeSections, statusDiffKind } from './format.js';
 import { FileRow } from './FileRow.js';
 
-const CAPTIONS = {
-  conflicted: 'Working tree',
-  staged: 'Index vs HEAD',
-  unstaged: 'Working tree vs index',
-  untracked: 'Not tracked by git',
-} as const;
+const CAPTIONS: Readonly<Record<'conflicted' | 'staged' | 'unstaged' | 'untracked', MessageKey>> = {
+  conflicted: 'git.changes.caption.conflicted',
+  staged: 'git.changes.caption.staged',
+  unstaged: 'git.changes.caption.unstaged',
+  untracked: 'git.changes.caption.untracked',
+};
 
 /** Staged, unstaged and untracked files of the viewed worktree, conflicted first. Nothing here changes them. */
 export function ChangesPanel({ projectId, worktree, status, version }: { projectId: string; worktree: string; status: GitStatus; version: string }) {
-  const sections = changeSections(status);
+  const t = useT();
+  const sections = changeSections(status, t);
   if (sections.length === 0) {
     return (
       <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
         <CircleCheck className="size-6 text-success" aria-hidden="true" />
-        <p className="text-sm font-medium">Working tree clean</p>
-        <p className="max-w-md text-sm text-muted-foreground">This worktree has no staged, unstaged or untracked files.</p>
+        <p className="text-sm font-medium">{t('git.changes.clean')}</p>
+        <p className="max-w-md text-sm text-muted-foreground">{t('git.changes.cleanBody')}</p>
       </div>
     );
   }
@@ -43,7 +46,7 @@ export function ChangesPanel({ projectId, worktree, status, version }: { project
                   worktree={worktree}
                   file={file}
                   target={{ kind: statusDiffKind(section.id) }}
-                  caption={CAPTIONS[section.id]}
+                  caption={t(CAPTIONS[section.id])}
                   version={version}
                 />
               ))}
@@ -51,7 +54,7 @@ export function ChangesPanel({ projectId, worktree, status, version }: { project
           </Card>
         </section>
       ))}
-      {status.truncated ? <p className="text-xs text-muted-foreground">This list is cut at 2,000 files per section.</p> : null}
+      {status.truncated ? <p className="text-xs text-muted-foreground">{t('git.changes.cut')}</p> : null}
     </div>
   );
 }

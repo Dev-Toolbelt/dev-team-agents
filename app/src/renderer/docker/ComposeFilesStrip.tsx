@@ -2,7 +2,8 @@ import { Hint } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import type { DockerProject } from '../../shared/api.js';
-import { COMPOSE_SOURCE_LABELS } from './format.js';
+import { useT } from '../i18n/LanguageProvider.js';
+import { composeSourceLabel } from './format.js';
 
 /**
  * The compose files this checkout's Up and stack view use, and where they come from (S96): the project root, or a mapping in
@@ -21,11 +22,12 @@ export function ComposeFilesStrip({
   disabledReason: string | null;
   onChange: () => void;
 }) {
+  const t = useT();
   const files = compose.files_in_use.length > 0 ? compose.files_in_use : compose.mapped_files;
   return (
     <section aria-labelledby="docker-compose-files-heading" className="space-y-1" data-docker-compose-files="">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2">
-        <h3 id="docker-compose-files-heading" className="text-sm font-semibold">Compose files</h3>
+        <h3 id="docker-compose-files-heading" className="text-sm font-semibold">{t('git.docker.compose.heading')}</h3>
         {files.length > 0 ? (
           <ul className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
             {files.map((file) => (
@@ -35,17 +37,17 @@ export function ComposeFilesStrip({
             ))}
           </ul>
         ) : null}
-        <Badge variant="outline">{COMPOSE_SOURCE_LABELS[source]}</Badge>
-        <Hint content={disabledReason ?? 'Choose which compose files this project uses'}>
+        <Badge variant="outline">{composeSourceLabel(source, t)}</Badge>
+        <Hint content={disabledReason ?? t('git.docker.compose.choose')}>
           <span className="ml-auto inline-flex">
             <Button
               variant="outline"
               size="sm"
               disabled={disabledReason !== null}
-              aria-label={disabledReason !== null ? `Change compose files — disabled: ${disabledReason}` : 'Change compose files'}
+              aria-label={disabledReason !== null ? t('git.docker.compose.changeDisabled', { reason: disabledReason }) : t('git.docker.compose.change')}
               onClick={onChange}
             >
-              Change
+              {t('git.docker.compose.changeButton')}
             </Button>
           </span>
         </Hint>

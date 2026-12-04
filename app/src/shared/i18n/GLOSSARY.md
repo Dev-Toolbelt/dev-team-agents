@@ -38,6 +38,8 @@ Same list as the Terminology section of `docs/backlog/overview-app-i18n.md`. The
 
 - workflow = "fluxo de trabalho": not on the kept-English list, and the plain Portuguese phrase reads clearly to non-developers.
 - canvas = "grafo": the Canvas view draws the agent task graph, and a Portuguese word that names what it shows avoids a loanword that reads as "canvas" the fabric. Task board = "quadro de tarefas", Board = "Quadro".
+- working tree = "diretório de trabalho": "worktree" stays English, so the git concept it is easy to confuse with gets a plain Portuguese phrase instead of "árvore de trabalho".
+- Git states "staged", "detached", "upstream", "fetch", "HEAD", "rebase" and the Docker words "stack", "compose", "container", "volume" stay English: they are the names the tools print, so the text matches the terminal. "Up" and "Down" on a stack read "Subir" and "Derrubar"; "Stop" reads "Parar".
 - step = "etapa": one word for every numbered stage ("Etapa 2 de 6"), so wizard steps and workflow steps read the same.
 
 ## Product names never translated

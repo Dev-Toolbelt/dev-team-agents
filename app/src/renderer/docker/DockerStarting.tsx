@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { OperationResult } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
 
 /** How often and how many times a status that failed with "could not list containers" is read again by itself. */
 export const STARTING_RETRY_MS = 5_000;
@@ -19,19 +20,20 @@ export function isStartingFailure(result: OperationResult<unknown> | null): bool
 }
 
 export function DockerStarting({ attempts, refreshing, onRetry }: { attempts: number; refreshing: boolean; onRetry: () => void }) {
+  const t = useT();
   const waiting = attempts < STARTING_RETRIES;
   return (
     <Alert role="status" className="text-foreground">
       <Loader2 className={refreshing ? 'animate-spin motion-reduce:animate-none' : undefined} aria-hidden="true" />
-      <AlertTitle>Docker isn&apos;t responding yet, it may still be starting</AlertTitle>
+      <AlertTitle>{t('git.docker.starting.title')}</AlertTitle>
       <AlertDescription>
         <p>
           {waiting
-            ? `Trying again every ${STARTING_RETRY_MS / 1000} seconds (${attempts} of ${STARTING_RETRIES}).`
-            : 'It still did not answer. Wait for Docker to finish starting, then try again.'}
+            ? t('git.docker.starting.waiting', { seconds: STARTING_RETRY_MS / 1000, attempts, retries: STARTING_RETRIES })
+            : t('git.docker.starting.gaveUp')}
         </p>
         <Button variant="outline" size="sm" disabled={refreshing} onClick={onRetry}>
-          Retry
+          {t('git.docker.starting.retry')}
         </Button>
       </AlertDescription>
     </Alert>

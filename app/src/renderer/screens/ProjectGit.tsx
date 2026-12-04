@@ -7,6 +7,7 @@ import type { GitWorktree, GitWorktrees, ProjectRecord } from '../../shared/api.
 import { displayPath, NOT_A_REPOSITORY, sameJson, unavailableNotice } from '../git/format.js';
 import { GitWorkspace } from '../git/GitWorkspace.js';
 import { RefreshControls } from '../git/RepoBar.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 import { basename } from './ProjectRow.js';
@@ -27,6 +28,7 @@ export function ProjectGit({
   /** Switches to the Docker tab, focused on this worktree's stack group. */
   onOpenDocker?: ((worktreePath: string) => void) | undefined;
 }) {
+  const t = useT();
   const projectId = project.project_id;
   const projectName = basename(project.path);
   const { state, refreshing, reload } = useOperation(() => window.devteam.gitWorktrees(projectId), [projectId]);
@@ -105,7 +107,7 @@ export function ProjectGit({
         <div className="space-y-4">
           <Problem problem={failure} />
           <Button variant="outline" size="sm" onClick={reload}>
-            Try again
+            {t('git.tryAgain')}
           </Button>
         </div>
       );
@@ -123,7 +125,7 @@ export function ProjectGit({
       <div className="space-y-2">
         <Problem problem={failure} />
         <Button variant="outline" size="sm" onClick={refreshNow}>
-          Try again
+          {t('git.tryAgain')}
         </Button>
       </div>
     ) : null;
@@ -136,13 +138,13 @@ export function ProjectGit({
           {problem}
           <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
             <FolderGit2 className="size-6 text-muted-foreground" aria-hidden="true" />
-            <p className="text-sm font-medium">This project folder is not a git repository</p>
-            <p className="max-w-md text-sm text-muted-foreground">Run git init in the folder, or open a project that is a repository, then press Refresh.</p>
+            <p className="text-sm font-medium">{t('git.project.notRepo')}</p>
+            <p className="max-w-md text-sm text-muted-foreground">{t('git.project.notRepoBody')}</p>
           </div>
         </div>
       );
     }
-    const notice = unavailableNotice(answer.reason);
+    const notice = unavailableNotice(answer.reason, t);
     return (
       <div className="space-y-4">
         {header}
@@ -161,7 +163,7 @@ export function ProjectGit({
       <div className="space-y-4">
         {header}
         {problem}
-        <div className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">git listed no worktrees for this project.</div>
+        <div className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">{t('git.project.noWorktrees')}</div>
       </div>
     );
   }
@@ -172,8 +174,8 @@ export function ProjectGit({
       {gone !== null ? (
         <Alert role="status">
           <Info />
-          <AlertTitle>{gone} no longer exists</AlertTitle>
-          <AlertDescription>Showing {projectName} instead.</AlertDescription>
+          <AlertTitle>{t('git.project.gone', { name: gone })}</AlertTitle>
+          <AlertDescription>{t('git.project.showingInstead', { project: projectName })}</AlertDescription>
         </Alert>
       ) : null}
       <GitWorkspace

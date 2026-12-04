@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Hint } from '@/components/ui/tooltip';
 import type { DockerService, DockerStack } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { formatUptime } from './format.js';
 import { PortLink } from './PortLink.js';
 
@@ -16,35 +17,35 @@ function StateBadge({ state }: { state: string }) {
       return (
         <Badge variant="outline">
           <CircleCheck className="text-success" aria-hidden="true" />
-          running
+          {state}
         </Badge>
       );
     case 'restarting':
       return (
         <Badge variant="outline" className="border-warning text-foreground">
           <Loader2 className="animate-spin" aria-hidden="true" />
-          restarting
+          {state}
         </Badge>
       );
     case 'paused':
       return (
         <Badge variant="outline">
           <Pause aria-hidden="true" />
-          paused
+          {state}
         </Badge>
       );
     case 'created':
       return (
         <Badge variant="outline">
           <Clock aria-hidden="true" />
-          created
+          {state}
         </Badge>
       );
     case 'dead':
       return (
         <Badge variant="destructive">
           <CircleAlert aria-hidden="true" />
-          dead
+          {state}
         </Badge>
       );
     default:
@@ -58,12 +59,13 @@ function StateBadge({ state }: { state: string }) {
 }
 
 function HealthCell({ health }: { health: DockerService['health'] }): ReactNode {
-  if (health === null) return <span aria-label="No health check">—</span>;
+  const t = useT();
+  if (health === null) return <span aria-label={t('git.docker.card.noHealth')}>—</span>;
   if (health === 'healthy') {
     return (
       <Badge variant="outline">
         <CircleCheck className="text-success" aria-hidden="true" />
-        healthy
+        {health}
       </Badge>
     );
   }
@@ -71,14 +73,14 @@ function HealthCell({ health }: { health: DockerService['health'] }): ReactNode 
     return (
       <Badge variant="destructive">
         <CircleAlert aria-hidden="true" />
-        unhealthy
+        {health}
       </Badge>
     );
   }
   return (
     <Badge variant="outline">
       <Clock aria-hidden="true" />
-      starting
+      {health}
     </Badge>
   );
 }
@@ -114,24 +116,25 @@ export function StackCard({
   /** Present when the compose files can be mapped (none is mapped and the CLI supports it): offered beside the disabled reason. */
   onMapCompose?: () => void;
 }) {
+  const t = useT();
   return (
     <Card className="space-y-3 p-4">
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <span className="font-mono text-sm font-medium">{stack.project}</span>
           <Badge variant="outline" title={stack.worktree ?? undefined}>
-            {stack.worktree === null ? 'This checkout' : 'Worktree'}
+            {stack.worktree === null ? t('git.docker.card.thisCheckout') : t('git.docker.card.worktree')}
           </Badge>
-          {stack.isolated ? <Badge variant="outline">Isolated</Badge> : null}
+          {stack.isolated ? <Badge variant="outline">{t('git.docker.card.isolated')}</Badge> : null}
           {stack.orphan ? (
             <Badge variant="outline" className="border-warning text-foreground">
-              Orphan
+              {t('git.docker.card.orphan')}
             </Badge>
           ) : null}
           {stack.shared_name ? (
-            <Hint content="Another checkout uses this compose project name. devteam will not stop or clean it.">
+            <Hint content={t('git.docker.card.sharedTip')}>
               <Badge variant="outline" className="border-warning text-foreground">
-                Shared name
+                {t('git.docker.card.sharedName')}
               </Badge>
             </Hint>
           ) : null}
@@ -144,33 +147,33 @@ export function StackCard({
       </div>
       <div className="space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          <Hint content={upReason ?? `Start ${stack.project} (docker compose up -d)`}>
+          <Hint content={upReason ?? t('git.docker.card.upTip', { project: stack.project })}>
             <span className="inline-flex">
               <Button
                 variant="outline"
                 size="sm"
                 data-docker-action={`up:${stack.project}`}
                 disabled={disabled || upReason !== null}
-                aria-label={upReason !== null ? `Up ${stack.project} — disabled: ${upReason}` : `Up ${stack.project}`}
+                aria-label={upReason !== null ? t('git.docker.card.upDisabled', { project: stack.project, reason: upReason }) : t('git.docker.card.upLabel', { project: stack.project })}
                 onClick={onUp}
               >
                 {pendingAction === 'up' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
-                {pendingAction === 'up' ? 'Starting…' : 'Up'}
+                {pendingAction === 'up' ? t('git.docker.card.starting') : t('git.docker.card.up')}
               </Button>
             </span>
           </Hint>
-          <Hint content={downReason ?? `Bring ${stack.project} down; volumes and images are kept`}>
+          <Hint content={downReason ?? t('git.docker.card.downTip', { project: stack.project })}>
             <span className="inline-flex">
               <Button
                 variant="outline"
                 size="sm"
                 data-docker-action={`down:${stack.project}`}
                 disabled={disabled || downReason !== null}
-                aria-label={downReason !== null ? `Down ${stack.project} — disabled: ${downReason}` : `Down ${stack.project}`}
+                aria-label={downReason !== null ? t('git.docker.card.downDisabled', { project: stack.project, reason: downReason }) : t('git.docker.card.downLabel', { project: stack.project })}
                 onClick={onDown}
               >
                 {pendingAction === 'down' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <PowerOff aria-hidden="true" />}
-                {pendingAction === 'down' ? 'Bringing down…' : 'Down'}
+                {pendingAction === 'down' ? t('git.docker.card.bringingDown') : t('git.docker.card.down')}
               </Button>
             </span>
           </Hint>
@@ -181,22 +184,22 @@ export function StackCard({
           </p>
         ))}
         {onMapCompose !== undefined && stack.config_files.length === 0 ? (
-          <Button variant="link" size="sm" className="h-auto px-0" onClick={onMapCompose} disabled={disabled} aria-label={`Map compose files for ${stack.project}`}>
-            Map compose files
+          <Button variant="link" size="sm" className="h-auto px-0" onClick={onMapCompose} disabled={disabled} aria-label={t('git.docker.card.mapFor', { project: stack.project })}>
+            {t('git.docker.card.map')}
           </Button>
         ) : null}
       </div>
       <div className="overflow-x-auto">
         <Table className="min-w-[44rem]">
-          <TableCaption className="sr-only">Services of {stack.project}</TableCaption>
+          <TableCaption className="sr-only">{t('git.docker.card.caption', { project: stack.project })}</TableCaption>
           <TableHeader>
             <TableRow>
-              <TableHead scope="col">Service</TableHead>
-              <TableHead scope="col">State</TableHead>
-              <TableHead scope="col">Health</TableHead>
-              <TableHead scope="col">Ports</TableHead>
-              <TableHead scope="col">Uptime</TableHead>
-              <TableHead scope="col">Logs</TableHead>
+              <TableHead scope="col">{t('git.docker.card.col.service')}</TableHead>
+              <TableHead scope="col">{t('git.docker.card.col.state')}</TableHead>
+              <TableHead scope="col">{t('git.docker.card.col.health')}</TableHead>
+              <TableHead scope="col">{t('git.docker.card.col.ports')}</TableHead>
+              <TableHead scope="col">{t('git.docker.card.col.uptime')}</TableHead>
+              <TableHead scope="col">{t('git.docker.card.col.logs')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -218,7 +221,7 @@ export function StackCard({
                 </TableCell>
                 <TableCell>
                   {service.ports.length === 0 ? (
-                    <span aria-label="No ports">—</span>
+                    <span aria-label={t('git.docker.card.noPorts')}>—</span>
                   ) : (
                     <div className="flex flex-wrap gap-x-3 gap-y-1">
                       {service.ports.map((port) => (
@@ -242,14 +245,14 @@ export function StackCard({
                       variant="ghost"
                       size="sm"
                       disabled={disabled}
-                      aria-label={`Show logs for ${service.service}`}
+                      aria-label={t('git.docker.card.showLogs', { service: service.service })}
                       onClick={() => onLogs(service.service)}
                     >
                       <ScrollText aria-hidden="true" />
-                      Logs
+                      {t('git.docker.card.logs')}
                     </Button>
                   ) : (
-                    <span aria-label="Logs are available for this checkout's stack only">—</span>
+                    <span aria-label={t('git.docker.card.logsOwnOnly')}>—</span>
                   )}
                 </TableCell>
               </TableRow>

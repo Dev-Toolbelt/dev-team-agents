@@ -1,10 +1,11 @@
 import { TriangleAlert } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import type { GitBranches, GitCleanup, GitCleanupPreviewAnswer, GitStatus, GitWorktree, GitWorktrees, OperationResult } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 import { BranchesPanel } from './BranchesPanel.js';
@@ -14,7 +15,7 @@ import { useDockerWorktrees } from './useDockerWorktrees.js';
 import { ChangesPanel } from './ChangesPanel.js';
 import { newGitCache } from './CommitFiles.js';
 import { CommitsPanel } from './CommitsPanel.js';
-import { changedFileCount, cleanupBannerText, cleanupReasonText, displayPath, operationText, sameJson, shortSha, unavailableNotice, viewingLabel, worktreeStatusByPath } from './format.js';
+import { changedFileCount, cleanupBannerText, cleanupReasonText, counted, displayPath, operationText, sameJson, shortSha, unavailableNotice, viewingLabel, worktreeStatusByPath } from './format.js';
 import { PullRequestsPanel } from './PullRequestsPanel.js';
 import { RefreshControls, RepoBar } from './RepoBar.js';
 import { FileDiffIcon, GitBranchIcon, GitCommitIcon, GitPullRequestIcon, FileDirectoryIcon } from './octicons.js';
@@ -92,6 +93,12 @@ export function GitWorkspace({
   /** Switches the project screen to the Docker tab, focused on this worktree's group. */
   onOpenDocker?: ((worktreePath: string) => void) | undefined;
 }) {
+  const t = useT();
+  // The status effect below settles after a read, so it words its announcement with the translator of the latest render.
+  const latestT = useRef(t);
+  useLayoutEffect(() => {
+    latestT.current = t;
+  });
   const path = viewed.path;
   const statusOp = useOperation(() => window.devteam.gitStatus(projectId, path), [projectId, path]);
   const branchesOp = useOperation(() => window.devteam.gitBranches(projectId, path), [projectId, path]);
@@ -167,7 +174,7 @@ export function GitWorkspace({
     if (statusOp.state.phase === 'done' && statusOp.state.result.ok) {
       setUpdatedAt(new Date());
       setStatusReads((count) => count + 1);
-      if (manual) setAnnounce('Status updated');
+      if (manual) setAnnounce(latestT.current('git.workspace.statusUpdated'));
     }
     if (statusOp.state.phase === 'done') setManual(false);
   }, [statusOp.state, manual]);
@@ -205,7 +212,7 @@ export function GitWorkspace({
 
   function view(worktree: GitWorktree, openChanges: boolean) {
     setCommitRef(null);
-    setAnnounce(viewingLabel(worktree, projectName));
+    setAnnounce(viewingLabel(worktree, projectName, t));
     if (worktree.path !== path) onView(worktree);
     if (openChanges) show('changes');
   }
@@ -214,13 +221,13 @@ export function GitWorkspace({
   const note = (kind: 'branches' | 'worktrees'): readonly string[] => {
     if (cleanup === null || kind === 'worktrees') return [];
     const lines: string[] = [];
-    if (cleanup.unmerged_old > 0) lines.push(`${cleanup.unmerged_old} more ${cleanup.unmerged_old === 1 ? 'branch is' : 'branches are'} older than ${cleanup.old_days} days and still hold unmerged work. They are never offered.`);
-    if (!cleanup.remote.integration && cleanup.remote.reason !== null) lines.push(`Remote branches are read-only here: ${cleanupReasonText(cleanup.remote.reason)}.`);
+    if (cleanup.unmerged_old > 0) lines.push(counted(t, 'git.cleanup.noteOldOne', 'git.cleanup.noteOldMany', cleanup.unmerged_old, { days: cleanup.old_days }));
+    if (!cleanup.remote.integration && cleanup.remote.reason !== null) lines.push(t('git.cleanup.noteRemote', { reason: cleanupReasonText(cleanup.remote.reason, t) }));
     return lines;
   };
   const offer = (kind: 'branches' | 'worktrees'): CleanupOffer | undefined => {
     if (cleanup === null) return undefined;
-    const title = cleanupBannerText(kind, kind === 'branches' ? cleanup.branches.length + (cleanup.remote.integration ? cleanup.remote.branches.filter((branch) => branch.deletable).length : 0) : cleanup.worktrees.length);
+    const title = cleanupBannerText(kind, kind === 'branches' ? cleanup.branches.length + (cleanup.remote.integration ? cleanup.remote.branches.filter((branch) => branch.deletable).length : 0) : cleanup.worktrees.length, t);
     return title === null ? undefined : { kind, title, notes: note(kind), onOpen: () => setCleanupOpen(true) };
   };
   const controls = <RefreshControls updatedAt={updatedAt} busy={manual && statusOp.refreshing} announce={announce} onRefresh={refreshNow} />;
@@ -229,7 +236,7 @@ export function GitWorkspace({
   );
 
   const headLabel =
-    status === null ? 'HEAD' : status.head.detached || status.head.branch === null ? `detached at ${shortSha(status.head.sha)}` : status.head.branch;
+    status === null ? 'HEAD' : status.head.detached || status.head.branch === null ? t('git.detachedAt', { sha: shortSha(status.head.sha) }) : status.head.branch;
   const branchCount = branches !== null ? branches.local.length + branches.remote.length : null;
   const remoteHead = branches === null ? null : branches.default_remote_head;
   const defaultBranch = remoteHead !== null ? remoteHead.replace(/^[^/]+\//, '') : null;
@@ -239,7 +246,7 @@ export function GitWorkspace({
   };
   const retry = (
     <Button variant="outline" size="sm" onClick={refreshNow}>
-      Try again
+      {t('git.tryAgain')}
     </Button>
   );
 
@@ -257,7 +264,7 @@ export function GitWorkspace({
         <Loading what="devteam git status" />
       );
   } else if (!status.available) {
-    const notice = unavailableNotice(status.reason);
+    const notice = unavailableNotice(status.reason, t);
     changes = (
       <Alert className="border-warning text-foreground">
         <TriangleAlert />
@@ -284,8 +291,8 @@ export function GitWorkspace({
       {usable !== null && usable.operation !== null ? (
         <Alert className="border-warning text-foreground" role="status">
           <TriangleAlert />
-          <AlertTitle>{operationText(usable.operation)}</AlertTitle>
-          <AlertDescription>Finish or abort it in your terminal or agent session. This tab only shows what is on disk.</AlertDescription>
+          <AlertTitle>{operationText(usable.operation, t)}</AlertTitle>
+          <AlertDescription>{t('git.workspace.operationBody')}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -295,29 +302,29 @@ export function GitWorkspace({
           if (isSubTab(next)) show(next);
         }}
       >
-        <TabsList variant="line" aria-label="Git sections">
+        <TabsList variant="line" aria-label={t('git.workspace.sections')}>
           <TabsTrigger value="commits" className={TAB_CLASS}>
             <GitCommitIcon />
-            Commits
+            {t('git.workspace.tab.commits')}
           </TabsTrigger>
           <TabsTrigger value="changes" className={TAB_CLASS}>
             <FileDiffIcon />
-            Files Changed
+            {t('git.workspace.tab.changes')}
             <Count value={usable !== null ? changedFileCount(usable) : null} />
           </TabsTrigger>
           <TabsTrigger value="prs" className={TAB_CLASS}>
             <GitPullRequestIcon />
-            Pull Requests
+            {t('git.workspace.tab.prs')}
             <Count value={prCount} />
           </TabsTrigger>
           <TabsTrigger value="branches" className={TAB_CLASS}>
             <GitBranchIcon />
-            Branches
+            {t('git.workspace.tab.branches')}
             <Count value={branchCount} />
           </TabsTrigger>
           <TabsTrigger value="worktrees" className={TAB_CLASS}>
             <FileDirectoryIcon />
-            Worktrees
+            {t('git.workspace.tab.worktrees')}
             <Count value={list.worktrees.length} />
           </TabsTrigger>
         </TabsList>
@@ -327,7 +334,7 @@ export function GitWorkspace({
             <div className="mb-3 space-y-2">
               <Problem problem={branchesFailure} />
               <Button variant="outline" size="sm" onClick={branchesOp.reload}>
-                Try again
+                {t('git.tryAgain')}
               </Button>
             </div>
           ) : null}
@@ -339,11 +346,11 @@ export function GitWorkspace({
             <div className="space-y-2">
               <Alert className="border-warning text-foreground">
                 <TriangleAlert />
-                <AlertTitle>{unavailableNotice(branches.reason).title}</AlertTitle>
-                <AlertDescription>{unavailableNotice(branches.reason).body}</AlertDescription>
+                <AlertTitle>{unavailableNotice(branches.reason, t).title}</AlertTitle>
+                <AlertDescription>{unavailableNotice(branches.reason, t).body}</AlertDescription>
               </Alert>
               <Button variant="outline" size="sm" onClick={branchesOp.reload}>
-                Try again
+                {t('git.tryAgain')}
               </Button>
             </div>
           ) : (

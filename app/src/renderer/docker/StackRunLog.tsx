@@ -3,6 +3,7 @@ import { memo, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { useT } from '../i18n/LanguageProvider.js';
 import type { RunFrame, RunLineStore } from './useRunLog.js';
 
 /** How far from the bottom still counts as "following" the output. */
@@ -15,11 +16,12 @@ const FOLLOW_SLACK_PX = 24;
  * so a new run starts following the output again, and it subscribes to the line store itself: a flush renders this panel only.
  */
 export const StackRunLog = memo(function StackRunLog({ frame, store, onClose }: { frame: RunFrame; store: RunLineStore; onClose: () => void }) {
+  const t = useT();
   const { lines, trimmed } = useSyncExternalStore(store.subscribe, store.get);
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
-  const name = frame.project ?? 'the stack';
-  const title = frame.kind === 'up' ? `Starting ${name}…` : `Taking down ${name}…`;
+  const name = frame.project ?? t('git.docker.theStack');
+  const title = t(frame.kind === 'up' ? 'git.docker.run.starting' : 'git.docker.run.down', { name });
   const notShown = trimmed + frame.dropped;
 
   // Follow the newest line unless the user scrolled up to read earlier ones.
@@ -38,20 +40,20 @@ export const StackRunLog = memo(function StackRunLog({ frame, store, onClose }: 
         {frame.finished ? (
           <Button variant="ghost" size="sm" onClick={onClose}>
             <X aria-hidden="true" />
-            Close
+            {t('git.close')}
           </Button>
         ) : null}
       </div>
       {notShown > 0 ? (
         <p className="text-xs text-muted-foreground">
-          {notShown} earlier {notShown === 1 ? 'line' : 'lines'} not shown
+          {t(notShown === 1 ? 'git.docker.run.earlierOne' : 'git.docker.run.earlierMany', { count: notShown })}
         </p>
       ) : null}
       <div
         ref={scroller}
         role="log"
         aria-live="off"
-        aria-label={`Output of ${frame.kind === 'up' ? 'starting' : 'taking down'} ${name}`}
+        aria-label={t(frame.kind === 'up' ? 'git.docker.run.outputUp' : 'git.docker.run.outputDown', { name })}
         tabIndex={0}
         onScroll={(event) => {
           const element = event.currentTarget;
@@ -59,7 +61,7 @@ export const StackRunLog = memo(function StackRunLog({ frame, store, onClose }: 
         }}
         className="max-h-72 min-h-16 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-5"
       >
-        {lines.length === 0 ? <span className="text-muted-foreground">{frame.finished ? 'No output.' : 'Waiting for output…'}</span> : null}
+        {lines.length === 0 ? <span className="text-muted-foreground">{frame.finished ? t('git.docker.run.none') : t('git.docker.run.waiting')}</span> : null}
         {lines.map((line, index) => (
           <div key={trimmed + index} className="whitespace-pre-wrap break-all">
             {line}

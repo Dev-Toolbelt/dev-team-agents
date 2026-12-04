@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { GitDiff, GitDiffTarget, OperationResult } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import { unreachable } from '../useOperation.js';
 import { diffLines, sameJson, type DiffLineKind } from './format.js';
@@ -49,6 +50,7 @@ export function DiffView({
   /** Changes when the working tree may have: every settled status read and every manual Refresh. A staged or unstaged diff is read again then, over the one on show. */
   version?: string;
 }) {
+  const t = useT();
   const key = cacheKey(target, path);
   const [load, setLoad] = useState<Load>(() => {
     const hit = key !== null ? cache?.get(key) : undefined;
@@ -88,7 +90,7 @@ export function DiffView({
     return (
       <p role="status" className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
         <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-        Reading the diff of {path}…
+        {t('git.diff.reading', { path })}
       </p>
     );
   }
@@ -97,19 +99,19 @@ export function DiffView({
       <div className="space-y-2 py-2">
         <Problem problem={load.result} />
         <Button variant="outline" size="sm" onClick={() => setNonce((n) => n + 1)}>
-          Try again
+          {t('git.tryAgain')}
         </Button>
       </div>
     );
   }
   const diff = load.result.data;
   let body: React.ReactNode;
-  if (diff.untracked) body = <p className="px-3 py-3 text-sm text-muted-foreground">No earlier version to compare. git does not track this file yet.</p>;
-  else if (diff.binary) body = <p className="px-3 py-3 text-sm text-muted-foreground">Binary file, no text diff.</p>;
-  else if (lines.length === 0) body = <p className="px-3 py-3 text-sm text-muted-foreground">No text changes to show.</p>;
+  if (diff.untracked) body = <p className="px-3 py-3 text-sm text-muted-foreground">{t('git.diff.untracked')}</p>;
+  else if (diff.binary) body = <p className="px-3 py-3 text-sm text-muted-foreground">{t('git.diff.binary')}</p>;
+  else if (lines.length === 0) body = <p className="px-3 py-3 text-sm text-muted-foreground">{t('git.diff.empty')}</p>;
   else {
     body = (
-      <pre tabIndex={0} aria-label={`Diff of ${path}`} className="max-h-[min(28rem,55vh)] overflow-auto py-1 font-mono text-xs leading-relaxed">
+      <pre tabIndex={0} aria-label={t('git.diff.label', { path })} className="max-h-[min(28rem,55vh)] overflow-auto py-1 font-mono text-xs leading-relaxed">
         {lines.map((line, index) => (
           <span key={index} data-kind={line.kind} className={cn('flex min-w-max px-2', LINE_CLASS[line.kind])}>
             <span className="w-4 shrink-0 select-none text-muted-foreground">
@@ -129,7 +131,7 @@ export function DiffView({
       </div>
       {body}
       {diff.truncated && !diff.binary && !diff.untracked ? (
-        <p className="border-t px-3 py-1.5 text-xs text-muted-foreground">This diff is cut at 5,000 lines or 512 KB. Open the file in your editor to see the rest.</p>
+        <p className="border-t px-3 py-1.5 text-xs text-muted-foreground">{t('git.diff.cut')}</p>
       ) : null}
     </div>
   );

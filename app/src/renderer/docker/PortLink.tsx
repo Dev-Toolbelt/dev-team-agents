@@ -3,6 +3,7 @@ import { ExternalLink, TriangleAlert } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Hint } from '@/components/ui/tooltip';
 import type { DockerPort } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
 
 const LINK =
   'inline-flex items-center gap-1 rounded-sm text-sm text-primary underline-offset-4 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50';
@@ -23,19 +24,20 @@ export function PortLink({
   disabled: boolean;
   onOpen: (service: string, hostPort: number) => void;
 }) {
+  const t = useT();
   // S2, S54: every port bound on all interfaces is flagged, linked or not.
   const flagged = port.all_interfaces ? (
-    <Hint content="This port is published on every network interface, so other machines on your network can reach it.">
+    <Hint content={t('git.docker.port.allInterfacesTip')}>
       <Badge variant="outline" className="border-warning text-foreground">
         <TriangleAlert aria-hidden="true" />
-        All interfaces
+        {t('git.docker.port.allInterfaces')}
       </Badge>
     </Hint>
   ) : null;
   if (port.url === null || port.protocol.toLowerCase() !== 'tcp') {
     return (
       <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="text-sm text-muted-foreground" title="Not a web port: no link">
+        <span className="text-sm text-muted-foreground" title={t('git.docker.port.notWeb')}>
           {port.host_port}/{port.protocol}
         </span>
         {flagged}
@@ -44,13 +46,13 @@ export function PortLink({
   }
   const label = `localhost:${port.host_port}`;
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1" title={port.host_ips.length > 1 ? `Bound on ${port.host_ips.join(', ')}` : undefined}>
-      <Hint content={`Opens ${port.url} in your browser`}>
+    <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1" title={port.host_ips.length > 1 ? t('git.docker.port.boundOn', { ips: port.host_ips.join(', ') }) : undefined}>
+      <Hint content={t('git.docker.port.opens', { url: port.url })}>
         <button
           type="button"
           className={LINK}
           disabled={disabled}
-          aria-label={`Open ${label} in your browser — service ${service}, container port ${port.container_port}`}
+          aria-label={t('git.docker.port.open', { label, service, port: port.container_port })}
           onClick={() => onOpen(service, port.host_port)}
         >
           {label}
