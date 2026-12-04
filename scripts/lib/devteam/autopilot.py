@@ -35,6 +35,7 @@ Provider payload shapes this module reads, and which are not confirmed by a live
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import os
@@ -127,7 +128,33 @@ AUTOMATION_PROMPTS = tuple(tasks._INJECTED_PROMPTS) + (
     "[DEVTEAM:AUTOPILOT]",
 )
 
-WAITING_MARKER = re.compile(r"<!--\s*autopilot:\s*waiting\s*-->", re.I)
+#: One line that is only the waiting marker, in either form: the HTML comment (kept for runs and installs already out
+#: there; a chat that renders HTML comments shows it as text) or the CommonMark link reference definition
+#: `[//]: # (autopilot: waiting)` (renders as nothing); both take up to three leading spaces, since four spaces or a
+#: tab make a Markdown code block. It counts only as the last
+#: non-blank line of the last assistant message (``is_waiting``), so a mention, a quote or a marker followed by more
+#: text never ends a session's turn. It can only let a session stop, never keep one going.
+WAITING_MARKER = re.compile(r"^(?:[ ]{0,3}<!--\s*autopilot:\s*waiting\s*-->|[ ]{0,3}\[//\]:\s*#\s*\(\s*autopilot:\s*waiting\s*\))\s*$",
+                            re.I)
+
+
+def is_waiting(text):
+    """Whether the last non-blank line of ``text`` is the waiting marker, in either form."""
+    lines = [ln for ln in str(text or "").splitlines() if ln.strip()]
+    return bool(lines) and WAITING_MARKER.match(lines[-1]) is not None
+
+
+def _iso(epoch):
+    return datetime.datetime.fromtimestamp(epoch).astimezone().isoformat(timespec="seconds")
+
+
+def _note_waiting(run, now):
+    """A stop the waiting marker allowed, recorded on the run (counted and reported, never a reason to continue)."""
+    counters = run["counters"]
+    stops = counters.get("waiting_stops")
+    counters["waiting_stops"] = (stops if isinstance(stops, int) and stops >= 0 else 0) + 1
+    counters["last_waiting_at"] = _iso(now)
+    counters["last_stop"] = "waiting"
 
 _RUN_ID = re.compile(r"^ap-\d{8}-\d{6}-[0-9a-f]{4}$")
 _ENTRY_ID = re.compile(r"^D-\d{3,}$")
@@ -1805,7 +1832,9 @@ def stop_check(root, payload, now=None):
             if now >= run["until"]:
                 _finish(root, run_dir, run, "budget-exhausted", now)
                 return result
-            if WAITING_MARKER.search(tasks.last_assistant_text(payload) or ""):
+            if is_waiting(tasks.last_assistant_text(payload) or ""):
+                _note_waiting(run, now)
+                _write_run(run_dir, run)
                 return result
             if counters["continuations"] >= caps["max_continuations"]:
                 _finish(root, run_dir, run, "stalled", now)
@@ -1818,6 +1847,7 @@ def stop_check(root, payload, now=None):
                     _finish(root, run_dir, run, "stalled", now)
                     return result
             counters["continuations"] += 1
+            counters["last_stop"] = "continued"
             _write_run(run_dir, run)
             result.update(block=True, reason=_continue_reason(run, now))
     except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
@@ -1894,7 +1924,14 @@ def _summary(run, entries):
         statuses[entry.get("status", "open")] = statuses.get(entry.get("status", "open"), 0) + 1
         commits.extend(c for c in _dict(entry.get("affected")).get("commits", []) if c not in commits)
     parked = [{"id": s["id"], "title": s["title"], "parked_by": s["parked_by"]} for s in run["steps"] if s["status"] == "parked"]
-    return {"steps": steps, "decisions": {"class": classes, "status": statuses}, "parked": parked, "commits": commits}
+    counters = _dict(run.get("counters"))
+    stops = counters.get("waiting_stops")
+    last_at = counters.get("last_waiting_at")
+    waiting = {"stops": stops if isinstance(stops, int) and stops > 0 else 0,
+               "last_at": last_at if isinstance(last_at, str) else None,
+               "idle": run.get("status") == "active" and counters.get("last_stop") == "waiting"}
+    return {"steps": steps, "decisions": {"class": classes, "status": statuses}, "parked": parked, "commits": commits,
+            "waiting": waiting}
 
 
 def report(root, run_id=None):
@@ -1922,8 +1959,9 @@ def _when(epoch):
 
 def _safe(text):
     """Text of the record as Markdown that no reader takes for a marker: an HTML comment such as
-    ``<!-- autopilot: waiting -->`` or a ``[DEVTEAM:…]`` hook line is shown, never acted on."""
-    return str(text).replace("<!--", "&lt;!--").replace("[DEVTEAM:", "&#91;DEVTEAM:")
+    ``<!-- autopilot: waiting -->``, a link reference definition such as ``[//]: # (autopilot: waiting)`` or a
+    ``[DEVTEAM:…]`` hook line is shown, never acted on."""
+    return str(text).replace("<!--", "&lt;!--").replace("[//]:", "&#91;//]:").replace("[DEVTEAM:", "&#91;DEVTEAM:")
 
 
 def _cell(text):
@@ -1942,6 +1980,13 @@ def render_report(body):
              "- Plan: `{}`".format(s(run["plan"]["path"])),
              "- Decisions logged: {} — to review: {}".format(len(entries), sum(1 for e in entries if e.get("status") == "open")),
              "", "## Steps", "", "| # | Step | Status | Commits |", "|---|---|---|---|"]
+    waiting = _dict(summary.get("waiting"))
+    if waiting.get("stops"):
+        extra = ["- Waiting stops: {}, last at {}".format(waiting["stops"], s((waiting.get("last_at") or "")[11:16] or "-"))]
+        if waiting.get("idle"):
+            extra.append("- Idle since {} on the waiting marker".format(s((waiting.get("last_at") or "")[11:16] or "-")))
+        at = lines.index("## Steps") - 1
+        lines[at:at] = extra
     for item in run["steps"]:
         lines.append("| {} | {} | {} | {} |".format(_cell(item["id"]), _cell(item["title"]), _cell(item["status"]),
                                                    _cell(", ".join(c[:9] for c in item["commits"]) or "-")))
