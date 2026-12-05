@@ -16,7 +16,7 @@ With the `local HTML` rung:
       "header": "Layout preview",
       "multiSelect": false,
       "options": [
-        { "label": "Preview first (Recommended)", "description": "I write an HTML mockup with placeholder content to docs/design/previews/ and open it in your browser. Nothing leaves this machine. Code starts after you approve it." },
+        { "label": "Preview first (Recommended)", "description": "I write an HTML mockup with placeholder content to a git-ignored scratch folder and open it in your browser. It is stored in docs/design/previews/ only if you approve it, and nothing leaves this machine. Code starts after you approve it." },
         { "label": "Implement directly", "description": "Skip the preview and start implementing." },
         { "label": "Other", "description": "Type your own answer." }
       ]
@@ -53,6 +53,8 @@ The first description for the other rungs:
 
 ## Stored HTML Skeleton
 
+The same file is the `Artifact` page, the `local HTML` page and the stored copy.
+
 ```html
 <!doctype html>
 <html lang="en">
@@ -75,12 +77,14 @@ The first description for the other rungs:
 
 ## Spawn Line Examples
 
+In order: an approved preview (`development` layout), an approved `design-screens` folder (`gated` layout, set by `/devteam:sprint`), and no preview.
+
 ```text
-LAYOUT_PREVIEW: docs/design/previews/checkout.html (approved)
+LAYOUT_PREVIEW: docs/design/previews/checkout.html (approved; visual layout only, copy and data from the spec)
 ```
 
 ```text
-LAYOUT_PREVIEW: docs/design/screens/checkout/ (approved)
+LAYOUT_PREVIEW: docs/design/screens/checkout/ (approved; visual layout only, copy and data from the spec)
 ```
 
 ```text
