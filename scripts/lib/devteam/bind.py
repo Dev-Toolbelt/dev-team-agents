@@ -945,6 +945,28 @@ def _runtime_root(version_dir, project_root, mode, previous_paths, previous_copi
     return created
 
 
+def workspace_identity_problem(root):
+    """Why the identity in a run folder's ``project.json`` cannot be trusted, or ``None`` (ADR-0092).
+
+    The provider runs inside the folder and can rewrite that file. The identity is the folder's own when
+    it is on the current layout, no registry entry carries it, and the bind manifest under it (when there
+    is one) names this very folder; anything else would make a run read or write another project's state.
+    """
+    root = Path(root)
+    identity = project.load(root)
+    if identity is None:
+        return None
+    if identity.get("layout") != project.CURRENT_LAYOUT:
+        return "its project.json names layout {!r}, not the current one".format(identity.get("layout"))
+    known = identity["project_id"]
+    if registry.get(known) is not None:
+        return "its project.json carries the identity of a project bound on this machine"
+    bound = read_manifest(known).get("path")
+    if bound and os.path.realpath(bound) != os.path.realpath(str(root)):
+        return "its project.json carries the identity of {}".format(bound)
+    return None
+
+
 def _prepare(root, provider_names, mode, pin, emitter, vacated=frozenset(), workspace=False):
     """Every check that can refuse a bind, run before its first write.
 
@@ -984,6 +1006,13 @@ def _prepare(root, provider_names, mode, pin, emitter, vacated=frozenset(), work
     # The identity is READ here and written only after the preflight below: a first
     # bind that collides must leave the project exactly as it found it. `known_id` is
     # None for a project never bound, which has no registry entry and no manifest.
+    if workspace:
+        problem = workspace_identity_problem(project_root)
+        if problem:
+            raise ConflictError(
+                "the run folder {} cannot be prepared: {}".format(project_root, problem),
+                hint="Start the tool again; this run folder is not reused.",
+            )
     identity = project.load(project_root)
     known_id = identity["project_id"] if workspace and identity else (
         None if workspace else registry.registered_id(project_root, identity))

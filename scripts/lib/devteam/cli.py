@@ -1512,6 +1512,9 @@ def cmd_workflow_export(args, emitter):
     if args.written:
         if args.step or args.key or args.file:
             raise UsageError("--written exports the whole run; it takes no step, --key or --file")
+        if args.to_dir and args.overwrite:
+            raise UsageError("--overwrite does not apply to --to-dir",
+                             hint="A folder is created new and never replaced.")
         result = workflow.export_written(project.resolve_root(args.path), to=args.to, to_dir=args.to_dir,
                                          overwrite=args.overwrite, workflow_name=args.workflow)
         return result, "wrote {} file(s) to {}".format(result["files"], result["to"])
@@ -2598,7 +2601,7 @@ def build_parser():
         parser.add_argument("--workflow", metavar="NAME",
                             help="read the record of this workflow or tool (default: the project's own run)")
 
-    def workflow_run_args(parser, require_path):
+    def workflow_run_args(parser):
         parser.add_argument("name", help="the workflow name (see `workflow list`)")
         parser.add_argument("--path", required=False, help="the project folder (created when absent); with "
                             "--resume, the run folder of a run with no project")
@@ -2615,12 +2618,12 @@ def build_parser():
                             help="an intake option of the workflow (repeatable; a resumed run keeps its own)")
 
     workflow_pre = leaf(workflow_parser, "preflight", help="whether a run can start; writes nothing")
-    workflow_run_args(workflow_pre, True)
+    workflow_run_args(workflow_pre)
     workflow_pre.set_defaults(func=cmd_workflow_preflight)
     workflow_run_cmd = leaf(
         workflow_parser, "run", help="run a workflow; JSON Lines with --json, stops when stdin closes"
     )
-    workflow_run_args(workflow_run_cmd, True)
+    workflow_run_args(workflow_run_cmd)
     workflow_run_cmd.add_argument("--resume", action="store_true", help="continue at the first step that is not done")
     workflow_run_cmd.set_defaults(func=cmd_workflow_run)
     workflow_answer = leaf(workflow_parser, "answer",

@@ -494,7 +494,11 @@ def git_ceiling(root):
 
 @contextlib.contextmanager
 def _ceiling(root, workspace):
-    """The engine's own git calls stop at the run folder's parent while a workspace run is in flight."""
+    """The engine's own git calls stop at the run folder's parent while a workspace run is in flight.
+
+    It sets a process-global variable, which assumes one run per process (``devteam workflow run`` is
+    one process per run). Two workspace runs in one process would see each other's ceiling.
+    """
     if not workspace:
         yield
         return
@@ -595,8 +599,16 @@ class RunRecord:
         self.root = Path(root)
         self.data = data
         self.tool = tool
+        #: A run folder's record path, fixed once the folder is prepared: the provider can rewrite the
+        #: folder's ``project.json`` afterwards, and the record must not follow the edit.
+        self.pinned = None
+
+    def pin(self):
+        self.pinned = self.path()
 
     def path(self):
+        if self.pinned is not None:
+            return self.pinned
         try:
             if project.load(self.root) is None:
                 return None
@@ -1119,6 +1131,8 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
         _refuse_repository_flags(definition, repository, visibility, mode)
     visibility = visibility or "private"
     checked = False
+    created = None
+    emitted = []
     if standalone:
         if not tool:
             raise UsageError("{} is a project workflow and cannot run with no project".format(name),
@@ -1133,6 +1147,13 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
                              hint=failing[0].get("fix"), details={"checks": report["checks"]})
         root = create_run_folder(name)
         workspace, checked = True, True
+        created = root
+        emitted = []
+        sink = emit
+
+        def emit(event, sink=sink):
+            emitted.append(True)
+            sink(event)
     else:
         root = Path(root).resolve()
         workspace = is_workspace(root)
@@ -1141,18 +1162,28 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
                              hint="Reopen it with `devteam workflow run <tool> --path <run folder> --resume`.")
     held = lock.store_lock(run_lock_name(root), timeout=0)
     try:
-        held.acquire()
-    except ConflictError as exc:
-        raise ConflictError(
-            "another workflow run is already in progress for {}".format(root),
-            hint="Wait for it to finish, or stop it, before starting another.",
-        ) from exc
-    try:
-        with _ceiling(root, workspace):
-            return _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop,
-                               watch_stdin, seams, mode, options, workspace=workspace, checked=checked)
-    finally:
-        held.release()
+        try:
+            held.acquire()
+        except ConflictError as exc:
+            raise ConflictError(
+                "another workflow run is already in progress for {}".format(root),
+                hint="Wait for it to finish, or stop it, before starting another.",
+            ) from exc
+        try:
+            with _ceiling(root, workspace):
+                return _run_locked(root, name, provider, repository, visibility, inputs, resume, emit,
+                                   should_stop, watch_stdin, seams, mode, options, workspace=workspace,
+                                   checked=checked)
+        finally:
+            held.release()
+    except BaseException:
+        if created is not None and not emitted:
+            # The run never announced its folder, so nobody can find it: take back the empty one just made.
+            try:
+                os.rmdir(str(created))
+            except OSError:
+                pass
+        raise
 
 
 def _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop, watch_stdin,
@@ -1166,6 +1197,12 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             threading.Thread(target=_watch_stdin, args=(stop,), daemon=True).start()
 
     owner = name if tool else None
+    if workspace and resume:
+        # Before anything is read or prepared: the folder's identity file is writable by the provider.
+        problem = bind_module.workspace_identity_problem(root)
+        if problem:
+            raise ConflictError("the run folder {} cannot be resumed: {}".format(root, problem),
+                                hint="Start the tool again; this run folder is not reused.")
     stored = RunRecord.load(root, tool=owner) if resume else RunRecord(root, tool=owner)
     mode_locked = False
     resuming = bool(resume and stored.data and stored.data.get("workflow") == name and resumable(stored.data))
@@ -1303,6 +1340,7 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             emit({"event": "activity", "level": "error",
                   "message": "The run folder could not be prepared: {}".format(reason)})
             return finish("failed")
+        record.pin()
 
     scratch_tracked_warned = []
 
@@ -2427,6 +2465,9 @@ def export_written(root, to=None, to_dir=None, overwrite=False, workflow_name=No
         raise UsageError("no workflow run is recorded for this folder", hint="devteam workflow run")
     entries = _written_entries(root, record.data)
     tool = record.data.get("workflow")
+    if not isinstance(tool, str) or not _NAME.match(tool) or (workflow_name is not None and tool != workflow_name):
+        raise UsageError("the run record does not name the tool that was asked for",
+                         hint="Pass --workflow <tool> naming the run's own tool.")
     scan, vet = _export_vet(root, {})
     copy = _Copy(frozenset(EXPORT_EXTENSIONS), EXPORT_FILE_BYTES, vet)
     seen = {}

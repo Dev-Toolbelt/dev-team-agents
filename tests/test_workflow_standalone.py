@@ -6,6 +6,7 @@ Specs S14, S16-S21 of ``docs/specs/app-tools.md``; the contract is ``docs/specs/
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -187,6 +188,7 @@ class StandalonePreflightTest(Standalone):
                     self.assertNotIn(dropped, ids)
 
     def test_the_provider_checks_run_for_every_provider(self):
+        """[spec:app-tools#S12]"""
         for provider in providers.ALL_PROVIDERS:
             with self.subTest(provider=provider):
                 seams = FakeSeams(self.tmp / "unused")
@@ -279,6 +281,7 @@ class StandaloneRunTest(Standalone):
         self.assertEqual(self.events, [])
 
     def test_each_run_has_its_own_folder_and_lock_so_two_run_in_parallel(self):
+        """[spec:app-tools#S19]"""
         self.run_standalone()
         first_events = list(self.events)
         self.events.clear()
@@ -312,6 +315,13 @@ class StandaloneRunTest(Standalone):
     def test_a_project_workflow_cannot_run_standalone(self):
         with self.assertRaises(UsageError):
             workflow.run(None, "static-site", "claude", "a/b", standalone=True, seams=FakeSeams(self.root).namespace)
+
+    def test_a_failure_before_the_first_event_takes_back_the_empty_folder(self):
+        with mock.patch.object(workflow, "_run_locked", side_effect=ConflictError("boom")):
+            with self.assertRaises(ConflictError):
+                workflow.run(None, "logo-tool", "claude", None, inputs=INPUTS, standalone=True,
+                             seams=FakeSeams(self.tmp / "unused").namespace)
+        self.assertEqual(self.folders(), [])
 
     def test_a_failed_preparation_is_a_failed_start_not_a_failed_step(self):
         seams = FakeSeams(self.tmp / "unused")
@@ -374,6 +384,7 @@ class StandaloneRunTest(Standalone):
         self.assertFalse((folder / ".gitignore").exists())
 
     def test_an_end_to_end_run_with_the_real_bind_for_each_provider(self):
+        """[spec:app-tools#S12]"""
         for provider in providers.ALL_PROVIDERS:
             with self.subTest(provider=provider):
                 self.real_core(provider)
@@ -473,6 +484,7 @@ class ExportWrittenTest(Standalone):
         workflow.export_written(self.folder, to=str(target), overwrite=True, workflow_name="logo-tool")
 
     def test_to_dir_makes_a_new_tool_run_folder_and_never_replaces(self):
+        """[spec:app-tools#S17]"""
         result = workflow.export_written(self.folder, to_dir=str(self.out), workflow_name="logo-tool")
         made = self.out / "logo-tool-{}".format(self.folder.name)
         self.assertEqual((os.path.realpath(result["to"]), result["archive"]), (os.path.realpath(str(made)), False))
@@ -485,6 +497,7 @@ class ExportWrittenTest(Standalone):
         self.assertEqual((made / "marker").read_text(), "kept")
 
     def test_a_destination_inside_the_run_folder_or_the_store_is_refused(self):
+        """[spec:app-tools#S17]"""
         with self.assertRaises(UsageError):
             workflow.export_written(self.folder, to=str(self.folder / "kit.zip"), workflow_name="logo-tool")
         with self.assertRaises(UsageError):
@@ -527,12 +540,70 @@ class ExportWrittenTest(Standalone):
         with self.assertRaises(UsageError):
             workflow.export_written(self.folder, to=str(self.out / "x.zip"), workflow_name="logo-tool")
 
+    def test_a_record_naming_another_workflow_cannot_name_the_folder(self):
+        record = workflow.RunRecord.load(self.folder, tool="logo-tool")
+        record.data["workflow"] = "../x"
+        record.save()
+        with self.assertRaises(UsageError):
+            workflow.export_written(self.folder, to_dir=str(self.out), workflow_name="logo-tool")
+        self.assertEqual(list(self.out.iterdir()), [])
+
     def test_exactly_one_destination(self):
         with self.assertRaises(UsageError):
             workflow.export_written(self.folder, workflow_name="logo-tool")
         with self.assertRaises(UsageError):
             workflow.export_written(self.folder, to=str(self.out / "x.zip"), to_dir=str(self.out),
                                     workflow_name="logo-tool")
+
+
+class IdentityPinTest(Standalone):
+    """The provider can rewrite the run folder's project.json; the run never follows the edit."""
+
+    def tamper(self, folder, **changes):
+        path = project.project_file(folder)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data.update(changes)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_a_tampered_project_id_or_layout_is_refused_for_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            self.real_core(provider)
+            other = self.bound["project_id"]
+            manifest_before = bind.manifest_file(other).read_bytes()
+            for changes in ({"project_id": other}, {"layout": 1}):
+                with self.subTest(provider=provider, changes=changes):
+                    folder = workflow.create_run_folder("logo-tool")
+                    bind.prepare_workspace(folder, provider)
+                    self.tamper(folder, **changes)
+                    with self.assertRaises(ConflictError):
+                        bind.prepare_workspace(folder, provider)
+                    self.assertEqual(bind.manifest_file(other).read_bytes(), manifest_before)
+
+    def test_a_tampered_identity_blocks_a_resume_before_anything_is_read(self):
+        folder = workflow.create_run_folder("logo-tool")
+        project.ensure(folder)
+        self.tamper(folder, project_id=self.bound["project_id"])
+        with self.assertRaises(ConflictError):
+            workflow.run(folder, "logo-tool", "claude", None, resume=True, seams=FakeSeams(folder).namespace)
+
+    def test_a_record_stays_where_it_was_when_a_step_rewrites_the_identity(self):
+        other = self.bound["project_id"]
+        other_records = paths.machine_project_dir(other) / "tool-runs"
+
+        def hijack(cwd):
+            self.tamper(cwd, project_id=other)
+
+        seams = FakeSeams(self.tmp / "unused", mutate={"logo-kit": hijack})
+        seams, result = self.run_standalone(seams=seams)
+        self.assertEqual(result["reason"], "failed", "project.json is a protected file")
+        self.assertFalse(other_records.exists() and list(other_records.iterdir()))
+        (folder,) = self.folders()
+        data = json.loads(project.project_file(folder).read_text(encoding="utf-8"))
+        own = paths.machine_project_dir(data["project_id"]) if data["project_id"] != other else None
+        self.assertIsNone(own, "the file was rewritten; the record went to the pinned directory instead")
+        pinned = [p for p in paths.machine_projects_dir().glob("*/tool-runs/logo-tool.json")
+                  if p.parent.parent.name != other]
+        self.assertEqual(len(pinned), 1)
 
 
 class CliTest(Standalone):
@@ -559,6 +630,12 @@ class CliTest(Standalone):
         ns = parser.parse_args(["workflow", "export", "--written", "--to-dir", "/x", "--path", "/p",
                                 "--workflow", "logo-tool"])
         self.assertEqual((ns.written, ns.to_dir, ns.step), (True, "/x", None))
+
+    def test_overwrite_does_not_apply_to_a_folder_export(self):
+        bad = dict(step=None, to=None, to_dir="/x", written=True, key=None, file=None, overwrite=True,
+                   path=str(self.root), workflow="logo-tool")
+        with self.assertRaises(UsageError):
+            cli.cmd_workflow_export(type("Args", (), bad), None)
 
     def test_export_forms_are_exclusive(self):
         base = dict(step=None, to=None, to_dir=None, written=False, key=None, file=None, overwrite=False,

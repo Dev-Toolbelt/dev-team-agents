@@ -69,6 +69,7 @@ class ShippedToolDefinitionsTest(unittest.TestCase):
                     self.assertNotIn("commit", step)
 
     def test_the_seo_guide_offers_both_outputs(self):
+        """[spec:app-tools#S11]"""
         steps = workflow.load_definition("seo-guide")["steps"]
         self.assertEqual([[a.get("doc") for a in s["artifacts"]] for s in steps],
                          [["client-briefing"], ["seo-guide"]])

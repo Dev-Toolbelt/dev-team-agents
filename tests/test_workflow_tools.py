@@ -243,6 +243,7 @@ class ToolPreflightTest(ToolFixture):
         self.assertEqual(set(BIND_COMMAND), set(providers.ALL_PROVIDERS))
 
     def test_provider_bound_is_asked_for_every_provider(self):
+        """[spec:app-tools#S12]"""
         for provider in providers.ALL_PROVIDERS:
             others = [p for p in providers.ALL_PROVIDERS if p != provider]
             with self.subTest(provider=provider, bound=True):
@@ -260,6 +261,7 @@ class ToolPreflightTest(ToolFixture):
                 self.assertFalse(report["ready"])
 
     def test_the_provider_checks_run_for_every_provider(self):
+        """[spec:app-tools#S12]"""
         self.set_bound_providers(providers.ALL_PROVIDERS)
         for provider in providers.ALL_PROVIDERS:
             with self.subTest(provider=provider):
@@ -341,6 +343,7 @@ class ToolRunTest(ToolFixture):
         self.assertEqual(set(self.events[-1]), {"event", "reason", "failed_step"})
 
     def test_end_and_the_record_list_what_was_written(self):
+        """[spec:app-tools#S11] the briefing, then the guide: both listed as results."""
         _, _ = self.run_tool("pair-tool", inputs={"briefing": ["client-inputs/briefing/a.pdf"]})
         expected = [workflow._artifact_path(self.root, a)
                     for step in workflow.load_definition("pair-tool")["steps"] for a in step["artifacts"]]
@@ -410,6 +413,7 @@ class ToolRecordIsolationTest(ToolFixture):
     """S8: a tool run leaves the project's own workflow-run.json byte for byte as it was."""
 
     def test_workflow_run_json_is_byte_identical_after_a_tool_run(self):
+        """[spec:app-tools#S8]"""
         self.make_project_record()
         before = self.project_record_path().read_bytes()
         self.run_tool()
