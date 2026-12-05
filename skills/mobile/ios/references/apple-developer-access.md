@@ -28,7 +28,8 @@ The user creates the key in the browser: App Store Connect → Users and Access 
 
 - The Account Holder must first request API access on the Integrations page.
 - A team key needs the Account Holder or Admin role; an individual key (Edit Profile → Individual API Key) is open to roles such as Developer or App Manager, one active key per user.
-- The `.p8` downloads once. A lost file means a new key and revoking the old one.
+- The `.p8` downloads once. A lost or exposed file (committed, pasted, uploaded, in a synced folder) means a new key and revoking the old one.
+- Move the downloaded `.p8` out of `~/Downloads` into the private key directory (directory mode 700, file mode 600).
 - Key ID is listed per key; Issuer ID is shown at the top of the Integrations page.
 
 ## 3. Credentials Group Shape
@@ -40,21 +41,22 @@ One group in `.dev-team-agents/credentials.local.json`, placeholders only:
 | `team_id` | `DEVTEAM_TEAM_ID` | `<TEAM_ID>` | May appear in committed config where the tool expects it |
 | `key_id` | `DEVTEAM_KEY_ID` | `<KEY_ID>` | Stays in this group |
 | `issuer_id` | `DEVTEAM_ISSUER_ID` | `<ISSUER_ID>` | Stays in this group |
-| `key_path` | `DEVTEAM_KEY_PATH` | `<P8_PATH>` | Outside the repository, e.g. `~/.appstoreconnect/private_keys/`, mode 600 |
+| `key_path` | `DEVTEAM_KEY_PATH` | `<P8_PATH>` | Absolute path outside the repository, e.g. `/Users/<user>/.appstoreconnect/private_keys/<file>.p8`, mode 600; `cred local exec` injects the string unchanged, so `~` is not expanded |
 
 - Use the group only through `devteam cred local exec <group-pointer> -- <cmd>` (`skills/shared/credentials/SKILL.md` § 3b).
 - Each tool maps the injected `DEVTEAM_*` variables to its own env var names; the EAS mapping is in `skills/mobile/react-native/references/eas-first-build.md`.
-- Key ID and Issuer ID never go into committed config (`eas.json`, fastlane files). The commit-time secret guard (ADR-0059) does not catch them because they are not secret-shaped.
+- Key ID and Issuer ID never go into committed config (`eas.json`, fastlane files). The commit-time secret guard (ADR-0059) may not catch them because they are not secret-shaped.
 
 ## 4. Device Registration
 
 | Step | Command or place |
 |---|---|
-| iPhone UDID when Finder does not show the device | `xcrun xctrace list devices`; also `xcrun devicectl list devices` |
-| Mac UDID (only when building for the Mac itself) | `system_profiler SPHardwareDataType` → "Provisioning UDID" |
+| iPhone UDID when Finder does not show the device | `xcrun xctrace list devices`; also `xcrun devicectl list devices` (commands not verified, see § 6) |
+| Mac UDID (only when building for the Mac itself) | `system_profiler SPHardwareDataType \| grep "Provisioning UDID"`, so the serial number and hardware UUID stay out of the transcript |
 | Register | Apple Developer → Certificates, Identifiers & Profiles → Devices → add (+); needs Account Holder or Admin |
 | After registering | Regenerate or re-download the provisioning profiles that must include the device |
 
+- UDIDs and device names stay out of committed files, the session summary and the wiki.
 - An Apple silicon Mac is always registered with its provisioning UDID.
 - With automatic signing, Xcode registers connected devices itself.
 
@@ -62,14 +64,15 @@ One group in `.dev-team-agents/credentials.local.json`, placeholders only:
 
 | Concern | Rule |
 |---|---|
-| Developer Mode | Enable on the iPhone: Settings → Privacy & Security → Developer Mode; required since iOS 16 |
-| Local Network | Allow the prompt when the app reaches a dev server on the LAN; the Info.plist key is `NSLocalNetworkUsageDescription` |
+| Developer Mode | Enable on the iPhone: Settings → Privacy & Security → Developer Mode; reportedly required since iOS 16 (not verified, see § 6) |
+| Local Network | Allow the prompt when the app reaches a dev server on the LAN; the Info.plist key is reportedly `NSLocalNetworkUsageDescription` (not verified, see § 6) |
 | `localhost` / `127.0.0.1` | On the device this is the device itself; point the app at the host machine's LAN IP |
 | Dev API binding | Listen on the LAN interface (or `0.0.0.0`) only in development and on a trusted network; never in a production config |
+| App Transport Security | No global exception (`NSAllowsArbitraryLoads`). An exception for reaching the local API (e.g. `NSAllowsLocalNetworking`) is limited to development builds (with a dynamic config, set it per profile), mirroring Android's debug-only network config |
 
 ## 6. Volatile Facts
 
-Re-read the source when `verified` is more than 60 days old.
+Re-read the source when `Verified` is more than 60 days old or reads `Not verified`.
 
 | Fact | Value | Source | Verified |
 |---|---|---|---|
