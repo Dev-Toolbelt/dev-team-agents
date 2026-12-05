@@ -25,14 +25,13 @@ Load `skills/design/logo-kit/SKILL.md` § Inputs and § Output; the git-ignore a
 
 1. Kit directory: `kit-logomarca/` in the directory of `bash .dev-team-agents/scripts/doc-path.sh brand-guide`.
 2. Run the git-ignore check on each reference (its `AskUserQuestion` on exit 1). Never stage or commit a reference.
-3. **Versions, never a question.** An existing kit directory is moved to `kit-logomarca-v<N>/` as § Output says. Nothing is overwritten or deleted.
-4. With `--zip`, run the same git-ignore check on `kit-logomarca.zip`.
+3. With `--zip`, run the same git-ignore check on `kit-logomarca.zip`.
 
 ## Step 2 — Build the kit
 
 This command works in the main conversation and spawns no agent: the session's own model does the drawing. Before starting, output exactly one line, in the user's language, saying that this command gives its best results with the session on the most capable model at high effort, then continue; never change the model or effort yourself.
 
-Follow the `logo-kit` skill exactly, § Workflow steps 2 to 9: inspect the source, build the vector master and the single color table, derive the applicable variants, write the SVGs, render the PNGs, build the icon kit in `icones/` (§ Icon Set), compose the board, verify, and only then move the files into the kit directory. Work in a temporary directory; the kit directory receives finished files only.
+Follow the `logo-kit` skill exactly, § Workflow steps 2 to 9: inspect the source, build the vector master and the single color table, derive the applicable variants, write the SVGs, render the PNGs, build the icon kit in `icones/` (§ Icon Set), compose the board, verify, and only then archive an existing kit directory as `kit-logomarca-v<N>/` (**versions, never a question** — `skills/shared/docs-sync/SKILL.md` § Archived Versions) and move the files into the kit directory. Work in a temporary directory; the kit directory receives finished files only.
 
 A reference with text that cannot be read → ask for its transcription in plain text and wait, before finishing.
 
