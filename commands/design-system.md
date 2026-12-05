@@ -22,7 +22,9 @@ Load `skills/design/brand-design-system/SKILL.md` § Inputs and § Standalone Mo
 1. Output path: `bash .dev-team-agents/scripts/doc-path.sh design-system-full`.
 2. Find the image (the first path in $ARGUMENTS) per § Inputs and run its git-ignore check on it. Not found → ask with `AskUserQuestion`: **file is in place** (re-run this step) or **cancel**, naming the file and the directory it goes in. Never guess, never invent a palette.
 3. Briefing: a second path in $ARGUMENTS (checked the same way) or the `client-briefing` doc from `doc-path.sh client-briefing`; it is supporting context, and the command continues without it.
-4. Existing output: when the `design-system-full` doc exists, ask with `AskUserQuestion`: **overwrite** (the doc and `tokens.css` together) or **cancel**. When the doc exists and `tokens.css` beside it does not, add a third option: **write `tokens.css` only**, from the existing doc, which stays untouched.
+4. Existing output: when the `design-system-full` doc exists, ask with `AskUserQuestion`, recommended first: **keep the old one as a version** (archive the doc and `tokens.css` together, as the archive rule below says, then write the new pair), **overwrite** (the doc and `tokens.css` together) or **cancel**. When the doc exists and `tokens.css` beside it does not, add a fourth option: **write `tokens.css` only**, from the existing doc, which stays untouched.
+
+**Archive rule (keep as a version).** Run it only after the user chose it, or unattended per the table below, and right before Step 2 writes. N is the smallest number from 1 for which neither `<doc-name>-v<N>.md` nor `tokens-v<N>.css` exists beside the doc, so each version is one pair with the same N. Move the doc to `<doc-name>-v<N>.md` and `tokens.css` to `tokens-v<N>.css`; when `tokens.css` is absent, only the doc moves. Mark each archived copy with the historical banner of `skills/shared/docs-sync/SKILL.md` § Document Lifecycle: directly under the H1 for the doc, and as a CSS comment on the first line for `tokens-v<N>.css`, pointing at the current file. A doc or `tokens.css` path that is a symbolic link is reported and nothing is moved: stop with that report (attended: ask; unattended: Open Decision).
 5. Owners: when the `brand-guide` or `design-system` doc already exists, ask with `AskUserQuestion`: **derived snapshot** (banner and values per the reference named in § Standalone Mode) or **cancel**.
 
 ## Step 2 — Design system (ui-ux-designer)
@@ -48,7 +50,7 @@ When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unat
 |---|---|
 | An input file is not git-ignored | No default — stop with an Open Decision |
 | No brand image found | No default — stop and name what is missing |
-| The `design-system-full` doc already exists | **cancel** — the existing doc is never overwritten; when `tokens.css` is missing beside it, **write `tokens.css` only** from the existing doc |
+| The `design-system-full` doc already exists | **keep the old one as a version** — archive the doc and `tokens.css` together as `-v<N>` (archive rule, Step 1.4), then write the new pair. When `tokens.css` is missing beside the existing doc, **write `tokens.css` only** from the existing doc, as before |
 | `brand-guide` or `design-system` already exists | **derived snapshot** — the owners stay untouched |
 
 ---
