@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Desktop app: the menu button moved to the left of the logo.** It is the first stop of the Tab order, opens its list aligned to the left, and keeps its place when it is hidden (first run, no CLI), so the logo does not move.
 
 ### Fixed
+
+- **The autopilot waiting signal is now a command, not text.** The Claude desktop app showed both waiting markers as literal text, so the agent now runs `devteam autopilot wait` as the last call of a waiting turn. It records a one-shot signal on the run, valid for five minutes; the next Stop lets the turn end, counts it and consumes the signal, including when the Stop lock was busy (read-only, not consumed). The guard allows the verb in every provider; both markers stay accepted. The guard binds the verb to the run's own session and refuses it to a sub-agent (`agent_id`, opencode `parent_id`); `--session <id>` also refuses a run of another session.
 - **Autopilot: fewer false refusals and no silent stop under load.**
   - The guard no longer refuses read-only commands that send output to `/dev/null` or join streams (`2>/dev/null`, `&>/dev/null`, `2>&1`), including when `GIT_CONFIG_GLOBAL` points at `/dev/null`.
   - A Stop that cannot take the run lock within 2 s no longer ends an active run when the lock's holder is a live process that took it in the last 60 s. It reads the run read-only and continues it while neither the time budget nor the hard maximum is reached; these continuations are not counted, and a waiting stop seen this way is not recorded. A planted or stale lock does not qualify.

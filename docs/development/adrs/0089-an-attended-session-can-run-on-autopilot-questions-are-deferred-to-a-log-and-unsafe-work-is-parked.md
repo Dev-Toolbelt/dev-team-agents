@@ -132,8 +132,8 @@ While a run is active:
   24 h hard maximum is reached, ending the run with that reason; at the continuation cap (200) or after
   three stops with no progress (no new commit, no newly settled step, counted by high-water mark, and
   no logged decision), ending the run
-  `stalled`; and when the last non-blank line of the last assistant message is `[//]: # (autopilot: waiting)` (a link reference definition, invisible in chat; the older `<!-- autopilot: waiting -->` is still accepted; each such stop is counted and reported, section 15), which the
-  agent writes while it waits for background work. That marker can only let a session stop, never keep one going.
+  `stalled`; and when the last non-blank line of the last assistant message is `[//]: # (autopilot: waiting)` (a link reference definition, invisible in chat; the older `<!-- autopilot: waiting -->` is still accepted; each such stop is counted and reported, section 15), or the agent ran `devteam autopilot wait` within the last five minutes (section 17), which
+  the agent does while it waits for background work. That marker or signal can only let a session stop, never keep one going.
 - **Compaction re-primes the run.** After a compaction or a resume, `devteam autopilot prime`
   returns at most five lines (run id, the rule, the current step, where the log is) and they reach
   the session through the context-hints channel (ADR-0048), the way ADR-0044 re-primes active sprint
@@ -302,7 +302,7 @@ checked, its fallback is the behavior to plan for.
 | Chosen arming (`Autopilot…` label) | `PostToolUse` on `AskUserQuestion` (matcher wired). Tested with a `tool_response.answers` map. Live: the real `tool_response` shape | `PostToolUse` on `request_user_input(_async)` (matcher wired). Tested with answers nested by question id. Live: that the event fires for the tool, and the answer shape | `tool.execute.after` on `question`, forwarded as `AskUserQuestion` with the answer text in `output`. Tested with the `"q"="a"` text form. Live: the real output text | Typed arming: `/devteam:autopilot start`; with neither, as above |
 | Deny a question | `PreToolUse` exit 2 from `05b-autopilot-guard.sh`. Tested through the dispatcher. Live: the refusal reaches the model as the tool's error | `PreToolUse` exit 2. Tested. Live: the event fires for `request_user_input` (read from the 0.170 source, ADR-0080) and exit 2 blocks it with stderr shown | `tool.execute.before` throws the reason. Tested in the plugin. Live: the thrown Error blocks `question` | The question is shown and waits for the user. A question asked in plain text (Codex Default mode without `default_mode_request_user_input`, ADR-0033) ends the turn, and the Stop continuation sends the model back to the Decision Policy |
 | Deny an approval prompt | A `PermissionRequest` entry (no matcher) prints `decision.behavior: "deny"` with a `message`. Tested. Live: the deny is honoured and the `message` reaches the model | One `PermissionRequest` group holds two hooks, `autopilot-permission.sh` then `session-waiting.sh`; Codex starts every matching hook and relays the decision of the one that prints it. Tested. Live: the deny shape (the Claude form is printed, unconfirmed for Codex); the hooks run only once trusted in `/hooks` | `permission.ask` sets `output.status = "deny"`. Tested in the plugin. Live: the hook runs before the prompt is shown, and the status is honoured | Claude: permission mode `acceptEdits` or `auto`; Codex: hooks trusted and approval policy `never`; opencode: a permission config that allows the plan's edits and commands. All three are pre-flight checks. A prompt that still shows waits for the user |
-| Continue after `Stop` | `Stop` exit 2 from `98-autopilot-continue.sh`; `stop.sh` keeps it when `stop_hook_active` is set (`AUTOPILOT_BLOCK`). Tested. Live: a long chain of continuations. Live run 2026-12-03: the waiting marker rendered visibly in the desktop chat; an invisible form was added | `Stop` exit 2. Tested. Live: Codex continues the turn on it. Live: marker rendering unchecked; worst case it shows as text, like the old form | `session.idle` cannot continue a turn, so the plugin sends the reason back as a prompt (`client.session.promptAsync`, else `prompt`). Tested with stubs. Live: either call starts a new turn. Live: marker rendering unchecked; worst case it shows as text, like the old form | Degraded mode, below |
+| Continue after `Stop` | `Stop` exit 2 from `98-autopilot-continue.sh`; `stop.sh` keeps it when `stop_hook_active` is set (`AUTOPILOT_BLOCK`). Tested. Live: a long chain of continuations. Live run 2026-12-03: the waiting marker rendered visibly in the desktop chat; an invisible form was added, and then `devteam autopilot wait` (section 17), a command that leaves nothing in the message and works the same on every provider. On the busy-lock path a fresh signal is read and not consumed, so a second Stop inside the 300 s also ends | `Stop` exit 2. Tested. Live: Codex continues the turn on it. Live: marker rendering unchecked; `devteam autopilot wait` needs none | `session.idle` cannot continue a turn, so the plugin sends the reason back as a prompt (`client.session.promptAsync`, else `prompt`). Tested with stubs. Live: either call starts a new turn. Live: marker rendering unchecked; `devteam autopilot wait` needs none | Degraded mode, below |
 | Re-prime after compaction | `SessionStart` with source `compact` or `resume` queues the `prime` lines on the context-hints channel. Tested. Live: the lines reach the model with the next prompt | Same; Codex documents the `compact` and `resume` sources (ADR-0044) | `experimental.session.compacting` pushes the lines to `output.context`. Tested in the plugin. Live: the input carries `sessionID` (without it the prime is not filtered by session, which one run per project keeps safe) | Every Stop continuation restates the run (section 4); the guard hooks hold whatever the model remembers |
 | Pause on user prompt | `UserPromptSubmit` → `pause`. Tested, including the automation prefixes it ignores | Same. Tested | `chat.message` → `pause`. Tested with the plugin's payload. Live: the `[DEVTEAM:AUTOPILOT]` re-prompt reaches `chat.message` with that prefix first, so it does not pause the run | A harness prompt that pauses the run by mistake leaves it `paused-by-user` until `/devteam:autopilot resume`; a typed prompt that does not pause it leaves `/devteam:autopilot stop` |
 | No `session.waiting` during a run | `session-waiting.sh` stays silent for a session with an active run. Tested | Same. Tested | Same, on the `permission.asked` event. Tested | none needed |
@@ -419,7 +419,8 @@ inline mention, a quote, a marker followed by more text or a marker inside a fen
 stop. A stop the marker allows is recorded on the run (`counters.waiting_stops`, `counters.last_waiting_at`,
 `counters.last_stop`, all optional and additive) and the report shows it (`Waiting stops: N, last at HH:MM`, and
 `Idle since HH:MM on the waiting marker` while the run is active and its last event is a waiting stop). When a stop
-is allowed is unchanged; a stop is only no longer silent. The report escapes `[//]:` as it does `<!--`.
+is allowed is unchanged; a stop is only no longer silent. The report escapes `[//]:` as it does `<!--`. A fresh
+`devteam autopilot wait` signal (section 17) is a second way to let a stop through and is recorded the same way.
 
 **Why.** A live run on Claude Code (2026-12-03): the Claude desktop chat renders HTML comments, so the old marker
 showed as literal text. A link reference definition renders as nothing there. The last-line rule and the record close
@@ -446,7 +447,7 @@ as text like the old form).
 - **Stop lock.** `stop-check` waits the hook lock timeout (2 s). If the lock stays busy, it reads the run without the
   lock and writes nothing, and continues the session only when all of these hold: the run is active and belongs
   to this session; neither the time budget nor the hard maximum is reached; the last message does not end with the
-  waiting marker; the loop counter is below its cap and the no-progress counter plus one is below its cap, as on the
+  waiting marker and no `wait` signal is fresh (section 17; read, never consumed on this path); the loop counter is below its cap and the no-progress counter plus one is below its cap, as on the
   locked path; and the lock's holder is a live process, not pid 1, recorded no more than 60 s ago and not in the
   future. A planted or stuck lock therefore never gives an unbounded series of continuations. Known limit: these
   lock-free continuations are not counted, so the holder-age rule is the only bound on them, and a waiting stop
@@ -467,6 +468,45 @@ as text like the old form).
 
 **Sections touched.** Sections 4 (the guard and the Stop continuation), 10 (the Stop timeout facts), 14 (the known
 limits above; the guard stays best effort) and 15 (the waiting marker's recording has the lock-free gap).
+
+### 17. Waiting signal by command (2026-12-04)
+
+**What changed.** The agent signals that its turn ends because it waits on a background agent or a wakeup by running
+`devteam autopilot wait` as the last tool call of the turn, instead of writing the marker. The verb is agent-facing
+(not hook-only; the guard allows it from the run's main session): under the run lock it writes
+`counters.wait_requested_at` (an epoch, optional and additive) on the active run, refuses a paused or missing run
+(`no_active_run`) and, with `--session <id>` (kept for tests and the app; the agent has no source for its id), a run
+of another session (`session_mismatch`). `stop-check` treats a signal that is a finite number from 5 s ahead
+(`WAIT_SIGNAL_SKEW`, a small clock step) to 300 s old (`WAIT_SIGNAL_TTL`) as a waiting stop: it counts it as in
+section 15, deletes the signal and does not continue, so a second Stop continues again. A bool, NaN, an integer too
+large for a float, a time further ahead or an older one is ignored (and `ArithmeticError` fails open like the other
+read errors). A new commit, a newly settled step and `resume` clear the signal: the agent is working again. The
+lock-free fallback (section 16) reads the signal without consuming it and does not continue while it is fresh, so a
+second Stop inside the 300 s also ends there. Both marker forms stay accepted, with the same last-line rule. The
+Waiting rule in the autopilot skill names the command.
+
+**Guard binding.** While a run is active, the guard refuses `devteam autopilot wait` (any shell call naming it, also
+chained) when the payload's own session id is missing or is not the run's `session_id`, and when the payload marks a
+sub-agent call, with a `[DEVTEAM:AUTOPILOT] Refused:` message and no log entry. What marks a sub-agent, per provider
+(from this repository's fixtures and the task-board normalizer): Claude Code and Codex send `agent_id`, and Codex keeps
+the parent's `session_id` (the captured Codex 0.160 `PreToolUse` fixture carries it, with `agent_type`); opencode
+sends a child session, so its `sessionID` differs from the run's, and `parent_id`. `agent_type` alone is not a
+sub-agent mark: a main session started under `--agent` or a default agent (`orchestrator_default`) carries it in
+every payload. The call is found with the parser the always-on check uses, so an option that takes a value word
+(`--client-schemas s.json`) before or after `autopilot` does not hide it; if that parse fails, a call that names
+`wait` is refused and every other call passes. Known limits: a
+provider or version whose payload carries none of those fields cannot be told from the main session's, so a
+sub-agent of it is bound to the session id alone; a call the guard does not read as `devteam autopilot wait` (a
+script, a built command line; the guard is best effort, section 14) is not bound; and a stray signal can only let one
+Stop end, for at most five minutes, never keep a run going.
+
+**Why.** The Claude desktop app renders both marker forms as visible text, so no Markdown form is invisible in every
+chat. A command leaves nothing in the message. It stays a signal that can only let a session stop: it cannot keep one
+going, and a stale one expires. Binding it in the guard keeps another session or a sub-agent from ending the main
+session's turn.
+
+**Sections touched.** Sections 4 (the Stop continuation), 10 (the Continue-after-Stop row), 14 (the guard's limits),
+15 (the waiting marker) and 16 (the lock-free path).
 
 ## Consequences
 
