@@ -28,6 +28,8 @@ A secret value may be stored by reference instead of in the file (ADR-0053): the
 
 Two flat top-level keys are settings, not credentials: `work_feedback_active` and `work_feedback_interval_minutes`, consumed by `skills/shared/work-feedback/SKILL.md`.
 
+Credentials of a test account for local or staging testing, whether the user supplied them or one was created for the task, belong in a group of this file, stored by the user per the last row of § 3b (the `devteam qa auth` row lists the group's fields), never in a scratchpad, session or temporary file the system may delete.
+
 Strip the `$`-prefixed keys before using an object as connection data. Treat any other key as valid; never reject, rename or remove user structure.
 
 ## How to Use
