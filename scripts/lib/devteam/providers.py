@@ -9,6 +9,7 @@ pointed somewhere new.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import shutil
@@ -632,6 +633,71 @@ def codex_hook_matchers(project_root, event):
         if isinstance(group, dict) and isinstance(group.get("hooks"), list) and any(
             isinstance(hook, dict) and CODEX_HOOKS_MARKER in str(hook.get("statusMessage") or "") for hook in group["hooks"])
     ]
+
+
+def _codex_matchers_of(version_dir):
+    """The ``MATCHERS`` dict of ``<version_dir>/scripts/lib/codex_hooks_merge.py`` (``None``: missing or unparsable).
+
+    Read as a literal, so none of that file's code runs: it is the copy ``devteam sync`` runs for the
+    version the project resolves to, which is not necessarily the running CLI's.
+    """
+    try:
+        tree = ast.parse((Path(version_dir) / "scripts" / "lib" / "codex_hooks_merge.py").read_text(encoding="utf-8"))
+    except (OSError, ValueError, SyntaxError, RecursionError):
+        return None
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "MATCHERS" for t in node.targets):
+            try:
+                value = ast.literal_eval(node.value)
+            except (ValueError, SyntaxError, RecursionError):
+                return None
+            return value if isinstance(value, dict) else None
+    return None
+
+
+def codex_stale_matchers(project_root, version_dir):
+    """Managed Codex groups whose matcher differs from the one that version's installer writes.
+
+    ``[{"event", "matcher", "expected"}]``; ``[]`` when none, or a file is unreadable. The installer
+    rewrites managed groups wholesale, so every difference is one ``devteam sync`` fixes. A missing
+    matcher, ``""`` and ``"*"`` are the same to Codex (every tool call) and are not told apart.
+    """
+    matchers = _codex_matchers_of(version_dir)
+    if matchers is None:
+        return []
+    stale = []
+    for event in CODEX_MANAGED_EVENTS:
+        # An event with no entry gets "*", as `managed_groups` in codex_hooks_merge.py writes it.
+        expected = matchers.get(event, "*")
+        for matcher in codex_hook_matchers(project_root, event):
+            if _codex_all(matcher) and _codex_all(expected):
+                continue
+            if matcher != expected:
+                stale.append({"event": event, "matcher": matcher, "expected": expected})
+    return stale
+
+
+def _codex_all(matcher):
+    return matcher in (None, "", "*")
+
+
+def opencode_plugin_drift(project_root, version_dir):
+    """True when the project's opencode plugin differs from the version's copy, False when equal.
+
+    ``None`` when either file is missing or unreadable, or the project's copy is not a regular file
+    (a symlink, FIFO or device is never read); a missing plugin is reported elsewhere.
+    """
+    copy_path = Path(project_root) / OPENCODE_PLUGIN_FILE
+    source_path = Path(version_dir) / "opencode" / "plugin" / "dev-team-agents.ts"
+    try:
+        copy_stat = os.lstat(str(copy_path))
+        if not stat.S_ISREG(copy_stat.st_mode):
+            return None
+        if copy_stat.st_size != source_path.stat().st_size:
+            return True
+        return copy_path.read_bytes() != source_path.read_bytes()
+    except OSError:
+        return None
 
 
 def unwire_opencode_commands(project_root):

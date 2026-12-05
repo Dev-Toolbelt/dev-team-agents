@@ -51,11 +51,19 @@ def _points_into(target, version):
         return False
 
 
+def _shown(matcher):
+    """A matcher read from the repository, safe to print: ``None`` as words, else its ``repr`` cut to 200."""
+    if matcher is None:
+        return "no matcher"
+    text = repr(matcher)
+    return text if len(text) <= 200 else text[:200] + "..."
+
+
 def _ask_rule_findings(root, bound, manifest):
     """Whether a write through `integration call` still asks the user, per provider (ADR-0032)."""
     findings = []
     sync_hint = "Run `devteam sync` to write them again."
-    if "claude" in bound and manifest.get("mode") != "vendored":
+    if "claude" in bound or manifest.get("mode") == "vendored":
         missing = hooks.missing_ask_rules(root)
         if missing:
             findings.append(_finding(
@@ -667,11 +675,21 @@ def check_project(project_root):
         )
     bound = manifest.get("providers") or ["claude"]
     settings = root / hooks.SETTINGS_FILE
-    if "claude" in bound and manifest.get("mode") != "vendored":
-        registered = hooks.registered_events(root)
+    if "claude" in bound or manifest.get("mode") == "vendored":
+        try:
+            registered = hooks.registered_events(root)
+        except (EnvError, ValueError, RecursionError) as exc:
+            registered = None
+            findings.append(_finding(
+                WARN, "hooks",
+                "{} cannot be read: {}".format(hooks.SETTINGS_FILE, getattr(exc, "message", None) or "not valid UTF-8 JSON, or nested too deeply"),
+                "Fix the file by hand; dev-team-agents never rewrites a malformed file.",
+            ))
         expected_events = [event for event, _ in hooks.EVENTS]
-        absent = [event for event in expected_events if event not in registered]
-        if absent:
+        absent = [event for event in expected_events if event not in (registered or [])]
+        if registered is None:
+            pass
+        elif absent:
             findings.append(
                 _finding(
                     WARN,
@@ -685,6 +703,23 @@ def check_project(project_root):
             findings.append(
                 _finding(OK, "hooks", "{} dispatchers registered in {}".format(len(expected_events), hooks.SETTINGS_FILE))
             )
+        for stale in hooks.stale_matchers(root):
+            seen = _shown(stale["matcher"])
+            if stale["kind"] == "previous":
+                findings.append(_finding(
+                    WARN, "hooks",
+                    "{} matcher in {} predates this release ({}), so some tool calls never reach its dispatcher".format(
+                        stale["event"], hooks.SETTINGS_FILE, seen),
+                    "Run `devteam sync` — it rewrites the matcher to {}.".format(stale["expected"]),
+                ))
+            else:
+                findings.append(_finding(
+                    WARN, "hooks",
+                    "{} matcher in {} ({}) is not a matcher dev-team-agents ships; `devteam sync` keeps it".format(
+                        stale["event"], hooks.SETTINGS_FILE, seen),
+                    "The matcher dev-team-agents ships is {}. Ignore this warning if the edit is deliberate.".format(
+                        stale["expected"]),
+                ))
     if "codex" in bound:
         present = providers_module.codex_hook_events(root)
         absent = [e for e in providers_module.CODEX_MANAGED_EVENTS if e not in present]
@@ -705,10 +740,31 @@ def check_project(project_root):
                     "{} Codex hook events wired in {}".format(len(present), providers_module.CODEX_HOOKS_FILE),
                 )
             )
+        for stale in providers_module.codex_stale_matchers(root, paths.version_dir(expected_version)):
+            findings.append(
+                _finding(
+                    WARN,
+                    "hooks",
+                    "{} matcher in {} is {} ({} writes {})".format(
+                        stale["event"], providers_module.CODEX_HOOKS_FILE, _shown(stale["matcher"]),
+                        expected_version, stale["expected"]),
+                    "Run `devteam sync` — it re-runs the Codex installer, which rewrites the managed hooks.",
+                )
+            )
     if "opencode" in bound:
         plugin = root / providers_module.OPENCODE_PLUGIN_FILE
         if plugin.exists():
             findings.append(_finding(OK, "hooks", "opencode plugin present at {}".format(providers_module.OPENCODE_PLUGIN_FILE)))
+            if providers_module.opencode_plugin_drift(root, paths.version_dir(expected_version)):
+                findings.append(
+                    _finding(
+                        WARN,
+                        "hooks",
+                        "opencode plugin at {} differs from the copy in {}".format(
+                            providers_module.OPENCODE_PLUGIN_FILE, expected_version),
+                        "Run `devteam sync` — it re-runs the opencode installer, which copies the plugin.",
+                    )
+                )
         else:
             findings.append(
                 _finding(
