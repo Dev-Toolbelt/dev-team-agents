@@ -35,6 +35,8 @@ Decision record: ADR-0092. Base contracts: ADR-0073 (workflow engine, stream, re
 
 **`devteam workflow run <tool> --path <dir> --provider p [--input …] [--option …] [--resume]`** — covers S6, S8, S10, S11
 - Same event stream as ADR-0073 § 2. The `run` line gains `kind` (additive).
+- The `end` line of a tool run gains `written`: the project-relative paths of the artifacts (shown and `show: false`) of every step that ended `done`, which a tool leaves uncommitted; before it, one info `activity` line names them. The record keeps the same list as `written`. A project run carries neither.
+- A tool definition never has a `commit` block; the engine never commits for a tool.
 - Record: `tool-runs/<tool>.json` in the project's machine-local state directory, schema identical to `workflow-run.json`; `repository`, `visibility` and `mode` are `null`.
 - Lock: the project's existing run lock, so `refuse_while_running` (bind, sync, unbind, migrate, upgrade) covers tool runs unchanged.
 - `--resume` continues the tool's own record only.
@@ -47,6 +49,7 @@ Decision record: ADR-0092. Base contracts: ADR-0073 (workflow engine, stream, re
 **Preload API (`app/src/shared/api.ts`)** — covers S1–S9
 - `workflowList(kind?: 'project' | 'tool')`.
 - `toolStart(request: ToolRequest): Promise<WorkflowStartAnswer>` and `toolPreflight(request: ToolPreflightRequest): Promise<OperationResult<WorkflowPreflight>>`, where `ToolRequest = { workflow; path; provider; inputs; options }` (no repository, visibility, mode). Main validates that `workflow` is a `kind: tool` name from its last `--kind tool` list before spawning.
+- `WorkflowSnapshot.end` gains optional `written?: readonly string[]`; `WorkflowDefinition` gains optional `kind?: 'project' | 'tool'` (absent from an older CLI).
 - Optional trailing `workflow?: string` on `workflowStatus`, `workflowArtifact`, `revealWorkflowArtifact`, `openWorkflowArtifact`, `copyWorkflowArtifact`, `workflowArtifactPreview`, `saveWorkflowArtifactFile`, forwarded as `--workflow`.
 - `workflowStop`, `workflowSnapshot`, `onWorkflowEvent` unchanged: keyed by project path, which the shared lock keeps unique; `WorkflowSnapshot.workflow` says which definition ran.
 
@@ -69,10 +72,8 @@ CLI errors follow the existing `--json` error envelope and exit codes (`CLAUDE-m
 The app can be built against a stubbed list in parallel with 2.
 
 ### Open Points
-- SEO guide standalone input: briefing files plus a `briefing` step (recommended), or the project's existing `client-briefing` doc only.
-- A re-run over existing output: version the earlier output by changing the unattended defaults of `brief` and `design-system` (recommended), or refuse in preflight with a new `outputs` check.
-- Commit rule: leave uncommitted (recommended), commit without push, or commit and push like the site workflow.
-- Design system input: always a brand image (recommended), or the project's logo kit master when one exists.
+- none
 
 ### Amendment Log
 - 2026-12-04 | software-architect | created | ADR-0092
+- 2026-12-04 | software-architect | open points resolved by the user (see the plan's Status); added `written` on the tool run's `end` line and record, `kind` on definitions in the preload types | the user chose uncommitted output listed at the end of the run
