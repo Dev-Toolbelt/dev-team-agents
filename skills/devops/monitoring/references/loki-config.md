@@ -1,4 +1,30 @@
-# Loki Configuration Reference
+# Loki + Promtail Reference
+
+Loki + Promtail is the low-cost option for log aggregation. Use it alongside Grafana, with or without Prometheus.
+
+## docker-compose.yml additions
+
+```yaml
+  loki:
+    image: grafana/loki:2.9.0
+    volumes:
+      - ./loki.yml:/etc/loki/config.yml:ro
+      - loki_data:/loki
+    command: -config.file=/etc/loki/config.yml
+    restart: unless-stopped
+
+  promtail:
+    image: grafana/promtail:2.9.0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - ./promtail.yml:/etc/promtail/config.yml:ro
+    command: -config.file=/etc/promtail/config.yml
+    restart: unless-stopped
+
+volumes:
+  loki_data:
+```
 
 ## loki.yml — with retention
 
@@ -72,12 +98,21 @@ scrape_configs:
           level:
 ```
 
-## Label cardinality rules
+## Grafana Loki datasource
 
-Labels are indexed in Loki — high-cardinality values cause index bloat and slow queries.
+```yaml
+  - name: Loki
+    type: loki
+    url: http://loki:3100
+    editable: false
+```
 
-| ✅ Use as labels | ❌ Never use as labels |
-|-----------------|----------------------|
-| service, environment, container, level | request_id, user_id, trace_id, session_id, ip_address |
+## Label rules
 
-Put high-cardinality values inside the log line (JSON field), then query with `| json | field = "value"`.
+Labels are indexed in Loki — high-cardinality values cause index bloat and slow queries. Use at most 5 static labels.
+
+| Use as labels | Never use as labels |
+|---------------|---------------------|
+| service, environment, container, level, region | request_id, user_id, trace_id, session_id, ip_address |
+
+Put high-cardinality values inside the log line (JSON field), then filter with `| json | field = "value"`.

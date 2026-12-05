@@ -26,7 +26,9 @@ For full setup details, load the matching reference:
 
 | Stack | Reference |
 |-------|-----------|
-| Prometheus + Grafana (+ Loki) | `references/prometheus-grafana.md` |
+| Prometheus + Grafana | `references/prometheus-grafana.md` |
+| Prometheus base alert rules | `references/prometheus-alerts.md` |
+| Loki + Promtail (logs) | `references/loki-config.md` |
 | AWS CloudWatch | `references/cloudwatch.md` |
 | Datadog | `references/datadog.md` |
 
