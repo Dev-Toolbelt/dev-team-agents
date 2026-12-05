@@ -39,6 +39,13 @@ export function buildToolsCopy(t: Translate) {
         standalone: k('intake.destination.standalone'),
         project: k('intake.destination.project'),
       },
+      moreSettings: k('intake.moreSettings'),
+      openSettingsHint: k('intake.openSettingsHint'),
+      summary: {
+        noProject: k('intake.summary.noProject'),
+        inProject: k('intake.summary.inProject'),
+        noTool: k('intake.summary.noTool'),
+      },
     },
     run: {
       stopTitle: k('run.stopTitle'),

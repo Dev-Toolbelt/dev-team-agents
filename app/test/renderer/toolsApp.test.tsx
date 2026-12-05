@@ -49,6 +49,8 @@ function intakeBridge(preflight: WorkflowPreflight, extra: Partial<DevteamBridge
   });
 }
 
+const openSettings = (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole("button", { name: /More settings/ }));
+
 const bound = [{ id: "p1", path: "/work/acme", name: "Acme" }];
 
 describe("the Tools menu", () => {
@@ -91,7 +93,8 @@ describe("the tool intake", () => {
     const onStarted = vi.fn();
     render(<ToolIntakeScreen {...props} onStarted={onStarted} />);
 
-    expect(screen.getByRole("radio", { name: "No project — generate and download" })).toBeChecked();
+    await openSettings(user);
+    expect(screen.getByRole("radio", { name: "No project, just download" })).toBeChecked();
     expect(screen.queryByLabelText("Project with bind")).not.toBeInTheDocument();
     // No helper paragraph under the Project or AI tool blocks.
     expect(screen.queryByText(/not committed/)).not.toBeInTheDocument();
@@ -99,7 +102,7 @@ describe("the tool intake", () => {
     expect(start).toBeDisabled();
     await waitFor(() => expect(bridge.workflowDetect).toHaveBeenCalledWith(null));
 
-    const files = screen.getByRole("region", { name: "3. Logo references" });
+    const files = screen.getByRole("region", { name: "Logo references" });
     await user.click(within(files).getByRole("button", { name: "Add files…" }));
     await within(files).findByText("mark.png");
     await waitFor(() => expect(start).toBeEnabled());
@@ -117,11 +120,126 @@ describe("the tool intake", () => {
     expect(sent).not.toHaveProperty("path");
   });
 
+  it("[spec:app-tools#S3] puts the files first with no step numbers, then the privacy note, then the folded More settings", async () => {
+    const user = userEvent.setup();
+    installBridge(intakeBridge(passing));
+    render(<ToolIntakeScreen {...props} onStarted={vi.fn()} />);
+    const files = screen.getByRole("region", { name: "Logo references" });
+    const trigger = screen.getByRole("button", { name: /More settings/ });
+    expect(files.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/Add the client files and press Start\./)).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /^\d\. / })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^\d+\./ })).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("radio", { name: "In a project" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "AI tool", level: 3 })).not.toBeInTheDocument();
+    // Summary: no project, and the detected tool.
+    await waitFor(() => expect(trigger).toHaveTextContent(/No project.*Claude/));
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("heading", { name: "AI tool", level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Project (optional)" })).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "In a project" })).toBeInTheDocument();
+  });
+
+  it("[spec:app-tools#S3] opens the settings by itself when no AI tool is usable, and lets the reader close them", async () => {
+    const user = userEvent.setup();
+    const none = detectReport();
+    installBridge(
+      intakeBridge(passing, {
+        workflowDetect: vi.fn(() => Promise.resolve(ok({ ...none, providers: { ...none.providers, installed: [], suggested: null } }))),
+      }),
+    );
+    render(<ToolIntakeScreen {...props} onStarted={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: /More settings/ });
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "true"));
+    expect(trigger).toHaveTextContent(/No AI tool/);
+    expect(trigger).toHaveTextContent(/needs attention/);
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("[spec:app-tools#S3] names the picked project in the summary of the folded settings", async () => {
+    const user = userEvent.setup();
+    installBridge(intakeBridge(passing));
+    render(<ToolIntakeScreen {...props} onStarted={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: /More settings/ });
+    await openSettings(user);
+    await user.click(screen.getByRole("radio", { name: "In a project" }));
+    expect(trigger).toHaveTextContent(/In a project/);
+    await user.selectOptions(screen.getByLabelText("Project with bind"), "/work/acme");
+    await waitFor(() => expect(trigger).toHaveTextContent(/Acme/));
+  });
+
+  it("[spec:app-tools#S3] opens by itself on load when In a project has no project to wait for", () => {
+    installBridge(intakeBridge(passing));
+    render(<ToolIntakeScreen {...props} initialProjectId="nobody" onStarted={vi.fn()} />);
+    expect(screen.getByRole("button", { name: /More settings/ })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("does not open on load while detection is pending, and opens when it finds no AI tool", async () => {
+    const pending = deferred<ReturnType<typeof ok<ReturnType<typeof detectReport>>>>();
+    installBridge(intakeBridge(passing, { workflowDetect: vi.fn(() => pending.promise) }));
+    render(<ToolIntakeScreen {...props} onStarted={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: /More settings/ });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    const none = detectReport();
+    pending.resolve(ok({ ...none, providers: { ...none.providers, installed: [], suggested: null } }));
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "true"));
+  });
+
+  it("[spec:app-tools#S3] opens by itself when a block starts after the reader closed the settings, and again after closing them", async () => {
+    const user = userEvent.setup();
+    const preflight = vi.fn((request: { inputs: Record<string, readonly string[]> }) =>
+      Promise.resolve(ok((request.inputs["logo-reference"]?.length ?? 0) > 0 ? workspaceFailed : passing)),
+    );
+    installBridge(intakeBridge(passing, { toolPreflight: preflight }));
+    render(<ToolIntakeScreen {...props} onStarted={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: /More settings/ });
+    await user.click(trigger);
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    // Adding a file makes the workspace check fail: the closed section opens by itself.
+    await user.click(within(screen.getByRole("region", { name: "Logo references" })).getByRole("button", { name: "Add files…" }));
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "true"));
+    expect(await screen.findByText("The results folder is not writable.")).toBeInTheDocument();
+  });
+
+  it("keeps the attention cue and says where to look once the reader closes a blocked settings panel", async () => {
+    const user = userEvent.setup();
+    const none = detectReport();
+    installBridge(
+      intakeBridge(passing, {
+        workflowDetect: vi.fn(() => Promise.resolve(ok({ ...none, providers: { ...none.providers, installed: [], suggested: null } }))),
+      }),
+    );
+    render(<ToolIntakeScreen {...props} onStarted={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: /More settings/ });
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "true"));
+    expect(screen.getByText(/not ready yet/)).not.toHaveTextContent(/Open More settings/);
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveTextContent(/More settings, needs attention: No project, No AI tool/);
+    expect(screen.getByRole("button", { name: /More settings, needs attention/ })).toBe(trigger);
+    expect(screen.getByText(/not ready yet/)).toHaveTextContent(/not ready yet\. Open More settings to fix it\./);
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  });
+
+  it("orders the files, then the privacy note, then the More settings trigger", () => {
+    installBridge(intakeBridge(passing));
+    render(<ToolIntakeScreen {...props} onStarted={vi.fn()} />);
+    const files = screen.getByRole("region", { name: "Logo references" });
+    const note = screen.getByText("These files are copied into the project and kept out of git.");
+    const trigger = screen.getByRole("button", { name: /More settings/ });
+    expect(files.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(note.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("keeps Start off and shows the failed workspace check with its fix", async () => {
     const user = userEvent.setup();
     installBridge(intakeBridge(workspaceFailed));
     render(<ToolIntakeScreen {...props} onStarted={vi.fn()} />);
-    const files = screen.getByRole("region", { name: "3. Logo references" });
+    const files = screen.getByRole("region", { name: "Logo references" });
     await user.click(within(files).getByRole("button", { name: "Add files…" }));
     expect(await screen.findByText("The results folder is not writable.")).toBeInTheDocument();
     expect(screen.getByText(/Check the permissions/)).toBeInTheDocument();
@@ -133,10 +251,11 @@ describe("the tool intake", () => {
     const bridge = intakeBridge({ ready: true, checks: [{ id: "folder", ok: true, message: "ok", fix: null }] });
     installBridge(bridge);
     render(<ToolIntakeScreen {...props} onStarted={vi.fn()} />);
+    await openSettings(user);
     await user.click(screen.getByRole("radio", { name: "In a project" }));
     await user.selectOptions(screen.getByLabelText("Project with bind"), "/work/acme");
     expect(bridge.offerWorkflowProject).toHaveBeenCalledWith("p1");
-    const files = screen.getByRole("region", { name: "3. Logo references" });
+    const files = screen.getByRole("region", { name: "Logo references" });
     await user.click(within(files).getByRole("button", { name: "Add files…" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Start" })).toBeEnabled());
     expect(bridge.toolPreflight).toHaveBeenLastCalledWith(expect.objectContaining({ destination: "project", path: "/work/acme" }));
@@ -150,10 +269,11 @@ describe("the tool intake", () => {
     installBridge(bridge);
     render(<ToolIntakeScreen {...props} onStarted={vi.fn()} />);
     await waitFor(() => expect(bridge.workflowDetect).toHaveBeenCalledWith(null));
+    await openSettings(user);
     await user.click(screen.getByRole("radio", { name: "In a project" }));
     await user.selectOptions(screen.getByLabelText("Project with bind"), "/work/acme");
     await waitFor(() => expect(bridge.workflowDetect).toHaveBeenLastCalledWith("/work/acme"));
-    await user.click(screen.getByRole("radio", { name: "No project — generate and download" }));
+    await user.click(screen.getByRole("radio", { name: "No project, just download" }));
     await waitFor(() => expect(bridge.workflowDetect).toHaveBeenLastCalledWith(null));
     expect(screen.getByRole("radio", { name: /claude/i })).toBeChecked();
   });
@@ -164,6 +284,7 @@ describe("the tool intake", () => {
     const bridge = intakeBridge(passing, { offerWorkflowProject: vi.fn(() => first.promise) });
     installBridge(bridge);
     render(<ToolIntakeScreen {...props} bound={[...bound, { id: "p2", path: "/work/beta", name: "Beta" }]} onStarted={vi.fn()} />);
+    await openSettings(user);
     await user.click(screen.getByRole("radio", { name: "In a project" }));
     const select = screen.getByLabelText("Project with bind");
     await user.selectOptions(select, "/work/acme");
@@ -177,9 +298,15 @@ describe("the tool intake", () => {
     const bridge = intakeBridge(passing);
     installBridge(bridge);
     render(<ToolIntakeScreen {...props} initialProjectId="p1" onStarted={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: /More settings/ });
+    // The offer is a wait, not a block: the settings stay folded while it resolves and after.
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await openSettings(userEvent.setup());
     expect(screen.getByRole("radio", { name: "In a project" })).toBeChecked();
     await waitFor(() => expect(bridge.offerWorkflowProject).toHaveBeenCalledWith("p1"));
     await waitFor(() => expect(screen.getByLabelText("Project with bind")).toHaveValue("/work/acme"));
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(trigger).toHaveTextContent(/Acme/);
   });
 });
 
@@ -262,10 +389,35 @@ describe("Portuguese", () => {
     expect(screen.getByRole("menuitem", { name: /SEO guide/ })).toBeInTheDocument();
   });
 
-  it("[spec:app-tools#S13] words the intake destination and the run end in Portuguese", () => {
+  it("[spec:app-tools#S13] words the no-tool chip, the hint and the project chip in Portuguese", async () => {
+    const none = detectReport();
+    installBridge(
+      intakeBridge(passing, {
+        workflowDetect: vi.fn(() => Promise.resolve(ok({ ...none, providers: { ...none.providers, installed: [], suggested: null } }))),
+      }),
+    );
+    const user = userEvent.setup();
+    inPt(<ToolIntakeScreen definition={tool()} bound={bound} onBack={vi.fn()} onStarted={vi.fn()} />);
+    const trigger = screen.getByRole("button", { name: /Mais configurações/ });
+    await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "true"));
+    expect(trigger).toHaveTextContent(/Sem projeto/);
+    expect(trigger).toHaveTextContent(/Sem ferramenta de IA/);
+    expect(screen.getByRole("radio", { name: "Sem projeto, só baixar" })).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "Em um projeto" }));
+    expect(trigger).toHaveTextContent(/Em um projeto/);
+    await user.click(trigger);
+    expect(screen.getByText(/ainda não está|ainda não estão/)).toHaveTextContent(/Abra Mais configurações para corrigir\./);
+  });
+
+  it("[spec:app-tools#S13] words the intake destination and the run end in Portuguese", async () => {
+    const user = userEvent.setup();
     installBridge(intakeBridge(passing));
     inPt(<ToolIntakeScreen definition={tool()} bound={bound} onBack={vi.fn()} onStarted={vi.fn()} />);
-    expect(screen.getByRole("radio", { name: "Sem projeto — gerar e baixar" })).toBeChecked();
+    expect(screen.getByRole("button", { name: /Mais configurações/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /Mais configurações/ })).toHaveTextContent(/Sem projeto/);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Mais configurações/ })).toHaveTextContent(/Claude/));
+    await user.click(screen.getByRole("button", { name: /Mais configurações/ }));
+    expect(screen.getByRole("radio", { name: "Sem projeto, só baixar" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Em um projeto" })).toBeInTheDocument();
     expect(screen.getByText("Projeto (opcional)")).toBeInTheDocument();
     cleanup();

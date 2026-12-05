@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { FolderOpen, Loader2, Play } from 'lucide-react';
+import { ChevronDown, CircleAlert, FolderOpen, Loader2, Play, SlidersHorizontal } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { cn } from '@/lib/utils';
 import type { WorkflowDefinition, WorkflowPreflightRequest, WorkflowSnapshot } from '../../shared/api.js';
 import type { Provider } from '../../shared/providers.js';
 import { BackNav } from '../BackNav.js';
@@ -29,6 +31,7 @@ import {
 } from '../newProject/toolIntakeModel.js';
 import { usePreflight } from '../newProject/usePreflight.js';
 import { Problem } from '../Problem.js';
+import { providerChoiceLabel } from '../providers/ProviderIcon.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { toastRefusal } from '../toasts.js';
 import { useToolsCopy } from './copy.js';
@@ -81,6 +84,8 @@ export function ToolIntakeScreen({
   // A project being offered: the select waits for the answer, and only the latest request's answer applies.
   const [offering, setOffering] = useState(false);
   const offerSeq = useRef(0);
+  // Run again from a selected project: until main's answer for it arrives, the missing path is a wait, not a block.
+  const [pendingInitial, setPendingInitial] = useState(initialProjectId !== undefined && bound.some((entry) => entry.id === initialProjectId));
   const preferred = useRef<Provider | null>(initialProvider ?? null);
   const headingRef = useFocusOnMount<HTMLHeadingElement>();
   const projectId = useId();
@@ -100,7 +105,6 @@ export function ToolIntakeScreen({
   const hasOptions = definition.options.length > 0;
   const chosenOptions = toolOptionValues(definition, draft);
   const optionView = hasOptions ? toolOptionsSection(draft, checks) : null;
-  const firstInputNumber = 3 + (hasOptions ? 1 : 0);
   const inputViews = definition.inputs.map((input) => inputSection(input, draft.inputs[input.key] ?? [], checks, toolHasFolder(draft)));
   const unclaimed = checks.checks !== null ? toolUnclaimed(definition, checks.checks) : [];
   const counted = sectionsWaiting([project, tool, ...(optionView !== null ? [optionView] : []), ...inputViews]) + (unclaimed.length > 0 ? 1 : 0);
@@ -109,6 +113,22 @@ export function ToolIntakeScreen({
   if (!preflight.checking) settled.current = counted;
   const waiting = settled.current;
   const request = toolStartRequest(definition, draft);
+
+  // The settings are folded away while they are fine. One that blocks Start opens them, once, as it starts
+  // to block: the reader can close them again afterwards.
+  const toolMissing = draft.provider === null && (detect.phase === 'done' || detect.phase === 'failed');
+  const blocking =
+    project.state === 'problem' ||
+        (draft.destination === 'project' && draft.path === null && !pendingInitial) ||
+    tool.state === 'problem' ||
+    toolMissing ||
+    optionView?.state === 'problem';
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const wasBlocking = useRef(false);
+  useEffect(() => {
+    if (blocking && !wasBlocking.current) setSettingsOpen(true);
+    wasBlocking.current = blocking;
+  }, [blocking]);
 
   // The machine's AI tools: asked with no folder for a standalone run, and for the project's folder once one is chosen.
   const detectPath = draft.destination === 'project' ? draft.path : null;
@@ -155,7 +175,7 @@ export function ToolIntakeScreen({
   useEffect(() => {
     if (initialProjectId === undefined) return;
     const entry = bound.find((candidate) => candidate.id === initialProjectId);
-    if (entry !== undefined) void pickBound(entry.path);
+    if (entry !== undefined) void pickBound(entry.path).finally(() => setPendingInitial(false));
   }, []);
 
   function changePath(path: string) {
@@ -205,6 +225,8 @@ export function ToolIntakeScreen({
     }
   }
 
+  const projectName =
+    draft.path === null ? null : (bound.find((entry) => entry.path === draft.path)?.name ?? (draft.path.split(/[\\/]/).filter(Boolean).at(-1) ?? draft.path));
   const known = draft.path !== null && bound.some((entry) => entry.path === draft.path);
   return (
     <section aria-labelledby="tool-intake-heading" className="mx-auto max-w-3xl space-y-5">
@@ -217,121 +239,10 @@ export function ToolIntakeScreen({
         <p className="text-sm text-muted-foreground">{definition.description ?? TOOLS.intake.intro}</p>
       </header>
 
-      <section aria-labelledby="tool-project-heading" className="space-y-4 rounded-md border p-3">
-        <SectionTitle id="tool-project-heading" number={1} icon="folder" state={project.state}>
-          {TOOLS.intake.sections.project}
-        </SectionTitle>
-        <div className="space-y-2">
-          <Label asChild>
-            <h4 id={destinationId}>{TOOLS.intake.destination.label}</h4>
-          </Label>
-          <RadioGroup
-            aria-labelledby={destinationId}
-            value={draft.destination}
-            disabled={starting}
-            onValueChange={(next) => setDraft((previous) => ({ ...previous, destination: next === 'project' ? 'project' : 'standalone' }))}
-            className="flex flex-wrap items-center gap-4"
-          >
-            {(['standalone', 'project'] as const).map((value) => (
-              <div key={value} className="flex items-center gap-2">
-                <RadioGroupItem id={`tool-destination-${value}`} value={value} />
-                <Label htmlFor={`tool-destination-${value}`}>{TOOLS.intake.destination[value]}</Label>
-              </div>
-            ))}
-          </RadioGroup>
-        </div>
-        {draft.destination === 'project' ? (
-        <div className="space-y-2">
-          <Label htmlFor={projectId}>{TOOLS.intake.project.label}</Label>
-          <div className="flex flex-wrap items-center gap-3">
-            <select
-              id={projectId}
-              className={NATIVE_SELECT_CLASS}
-              value={draft.path ?? ''}
-              disabled={starting || offering}
-              onChange={(event) => void pickBound(event.target.value)}
-            >
-              <option value="" disabled>
-                {TOOLS.intake.project.choose}
-              </option>
-              {bound.map((entry) => (
-                <option key={entry.id} value={entry.path}>
-                  {entry.name}
-                </option>
-              ))}
-              {draft.path !== null && !known ? <option value={draft.path}>{draft.path}</option> : null}
-            </select>
-            <Button type="button" variant="outline" size="sm" disabled={starting || offering} onClick={() => void chooseFolder()}>
-              <FolderOpen aria-hidden="true" />
-              {COPY.intake.folder.choose}
-            </Button>
-          </div>
-          {bound.length === 0 && draft.path === null ? <p className="text-sm text-muted-foreground">{TOOLS.intake.project.none}</p> : null}
-          {draft.path !== null ? (
-            <p className="truncate font-mono text-xs text-muted-foreground" title={draft.path}>
-              {draft.path}
-            </p>
-          ) : null}
-        </div>
-        ) : null}
-        <SectionProblems problems={project.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
-      </section>
-
-      <section aria-labelledby="tool-provider-heading" className="space-y-4 rounded-md border p-3">
-        <SectionTitle id="tool-provider-heading" number={2} icon="tool" state={tool.state}>
-          {TOOLS.intake.sections.tool}
-        </SectionTitle>
-        <div className="space-y-2">
-          <Label asChild>
-            <h4>{COPY.intake.provider.label}</h4>
-          </Label>
-          <ProviderChoice
-            detect={detect}
-            onRetry={() => setDetectAttempt((attempt) => attempt + 1)}
-            value={draft.provider}
-            onChange={(provider) => setDraft((previous) => ({ ...previous, provider }))}
-          />
-        </div>
-        <SectionProblems problems={tool.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
-      </section>
-
-      {optionView !== null ? (
-        <section aria-labelledby="tool-options-heading" className="space-y-4 rounded-md border p-3">
-          <SectionTitle id="tool-options-heading" number={3} icon="options" state={optionView.state}>
-            {COPY.intake.sections.options}
-          </SectionTitle>
-          <p className="text-sm text-muted-foreground">{COPY.intake.options.hint}</p>
-          {definition.options.map((option) => (
-            <div key={option.key} className="space-y-2">
-              {/* The label and each choice are the CLI's own text, drawn as text. */}
-              <Label asChild>
-                <h4 id={'tool-option-' + option.key}>{option.label}</h4>
-              </Label>
-              <RadioGroup
-                aria-labelledby={'tool-option-' + option.key}
-                value={chosenOptions[option.key] ?? option.default}
-                disabled={starting}
-                onValueChange={(next) => setDraft((previous) => ({ ...previous, options: { ...previous.options, [option.key]: next } }))}
-                className="flex flex-wrap items-center gap-4"
-              >
-                {option.choices.map((choice) => (
-                  <div key={choice.value} className="flex items-center gap-2">
-                    <RadioGroupItem id={['tool-option', option.key, choice.value].join('-')} value={choice.value} />
-                    <Label htmlFor={['tool-option', option.key, choice.value].join('-')}>{choice.label}</Label>
-                  </div>
-                ))}
-              </RadioGroup>
-            </div>
-          ))}
-          <SectionProblems problems={optionView.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
-        </section>
-      ) : null}
-
       <div className="space-y-3">
         {definition.inputs.map((input, index) => (
           <InputPicker
             key={input.key}
-            number={firstInputNumber + index}
             workflow={definition.name}
             input={input}
             files={draft.inputs[input.key] ?? []}
@@ -342,8 +253,148 @@ export function ToolIntakeScreen({
             disabled={starting}
           />
         ))}
-        <p className="text-sm">{COPY.intake.privacy}</p>
       </div>
+
+      <p className="text-sm">{COPY.intake.privacy}</p>
+
+      <Collapsible open={settingsOpen} onOpenChange={setSettingsOpen} className={cn('rounded-md border', blocking && 'border-warning')}>
+        <CollapsibleTrigger className="flex w-full flex-wrap items-center gap-2 rounded-md p-3 text-left text-sm font-medium outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <SlidersHorizontal className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span>{TOOLS.intake.moreSettings}</span>
+          {blocking ? (
+            <>
+              <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />
+              <span className="sr-only">, {COPY.intake.status.problem}</span>
+            </>
+          ) : null}
+          <span className="flex flex-wrap items-center gap-1.5 text-xs font-normal">
+            <span className="sr-only">: </span>
+            <span className="rounded-full border px-2 py-0.5 text-muted-foreground">
+              {draft.destination === 'standalone' ? TOOLS.intake.summary.noProject : (projectName ?? TOOLS.intake.summary.inProject)}
+            </span>
+            {draft.provider !== null || toolMissing ? (
+              <span className="sr-only">, </span>
+            ) : null}
+            {draft.provider !== null || toolMissing ? (
+              <span className="rounded-full border px-2 py-0.5 text-muted-foreground">
+                {draft.provider !== null ? providerChoiceLabel(draft.provider) : TOOLS.intake.summary.noTool}
+              </span>
+            ) : null}
+          </span>
+          <ChevronDown className={cn('ml-auto size-4 shrink-0 motion-safe:transition-transform', settingsOpen && 'rotate-180')} aria-hidden="true" />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="space-y-5 px-3 pb-3">
+          <section aria-labelledby="tool-project-heading" className="space-y-4 rounded-md border p-3">
+            <SectionTitle id="tool-project-heading" icon="folder" state={project.state}>
+              {TOOLS.intake.sections.project}
+            </SectionTitle>
+            <div className="space-y-2">
+              <Label asChild>
+                <h4 id={destinationId}>{TOOLS.intake.destination.label}</h4>
+              </Label>
+              <RadioGroup
+                aria-labelledby={destinationId}
+                value={draft.destination}
+                disabled={starting}
+                onValueChange={(next) => setDraft((previous) => ({ ...previous, destination: next === 'project' ? 'project' : 'standalone' }))}
+                className="flex flex-wrap items-center gap-4"
+              >
+                {(['standalone', 'project'] as const).map((value) => (
+                  <div key={value} className="flex items-center gap-2">
+                    <RadioGroupItem id={`tool-destination-${value}`} value={value} />
+                    <Label htmlFor={`tool-destination-${value}`}>{TOOLS.intake.destination[value]}</Label>
+                  </div>
+                ))}
+              </RadioGroup>
+            </div>
+            {draft.destination === 'project' ? (
+              <div className="space-y-2">
+                <Label htmlFor={projectId}>{TOOLS.intake.project.label}</Label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <select
+                    id={projectId}
+                    className={NATIVE_SELECT_CLASS}
+                    value={draft.path ?? ''}
+                    disabled={starting || offering}
+                    onChange={(event) => void pickBound(event.target.value)}
+                  >
+                    <option value="" disabled>
+                      {TOOLS.intake.project.choose}
+                    </option>
+                    {bound.map((entry) => (
+                      <option key={entry.id} value={entry.path}>
+                        {entry.name}
+                      </option>
+                    ))}
+                    {draft.path !== null && !known ? <option value={draft.path}>{draft.path}</option> : null}
+                  </select>
+                  <Button type="button" variant="outline" size="sm" disabled={starting || offering} onClick={() => void chooseFolder()}>
+                    <FolderOpen aria-hidden="true" />
+                    {COPY.intake.folder.choose}
+                  </Button>
+                </div>
+                {bound.length === 0 && draft.path === null ? <p className="text-sm text-muted-foreground">{TOOLS.intake.project.none}</p> : null}
+                {draft.path !== null ? (
+                  <p className="truncate font-mono text-xs text-muted-foreground" title={draft.path}>
+                    {draft.path}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            <SectionProblems problems={project.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
+          </section>
+
+          <section aria-labelledby="tool-provider-heading" className="space-y-4 rounded-md border p-3">
+            <SectionTitle id="tool-provider-heading" icon="tool" state={tool.state}>
+              {TOOLS.intake.sections.tool}
+            </SectionTitle>
+            <div className="space-y-2">
+              <Label asChild>
+                <h4>{COPY.intake.provider.label}</h4>
+              </Label>
+              <ProviderChoice
+                detect={detect}
+                onRetry={() => setDetectAttempt((attempt) => attempt + 1)}
+                value={draft.provider}
+                onChange={(provider) => setDraft((previous) => ({ ...previous, provider }))}
+              />
+            </div>
+            <SectionProblems problems={tool.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
+          </section>
+
+          {optionView !== null ? (
+            <section aria-labelledby="tool-options-heading" className="space-y-4 rounded-md border p-3">
+              <SectionTitle id="tool-options-heading" icon="options" state={optionView.state}>
+                {COPY.intake.sections.options}
+              </SectionTitle>
+              <p className="text-sm text-muted-foreground">{COPY.intake.options.hint}</p>
+              {definition.options.map((option) => (
+                <div key={option.key} className="space-y-2">
+                  {/* The label and each choice are the CLI's own text, drawn as text. */}
+                  <Label asChild>
+                    <h4 id={'tool-option-' + option.key}>{option.label}</h4>
+                  </Label>
+                  <RadioGroup
+                    aria-labelledby={'tool-option-' + option.key}
+                    value={chosenOptions[option.key] ?? option.default}
+                    disabled={starting}
+                    onValueChange={(next) => setDraft((previous) => ({ ...previous, options: { ...previous.options, [option.key]: next } }))}
+                    className="flex flex-wrap items-center gap-4"
+                  >
+                    {option.choices.map((choice) => (
+                      <div key={choice.value} className="flex items-center gap-2">
+                        <RadioGroupItem id={['tool-option', option.key, choice.value].join('-')} value={choice.value} />
+                        <Label htmlFor={['tool-option', option.key, choice.value].join('-')}>{choice.label}</Label>
+                      </div>
+                    ))}
+                  </RadioGroup>
+                </div>
+              ))}
+              <SectionProblems problems={optionView.problems} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
+            </section>
+          ) : null}
+        </CollapsibleContent>
+      </Collapsible>
 
       {/* The checks themselves could not run (no CLI, a refused request): said once, here. */}
       {preflight.result !== null && !preflight.result.ok ? (
@@ -360,7 +411,7 @@ export function ToolIntakeScreen({
       <div className="flex flex-wrap items-center justify-end gap-3 pb-4">
         {/* One line, beside the button: why Start is off. Always mounted, so a change is announced. */}
         <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">
-          {waiting === 0 ? '' : COPY.intake.checks.summary(waiting)}
+          {waiting === 0 ? '' : COPY.intake.checks.summary(waiting) + (blocking && !settingsOpen ? ' ' + TOOLS.intake.openSettingsHint : '')}
         </p>
         <Button type="button" disabled={request === null || !preflight.ready || starting} onClick={() => void start()}>
           {starting ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}

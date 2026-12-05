@@ -32,8 +32,8 @@ export function InputPicker({
 }: {
   workflow: string;
   input: WorkflowInputDefinition;
-  /** Its place among the numbered sections, from 1. */
-  number: number;
+  /** Its place among the numbered sections, from 1; a screen without numbered sections leaves it out. */
+  number?: number | undefined;
   files: readonly WorkflowInputFile[];
   onChange: (files: readonly WorkflowInputFile[]) => void;
   /** Where this section stands and the checks that failed for it. */

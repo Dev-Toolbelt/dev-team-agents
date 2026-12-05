@@ -136,6 +136,7 @@ describe("the Tools button on the Projects screen", () => {
     await waitFor(() => expect(toolsButton).not.toHaveAttribute("aria-disabled", "true"));
     await user.click(toolsButton);
     await user.click(await screen.findByRole("menuitem", { name: /Logo Kit/ }));
+    await user.click(await screen.findByRole("button", { name: /More settings/ }));
     await user.click(await screen.findByRole("radio", { name: /codex/i }));
     await waitFor(() => expect(screen.getByRole("radio", { name: /codex/i })).toBeChecked());
     await addFile(user, "Logo references");
@@ -144,9 +145,12 @@ describe("the Tools button on the Projects screen", () => {
 
     expect(bridge.toolStart).toHaveBeenCalledWith(expect.objectContaining({ destination: "standalone", provider: "codex" }));
     await user.click(await screen.findByRole("button", { name: "Run again" }));
-    expect(await screen.findByRole("radio", { name: "No project — generate and download" })).toBeChecked();
-    // The earlier run's AI tool is preselected again.
-    await waitFor(() => expect(screen.getByRole("radio", { name: /codex/i })).toBeChecked());
+    const settings = await screen.findByRole("button", { name: /More settings/ });
+    // The earlier run's AI tool is preselected again, and the destination is still no project.
+    await waitFor(() => expect(settings).toHaveTextContent(/No project.*codex/i));
+    await user.click(settings);
+    expect(screen.getByRole("radio", { name: "No project, just download" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /codex/i })).toBeChecked();
     expect(screen.queryByRole("button", { name: /Resume/ })).not.toBeInTheDocument();
   });
 });
@@ -158,6 +162,7 @@ describe("the intake checks", () => {
     const bridge = intakeBridge(blocked("folder", "This folder is not a bound project.", "Bind it first from the Projects screen."));
     installBridge(bridge);
     render(intake(tool()));
+    await user.click(screen.getByRole("button", { name: /More settings/ }));
     await user.click(screen.getByRole("radio", { name: "In a project" }));
     await user.click(screen.getByRole("button", { name: /Choose folder|Choose a folder/ }));
     expect(await screen.findByText("This folder is not a bound project.")).toBeInTheDocument();
