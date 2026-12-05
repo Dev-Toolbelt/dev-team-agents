@@ -559,6 +559,17 @@ def machine_project_dir(project_id, machine=None):
     return machine_projects_dir(machine) / project_id
 
 
+#: The folder one standalone tool run writes in lives under this name in the machine subtree
+#: (ADR-0092). It is not a ``MACHINE_LOCAL_RECORDS`` entry: that matcher works on a basename at any
+#: depth, where this is one folder at one place.
+TOOL_OUTPUTS_DIR = "tool-outputs"
+
+
+def tool_outputs_dir(machine=None):
+    """``<machine dir>/tool-outputs/``: a ``<tool>/<run>/`` folder per run with no project."""
+    return machine_dir(machine) / TOOL_OUTPUTS_DIR
+
+
 def locks_dir():
     """Lock files. Machine-local: a lock carries the pid that holds it."""
     return machine_dir() / "locks"

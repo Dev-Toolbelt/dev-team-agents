@@ -29,6 +29,7 @@ Placeholders in a step's ``args`` are documented in the ``_comment`` of each def
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -59,6 +60,10 @@ RUN_FILE = "workflow-run.json"
 #: A standalone tool keeps its own record here, one file per tool, so a project's site run is never overwritten.
 TOOL_RUNS_DIR = "tool-runs"
 KINDS = ("project", "tool")
+#: A run folder's path (the machine's ``tool-outputs/`` root included) may not pass this many characters
+#: on Windows: the deepest file of a kit needs the rest under MAX_PATH (260).
+WINDOWS_ROOT_MARGIN = 150
+GIT_CEILING_ENV = "GIT_CEILING_DIRECTORIES"
 WORKFLOWS_DIR = Path(__file__).resolve().parent / "workflows"
 LOCK_TIMEOUT = 5.0
 #: A document larger than this is reported by path and kind only.
@@ -462,6 +467,73 @@ def is_tool(definition):
     return definition.get("kind", "project") == "tool"
 
 
+# ── the run folder of a run with no project (ADR-0092) ───────────────────────
+
+
+def is_workspace(root):
+    """True for a standalone run folder: two levels below the machine's ``tool-outputs/`` and bound by
+    ``prepare_workspace`` (it holds ``project.json``). The one answer every check asks."""
+    try:
+        machine = paths.known_machine_dir()
+        if machine is None:
+            return False
+        base = os.path.realpath(str(machine / paths.TOOL_OUTPUTS_DIR))
+        real = os.path.realpath(str(root))
+        if os.path.dirname(os.path.dirname(real)) != base:
+            return False
+        return os.path.isfile(str(project.project_file(Path(real))))
+    except (OSError, ValueError, DevteamError):
+        return False
+
+
+def git_ceiling(root):
+    """``GIT_CEILING_DIRECTORIES`` for a run folder (its parent), else ``None``: an enclosing repository
+    (a store under a versioned home) is never found from inside it."""
+    return str(Path(os.path.realpath(str(root))).parent) if is_workspace(root) else None
+
+
+@contextlib.contextmanager
+def _ceiling(root, workspace):
+    """The engine's own git calls stop at the run folder's parent while a workspace run is in flight."""
+    if not workspace:
+        yield
+        return
+    previous = os.environ.get(GIT_CEILING_ENV)
+    parent = str(Path(os.path.realpath(str(root))).parent)
+    os.environ[GIT_CEILING_ENV] = parent + (os.pathsep + previous if previous else "")
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(GIT_CEILING_ENV, None)
+        else:
+            os.environ[GIT_CEILING_ENV] = previous
+
+
+def _is_windows():
+    return sys.platform == "win32"
+
+
+def create_run_folder(tool):
+    """A new ``tool-outputs/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/``, made with an exclusive ``mkdir`` (owner only).
+
+    The only place a run folder's name is chosen; nothing a client passes reaches it. ``tool`` is a
+    definition name (``_NAME``), so it is one path segment.
+    """
+    if not _NAME.match(tool):
+        raise UsageError("not a tool name: {!r}".format(tool))
+    base = paths.tool_outputs_dir() / tool
+    jsonio.ensure_dir(base)
+    for _ in range(16):
+        folder = base / "{}-{}".format(time.strftime("%Y%m%d-%H%M%S"), secrets.token_hex(2))
+        try:
+            os.mkdir(str(folder), 0o700)
+        except FileExistsError:
+            continue
+        return Path(os.path.realpath(str(folder)))
+    raise ConflictError("could not create a new run folder under {}".format(base))
+
+
 def doc_relative_path(root, key):
     return docs_root.doc_path(str(root), key)
 
@@ -621,6 +693,8 @@ def _is_this_project(root, name):
 
 def _folder_check(root, name):
     root = Path(root)
+    if is_workspace(root):
+        return _workspace_refusal(root)
     if root.exists() and not root.is_dir():
         return _check("folder", False, "{} is not a folder".format(root), "Choose a folder, not a file.")
     if root.is_dir():
@@ -645,14 +719,38 @@ def _refuse_repository_flags(definition, repository, visibility, mode):
                          hint="A tool runs in a project that is already bound; it has no repository.")
 
 
+def _workspace_refusal(root):
+    return _check("folder", False, "{} is the run folder of a run with no project".format(root),
+                  "Run the tool with no project instead.")
+
+
 def _tool_folder_check(root):
     root = Path(root)
     fix = "Bind it first: `devteam bind {}`".format(root)
     if not root.is_dir():
         return _check("folder", False, "{} is not a folder".format(root), fix)
+    if is_workspace(root):
+        return _workspace_refusal(root)
     if not _is_bound(root):
         return _check("folder", False, "{} is not a project bound on this machine".format(root), fix)
     return _check("folder", True, "{} is a bound project".format(root))
+
+
+def _workspace_check():
+    """The root of the run folders can be created and written; writes nothing."""
+    base = paths.tool_outputs_dir()
+    if _is_windows() and len(str(base)) > WINDOWS_ROOT_MARGIN:
+        return _check("workspace", False,
+                      "{} is longer than {} characters, too long for a kit's deepest file".format(
+                          base, WINDOWS_ROOT_MARGIN),
+                      "Set `DEVTEAM_HOME` to a shorter folder")
+    probe = base
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    if not probe.is_dir() or not os.access(str(probe), os.W_OK):
+        return _check("workspace", False, "{} cannot be created or written".format(base),
+                      "Make {} writable, or set `DEVTEAM_HOME` to a folder you can write to.".format(probe))
+    return _check("workspace", True, "{} can hold the run folders.".format(base))
 
 
 def _idle_check(root):
@@ -694,21 +792,32 @@ def _git_check(root):
 
 
 def preflight(root, name, provider=None, repository=None, visibility=None, inputs=None, seams=None,
-              skip_inputs=False, mode=None, options=None):
+              skip_inputs=False, mode=None, options=None, standalone=False):
     """The checks a run needs; writes nothing. ``ready`` is true only when every check is ok.
 
     A tool (``kind: tool``) runs in a project already bound on this machine: its checks are ``folder``,
     ``idle``, the inputs, ``options``, ``provider``, ``provider-auth``, ``provider-bound``, ``core`` and
     ``git``, and a repository, visibility or bind mode is refused.
+
+    ``standalone`` (a tool only, ``root`` ignored) is the run with no project: ``workspace``, the inputs,
+    ``options``, ``provider``, ``provider-auth`` and ``core``. The run folder does not exist yet, so the
+    checks that need a folder, a run lock, a bound provider or a repository are not asked.
     """
     seams = seams or default_seams()
     definition = load_definition(name)
     tool = is_tool(definition)
+    if standalone and not tool:
+        raise UsageError("{} is a project workflow and cannot run with no project".format(name),
+                         hint="Only tools run with --standalone.")
     if tool:
         _refuse_repository_flags(definition, repository, visibility, mode)
     visibility = visibility or "private"
-    ctx = Context(root, provider, repository, visibility, RunRecord(root), definition, inputs, mode or DEFAULT_MODE)
-    checks = [_tool_folder_check(root), _idle_check(root)] if tool else [_folder_check(root, name)]
+    ctx = None if standalone else Context(
+        root, provider, repository, visibility, RunRecord(root), definition, inputs, mode or DEFAULT_MODE)
+    if standalone:
+        checks = [_workspace_check()]
+    else:
+        checks = [_tool_folder_check(root), _idle_check(root)] if tool else [_folder_check(root, name)]
     if not skip_inputs:
         checks.extend(seams.inputs.check(definition, inputs or {}))
     if definition.get("options") or options:
@@ -736,18 +845,19 @@ def preflight(root, name, provider=None, repository=None, visibility=None, input
             check = _check("provider-auth", signed["ok"] is not False, signed["message"], signed.get("fix"))
             check["command"] = signed.get("command")
             checks.append(check)
-    if tool and provider:
+    if tool and provider and not standalone:
         checks.append(_provider_bound_check(root, provider))
     commands = [s["command"] for s in definition["steps"] if s["kind"] == "command"]
     if commands:
         # The session loads its commands from the installed core, which may be older than this
         # code: found here, before a repository exists, instead of at the first agent step.
-        core = seams.headless.unattended_support(commands, root=root)
+        core = seams.headless.unattended_support(commands, root=None if standalone else root)
         check = _check("core", core["ok"], core["message"], core.get("fix"))
         check["command"] = core.get("command")
         checks.append(check)
     if tool:
-        checks.append(_git_check(root))
+        if not standalone:
+            checks.append(_git_check(root))
         return {"workflow": name, "ready": all(c["ok"] for c in checks), "checks": checks}
     if not repository or not _REPOSITORY.match(repository):
         checks.append(_check("repository", False, "The repository must be written owner/name.",
@@ -984,7 +1094,7 @@ def refuse_while_running(root, action):
 
 
 def run(root, name, provider, repository, visibility=None, inputs=None, resume=False, emit=None,
-        should_stop=None, watch_stdin=True, seams=None, mode=None, options=None):
+        should_stop=None, watch_stdin=True, seams=None, mode=None, options=None, standalone=False):
     """Run the workflow; returns ``{"reason", "failed_step", "run_id"}``.
 
     Raises ``UsageError`` before the first event when a preflight check fails and ``ConflictError``
@@ -996,14 +1106,39 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
     ``bind.MODES`` is a ``UsageError`` before any step runs. ``options`` (``{key: value}``) are
     resolved against the definition's defaults on a new run; a resumed run keeps its stored values
     and one warn ``activity`` says so when different ones were given (ADR-0086 § 2).
+
+    ``standalone`` (a tool, ``root`` is ``None``) is the run with no project (ADR-0092): the standalone
+    checks run first and nothing is created when one fails; then a new run folder is made and prepared.
+    A run folder is reopened only with ``resume`` and ``root`` set to it.
     """
     seams = seams or default_seams()
     emit = emit or (lambda event: None)
     definition = load_definition(name)
-    if is_tool(definition):
+    tool = is_tool(definition)
+    if tool:
         _refuse_repository_flags(definition, repository, visibility, mode)
     visibility = visibility or "private"
-    root = Path(root).resolve()
+    checked = False
+    if standalone:
+        if not tool:
+            raise UsageError("{} is a project workflow and cannot run with no project".format(name),
+                             hint="Only tools run with --standalone.")
+        if root is not None or resume:
+            raise UsageError("--standalone starts a new run folder",
+                             hint="Resume a run folder with --path <run folder> --resume instead.")
+        report = preflight(None, name, provider, None, None, inputs, seams, options=options, standalone=True)
+        if not report["ready"]:
+            failing = [c for c in report["checks"] if not c["ok"]]
+            raise UsageError("the workflow cannot start: {}".format(failing[0]["message"]),
+                             hint=failing[0].get("fix"), details={"checks": report["checks"]})
+        root = create_run_folder(name)
+        workspace, checked = True, True
+    else:
+        root = Path(root).resolve()
+        workspace = is_workspace(root)
+        if workspace and not (resume and tool):
+            raise UsageError("{} is the run folder of a run with no project".format(root),
+                             hint="Reopen it with `devteam workflow run <tool> --path <run folder> --resume`.")
     held = lock.store_lock(run_lock_name(root), timeout=0)
     try:
         held.acquire()
@@ -1013,14 +1148,15 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
             hint="Wait for it to finish, or stop it, before starting another.",
         ) from exc
     try:
-        return _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop,
-                           watch_stdin, seams, mode, options)
+        with _ceiling(root, workspace):
+            return _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop,
+                               watch_stdin, seams, mode, options, workspace=workspace, checked=checked)
     finally:
         held.release()
 
 
 def _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop, watch_stdin,
-                seams, mode=None, options=None):
+                seams, mode=None, options=None, workspace=False, checked=False):
     definition = load_definition(name)
     tool = is_tool(definition)
     if should_stop is None:
@@ -1069,8 +1205,9 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             resolve_options(definition, options)  # a bad key or value is refused, resumed or not
         options_kept = bool(options) and any(stored.data["options"].get(k) != v for k, v in options.items())
         options = stored.data["options"]
-    report = preflight(root, name, provider, None if tool else repository, None if tool else visibility, inputs, seams,
-                       skip_inputs=resuming and bool(stored.data.get("inputs")), mode=mode, options=options)
+    report = {"ready": True} if checked else preflight(
+        root, name, provider, None if tool else repository, None if tool else visibility, inputs, seams,
+        skip_inputs=resuming and bool(stored.data.get("inputs")), mode=mode, options=options, standalone=workspace)
     if not report["ready"]:
         failing = [c for c in report["checks"] if not c["ok"]]
         raise UsageError(
@@ -1123,6 +1260,8 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
                "steps": [_step_view(s) for s in data["steps"]]}
     if tool:
         started["kind"] = "tool"
+        started["destination"] = "standalone" if workspace else "project"
+        started["path"] = os.path.realpath(str(root))
     emit(started)
     if mode_locked:
         emit({"event": "activity", "level": "warn",
@@ -1151,6 +1290,19 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
                   "message": "Written, not committed: {}".format(", ".join(written))})
         emit(ending)
         return {"reason": reason, "failed_step": failed_step, "run_id": data["run_id"]}
+
+    if workspace:
+        # Before the first step, at every start and resume; a failure is a failed start, not a failed step.
+        prepare = getattr(seams, "prepare_workspace", None) or bind_module.prepare_workspace
+        emit({"event": "activity", "level": "info",
+              "message": "Preparing {} in the run folder".format(data["provider"])})
+        try:
+            prepare(root, data["provider"])
+        except Exception as exc:  # noqa: BLE001 - whatever the bind raised ends the start, never a traceback
+            reason = exc.message if isinstance(exc, DevteamError) else "unexpected {}".format(type(exc).__name__)
+            emit({"event": "activity", "level": "error",
+                  "message": "The run folder could not be prepared: {}".format(reason)})
+            return finish("failed")
 
     scratch_tracked_warned = []
 
@@ -1986,7 +2138,7 @@ def _zip_entry(zf, arcname):
     return zf.open(info, "w")
 
 
-def _zip_walk(directory, prefix, depth, zf, copy, seen):
+def _zip_walk(directory, prefix, depth, sink, copy, seen):
     for name in directory.names():
         if name.startswith("."):
             continue
@@ -2002,7 +2154,7 @@ def _zip_walk(directory, prefix, depth, zf, copy, seen):
             except OSError:
                 continue
             try:
-                _zip_walk(sub, "{}{}/".format(prefix, name), depth + 1, zf, copy, seen)
+                _zip_walk(sub, "{}{}/".format(prefix, name), depth + 1, sink, copy, seen)
             finally:
                 sub.close()
             continue
@@ -2034,8 +2186,38 @@ def _zip_walk(directory, prefix, depth, zf, copy, seen):
             continue
         seen[key] = rel
         copy.files += 1
+        sink(rel, data)
+
+
+def _zip_sink(zf):
+    def sink(rel, data):
         with _zip_entry(zf, rel) as entry:
             entry.write(data)
+    return sink
+
+
+def _export_vet(root, commit):
+    """``(scan, vet)``: what leaves the project in a download gets the checks the kit commit applies.
+
+    The working files may have changed since that commit, and the user may send the zip on to a client.
+    The caller closes ``scan``.
+    """
+    checks = default_seams().project_step
+    scan = checks.BytesScan(root)
+
+    def vet(file_name, data):
+        if Path(file_name).suffix.lower() == ".svg" and checks.svg_problem(data):
+            return "is an SVG with {}".format(checks.svg_problem(data))
+        if checks.image_problem(Path(file_name).suffix.lower().lstrip("."), data):
+            return checks.image_problem(Path(file_name).suffix.lower().lstrip("."), data)
+        if Path(file_name).suffix.lower() == ".webmanifest" and checks.webmanifest_problem(data):
+            return "is a web manifest with {}".format(checks.webmanifest_problem(data))
+        problem = checks.file_problem(file_name, data, commit["html"]) if commit.get("html") else None
+        if problem:
+            return "is a file with {}".format(problem)
+        return "was flagged by the secret scan" if scan.flags(file_name, data) else None
+
+    return scan, vet
 
 
 def export(root, step_id, to, key=None, file=None, overwrite=False, workflow_name=None):
@@ -2067,22 +2249,7 @@ def export(root, step_id, to, key=None, file=None, overwrite=False, workflow_nam
         raise UsageError("--file must be the name of a file directly inside the folder")
     commit = step.get("commit") or {}
     parent, name = _check_destination(root, to, overwrite)
-    # What leaves the project in a download gets the checks the kit commit applies: the working
-    # files may have changed since that commit, and the user may send the zip on to a client.
-    checks = default_seams().project_step
-    scan = checks.BytesScan(root)
-
-    def vet(file_name, data):
-        if Path(file_name).suffix.lower() == ".svg" and checks.svg_problem(data):
-            return "is an SVG with {}".format(checks.svg_problem(data))
-        if checks.image_problem(Path(file_name).suffix.lower().lstrip("."), data):
-            return checks.image_problem(Path(file_name).suffix.lower().lstrip("."), data)
-        if Path(file_name).suffix.lower() == ".webmanifest" and checks.webmanifest_problem(data):
-            return "is a web manifest with {}".format(checks.webmanifest_problem(data))
-        problem = checks.file_problem(file_name, data, commit["html"]) if commit.get("html") else None
-        if problem:
-            return "is a file with {}".format(problem)
-        return "was flagged by the secret scan" if scan.flags(file_name, data) else None
+    scan, vet = _export_vet(root, commit)
 
     copy = _Copy(frozenset(commit.get("extensions") or EXPORT_EXTENSIONS),
                  commit.get("max_file_bytes") or EXPORT_FILE_BYTES, vet)
@@ -2107,7 +2274,7 @@ def export(root, step_id, to, key=None, file=None, overwrite=False, workflow_nam
                 out.write(data)
             else:
                 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
-                    _zip_walk(directory, "{}/".format(base.name), 0, zf, copy, {})
+                    _zip_walk(directory, "{}/".format(base.name), 0, _zip_sink(zf), copy, {})
                 if not copy.files:
                     raise UsageError("{} holds no files to export".format(rel))
         target.publish(overwrite)
@@ -2119,7 +2286,199 @@ def export(root, step_id, to, key=None, file=None, overwrite=False, workflow_nam
             "bytes": copy.total, "archive": file is None, "skipped": copy.skipped}
 
 
+class _OutDir:
+    """A new folder, made with an exclusive ``mkdir`` inside an existing one, that files are written into
+    through directory handles (POSIX), so nothing swapped on the path afterwards redirects a write."""
+
+    def __init__(self, parent_path, name):
+        self.path = os.path.join(parent_path, name)
+        self.fds = {}
+        self.names = set()
+        if _USE_FD:
+            parent = os.open(parent_path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0))
+            try:
+                os.mkdir(name, 0o755, dir_fd=parent)
+                self.fds[()] = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
+            finally:
+                os.close(parent)
+        else:
+            os.mkdir(self.path)
+
+    def _folder(self, parts):
+        if not _USE_FD:
+            full = os.path.join(self.path, *parts)
+            os.makedirs(full, exist_ok=True)
+            return full
+        key = tuple(parts)
+        if key not in self.fds:
+            above = self._folder(parts[:-1])
+            try:
+                os.mkdir(parts[-1], 0o755, dir_fd=above)
+            except FileExistsError:
+                pass
+            self.fds[key] = os.open(parts[-1], os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=above)
+        return self.fds[key]
+
+    def write(self, rel, data):
+        parts = rel.split("/")
+        folder = self._folder(parts[:-1])
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        if _USE_FD:
+            fd = os.open(parts[-1], flags, 0o644, dir_fd=folder)
+        else:
+            fd = os.open(os.path.join(folder, parts[-1]), flags, 0o644)
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+
+    def close(self):
+        for fd in self.fds.values():
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        self.fds = {}
+
+
+def _written_entries(root, data):
+    """The record's ``written`` list as a list of safe, run-relative posix paths (anything else is dropped)."""
+    listed = data.get("written")
+    if not isinstance(listed, list):
+        raise UsageError("this run has no list of written files",
+                         hint="--written exports the results of a tool run.")
+    found = []
+    for rel in listed:
+        if not isinstance(rel, str) or not rel or rel.startswith("/") or "\\" in rel:
+            continue
+        parts = rel.split("/")
+        if any(p in ("", ".", "..") or p.startswith(".") or not _exportable_name(p) for p in parts):
+            continue
+        if not _inside_real(root, Path(root) / rel) or rel in found:
+            continue
+        found.append(rel)
+    return found
+
+
+def _walk_written(root, rel, sink, copy, seen):
+    """Hand ``sink`` the files of one written path (a file, or a folder walked like a kit), links never followed."""
+    parts = rel.split("/")
+    directory = _open_directory(str(root))
+    if directory is None:
+        return
+    try:
+        for part in parts[:-1]:
+            nxt = directory.child(part)
+            directory.close()
+            directory = nxt
+        info = directory.lstat(parts[-1])
+        if stat.S_ISDIR(info.st_mode):
+            sub = directory.child(parts[-1])
+            try:
+                _zip_walk(sub, rel + "/", 0, sink, copy, seen)
+            finally:
+                sub.close()
+            return
+        if not stat.S_ISREG(info.st_mode):
+            return
+        if not copy.allows(parts[-1], info.st_size):
+            copy.skipped += 1
+            return
+        opened = directory.open_file(parts[-1])
+        if opened is None:
+            return
+        fd, fstat = opened
+        if not copy.allows(parts[-1], fstat.st_size):
+            os.close(fd)
+            copy.skipped += 1
+            return
+        key = unicodedata.normalize("NFC", rel).casefold()
+        if key in seen:
+            os.close(fd)
+            return
+        if copy.files >= MAX_EXPORT_FILES:
+            os.close(fd)
+            raise UsageError("the run holds more than {} files".format(MAX_EXPORT_FILES))
+        data = copy.read(fd, rel)
+        if data is None:
+            copy.skipped += 1
+            return
+        seen[key] = rel
+        copy.files += 1
+        sink(rel, data)
+    except OSError:
+        return
+    finally:
+        if directory is not None:
+            directory.close()
+
+
+def export_written(root, to=None, to_dir=None, overwrite=False, workflow_name=None):
+    """Export a tool run's results: exactly the record's ``written`` list (ADR-0092).
+
+    ``to`` is a zip (entries under their run-relative paths); ``to_dir`` is an existing folder in which a
+    new ``<tool>-<run folder name>/`` is made and nothing is ever replaced. Each file passes the checks
+    ``export`` applies; one that fails is left out and counted in ``skipped``. Both destinations are refused
+    inside the run's folder and the devteam store.
+    """
+    root = Path(os.path.realpath(str(root)))
+    if (to is None) == (to_dir is None):
+        raise UsageError("--written needs exactly one of --to and --to-dir")
+    record = _selected_record(root, workflow_name)
+    if record.data is None:
+        raise UsageError("no workflow run is recorded for this folder", hint="devteam workflow run")
+    entries = _written_entries(root, record.data)
+    tool = record.data.get("workflow")
+    scan, vet = _export_vet(root, {})
+    copy = _Copy(frozenset(EXPORT_EXTENSIONS), EXPORT_FILE_BYTES, vet)
+    seen = {}
+    try:
+        if to is not None:
+            parent, name = _check_destination(root, to, overwrite)
+            target = _Target(parent, name)
+            try:
+                with target.create_temp() as out:
+                    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+                        sink = _zip_sink(zf)
+                        for rel in entries:
+                            _walk_written(root, rel, sink, copy, seen)
+                    if not copy.files:
+                        raise UsageError("the run has no files to export")
+                target.publish(overwrite)
+            finally:
+                target.close()
+            where = os.path.join(parent, name)
+        else:
+            if not isinstance(to_dir, str) or not os.path.isabs(to_dir) or not os.path.isdir(to_dir):
+                raise UsageError("--to-dir must be the absolute path of an existing folder")
+            parent = os.path.realpath(to_dir)
+            if _refused_location(parent, _forbidden_roots(root)):
+                raise UsageError("refusing to write inside {}".format(_refused_location(parent, _forbidden_roots(root))),
+                                 hint="Choose a folder outside the run folder and the devteam store.")
+            name = "{}-{}".format(tool, root.name)
+            try:
+                out = _OutDir(parent, name)
+            except FileExistsError:
+                raise ConflictError("{} already exists".format(os.path.join(parent, name)),
+                                    hint="Nothing was written; choose another folder or rename the existing one.")
+            try:
+                for rel in entries:
+                    _walk_written(root, rel, out.write, copy, seen)
+                if not copy.files:
+                    raise UsageError("the run has no files to export")
+            except BaseException:
+                out.close()
+                shutil.rmtree(out.path, ignore_errors=True)  # the folder this call just made, never an older one
+                raise
+            finally:
+                out.close()
+            where = out.path
+    finally:
+        scan.close()
+    return {"to": where, "files": copy.files, "bytes": copy.total, "archive": to is not None,
+            "skipped": copy.skipped}
+
+
 __all__ = [
-    "Context", "RunRecord", "StopFlag", "artifact", "default_seams", "expand_args", "export", "list_workflows",
+    "Context", "RunRecord", "StopFlag", "artifact", "default_seams", "expand_args", "export", "export_written",
+    "is_workspace", "list_workflows",
     "load_definition", "preflight", "run", "status",
 ]

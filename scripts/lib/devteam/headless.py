@@ -336,6 +336,13 @@ def build_argv(provider, command, args, profile=None, table=None, cwd=None):
     return argv, notes
 
 
+def _git_ceiling(cwd):
+    """``GIT_CEILING_DIRECTORIES`` for a standalone run folder (ADR-0092), else ``None``."""
+    from . import workflow
+
+    return workflow.git_ceiling(cwd)
+
+
 def child_env(entry=None):
     prefixes = list(_ENV_PREFIXES)
     for flag, extra in _CLOUD_ENV:
@@ -955,7 +962,11 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
     run.activity("Running %s on %s" % (command, provider))
 
     try:
-        proc = (spawn or _spawn_process)(argv, cwd, child_env(entry))
+        env = child_env(entry)
+        ceiling = _git_ceiling(cwd)
+        if ceiling:
+            env["GIT_CEILING_DIRECTORIES"] = ceiling
+        proc = (spawn or _spawn_process)(argv, cwd, env)
     except OSError:
         return {"status": "failed", "message": "The step failed: the tool could not be started."}
 
