@@ -2218,8 +2218,11 @@ export interface DevteamBridge {
    * The answer carries the folder main accepted.
    */
   readonly offerWorkflowProject: (projectId: string) => Promise<OperationResult<{ readonly path: string }>>;
-  /** `detect` for a folder `chooseWorkflowFolder` returned: the AI tools found on this machine. */
-  readonly workflowDetect: (projectPath: string) => Promise<OperationResult<DetectReport>>;
+  /**
+   * `detect` for a folder `chooseWorkflowFolder` returned: the AI tools found on this machine. `null`
+   * asks for the tools alone, for a standalone tool run that has no folder yet (ADR-0092).
+   */
+  readonly workflowDetect: (projectPath: string | null) => Promise<OperationResult<DetectReport>>;
   /** `workflow preflight`: what stops Start from being enabled, with the fix for each. May be asked before the form is complete. */
   readonly workflowPreflight: (request: WorkflowPreflightRequest) => Promise<OperationResult<WorkflowPreflight>>;
   /** Starts the run and returns its first snapshot; refused while that folder already has a run. */

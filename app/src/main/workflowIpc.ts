@@ -867,11 +867,12 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     // The tools on this machine, for a folder this flow's own picker handed back. `detectProject`
     // answers the same question for the bind flow and checks that flow's folders, not these.
     workflowDetect: async (projectPath) => {
-      const folder = pickedFolderOf(projectPath);
+      // No folder asks for the machine's AI tools alone: a standalone tool run has none to name (ADR-0092).
+      const folder = projectPath === null ? undefined : pickedFolderOf(projectPath);
       if (folder === null) return refusedResult('detect', tx('dialog.workflow.notOffered'));
       const ctx = await deps.context();
       if (ctx === null) return noCli();
-      return detect(ctx, folder);
+      return detect(ctx, folder ?? ctx.cwd);
     },
 
     workflowPreflight: async (raw) => {

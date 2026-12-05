@@ -175,13 +175,13 @@ export interface ChecksView {
   readonly current: WorkflowPreflightRequest | null;
 }
 
-type Slice = (request: WorkflowPreflightRequest) => unknown;
+export type Slice = (request: WorkflowPreflightRequest) => unknown;
 
 function answersFor(view: ChecksView, slice: Slice): boolean {
   return view.checks !== null && view.asked !== null && view.current !== null && JSON.stringify(slice(view.asked)) === JSON.stringify(slice(view.current));
 }
 
-function judge(filled: boolean, ids: readonly string[], view: ChecksView, slice: Slice): SectionView {
+export function judge(filled: boolean, ids: readonly string[], view: ChecksView, slice: Slice): SectionView {
   if (view.checks === null || !answersFor(view, slice)) return { state: view.checking ? 'checking' : 'empty', problems: [] };
   const problems = view.checks.filter((check) => !check.ok && ids.includes(check.id));
   return { state: problems.length > 0 ? 'problem' : filled ? 'ok' : 'empty', problems };

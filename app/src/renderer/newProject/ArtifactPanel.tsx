@@ -8,6 +8,7 @@ import type {
 } from "../../shared/api.js";
 import { toastAnswer } from "../toasts.js";
 import { ArtifactGallery } from "./ArtifactGallery.js";
+import { workflowTail } from "./toolWorkflow.js";
 import { Markdown } from "./Markdown.js";
 import { useCopy } from "./copy.js";
 
@@ -19,11 +20,14 @@ export function ArtifactPanel({
   stepId,
   stepTitle,
   artifacts,
+  workflow,
 }: {
   projectPath: string;
   stepId: string;
   stepTitle: string;
   artifacts: readonly WorkflowArtifact[];
+  /** The standalone tool the step belongs to; absent for a project workflow. */
+  workflow?: string | undefined;
 }) {
   const COPY = useCopy();
   async function act(action: Action, key: string) {
@@ -32,10 +36,10 @@ export function ArtifactPanel({
     try {
       answer =
         action === "reveal"
-          ? await bridge.revealWorkflowArtifact(projectPath, stepId, key)
+          ? await bridge.revealWorkflowArtifact(projectPath, stepId, key, ...workflowTail(workflow))
           : action === "open"
-            ? await bridge.openWorkflowArtifact(projectPath, stepId, key)
-            : await bridge.copyWorkflowArtifact(projectPath, stepId, key);
+            ? await bridge.openWorkflowArtifact(projectPath, stepId, key, ...workflowTail(workflow))
+            : await bridge.copyWorkflowArtifact(projectPath, stepId, key, ...workflowTail(workflow));
     } catch (error) {
       answer = { ok: false, message: String(error) };
     }
@@ -56,7 +60,7 @@ export function ArtifactPanel({
 
   const reveal = useCallback(
     (key: string) => void act("reveal", key),
-    [projectPath, stepId],
+    [projectPath, stepId, workflow],
   );
 
   if (artifacts.length === 0)
@@ -96,6 +100,7 @@ export function ArtifactPanel({
               artifactKey={artifact.key}
               files={artifact.files}
               truncated={artifact.truncated === true}
+              workflow={workflow}
               onReveal={reveal}
             />
           ) : (

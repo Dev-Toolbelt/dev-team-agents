@@ -4,6 +4,11 @@ import type { OperationResult, WorkflowPreflight, WorkflowPreflightRequest } fro
 import { unreachable } from '../useOperation.js';
 import { requestSignature } from './intakeModel.js';
 
+/** What answers a preflight request: the project workflow's by default, a tool's for the Tools screens. */
+export type Asker = (request: WorkflowPreflightRequest) => Promise<OperationResult<WorkflowPreflight>>;
+
+const askWorkflow: Asker = (request) => window.devteam.workflowPreflight(request);
+
 /** How long the request must hold still before preflight runs. */
 export const PREFLIGHT_DEBOUNCE_MS = 400;
 
@@ -29,10 +34,12 @@ export interface PreflightState {
  * at once — a change while one runs is picked up when it returns. `null` (an incomplete draft)
  * runs nothing and clears the answer.
  */
-export function usePreflight(request: WorkflowPreflightRequest | null): PreflightState {
+export function usePreflight(request: WorkflowPreflightRequest | null, ask: Asker = askWorkflow): PreflightState {
   const signature = requestSignature(request);
   const latest = useRef(request);
   latest.current = request;
+  const asker = useRef(ask);
+  asker.current = ask;
   const inFlight = useRef(false);
   const again = useRef(false);
   const alive = useRef(true);
@@ -64,7 +71,7 @@ export function usePreflight(request: WorkflowPreflightRequest | null): Prefligh
         if (asked === null) return;
         const askedSignature = requestSignature(asked);
         const mine = ++generation.current;
-        const result = await window.devteam.workflowPreflight(asked).catch(unreachable);
+        const result = await asker.current(asked).catch(unreachable);
         if (!alive.current) return;
         if (mine === generation.current) {
           setAnswer({ signature: askedSignature, result });

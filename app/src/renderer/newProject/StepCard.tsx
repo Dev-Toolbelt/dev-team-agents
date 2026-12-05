@@ -31,6 +31,7 @@ export const StepCard = memo(function StepCard({
   runsAgent,
   isApproval,
   onRetryDocuments,
+  workflow,
 }: {
   projectPath: string;
   step: WorkflowStepState;
@@ -45,6 +46,8 @@ export const StepCard = memo(function StepCard({
   /** A step that waits for the person's decision: no agent, no estimate, no clock. */
   isApproval: boolean;
   onRetryDocuments: (stepId: string) => void;
+  /** The standalone tool the run belongs to; absent for a project workflow. */
+  workflow?: string | undefined;
 }) {
   const COPY = useCopy();
   const bodyId = `step-body-${step.id}`;
@@ -164,7 +167,7 @@ export const StepCard = memo(function StepCard({
                   </Button>
                 </div>
               ) : (
-                <ArtifactPanel projectPath={projectPath} stepId={step.id} stepTitle={step.title} artifacts={artifacts.artifacts} />
+                <ArtifactPanel projectPath={projectPath} stepId={step.id} stepTitle={step.title} artifacts={artifacts.artifacts} workflow={workflow} />
               )}
             </div>
           ) : null}

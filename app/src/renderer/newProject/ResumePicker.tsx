@@ -9,6 +9,8 @@ import { toastRefusal } from '../toasts.js';
 import { useOperation } from '../useOperation.js';
 import { useCopy } from './copy.js';
 
+const NO_TOOLS: ReadonlySet<string> = new Set();
+
 /**
  * "Resume a workflow…": the registered projects whose last run can continue (`workflow status
  * --all`, `resumable` decided by the CLI), each by its name in this app. The folder dialog is not
@@ -16,11 +18,14 @@ import { useCopy } from './copy.js';
  */
 export function ResumePicker({
   definitions,
+  toolNames = NO_TOOLS,
   nameOf,
   onBack,
   onOpen,
 }: {
   definitions: readonly WorkflowDefinition[];
+  /** Names of the standalone tools: a tool run is run again, never resumed, so its rows are left out. */
+  toolNames?: ReadonlySet<string>;
   /** The project's name in this app, else its folder's name. */
   nameOf: (path: string, projectId: string) => string;
   onBack: () => void;
@@ -46,7 +51,7 @@ export function ResumePicker({
     }
   }
 
-  const rows = state.phase === 'done' && state.result.ok ? state.result.data.runs.filter((row) => row.resumable) : [];
+  const rows = state.phase === 'done' && state.result.ok ? state.result.data.runs.filter((row) => row.resumable && !(row.workflow !== null && toolNames.has(row.workflow))) : [];
   return (
     <section aria-labelledby="resume-heading" className="mx-auto max-w-3xl space-y-5">
       <BackNav to={COPY.intake.back} onBack={onBack} />

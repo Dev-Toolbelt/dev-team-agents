@@ -169,6 +169,7 @@ export function ProjectList({
   syncAllPending,
   onChanged,
   onOpenSettings,
+  onSelectionChange,
   onRepair,
   toolbar,
 }: {
@@ -185,6 +186,8 @@ export function ProjectList({
   syncAllPending: boolean;
   onChanged: () => void;
   onOpenSettings: (projectId: string) => void;
+  /** The projects ticked and on screen, for what acts on the selection from outside the list (the Tools menu). */
+  onSelectionChange?: ((ids: readonly string[]) => void) | undefined;
   /** Opens the Repair dialog for a project whose Sync or Upgrade was refused. */
   onRepair: (projectId: string) => void;
   /** Screen-wide actions shown beside New folder; `Projects` owns their state. */
@@ -230,6 +233,8 @@ export function ProjectList({
   // Bulk actions act on what is selected **and on screen**: a row a filter hid, or a
   // collapsed folder hides, is never moved or synced by a button whose count the user sees.
   const selectedVisible = visibleIds.filter((id) => selected.has(id));
+  const selectionKey = selectedVisible.join('\n');
+  useEffect(() => onSelectionChange?.(selectedVisible), [selectionKey]);
   const nameOf = (id: string): string => {
     const project = projects.find((candidate) => candidate.project_id === id);
     return project === undefined ? id : displayName(project.path, project.project_id, projectNames);

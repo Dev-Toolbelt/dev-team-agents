@@ -28,6 +28,8 @@ import { toastFailure, toastInfo, toastPartialFailure, toastRefusal, toastResult
 import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon, providerChoiceLabel } from '../providers/ProviderIcon.js';
 import { NewProjectMenu } from '../newProject/NewProjectMenu.js';
+import { ToolsMenu } from '../tools/ToolsMenu.js';
+import type { Provider } from '../../shared/providers.js';
 import { RunBanner } from '../newProject/RunBanner.js';
 import { useCopy } from '../newProject/copy.js';
 import { useT } from '../i18n/LanguageProvider.js';
@@ -116,18 +118,27 @@ export function Projects({
   // The New project flow (ADR-0073). Its runs live here, not in the flow's screens, so a run
   // keeps updating while the list is showing and the banner can say what it is doing.
   const workflowList = useOperation((): ReturnType<typeof window.devteam.workflowList> => window.devteam.workflowList());
+  // The standalone tools (ADR-0092), listed apart: the New project menu never offers them.
+  const toolList = useOperation((): ReturnType<typeof window.devteam.workflowList> => window.devteam.workflowList('tool'));
+  const tools = toolList.state.phase === 'done' ? toolList.state.result : null;
+  const toolDefinitions = tools !== null && tools.ok ? tools.data.workflows : [];
   const { runs, adopt } = useWorkflowRuns();
   const [flow, setFlow] = useState<FlowView | null>(null);
+  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
+  // The AI tool each tool run of this session used, by folder, so Run again can preselect it.
+  const [toolProviders, setToolProviders] = useState<Readonly<Record<string, Provider>>>({});
   const workflows = workflowList.state.phase === 'done' ? workflowList.state.result : null;
   const definitions = workflows !== null && workflows.ok ? workflows.data.workflows : [];
+  const allDefinitions = [...definitions, ...toolDefinitions];
 
   // Leaving the flow puts the list back; focus goes to the button the flow was opened from
   // instead of dropping to the top of the page.
   const returnFocus = useRef(false);
+  const returnFocusSelector = useRef('[data-new-project-trigger]');
   useEffect(() => {
     if (flow !== null || !returnFocus.current) return;
     returnFocus.current = false;
-    document.querySelector<HTMLElement>('[data-new-project-trigger]')?.focus();
+    document.querySelector<HTMLElement>(returnFocusSelector.current)?.focus();
   }, [flow]);
 
   // The name typed at intake, by folder, until the run's project step has bound the folder and the
@@ -154,6 +165,11 @@ export function Projects({
     if (name === '') dropPendingName(path);
     else if (name !== undefined) setPendingNames((previous) => ({ ...previous, [path]: name }));
     setFlow({ kind: 'run', path });
+  }
+
+  function openToolRun(snapshot: WorkflowSnapshot, provider: Provider) {
+    setToolProviders((previous) => ({ ...previous, [snapshot.projectPath]: provider }));
+    openRun(snapshot);
   }
 
   async function openResumable(path: string) {
@@ -244,6 +260,7 @@ export function Projects({
     // A list of project types that failed to load is asked for again; one that loaded is not,
     // since it only changes with the CLI itself.
     if (workflows !== null && !workflows.ok) workflowList.reload();
+    if (tools !== null && !tools.ok) toolList.reload();
   }
 
   // Every sync on the screen goes through one coordinator, so none runs beside another.
@@ -300,6 +317,8 @@ export function Projects({
           <NewProjectFlow
             view={flow}
             list={workflows}
+            tools={tools}
+            bound={(listed ?? []).map((entry) => ({ id: entry.project_id, path: entry.path, name: nameOf(entry.path, entry.project_id) }))}
             runs={runs}
             onClose={() => {
               setFlow(null);
@@ -307,6 +326,11 @@ export function Projects({
               reload();
             }}
             onStarted={openRun}
+            onToolStarted={openToolRun}
+            onRunAgain={(workflow, path, standalone) => {
+              returnFocusSelector.current = '[data-tools-trigger]';
+              setFlow({ kind: 'tool-intake', workflow, ...(standalone ? {} : { path }), provider: toolProviders[path] });
+            }}
             onOpenResumable={openResumable}
             nameOf={nameOf}
             onOpenIntegrations={
@@ -454,7 +478,25 @@ export function Projects({
         <div className="flex items-center gap-2">
           {/* With no projects there is no table toolbar to hold Refresh, so it stays here. */}
           {projects.length === 0 ? refreshButton : null}
-          <NewProjectMenu list={workflows} onPick={(workflow) => setFlow({ kind: 'intake', workflow })} onResume={() => setFlow({ kind: 'resume' })} />
+          <ToolsMenu
+            list={tools}
+            onPick={(workflow) => {
+              returnFocusSelector.current = '[data-tools-trigger]';
+              // The one project selected in the list starts the tool on "In a project".
+              setFlow({ kind: 'tool-intake', workflow, ...(selectedIds.length === 1 ? { projectId: selectedIds[0] } : {}) });
+            }}
+          />
+          <NewProjectMenu
+            list={workflows}
+            onPick={(workflow) => {
+              returnFocusSelector.current = '[data-new-project-trigger]';
+              setFlow({ kind: 'intake', workflow });
+            }}
+            onResume={() => {
+              returnFocusSelector.current = '[data-new-project-trigger]';
+              setFlow({ kind: 'resume' });
+            }}
+          />
           <WriteButton
             command="bind"
             environment={environment}
@@ -468,7 +510,7 @@ export function Projects({
         </div>
       </header>
 
-      <RunBanner runs={runs} definitions={definitions} onView={(path) => setFlow({ kind: 'run', path })} />
+      <RunBanner runs={runs} definitions={allDefinitions} onView={(path) => setFlow({ kind: 'run', path })} />
 
       {projects.length === 0 ? (
         <Empty>{t('projects.page.empty')}</Empty>
@@ -501,6 +543,7 @@ export function Projects({
             syncAllPending={syncAll.state.phase === 'pending'}
             onChanged={reload}
             onOpenSettings={setOpenSettings}
+            onSelectionChange={setSelectedIds}
             onRepair={setRepairId}
             toolbar={
               <>
