@@ -117,6 +117,24 @@ describe('graph JSON contract', () => {
     ]);
   });
 
+  it('reads an optional calls count on model costs and drops anything that is not a count', () => {
+    const raw = payload();
+    const nodes = raw['nodes'] as Record<string, unknown>[];
+    const entry = { ...COST, provider: 'openai', model: 'm' };
+    nodes[1]!['model_costs'] = [
+      { ...entry, calls: 3 },
+      { ...entry, model: 'absent' },
+      { ...entry, model: 'negative', calls: -1 },
+      { ...entry, model: 'fraction', calls: 1.5 },
+      { ...entry, model: 'text', calls: '2' },
+    ];
+    const graph = asTaskGraph(raw);
+    if (typeof graph === 'string') throw new Error(graph);
+    expect(graph.nodes[1]!.model_costs?.map((cost) => [cost.model, cost.calls])).toEqual([
+      ['m', 3], ['absent', undefined], ['negative', undefined], ['fraction', undefined], ['text', undefined],
+    ]);
+  });
+
   it('knows every kind the fixture lists', () => {
     expect([...KINDS].sort()).toEqual(Object.keys(SAMPLE).sort());
     expect(Object.keys(IGNORED).sort()).toEqual(Object.keys(SAMPLE).sort());
