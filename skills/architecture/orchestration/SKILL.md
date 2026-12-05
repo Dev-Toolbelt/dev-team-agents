@@ -399,10 +399,8 @@ than one or two parallel spawns.
    `skills/shared/model-identity/SKILL.md` and announce your model. All file operations MUST target
    WORKTREE_PATH — never write files outside this directory."
 
-   On a layout-shaped task, the main conversation asks
-   `skills/shared/interaction-patterns/SKILL.md` § Layout Preview Gate before spawning. An
-   orchestrator running as a sub-agent never asks: it forwards the `LAYOUT_PREVIEW:` line it
-   received, else `LAYOUT_PREVIEW: skipped`.
+   On a layout-shaped task, follow `skills/shared/interaction-patterns/SKILL.md` § Layout Preview
+   Gate → Who asks before spawning.
 
 3. **Spawning rules:**
    - Agents with no dependency on each other MUST be spawned in **parallel**
