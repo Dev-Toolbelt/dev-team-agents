@@ -66,10 +66,11 @@ export function RunScreen({
 }) {
   const COPY = useCopy();
   const TOOLS = useToolsCopy();
-  // A tool run is started again, never resumed: its client files do not outlive the intake (ADR-0092).
-  const toolName = definition?.kind === 'tool' ? definition.name : undefined;
-  const isTool = toolName !== undefined;
+  // A tool run is started again, never resumed: a failed one is run again in a new folder (spec app-tools S20).
+  // A standalone run is a tool run even when the tool list did not load.
   const standalone = snapshot.destination === 'standalone';
+  const toolName = definition?.kind === 'tool' ? definition.name : standalone ? (snapshot.workflow ?? undefined) : undefined;
+  const isTool = toolName !== undefined || standalone;
   const [opened, setOpened] = useState<Readonly<Record<string, boolean>>>({});
   const [confirmStop, setConfirmStop] = useState(false);
   const [resuming, setResuming] = useState(false);
@@ -177,8 +178,8 @@ export function RunScreen({
       />
 
       {isTool && kind !== null ? (
-        snapshot.destination === 'standalone' ? (
-          <ToolResults projectPath={snapshot.projectPath} workflow={toolName} files={snapshot.end?.written} />
+        standalone ? (
+          toolName !== undefined ? <ToolResults projectPath={snapshot.projectPath} workflow={toolName} files={snapshot.end?.written} /> : null
         ) : (
           <WrittenFiles files={snapshot.end?.written} />
         )

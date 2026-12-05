@@ -9,8 +9,8 @@ import { RunScreen } from "../../src/renderer/newProject/RunScreen.js";
 import { LanguageProvider } from "../../src/renderer/i18n/LanguageProvider.js";
 import { ToolIntakeScreen } from "../../src/renderer/tools/ToolIntakeScreen.js";
 import { ToolsMenu } from "../../src/renderer/tools/ToolsMenu.js";
-import type { AppLanguageState, ToolRequest, WorkflowDefinition, WorkflowPreflight, WorkflowStartAnswer } from "../../src/shared/api.js";
-import { detectReport, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot } from "./support.js";
+import type { AppLanguageState, DevteamBridge, ToolRequest, WorkflowDefinition, WorkflowPreflight, WorkflowStartAnswer } from "../../src/shared/api.js";
+import { deferred, detectReport, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot } from "./support.js";
 import { render } from "./newProjectSupport.js";
 
 configure({ asyncUtilTimeout: 4000 });
@@ -38,13 +38,14 @@ const workspaceFailed: WorkflowPreflight = {
   checks: [{ id: "workspace", ok: false, message: "The results folder is not writable.", fix: "Check the permissions of the data folder." }],
 };
 
-function intakeBridge(preflight: WorkflowPreflight) {
+function intakeBridge(preflight: WorkflowPreflight, extra: Partial<DevteamBridge> = {}) {
   return fakeBridge({
     workflowDetect: vi.fn(() => Promise.resolve(ok(detectReport()))),
     chooseWorkflowInputs: vi.fn(() => Promise.resolve({ chosen: true as const, files: [{ id: "f1", name: "mark.png", size: 2048 }], refused: [] })),
     toolPreflight: vi.fn(() => Promise.resolve(ok(preflight))),
     offerWorkflowProject: vi.fn(() => Promise.resolve(ok({ path: "/work/acme" }))),
     toolStart: vi.fn<(request: ToolRequest) => Promise<WorkflowStartAnswer>>(() => Promise.resolve({ started: true, snapshot: workflowSnapshot({ projectPath: "/runs/1", workflow: "logo-kit", destination: "standalone" }) })),
+    ...extra,
   });
 }
 
@@ -62,7 +63,7 @@ describe("the Tools menu", () => {
     expect(onPick).toHaveBeenCalledWith("design-system");
   });
 
-  it("does nothing and says why, by keyboard, while loading, after a failure and with no tools", async () => {
+  it("[spec:app-tools#S2] does nothing and says why, by keyboard, while loading, after a failure and with no tools", async () => {
     const user = userEvent.setup();
     const onPick = vi.fn();
     const { rerender } = render(<ToolsMenu list={null} onPick={onPick} />);
@@ -143,6 +144,35 @@ describe("the tool intake", () => {
     await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledWith(expect.objectContaining({ destination: "project", path: "/work/acme" })));
   });
 
+  it("asks for the AI tools again when the destination changes, with no folder and then with the project's", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(passing);
+    installBridge(bridge);
+    render(<ToolIntakeScreen {...props} onStarted={vi.fn()} />);
+    await waitFor(() => expect(bridge.workflowDetect).toHaveBeenCalledWith(null));
+    await user.click(screen.getByRole("radio", { name: "In a project" }));
+    await user.selectOptions(screen.getByLabelText("Project with bind"), "/work/acme");
+    await waitFor(() => expect(bridge.workflowDetect).toHaveBeenLastCalledWith("/work/acme"));
+    await user.click(screen.getByRole("radio", { name: "No project — generate and download" }));
+    await waitFor(() => expect(bridge.workflowDetect).toHaveBeenLastCalledWith(null));
+    expect(screen.getByRole("radio", { name: /claude/i })).toBeChecked();
+  });
+
+  it("waits for a project offer: the select is off while it is in flight, and an older answer never wins", async () => {
+    const user = userEvent.setup();
+    const first = deferred<ReturnType<typeof ok<{ path: string }>>>();
+    const bridge = intakeBridge(passing, { offerWorkflowProject: vi.fn(() => first.promise) });
+    installBridge(bridge);
+    render(<ToolIntakeScreen {...props} bound={[...bound, { id: "p2", path: "/work/beta", name: "Beta" }]} onStarted={vi.fn()} />);
+    await user.click(screen.getByRole("radio", { name: "In a project" }));
+    const select = screen.getByLabelText("Project with bind");
+    await user.selectOptions(select, "/work/acme");
+    expect(select).toBeDisabled();
+    first.resolve(ok({ path: "/work/acme" }));
+    await waitFor(() => expect(select).toBeEnabled());
+    expect(select).toHaveValue("/work/acme");
+  });
+
   it("starts on In a project, with the project offered, when one is selected in the list", async () => {
     const bridge = intakeBridge(passing);
     installBridge(bridge);
@@ -166,7 +196,7 @@ describe("the end of a tool run", () => {
       revealToolFolder: vi.fn(() => Promise.resolve({ ok: true as const })),
     });
 
-  it("lists the generated files with Download .zip, Save to folder… and Reveal", async () => {
+  it("[spec:app-tools#S15] lists the generated files with Download .zip, Save to folder… and Reveal", async () => {
     const user = userEvent.setup();
     const fake = bridge();
     installBridge(fake);
@@ -206,7 +236,7 @@ describe("the end of a tool run", () => {
     expect(screen.queryByRole("button", { name: "Download .zip" })).not.toBeInTheDocument();
   });
 
-  it("offers Run again, and no Resume, when a tool run failed", async () => {
+  it("[spec:app-tools#S20] offers Run again, and no Resume, when a tool run failed", async () => {
     const user = userEvent.setup();
     installBridge(bridge());
     const onRunAgain = vi.fn();
@@ -223,7 +253,7 @@ describe("Portuguese", () => {
   const pt: AppLanguageState = { choice: "pt-BR", resolved: "pt-BR", systemLanguage: "pt-BR", regionalLocale: "pt-BR", enabled: true };
   const inPt = (ui: React.ReactElement) => render(<LanguageProvider initial={pt}>{ui}</LanguageProvider>);
 
-  it("names the menu and its hints in Portuguese, with the tool names in English", async () => {
+  it("[spec:app-tools#S13] names the menu and its hints in Portuguese, with the tool names in English", async () => {
     const user = userEvent.setup();
     installBridge(fakeBridge());
     inPt(<ToolsMenu list={ok({ workflows: names })} onPick={vi.fn()} />);
@@ -232,7 +262,7 @@ describe("Portuguese", () => {
     expect(screen.getByRole("menuitem", { name: /SEO guide/ })).toBeInTheDocument();
   });
 
-  it("words the intake destination and the run end in Portuguese", () => {
+  it("[spec:app-tools#S13] words the intake destination and the run end in Portuguese", () => {
     installBridge(intakeBridge(passing));
     inPt(<ToolIntakeScreen definition={tool()} bound={bound} onBack={vi.fn()} onStarted={vi.fn()} />);
     expect(screen.getByRole("radio", { name: "Sem projeto — gerar e baixar" })).toBeChecked();

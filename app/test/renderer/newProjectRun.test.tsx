@@ -367,8 +367,8 @@ describe("the banner", () => {
         listProjects: vi.fn(() =>
           Promise.resolve(ok({ current: "2.48.0", projects: [] })),
         ),
-        workflowList: vi.fn(() =>
-          Promise.resolve(ok({ workflows: [workflowDefinition()] })),
+        workflowList: vi.fn((kind?: "project" | "tool") =>
+          Promise.resolve(ok({ workflows: kind === "tool" ? [] : [workflowDefinition()] })),
         ),
         workflowRuns: vi.fn(() =>
           Promise.resolve(

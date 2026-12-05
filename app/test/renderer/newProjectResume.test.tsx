@@ -134,7 +134,7 @@ async function startNamedRun(options: {
   Object.assign(bridge, {
     listProjects,
     renameProject,
-    workflowList: vi.fn(() => Promise.resolve(ok({ workflows: [workflowDefinition()] }))),
+    workflowList: vi.fn((kind?: 'project' | 'tool') => Promise.resolve(ok({ workflows: kind === 'tool' ? [] : [workflowDefinition()] }))),
     workflowStart: vi.fn(() => Promise.resolve({ started: true as const, snapshot: started })),
     workflowSnapshot: vi.fn(() => Promise.resolve(started)),
     onWorkflowEvent: vi.fn((listener: (message: WorkflowEventMessage) => void) => {
@@ -237,7 +237,7 @@ describe("the name typed at intake", () => {
       listProjects,
       renameProject,
       projectNames: vi.fn(() => Promise.resolve({ ...names })),
-      workflowList: vi.fn(() => Promise.resolve(ok({ workflows: [workflowDefinition()] }))),
+      workflowList: vi.fn((kind?: 'project' | 'tool') => Promise.resolve(ok({ workflows: kind === 'tool' ? [] : [workflowDefinition()] }))),
       workflowStart: vi.fn(() => Promise.resolve({ started: true as const, snapshot: started })),
       workflowSnapshot: vi.fn(() => Promise.resolve(started)),
       onWorkflowEvent: vi.fn((listener: (message: WorkflowEventMessage) => void) => {
@@ -308,7 +308,7 @@ describe("the name typed at intake", () => {
       fakeBridge({
         listProjects,
         renameProject,
-        workflowList: vi.fn(() => Promise.resolve(ok({ workflows: [workflowDefinition()] }))),
+        workflowList: vi.fn((kind?: 'project' | 'tool') => Promise.resolve(ok({ workflows: kind === 'tool' ? [] : [workflowDefinition()] }))),
         workflowRuns: vi.fn(() => Promise.resolve(ok({ runs: [row({ path: "/work/site", project_id: "p-old" })] }))),
         workflowSnapshot: vi.fn(() => Promise.resolve(started)),
         onWorkflowEvent: vi.fn((listener: (message: WorkflowEventMessage) => void) => {

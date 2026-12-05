@@ -55,6 +55,7 @@ import {
   type DirectoryChoice,
   type OperationResult,
   type ToolPreflightRequest,
+  type ToolDestination,
   type ToolRequest,
   type WorkflowActionAnswer,
   type WorkflowArtifactFile,
@@ -142,6 +143,8 @@ export interface WorkflowIpcDeps {
   readonly log?: (message: string) => void;
   /** The clock the listing cache reads, in milliseconds. */
   readonly now?: () => number;
+  /** Run folders remembered at once; default `WORKFLOW_RUN_FOLDER_LIMIT`. */
+  readonly runFolderLimit?: number;
 }
 
 /** The translator of the language resolved now: every message below is built when it is refused, never at load. */
@@ -417,8 +420,16 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   const offered = new Set<string>();
   /** Folders of resumable runs `workflowRuns` listed this session: accepted for an existing run only. */
   const listed = new Set<string>();
-  /** Run folders the CLI named on a standalone `run` line this session, by resolved path, with the tool that ran in each (ADR-0092). */
-  const runFolders = new Map<string, string>();
+  /**
+   * Project folders `offerWorkflowProject` resolved from the CLI's registry: a tool may start in one,
+   * and nothing else may. Apart from `offered` so a project workflow still needs the dialog (ADR-0092).
+   */
+  const toolOffered = new Set<string>();
+  /**
+   * Folders a tool ran in this session, by resolved path: a run folder the CLI named on a standalone `run`
+   * line, or a project folder a tool started in. Existing-run calls accept them; only a standalone one is saved or revealed.
+   */
+  const runFolders = new Map<string, { readonly tool: string; readonly destination: ToolDestination }>();
   const files = new Map<string, RememberedFile>();
   let definitions: readonly WorkflowDefinition[] | null = null;
   /** The last `workflow list --kind tool` answer: the only names `toolStart` and `toolPreflight` accept. */
@@ -447,12 +458,24 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   /** A run folder main recorded from the CLI, with the tool that ran in it; nothing else passes. */
   const runFolderOf = (path: unknown): { readonly folder: string; readonly tool: string } | null => {
     if (typeof path !== 'string' || path === '') return null;
-    const tool = runFolders.get(resolve(path));
-    return tool === undefined ? null : { folder: resolve(path), tool };
+    const known = runFolders.get(resolve(path));
+    return known === undefined || known.destination !== 'standalone' ? null : { folder: resolve(path), tool: known.tool };
   };
   /** A folder a new run may start in: only one the dialog handed back. */
   const pickedFolderOf = (path: unknown): string | null =>
     typeof path === 'string' && path !== '' && offered.has(resolve(path)) ? resolve(path) : null;
+  /** A folder a tool may start in or detect for: the dialog's, or a registry project the renderer named by id. */
+  const toolFolderOf = (path: unknown): string | null =>
+    typeof path === 'string' && path !== '' && (offered.has(resolve(path)) || toolOffered.has(resolve(path))) ? resolve(path) : null;
+  /** Remember a tool's folder; past the limit the oldest folders whose run has ended are forgotten, never a running one. */
+  function recordRunFolder(folder: string, tool: string, destination: ToolDestination): void {
+    runFolders.delete(folder);
+    runFolders.set(folder, { tool, destination });
+    for (const key of runFolders.keys()) {
+      if (runFolders.size <= (deps.runFolderLimit ?? WORKFLOW_RUN_FOLDER_LIMIT)) break;
+      if (key !== folder && !deps.supervisor.isRunning(key)) runFolders.delete(key);
+    }
+  }
 
   function remember(entry: RememberedFile): string {
     const id = randomUUID();
@@ -694,20 +717,14 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
 
   /** A standalone run: answered when the CLI names its folder, which main then records as one it may act on. */
   async function startStandaloneRun(invocation: WorkflowInvocation, ctx: CliContext): Promise<WorkflowStartAnswer> {
-    const started = await deps.supervisor.startStandalone((handlers) => Promise.resolve(startWorkflowRun(ctx, invocation, handlers)));
+    // The supervisor judges the `run` line before it names or forwards anything: a line for another tool, another
+    // destination or a folder outside `tool-outputs/<tool>/` is stopped and never recorded.
+    const started = await deps.supervisor.startStandalone(
+      (handlers) => Promise.resolve(startWorkflowRun(ctx, invocation, handlers)),
+      { workflow: invocation.workflow },
+    );
     if (!started.ok) return { started: false, message: started.message };
-    const folder = resolve(started.snapshot.projectPath);
-    // A `run` line that does not say `standalone` is not what was asked for: the run is stopped, not kept.
-    if (started.snapshot.destination !== 'standalone' || started.snapshot.workflow !== invocation.workflow) {
-      deps.supervisor.stop(folder);
-      return { started: false, message: tx('dialog.workflow.startFailed', { detail: tx('dialog.workflow.notOffered') }) };
-    }
-    runFolders.set(folder, invocation.workflow);
-    while (runFolders.size > WORKFLOW_RUN_FOLDER_LIMIT) {
-      const oldest = runFolders.keys().next();
-      if (oldest.done === true) break;
-      runFolders.delete(oldest.value);
-    }
+    recordRunFolder(resolve(started.snapshot.projectPath), invocation.workflow, 'standalone');
     return { started: true, snapshot: started.snapshot };
   }
 
@@ -737,7 +754,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     },
 
     // A project the CLI's own registry lists as bound: the renderer names its id, main finds the folder.
-    // The folder is then accepted as if the dialog had handed it back (ADR-0092).
+    // Only a tool may use the folder: a project workflow still needs the dialog (ADR-0092).
     offerWorkflowProject: async (projectId) => {
       if (typeof projectId !== 'string' || projectId === '' || projectId.length > 128) return refusedResult('list', tx('dialog.workflow.notOffered'));
       const ctx = await deps.context();
@@ -746,7 +763,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       if (!listing.ok) return listing;
       const project = listing.data.projects.find((entry) => entry.project_id === projectId);
       if (project === undefined || !isAbsolute(project.path)) return refusedResult('list', tx('dialog.workflow.notOffered'));
-      offered.add(resolve(project.path));
+      toolOffered.add(resolve(project.path));
       return { ok: true, outcome: 'success', data: { path: project.path }, command: 'devteam list', durationMs: 0 };
     },
 
@@ -868,7 +885,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     // answers the same question for the bind flow and checks that flow's folders, not these.
     workflowDetect: async (projectPath) => {
       // No folder asks for the machine's AI tools alone: a standalone tool run has none to name (ADR-0092).
-      const folder = projectPath === null ? undefined : pickedFolderOf(projectPath);
+      const folder = projectPath === null ? undefined : toolFolderOf(projectPath);
       if (folder === null) return refusedResult('detect', tx('dialog.workflow.notOffered'));
       const ctx = await deps.context();
       if (ctx === null) return noCli();
@@ -911,7 +928,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     toolPreflight: async (raw) => {
       const request = parseToolRequest(raw, true);
       if (typeof request === 'string') return refusedResult('workflow preflight', request);
-      const folder = request.destination === 'project' ? pickedFolderOf(request.path) : null;
+      const folder = request.destination === 'project' ? toolFolderOf(request.path) : null;
       if (request.destination === 'project' && folder === null) return refusedResult('workflow preflight', tx('dialog.workflow.notOffered'));
       const ctx = await deps.context();
       if (ctx === null) return noCli();
@@ -925,7 +942,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     toolStart: async (raw): Promise<WorkflowStartAnswer> => {
       const request = parseToolRequest(raw);
       if (typeof request === 'string') return { started: false, message: request };
-      const folder = request.destination === 'project' ? pickedFolderOf(request.path) : null;
+      const folder = request.destination === 'project' ? toolFolderOf(request.path) : null;
       if (request.destination === 'project') {
         if (folder === null) return { started: false, message: tx('dialog.workflow.notOffered') };
         if (deps.supervisor.isRunning(folder)) return { started: false, message: tx('dialog.workflow.runInProgress') };
@@ -938,8 +955,10 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       if (ctx === null) return { started: false, message: tx('dialog.workflow.runWithheld') };
       const invocation = await toolInvocationFor(ctx, request, folder);
       if (typeof invocation === 'string') return { started: false, message: invocation };
-      if (folder !== null) return startRun(folder, invocation, ctx);
-      return startStandaloneRun(invocation, ctx);
+      if (folder === null) return startStandaloneRun(invocation, ctx);
+      const started = await startRun(folder, invocation, ctx);
+      if (started.started) recordRunFolder(folder, request.workflow, 'project');
+      return started;
     },
 
     // The results of a finished standalone run, written where the user chooses. Main hands the CLI
@@ -998,12 +1017,11 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           started: false,
           message: tx('dialog.workflow.runInProgress'),
         };
+      // A tool run is never resumed from the app: it is run again, in a new folder (spec S20).
+      if (runFolders.get(folder)?.destination === 'standalone') return { started: false, message: tx('dialog.workflow.noEarlierRun') };
       const read = await deps.context();
       if (read === null) return { started: false, message: noCli().message };
-      // A tool's own record is named by the tool: a run folder remembers it, and so does a finished tool run's snapshot.
-      const earlier = runFolders.get(folder) ?? deps.supervisor.snapshot(folder)?.workflow ?? null;
-      const tool = earlier !== null && (runFolders.has(folder) || (await toolListed(read, earlier)) === null) ? earlier : null;
-      const status = await workflowStatus(read, folder, tool ?? undefined);
+      const status = await workflowStatus(read, folder);
       if (!status.ok) return { started: false, message: status.message };
       const record = status.data.run;
       if (record === null)
@@ -1011,7 +1029,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           started: false,
           message: tx('dialog.workflow.noEarlierRun'),
         };
-      if (record.provider === null || (tool === null && record.repository === null))
+      if (record.provider === null || record.repository === null)
         return {
           started: false,
           message: tx('dialog.workflow.noProvider'),
@@ -1028,9 +1046,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           workflow: record.workflow,
           path: folder,
           provider: record.provider,
-          // A tool has no repository, visibility or mode; the CLI continues its own record.
-          ...(tool === null && record.repository !== null ? { repository: record.repository } : {}),
-          ...(tool === null && record.visibility !== null ? { visibility: record.visibility } : {}),
+          repository: record.repository,
+          ...(record.visibility !== null ? { visibility: record.visibility } : {}),
           inputs: [],
           resume: true,
         },

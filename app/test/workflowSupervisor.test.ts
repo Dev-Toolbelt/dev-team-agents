@@ -282,10 +282,12 @@ describe('the snapshot', () => {
 });
 
 describe.skipIf(skip)('a standalone start (ADR-0092)', () => {
+  const RUN = (): string => join(dir, 'tool-outputs', 'logo-kit', 'run-1');
   const standalone = (supervisor: WorkflowSupervisor, mode: string, env: Record<string, string> = {}) => {
-    const ctx: CliContext = { binary: FAKE, cwd: dir, env: { FAKE_WORKFLOW_MODE: mode, FAKE_WORKFLOW_LOG: logFile, FAKE_WORKFLOW_RUN_FOLDER: join(dir, 'run-1'), ...env } };
+    const ctx: CliContext = { binary: FAKE, cwd: dir, env: { FAKE_WORKFLOW_MODE: mode, FAKE_WORKFLOW_LOG: logFile, FAKE_WORKFLOW_RUN_FOLDER: RUN(), ...env } };
     return supervisor.startStandalone((handlers) =>
       Promise.resolve(startWorkflowRun(ctx, { workflow: 'logo-kit', standalone: true, provider: 'claude', inputs: [] }, handlers)),
+      { workflow: 'logo-kit' },
     );
   };
 
@@ -293,12 +295,12 @@ describe.skipIf(skip)('a standalone start (ADR-0092)', () => {
     const messages: WorkflowEventMessage[] = [];
     const supervisor = new WorkflowSupervisor({ emit: (message) => messages.push(message), notify: () => undefined, showWindow: () => undefined });
     const started = await standalone(supervisor, 'wait');
-    expect(started).toMatchObject({ ok: true, snapshot: { projectPath: join(dir, 'run-1'), destination: 'standalone', state: 'running' } });
-    expect(supervisor.isRunning(join(dir, 'run-1'))).toBe(true);
+    expect(started).toMatchObject({ ok: true, snapshot: { projectPath: RUN(), destination: 'standalone', state: 'running' } });
+    expect(supervisor.isRunning(RUN())).toBe(true);
     expect(supervisor.anyRunning()).toBe(true);
-    expect(supervisor.stop(join(dir, 'run-1'))).toBe(true);
-    await until(() => supervisor.snapshot(join(dir, 'run-1'))?.state === 'ended');
-    expect(messages.every((message) => message.projectPath === join(dir, 'run-1'))).toBe(true);
+    expect(supervisor.stop(RUN())).toBe(true);
+    await until(() => supervisor.snapshot(RUN())?.state === 'ended');
+    expect(messages.every((message) => message.projectPath === RUN())).toBe(true);
     expect(messages.map((message) => message.event.event)).toEqual(['run', 'end']);
   });
 
@@ -308,10 +310,33 @@ describe.skipIf(skip)('a standalone start (ADR-0092)', () => {
     expect(supervisor.anyRunning()).toBe(false);
   });
 
+  it('stops a run line that is not a standalone run of that tool, before it names, holds or forwards anything', async () => {
+    for (const env of [
+      { FAKE_WORKFLOW_RUN_DESTINATION: 'project' },
+      { FAKE_WORKFLOW_RUN_FOLDER: join(dir, 'elsewhere', 'run-1') },
+      { FAKE_WORKFLOW_RUN_FOLDER: join(dir, 'tool-outputs', 'seo-guide', 'run-1') },
+    ]) {
+      const messages: WorkflowEventMessage[] = [];
+      const supervisor = new WorkflowSupervisor({ emit: (message) => messages.push(message), notify: () => undefined, showWindow: () => undefined });
+      expect(await standalone(supervisor, 'wait', env)).toMatchObject({ ok: false, message: expect.stringContaining('did not start as asked') });
+      expect(messages).toEqual([]);
+      expect(supervisor.anyRunning()).toBe(false);
+    }
+  });
+
+  it('refuses a run line that names a folder with a live run, and leaves that run alone', async () => {
+    const supervisor = new WorkflowSupervisor({ emit: () => undefined, notify: () => undefined, showWindow: () => undefined });
+    expect(await standalone(supervisor, 'wait')).toMatchObject({ ok: true });
+    expect(await standalone(supervisor, 'wait')).toMatchObject({ ok: false, message: expect.stringContaining('already has a run') });
+    expect(supervisor.isRunning(RUN())).toBe(true);
+    supervisor.stopAll();
+    await until(() => supervisor.snapshot(RUN())?.state === 'ended');
+  });
+
   it('stops a child that stays silent past the timeout', async () => {
     const supervisor = new WorkflowSupervisor({ emit: () => undefined, notify: () => undefined, showWindow: () => undefined, standaloneStartTimeoutMs: 50 });
     const stops: number[] = [];
-    const answer = await supervisor.startStandalone(() => Promise.resolve({ stop: () => void stops.push(1) } as never));
+    const answer = await supervisor.startStandalone(() => Promise.resolve({ stop: () => void stops.push(1) } as never), { workflow: 'logo-kit' });
     expect(answer).toMatchObject({ ok: false });
     expect(stops).toEqual([1]);
     expect(supervisor.anyRunning()).toBe(false);
@@ -320,7 +345,7 @@ describe.skipIf(skip)('a standalone start (ADR-0092)', () => {
   it('stops a run that has no folder yet when the app quits', async () => {
     const supervisor = new WorkflowSupervisor({ emit: () => undefined, notify: () => undefined, showWindow: () => undefined });
     const stops: number[] = [];
-    const pending = supervisor.startStandalone(() => Promise.resolve({ stop: () => void stops.push(1) } as never));
+    const pending = supervisor.startStandalone(() => Promise.resolve({ stop: () => void stops.push(1) } as never), { workflow: 'logo-kit' });
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(supervisor.anyRunning()).toBe(true);
     supervisor.stopAll();

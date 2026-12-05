@@ -234,7 +234,9 @@ export function ProjectList({
   // collapsed folder hides, is never moved or synced by a button whose count the user sees.
   const selectedVisible = visibleIds.filter((id) => selected.has(id));
   const selectionKey = selectedVisible.join('\n');
-  useEffect(() => onSelectionChange?.(selectedVisible), [selectionKey]);
+  useEffect(() => {
+    onSelectionChange?.(selectedVisible);
+  }, [selectionKey]);
   const nameOf = (id: string): string => {
     const project = projects.find((candidate) => candidate.project_id === id);
     return project === undefined ? id : displayName(project.path, project.project_id, projectNames);

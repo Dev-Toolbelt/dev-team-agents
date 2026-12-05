@@ -3126,7 +3126,7 @@ export type WorkflowEvent =
       readonly event: 'end';
       readonly reason: WorkflowEndReason;
       readonly failed_step: string | null;
-      /** A tool run only: the project-relative paths it left uncommitted. */
+      /** A tool run only: the paths it wrote, relative to the project (uncommitted) or, for a standalone run, to its run folder. */
       readonly written?: readonly string[];
       /** Only on an `end` main composed because the child died without writing one. */
       readonly problem?: string;
@@ -3184,7 +3184,7 @@ export interface WorkflowSnapshot {
   readonly end: {
     readonly reason: WorkflowEndReason;
     readonly failed_step: string | null;
-    /** A tool run only: the project-relative paths it left uncommitted. */
+    /** A tool run only: the paths it wrote, relative to the project (uncommitted) or, for a standalone run, to its run folder. */
     readonly written?: readonly string[];
   } | null;
   /** The decision the run stopped at, or absent / `null` when it waits for none. */

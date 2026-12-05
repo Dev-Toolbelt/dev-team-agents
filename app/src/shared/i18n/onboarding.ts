@@ -274,7 +274,7 @@ export const en = {
 
   // tools: menu, intake and run screens (ADR-0092)
   'onboarding.tools.menu.button': 'Tools',
-  'onboarding.tools.menu.label': 'Tool',
+  'onboarding.tools.menu.label': 'Tools',
   'onboarding.tools.menu.tooltip': 'Run one activity, with or without a project',
   'onboarding.tools.hint.logo-kit': 'Rebuild a logo as SVG and make its variants',
   'onboarding.tools.hint.seo-guide': 'SEO plan for a site, from the client briefing',
@@ -599,7 +599,7 @@ export const ptBR: Record<keyof typeof en, string> = {
 
   // tools: menu, intake and run screens (ADR-0092)
   'onboarding.tools.menu.button': 'Ferramentas',
-  'onboarding.tools.menu.label': 'Ferramenta',
+  'onboarding.tools.menu.label': 'Ferramentas',
   'onboarding.tools.menu.tooltip': 'Execute uma atividade, com ou sem projeto',
   'onboarding.tools.hint.logo-kit': 'Reconstrói um logo em SVG e gera as variações',
   'onboarding.tools.hint.seo-guide': 'Plano de SEO de um site, a partir do briefing do cliente',

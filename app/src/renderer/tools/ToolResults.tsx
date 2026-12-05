@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Download, FileText, FolderOpen, FolderSearch } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Download, FileText, FolderOpen, FolderSearch, Loader2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { toastInfo, toastRefusal } from '../toasts.js';
@@ -12,11 +12,18 @@ import { useToolsCopy } from './copy.js';
  */
 export function ToolResults({ projectPath, workflow, files }: { projectPath: string; workflow: string; files: readonly string[] | undefined }) {
   const COPY = useToolsCopy();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'zip' | 'folder' | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   if (files === undefined || files.length === 0) return null;
 
   async function save(as: 'zip' | 'folder') {
-    setBusy(true);
+    setBusy(as);
     try {
       const answer = await window.devteam.saveToolResults(projectPath, workflow, as);
       if (answer.saved) toastInfo(COPY.run.results.saved, 'tool-results-save');
@@ -24,7 +31,7 @@ export function ToolResults({ projectPath, workflow, files }: { projectPath: str
     } catch (error) {
       toastRefusal(COPY.run.results.saveFailed, String(error), 'tool-results-save');
     } finally {
-      setBusy(false);
+      if (mounted.current) setBusy(null);
     }
   }
 
@@ -51,12 +58,12 @@ export function ToolResults({ projectPath, workflow, files }: { projectPath: str
         ))}
       </ul>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" disabled={busy} onClick={() => void save('zip')}>
-          <Download aria-hidden="true" />
+        <Button type="button" size="sm" disabled={busy !== null} aria-busy={busy === 'zip'} onClick={() => void save('zip')}>
+          {busy === 'zip' ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
           {COPY.run.results.download}
         </Button>
-        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void save('folder')}>
-          <FolderOpen aria-hidden="true" />
+        <Button type="button" size="sm" variant="outline" disabled={busy !== null} aria-busy={busy === 'folder'} onClick={() => void save('folder')}>
+          {busy === 'folder' ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}
           {COPY.run.results.saveToFolder}
         </Button>
         <Button type="button" size="sm" variant="outline" onClick={() => void reveal()}>

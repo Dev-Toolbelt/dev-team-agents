@@ -119,6 +119,17 @@ const NOTICE_BODY_KEY = {
 /** Starts the child with the supervisor's handlers; a string is the reason it was refused (no CLI, a refused argv). */
 export type WorkflowLaunch = (handlers: WorkflowStreamHandlers) => Promise<StreamHandle | string>;
 
+/**
+ * Whether a `run` line is the one a standalone start of `tool` expects: destination `standalone`, the
+ * tool's own name, and an absolute folder two levels under a `tool-outputs` folder, named for the tool.
+ */
+export function isRunFolderOf(event: Extract<WorkflowEvent, { event: 'run' }>, tool: string): boolean {
+  if (event.destination !== 'standalone' || event.workflow !== tool || event.path === undefined || !isAbsolute(event.path)) return false;
+  const parts = event.path.split(/[\\/]+/).filter((part) => part !== '');
+  const [root, owner, run] = parts.slice(-3);
+  return root === 'tool-outputs' && owner === tool && run !== undefined && run !== '..' && run !== '.';
+}
+
 export const STANDALONE_START_TIMEOUT_MS = 30_000;
 
 export class WorkflowSupervisor {
@@ -182,8 +193,10 @@ export class WorkflowSupervisor {
    * Start a standalone tool run (ADR-0092). No folder is known yet: the CLI creates it and names it
    * on its `run` line, so the answer waits for that line. The run is then held under that folder like
    * any other. A child that ends first, or stays silent past the timeout, is a refusal with its message.
+   * The `run` line is judged before anything is named, held or forwarded: it must say `standalone`, name the
+   * `expected` tool, and give a folder at `.../tool-outputs/<tool>/<run>`; otherwise the child is stopped.
    */
-  async startStandalone(launch: WorkflowLaunch): Promise<StandaloneStartAnswer> {
+  async startStandalone(launch: WorkflowLaunch, expected: { readonly workflow: string }): Promise<StandaloneStartAnswer> {
     const run: Run = { snapshot: emptySnapshot(''), handle: null, stopRequested: false, ended: false, seq: 0 };
     this.unnamed.add(run);
     let settle: (answer: StandaloneStartAnswer) => void = () => undefined;
@@ -203,8 +216,13 @@ export class WorkflowSupervisor {
       onEvent: (event) => {
         if (named) return this.apply(run, event);
         // Nothing before the `run` line names a folder, so nothing before it is kept.
-        if (event.event !== 'run' || event.path === undefined || !isAbsolute(event.path)) return;
-        const key = workflowRunKey(event.path);
+        if (event.event !== 'run') return;
+        if (!isRunFolderOf(event, expected.workflow)) {
+          run.handle?.stop();
+          giveUp(currentMainTranslator()('dialog.workflow.runLineMismatch'));
+          return;
+        }
+        const key = workflowRunKey(event.path as string);
         if (this.runs.get(key)?.ended === false) {
           run.handle?.stop();
           giveUp((currentMainTranslator())('dialog.workflow.runInProgress'));
@@ -213,7 +231,7 @@ export class WorkflowSupervisor {
         named = true;
         if (timer !== null) clearTimeout(timer);
         this.unnamed.delete(run);
-        run.snapshot = emptySnapshot(event.path);
+        run.snapshot = emptySnapshot(event.path as string);
         this.runs.set(key, run);
         this.apply(run, event);
         this.prune();

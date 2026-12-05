@@ -1,5 +1,3 @@
-import { useMemo } from 'react';
-
 import type { OperationResult, WorkflowList, WorkflowSnapshot } from '../../shared/api.js';
 import type { Provider } from '../../shared/providers.js';
 import { Problem } from '../Problem.js';
@@ -51,7 +49,7 @@ export function NewProjectFlow({
   const TOOLS = useToolsCopy();
   const definitions = list !== null && list.ok ? list.data.workflows : [];
   const toolDefinitions = tools !== null && tools.ok ? tools.data.workflows : [];
-  const toolNames = useMemo(() => new Set(toolDefinitions.filter((tool) => tool.kind === 'tool').map((tool) => tool.name)), [tools]);
+  const toolNames = new Set(toolDefinitions.map((tool) => tool.name));
   if (view.kind === 'intake') {
     const definition = definitions.find((candidate) => candidate.name === view.workflow);
     if (definition === undefined) {
@@ -99,7 +97,7 @@ export function NewProjectFlow({
     );
   }
   const definition = [...definitions, ...toolDefinitions].find((candidate) => candidate.name === snapshot.workflow);
-  const runAgainName = definition?.kind === 'tool' ? definition.name : undefined;
+  const runAgainName = definition?.kind === 'tool' ? definition.name : snapshot.destination === 'standalone' ? (snapshot.workflow ?? undefined) : undefined;
   return (
     <RunScreen
       snapshot={snapshot}

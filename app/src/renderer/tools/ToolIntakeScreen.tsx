@@ -78,6 +78,9 @@ export function ToolIntakeScreen({
   const [detect, setDetect] = useState<DetectState>({ phase: 'idle' });
   const [detectAttempt, setDetectAttempt] = useState(0);
   const [starting, setStarting] = useState(false);
+  // A project being offered: the select waits for the answer, and only the latest request's answer applies.
+  const [offering, setOffering] = useState(false);
+  const offerSeq = useRef(0);
   const preferred = useRef<Provider | null>(initialProvider ?? null);
   const headingRef = useFocusOnMount<HTMLHeadingElement>();
   const projectId = useId();
@@ -162,19 +165,27 @@ export function ToolIntakeScreen({
   async function pickBound(path: string) {
     const entry = bound.find((candidate) => candidate.path === path);
     if (entry === undefined) return;
+    const mine = ++offerSeq.current;
+    setOffering(true);
     try {
       const answer = await window.devteam.offerWorkflowProject(entry.id);
+      if (mine !== offerSeq.current) return;
       if (answer.ok) changePath(answer.data.path);
       else toastRefusal(TOOLS.intake.project.offerFailed, answer.message, 'tool-project');
     } catch (error) {
-      toastRefusal(TOOLS.intake.project.offerFailed, String(error), 'tool-project');
+      if (mine === offerSeq.current) toastRefusal(TOOLS.intake.project.offerFailed, String(error), 'tool-project');
+    } finally {
+      if (mine === offerSeq.current) setOffering(false);
     }
   }
 
   async function chooseFolder() {
     try {
       const choice = await window.devteam.chooseWorkflowFolder();
-      if (choice.chosen) changePath(choice.path);
+      if (choice.chosen) {
+        offerSeq.current += 1;
+        changePath(choice.path);
+      }
     } catch (error) {
       toastRefusal(COPY.intake.folder.choose, String(error), 'tool-folder');
     }
@@ -237,7 +248,7 @@ export function ToolIntakeScreen({
               id={projectId}
               className={NATIVE_SELECT_CLASS}
               value={draft.path ?? ''}
-              disabled={starting}
+              disabled={starting || offering}
               onChange={(event) => void pickBound(event.target.value)}
             >
               <option value="" disabled>
@@ -250,7 +261,7 @@ export function ToolIntakeScreen({
               ))}
               {draft.path !== null && !known ? <option value={draft.path}>{draft.path}</option> : null}
             </select>
-            <Button type="button" variant="outline" size="sm" disabled={starting} onClick={() => void chooseFolder()}>
+            <Button type="button" variant="outline" size="sm" disabled={starting || offering} onClick={() => void chooseFolder()}>
               <FolderOpen aria-hidden="true" />
               {COPY.intake.folder.choose}
             </Button>
