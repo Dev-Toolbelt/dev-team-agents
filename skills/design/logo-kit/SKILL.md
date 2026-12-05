@@ -33,7 +33,7 @@ The kit is the client's own brand material, so it is **committed**; the referenc
 | Item | Where |
 |---|---|
 | Kit directory | `kit-logomarca/` beside the `brand-guide` doc: the directory of `bash .dev-team-agents/scripts/doc-path.sh brand-guide`. Never a literal path |
-| Existing kit | Never overwritten. Move the current directory to `kit-logomarca-v<N>/`, N being the next free number, then write the new one |
+| Existing kit | Archived as `kit-logomarca-v<N>/` per `skills/shared/docs-sync/SKILL.md` § Archived Versions, then the new one is written |
 | Zip, on request | `kit-logomarca.zip` beside the directory, holding exactly the directory's files. It duplicates them, so it is git-ignored through the check of `client-briefing` § Inputs |
 | Working files | Traces, crops, scripts and drafts live in a temporary directory outside the kit and are never delivered. In a workflow run it is the one `interaction-patterns` § Unattended Run names |
 
@@ -167,7 +167,7 @@ The site's icons, in `icones/` inside the kit directory, derived from the master
 6. Load `references/icon-set.md` and build the icon kit from the master (§ Icon Set).
 7. Load `references/color-board.md` and compose the board.
 8. Run § Verification. Fix what fails, then verify again.
-9. Move the finished files into the kit directory; build the zip when it was asked for and test that it extracts.
+9. Archive an existing kit directory (§ Output), then move the finished files into the kit directory; build the zip when it was asked for and test that it extracts.
 10. Report per § Completion.
 
 ## Verification
