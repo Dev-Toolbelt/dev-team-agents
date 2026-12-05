@@ -1,29 +1,22 @@
-import { Suspense, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Suspense, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Activity,
-  Bot,
-  ChevronDown,
   CircleAlert,
+  CircleDollarSign,
   Clock,
-  ExternalLink,
-  FolderGit2,
+  Coins,
   Loader2,
   Moon,
   Pause,
-  Pencil,
   RefreshCw,
   Settings2,
-  TriangleAlert,
   CalendarPlus,
   Columns3,
   Network,
-  CircleSlash,
-  XCircle,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -34,8 +27,21 @@ import { ErrorBoundary, lazyScreen } from '../ErrorBoundary.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import type { MessageKey, Translate } from '../../shared/i18n/index.js';
 import { Empty, LoadingScreen } from '../Problem.js';
-import { destinationOf, openTaskLink as openLink } from '../taskLinks.js';
-import { LINK_BUTTON_CLASS, PrBadge } from './PrBadge.js';
+import { PrBadge } from './PrBadge.js';
+import {
+  AbandonedBadge,
+  AbandonedIconBadge,
+  AgentBadge,
+  DirectBadge,
+  FailedBadge,
+  FindingsBadge,
+  InterruptedBadge,
+  IssueBadge,
+  ReviewBadge,
+  StaleBadge,
+  WorktreeMark,
+} from './TaskBadges.js';
+import { TaskDetailDialog } from './TaskDetailDialog.js';
 import { useOnDeactivate } from '../useOnDeactivate.js';
 import { PageLayout, type PageCrumb } from '../PageLayout.js';
 import { useDragScroll } from '../useDragScroll.js';
@@ -43,6 +49,7 @@ import { NO_TABS, closeTab, moveTab, openTab, pruneTabs, type BoardTabs as TabsS
 import { BoardTabs, panelId, tabId } from './BoardTabs.js';
 import type { BoardCardRef } from './Canvas.js';
 import { useTaskGraph } from '../useTaskGraph.js';
+import { costLabel, nodeTokensLabel } from '../canvasModel.js';
 import {
   PERIODS,
   basename,
@@ -50,6 +57,8 @@ import {
   disambiguatedNames,
   sortProjectViews,
   buildKanban,
+  buildNodeLookup,
+  cardKey,
   countUnshown,
   formatDateTime,
   formatDuration,
@@ -57,12 +66,12 @@ import {
   isRunning,
   percentLabels,
   splitAgentTask,
+  taskTitle,
   sessionsInPeriod,
   formatRetention,
   hiddenNote,
   isRetiredSession,
   retentionCutoff,
-  stepDurations,
   timeInColumn,
   countFindings,
   viewProject,
@@ -78,14 +87,11 @@ import {
   type BoardCounts,
   type BoardFeed,
   type BoardProject,
-  type BoardReview,
   type BoardSession,
   type BoardSessionStatus,
+  type GraphNode,
   type BoardSettings,
   type BoardTurn,
-  type BoardRef,
-  type BoardWorktree,
-  type OpenTaskLinkRequest,
 } from '../../shared/api.js';
 
 // Split into its own chunk with React Flow: the canvas mounts only after its first open.
@@ -526,66 +532,6 @@ function ProjectCard({ view, name, onOpen }: { view: ProjectView; name: string; 
   );
 }
 
-function StaleBadge({ count }: { count?: number }) {
-  const t = useT();
-  return (
-    <Badge
-      variant="outline"
-      className="border-warning text-foreground"
-      title={t('board.badge.staleTitle')}
-    >
-      <Clock aria-hidden="true" />
-      {count === undefined ? t('board.badge.stale') : t('board.badge.staleCount', { count })}
-    </Badge>
-  );
-}
-
-function AgentBadge({ name }: { name: string | null }) {
-  const t = useT();
-  return (
-    <Badge variant="outline" className="border-info text-foreground" title={t('board.badge.agentTitle')}>
-      <Bot aria-hidden="true" />
-      {t('board.badge.agent') + (name === null ? '' : ': ' + name)}
-    </Badge>
-  );
-}
-
-/**
- * Shown only when the task was started in a linked worktree. A button rather than a focusable
- * image, so the tooltip opens from the keyboard on an element whose role says it can take focus;
- * it does nothing when pressed. Its name carries the same text as the tooltip on purpose: the path
- * must be reachable with the tooltip closed, at the cost of a screen reader possibly repeating it
- * while the tooltip is open and describes the button.
- */
-function WorktreeMark({ worktree }: { worktree: BoardWorktree }) {
-  const t = useT();
-  const text =
-    worktree.branch !== null
-      ? t('board.badge.worktreeBranch', { path: worktree.path, branch: worktree.branch })
-      : t('board.badge.worktree', { path: worktree.path });
-  return (
-    <Hint content={text}>
-      <button
-        type="button"
-        aria-label={text}
-        className="inline-flex items-center rounded-sm text-info focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
-      >
-        <FolderGit2 className="size-3.5" aria-hidden="true" />
-      </button>
-    </Hint>
-  );
-}
-
-function DirectBadge() {
-  const t = useT();
-  return (
-    <Badge variant="outline" className="border-info text-foreground" title={t('board.badge.directTitle')}>
-      <Pencil aria-hidden="true" />
-      {t('board.badge.direct')}
-    </Badge>
-  );
-}
-
 const TURNS_SHOWN = 3;
 
 /**
@@ -617,106 +563,12 @@ function DirectTurns({ turns }: { turns: readonly BoardTurn[] }) {
           type="button"
           aria-expanded={all}
           onClick={() => setAll((was) => !was)}
-          className="mt-1 rounded-sm underline-offset-2 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
+          className="relative z-10 mt-1 rounded-sm underline-offset-2 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
         >
           {all ? t('board.direct.showFewer') : t('board.direct.earlier', { count: hidden })}
         </button>
       ) : null}
     </div>
-  );
-}
-
-function IssueBadge({ issue, request }: { issue: BoardRef; request: OpenTaskLinkRequest }) {
-  const t = useT();
-  const name = t('board.badge.openIssue', { key: issue.key });
-  const destination = destinationOf(issue.url);
-  return (
-    <Hint content={destination === '' ? name : name + ' (' + destination + ')'}>
-      <button type="button" aria-label={name} onClick={() => void openLink(request)} className={LINK_BUTTON_CLASS}>
-        {issue.key}
-        <ExternalLink className="size-3" aria-hidden="true" />
-      </button>
-    </Hint>
-  );
-}
-
-function InterruptedBadge() {
-  const t = useT();
-  return (
-    <Badge variant="outline" className="border-warning text-foreground" title={t('board.badge.interruptedTitle')}>
-      <CircleSlash aria-hidden="true" />
-      {t('board.badge.interrupted')}
-    </Badge>
-  );
-}
-
-function FailedBadge() {
-  const t = useT();
-  return (
-    <Badge variant="outline" className="border-destructive text-foreground" title={t('board.badge.failedTitle')}>
-      <XCircle aria-hidden="true" />
-      {t('board.badge.failed')}
-    </Badge>
-  );
-}
-
-/** The explanation is in the text too, not only in `title`, so keyboard and screen-reader users get it. */
-function BadgeHint({ text }: { text: string }) {
-  return <span className="sr-only">{`. ${text}`}</span>;
-}
-
-function FindingsBadge({ label }: { label: string }) {
-  const t = useT();
-  const hint = t('board.badge.findingsHint');
-  return (
-    <Badge variant="outline" className="border-destructive text-foreground" title={hint}>
-      <TriangleAlert aria-hidden="true" />
-      {label}
-      <BadgeHint text={hint} />
-    </Badge>
-  );
-}
-
-/** The review badge of a card: the state is always in the words, never only in the colour. */
-function ReviewBadge({ review }: { review: BoardReview }) {
-  const t = useT();
-  if (review.state === 'findings') {
-    const n = review.findings;
-    return (
-      <FindingsBadge
-        label={n === null || n === undefined || n === 0 ? t('board.badge.findings') : t(n === 1 ? 'board.badge.findingsOne' : 'board.badge.findingsMany', { count: n })}
-      />
-    );
-  }
-  if (review.state === 'unknown') {
-    return (
-      <Badge variant="outline" className="border-info text-foreground">
-        <Clock aria-hidden="true" />
-        {t('board.badge.inReview')}
-      </Badge>
-    );
-  }
-  const hint = review.state === 'pending' ? t('board.badge.reviewPendingHint') : t('board.badge.reviewUnreadHint');
-  return (
-    <Badge variant="outline" className="border-warning text-foreground" title={hint}>
-      <Clock aria-hidden="true" />
-      {review.state === 'pending' ? t('board.badge.awaitingReview') : t('board.badge.resultNotRead')}
-      <BadgeHint text={hint} />
-    </Badge>
-  );
-}
-
-function AbandonedBadge({ count }: { count?: number }) {
-  const t = useT();
-  return (
-    <Badge
-      variant="outline"
-      className="border-destructive text-foreground"
-      title={t('board.badge.abandonedTitle')}
-    >
-      <TriangleAlert aria-hidden="true" />
-      {count === undefined ? t('board.badge.abandoned') : t('board.badge.abandonedCount', { count })}
-    </Badge>
   );
 }
 
@@ -802,6 +654,8 @@ function ProjectPanel({
   if (mode === 'canvas' && !canvasMounted) setCanvasMounted(true);
   const [reveal, setReveal] = useState<CardReveal | null>(null);
   const graphResult = useTaskGraph(project.project_id, active);
+  // The cards read tokens and cost from the same graph the canvas draws: a lookup, never a sum (ADR-0063).
+  const nodes = useMemo(() => buildNodeLookup(graphResult !== null && graphResult.ok ? graphResult.graph : null), [graphResult]);
   return (
     <div className={`space-y-4 ${mode === 'canvas' ? 'flex min-h-0 flex-1 flex-col' : ''}`}>
       <div hidden={mode !== 'board'}>
@@ -812,6 +666,7 @@ function ProjectPanel({
           clock={clock}
           active={active && mode === 'board'}
           reveal={reveal}
+          nodes={nodes}
         />
       </div>
       {canvasMounted ? (
@@ -871,6 +726,15 @@ function kanbanHas(view: KanbanView, card: BoardCardRef): boolean {
   );
 }
 
+/** The card of a task in the view, by its session and key; null once it has left the view. */
+function findKanbanItem(view: KanbanView, sessionId: string, taskKey: string): KanbanItem | null {
+  for (const column of [view.todo, view.in_progress, view.in_review, view.pr_created, view.done]) {
+    const found = column.find((item) => item.session.session_id === sessionId && item.task.key === taskKey);
+    if (found !== undefined) return found;
+  }
+  return null;
+}
+
 // A kanban that is not on show skips re-rendering on feed, period and settings changes; it
 // catches up when shown again, because `active` changes then. Its filters live in its state.
 const HiddenAwareKanban = memo(Kanban, (prev, next) => !prev.active && !next.active);
@@ -882,6 +746,7 @@ function Kanban({
   clock,
   active,
   reveal,
+  nodes,
 }: {
   project: BoardProject;
   period: Period;
@@ -889,6 +754,7 @@ function Kanban({
   clock: () => number;
   active: boolean;
   reveal: CardReveal | null;
+  nodes: ReadonlyMap<string, GraphNode>;
 }) {
   const t = useT();
   // Filtering (period cutoff, done retention) and the In Review, To do and Done cards only
@@ -950,6 +816,14 @@ function Kanban({
   // Only an in-progress card in a live session needs seconds; In Review and the rest read the minute clock.
   const anyRunning = view.in_progress.some((item) => isRunning(item.session, item.task));
   const tick = Math.max(useNow(clock, 1, active && anyRunning), project.as_of ?? 0);
+
+  // The task whose details are open, looked up in the live view on every render; it closes with its card.
+  const [openCard, setOpenCard] = useState<{ readonly sessionId: string; readonly taskKey: string } | null>(null);
+  const openItem = useMemo(() => (openCard === null ? null : findKanbanItem(view, openCard.sessionId, openCard.taskKey)), [view, openCard]);
+  useEffect(() => {
+    if (openCard !== null && openItem === null) setOpenCard(null);
+  }, [openCard, openItem]);
+  const openDetails = useCallback((item: KanbanItem) => setOpenCard({ sessionId: item.session.session_id, taskKey: item.task.key }), []);
 
   // "Show on board" from the canvas: narrow to the card's session, then bring the card into view
   // once it is drawn. Each request is handled once, so later snapshots do not steal focus.
@@ -1045,7 +919,7 @@ function Kanban({
         </span>
       </div>
 
-      <SessionStrip projectId={project.project_id} sessions={shownSessions} />
+      <SessionStrip projectId={project.project_id} sessions={sessionsInRange} selected={effectiveSession} onSelect={setSessionId} />
 
       {unshown > 0 ? (
         <p role="status" className="text-xs text-muted-foreground">
@@ -1059,10 +933,10 @@ function Kanban({
         </p>
       ) : (
         <KanbanRow>
-          <Column title={t('board.step.pending')} items={view.todo} projectId={project.project_id} now={coarseNow} asOf={project.as_of} />
-          <Column title={t('board.step.in_progress')} items={view.in_progress} projectId={project.project_id} now={tick} asOf={project.as_of} />
-          <Column title={t('board.step.in_review')} items={view.in_review} projectId={project.project_id} now={coarseNow} asOf={project.as_of} />
-          <Column title={t('board.step.pr_created')} items={view.pr_created} projectId={project.project_id} now={coarseNow} asOf={project.as_of} />
+          <Column title={t('board.step.pending')} items={view.todo} projectId={project.project_id} now={coarseNow} asOf={project.as_of} nodes={nodes} onOpen={openDetails} />
+          <Column title={t('board.step.in_progress')} items={view.in_progress} projectId={project.project_id} now={tick} asOf={project.as_of} nodes={nodes} onOpen={openDetails} />
+          <Column title={t('board.step.in_review')} items={view.in_review} projectId={project.project_id} now={coarseNow} asOf={project.as_of} nodes={nodes} onOpen={openDetails} />
+          <Column title={t('board.step.pr_created')} items={view.pr_created} projectId={project.project_id} now={coarseNow} asOf={project.as_of} nodes={nodes} onOpen={openDetails} />
           <Column
             title={t('board.step.completed')}
             positive
@@ -1070,10 +944,21 @@ function Kanban({
             items={view.done}
             now={coarseNow}
             asOf={project.as_of}
+            nodes={nodes}
+            onOpen={openDetails}
             note={hiddenNote(view.hiddenDone, view.hiddenSessions, t)}
           />
         </KanbanRow>
       )}
+
+      <TaskDetailDialog
+        item={openItem}
+        projectId={project.project_id}
+        node={openItem === null ? undefined : nodes.get(cardKey(openItem.session.session_id, openItem.task.key))}
+        now={openItem?.task.column === 'in_progress' ? tick : coarseNow}
+        asOf={project.as_of}
+        onClose={() => setOpenCard(null)}
+      />
     </div>
   );
 }
@@ -1168,19 +1053,51 @@ function sessionLabel(session: BoardSession, t: Translate): string {
  * them apart at a glance — provider, title or branch, status — and the rest (branch beside a
  * title, the per-session counts) is in its tooltip and, for a screen reader, in its text.
  */
-function SessionStrip({ projectId, sessions }: { projectId: string; sessions: readonly BoardSession[] }) {
+function SessionStrip({
+  projectId,
+  sessions,
+  selected,
+  onSelect,
+}: {
+  projectId: string;
+  sessions: readonly BoardSession[];
+  /** The session the kanban is narrowed to, or `all`. */
+  selected: string;
+  onSelect: (sessionId: string) => void;
+}) {
   const t = useT();
   if (sessions.length === 0) return null;
   return (
     <ul aria-label={t('board.kanban.sessions')} className="flex flex-wrap gap-2">
       {sessions.map((session) => (
-        <SessionChip key={session.session_id} projectId={projectId} session={session} />
+        <SessionChip
+          key={session.session_id}
+          projectId={projectId}
+          session={session}
+          selected={selected === session.session_id}
+          onToggle={() => onSelect(selected === session.session_id ? 'all' : session.session_id)}
+        />
       ))}
     </ul>
   );
 }
 
-function SessionChip({ projectId, session }: { projectId: string; session: BoardSession }) {
+/**
+ * A chip is the session's filter: its main area is a toggle (pressed narrows the kanban to that
+ * session, pressed again returns to all), and the PR/MR badges beside it stay links that never
+ * change the filter.
+ */
+function SessionChip({
+  projectId,
+  session,
+  selected,
+  onToggle,
+}: {
+  projectId: string;
+  session: BoardSession;
+  selected: boolean;
+  onToggle: () => void;
+}) {
   const t = useT();
   const StatusIcon = STATUS_ICON[session.status];
   const where = session.branch ?? t('board.noBranch');
@@ -1193,25 +1110,34 @@ function SessionChip({ projectId, session }: { projectId: string; session: Board
   const details = [provider, session.title, where, t(STATUS_WORD[session.status]), counts].filter((each) => each !== null).join(' — ');
   return (
     <li
-      className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border bg-card py-1 pr-3 pl-2 text-xs"
+      className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border py-0.5 pr-3 pl-1 text-xs transition-colors ${
+        selected ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'bg-card hover:border-primary/50 hover:bg-accent'
+      }`}
       data-status={session.status}
       title={details}
     >
-      <ProviderIcon provider={session.provider} decorative />
-      <span className="sr-only">{provider}</span>
-      {session.title !== null ? (
-        <>
-          <span className="max-w-[28ch] truncate font-medium" title={session.title}>
-            {session.title}
-          </span>
-          <span className="sr-only">{where}</span>
-        </>
-      ) : (
-        <span className="max-w-[36ch] truncate font-mono">{where}</span>
-      )}
-      <StatusIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="sr-only">{t(STATUS_WORD[session.status])}</span>
-      <span className="sr-only">{counts}</span>
+      <button
+        type="button"
+        aria-pressed={selected}
+        onClick={onToggle}
+        className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 rounded-full py-0.5 pl-1 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
+      >
+        <ProviderIcon provider={session.provider} decorative />
+        <span className="sr-only">{provider}</span>
+        {session.title !== null ? (
+          <>
+            <span className="max-w-[28ch] truncate font-medium" title={session.title}>
+              {session.title}
+            </span>
+            <span className="sr-only">{where}</span>
+          </>
+        ) : (
+          <span className="max-w-[36ch] truncate font-mono">{where}</span>
+        )}
+        <StatusIcon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="sr-only">{t(STATUS_WORD[session.status])}</span>
+        <span className="sr-only">{counts}</span>
+      </button>
       {session.prs.map((pr, index) => (
         <PrBadge
           key={`${pr.url}:${index}`}
@@ -1234,6 +1160,8 @@ function Column({
   projectId,
   now,
   asOf,
+  nodes,
+  onOpen,
   note = null,
   positive = false,
 }: {
@@ -1242,6 +1170,8 @@ function Column({
   projectId: string;
   now: number;
   asOf?: number | undefined;
+  nodes: ReadonlyMap<string, GraphNode>;
+  onOpen: (item: KanbanItem) => void;
   note?: string | null;
   /** The finished column: a faint success tint, so the end of the flow reads as an arrival. */
   positive?: boolean;
@@ -1274,6 +1204,8 @@ function Column({
               projectId={projectId}
               now={isRunning(item.session, item.task) ? now : 0}
               asOf={asOf}
+              node={nodes.get(cardKey(item.session.session_id, item.task.key))}
+              onOpen={onOpen}
             />
           ))}
         </CardList>
@@ -1283,59 +1215,99 @@ function Column({
   );
 }
 
+/** Keeps the nested controls of a card above its stretched title button, so they work and show their tooltip. */
+const ABOVE_TITLE = 'relative z-10 pointer-events-none *:pointer-events-auto';
+
 /**
- * One task. The per-step times sit behind a disclosure button, not a hover tooltip: one tab
- * stop per card instead of two, nothing that overlaps its neighbours, and Escape closes it.
+ * One task. The whole card opens its details: the title is a button whose `::after` covers the
+ * card (the stretched-button pattern), one tab stop per card and Enter or Space to open. Controls
+ * inside the card (PR/MR, issues, the worktree mark, tooltips) sit above that cover.
  */
 const TaskCard = memo(function TaskCard({
   item,
   projectId,
   now,
   asOf,
+  node,
+  onOpen,
 }: {
   item: KanbanItem;
   projectId: string;
   now: number;
   asOf?: number | undefined;
+  /** The graph node of this task, when the graph has one; the usage row shows only then. */
+  node: GraphNode | undefined;
+  onOpen: (item: KanbanItem) => void;
 }) {
   const t = useT();
   const { session, task } = item;
-  const ids = useId();
-  const contentId = `${ids}-content`;
-  const detailId = `${ids}-steps`;
-  const [open, setOpen] = useState(false);
-  const toggle = useRef<HTMLButtonElement>(null);
+  const contentId = useId();
   const running = isRunning(session, task);
   const inColumn = timeInColumn(session, task, now, running, asOf);
-  // Done is where a task ends, not a step it spends time in: the row says when it finished.
-  const steps = stepDurations(task, now, running, inColumn, asOf, t).filter((step) => step.status !== 'completed');
   // Only the in-progress card is on the one-second clock; the others refresh once a minute, so
   // their seconds would be stale the moment they are drawn.
   const format = task.column === 'in_progress' ? formatDuration : formatDurationMinutes;
   const where = session.branch ?? t('board.noBranch');
-  const split = task.kind === 'agent' ? splitAgentTask(task.content) : null;
+  const agentName = task.kind === 'agent' ? (splitAgentTask(task.content)?.agent ?? null) : null;
   // A direct card is the session's own work, so it carries the session's name — the provider's
   // current title, renames included (the CLI re-reads it) — and the Direct badge says what it is.
-  const title = task.kind === 'direct' ? (session.title ?? task.content) : (split?.title ?? task.content);
+  const title = taskTitle(session, task);
+  const hasBadges =
+    task.kind !== 'todo' ||
+    task.failed ||
+    task.interrupted ||
+    task.stale ||
+    task.abandoned ||
+    (task.review !== null && task.column === 'in_review');
   return (
     <li className="min-w-0">
       <article
         aria-labelledby={contentId}
-        data-card={`${session.session_id}:${task.key}`}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && open) {
-            event.stopPropagation();
-            setOpen(false);
-            toggle.current?.focus();
-          }
-        }}
-        className="rounded-md border bg-card p-3 text-sm text-card-foreground shadow-xs outline-hidden focus:ring-[3px] focus:ring-ring/50"
+        data-card={cardKey(session.session_id, task.key)}
+        className="relative cursor-pointer space-y-3 rounded-md border bg-card p-4 text-sm text-card-foreground shadow-xs outline-hidden transition-[border-color,box-shadow] hover:border-primary/50 hover:shadow-md focus:ring-[3px] focus:ring-ring/50"
       >
+        {node !== undefined ? (
+          <div className={`${ABOVE_TITLE} flex flex-wrap items-center gap-2 text-xs text-muted-foreground`}>
+            <Hint content={t('board.node.tokens')}>
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                <Coins className="size-3.5" aria-hidden="true" />
+                <span className="sr-only">{t('board.node.tokensSr')}</span>
+                {nodeTokensLabel(node, t)}
+              </span>
+            </Hint>
+            <Hint content={t('board.detail.estimate')}>
+              <span className="inline-flex items-center gap-1 tabular-nums">
+                <CircleDollarSign className="size-3.5" aria-hidden="true" />
+                <span className="sr-only">{t('board.card.costSr')}</span>
+                {costLabel(node.kind === 'main' ? (node.subtree_cost ?? node.cost) : node.cost, t)}
+              </span>
+            </Hint>
+          </div>
+        ) : null}
         <p id={contentId} className={`break-words [overflow-wrap:anywhere] ${task.column === 'done' ? 'text-muted-foreground' : ''}`}>
-          {title}
+          <button
+            type="button"
+            data-card-open=""
+            aria-haspopup="dialog"
+            onClick={() => onOpen(item)}
+            className="cursor-pointer text-left font-medium after:absolute after:inset-0 after:rounded-md after:content-[''] focus-visible:outline-hidden focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50"
+          >
+            {title}
+          </button>
         </p>
         {task.kind === 'direct' && task.turns.length > 0 ? <DirectTurns turns={task.turns} /> : null}
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        {hasBadges ? (
+          <div className={`${ABOVE_TITLE} flex flex-wrap items-center gap-2`}>
+            {task.kind === 'agent' ? <AgentBadge name={agentName} /> : null}
+            {task.kind === 'direct' ? <DirectBadge /> : null}
+            {task.failed ? <FailedBadge /> : null}
+            {task.interrupted ? <InterruptedBadge /> : null}
+            {task.review !== null && task.column === 'in_review' ? <ReviewBadge review={task.review} compact /> : null}
+            {task.stale ? <StaleBadge /> : null}
+            {task.abandoned ? <AbandonedIconBadge /> : null}
+          </div>
+        ) : null}
+        <div className={`${ABOVE_TITLE} flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground`}>
           <span className="inline-flex items-center gap-1" title={t('board.card.providerSession', { provider: providerLabel(session.provider) })}>
             <ProviderIcon provider={session.provider} decorative />
             <span className="sr-only">{providerLabel(session.provider)}</span>
@@ -1377,46 +1349,6 @@ const TaskCard = memo(function TaskCard({
               }}
             />
           ))}
-          {task.kind === 'agent' ? <AgentBadge name={split?.agent ?? null} /> : null}
-          {task.kind === 'direct' ? <DirectBadge /> : null}
-          {task.failed ? <FailedBadge /> : null}
-          {task.interrupted ? <InterruptedBadge /> : null}
-          {task.review !== null && task.column === 'in_review' ? <ReviewBadge review={task.review} /> : null}
-          {task.stale ? <StaleBadge /> : null}
-          {task.abandoned ? <AbandonedBadge /> : null}
-          <button
-            ref={toggle}
-            type="button"
-            aria-expanded={open}
-            aria-controls={detailId}
-            aria-label={t('board.card.timePerStepAria', { title })}
-            onClick={() => setOpen((was) => !was)}
-            className="inline-flex items-center gap-1 rounded-sm underline-offset-2 hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
-          >
-            {t('board.card.timePerStep')}
-            <ChevronDown className={`size-3 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
-          </button>
-        </div>
-        <div id={detailId} hidden={!open} className="mt-2 rounded-md border bg-muted/40 p-2 text-xs text-foreground">
-          <ul>
-            {steps.map((step) => (
-              <li key={step.status} className="flex justify-between gap-4">
-                <span>
-                  {step.label}
-                  {step.current ? ' ' + t('board.card.now') : ''}
-                </span>
-                <span className="tabular-nums">{format(step.seconds)}</span>
-              </li>
-            ))}
-            {task.completed_at !== null ? (
-              <li className="flex justify-between gap-4">
-                <span>{t('board.card.finishedAt')}</span>
-                <time dateTime={new Date(task.completed_at * 1000).toISOString()} className="tabular-nums">
-                  {formatDateTime(task.completed_at)}
-                </time>
-              </li>
-            ) : null}
-          </ul>
         </div>
       </article>
     </li>
