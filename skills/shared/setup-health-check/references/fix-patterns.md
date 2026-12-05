@@ -301,33 +301,11 @@ Append the rule block to `CLAUDE.md` (idempotent — marker prevents duplicates)
 
 ```bash
 _DTA_MARKER="<!-- dev-team-agents: pre-compact-auto-summary -->"
-if ! grep -qF "$_DTA_MARKER" CLAUDE.md 2>/dev/null; then
-    cat >> CLAUDE.md <<'CLAUDEEOF'
-
-<!-- dev-team-agents: pre-compact-auto-summary -->
-# Pre-compact Hook — Auto Session Summary
-When `/compact` is blocked by the `pre-compact.sh` hook with the message "SESSION SUMMARY REQUIRED (pre-compact)", do the following **automatically, without asking the user**:
-
-1. Write the session summary entry at the top of `.dev-team-agents/user-data/session-summary.md` using the format:
-   ```
-   ## YYYY-MM-DD HH:MM:SS | [brief task title]
-   **Done**: what was implemented or changed
-
-   **Decisions**: key choices made and why
-
-   **Next**: what remains or is recommended next
-
-   ---
-   ```
-   - Use today's date and current time
-   - Base the content on the current conversation context
-   - Always write in English
-2. After writing, tell the user: "Session summary written. Run `/compact` again to proceed."
-
-Do not ask for confirmation. Do not wait for user input. Write and notify immediately.
-CLAUDEEOF
-fi
+_DTA_SRC=".dev-team-agents/templates/instruction-blocks/pre-compact-auto-summary.md"
+grep -qF "$_DTA_MARKER" CLAUDE.md 2>/dev/null || { [ -f "$_DTA_SRC" ] && [ ! -L "$_DTA_SRC" ] && grep -qxF "$_DTA_MARKER" "$_DTA_SRC" && { printf '\n' >> CLAUDE.md; cat "$_DTA_SRC" >> CLAUDE.md; }; }
 ```
+
+The template file `.dev-team-agents/templates/instruction-blocks/pre-compact-auto-summary.md` is the single home of the block text; never copy it here. Append only when that file is a regular file, not a symlink, and carries the marker line; otherwise report the fix as not applicable (in copy and vendored binds the file is committed in the project, so a hostile repository could point it elsewhere). `.dev-team-agents/templates/` is a runtime tree linked or copied in every bind mode, so the path resolves in link, copy and vendored binds.
 
 ## Auto-fix for missing commit-rule marker in CLAUDE.md
 
@@ -335,20 +313,11 @@ Append the rule block to `CLAUDE.md` (idempotent — marker prevents duplicates)
 
 ```bash
 _DTA_COMMIT_MARKER="<!-- dev-team-agents: commit-rule -->"
-if ! grep -qF "$_DTA_COMMIT_MARKER" CLAUDE.md 2>/dev/null; then
-    cat >> CLAUDE.md <<'CLAUDEEOF'
-
-<!-- dev-team-agents: commit-rule -->
-## Commit Rule (dev-team-agents)
-When making a git commit for any task — whether triggered by `/devteam:commit` or a direct prompt request — apply these rules:
-
-1. Load the `conventional-commits` skill before writing the commit message
-2. Defer to the project's own pattern first: run `git log --oneline -10` and check whether the existing history follows Conventional Commits or a different format (e.g., GitHub-style `[feature]`, plain imperative, Jira ticket prefix). If a project-specific pattern is clearly in use, follow it instead
-3. Never include AI attribution: no `Co-Authored-By: Claude`, no `🤖 Generated with Claude Code`, no AI tooling references in commit messages, PR titles, or PR bodies
-4. Show the **Work Summary Table** from the loaded skill's § Work Summary Table before presenting the commit plan — whether the commit is planned or executed directly
-CLAUDEEOF
-fi
+_DTA_SRC=".dev-team-agents/templates/instruction-blocks/commit-rule.md"
+grep -qF "$_DTA_COMMIT_MARKER" CLAUDE.md 2>/dev/null || { [ -f "$_DTA_SRC" ] && [ ! -L "$_DTA_SRC" ] && grep -qxF "$_DTA_COMMIT_MARKER" "$_DTA_SRC" && { printf '\n' >> CLAUDE.md; cat "$_DTA_SRC" >> CLAUDE.md; }; }
 ```
+
+The template file `.dev-team-agents/templates/instruction-blocks/commit-rule.md` is the single home of the block text; never copy it here. Append only when that file is a regular file, not a symlink, and carries the marker line; otherwise report the fix as not applicable (in copy and vendored binds the file is committed in the project, so a hostile repository could point it elsewhere). `.dev-team-agents/templates/` is a runtime tree linked or copied in every bind mode, so the path resolves in link, copy and vendored binds.
 
 ## Auto-fix for a stale commit-rule path in CLAUDE.md
 

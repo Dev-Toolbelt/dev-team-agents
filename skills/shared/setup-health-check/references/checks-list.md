@@ -478,10 +478,10 @@ finding. A missing one is:
 
 ```bash
 [ -d .claude ] && { grep -l "dev-team-agents" CLAUDE.md 2>/dev/null || echo "MISSING SECTION"; }
-grep -qF "<!-- dev-team-agents: pre-compact-auto-summary -->" CLAUDE.md 2>/dev/null && echo "OK: pre-compact-rule" || echo "MISSING: pre-compact-rule"
-grep -qF "<!-- dev-team-agents: commit-rule -->" CLAUDE.md 2>/dev/null && echo "OK: commit-rule" || echo "MISSING: commit-rule"
+[ -d .claude ] && { grep -qF "<!-- dev-team-agents: pre-compact-auto-summary -->" CLAUDE.md 2>/dev/null && echo "OK: pre-compact-rule" || echo "MISSING: pre-compact-rule"; }
+[ -d .claude ] && { grep -qF "<!-- dev-team-agents: commit-rule -->" CLAUDE.md 2>/dev/null && echo "OK: commit-rule" || echo "MISSING: commit-rule"; }
 # an earlier Commit Rule block names a vendored-only path; link and copy binds have no .dev-team-agents/skills
-[ ! -d .dev-team-agents/skills ] && grep -qxF '1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before writing the commit message' CLAUDE.md 2>/dev/null && echo "STALE: commit-rule path"
+[ -d .claude ] && [ ! -d .dev-team-agents/skills ] && grep -qxF '1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before writing the commit message' CLAUDE.md 2>/dev/null && echo "STALE: commit-rule path"
 grep -lF "spawn these three agents **in parallel" CLAUDE.md AGENTS.md 2>/dev/null | sed "s/^/STALE: planning-routing in /"
 for f in CLAUDE.md AGENTS.md; do grep -qF '#### `backend-developer`' "$f" 2>/dev/null && ! grep -qE 'devteam:routing v[0-9]+' "$f" && echo "STALE: verbose routing in $f"; done
 # routing block older than the installed template → STALE: routing v<N> (any older marker, one check).
@@ -497,9 +497,9 @@ for f in CLAUDE.md AGENTS.md; do v=$(grep -oE '^[[:space:]]*<!-- devteam:routing
 |-------|----------|
 | `## dev-team-agents` section present in `CLAUDE.md` when Claude Code is in the project (`.claude/`) | WARN — re-run setup (Step 5) to append the section |
 | `## dev-team-agents` section present in `AGENTS.md` when Codex or opencode is installed (`MISSING SECTION: AGENTS.md`) | WARN — re-run setup (Step 5); Codex never reads `CLAUDE.md`, so without it plain-language requests are not routed there |
-| `<!-- dev-team-agents: pre-compact-auto-summary -->` marker present | Auto-fix: append the pre-compact auto-summary rule block (see fix-patterns.md) |
-| `<!-- dev-team-agents: commit-rule -->` marker present | Auto-fix: append the Commit Rule block (see fix-patterns.md) — without it, direct-prompt commits never load `conventional-commits` or show the Work Summary Table, since only `/devteam:commit` wires that in directly |
-| No `STALE: commit-rule path` — the Commit Rule block still tells Claude to load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md`, a file only a vendored bind has | Auto-fix: replace that one line (see fix-patterns.md § stale commit-rule path); a line the user edited does not match and is left alone |
+| `<!-- dev-team-agents: pre-compact-auto-summary -->` marker present when Claude Code is in the project (`.claude/`) | Auto-fix: append the pre-compact auto-summary rule block (see fix-patterns.md) |
+| `<!-- dev-team-agents: commit-rule -->` marker present when Claude Code is in the project (`.claude/`) | Auto-fix: append the Commit Rule block (see fix-patterns.md) — without it, direct-prompt commits never load `conventional-commits` or show the Work Summary Table, since only `/devteam:commit` wires that in directly |
+| No `STALE: commit-rule path` when Claude Code is in the project (`.claude/`) — the Commit Rule block still tells Claude to load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md`, a file only a vendored bind has | Auto-fix: replace that one line (see fix-patterns.md § stale commit-rule path); a line the user edited does not match and is left alone |
 | No `STALE: planning-routing in <file>` (`CLAUDE.md` or `AGENTS.md`) — the v1 `### Auto-Routing: Planning` section that spawns three planning agents in parallel | Auto-fix when the section is unedited, else WARN with the merge (see fix-patterns.md) — left alone, a plain-language planning request skips the `/devteam:plan` sequence |
 | No `STALE: verbose routing in <file>` — a pre-v3 section with per-agent `####` keyword/file lists (~100 lines loaded on every turn) instead of the compact v3 tables | Auto-fix when unedited, else WARN with the merge (see fix-patterns.md § compact routing). Run after the planning-routing fix, so a v1 section is first brought to v2 |
 | No `STALE: routing v<N> in <file>` — a section whose `devteam:routing` marker is older than the installed template's, so it lacks every line added since (v4 added the delivery-confirmation line, v5 the autonomous-request line) | Auto-fix when unedited, else WARN with the merge (see fix-patterns.md § stale routing) |
