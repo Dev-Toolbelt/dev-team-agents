@@ -39,6 +39,10 @@ Two problems stood in the way of running `gc` without asking:
      before: after rolling back from a bad build, that build is collected once nothing
      links to it.
 
+   Note (2026-12-05, ADR-0092): a standalone tool's run folder is bound without a registry entry,
+   so its version is in none of these lists. A run still in progress survives one update (its
+   version becomes the rollback) and loses its provider links after two; see ADR-0092 § Consequences.
+
    The keep-set is still computed inside the registry and core locks. A removed version
    is first renamed out of the listing (`.<version>.removing`) and then deleted, and it
    is reported in `removed` only when the rename succeeded. A tree that cannot be moved,

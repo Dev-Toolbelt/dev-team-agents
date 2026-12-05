@@ -50,7 +50,7 @@ When $ARGUMENTS carries the marker of the `interaction-patterns` skill's § Unat
 |---|---|
 | An input file is not git-ignored | No default — stop with an Open Decision |
 | No brand image found | No default — stop and name what is missing |
-| The `design-system-full` doc already exists | **keep the old one as a version** — archive the doc and `tokens.css` together as `-v<N>` (archive rule, Step 1.4), then write the new pair. When `tokens.css` is missing beside the existing doc, **write `tokens.css` only** from the existing doc, as before |
+| The `design-system-full` doc already exists | **keep the old one as a version** — archive the doc and `tokens.css` together as `-v<N>` (archive rule, Step 1.4), then write the new pair from the image given, also when `tokens.css` is missing beside the existing doc. **write `tokens.css` only** is never the unattended default: it would ignore the image of a re-run |
 | `brand-guide` or `design-system` already exists | **derived snapshot** — the owners stay untouched |
 
 ---

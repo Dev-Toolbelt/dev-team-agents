@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-28  
 **Status:** Accepted  
-**Amended by:** [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md)  
+**Amended by:** [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md), [ADR-0092](0092-standalone-tools-are-workflow-definitions-of-kind-tool-run-on-a-bound-project.md)  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0011](0011-two-distribution-channels-and-the-desktop-app-as-a-cli-client.md), [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md), [ADR-0023](0023-integrations-are-account-level-connections-whose-network-calls-live-in-the-cli.md), [ADR-0030](0030-first-run-onboarding-detects-instead-of-asking-and-starts-with-a-read-only-task.md), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md)  
 **Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `commands/og-image.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
@@ -192,6 +192,14 @@ saying so. The check and the write are still two steps, as for `bind`.
 The app stops a run by closing the CLI's stdin. Stdin is watched only when that can mean "stop": a
 pipe or socket somebody holds, or a terminal. With no stdin, `/dev/null` or a file, the run goes to
 its end, because such a stdin is already at end of input when the run starts.
+
+**Amended 2026-12-05 (ADR-0092).** `workflow-run.json` is no longer the only record. A standalone
+tool (a definition of `kind: tool`) keeps its own, `tool-runs/<tool>.json` beside it, same schema,
+with `repository`, `visibility` and `mode` null; `--workflow <name>` on `status`, `artifact` and
+`export` picks it. A tool's `run` line gains `kind`, `destination` and `path`, and its `end` line and
+record gain `written`. `export` gains a second form, `export --written`, which writes a tool run's
+`written` list as a zip or into a new folder. A tool run in a project holds this section's run lock;
+a standalone run holds the lock of its own run folder.
 
 ### 4. Step 1 is built in and uses no provider
 

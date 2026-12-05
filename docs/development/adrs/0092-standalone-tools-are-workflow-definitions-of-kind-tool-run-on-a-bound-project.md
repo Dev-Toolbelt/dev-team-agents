@@ -66,13 +66,17 @@ constraints:
    across them. A folder is a run folder when its real path is two levels below
    `tool_outputs_dir()` and holds `project.json`; `workflow.is_workspace` is that one answer. A run
    folder is never a git repository: its git calls and the provider's child process carry
-   `GIT_CEILING_DIRECTORIES` set to its parent, and intake skips `.gitignore`.
+   `GIT_CEILING_DIRECTORIES` set to its parent, and intake skips `.gitignore`. A workspace bind
+   refuses a run folder whose `project.json` id is in the registry or whose bind manifest names
+   another path, and the run reads the folder's identity once, before any step, and keeps it: a
+   `project.json` the provider edits during a step cannot redirect the record or the next bind.
 4. **Each tool keeps its own record**, `tool-runs/<name>.json` in the folder's machine-local state
    directory, with the same schema as `workflow-run.json`. `tool-runs/` joins
    `paths.MACHINE_LOCAL_RECORDS` and its mirrors. The run lock is the folder's: in a project, a tool
    and a site run never overlap and `bind`/`sync` refuse while a tool runs exactly as for a workflow
    (ADR-0073 § 3); two standalone runs always have two folders and run in parallel. A run folder
-   holds one run: `--path <run folder>` is accepted only with `--resume`.
+   holds one run: `--path <run folder>` is accepted only with `--resume`, a CLI-only form; the app
+   never resumes a run folder and offers **Run again**, a new run in a new folder, instead.
 5. **The CLI surface grows additively.** `workflow list` keeps returning project workflows only, so an
    older app never shows a tool as a project type; `workflow list --kind tool` returns the tools.
    Every listed definition gains a `kind` field. `workflow status`, `artifact` and `export` take an
@@ -83,17 +87,19 @@ constraints:
    `workflow export --written` writes the `written` paths, each resolved inside the folder and vetted
    as today's export vets a kit (extensions, size, SVG, image, secret scan), either as one zip
    (`--to`) or into a new `<tool>-<run>` folder the CLI creates inside a folder the user picked
-   (`--to-dir`, exclusive, never replacing anything). Destinations inside the run's folder or the
-   devteam store are refused. Main passes only a save or folder dialog's answer, and acts only on a
-   run folder whose path came from the CLI's own `run` line in this session; the renderer never
-   names one.
+   (`--to-dir`, exclusive, never replacing anything; its name built from the validated `--workflow`,
+   and `--overwrite` refused with it). Destinations inside the run's folder or the devteam store are
+   refused. Main passes only a save or folder dialog's answer, and acts only on a run folder whose
+   path came from the CLI's own `run` line in this session and has the run-folder shape; the
+   renderer never names one.
 7. **Outputs land where the site workflow puts them**, resolved through `doc-layouts.json`
    (`kit-logomarca/` beside `brand-guide`, the `seo-guide` doc, `design-system-full` and
    `tokens.css`), in the project or in the run folder, so a later site workflow or command finds them
    in a project. Client files enter through the same intake (`client-inputs/`, git-ignored in a
    project).
 8. **Run folders are kept until the user deletes them.** No command, GC, `doctor` or `sync` removes
-   one (No-Destruction Rule, `skills/shared/setup-health-check/SKILL.md`). The app offers **Reveal**
+   one (No-Destruction Rule, `skills/shared/setup-health-check/SKILL.md`). The one exception is the
+   CLI's own just-created folder when a run fails while it is still empty. The app offers **Reveal**
    and no delete action.
 9. **The app reuses the flow's parts, not its screens wholesale.** A `Tools` menu sits left of
    `New project`, one item per `workflow list --kind tool` entry with an icon the app maps by tool
@@ -135,15 +141,21 @@ User decisions (2026-12-04, 2026-12-05):
   after the app restarts, and `devteam uninstall --purge` removes them with the store.
 - A run folder holds the provider's setup files (`.claude/`, `AGENTS.md`, …) and the client's files
   beside the results, so **Reveal** shows more than the download does.
-- A run folder's bind manifest and state sit under `data/machines/<id>/projects/` without a registry
-  entry; a future reader that walks that directory instead of the registry must know about
-  workspaces.
+- Each run folder leaves a `bind-manifest.json` and a machine-local state directory under
+  `data/machines/<id>/projects/<workspace id>/` with no registry entry. They are kept with the folder
+  and never garbage-collected, even after the user deletes the folder; a future reader that walks
+  that directory instead of the registry must know about workspaces.
+- Version GC (`versions.gc`, ADR-0076) keeps the current and rollback versions plus registry pins and
+  synced versions, and a run folder is in none of those lists. A standalone run that is still running
+  survives one core update, because its version becomes the rollback, but after two its provider
+  links point at a removed version.
 - A failed tool run is not listed by `status --all`; after an app restart it is run again, not
-  resumed from a list. The app recognises a run folder only from a `run` line it read in the same
-  session, so a standalone run cannot be resumed from the app after a restart.
-- Resuming a run folder after a devteam core update re-points its provider files, which the run's
-  protected-files baseline reads as changed: the first resumed step fails and the tool is started
-  again in a new folder. Re-taking the baseline after a workspace preparation (those files are the
+  resumed from a list. A failed standalone run is never resumed by the app: **Run again** starts a
+  new run in a new folder, and the app recognises a run folder only from a `run` line it read in the
+  same session.
+- Resuming a run folder from the CLI after a devteam core update re-points its provider files, which
+  the run's protected-files baseline reads as changed: the first resumed step fails and the tool is
+  started again in a new folder. Re-taking the baseline after a workspace preparation (those files are the
   CLI's own) would lift this; it is left for a later change.
 - In a project, the tool's input intake adds `client-inputs/` to `.gitignore`, a visible change in an
   existing project.

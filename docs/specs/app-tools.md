@@ -117,9 +117,8 @@ The three activities exist today only as steps of the Static site workflow. This
 
 **Scenario S20: A failed run with no project**
 - Given a run with no project stopped or failed at a step
-- When the user resumes it from its run screen
-- Then it continues in the same folder from the first step that is not done; starting the tool again from the Tools menu makes a new folder instead
-- And when devteam was updated after the run stopped, or the app was restarted since, the run cannot be resumed: the resumed step fails saying the AI tool's files changed, or the app no longer offers the run, and the user starts the tool again
+- When the user chooses **Run again** on its run screen
+- Then the tool's intake opens, and starting it makes a new run in a new folder; the earlier folder and what its finished steps wrote stay (S21)
 
 **Scenario S21: The run folder is kept**
 - Given a run with no project ended, in any state
@@ -141,6 +140,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - 2026-12-04 | software-architect | drafted from the user's request; S10, S11 and the commit rule follow the recommended options and change if the user chooses otherwise | open decisions pending
 - 2026-12-05 | software-architect | the project is optional: S3 offers **No project** (default) and **In a project**; S4, S7–S12 and S13 qualified by destination; S14–S21 added for the run with no project (run folder, results, download, save, not a project, parallel runs, resume, retention) | the user approved the prototype's design change
 - 2026-12-05 | software-architect | approved with the implementation; S20 states the two cases where a run with no project cannot be resumed (a devteam update since it stopped, an app restart) | the user approved the prototype with the optional-project design
+- 2026-12-05 | software-architect | S20 rewritten: the app does not resume a run with no project; **Run again** opens the intake and starts a new run in a new folder (resume stays a CLI-only `--path <run folder> --resume`) | scoped review [SPEC-DRIFT]: the app's run-folder resume could not survive a restart or a core update
 
 ---
 Review the criteria above — tell me if anything needs to change before this becomes a sprint task.

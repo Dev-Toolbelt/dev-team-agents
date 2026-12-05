@@ -44,7 +44,8 @@ fields holds plaintext secret material, so writing the scaffold does not weaken 
    way. One creation path serves claude, opencode and codex. Tests iterate `ALL_PROVIDERS`.
 8. **Out of scope.** The v2 standalone installers `install.sh` and `update.sh` do not create the file.
    They do not run in a bound project (ADR-0071). The app's *Create file* button and
-   `devteam cred local init` keep working unchanged.
+   `devteam cred local init` keep working unchanged. A standalone tool's run folder is bound
+   without a starter (ADR-0092 § 3).
 
 ## Consequences
 
