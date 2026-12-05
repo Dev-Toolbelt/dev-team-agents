@@ -75,6 +75,22 @@ There is also a silent-fallback case: if the org restricts models via an `availa
 
 ---
 
+## Visual preview capability
+
+The layout preview gate ([ADR-0093](development/adrs/0093-layout-changes-are-previewed-before-implementation-through-a-runtime-capability.md)) picks its preview surface at run time from the tools the model has. The table lists what each provider offers.
+
+| Provider | Preview surface | Present when | Source |
+|---|---|---|---|
+| claude | `Artifact` tool, private Artifact page | the account exposes the Artifact tool | Claude Code tool list |
+| codex | built-in `image_gen`, mockup image | the bundled `imagegen` skill's default mode, no API key | [skills.sh/openai/codex/imagegen](https://skills.sh/openai/codex/imagegen); [third-party write-up](https://codex.danielvaughan.com/2026/04/27/codex-cli-image-generation-gpt-image-2-visual-development-workflows/) (not an official OpenAI changelog) |
+| opencode | `generate_image` (experimental), mockup image | only when a connected provider has an image model | [opencode.ai/docs/tools](https://opencode.ai/docs/tools) |
+
+The harness's default opencode tier models are text models, so on opencode the normal flow (no preview) is the usual result.
+
+Checked 2026-12-05. The gate reads the live tool list on each run, so a stale row changes only which surface is picked. The rule and its surfaces live in [`skills/shared/interaction-patterns/SKILL.md`](../skills/shared/interaction-patterns/SKILL.md) § Layout Preview Gate.
+
+---
+
 ## How the port works — single source, plural adapters
 
 ```

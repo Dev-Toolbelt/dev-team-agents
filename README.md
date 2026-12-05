@@ -302,6 +302,8 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:status` | Git status snapshot — branch/worktree, unstaged and staged changes, last 5 commits, and totals as formatted markdown tables; one bash call, no agent spawn, minimum token cost. `/devteam:status <branch-name>` inspects that branch instead of the current one |
 | `/devteam:up` · `/devteam:down` | Local environment — `/devteam:up` starts it exactly as the project documents it (Docker, native, per service), reusing what already runs for this checkout and confirming the commands first; `/devteam:down` stops it without removing volumes or data. `/devteam:down orphans` previews the isolated worktree stacks whose checkout is gone and removes them only after confirmation. `/devteam:up docker` or `/devteam:up local` picks a mode when several are documented |
 
+**Layout previews.** A request that adds or reshapes a screen's layout is offered a visual preview before any code is written, on each provider: a private Artifact page on Claude Code, a mockup image from the built-in image tool on Codex, and a mockup image on opencode only when a connected provider has an image model. With no preview surface, the normal flow runs. Label and text edits never trigger it. Approved previews are committed under `docs/design/previews/`. See [docs/providers.md](docs/providers.md#visual-preview-capability).
+
 **Usage examples:**
 
 ```
