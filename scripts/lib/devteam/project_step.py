@@ -6,8 +6,9 @@ folder), ``provider``, ``repository`` (``owner/name``), ``visibility`` (``privat
 intake). ``emit`` receives event dicts and the caller tags them with the step id.
 
 * ``run(ctx, emit, should_stop)`` performs, in order and idempotently: folder, ``git init`` when no
-  repository exists, bind, the project health check with its repairs, GitHub repository, bootstrap
-  commit, push. It emits ``substep`` events ``{"event": "substep", "id", "title", "status",
+  repository exists, bind, configure (the dev-team-agents instruction blocks the workflow's
+  ``setup.routing`` declares, written create-if-absent, ADR-0093), the project health check with its
+  repairs, GitHub repository, bootstrap commit, push. It emits ``substep`` events ``{"event": "substep", "id", "title", "status",
   "message"}`` and one ``finding`` event per health-check finding
   ``{"event": "finding", "finding": {...}, "fixed": bool}``. It returns ``None`` on success and
   raises a ``DevteamError`` on failure. It checks ``should_stop()`` between sub-steps and returns
@@ -51,7 +52,7 @@ from types import SimpleNamespace
 from xml.etree import ElementTree
 
 from . import bind as bind_module
-from . import doctor, integrations, output, project, tools
+from . import doctor, instruction_setup, integrations, output, project, tools
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .integrations import github as github_module
 from .integrations import http
@@ -413,6 +414,28 @@ def _step_bind(ctx, emit):
     return "done", "Bound the project to dev-team-agents"
 
 
+def _step_configure(ctx, emit):
+    root = Path(ctx.root)
+    routing = ((ctx.workflow or {}).get("setup") or {}).get("routing")
+    if not routing:
+        return "skipped", "The workflow declares no dev-team-agents settings"
+    data = project.load(root)
+    manifest = bind_module.read_manifest(data["project_id"]) if data is not None else {}
+    providers = list(manifest.get("providers") or []) or [ctx.provider]
+    result = instruction_setup.configure(root, providers, routing)
+    for problem in result["problems"]:
+        emit({"event": "activity", "level": "warn",
+              "message": _scrub("{}: {}".format(problem["path"], problem["error"]))})
+    problems = result["problems"]
+    if not result["written"]:
+        if problems:
+            return "skipped", "Nothing written: {} problem{} found in the instruction files".format(
+                len(problems), "" if len(problems) == 1 else "s")
+        return "skipped", "The instruction files already have the dev-team-agents settings"
+    parts = ["{} to {}".format(", ".join(item["blocks"]), item["path"]) for item in result["written"]]
+    return "done", "Wrote {}".format("; ".join(parts))
+
+
 def _step_health(ctx, emit):
     root = Path(ctx.root)
     findings, actions = doctor.check_project(root)
@@ -428,6 +451,7 @@ def _step_health(ctx, emit):
     for item in problems:
         emit({"event": "finding", "fixed": False, "finding": item})
     errors = [f for f in problems if f.get("level") == doctor.FAIL]
+    doctor.record_health_check(root)
     if errors:
         raise EnvError(
             "the health check found errors: {}".format(", ".join(sorted({f["category"] for f in errors}))),
@@ -518,6 +542,7 @@ _STEPS = (
     ("folder", "Project folder", _step_folder),
     ("git", "Git repository", _step_git),
     ("bind", "Bind dev-team-agents", _step_bind),
+    ("configure", "Configure dev-team-agents", _step_configure),
     ("health-check", "Health check", _step_health),
     ("repository", "GitHub repository", _step_repository),
     ("commit", "Bootstrap commit", _step_commit),

@@ -355,6 +355,21 @@ def _validate_definition(data, name):
             if key in keys:
                 bad("step {!r} has two artifacts with the key {!r}".format(sid, key))
             keys.add(key)
+    setup = data.get("setup")
+    if setup is not None:
+        if not any(isinstance(s, dict) and s.get("kind") == "builtin" and s.get("id") == "project" for s in steps):
+            bad("`setup` needs a builtin step with the id `project`")
+        if not isinstance(setup, dict) or set(setup) != {"routing"}:
+            bad("`setup` takes only `routing`")
+        from . import instruction_setup
+
+        try:
+            template = instruction_setup.routing_template()
+        except DevteamError as exc:
+            bad("`setup.routing` cannot be checked: {}".format(exc.message))
+        problems = instruction_setup.validate_routing(setup["routing"], template)
+        if problems:
+            bad("`setup.routing` is not valid: {}".format("; ".join(problems)))
     return data
 
 
