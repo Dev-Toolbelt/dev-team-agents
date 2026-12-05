@@ -398,7 +398,7 @@ export interface WorkflowHandlers {
   readonly workflowStart: (request: unknown) => Promise<WorkflowStartAnswer>;
   readonly toolPreflight: (request: unknown) => Promise<OperationResult<WorkflowPreflight>>;
   readonly toolStart: (request: unknown) => Promise<WorkflowStartAnswer>;
-  readonly saveToolResults: (projectPath: unknown, workflow: unknown, as: unknown) => Promise<WorkflowSaveAnswer>;
+  readonly saveToolResults: (projectPath: unknown, workflow: unknown) => Promise<WorkflowSaveAnswer>;
   readonly revealToolFolder: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowResume: (projectPath: unknown) => Promise<WorkflowStartAnswer>;
   readonly workflowStop: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
@@ -963,35 +963,25 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
 
     // The results of a finished standalone run, written where the user chooses. Main hands the CLI
     // the dialog's answer and touches no file itself (ADR-0092).
-    saveToolResults: async (projectPath, workflowName, as): Promise<WorkflowSaveAnswer> => {
+    saveToolResults: async (projectPath, workflowName): Promise<WorkflowSaveAnswer> => {
       const refuse = (message: string): WorkflowSaveAnswer => ({ saved: false, cancelled: false, message });
       const run = runFolderOf(projectPath);
       if (run === null) return refuse(tx('dialog.workflow.notOffered'));
       if (workflowName !== run.tool) return refuse(tx('dialog.workflow.notWorkflow'));
-      if (as !== 'zip' && as !== 'folder') return refuse(tx('dialog.workflow.notOpenMode'));
       const written = deps.supervisor.snapshot(run.folder)?.end?.written;
       if (written !== undefined && written.length === 0) return refuse(tx('dialog.workflow.noResults'));
       if (saving.has(run.folder)) return refuse(tx('dialog.workflow.saveBusy'));
       saving.add(run.folder);
       try {
-        let destination: { readonly to: string } | { readonly toDir: string };
-        if (as === 'zip') {
-          const chosen = await deps.showSaveDialog({
-            title: tx('dialog.workflow.saveResultsZip'),
-            defaultName: `${run.tool}-${basename(run.folder)}.zip`,
-            filters: [{ name: tx('dialog.workflow.zipArchive'), extensions: ['zip'] }],
-          });
-          if (chosen.canceled || chosen.filePath === undefined || chosen.filePath === '') return { saved: false, cancelled: true };
-          destination = { to: chosen.filePath };
-        } else {
-          const chosen = await deps.showOpenDialog({ title: tx('dialog.workflow.saveResultsFolder'), properties: ['openDirectory', 'createDirectory'] });
-          const dir = chosen.filePaths[0];
-          if (chosen.canceled || dir === undefined) return { saved: false, cancelled: true };
-          destination = { toDir: dir };
-        }
+        const chosen = await deps.showSaveDialog({
+          title: tx('dialog.workflow.saveResultsZip'),
+          defaultName: `${run.tool}-${basename(run.folder)}.zip`,
+          filters: [{ name: tx('dialog.workflow.zipArchive'), extensions: ['zip'] }],
+        });
+        if (chosen.canceled || chosen.filePath === undefined || chosen.filePath === '') return { saved: false, cancelled: true };
         const ctx = await deps.context();
         if (ctx === null) return refuse(noCli().message);
-        const exported = await workflowExportWritten(ctx, { path: run.folder, workflow: run.tool, ...destination });
+        const exported = await workflowExportWritten(ctx, { path: run.folder, workflow: run.tool, to: chosen.filePath });
         return exported.ok ? { saved: true } : refuse(exported.message);
       } catch {
         return refuse(tx('dialog.workflow.notSaved'));
@@ -1179,7 +1169,7 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   handle(CHANNELS.workflowStart, (_event, request: unknown) => handlers.workflowStart(request));
   handle(CHANNELS.toolPreflight, (_event, request: unknown) => handlers.toolPreflight(request));
   handle(CHANNELS.toolStart, (_event, request: unknown) => handlers.toolStart(request));
-  handle(CHANNELS.saveToolResults, (_event, path: unknown, workflow: unknown, as: unknown) => handlers.saveToolResults(path, workflow, as));
+  handle(CHANNELS.saveToolResults, (_event, path: unknown, workflow: unknown) => handlers.saveToolResults(path, workflow));
   handle(CHANNELS.revealToolFolder, (_event, path: unknown) => handlers.revealToolFolder(path));
   handle(CHANNELS.workflowResume, (_event, path: unknown) => handlers.workflowResume(path));
   handle(CHANNELS.workflowStop, (_event, path: unknown) => handlers.workflowStop(path));

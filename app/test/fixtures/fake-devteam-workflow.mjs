@@ -16,7 +16,7 @@
  * A tool run (`run logo-kit`) names its folder on the `run` line like the CLI (ADR-0092): with
  * `--standalone` it is `FAKE_WORKFLOW_RUN_FOLDER` and `destination` is `standalone`; with `--path` it is that
  * path and `destination` is `project`. `--standalone` with `FAKE_WORKFLOW_MODE=wait` holds the run after the line.
- * `workflow export --written (--to | --to-dir)` answers the CLI's `{to, files, bytes, archive, skipped}`.
+ * `workflow export --written --to` answers the CLI's `{to, files, bytes, archive, skipped}`.
  */
 
 import { appendFileSync } from 'node:fs';
@@ -173,8 +173,7 @@ switch (args[1]) {
         process.exit(1);
       }
       if (args.includes('--written')) {
-        const toDir = flag('--to-dir');
-        out({ ok: true, to: toDir ? join(toDir, 'logo-kit-run') : flag('--to'), files: 2, bytes: 24, archive: !toDir, skipped: 0 });
+        out({ ok: true, to: flag('--to'), files: 2, bytes: 24, archive: true, skipped: 0 });
         return;
       }
       out({ ok: true, step: args[2], key: flag('--key') ?? '', to: flag('--to'), files: flag('--file') ? 1 : 3, bytes: 12, archive: !flag('--file') });

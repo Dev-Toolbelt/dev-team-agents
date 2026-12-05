@@ -783,9 +783,8 @@ export interface WorkflowWrittenExportRequest {
   /** The run folder, one main recorded from the CLI's `run` line. */
   readonly path: string;
   readonly workflow: string;
-  /** Exactly one: the zip file the user chose in a save dialog, or an existing folder they chose. */
-  readonly to?: string;
-  readonly toDir?: string;
+  /** The zip file the user chose in a save dialog. */
+  readonly to: string;
 }
 
 export interface WorkflowWrittenExportAnswer {
@@ -806,18 +805,13 @@ export function parseWorkflowWrittenExport(body: Record<string, unknown>): Workf
 
 /**
  * `devteam workflow export --written`: a tool run's results as one zip (`to`, replaced because the
- * save dialog already asked) or as a new folder inside an existing one (`toDir`, never replaced).
+ * save dialog already asked). The CLI's `--to-dir` form is for CLI users; the app never calls it.
  */
 export function workflowExportWritten(context: CliContext, request: WorkflowWrittenExportRequest): Promise<OperationResult<WorkflowWrittenExportAnswer>> {
   const problem = folderProblem(request.path) ?? workflowFlagProblem(request.workflow);
   if (problem !== null) return refused('workflow export', problem);
-  if ((request.to === undefined) === (request.toDir === undefined)) return refused('workflow export', 'name a zip file or a folder, not both');
-  const destination = request.to ?? request.toDir ?? '';
-  if (!isAbsolute(destination) || destination.includes('\0')) return refused('workflow export', 'the destination must be an absolute path');
-  const args = ['workflow', 'export', '--written'];
-  if (request.to !== undefined) args.push('--to', request.to, '--overwrite');
-  else args.push('--to-dir', destination);
-  args.push('--path', request.path, '--workflow', request.workflow);
+  if (!isAbsolute(request.to) || request.to.includes('\0')) return refused('workflow export', 'the destination must be an absolute path');
+  const args = ['workflow', 'export', '--written', '--to', request.to, '--overwrite', '--path', request.path, '--workflow', request.workflow];
   return run(context, args, parseWorkflowWrittenExport);
 }
 

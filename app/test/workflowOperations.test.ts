@@ -481,6 +481,7 @@ describe('the kit files and the export', () => {
     expect(flat(READ_ONLY_COMMANDS)).toContain('workflow export');
     expect(argvProblem(['workflow', 'export', 'logo', '--key', 'kit', '--file', 'a.png', '--to', '/x/a.png', '--overwrite', '--path', '/p'])).toBeNull();
     expect(argvProblem(['workflow', 'export', 'logo', '--force'])).not.toBeNull();
+    expect(argvProblem(['workflow', 'export', '--written', '--to-dir', '/x', '--path', '/p'])).not.toBeNull();
   });
 });
 

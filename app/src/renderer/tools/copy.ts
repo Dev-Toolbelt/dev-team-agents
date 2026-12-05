@@ -57,7 +57,6 @@ export function buildToolsCopy(t: Translate) {
         title: k('run.results.title'),
         label: k('run.results.label'),
         download: k('run.results.download'),
-        saveToFolder: k('run.results.saveToFolder'),
         reveal: k('run.results.reveal'),
         saved: k('run.results.saved'),
         saveFailed: k('run.results.saveFailed'),

@@ -71,13 +71,12 @@ export const WORKFLOW_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
   'workflow status': { operands: 0, flags: { '--path': 'value', '--all': 'bare', '--workflow': 'value' } },
   // The operand is a step id.
   'workflow artifact': { operands: 1, flags: { '--path': 'value', '--workflow': 'value' } },
-  // The operand is a step id; `--written` (a tool run's results, ADR-0092) takes none. `--to` and `--to-dir` are the
-  // absolute destination the user chose; they never leave the main process.
+  // The operand is a step id; `--written` (a tool run's results, ADR-0092) takes none. `--to` is the
+  // absolute destination the user chose; it never leaves the main process.
   'workflow export': {
     operands: 1,
     flags: {
       '--to': 'value',
-      '--to-dir': 'value',
       '--written': 'bare',
       '--key': 'value',
       '--file': 'value',

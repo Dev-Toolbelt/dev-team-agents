@@ -435,8 +435,8 @@ const bridge: DevteamBridge = {
   workflowStart: (request: WorkflowRequest) => ipcRenderer.invoke(CHANNELS.workflowStart, workflowRequest(request)),
   toolPreflight: (request: ToolPreflightRequest) => ipcRenderer.invoke(CHANNELS.toolPreflight, toolRequest(request)),
   toolStart: (request: ToolRequest) => ipcRenderer.invoke(CHANNELS.toolStart, toolRequest(request)),
-  saveToolResults: (projectPath: string, workflow: string, as: 'zip' | 'folder') =>
-    ipcRenderer.invoke(CHANNELS.saveToolResults, text(projectPath), text(workflow), as === 'folder' ? 'folder' : 'zip'),
+  saveToolResults: (projectPath: string, workflow: string) =>
+    ipcRenderer.invoke(CHANNELS.saveToolResults, text(projectPath), text(workflow)),
   revealToolFolder: (projectPath: string) => ipcRenderer.invoke(CHANNELS.revealToolFolder, text(projectPath)),
   workflowResume: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowResume, text(projectPath)),
   workflowStop: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowStop, text(projectPath)),

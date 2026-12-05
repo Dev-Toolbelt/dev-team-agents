@@ -135,14 +135,12 @@ describe('preload bridge — tools (ADR-0092)', () => {
     expect(parseToolRequest(call[1])).toEqual({ workflow: 'logo-kit', destination: 'standalone', provider: 'claude', inputs: tool.inputs, options: tool.options });
   });
 
-  it('sends the results save and the folder reveal on their own channels, coercing the format', async () => {
+  it('sends the results save and the folder reveal on their own channels', async () => {
     invoke.mockClear();
-    await exposed!.saveToolResults('/run/1', 'logo-kit', 'folder');
-    await exposed!.saveToolResults('/run/1', 'logo-kit', 'anything' as never);
+    await exposed!.saveToolResults('/run/1', 'logo-kit');
     await exposed!.revealToolFolder('/run/1');
     expect(invoke.mock.calls as unknown[][]).toEqual([
-      [CHANNELS.saveToolResults, '/run/1', 'logo-kit', 'folder'],
-      [CHANNELS.saveToolResults, '/run/1', 'logo-kit', 'zip'],
+      [CHANNELS.saveToolResults, '/run/1', 'logo-kit'],
       [CHANNELS.revealToolFolder, '/run/1'],
     ]);
   });

@@ -196,7 +196,7 @@ describe("the end of a tool run", () => {
       revealToolFolder: vi.fn(() => Promise.resolve({ ok: true as const })),
     });
 
-  it("[spec:app-tools#S15] lists the generated files with Download .zip, Save to folder… and Reveal", async () => {
+  it("[spec:app-tools#S15] lists the generated files with Download .zip and Reveal, with no Save to folder", async () => {
     const user = userEvent.setup();
     const fake = bridge();
     installBridge(fake);
@@ -205,10 +205,10 @@ describe("the end of a tool run", () => {
     expect(within(region).getByText("brand/logo.svg")).toBeInTheDocument();
     expect(screen.queryByText("Files written, not committed")).not.toBeInTheDocument();
     await user.click(within(region).getByRole("button", { name: "Download .zip" }));
-    await user.click(within(region).getByRole("button", { name: "Save to folder…" }));
     await user.click(within(region).getByRole("button", { name: "Reveal" }));
-    expect(fake.saveToolResults).toHaveBeenNthCalledWith(1, "/runs/1", "logo-kit", "zip");
-    expect(fake.saveToolResults).toHaveBeenNthCalledWith(2, "/runs/1", "logo-kit", "folder");
+    expect(fake.saveToolResults).toHaveBeenCalledTimes(1);
+    expect(fake.saveToolResults).toHaveBeenCalledWith("/runs/1", "logo-kit");
+    expect(within(region).queryByRole("button", { name: /Save to folder/ })).not.toBeInTheDocument();
     expect(fake.revealToolFolder).toHaveBeenCalledWith("/runs/1");
   });
 
@@ -280,6 +280,7 @@ describe("Portuguese", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Baixar .zip" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Salvar em uma pasta…" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Mostrar na pasta" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Salvar em uma pasta…" })).not.toBeInTheDocument();
   });
 });

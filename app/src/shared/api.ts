@@ -2236,11 +2236,11 @@ export interface DevteamBridge {
    */
   readonly toolStart: (request: ToolRequest) => Promise<WorkflowStartAnswer>;
   /**
-   * Saves a finished standalone run's results (ADR-0092): `zip` asks for a file in a save dialog that
-   * starts in the Downloads folder, `folder` asks for an existing folder and makes a new one in it.
+   * Saves a finished standalone run's results (ADR-0092): always a zip, chosen in a save
+   * dialog that starts in the Downloads folder, named `<tool>-<run>.zip`.
    * `projectPath` must be a run folder `toolStart` answered with; the chosen path never comes back.
    */
-  readonly saveToolResults: (projectPath: string, workflow: string, as: 'zip' | 'folder') => Promise<WorkflowSaveAnswer>;
+  readonly saveToolResults: (projectPath: string, workflow: string) => Promise<WorkflowSaveAnswer>;
   /** Reveals a run folder `toolStart` answered with in the file manager. */
   readonly revealToolFolder: (projectPath: string) => Promise<WorkflowActionAnswer>;
   /** Continues the folder's last run at the first step that is not done. */

@@ -1342,7 +1342,7 @@ describe.skipIf(skip)('standalone tool runs (ADR-0092)', () => {
     const before = (await argvs()).length;
     const unrecorded = join(root, 'tool-outputs', 'logo-kit', 'other');
     for (const path of [unrecorded, project, '', 5, runFolder + '/..']) {
-      expect(await handlers.saveToolResults(path, 'logo-kit', 'zip')).toMatchObject({ saved: false, cancelled: false });
+      expect(await handlers.saveToolResults(path, 'logo-kit')).toMatchObject({ saved: false, cancelled: false });
       expect(await handlers.revealToolFolder(path)).toMatchObject({ ok: false });
       expect(await handlers.workflowArtifact(path, 'logo-kit')).toMatchObject({ ok: false, kind: 'refused' });
       expect(await handlers.workflowStatus(path, 'logo-kit')).toMatchObject({ ok: false, kind: 'refused' });
@@ -1362,36 +1362,24 @@ describe.skipIf(skip)('standalone tool runs (ADR-0092)', () => {
 
   it('[spec:app-tools#S16] saves as a zip: the dialog starts from the Downloads name, and the CLI is handed the chosen file', async () => {
     const { handlers, argvs, calls } = await start();
-    expect(await handlers.saveToolResults(runFolder, 'logo-kit', 'zip')).toEqual({ saved: true });
+    expect(await handlers.saveToolResults(runFolder, 'logo-kit')).toEqual({ saved: true });
     expect(calls.saves).toHaveLength(1);
     expect(calls.saves[0]).toMatchObject({ defaultName: 'logo-kit-20261205-100000-ab12.zip' });
     const exported = (await argvs()).find((argv) => argv[1] === 'export')!;
     expect(exported).toEqual(['workflow', 'export', '--written', '--to', join(root, 'results.zip'), '--overwrite', '--path', runFolder, '--workflow', 'logo-kit']);
   });
 
-  it('[spec:app-tools#S17] saves to a folder: the folder dialog answer goes to --to-dir, with no overwrite', async () => {
-    const dest = join(root, 'dest');
-    await mkdir(dest);
-    const h = harness({ mode: 'complete', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder }, folder: dest });
+  it('reports a cancelled dialog as cancelled, runs no export, and refuses a wrong tool name', async () => {
+    const h = harness({ mode: 'complete', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder } });
     expect(await h.handlers.toolStart(standalone())).toMatchObject({ started: true });
-    expect(await h.handlers.saveToolResults(runFolder, 'logo-kit', 'folder')).toEqual({ saved: true });
-    expect(h.calls.dialogs.at(-1)?.properties).toEqual(['openDirectory', 'createDirectory']);
-    expect((await h.argvs()).find((argv) => argv[1] === 'export')).toEqual(['workflow', 'export', '--written', '--to-dir', dest, '--path', runFolder, '--workflow', 'logo-kit']);
-  });
-
-  it('reports a cancelled dialog as cancelled, runs no export, and refuses a wrong tool name or mode', async () => {
-    const h = harness({ mode: 'complete', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder }, folder: '' });
-    expect(await h.handlers.toolStart(standalone())).toMatchObject({ started: true });
-    expect(await h.handlers.saveToolResults(runFolder, 'logo-kit', 'zip')).toEqual({ saved: false, cancelled: true });
-    expect(await h.handlers.saveToolResults(runFolder, 'logo-kit', 'folder')).toEqual({ saved: false, cancelled: true });
-    expect(await h.handlers.saveToolResults(runFolder, 'seo-guide', 'zip')).toMatchObject({ saved: false, cancelled: false });
-    expect(await h.handlers.saveToolResults(runFolder, 'logo-kit', 'file')).toMatchObject({ saved: false, cancelled: false });
+    expect(await h.handlers.saveToolResults(runFolder, 'logo-kit')).toEqual({ saved: false, cancelled: true });
+    expect(await h.handlers.saveToolResults(runFolder, 'seo-guide')).toMatchObject({ saved: false, cancelled: false });
     expect((await h.argvs()).some((argv) => argv[1] === 'export')).toBe(false);
   });
 
   it('says so when the CLI refuses the export', async () => {
     const { handlers } = await start('complete', { FAKE_WORKFLOW_EXPORT_FAIL: 'a folder of that name exists' });
-    expect(await handlers.saveToolResults(runFolder, 'logo-kit', 'zip')).toMatchObject({ saved: false, cancelled: false, message: expect.stringContaining('exists') });
+    expect(await handlers.saveToolResults(runFolder, 'logo-kit')).toMatchObject({ saved: false, cancelled: false, message: expect.stringContaining('exists') });
   });
 
   it('reveals the recorded run folder by its real path', async () => {
