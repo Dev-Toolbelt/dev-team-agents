@@ -24,7 +24,28 @@ LOCAL_RUNG = "local HTML"
 #: `local HTML` is a rung name, not a tool name, so the renderer check covers tool surfaces only.
 TOOL_SURFACES = {s for surfaces in PREVIEW_SURFACES.values() for s in surfaces if s != LOCAL_RUNG}
 
-CONSUMER_COMMANDS = ("frontend", "fullstack", "mobile", "design", "plan", "sprint")
+CONSUMER_COMMANDS = ("frontend", "fullstack", "mobile", "design", "plan", "sprint", "architect", "fix")
+#: Agents whose spawn can lead to a built or reshaped screen; a command naming one is a consumer or is listed below.
+UI_AGENTS = ("frontend-developer", "mobile-developer", "ui-ux-designer", "software-architect")
+#: Commands that name a UI agent without calling the gate, each with the reason it is exempt.
+EXEMPT = {
+    "adr": "writes a decision record, builds no UI",
+    "audit": "read-only analysis that ends in a plan, builds no UI",
+    "brand": "produces the brand guide and design system itself, the visual the gate would preview",
+    "dba": "data work, builds no UI",
+    "design-system": "produces the design system itself and requires a reference image (ADR-0096 Neutral)",
+    "layout": "produces the layout directions itself (ADR-0096 Neutral)",
+    "learn": "consolidates docs, builds no UI",
+    "prototype": "produces a high-fidelity prototype from an approved layout (ADR-0096 Neutral)",
+    "refactor": "keeps behavior and appearance unchanged, the gate's refactor exception",
+    "relayout": "requires visual references (ADR-0096 Neutral)",
+    "review": "reviews a diff, implements nothing",
+    "security": "audit and analysis, builds no UI",
+    "seo": "implements metadata and markup fixes from the SEO gate's list, reshapes no layout",
+    "site-plan": "plans specs and sprints from an already approved prototype, implements nothing",
+    "spec": "writes a spec of an existing feature, builds no UI",
+    "tester": "writes tests only, builds no UI",
+}
 GATE_HEADING = "## Layout Preview Gate"
 
 
@@ -70,6 +91,26 @@ class LayoutPreviewGateTest(unittest.TestCase):
             for name in CONSUMER_COMMANDS:
                 with self.subTest(provider=provider, command=name):
                     self.assertIn("Layout Preview Gate", _render_command(provider, name))
+
+    def test_every_ui_spawning_command_is_consumer_or_exempt(self):
+        naming = {
+            path.stem
+            for path in (REPO_ROOT / "commands").glob("*.md")
+            if any(agent in path.read_text(encoding="utf-8") for agent in UI_AGENTS)
+        }
+        self.assertFalse(set(CONSUMER_COMMANDS) & set(EXEMPT), "a command is both a consumer and exempt")
+        self.assertEqual(set(), naming - set(CONSUMER_COMMANDS) - set(EXEMPT), "command names a UI agent with no gate decision")
+        self.assertEqual(set(), set(EXEMPT) - naming, "stale EXEMPT entry")
+        self.assertEqual(set(), set(CONSUMER_COMMANDS) - naming, "consumer command no longer names a UI agent")
+        for name, reason in EXEMPT.items():
+            self.assertTrue(reason.strip(), name)
+
+    def test_architect_asks_the_gate_before_the_execution_strategy_gate(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                rendered = _render_command(provider, "architect")
+                self.assertIn("Layout Preview Gate", rendered)
+                self.assertLess(rendered.index("Layout Preview Gate"), rendered.index("Execution Strategy Gate"))
 
     def test_renderer_never_rewrites_a_preview_surface(self):
         surfaces = TOOL_SURFACES
