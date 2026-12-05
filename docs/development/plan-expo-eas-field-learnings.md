@@ -1,4 +1,4 @@
-**Status:** Approved — 2026-12-05; running under autopilot (local commits only).
+**Status:** Implemented — 2026-12-05 on branch docs/expo-eas-field-learnings (commits d9bc67b, 7a16532, 4e11485, a16dd6a); lints clean, scoped review (code-reviewer, software-architect, security-specialist) applied. Not merged.
 
 ## Plan — Expo/EAS and physical-device field learnings
 
