@@ -1,4 +1,4 @@
-**Status:** Approved (2026-12-05) — evidence: user approved the plan, the four decisions below and the mockup in the `/devteam:architect` session; implementation runs on autopilot in an isolated worktree.
+**Status:** In progress — implemented on app/board-canvas-ux-polish (787a5c2..HEAD); scoped review done, fixes applied; awaiting merge.
 
 ## Approved Decisions (pre-flight sweep)
 

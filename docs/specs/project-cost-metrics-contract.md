@@ -41,6 +41,13 @@ A per-model cost part adds `provider`, nullable `model`, `tokens`, `total_tokens
 source/date; the project-level `pricing` object exposes the first available source/date as
 representative metadata, while every model part retains its own provenance.
 
+A grouped `tasks graph` entry, one per `(provider, model)`, adds optional `calls`: the number of usage
+segments grouped into it. The app shows `-` when `calls` is absent. When the grouped segments
+disagree on rate snapshot, the entry carries one `source` and one `as_of` (the same convention as the
+project-level `pricing` object). Grouped `tokens` and `cache_read_tokens` are `null` when the sum
+overflows the token cap. Segments with no priceable model (`model: null`) group into one entry per
+provider; the app does not display those entries.
+
 ### Execution trace span
 
 New spans add `pricing_schema: 1` and `usage_segments`. Existing `model`, `usage`, `tokens` and
@@ -285,6 +292,7 @@ last.
 - 2026-12-02 | software-architect | Initial interface contract | Approved full project cost metrics scope
 - 2026-12-02 | software-architect | Reconciled the contract with implemented JSON, populations, provenance and defensive limits | Architecture conformance review
 - 2026-12-03 | software-architect | Added bounded UTC trend ranges, project-history start and the canonical Dev Team Agents ranking | User-approved Metrics dashboard refinement
+- 2026-12-05 | software-architect (board and canvas UX polish) | tasks graph model_costs grouped per (provider, model) with optional calls | plan-board-canvas-ux-polish.md D2, ADR-0063 amendment 2026-12-05
 
 ### Review boundary clarifications
 

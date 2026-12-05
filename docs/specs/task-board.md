@@ -532,7 +532,7 @@ Implementation details:
   GitHub `owner/repo#45`, clickable); review status badges (**N findings**, **result not read**,
   **pending**, or neutral **In review**). Filters: session, period, show/hide done tasks and
   ended sessions older than the retention setting (an ended session past it also leaves the session
-  filter), show/hide tasks without findings in review. *Time per step* is no longer on the card; it lives in the task details dialog. A finished task's *Finished at* date and time stays on the card. Clicking a session chip toggles the kanban's session filter, in sync with the Session select. On hover/focus:
+  filter), show/hide tasks without findings in review. *Time per step* is shown in the task details dialog, which has Step and Duration columns only because no per-step agent or result is recorded. A finished task's *Finished at* date and time stays on the card. Clicking a session chip toggles the kanban's session filter, in sync with the Session select. The tokens, cost, findings and abandoned chips on a card expose their meaning through screen-reader text and the dialog; their tooltips are pointer-only, so each card holds one tab stop. On hover/focus:
   link destination (host + path). Sessions as compact chips on one wrapping line: provider, PR/MR
   badge if the session has PR marks, session title (when the provider has one; cut by width) or else
   branch, and status; the branch beside a title and the per-session counts are in the chip's tooltip

@@ -4,7 +4,7 @@
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md) (the app is a CLI client), [ADR-0018](0018-the-task-board-is-captured-by-hooks-into-a-machine-local-per-session-record.md) (the board record), [ADR-0041](0041-execution-trace-kept-beside-the-task-board-record-as-one-span-per-agent-spawn.md) (the trace tree), [ADR-0014](0014-store-schemas-as-the-normative-write-gate-and-the-json-contract-deprecation-policy.md) (JSON contract policy), [ADR-0025](0025-the-desktop-app-opens-allow-listed-tracker-links-from-the-main-process.md) (allow-listed links)  
-**Applies to:** `skills/shared/review-result/SKILL.md`, `scripts/lib/devteam/trace.py`, `scripts/lib/devteam/graph.py`, `app/src/shared/api.ts`, `app/src/cli/operations.ts`, `app/src/renderer/canvas*`, `app/src/renderer/screens/Canvas*`, `app/src/main/taskGraph*`
+**Applies to:** `skills/shared/review-result/SKILL.md`, `scripts/lib/devteam/trace.py`, `scripts/lib/devteam/graph.py`, `app/src/shared/api.ts`, `app/src/cli/operations.ts`, `app/src/renderer/canvas*`, `app/src/renderer/screens/Canvas*`, `app/src/main/taskGraph*`, `app/src/renderer/useTaskGraph.ts`, `app/src/renderer/boardModel.ts`, `app/src/renderer/screens/Board.tsx`, `app/src/renderer/screens/ModelCostTable.tsx`, `app/src/renderer/screens/TaskDetailDialog.tsx`, `scripts/lib/devteam/model_pricing.py`
 
 Spec: [`docs/specs/canvas-view.md`](../../specs/canvas-view.md).
 
@@ -67,6 +67,7 @@ Forces:
 6. **User layout overrides persist in the renderer.** A dragged node's position is stored app-local,
    per project, keyed by node id, and wins over the computed position; "Reset layout" clears the
    project's overrides. Overrides never reach the CLI.
+   Superseded by the 2026-12-05 amendment: the canvas is locked and stored positions are ignored.
 7. **Read-only, with an actions extension point.** Nodes carry no action buttons in schema 1. A typed
    action registry exists and is empty; the node toolbar slot renders only when an action is
    registered for that node. An action runs with `{projectId, sessionId, recordId}`, and the
