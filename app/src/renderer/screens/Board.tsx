@@ -1264,7 +1264,7 @@ const TaskCard = memo(function TaskCard({
       <article
         aria-labelledby={contentId}
         data-card={cardKey(session.session_id, task.key)}
-        className="relative cursor-pointer space-y-3 rounded-md border bg-card p-4 text-sm text-card-foreground shadow-xs outline-hidden transition-[border-color,box-shadow] hover:border-primary/50 hover:shadow-md"
+        className="relative cursor-pointer space-y-3 rounded-md border bg-card p-4 text-sm text-card-foreground shadow-xs outline-hidden transition-[border-color,box-shadow] hover:border-primary/50 hover:shadow-md focus-visible:ring-[3px] focus-visible:ring-ring/50"
       >
         {node !== undefined ? (
           <div className={`${ABOVE_TITLE} flex flex-wrap items-center gap-2 text-xs text-muted-foreground`}>
