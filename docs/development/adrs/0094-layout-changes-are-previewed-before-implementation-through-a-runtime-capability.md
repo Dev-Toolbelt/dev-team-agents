@@ -1,4 +1,4 @@
-# ADR-0093: Layout changes are previewed before implementation through a runtime capability check
+# ADR-0094: Layout changes are previewed before implementation through a runtime capability check
 
 **Date:** 2026-12-05  
 **Status:** Accepted  

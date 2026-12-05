@@ -18,7 +18,7 @@ When a request adds or changes the layout of a screen, the user wants a quiz off
 - A new canonical gate, `skills/shared/interaction-patterns/SKILL.md` § Layout Preview Gate, next to the Visual Check Gate. Build details go in a new `references/layout-preview.md` so the SKILL.md stays under 500 lines.
 - One-line pointers to the gate from the routing block, `/devteam:frontend`, `/devteam:fullstack`, `/devteam:mobile`, `/devteam:design`, `/devteam:plan` and `/devteam:sprint`; from the orchestration skill, the `orchestrator.md` skills row and the autopilot gate table.
 - The `layout-previews` doc-layout key.
-- ADR-0093, the CLAUDE.md Canonical Rule Homes row, README.md and README.pt-BR.md, and a per-provider capability table in `docs/providers.md` with sources.
+- ADR-0094, the CLAUDE.md Canonical Rule Homes row, README.md and README.pt-BR.md, and a per-provider capability table in `docs/providers.md` with sources.
 - Provider parity tests.
 
 **Out of scope:**
@@ -46,7 +46,7 @@ None of these tool names is in `tool-map.json`'s rewrite or unavailable lists; a
 ### Steps
 | # | Action | Files / Areas Affected | Complexity | Par. |
 |---|---|---|---|---|
-| 1 | ADR-0093 and its index row | `docs/development/adrs/0093-*.md`, `docs/development/adrs/README.md` | Low | A |
+| 1 | ADR-0094 and its index row | `docs/development/adrs/0094-*.md`, `docs/development/adrs/README.md` | Low | A |
 | 2 | § Layout Preview Gate and `references/layout-preview.md` | `skills/shared/interaction-patterns/SKILL.md`, `skills/shared/interaction-patterns/references/layout-preview.md` | Medium | A |
 | 3 | `layout-previews` doc-layout key (`design/previews/` in both layouts) and its mirrors | `scripts/lib/doc-layouts.json`, `skills/architecture/architecture-docs/SKILL.md` | Low | A |
 | 4 | One-line pointers in commands, orchestration, orchestrator, autopilot gate table | `commands/{frontend,fullstack,mobile,design,plan,sprint}.md`, `skills/architecture/orchestration/SKILL.md`, `agents/orchestrator.md`, `skills/shared/autopilot/SKILL.md` | Medium | B |
@@ -67,5 +67,5 @@ None of these tool names is in `tool-map.json`'s rewrite or unavailable lists; a
 - [ ] A label or text edit never triggers the gate.
 - [ ] Unattended and autopilot runs never block on the gate.
 - [ ] Lints, size limits, orphan scan, canonical facts and scoped tests pass.
-- [ ] README.md and README.pt-BR.md in sync; CLAUDE.md row and ADR-0093 written.
+- [ ] README.md and README.pt-BR.md in sync; CLAUDE.md row and ADR-0094 written.
 - [ ] Scoped review returned and its fixes landed.
