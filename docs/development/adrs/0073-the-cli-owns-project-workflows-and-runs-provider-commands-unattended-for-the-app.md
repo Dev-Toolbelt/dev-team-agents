@@ -330,6 +330,8 @@ residual risk is a session that reads a file outside the project and writes its 
 document; what limits it is that nothing leaves the machine except through the kit commit below. Each
 entry records in `_unverified` what was not confirmed against a live session.
 
+A protected path that is a link is recorded as `link:<target>|<suffix>`, the suffix being one token after the last `|`: `sha256:<hex>`, `unreadable`, `dir`, `missing`, `too-large`, `special` (a FIFO, socket or device, never opened), or `outside:<realpath>`. A link resolving inside the project is hashed by its target's content, and a linked directory is walked under the path as the project sees it, so an edit through `CLAUDE.md -> AGENTS.md` or `.claude/rules -> docs/rules` is drift. A walk past 5,000 files or 256 MiB, a link target counting at its own size, records `too-large`, which always counts as drift. A link resolving outside the project (the core store) records its resolved path and is never followed. A snapshot carries `_snapshot_version` ("2"); a baseline without it keeps the old comparison, `link:X` matching only a new value for the same target `X`. A v2 baseline resumed by an older engine lists `_snapshot_version` as drift: a downgrade only.
+
 **Amended 2026-12-01.** The secrets denial fails closed. The core store's rules may be left out when
 its path holds a character the rule syntax gives a meaning to, because a missing allow rule only keeps
 a read refused. A missing deny rule opens the directory, so the secrets denial is written once per
