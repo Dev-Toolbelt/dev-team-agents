@@ -1,7 +1,7 @@
 # The Autopilot Arms Only on the Canonical English Label
 
 **Origin:** app-i18n sprint 1 under autopilot, where the consent question offered translated option labels | 2026-12-03
-**Tags:** autopilot arm, AskUserQuestion, CHOSEN_LABELS, not_armed, option label, translated label, Recommended suffix, devteam autopilot start
+**Tags:** autopilot arm, AskUserQuestion, CHOSEN_LABELS, not_armed, option label, translated label, PostToolUse matcher, devteam sync, devteam autopilot start
 
 > Read this first: the chosen option label must equal one of the canonical English `Autopilot — …` labels exactly. A translated label, or a `(Recommended)` suffix, leaves the session unarmed, and `devteam autopilot start` then fails with `not_armed`.
 
@@ -26,10 +26,13 @@ The autopilot consent hook arms a session when the user answers a question tool 
 ## Gotchas
 - A translated label such as `Autopilot — só commits locais (Recomendado)` fails the equality test. Put the user's language in the option `description`, and keep the `label` in English.
 - A `(Recommended)` suffix breaks the match too. Show the recommendation in the description or the question text.
-- A `not_armed` refusal is a question-design fault, not a run fault. Re-ask the consent question with the exact labels, then start again.
-- An exact label can still leave the session unarmed. In app-i18n sprint 4, `devteam autopilot start` refused with `not_armed` twice after the user chose `Autopilot — local commits only` verbatim. Observed, not verified: the session had been compacted earlier, and its working directory was a linked worktree. A PreToolUse guard blocks shell lines that name autopilot with a hook-only verb, so the session could not inspect the hook. Choose `Run attended` and investigate `scripts/hooks/post-tool-use/06-autopilot-consent.sh` outside the session. Do not assume a cause.
+- A `not_armed` refusal after a translated or suffixed label is a question-design fault, not a run fault. Re-ask the consent question with the exact labels, then start again.
+- An exact label still leaves the session unarmed when the provider never runs the hook. Claude Code reads its hooks from `.claude/settings.json`, and a file written before ADR-0089 has a `PostToolUse` matcher without `AskUserQuestion`; a Codex `.codex/hooks.json` from then lacks `request_user_input`. This is what happened in this repository: app-i18n sprint 4 and the 2026-12-05 Layout Preview Gate run each refused twice after a verbatim `Autopilot — local commits only`. The repository is bound `vendored` and its committed `settings.json` had not been synced since the autopilot landed. The payload, the label match and the linked worktree were all correct. `start` now lists such a config in `details.unrouted` with a `devteam sync` hint. Sync, restart the session (Claude Code reads hooks at startup), then ask again; asking again before that cannot arm it.
+- The same stale file also lacked the `PermissionRequest` entry, so an autopilot run in this repository did not deny and log approval prompts either. Both came back when the file was re-wired.
 
 ## References
 - `scripts/hooks/post-tool-use/06-autopilot-consent.sh` (header describes the gate)
-- `scripts/lib/devteam/autopilot.py` (`CHOSEN_LABELS`)
+- `scripts/lib/devteam/autopilot.py` (`CHOSEN_LABELS`, `CONSENT_ROUTES`, `unrouted_question_tools`)
+- `scripts/lib/devteam/hooks.py` (`MATCHERS`)
+- `tests/test_autopilot_hooks.py` (`LinkedWorktreeConsentTest`, `WiringTest`)
 - `docs/development/adrs/0089-an-attended-session-can-run-on-autopilot-questions-are-deferred-to-a-log-and-unsafe-work-is-parked.md`
