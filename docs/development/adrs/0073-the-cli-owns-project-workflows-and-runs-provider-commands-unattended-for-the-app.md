@@ -203,6 +203,8 @@ a standalone run holds the lock of its own run folder.
 
 ### 4. Step 1 is built in and uses no provider
 
+> Amended by ADR-0093: the project step also writes the framework instruction blocks (`configure` sub-step). The files that sub-step writes ride in the bootstrap commit too, so it holds what the bind, the `configure` sub-step and the health check wrote.
+
 `project` runs, in order: folder, `git init` (when no repository exists), bind in the mode the run was given (`--mode`, one of `devteam bind`'s modes, `auto` when omitted) and otherwise with the defaults
 `start` uses, `doctor` with its repairs (each finding streamed), GitHub repository, bootstrap commit,
 push.

@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Desktop app: App language is separate from Conversation language.** Changing one does not change the other.
 
 ### Changed
+- **A static-site workflow configures dev-team-agents in the project before its first commit (ADR-0093).** The built-in project step gains a `configure` sub-step, between bind and health-check. It writes the `## dev-team-agents` routing section into CLAUDE.md (Claude) or AGENTS.md (Codex, opencode), and for Claude the pre-compact and commit-rule blocks into CLAUDE.md, create-if-absent only, so a later health check finds nothing missing. Health-check stamps `last_health_check`.
 - **The `seo-optimization` skill covers more verified 2026 Google facts.** `references/monitoring.md` lists the Search Console Performance report's branded queries filter, multimodal search type and AI-powered configuration, and that an AI Mode follow-up counts as a new query. `references/schema-ecommerce-local.md` adds the one-name rule for the Business Profile name. `references/search-appearance.md` adds a section on Google favorites (preferred sources), reported as an optional finding, and the `SKILL.md` routing row for that file now lists it.
 - **Desktop app: the App language control moved from the project Preferences tab to Settings.** It no longer needs a project.
 
