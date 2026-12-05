@@ -570,3 +570,76 @@ class CliTest(Standalone):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StandaloneGapTest(Standalone):
+    """Gap-filling: the registry and the project list stay put (S14, S18); a partial export counts skips (S16)."""
+
+    def test_the_registry_bytes_and_the_project_list_are_unchanged_by_a_run_for_each_provider(self):
+        """[spec:app-tools#S18] [spec:app-tools#S14]"""
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.real_core(provider)
+                registry_path = paths.registry_file()
+                before_bytes = registry_path.read_bytes() if registry_path.exists() else None
+                code, before_list, _ = self.run_cli("list", "--json")
+                self.assertEqual(code, 0)
+                seams = FakeSeams(self.tmp / "unused")
+                stop = workflow.StopFlag()
+                seams.stop = stop
+                real = bind.prepare_workspace
+
+                def prepare(root, name, emitter=None, real=real, seams=seams):
+                    seams.root = Path(root)
+                    return real(root, name)
+
+                seams.namespace.prepare_workspace = prepare
+                result = workflow.run(None, "logo-tool", provider, None, inputs=INPUTS, emit=self.events.append,
+                                      should_stop=stop, seams=seams.namespace, standalone=True)
+                self.assertEqual(result["reason"], "completed")
+                after_bytes = registry_path.read_bytes() if registry_path.exists() else None
+                self.assertEqual(after_bytes, before_bytes)
+                self.assertEqual(self.run_cli("list", "--json")[1], before_list)
+
+    def test_a_partly_vetted_export_ships_the_rest_and_counts_the_skipped(self):
+        """[spec:app-tools#S16]"""
+        self.run_standalone()
+        folder = Path(self.events[0]["path"])
+        written = workflow._written_entries(folder, workflow.RunRecord.load(folder, tool="logo-tool").data)
+        if len(written) < 2:
+            self.skipTest("the fixture run wrote a single file")
+        seen = []
+
+        def vet(name, data):
+            seen.append(name)
+            return "bad" if len(seen) == 1 else None
+
+        out = self.tmp / "out"
+        out.mkdir()
+        with mock.patch.object(workflow, "_export_vet", return_value=(mock.Mock(close=lambda: None), vet)):
+            result = workflow.export_written(folder, to=str(out / "kit.zip"), workflow_name="logo-tool")
+        self.assertEqual((result["skipped"], result["files"]), (1, len(seen) - 1))
+        with zipfile.ZipFile(str(out / "kit.zip")) as zf:
+            self.assertEqual(len(zf.namelist()), result["files"])
+
+
+class StandaloneJsonTest(Standalone):
+    """[spec:app-tools#S14] [spec:app-tools#S16] the new flags answer ``--json`` with one parseable document."""
+
+    def test_preflight_standalone_json_is_one_document_naming_its_checks(self):
+        import json
+
+        code, out, err = self.run_cli("workflow", "preflight", "logo-kit", "--standalone", "--provider", "claude",
+                                      "--json")
+        self.assertIn(code, (0, 1), err)
+        self.assertIn("checks", json.loads(out))
+
+    def test_export_written_json_without_a_record_is_a_json_usage_error(self):
+        import json
+
+        empty = self.tmp / "not-a-run"
+        empty.mkdir()
+        code, out, _ = self.run_cli("workflow", "export", "--written", "--path", str(empty),
+                                    "--to", str(self.tmp / "x.zip"), "--workflow", "logo-kit", "--json")
+        self.assertEqual(code, 2)
+        self.assertIsInstance(json.loads(out), dict)
