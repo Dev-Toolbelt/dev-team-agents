@@ -274,10 +274,10 @@ describe('Project kanban', () => {
         ],
       }),
     );
-    await user.click(screen.getByRole('button', { name: /time per step, under review/i }));
-    const steps = screen.getByText('In Review (now)').closest('ul')!;
+    await user.click(screen.getByRole('button', { name: 'Under review' }));
+    const steps = within(await screen.findByRole('dialog')).getByRole('table');
     expect(within(steps).getByText('In progress')).toBeInTheDocument();
-    expect(within(steps).getByText('2m').closest('li')).toHaveTextContent('In Review (now)');
+    expect(within(steps).getByText('2m').closest('tr')).toHaveTextContent('In Review (now)');
   });
 
   it('filters to tasks with findings', async () => {
@@ -319,23 +319,21 @@ describe('Project kanban', () => {
     expect(item).toHaveTextContent('2m');
     expect(item).not.toHaveTextContent('2m 5s');
     expect(item).toHaveAccessibleName('Ship it');
-    // A disclosure, not a hover tooltip: closed until asked, opened by a real button.
-    const toggle = within(item).getByRole('button', { name: /time per step/i });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!;
-    expect(panel).not.toBeVisible();
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(panel).toBeVisible();
-    expect(panel).toHaveTextContent('To do');
-    expect(panel).toHaveTextContent('2m');
-    expect(panel).toHaveTextContent('In progress');
-    expect(panel).toHaveTextContent('1h 5m');
-    // Escape closes it and hands focus back to the button.
+    // The step times live in the task details, opened from the card's title.
+    expect(within(item).queryByRole('button', { name: /time per step/i })).not.toBeInTheDocument();
+    const opener = within(item).getByRole('button', { name: 'Ship it' });
+    expect(opener).toHaveAttribute('aria-haspopup', 'dialog');
+    await user.click(opener);
+    const dialog = await screen.findByRole('dialog');
+    const steps = within(dialog).getByRole('table');
+    expect(steps).toHaveTextContent('To do');
+    expect(steps).toHaveTextContent('2m');
+    expect(steps).toHaveTextContent('In progress');
+    expect(steps).toHaveTextContent('1h 5m');
+    // Escape closes it and hands focus back to the card's title.
     await user.keyboard('{Escape}');
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(panel).not.toBeVisible();
-    expect(toggle).toHaveFocus();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
   });
 
   it('has one tab stop per card, no tabindex on a plain list item, and a name on every card', async () => {
@@ -396,7 +394,10 @@ describe('Project kanban', () => {
     const todo = screen.getByRole('region', { name: /^To do/ });
     expect(within(todo).getAllByRole('article')).toHaveLength(1);
     expect(within(todo).getByText('a3- task 1')).toBeInTheDocument();
-    expect(screen.getAllByRole('listitem').filter((li) => li.closest('[aria-label="Sessions"]'))).toHaveLength(1);
+    // Every session keeps its chip; the selected one is the pressed one.
+    const strip = screen.getByRole('list', { name: 'Sessions' });
+    expect(within(strip).getAllByRole('listitem').length).toBeGreaterThan(1);
+    expect(within(strip).getAllByRole('button', { pressed: true })).toHaveLength(1);
   });
 
   it('hides done tasks older than the retention, and says so; unticking shows them', async () => {
@@ -729,14 +730,18 @@ describe('Board — timers and time in column', () => {
     fireEvent.click(await card('storefront'));
     const item = (await screen.findByText('Abandoned work')).closest('article')!;
     expect(item).toHaveTextContent('15m'); // 900 s: NOW-100 minus NOW-1000
-    fireEvent.click(within(item).getByRole('button', { name: /time per step/i }));
-    expect(item).toHaveTextContent('In progress (now)15m');
+    fireEvent.click(within(item).getByRole('button', { name: 'Abandoned work' }));
+    const dialog = await screen.findByRole('dialog');
+    const stepRow = () => within(dialog).getByText(/In progress \(now\)/).closest('tr')!;
+    expect(stepRow()).toHaveTextContent('In progress (now)15m');
     ms += 60 * 60_000;
     act(() => {
       vi.advanceTimersByTime(1_000);
     });
     expect(item).toHaveTextContent('15m');
     expect(item).not.toHaveTextContent('1h');
+    expect(stepRow()).toHaveTextContent('15m');
+    expect(stepRow()).not.toHaveTextContent('1h');
   });
 });
 

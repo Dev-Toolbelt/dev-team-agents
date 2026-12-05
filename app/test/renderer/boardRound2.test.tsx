@@ -20,13 +20,13 @@ import { boardFeed, fakeBridge, installBridge } from './support.js';
 
 vi.mock('../../src/renderer/boardModel.js', async (importOriginal) => {
   const original = await importOriginal<typeof BoardModel>();
-  return { ...original, stepDurations: vi.fn(original.stepDurations) };
+  return { ...original, timeInColumn: vi.fn(original.timeInColumn) };
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  vi.mocked(boardModel.stepDurations).mockClear();
+  vi.mocked(boardModel.timeInColumn).mockClear();
 });
 
 const clock = () => NOW * 1000;
@@ -78,7 +78,7 @@ describe('Board kanban — the one-second tick', () => {
       ],
     });
     await openKanban(project, {}, () => ms);
-    const calls = (key: string) => vi.mocked(boardModel.stepDurations).mock.calls.filter(([task]) => task.key === key).length;
+    const calls = (key: string) => vi.mocked(boardModel.timeInColumn).mock.calls.filter(([, task]) => task.key === key).length;
     const before = { run: calls('run'), fin: calls('fin'), abn: calls('abn') };
     expect(before.run).toBeGreaterThan(0);
 
@@ -395,7 +395,7 @@ describe('Board — accessibility and overflow', () => {
   it('lets an unbroken task text wrap instead of overflowing the column', async () => {
     const content = 'x'.repeat(300);
     await openKanban(boardProject({ sessions: [boardSession({ tasks: [boardTask({ content })] })] }));
-    expect(screen.getByText(content)).toHaveClass('break-words');
+    expect(screen.getByText(content).closest('p')).toHaveClass('break-words');
   });
 
   it('submits the settings with Enter and ignores a second submit while saving', async () => {
@@ -440,9 +440,10 @@ describe('Board kanban — live figures from the CLI snapshot', () => {
     const { user } = await openKanban({ ...boardProject({ sessions: [boardSession({ tasks: [task] })] }), as_of: NOW - 30 });
     const article = screen.getByText('Live one').closest('article')!;
     expect(within(article).getByText(/Time in this column/).parentElement).toHaveTextContent('2m 10s');
-    await user.click(within(article).getByRole('button', { name: /time per step/i }));
-    expect(row(article, /In progress \(now\)/)).toHaveTextContent('2m 10s');
-    expect(row(article, /To do/)).toHaveTextContent('1m');
+    await user.click(within(article).getByRole('button', { name: 'Live one' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(row(dialog, /In progress \(now\)/)).toHaveTextContent('2m 10s');
+    expect(row(dialog, /To do/)).toHaveTextContent('1m');
   });
 
   it('shows an in-review task inside an ended session as abandoned and reviewed, frozen at the CLI figure', async () => {
@@ -567,8 +568,8 @@ describe('Board kanban — durations on the minute clock', () => {
     expect(inColumn('Done card')).toHaveTextContent('1m');
     expect(inColumn('Short todo')).toHaveTextContent('45s');
 
-    await user.click(within(article('Review card')).getByRole('button', { name: /time per step/i }));
-    const steps = within(article('Review card')).getByText('In Review (now)').closest('ul')!;
+    await user.click(within(article('Review card')).getByRole('button', { name: 'Review card' }));
+    const steps = within(await screen.findByRole('dialog')).getByText('In Review (now)').closest('table')!;
     expect(steps).toHaveTextContent('1m');
     expect(steps).not.toHaveTextContent(/\d+s/);
     expect(steps).toHaveTextContent('2h 5m');
@@ -666,17 +667,14 @@ describe('Board kanban — the worktree mark', () => {
     const tasks = [boardTask({ key: 'w', content: 'In the worktree', worktree: { path: '/abs/wt', branch: null } })];
     const { user } = await openKanban(boardProject({ sessions: [boardSession({ tasks })] }));
     const mark = within(card('In the worktree')).getByRole('button', { name: 'Worktree: /abs/wt' });
-    const steps = within(card('In the worktree')).getByRole('button', { name: /^Time per step/ });
-    // Reached before the step times in tab order.
-    expect(mark.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     for (let step = 0; step < 50 && document.activeElement !== mark; step += 1) await user.tab();
     expect(mark).toHaveFocus();
     expect((await screen.findByRole('tooltip')).textContent).toContain('Worktree: /abs/wt');
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    // Pressing it changes nothing on the card.
+    // Pressing it opens nothing: it sits above the card's own click target.
     await user.click(mark);
-    expect(steps).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 
@@ -728,17 +726,19 @@ describe('Board kanban — when a task was created and finished', () => {
       completed_at: NOW - 60, status_since: NOW - 60, durations: { in_progress: 300, completed: 60 },
     });
     const { user } = await openKanban(boardProject({ sessions: [boardSession({ tasks: [done] })] }));
-    await user.click(within(card('Finished one')).getByRole('button', { name: /^Time per step/ }));
-    const steps = within(card('Finished one')).getByText('Finished at').closest('ul')!;
+    await user.click(within(card('Finished one')).getByRole('button', { name: 'Finished one' }));
+    const dialog = await screen.findByRole('dialog');
+    const steps = within(dialog).getByRole('table');
     expect(within(steps).queryByText(/^Done/)).not.toBeInTheDocument();
     expect(within(steps).getByText('In progress')).toBeInTheDocument();
-    expect(within(steps).getByText('Finished at').closest('li')).toHaveTextContent(boardModel.formatDateTime(NOW - 60));
+    expect(within(dialog).getByText('Finished at').parentElement).toHaveTextContent(boardModel.formatDateTime(NOW - 60));
   });
 
   it('shows no finish time on a task still open', async () => {
     const { user } = await openKanban(boardProject({ sessions: [boardSession({ tasks: [boardTask({ key: 'o', content: 'Open one' })] })] }));
-    await user.click(within(card('Open one')).getByRole('button', { name: /^Time per step/ }));
-    expect(within(card('Open one')).queryByText('Finished at')).not.toBeInTheDocument();
+    await user.click(within(card('Open one')).getByRole('button', { name: 'Open one' }));
+    const finished = within(await screen.findByRole('dialog')).getByText('Finished at').parentElement!;
+    expect(finished).toHaveTextContent('None');
   });
 });
 
@@ -749,9 +749,9 @@ describe('Board kanban — a direct card carries the session title', () => {
         sessions: [boardSession({ title: 'Desafio 7D capa e link', tasks: [directTask(), boardTask({ key: 'p', content: 'Plain step' })] })],
       }),
     );
-    const card = screen.getByText('Desafio 7D capa e link', { selector: 'article p' }).closest('article')!;
+    const card = screen.getByText('Desafio 7D capa e link', { selector: 'article p button' }).closest('article')!;
     expect(within(card).getByText('Direct')).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: 'Time per step, Desafio 7D capa e link' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Desafio 7D capa e link' })).toBeInTheDocument();
     expect(screen.queryByText('Direct work')).not.toBeInTheDocument();
     expect(screen.getByText('Plain step')).toBeInTheDocument();
   });
