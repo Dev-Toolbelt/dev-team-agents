@@ -119,6 +119,8 @@ def segments(provider, model, value, supplied=None, capture=False):
             continue
         item_provider = item.get("provider") if isinstance(item.get("provider"), str) else provider
         item_model = item.get("model") if "model" in item else model
+        if not isinstance(item_model, str):
+            item_model = None
         item_usage = _tokens(item.get("usage") if isinstance(item.get("usage"), dict) else item)
         entry = {"provider": item_provider, "model": item_model, "usage": item_usage}
         if item.get("incomplete") is True or _has_invalid_tokens(item.get("usage") if isinstance(item.get("usage"), dict) else item):
@@ -223,11 +225,15 @@ def group_model_costs(costs):
     Sums are exact (Decimal for USD, ``safe_sum`` for tokens); ``state``/``basis`` follow ``combine``.
     ``source``/``as_of`` keep the shared value, or the first non-null when segments disagree.
     ``calls`` is the number of segments merged. ``cost()`` itself stays per-segment.
+    Segments with no usable model (the unpriceable remainder) group under ``(provider, None)``;
+    the desktop app's parser drops that entry on purpose, so it never reaches the model table.
     """
     groups = {}
     for part in costs if isinstance(costs, list) else []:
         if isinstance(part, dict):
-            groups.setdefault((part.get("provider"), part.get("model")), []).append(part)
+            provider, model = part.get("provider"), part.get("model")
+            key = (provider if isinstance(provider, str) else None, model if isinstance(model, str) else None)
+            groups.setdefault(key, []).append(part)
     out = []
     for (provider, model), parts in groups.items():
         merged = combine(parts)

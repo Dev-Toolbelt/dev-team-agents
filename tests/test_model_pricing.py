@@ -193,3 +193,32 @@ class GroupModelCostsTests(unittest.TestCase):
         before = json.dumps(parts)
         self.assertEqual(len(model_pricing.group_model_costs(parts)), 1)
         self.assertEqual(json.dumps(parts), before)
+
+    def test_a_non_string_model_or_provider_groups_as_none_without_raising(self):
+        parts = [_part("claude", ["x"], "1"), _part("claude", {"a": 1}, "1"), _part({"p": 1}, None, "1")]
+        grouped = model_pricing.group_model_costs(parts)
+        self.assertEqual([(g["provider"], g["model"], g["calls"]) for g in grouped], [("claude", None, 2), (None, None, 1)])
+
+    def test_segments_drop_a_non_string_model(self):
+        for bad in (["x"], {"a": 1}, 7):
+            [entry] = model_pricing.segments("claude", "m", {"input": 1}, [{"provider": "claude", "model": bad, "usage": {"input": 1}}])
+            self.assertIsNone(entry["model"])
+
+    def test_token_sums_past_the_cap_become_none(self):
+        parts = [_part("claude", "m", "1", tokens=model_pricing.MAX_TOKENS, cache_read_tokens=model_pricing.MAX_TOKENS),
+                 _part("claude", "m", "1", tokens=1, cache_read_tokens=1)]
+        [entry] = model_pricing.group_model_costs(parts)
+        self.assertIsNone(entry["tokens"])
+        self.assertIsNone(entry["cache_read_tokens"])
+
+    def test_unpriceable_remainder_segments_group_into_one_provider_none_entry(self):
+        parts = [_part("claude", None, None), _part("claude", None, None), _part("claude", "m", "1")]
+        grouped = model_pricing.group_model_costs(parts)
+        self.assertEqual([(g["provider"], g["model"], g["calls"]) for g in grouped], [("claude", None, 2), ("claude", "m", 1)])
+
+    def test_mixed_basis_and_state_follow_combine(self):
+        legacy = _part("claude", "m", "1", basis="legacy_current_catalog")
+        [entry] = model_pricing.group_model_costs([_part("claude", "m", "1"), legacy])
+        self.assertEqual(entry["basis"], "legacy_current_catalog")
+        [entry] = model_pricing.group_model_costs([_part("claude", "m", "1"), _part("claude", "m", "1", state="partial")])
+        self.assertEqual(entry["state"], "partial")
