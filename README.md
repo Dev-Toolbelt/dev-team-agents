@@ -31,6 +31,8 @@ In a project's settings, integrations open from cards in a grid. The Git tab can
 
 **New project > Static site** starts a client site from one screen: pick the folder, the GitHub repository, the client's briefing files and logo references, and whether the site uses NuviCMS. The app sets the project up, creates the repository and runs the briefing, the SEO guide, the content map, the logo kit (the icon kit: app icons, favicons and web manifest), the design system, the social share image and three high-fidelity layout proposals, showing each step as it goes. It then stops for the client's choice of direction; once you record it, the run builds the prototype of that direction, every page, and the implementation plan, whose first sprint sets up the Astro project (ADR-0086).
 
+**Tools** (the button beside **New project**) runs the Logo Kit, the SEO guide and the Design system on their own, without a new project. Pick a tool and a destination: a new folder on this computer, where you save the results as a `.zip` or to a folder of your choice, or a project already bound here, where the files are written but not committed.
+
 ### App language
 
 Open **Settings** from the navigation menu, next to Catalog and Global Skills. The screen needs no project. Its **App** group holds **App language**, which is saved as soon as you choose it:

@@ -31,6 +31,8 @@ Nas configurações de um projeto, as integrações abrem a partir de cartões e
 
 **New project > Static site** começa um site de cliente a partir de uma única tela: escolha a pasta, o repositório no GitHub, os arquivos de briefing do cliente, as referências de logomarca e se o site usa NuviCMS. O app prepara o projeto, cria o repositório e roda o briefing, o guia de SEO, o mapa de conteúdo, o kit de logomarca (com o kit de ícones: ícones de aplicativo, favicons e manifesto web), o design system, a imagem de compartilhamento social e três propostas de layout em alta fidelidade, mostrando cada etapa em andamento. Depois para e espera a escolha de direção do cliente; quando você a registra, a execução monta o protótipo dessa direção, com todas as páginas, e o plano de implementação, cuja primeira sprint prepara o projeto Astro (ADR-0086).
 
+**Ferramentas** (o botão ao lado de **New project**) roda o Logo Kit, o guia de SEO e o Design system por conta própria, sem criar um projeto novo. Escolha uma ferramenta e um destino: uma pasta nova neste computador, de onde você salva o resultado como `.zip` ou em uma pasta de sua escolha, ou um projeto já vinculado aqui, onde os arquivos são gravados mas não commitados.
+
 ### Idioma do app
 
 Abra **Configurações** no menu de navegação, ao lado de Catálogo e Skills globais. A tela não precisa de projeto. O grupo **App** traz o **Idioma do app**, que é salvo assim que você escolhe:
