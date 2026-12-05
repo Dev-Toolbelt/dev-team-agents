@@ -102,7 +102,7 @@ def _template_block():
 class CompactRoutingTest(unittest.TestCase):
     """The section is loaded on every turn, by every provider: it stays small and neutral."""
 
-    V5_MARKER = "<!-- devteam:routing v5 -->"
+    V5_MARKER = "<!-- devteam:routing v6 -->"
     VERBOSE_NEEDLE = "#### `backend-developer`"
 
     ROUTED = {
@@ -209,6 +209,7 @@ class CompactRoutingTest(unittest.TestCase):
     ADDED_IN = {
         4: lambda line: line.startswith("The final reply reporting"),
         5: lambda line: line.startswith(CompactRoutingTest.AUTONOMOUS_LINE_START),
+        6: lambda line: "spawn the agent whose scope matches" in line,
     }
 
     def _template_version(self):
