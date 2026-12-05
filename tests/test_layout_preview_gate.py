@@ -14,7 +14,15 @@ from devteam import providers  # noqa: E402
 LIB = render_provider.load_lib(REPO_ROOT / "scripts" / "lib")
 
 #: One entry per provider in `providers.ALL_PROVIDERS`; the parity guard fails on a new provider without a case.
-PREVIEW_SURFACE = {"claude": "Artifact", "codex": "image_gen", "opencode": "generate_image"}
+#: Every tuple must end with the provider-neutral `local HTML` rung, so a new provider has at least that one.
+PREVIEW_SURFACES = {
+    "claude": ("Artifact", "local HTML"),
+    "codex": ("image_gen", "local HTML"),
+    "opencode": ("generate_image", "local HTML"),
+}
+LOCAL_RUNG = "local HTML"
+#: `local HTML` is a rung name, not a tool name, so the renderer check covers tool surfaces only.
+TOOL_SURFACES = {s for surfaces in PREVIEW_SURFACES.values() for s in surfaces if s != LOCAL_RUNG}
 
 CONSUMER_COMMANDS = ("frontend", "fullstack", "mobile", "design", "plan", "sprint")
 GATE_HEADING = "## Layout Preview Gate"
@@ -42,13 +50,20 @@ def _render_command(provider, name):
 
 class LayoutPreviewGateTest(unittest.TestCase):
     def test_surface_map_covers_every_provider(self):
-        self.assertEqual(set(PREVIEW_SURFACE), set(providers.ALL_PROVIDERS))
+        self.assertEqual(set(PREVIEW_SURFACES), set(providers.ALL_PROVIDERS))
 
     def test_gate_names_each_surface(self):
         section = _gate_section()
         for provider in providers.ALL_PROVIDERS:
             with self.subTest(provider=provider):
-                self.assertIn(f"`{PREVIEW_SURFACE[provider]}`", section)
+                self.assertIn(LOCAL_RUNG, PREVIEW_SURFACES[provider])
+                for surface in PREVIEW_SURFACES[provider]:
+                    self.assertIn(f"`{surface}`", section)
+
+    def test_gate_names_local_rung_storage_and_browser_rule(self):
+        section = _gate_section()
+        self.assertIn("layout-previews", section)
+        self.assertIn("Browser Choice", section)
 
     def test_rendered_commands_keep_the_gate_pointer(self):
         for provider in providers.ALL_PROVIDERS:
@@ -57,7 +72,7 @@ class LayoutPreviewGateTest(unittest.TestCase):
                     self.assertIn("Layout Preview Gate", _render_command(provider, name))
 
     def test_renderer_never_rewrites_a_preview_surface(self):
-        surfaces = set(PREVIEW_SURFACE.values())
+        surfaces = TOOL_SURFACES
         for provider in providers.ALL_PROVIDERS:
             entry = LIB["tool_map"]["providers"][provider]
             rewrites = entry.get("tool_rewrites", {}) or {}

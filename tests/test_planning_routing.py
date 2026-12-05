@@ -102,7 +102,7 @@ def _template_block():
 class CompactRoutingTest(unittest.TestCase):
     """The section is loaded on every turn, by every provider: it stays small and neutral."""
 
-    V5_MARKER = "<!-- devteam:routing v6 -->"
+    ROUTING_MARKER = "<!-- devteam:routing v6 -->"
     VERBOSE_NEEDLE = "#### `backend-developer`"
 
     ROUTED = {
@@ -140,7 +140,7 @@ class CompactRoutingTest(unittest.TestCase):
 
     def test_block_keeps_what_commands_and_checks_read(self):
         block = _template_block()
-        for needle in (self.V5_MARKER, V2_MARKER, "AUTO_ROUTING: disabled") + tuple(k + ":" for k in self.KEYS):
+        for needle in (self.ROUTING_MARKER, V2_MARKER, "AUTO_ROUTING: disabled") + tuple(k + ":" for k in self.KEYS):
             self.assertIn(needle, block)
 
     def test_every_routed_agent_exists(self):
