@@ -47,6 +47,14 @@ EXEMPT = {
     "tester": "writes tests only, builds no UI",
 }
 GATE_HEADING = "## Layout Preview Gate"
+REFERENCE = REPO_ROOT / "skills" / "shared" / "interaction-patterns" / "references" / "layout-preview.md"
+CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+PRECEDENCE = ("existing code plus a local capture", "then the `design-system` doc", "then a neutral layout")
+NO_ANNOTATION = "No annotations, legends, captions, change lists"
+CSS_ONLY = "CSS only (`:target`"
+CAPTURE_LIMITS = ("already running", ".devteam-tmp/layout-preview/", "never published, committed, embedded in the preview", "deleted when the gate ends")
+FALLBACK_CHAIN = "the screenshots the user attached; neither \u2192 code only"
+RETIRED_WORDING = ("Never capture the running app", "said under the preview")
 
 
 def _gate_section():
@@ -120,6 +128,40 @@ class LayoutPreviewGateTest(unittest.TestCase):
             touched = set(rewrites) | set(rewrites.values()) | set(entry.get("tool_unavailable", {}) or {})
             with self.subTest(provider=provider):
                 self.assertFalse(surfaces & touched, surfaces & touched)
+
+    def test_build_row_keeps_baseline_precedence(self):
+        section = _gate_section()
+        positions = [section.index(p) for p in PRECEDENCE]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_previews_carry_no_annotation_and_retired_wording_is_gone(self):
+        section = _gate_section()
+        self.assertIn(NO_ANNOTATION, section)
+        for phrase in RETIRED_WORDING:
+            self.assertNotIn(phrase, section)
+
+    def test_css_only_interactions_sit_next_to_the_unchanged_no_script_rule(self):
+        section = _gate_section()
+        self.assertIn(CSS_ONLY, section)
+        self.assertIn("no `<script>`", section)
+        self.assertIn(CSP, section)
+        self.assertIn(CSP, REFERENCE.read_text(encoding="utf-8"))
+
+    def test_capture_limits_and_fallback_chain_ending_in_code_only(self):
+        section = _gate_section()
+        for phrase in CAPTURE_LIMITS:
+            self.assertIn(phrase, section)
+        self.assertIn(FALLBACK_CHAIN, section)
+
+    def test_every_provider_has_a_baseline_that_needs_no_provider_tool(self):
+        section = _gate_section()
+        self.assertTrue(section.rstrip().count("code only") >= 1)
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertIn(provider, PREVIEW_SURFACES)
+                for phrase in RETIRED_WORDING:
+                    for name in CONSUMER_COMMANDS:
+                        self.assertNotIn(phrase, _render_command(provider, name))
 
 
 if __name__ == "__main__":
