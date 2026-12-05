@@ -93,17 +93,17 @@ The three activities exist today only as steps of the Static site workflow. This
 **Scenario S15: Results of a run with no project**
 - Given a run with no project finished
 - When the run screen shows its end
-- Then it lists the files the run generated, each step's results can be previewed as in S7, and the screen offers **Download .zip**, **Save to folder…** and **Reveal**
+- Then it lists the files the run generated, each step's results can be previewed as in S7, and the screen offers **Download .zip** and **Reveal**; it offers no save-to-folder
 
 **Scenario S16: Download .zip**
 - Given the results of a run with no project
 - When the user chooses **Download .zip** and confirms the save dialog, which opens in the Downloads folder with a name made of the tool and the run
 - Then the zip holds exactly the listed files, under their paths in the run folder, and neither the client's files nor the AI tool's setup files
 
-**Scenario S17: Save to folder**
-- Given the results of a run with no project
-- When the user chooses **Save to folder…** and picks a folder
-- Then a new folder named after the run is created inside it holding exactly the listed files; when a folder of that name already exists, nothing is written and the user is told so; a folder inside devteam's own data is refused
+**Scenario S17: Save to folder (CLI only)**
+- Given the results of a run with no project, and a CLI user running `devteam workflow export --written --to-dir <folder>`
+- When the folder is an existing one
+- Then the app offers no save-to-folder; the CLI creates a new folder named after the run inside it, holding exactly the listed files; when a folder of that name already exists, nothing is written and the user is told so; a folder inside devteam's own data is refused
 
 **Scenario S18: A run with no project is not a project**
 - Given one or more runs with no project, finished or not
@@ -140,6 +140,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - 2026-12-04 | software-architect | drafted from the user's request; S10, S11 and the commit rule follow the recommended options and change if the user chooses otherwise | open decisions pending
 - 2026-12-05 | software-architect | the project is optional: S3 offers **No project** (default) and **In a project**; S4, S7–S12 and S13 qualified by destination; S14–S21 added for the run with no project (run folder, results, download, save, not a project, parallel runs, resume, retention) | the user approved the prototype's design change
 - 2026-12-05 | software-architect | approved with the implementation; S20 states the two cases where a run with no project cannot be resumed (a devteam update since it stopped, an app restart) | the user approved the prototype with the optional-project design
+- 2026-12-05 | frontend-developer | S15 lists only **Download .zip** and **Reveal**; S17 keeps its ID and is CLI only (`devteam workflow export --written --to-dir`, same rules); the app offers no save-to-folder | user request to drop Save to folder from the app
 - 2026-12-05 | software-architect | S20 rewritten: the app does not resume a run with no project; **Run again** opens the intake and starts a new run in a new folder (resume stays a CLI-only `--path <run folder> --resume`) | scoped review [SPEC-DRIFT]: the app's run-folder resume could not survive a restart or a core update
 
 ---
