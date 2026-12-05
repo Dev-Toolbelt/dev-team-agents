@@ -1372,10 +1372,41 @@ class WiringTest(StoreTestCase):
                 self.assertEqual(autopilot.unrouted_question_tools(root), [])
 
     def test_a_long_or_invalid_matcher_is_not_evaluated_as_a_regex(self):
-        self.assertTrue(autopilot._routes("(\\w+)+!" + "x" * autopilot.MAX_MATCHER, "request_user_input_async", False))
-        self.assertTrue(autopilot._routes("Bash|AskUserQuestion", "AskUserQuestion", True))
-        self.assertFalse(autopilot._routes("(", "AskUserQuestion", True))
-        self.assertFalse(autopilot._routes(["AskUserQuestion"], "AskUserQuestion", True))
+        self.assertTrue(autopilot._routes("(\\w+)+!" + "x" * autopilot.MAX_MATCHER, "request_user_input_async", "codex"))
+        self.assertTrue(autopilot._routes("Bash|AskUserQuestion", "AskUserQuestion", "claude"))
+        self.assertFalse(autopilot._routes("(", "AskUserQuestion", "claude"))
+        self.assertFalse(autopilot._routes(["AskUserQuestion"], "AskUserQuestion", "claude"))
+
+    def test_a_quantified_group_is_not_evaluated_and_shipped_matchers_do_not_hit_that_branch(self):
+        started = time.monotonic()
+        self.assertTrue(autopilot._routes("(\\w+)+!", "request_user_input_async", "codex"))
+        self.assertLess(time.monotonic() - started, 1)
+        started = time.monotonic()
+        self.assertTrue(autopilot._routes(".*" * 12 + "!", "request_user_input_async", "codex"))
+        self.assertLess(time.monotonic() - started, 1)
+        for matcher in (hooks.MATCHERS["PostToolUse"], codex_hooks_merge.MATCHERS["PostToolUse"]):
+            self.assertIsNone(autopilot._QUANTIFIED_GROUP.search(matcher))
+            self.assertLessEqual(len(autopilot._QUANTIFIER.findall(matcher)), autopilot.MAX_QUANTIFIERS)
+        self.assertTrue(autopilot._routes("(x|AskUserQuestion", "AskUserQuestion", "claude"))
+        self.assertFalse(autopilot._routes("(x|Other", "AskUserQuestion", "claude"))
+
+    def test_matcher_semantics_follow_each_providers_documented_rules(self):
+        ask, rui, rua = "AskUserQuestion", "request_user_input", "request_user_input_async"
+        cases = [
+            ("codex", "request_user_input", rui, True), ("codex", "request_user_input", rua, False),
+            ("codex", ".*(request_user_input)", rui, True), ("codex", ".*(request_user_input)", rua, True),
+            ("codex", "Bash|request_user_input", rui, True),
+            ("claude", "Ask", ask, False), ("claude", "Ask.*", ask, True),
+            ("claude", "Bash, AskUserQuestion", ask, True), ("claude", "Bash,AskUserQuestion", ask, True),
+            ("claude", "Edit.*", "NotebookEdit", True), ("claude", "Edit", "NotebookEdit", False),
+            ("claude", hooks.PREVIOUS_MATCHERS["PostToolUse"][-1], ask, False),
+            ("claude", hooks.MATCHERS["PostToolUse"], ask, True),
+        ]
+        for mode in ("claude", "codex"):
+            cases += [(mode, matcher, tool, True) for matcher in ("*", "", None) for tool in (ask, rui, rua)]
+        for mode, matcher, tool, expected in cases:
+            with self.subTest(mode=mode, matcher=matcher, tool=tool):
+                self.assertIs(autopilot._routes(matcher, tool, mode), expected)
 
     def test_codex_runs_the_permission_script_beside_the_waiting_one_and_matches_the_question_tool(self):
         groups = codex_hooks_merge.managed_groups(".dev-team-agents/scripts/hooks", windows=False)
