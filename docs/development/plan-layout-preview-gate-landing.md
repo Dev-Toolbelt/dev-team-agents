@@ -72,6 +72,27 @@ Par. column: steps sharing the same letter (A, B, C) can be sent as simultaneous
 - [ ] `CHANGELOG.md` updated; `README.md` and `README.pt-BR.md` in sync if either changed
 - [ ] Scoped review returned, fixes applied, results table built from returned banners
 
+### Amendment — 2026-12-05: faithful, annotation-free, CSS-navigable previews
+Requested by the user in chat on 2026-12-05, after the preview session 15 published in Claude Artifacts looked generic rather than like the real app. The user's answers are decisions; they run on this branch after steps 2–8 and before step 9 (scoped review).
+
+| # | Decision |
+|---|---|
+| D1 | Baseline = the affected screen's code (components, CSS, tokens, the theme the app actually renders, the icons actually used inlined as SVG, spacing, typography) plus an on-demand capture of only the affected screen(s) of the locally running app into `.devteam-tmp/layout-preview/`; capture tool picked by runtime capability, a headless driver allowed for capture (the visible-browser rule is only for showing rung 3); loopback or local app only; the capture is never published, committed, put in the preview or a spawn prompt, or sent to an image tool. No capture possible → the user's attached screenshots; neither → code only, said in chat. Fidelity loop: render the draft locally, compare with the capture or screenshots, fix deviations before offering. Precedence: screen code + capture > `design-system` doc > neutral layout (neutral only when the screen or app does not exist yet). A committed screenshot folder is rejected (stale, real-data risk, heavy). Placeholder data only, unchanged. Reverses the "never capture the running app" Build rule: recorded as an ADR-0096 amendment |
+| D2 | The preview shows only the modified screen, faithful to the original, with the requested changes applied. No annotations, legends, captions, change lists or "mockup" banners on the page; anything said about the preview, the neutral-layout note included, goes in the chat message |
+| D3 | Minimally navigable, limited to what was asked (a card opens the requested modal and it closes, a chip shows its selected state, hover states), in pure CSS (`:target`, radio/checkbox inputs, `:hover`, `:focus-within`, `<details>`). No `<script>` and the CSP meta tag stay exactly as they are |
+
+Applied by the orchestrator where the user's answers were silent (reversible, see the report's Open Decisions): a capture uses an app that is already running and never starts one, matching the gate's existing "never start a server for a preview"; captures are deleted when the gate ends (approve, implement without preview, or abandoned); a screen behind sign-in is captured only with the session the local app already has, never with credentials asked for; the fidelity loop runs at most 3 passes, then the remaining deviations are said in chat.
+
+| # | Action | Files / Areas Affected | Complexity | Par. |
+|---|---|---|---|---|
+| 10 | (backend-developer) Gate § Layout Preview Gate: rewrite the **Build** row per D1–D3 as a short rule plus a pointer, keep **Build HTML** (no `<script>`, CSP) unchanged in substance; move the procedure (baseline sources and precedence, capture by capability and its limits, fallback chain, fidelity loop, CSS-only interaction patterns, no-annotation rule) to `references/layout-preview.md`, and update its HTML skeleton to show one CSS-only interaction with no annotation; SKILL.md stays under 500 lines | `skills/shared/interaction-patterns/SKILL.md`, `…/references/layout-preview.md` | Medium | — |
+| 11 | (backend-developer) ADR-0096: an `## Amendment — 2026-12-05` section recording the capture reversal with its privacy reasoning, the rejected committed-screenshot folder, no on-page annotations and CSS-only navigation; the original Security text stays, marked as amended | `docs/development/adrs/0096-*.md`, its index row keywords | Low | — |
+| 12 | (backend-developer) Tests and canonical facts: guard the fidelity baseline and precedence, the no-annotation rule, the CSS-only interaction rule next to the unchanged no-`<script>`/CSP rule, and a fallback that is always possible (code only) for every provider in `ALL_PROVIDERS`; add the retired wordings ("never capture the running app", a note "under the preview") to `helpers/canonical-facts.json` | `tests/test_layout_preview_gate.py`, `helpers/canonical-facts.json` | Medium | — |
+| 13 | (technical-writer) `CHANGELOG.md` `[Unreleased]` line; `README.md` + `README.pt-BR.md` only if they describe the Build rule | `CHANGELOG.md`, READMEs | Low | — |
+| 14 | Re-run step 8 checks | — | Low | — |
+
+Added to the Definition of Done: the gate builds from the current screen's code and a local capture, carries no on-page annotation, allows only CSS interactions, and ADR-0096 records the reversal.
+
 ---
 Awaiting your approval before proceeding.
 Reply "approved" to execute or provide feedback to adjust.
