@@ -34,6 +34,7 @@ resolves to a path (empty output = the layout has no such doc — skip the row).
 | New trust boundary, threat, or personal-data flow *(gated)* | `threat-model` | Boundary section / personal-data map |
 | Screen flow added or changed *(gated)* | `design-flows` | `<feature>.md` |
 | State screenshot approved *(gated)* | `design-screens` | `<feature>/<screen>--<state>.png` |
+| Layout preview approved | `layout-previews` | `<slug>.html` or `<slug>.png` |
 | LLM task, eval case, metric, or threshold changed *(gated)* | `evals` | The AI task's section |
 | Test level, tooling, or fixture strategy changed | `testing` | relevant section |
 | Stage gate, Definition of Ready, or owner table changed *(gated)* | `process` | relevant section |
