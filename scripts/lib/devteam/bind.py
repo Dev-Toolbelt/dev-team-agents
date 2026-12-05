@@ -303,13 +303,7 @@ def _is_inside(candidate, root):
     reliably pick up the same prefix from ``realpath``. Without normalizing both,
     a link this module created its own bind is read back as foreign.
     """
-    try:
-        resolved_candidate = paths.realpath_normalized(candidate)
-        resolved_root = paths.realpath_normalized(root)
-        resolved_candidate.relative_to(resolved_root)
-        return True
-    except (ValueError, OSError):
-        return False
+    return paths.is_inside(candidate, root)
 
 
 def _resolved_location(path):

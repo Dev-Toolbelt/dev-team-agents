@@ -1829,11 +1829,7 @@ def status_all(entries):
 
 
 def _inside_real(root, path):
-    try:
-        Path(os.path.realpath(str(path))).relative_to(os.path.realpath(str(root)))
-        return True
-    except ValueError:
-        return False
+    return paths.is_inside(path, root)
 
 
 def _step_of_run(root, step_id, workflow_name=None):

@@ -259,6 +259,19 @@ def realpath_normalized(path):
     return Path(resolved)
 
 
+def is_inside(candidate, root):
+    """Whether ``candidate`` resolves to ``root`` or below it, by whole path components.
+
+    Both sides go through `realpath_normalized`, so a symlink on either side (macOS ``/var``) or a
+    Windows extended-length prefix cannot make an inside path look foreign or a sibling look inside.
+    """
+    try:
+        resolved = realpath_normalized(candidate)
+        resolved.relative_to(realpath_normalized(root))
+        return True
+    except (ValueError, OSError):
+        return False
+
 
 # ── links: symlinks and Windows junctions ─────────────────────────────────────
 # Windows without Developer Mode refuses `os.symlink`, but lets any user create an NTFS
