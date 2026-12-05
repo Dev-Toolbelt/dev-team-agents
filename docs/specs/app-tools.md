@@ -33,7 +33,7 @@ The three activities exist today only as steps of the Static site workflow. This
 **Scenario S3: Choosing where the results go**
 - Given the user picked a tool
 - When the tool screen opens
-- Then its Project block offers **No project — generate and download**, selected by default, and **In a project**; choosing **In a project** asks for one of the projects this app has bound (the project selected in the list, if any, comes preselected) or a folder the user chooses, and a folder that is not a bound project is refused with how to bind it
+- Then the client files come first, with no step numbers, then the privacy note, then one folded section, **More settings**, holding the destination, the AI tool and the tool's options, none of them numbered; the folded trigger summarizes the choices (**No project** or the project's name, and the AI tool's name), and the section opens by itself when one of its parts blocks Start (no AI tool found, **In a project** with no project, a failed check). The destination offers **No project, just download**, selected by default, and **In a project**; choosing **In a project** asks for one of the projects this app has bound (the project selected in the list, if any, comes preselected) or a folder the user chooses, and a folder that is not a bound project is refused with how to bind it
 
 **Scenario S4: Choosing the AI tool**
 - Given a destination is chosen
@@ -86,7 +86,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - Then every new text is in Portuguese
 
 **Scenario S14: Running with no project**
-- Given **No project — generate and download** is chosen and every check passes
+- Given **No project, just download** is chosen and every check passes
 - When the user presses Start
 - Then the run starts without the user choosing any folder, in a new folder devteam creates on this machine for that run alone, the AI tool is prepared there by devteam, no git repository is created and nothing is committed, and progress shows as in S6
 
@@ -140,6 +140,7 @@ The three activities exist today only as steps of the Static site workflow. This
 - 2026-12-04 | software-architect | drafted from the user's request; S10, S11 and the commit rule follow the recommended options and change if the user chooses otherwise | open decisions pending
 - 2026-12-05 | software-architect | the project is optional: S3 offers **No project** (default) and **In a project**; S4, S7–S12 and S13 qualified by destination; S14–S21 added for the run with no project (run folder, results, download, save, not a project, parallel runs, resume, retention) | the user approved the prototype's design change
 - 2026-12-05 | software-architect | approved with the implementation; S20 states the two cases where a run with no project cannot be resumed (a devteam update since it stopped, an app restart) | the user approved the prototype with the optional-project design
+- 2026-12-05 | frontend-developer | S3 describes the tool intake layout: files first and unnumbered, then the privacy note, then a folded **More settings** (destination, AI tool, options) with a summary and auto-open when a part blocks Start; the destination label is **No project, just download** | user approved the plan and prototype
 - 2026-12-05 | frontend-developer | S15 lists only **Download .zip** and **Reveal**; S17 keeps its ID and is CLI only (`devteam workflow export --written --to-dir`, same rules); the app offers no save-to-folder | user request to drop Save to folder from the app
 - 2026-12-05 | software-architect | S20 rewritten: the app does not resume a run with no project; **Run again** opens the intake and starts a new run in a new folder (resume stays a CLI-only `--path <run folder> --resume`) | scoped review [SPEC-DRIFT]: the app's run-folder resume could not survive a restart or a core update
 

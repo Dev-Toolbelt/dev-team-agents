@@ -95,7 +95,7 @@ end-of-run actions differ.
 
 **Renderer** — covers S1, S2, S3, S13, S15
 - `app/src/renderer/tools/ToolsMenu.tsx` (left of `NewProjectMenu` in `Projects.tsx`), `ToolIntakeScreen.tsx`, `toolIcons.ts` (`logo-kit` → `Shapes`, `seo-guide` → `SearchCheck`, `design-system` → `Palette`, else and button → `Wrench`).
-- Intake Project block: a two-option choice, **No project — generate and download** (default) and **In a project** (the existing project picker). Preflight is asked for the chosen destination.
+- Intake Project block: a two-option choice, **No project, just download** (default) and **In a project** (the existing project picker). Preflight is asked for the chosen destination.
 - `FlowView` gains `{kind: 'tool-intake', workflow}`; a tool run opens the existing `{kind: 'run', path}` view, which passes `snapshot.workflow` down to artifact calls. At the end of a standalone run (`snapshot.destination === 'standalone'`) it lists `end.written` with **Download .zip** and **Reveal**; a project tool run keeps the "written, not committed" list.
 - Strings: catalog keys `onboarding.tools.*` in `app/src/shared/i18n/onboarding.ts`, `en` and `ptBR`.
 
