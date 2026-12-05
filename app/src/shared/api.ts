@@ -2644,7 +2644,12 @@ export interface CostEstimate {
   readonly source: string | null;
   readonly as_of: string | null;
 }
-export interface ModelCost extends CostEstimate { readonly provider: string; readonly model: string; }
+export interface ModelCost extends CostEstimate {
+  readonly provider: string;
+  readonly model: string;
+  /** How many usage segments were merged into this entry; absent from older CLIs. */
+  readonly calls?: number | undefined;
+}
 export interface ProjectMetricCoverage { readonly priced: number; readonly total: number; readonly percent: number | null; }
 export interface ProjectMetricTrend extends CostEstimate { readonly label: string; readonly tokens: number | null; readonly activities: number; }
 export interface ProjectMetricTrendPeriod { readonly from: string; readonly to: string; readonly granularity: 'day' | 'month' | 'year'; readonly timezone: 'UTC'; }
