@@ -361,6 +361,15 @@ def _resolve(identity, offline):
     online = {"attempted": False, "ok": None}
     if offline or not identity.configured or not session.should_refresh(result, meta):
         return meta, result, online
+    if result.usable:
+        claim = session.claim_refresh_attempt(result)
+        if claim == session.SIGNED_OUT:
+            signed_out = entitlement.EntitlementResult(
+                status=entitlement.STATUS_SIGNED_OUT, reason="session_expired"
+            )
+            return None, signed_out, online
+        if claim != session.CLAIMED:
+            return meta, result, online
     online["attempted"] = True
     client = gotrue.Client(identity)
     try:
