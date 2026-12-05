@@ -616,6 +616,24 @@ def codex_hook_events(project_root):
     return found
 
 
+def codex_hook_matchers(project_root, event):
+    """The matchers of the managed groups for ``event`` in `.codex/hooks.json` (``[]``: none, or unreadable)."""
+    path = Path(project_root) / CODEX_HOOKS_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return []
+    hooks = data.get("hooks") if isinstance(data, dict) else None
+    groups = hooks.get(event) if isinstance(hooks, dict) else None
+    if not isinstance(groups, list):
+        return []
+    return [
+        group.get("matcher") for group in groups
+        if isinstance(group, dict) and isinstance(group.get("hooks"), list) and any(
+            isinstance(hook, dict) and CODEX_HOOKS_MARKER in str(hook.get("statusMessage") or "") for hook in group["hooks"])
+    ]
+
+
 def unwire_opencode_commands(project_root):
     """Remove only the ``devteam:*`` command keys, and the integration-write ask rules
     (ADR-0032), from the project's opencode config.

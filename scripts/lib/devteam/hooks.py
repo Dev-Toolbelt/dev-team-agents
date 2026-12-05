@@ -313,6 +313,23 @@ def registered_events(project_root):
     return found
 
 
+def post_tool_use_matchers(project_root):
+    """The matchers of our PostToolUse entries in the settings file (``[]``: none, or unreadable).
+
+    Read only to explain a ``not_armed`` refusal of the autopilot ``start`` (ADR-0089); never written from.
+    """
+    try:
+        data = jsonio.read_json(Path(project_root) / SETTINGS_FILE, default=None)
+    except (EnvError, ValueError, RecursionError):
+        return []
+    section = data.get("hooks") if isinstance(data, dict) else None
+    entries = section.get("PostToolUse") if isinstance(section, dict) else None
+    if not isinstance(entries, list):
+        return []
+    return [e.get("matcher") for e in entries
+            if isinstance(e, dict) and isinstance(e.get("hooks"), list) and _is_devteam_entry(e, "post-tool-use.sh")]
+
+
 def missing_ask_rules(project_root):
     """Our ``permissions.ask`` rules absent from the settings file, for ``doctor``."""
     settings_path = Path(project_root) / SETTINGS_FILE
