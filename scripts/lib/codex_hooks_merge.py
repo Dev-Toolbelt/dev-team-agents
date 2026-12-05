@@ -67,6 +67,9 @@ ALONGSIDE = {"PermissionRequest": ("autopilot-permission.sh",)}
 # `apply_patch`. The tools the task board reads are the agent tools and the PR ones. Codex feeds the todo list from PreToolUse (`update_plan`).
 # `request_user_input` (and its `_async` variant) is the question tool: a chosen `Autopilot…` option arms
 # autopilot (ADR-0089).
+# The matcher is a regex (it has `.*` and parentheses). Codex matches it unanchored (`matcher.rs`), so
+# `request_user_input` also routes `request_user_input_async`. The leading `.*` is redundant but kept so
+# already-installed `hooks.json` files do not drift.
 MATCHERS = {"PostToolUse": ".*(wait_agent|spawn_agent|close_agent|Bash|apply_patch|request_user_input|mcp__.*(create_pull_request|merge_pull_request))"}
 
 # Codex runs a hook through the user's own shell (`$SHELL -lc`) in the session's working
