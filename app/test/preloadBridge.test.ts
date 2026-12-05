@@ -113,6 +113,7 @@ describe('preload bridge — workflow request', () => {
 describe('preload bridge — tools (ADR-0092)', () => {
   const tool = {
     workflow: 'logo-kit',
+    destination: 'project',
     path: '/tmp/acme-site',
     provider: 'claude',
     inputs: { 'logo-reference': ['id-1'] },
@@ -125,6 +126,25 @@ describe('preload bridge — tools (ADR-0092)', () => {
     const call = (invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS[method])!;
     expect(call[1]).toEqual(tool);
     expect(parseToolRequest(call[1])).toEqual(tool);
+  });
+
+  it('sends a standalone tool with no path, and main reads none', async () => {
+    invoke.mockClear();
+    await exposed!.toolStart({ ...tool, destination: 'standalone', path: '/tmp/ignored' } as never);
+    const call = (invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS.toolStart)!;
+    expect(parseToolRequest(call[1])).toEqual({ workflow: 'logo-kit', destination: 'standalone', provider: 'claude', inputs: tool.inputs, options: tool.options });
+  });
+
+  it('sends the results save and the folder reveal on their own channels, coercing the format', async () => {
+    invoke.mockClear();
+    await exposed!.saveToolResults('/run/1', 'logo-kit', 'folder');
+    await exposed!.saveToolResults('/run/1', 'logo-kit', 'anything' as never);
+    await exposed!.revealToolFolder('/run/1');
+    expect(invoke.mock.calls as unknown[][]).toEqual([
+      [CHANNELS.saveToolResults, '/run/1', 'logo-kit', 'folder'],
+      [CHANNELS.saveToolResults, '/run/1', 'logo-kit', 'zip'],
+      [CHANNELS.revealToolFolder, '/run/1'],
+    ]);
   });
 
   it('asks for the tool list on request, and sends the trailing workflow name as given or null', async () => {

@@ -15,7 +15,7 @@
  * supervisor be tested against a real fake child.
  */
 
-import { resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 
 import type { StreamEnd, StreamHandle } from '../cli/stream.js';
 import type { WorkflowStreamHandlers } from '../cli/workflowOperations.js';
@@ -43,7 +43,14 @@ export interface WorkflowSupervisorDeps {
   /** A notification was clicked: show the window. */
   readonly showWindow: () => void;
   readonly log?: (message: string) => void;
+  /** How long a standalone start waits for the CLI's `run` line before the child is stopped; default 30 s. */
+  readonly standaloneStartTimeoutMs?: number;
 }
+
+/** What a standalone start came to: the run, held under the folder the CLI named, or why there is none. */
+export type StandaloneStartAnswer =
+  | { readonly ok: true; readonly snapshot: WorkflowSnapshot }
+  | { readonly ok: false; readonly message: string };
 
 interface Run {
   /** Replaced, never changed in place: the shared reducer is pure. */
@@ -112,8 +119,12 @@ const NOTICE_BODY_KEY = {
 /** Starts the child with the supervisor's handlers; a string is the reason it was refused (no CLI, a refused argv). */
 export type WorkflowLaunch = (handlers: WorkflowStreamHandlers) => Promise<StreamHandle | string>;
 
+export const STANDALONE_START_TIMEOUT_MS = 30_000;
+
 export class WorkflowSupervisor {
   private readonly runs = new Map<string, Run>();
+  /** Standalone runs whose `run` line has not come yet: they hold no folder, so no key. */
+  private readonly unnamed = new Set<Run>();
 
   constructor(private readonly deps: WorkflowSupervisorDeps) {}
 
@@ -125,6 +136,7 @@ export class WorkflowSupervisor {
 
   /** Whether any folder has a child running right now. */
   anyRunning(): boolean {
+    if (this.unnamed.size > 0) return true;
     for (const run of this.runs.values()) if (!run.ended) return true;
     return false;
   }
@@ -166,6 +178,75 @@ export class WorkflowSupervisor {
     return { ok: true, snapshot: copySnapshot(run.snapshot) };
   }
 
+  /**
+   * Start a standalone tool run (ADR-0092). No folder is known yet: the CLI creates it and names it
+   * on its `run` line, so the answer waits for that line. The run is then held under that folder like
+   * any other. A child that ends first, or stays silent past the timeout, is a refusal with its message.
+   */
+  async startStandalone(launch: WorkflowLaunch): Promise<StandaloneStartAnswer> {
+    const run: Run = { snapshot: emptySnapshot(''), handle: null, stopRequested: false, ended: false, seq: 0 };
+    this.unnamed.add(run);
+    let settle: (answer: StandaloneStartAnswer) => void = () => undefined;
+    const answered = new Promise<StandaloneStartAnswer>((resolve) => {
+      settle = resolve;
+    });
+    let named = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const giveUp = (message: string): void => {
+      if (run.ended) return;
+      if (timer !== null) clearTimeout(timer);
+      this.unnamed.delete(run);
+      run.ended = true;
+      settle({ ok: false, message });
+    };
+    const handlers: WorkflowStreamHandlers = {
+      onEvent: (event) => {
+        if (named) return this.apply(run, event);
+        // Nothing before the `run` line names a folder, so nothing before it is kept.
+        if (event.event !== 'run' || event.path === undefined || !isAbsolute(event.path)) return;
+        const key = workflowRunKey(event.path);
+        if (this.runs.get(key)?.ended === false) {
+          run.handle?.stop();
+          giveUp((currentMainTranslator())('dialog.workflow.runInProgress'));
+          return;
+        }
+        named = true;
+        if (timer !== null) clearTimeout(timer);
+        this.unnamed.delete(run);
+        run.snapshot = emptySnapshot(event.path);
+        this.runs.set(key, run);
+        this.apply(run, event);
+        this.prune();
+        settle({ ok: true, snapshot: copySnapshot(run.snapshot) });
+      },
+      onInvalid: (detail) => this.deps.log?.(`workflow event ignored: ${detail}`),
+      onEnd: (end) => {
+        if (named) return this.finish(run, end);
+        giveUp(describeEnd(end, currentMainTranslator()));
+      },
+    };
+    let started: StreamHandle | string;
+    try {
+      started = await launch(handlers);
+    } catch (error) {
+      started = (await mainTranslator())('dialog.workflow.startFailed', { detail: String(error) });
+    }
+    if (typeof started === 'string') {
+      if (!run.ended) giveUp(started);
+      return answered;
+    }
+    run.handle = started;
+    if (run.stopRequested || run.ended) started.stop();
+    else if (!named) {
+      timer = setTimeout(() => {
+        if (named || run.ended) return;
+        started.stop();
+        giveUp((currentMainTranslator())('dialog.workflow.startSilent'));
+      }, this.deps.standaloneStartTimeoutMs ?? STANDALONE_START_TIMEOUT_MS);
+    }
+    return answered;
+  }
+
   /** Close the run's stream. Returns whether there was a live run to stop. */
   stop(projectPath: string): boolean {
     const run = this.runs.get(workflowRunKey(projectPath));
@@ -177,6 +258,10 @@ export class WorkflowSupervisor {
 
   /** Every live run, for app quit. */
   stopAll(): void {
+    for (const run of this.unnamed) {
+      run.stopRequested = true;
+      run.handle?.stop();
+    }
     for (const run of this.runs.values()) {
       if (run.ended) continue;
       run.stopRequested = true;

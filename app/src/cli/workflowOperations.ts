@@ -471,7 +471,17 @@ export function parseWorkflowEvent(raw: Record<string, unknown>): WorkflowEvent 
           status,
         });
       }
-      return { event: 'run', workflow, run_id: runId, steps };
+      // A tool run names where it writes. The path is the run folder's, checked by main before it is used.
+      const destination = raw['destination'] === 'project' || raw['destination'] === 'standalone' ? raw['destination'] : undefined;
+      const folder = typeof raw['path'] === 'string' && raw['path'] !== '' && raw['path'].length <= MAX_WRITTEN_PATH && !raw['path'].includes('\0') ? raw['path'] : undefined;
+      return {
+        event: 'run',
+        workflow,
+        run_id: runId,
+        steps,
+        ...(destination !== undefined ? { destination } : {}),
+        ...(folder !== undefined ? { path: folder } : {}),
+      };
     }
     case 'step': {
       const step = id(raw['step']);
@@ -554,7 +564,10 @@ export interface WorkflowInputPath {
 /** What `preflight` and `run` are called with. Every field is validated by `invocationProblem`. */
 export interface WorkflowInvocation {
   readonly workflow: string;
-  readonly path: string;
+  /** The folder the run is for. Absent for a `standalone` tool: the CLI makes the run folder and names it on the `run` line. */
+  readonly path?: string;
+  /** A tool's run folder made by the CLI (ADR-0092), sent as `--standalone` and never with a path. */
+  readonly standalone?: boolean;
   readonly provider?: string;
   readonly repository?: string;
   readonly visibility?: WorkflowVisibility;
@@ -569,8 +582,12 @@ export interface WorkflowInvocation {
 /** Why this invocation may not be built into an argv, or `null`. */
 export function invocationProblem(invocation: WorkflowInvocation): string | null {
   if (!WORKFLOW_NAME.test(invocation.workflow)) return 'that is not a workflow name';
-  const folder = folderProblem(invocation.path);
-  if (folder !== null) return folder;
+  if (invocation.standalone === true) {
+    if (invocation.path !== undefined || invocation.resume === true) return 'a standalone run names no folder and is never resumed by flag';
+  } else {
+    const folder = folderProblem(invocation.path ?? '');
+    if (folder !== null) return folder;
+  }
   if (invocation.provider !== undefined && !PROVIDERS.includes(invocation.provider as (typeof PROVIDERS)[number])) {
     return `\`${invocation.provider}\` is not a provider this app knows`;
   }
@@ -596,7 +613,7 @@ export function invocationProblem(invocation: WorkflowInvocation): string | null
 }
 
 function commonFlags(invocation: WorkflowInvocation): string[] {
-  const args = [invocation.workflow, '--path', invocation.path];
+  const args = [invocation.workflow, ...(invocation.standalone === true ? ['--standalone'] : ['--path', invocation.path ?? ''])];
   if (invocation.provider !== undefined) args.push('--provider', invocation.provider);
   if (invocation.repository !== undefined) args.push('--repo', invocation.repository);
   if (invocation.mode !== undefined) args.push('--mode', invocation.mode);
@@ -760,6 +777,48 @@ export function workflowExport(context: CliContext, request: WorkflowExportReque
   args.push('--to', request.to, '--overwrite', '--path', request.path);
   if (request.workflow !== undefined) args.push('--workflow', request.workflow);
   return run(context, args, parseWorkflowExport);
+}
+
+export interface WorkflowWrittenExportRequest {
+  /** The run folder, one main recorded from the CLI's `run` line. */
+  readonly path: string;
+  readonly workflow: string;
+  /** Exactly one: the zip file the user chose in a save dialog, or an existing folder they chose. */
+  readonly to?: string;
+  readonly toDir?: string;
+}
+
+export interface WorkflowWrittenExportAnswer {
+  readonly to: string;
+  readonly files: number;
+  readonly bytes: number;
+  readonly archive: boolean;
+  readonly skipped: number;
+}
+
+export function parseWorkflowWrittenExport(body: Record<string, unknown>): WorkflowWrittenExportAnswer | string {
+  const { to, files, bytes, archive, skipped } = body;
+  if (typeof to !== 'string') return 'no string `to`';
+  if (typeof files !== 'number' || !Number.isFinite(files) || typeof bytes !== 'number' || !Number.isFinite(bytes)) return 'no numeric `files` and `bytes`';
+  if (typeof archive !== 'boolean') return 'no boolean `archive`';
+  return { to, files, bytes, archive, skipped: typeof skipped === 'number' && Number.isFinite(skipped) && skipped >= 0 ? skipped : 0 };
+}
+
+/**
+ * `devteam workflow export --written`: a tool run's results as one zip (`to`, replaced because the
+ * save dialog already asked) or as a new folder inside an existing one (`toDir`, never replaced).
+ */
+export function workflowExportWritten(context: CliContext, request: WorkflowWrittenExportRequest): Promise<OperationResult<WorkflowWrittenExportAnswer>> {
+  const problem = folderProblem(request.path) ?? workflowFlagProblem(request.workflow);
+  if (problem !== null) return refused('workflow export', problem);
+  if ((request.to === undefined) === (request.toDir === undefined)) return refused('workflow export', 'name a zip file or a folder, not both');
+  const destination = request.to ?? request.toDir ?? '';
+  if (!isAbsolute(destination) || destination.includes('\0')) return refused('workflow export', 'the destination must be an absolute path');
+  const args = ['workflow', 'export', '--written'];
+  if (request.to !== undefined) args.push('--to', request.to, '--overwrite');
+  else args.push('--to-dir', destination);
+  args.push('--path', request.path, '--workflow', request.workflow);
+  return run(context, args, parseWorkflowWrittenExport);
 }
 
 export interface WorkflowStreamHandlers {

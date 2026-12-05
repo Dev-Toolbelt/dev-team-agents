@@ -42,6 +42,7 @@ export function reduceWorkflowEvent(snapshot: WorkflowSnapshot, event: WorkflowE
         ...snapshot,
         workflow: event.workflow,
         run_id: event.run_id,
+        ...(event.destination !== undefined ? { destination: event.destination } : {}),
         state: 'running',
         end: null,
         approval: null,

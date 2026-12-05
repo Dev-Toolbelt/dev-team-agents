@@ -94,7 +94,8 @@ function toolRequest(request: ToolRequest | ToolPreflightRequest): Record<string
   for (const [key, value] of Object.entries(request.options ?? {})) options[String(key)] = String(value);
   return {
     workflow: String(request.workflow),
-    path: String(request.path),
+    destination: String(request.destination),
+    path: request.path === undefined ? null : String(request.path),
     provider: request.provider === null ? null : String(request.provider),
     inputs,
     options,
@@ -425,6 +426,7 @@ const bridge: DevteamBridge = {
   // validated again in the main process.
   workflowList: (kind?: 'project' | 'tool') => ipcRenderer.invoke(CHANNELS.workflowList, kind === 'tool' ? 'tool' : null),
   chooseWorkflowFolder: () => ipcRenderer.invoke(CHANNELS.chooseWorkflowFolder),
+  offerWorkflowProject: (projectId: string) => ipcRenderer.invoke(CHANNELS.offerWorkflowProject, text(projectId)),
   chooseWorkflowInputs: (workflow: string, key: string) => ipcRenderer.invoke(CHANNELS.chooseWorkflowInputs, text(workflow), text(key)),
   workflowInputPreview: (id: string) => ipcRenderer.invoke(CHANNELS.workflowInputPreview, text(id)),
   openWorkflowInput: (id: string, mode: FileOpenMode) => ipcRenderer.invoke(CHANNELS.openWorkflowInput, text(id), text(mode)),
@@ -433,6 +435,9 @@ const bridge: DevteamBridge = {
   workflowStart: (request: WorkflowRequest) => ipcRenderer.invoke(CHANNELS.workflowStart, workflowRequest(request)),
   toolPreflight: (request: ToolPreflightRequest) => ipcRenderer.invoke(CHANNELS.toolPreflight, toolRequest(request)),
   toolStart: (request: ToolRequest) => ipcRenderer.invoke(CHANNELS.toolStart, toolRequest(request)),
+  saveToolResults: (projectPath: string, workflow: string, as: 'zip' | 'folder') =>
+    ipcRenderer.invoke(CHANNELS.saveToolResults, text(projectPath), text(workflow), as === 'folder' ? 'folder' : 'zip'),
+  revealToolFolder: (projectPath: string) => ipcRenderer.invoke(CHANNELS.revealToolFolder, text(projectPath)),
   workflowResume: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowResume, text(projectPath)),
   workflowStop: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowStop, text(projectPath)),
   workflowAnswer: (projectPath: string, step: string, choice: string, notes: string) =>

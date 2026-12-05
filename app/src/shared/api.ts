@@ -2212,6 +2212,12 @@ export interface DevteamBridge {
    * image, an audio file or a PDF), `system` with the operating system's default program.
    */
   readonly openWorkflowInput: (id: string, mode: FileOpenMode) => Promise<WorkflowActionAnswer>;
+  /**
+   * Makes a project this app lists as bound usable by the tool flow (ADR-0092): main looks the id up
+   * in the CLI's project list and accepts that folder, so the renderer names an id and never a path.
+   * The answer carries the folder main accepted.
+   */
+  readonly offerWorkflowProject: (projectId: string) => Promise<OperationResult<{ readonly path: string }>>;
   /** `detect` for a folder `chooseWorkflowFolder` returned: the AI tools found on this machine. */
   readonly workflowDetect: (projectPath: string) => Promise<OperationResult<DetectReport>>;
   /** `workflow preflight`: what stops Start from being enabled, with the fix for each. May be asked before the form is complete. */
@@ -2220,8 +2226,20 @@ export interface DevteamBridge {
   readonly workflowStart: (request: WorkflowRequest) => Promise<WorkflowStartAnswer>;
   /** `workflow preflight` for a standalone tool (ADR-0092): no repository, visibility or mode. */
   readonly toolPreflight: (request: ToolPreflightRequest) => Promise<OperationResult<WorkflowPreflight>>;
-  /** Starts a standalone tool's run in a bound project folder; `request.workflow` must be a name `workflowList('tool')` returned. */
+  /**
+   * Starts a tool's run; `request.workflow` must be a name `workflowList('tool')` returned. A
+   * `standalone` start answers once the CLI has created the run folder: the snapshot's `projectPath`
+   * is that folder, which every later call on the run names.
+   */
   readonly toolStart: (request: ToolRequest) => Promise<WorkflowStartAnswer>;
+  /**
+   * Saves a finished standalone run's results (ADR-0092): `zip` asks for a file in a save dialog that
+   * starts in the Downloads folder, `folder` asks for an existing folder and makes a new one in it.
+   * `projectPath` must be a run folder `toolStart` answered with; the chosen path never comes back.
+   */
+  readonly saveToolResults: (projectPath: string, workflow: string, as: 'zip' | 'folder') => Promise<WorkflowSaveAnswer>;
+  /** Reveals a run folder `toolStart` answered with in the file manager. */
+  readonly revealToolFolder: (projectPath: string) => Promise<WorkflowActionAnswer>;
   /** Continues the folder's last run at the first step that is not done. */
   readonly workflowResume: (projectPath: string) => Promise<WorkflowStartAnswer>;
   /** Closes the run's stream; the CLI ends it as `stdin-closed`. A no-op without a live run. */
@@ -2951,14 +2969,19 @@ export type WorkflowPreflightRequest = Omit<WorkflowRequest, 'provider' | 'repos
   readonly repository: string;
 };
 
+/** Where a tool's results are written: a project folder, or a run folder the CLI creates (ADR-0092). */
+export type ToolDestination = 'project' | 'standalone';
+
 /**
- * What the tool intake sends to preflight and to start (ADR-0092). `path` is a folder
- * `chooseWorkflowFolder` handed back; each id in `inputs` is one `chooseWorkflowInputs` returned.
- * A tool has no repository, visibility or bind mode.
+ * What the tool intake sends to preflight and to start (ADR-0092). For `project`, `path` is a
+ * folder `chooseWorkflowFolder` or `offerWorkflowProject` handed back; for `standalone` it is
+ * never read, the CLI creates the run folder. Each id in `inputs` is one `chooseWorkflowInputs`
+ * returned. A tool has no repository, visibility or bind mode.
  */
 export interface ToolRequest {
   readonly workflow: string;
-  readonly path: string;
+  readonly destination: ToolDestination;
+  readonly path?: string;
   readonly provider: Provider;
   readonly inputs: Readonly<Record<string, readonly string[]>>;
   readonly options: Readonly<Record<string, string>>;
@@ -3058,6 +3081,9 @@ export type WorkflowEvent =
       readonly workflow: string;
       readonly run_id: string;
       readonly steps: readonly WorkflowStepSummary[];
+      /** A tool run (ADR-0092): where it writes, and the real path of that folder. Absent from a project run. */
+      readonly destination?: ToolDestination;
+      readonly path?: string;
     }
   | {
       readonly event: 'step';
@@ -3144,6 +3170,8 @@ export interface WorkflowSnapshot {
   /** `null` until the stream's first line arrives. */
   readonly workflow: string | null;
   readonly run_id: string | null;
+  /** A tool run only (ADR-0092), from the `run` line; absent for a project workflow. */
+  readonly destination?: ToolDestination;
   /** `starting` is the time before the first `run` line. */
   readonly state: 'starting' | 'running' | 'ended';
   readonly steps: readonly WorkflowStepState[];
@@ -3396,6 +3424,7 @@ export const CHANNELS = {
   taskGraphChanged: 'devteam:task-graph-changed',
   workflowList: 'devteam:workflow-list',
   chooseWorkflowFolder: 'devteam:choose-workflow-folder',
+  offerWorkflowProject: 'devteam:offer-workflow-project',
   chooseWorkflowInputs: 'devteam:choose-workflow-inputs',
   workflowInputPreview: 'devteam:workflow-input-preview',
   openWorkflowInput: 'devteam:workflow-input-open',
@@ -3404,6 +3433,8 @@ export const CHANNELS = {
   workflowStart: 'devteam:workflow-start',
   toolPreflight: 'devteam:tool-preflight',
   toolStart: 'devteam:tool-start',
+  saveToolResults: 'devteam:save-tool-results',
+  revealToolFolder: 'devteam:reveal-tool-folder',
   workflowResume: 'devteam:workflow-resume',
   workflowStop: 'devteam:workflow-stop',
   workflowAnswer: 'devteam:workflow-answer',

@@ -13,6 +13,10 @@
  * `workflow export` answers like the CLI and fails (exit 1, the CLI's JSON error document) when
  * `FAKE_WORKFLOW_EXPORT_FAIL` is set; `FAKE_WORKFLOW_EXPORT_DELAY_MS` holds it for that long first.
  * `FAKE_WORKFLOW_ROOT` is the folder `workflow artifact` reports documents in.
+ * A tool run (`run logo-kit`) names its folder on the `run` line like the CLI (ADR-0092): with
+ * `--standalone` it is `FAKE_WORKFLOW_RUN_FOLDER` and `destination` is `standalone`; with `--path` it is that
+ * path and `destination` is `project`. `--standalone` with `FAKE_WORKFLOW_MODE=wait` holds the run after the line.
+ * `workflow export --written (--to | --to-dir)` answers the CLI's `{to, files, bytes, archive, skipped}`.
  */
 
 import { appendFileSync } from 'node:fs';
@@ -38,6 +42,11 @@ const STEPS = [
   { id: 'brief', title: 'Client briefing', approx_minutes: 5, kind: 'command' },
 ];
 
+if (args[0] === 'list') {
+  // The registry of bound projects: one project, whose folder is the workflow root.
+  out({ ok: true, current: null, projects: [{ project_id: 'bound-1', path: root }] });
+  process.exit(0);
+}
 if (args[0] !== 'workflow') {
   process.stderr.write('devteam: error: not a workflow command\n');
   process.exit(2);
@@ -94,7 +103,15 @@ switch (args[1]) {
       process.env.FAKE_WORKFLOW_RECORD
         ? {
             ok: true,
-            run: {
+            run: args.includes('--workflow') ? {
+              workflow: args[args.indexOf('--workflow') + 1],
+              run_id: 't1',
+              provider: 'claude',
+              repository: null,
+              visibility: null,
+              steps: [{ id: 'logo-kit', status: 'interrupted', started_at: 1790000000, finished_at: null, message: null }],
+              resumable: true,
+            } : {
               workflow: 'static-site',
               run_id: 'r1',
               provider: 'claude',
@@ -155,6 +172,11 @@ switch (args[1]) {
         out({ ok: false, error: process.env.FAKE_WORKFLOW_EXPORT_FAIL, exit_code: 1 });
         process.exit(1);
       }
+      if (args.includes('--written')) {
+        const toDir = flag('--to-dir');
+        out({ ok: true, to: toDir ? join(toDir, 'logo-kit-run') : flag('--to'), files: 2, bytes: 24, archive: !toDir, skipped: 0 });
+        return;
+      }
       out({ ok: true, step: args[2], key: flag('--key') ?? '', to: flag('--to'), files: flag('--file') ? 1 : 3, bytes: 12, archive: !flag('--file') });
     };
     const delay = Number(process.env.FAKE_WORKFLOW_EXPORT_DELAY_MS ?? 0);
@@ -170,7 +192,17 @@ switch (args[1]) {
     }
     if (args[2] === 'logo-kit') {
       // A tool run: no project step, and the end line names what it left uncommitted.
-      out({ event: 'run', kind: 'tool', workflow: 'logo-kit', run_id: 't1', steps: [{ id: 'logo-kit', title: 'Logo kit', approx_minutes: 3, status: 'pending' }] });
+      const standalone = args.includes('--standalone');
+      const folder = standalone ? process.env.FAKE_WORKFLOW_RUN_FOLDER : args[args.indexOf('--path') + 1];
+      out({ event: 'run', kind: 'tool', destination: standalone ? 'standalone' : 'project', path: folder, workflow: 'logo-kit', run_id: 't1', steps: [{ id: 'logo-kit', title: 'Logo kit', approx_minutes: 3, status: 'pending' }] });
+      if (mode === 'wait') {
+        process.stdin.resume();
+        process.stdin.on('end', () => {
+          out({ event: 'end', reason: 'stdin-closed', failed_step: null });
+          process.exit(0);
+        });
+        break;
+      }
       out({ event: 'step', step: 'logo-kit', status: 'done', started_at: 1790000000, finished_at: 1790000010, message: null });
       out({ event: 'end', reason: 'completed', failed_step: null, written: ['docs/brand/logo.svg', 'docs/brand/palette.md'] });
       process.exit(0);

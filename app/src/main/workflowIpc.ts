@@ -30,6 +30,7 @@ import {
   startWorkflowRun,
   workflowArtifacts,
   workflowExport,
+  workflowExportWritten,
   workflowList,
   workflowAnswer,
   workflowPreflight,
@@ -45,7 +46,7 @@ import {
   type WorkflowInvocation,
 } from '../cli/workflowOperations.js';
 import { detect } from '../cli/onboardingOperations.js';
-import type { CliContext } from '../cli/operations.js';
+import { listProjects, type CliContext } from '../cli/operations.js';
 import {
   CHANNELS,
   WORKFLOW_INPUT_LIMITS,
@@ -93,6 +94,8 @@ export const WORKFLOW_THUMBNAIL_CONCURRENCY = 4;
 export const WORKFLOW_PREVIEW_MAX_QUEUED = 32;
 /** How long one step's artifact listing is reused by previews, so a gallery runs the CLI once. */
 export const WORKFLOW_LISTING_TTL_MS = 5_000;
+/** Run folders main remembers at once; the oldest are forgotten past it. */
+export const WORKFLOW_RUN_FOLDER_LIMIT = 200;
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export interface OpenDialogOptions {
@@ -241,7 +244,7 @@ function parseInputsAndOptions(
 }
 
 /**
- * A standalone tool's request (ADR-0092), rebuilt from `unknown`. A repository, visibility or bind
+ * A tool's request (ADR-0092), rebuilt from `unknown`. A repository, visibility or bind
  * mode is never read: a tool has none, and the CLI refuses them for one. As for a workflow request,
  * only a preflight (`partial`) may leave the provider out (`null`).
  */
@@ -249,14 +252,23 @@ export function parseToolRequest(raw: unknown): ToolRequest | string;
 export function parseToolRequest(raw: unknown, partial: true): ToolPreflightRequest | string;
 export function parseToolRequest(raw: unknown, partial = false): ToolPreflightRequest | string {
   if (!isRecord(raw)) return tx('dialog.workflow.request.object');
-  const { workflow, path, provider, inputs, options } = raw;
+  const { workflow, destination, path, provider, inputs, options } = raw;
   if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return tx('dialog.workflow.request.name');
-  if (typeof path !== 'string') return tx('dialog.workflow.request.path');
+  if (destination !== 'project' && destination !== 'standalone') return tx('dialog.workflow.request.object');
+  // The path is read for a project only: a standalone run's folder is the CLI's to make, so whatever arrives is dropped.
+  if (destination === 'project' && typeof path !== 'string') return tx('dialog.workflow.request.path');
   const noProvider = partial && provider === null;
   if (!noProvider && !PROVIDERS.includes(provider as Provider)) return tx('dialog.workflow.request.provider');
   const chosen = parseInputsAndOptions(inputs, options);
   if (typeof chosen === 'string') return chosen;
-  return { workflow, path, provider: noProvider ? null : (provider as Provider), inputs: chosen.inputs, options: chosen.options };
+  return {
+    workflow,
+    destination,
+    ...(destination === 'project' ? { path: path as string } : {}),
+    provider: noProvider ? null : (provider as Provider),
+    inputs: chosen.inputs,
+    options: chosen.options,
+  };
 }
 
 /** The optional workflow name a read of a run record carries: absent, a valid name, or `false` when it is neither. */
@@ -374,6 +386,7 @@ interface RememberedFile {
 export interface WorkflowHandlers {
   readonly workflowList: (kind?: unknown) => Promise<OperationResult<WorkflowList>>;
   readonly chooseWorkflowFolder: () => Promise<DirectoryChoice>;
+  readonly offerWorkflowProject: (projectId: unknown) => Promise<OperationResult<{ readonly path: string }>>;
   readonly chooseWorkflowInputs: (workflow: unknown, key: unknown) => Promise<WorkflowInputChoice>;
   readonly workflowInputPreview: (id: unknown) => Promise<WorkflowInputPreview>;
   readonly openWorkflowInput: (id: unknown, mode: unknown) => Promise<WorkflowActionAnswer>;
@@ -382,6 +395,8 @@ export interface WorkflowHandlers {
   readonly workflowStart: (request: unknown) => Promise<WorkflowStartAnswer>;
   readonly toolPreflight: (request: unknown) => Promise<OperationResult<WorkflowPreflight>>;
   readonly toolStart: (request: unknown) => Promise<WorkflowStartAnswer>;
+  readonly saveToolResults: (projectPath: unknown, workflow: unknown, as: unknown) => Promise<WorkflowSaveAnswer>;
+  readonly revealToolFolder: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowResume: (projectPath: unknown) => Promise<WorkflowStartAnswer>;
   readonly workflowStop: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowAnswer: (projectPath: unknown, step: unknown, choice: unknown, notes: unknown) => Promise<WorkflowActionAnswer>;
@@ -402,6 +417,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   const offered = new Set<string>();
   /** Folders of resumable runs `workflowRuns` listed this session: accepted for an existing run only. */
   const listed = new Set<string>();
+  /** Run folders the CLI named on a standalone `run` line this session, by resolved path, with the tool that ran in each (ADR-0092). */
+  const runFolders = new Map<string, string>();
   const files = new Map<string, RememberedFile>();
   let definitions: readonly WorkflowDefinition[] | null = null;
   /** The last `workflow list --kind tool` answer: the only names `toolStart` and `toolPreflight` accept. */
@@ -426,7 +443,13 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
 
   /** A folder for the calls on an existing run: one the dialog handed back, or a listed resumable run's. */
   const folderOf = (path: unknown): string | null =>
-    typeof path === 'string' && path !== '' && (offered.has(resolve(path)) || listed.has(resolve(path))) ? resolve(path) : null;
+    typeof path === 'string' && path !== '' && (offered.has(resolve(path)) || listed.has(resolve(path)) || runFolders.has(resolve(path))) ? resolve(path) : null;
+  /** A run folder main recorded from the CLI, with the tool that ran in it; nothing else passes. */
+  const runFolderOf = (path: unknown): { readonly folder: string; readonly tool: string } | null => {
+    if (typeof path !== 'string' || path === '') return null;
+    const tool = runFolders.get(resolve(path));
+    return tool === undefined ? null : { folder: resolve(path), tool };
+  };
   /** A folder a new run may start in: only one the dialog handed back. */
   const pickedFolderOf = (path: unknown): string | null =>
     typeof path === 'string' && path !== '' && offered.has(resolve(path)) ? resolve(path) : null;
@@ -525,12 +548,12 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   }
 
   /** A tool's invocation: no repository, visibility or mode, so the CLI is never handed one. */
-  async function toolInvocationFor(ctx: CliContext, request: ToolPreflightRequest, path: string): Promise<WorkflowInvocation | string> {
+  async function toolInvocationFor(ctx: CliContext, request: ToolPreflightRequest, path: string | null): Promise<WorkflowInvocation | string> {
     const inputs = await resolveInputs(ctx, request);
     if (typeof inputs === 'string') return inputs;
     return {
       workflow: request.workflow,
-      path,
+      ...(path === null ? { standalone: true } : { path }),
       ...(request.provider !== null ? { provider: request.provider } : {}),
       inputs,
       options: request.options,
@@ -669,6 +692,25 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     return started.ok ? { started: true, snapshot: started.snapshot } : { started: false, message: started.message };
   }
 
+  /** A standalone run: answered when the CLI names its folder, which main then records as one it may act on. */
+  async function startStandaloneRun(invocation: WorkflowInvocation, ctx: CliContext): Promise<WorkflowStartAnswer> {
+    const started = await deps.supervisor.startStandalone((handlers) => Promise.resolve(startWorkflowRun(ctx, invocation, handlers)));
+    if (!started.ok) return { started: false, message: started.message };
+    const folder = resolve(started.snapshot.projectPath);
+    // A `run` line that does not say `standalone` is not what was asked for: the run is stopped, not kept.
+    if (started.snapshot.destination !== 'standalone' || started.snapshot.workflow !== invocation.workflow) {
+      deps.supervisor.stop(folder);
+      return { started: false, message: tx('dialog.workflow.startFailed', { detail: tx('dialog.workflow.notOffered') }) };
+    }
+    runFolders.set(folder, invocation.workflow);
+    while (runFolders.size > WORKFLOW_RUN_FOLDER_LIMIT) {
+      const oldest = runFolders.keys().next();
+      if (oldest.done === true) break;
+      runFolders.delete(oldest.value);
+    }
+    return { started: true, snapshot: started.snapshot };
+  }
+
   return {
     workflowList: async (kind) => {
       if (kind !== undefined && kind !== null && kind !== 'project' && kind !== 'tool') return refusedResult('workflow list', tx('dialog.workflow.notWorkflow'));
@@ -692,6 +734,20 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       if (result.canceled || path === undefined) return { chosen: false };
       offered.add(resolve(path));
       return { chosen: true, path };
+    },
+
+    // A project the CLI's own registry lists as bound: the renderer names its id, main finds the folder.
+    // The folder is then accepted as if the dialog had handed it back (ADR-0092).
+    offerWorkflowProject: async (projectId) => {
+      if (typeof projectId !== 'string' || projectId === '' || projectId.length > 128) return refusedResult('list', tx('dialog.workflow.notOffered'));
+      const ctx = await deps.context();
+      if (ctx === null) return noCli();
+      const listing = await listProjects(ctx);
+      if (!listing.ok) return listing;
+      const project = listing.data.projects.find((entry) => entry.project_id === projectId);
+      if (project === undefined || !isAbsolute(project.path)) return refusedResult('list', tx('dialog.workflow.notOffered'));
+      offered.add(resolve(project.path));
+      return { ok: true, outcome: 'success', data: { path: project.path }, command: 'devteam list', durationMs: 0 };
     },
 
     chooseWorkflowInputs: async (workflow, key): Promise<WorkflowInputChoice> => {
@@ -854,8 +910,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     toolPreflight: async (raw) => {
       const request = parseToolRequest(raw, true);
       if (typeof request === 'string') return refusedResult('workflow preflight', request);
-      const folder = pickedFolderOf(request.path);
-      if (folder === null) return refusedResult('workflow preflight', tx('dialog.workflow.notOffered'));
+      const folder = request.destination === 'project' ? pickedFolderOf(request.path) : null;
+      if (request.destination === 'project' && folder === null) return refusedResult('workflow preflight', tx('dialog.workflow.notOffered'));
       const ctx = await deps.context();
       if (ctx === null) return noCli();
       const unlisted = await toolListed(ctx, request.workflow);
@@ -868,9 +924,11 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     toolStart: async (raw): Promise<WorkflowStartAnswer> => {
       const request = parseToolRequest(raw);
       if (typeof request === 'string') return { started: false, message: request };
-      const folder = pickedFolderOf(request.path);
-      if (folder === null) return { started: false, message: tx('dialog.workflow.notOffered') };
-      if (deps.supervisor.isRunning(folder)) return { started: false, message: tx('dialog.workflow.runInProgress') };
+      const folder = request.destination === 'project' ? pickedFolderOf(request.path) : null;
+      if (request.destination === 'project') {
+        if (folder === null) return { started: false, message: tx('dialog.workflow.notOffered') };
+        if (deps.supervisor.isRunning(folder)) return { started: false, message: tx('dialog.workflow.runInProgress') };
+      }
       const read = await deps.context();
       if (read === null) return { started: false, message: noCli().message };
       const unlisted = await toolListed(read, request.workflow);
@@ -879,7 +937,56 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       if (ctx === null) return { started: false, message: tx('dialog.workflow.runWithheld') };
       const invocation = await toolInvocationFor(ctx, request, folder);
       if (typeof invocation === 'string') return { started: false, message: invocation };
-      return startRun(folder, invocation, ctx);
+      if (folder !== null) return startRun(folder, invocation, ctx);
+      return startStandaloneRun(invocation, ctx);
+    },
+
+    // The results of a finished standalone run, written where the user chooses. Main hands the CLI
+    // the dialog's answer and touches no file itself (ADR-0092).
+    saveToolResults: async (projectPath, workflowName, as): Promise<WorkflowSaveAnswer> => {
+      const refuse = (message: string): WorkflowSaveAnswer => ({ saved: false, cancelled: false, message });
+      const run = runFolderOf(projectPath);
+      if (run === null) return refuse(tx('dialog.workflow.notOffered'));
+      if (workflowName !== run.tool) return refuse(tx('dialog.workflow.notWorkflow'));
+      if (as !== 'zip' && as !== 'folder') return refuse(tx('dialog.workflow.notOpenMode'));
+      const written = deps.supervisor.snapshot(run.folder)?.end?.written;
+      if (written !== undefined && written.length === 0) return refuse(tx('dialog.workflow.noResults'));
+      if (saving.has(run.folder)) return refuse(tx('dialog.workflow.saveBusy'));
+      saving.add(run.folder);
+      try {
+        let destination: { readonly to: string } | { readonly toDir: string };
+        if (as === 'zip') {
+          const chosen = await deps.showSaveDialog({
+            title: tx('dialog.workflow.saveResultsZip'),
+            defaultName: `${run.tool}-${basename(run.folder)}.zip`,
+            filters: [{ name: tx('dialog.workflow.zipArchive'), extensions: ['zip'] }],
+          });
+          if (chosen.canceled || chosen.filePath === undefined || chosen.filePath === '') return { saved: false, cancelled: true };
+          destination = { to: chosen.filePath };
+        } else {
+          const chosen = await deps.showOpenDialog({ title: tx('dialog.workflow.saveResultsFolder'), properties: ['openDirectory', 'createDirectory'] });
+          const dir = chosen.filePaths[0];
+          if (chosen.canceled || dir === undefined) return { saved: false, cancelled: true };
+          destination = { toDir: dir };
+        }
+        const ctx = await deps.context();
+        if (ctx === null) return refuse(noCli().message);
+        const exported = await workflowExportWritten(ctx, { path: run.folder, workflow: run.tool, ...destination });
+        return exported.ok ? { saved: true } : refuse(exported.message);
+      } catch {
+        return refuse(tx('dialog.workflow.notSaved'));
+      } finally {
+        saving.delete(run.folder);
+      }
+    },
+
+    revealToolFolder: async (projectPath): Promise<WorkflowActionAnswer> => {
+      const run = runFolderOf(projectPath);
+      if (run === null) return refusedAction(tx('dialog.workflow.notOffered'));
+      const real = await realpath(run.folder).catch(() => null);
+      if (real === null || !(await stat(real).catch(() => null))?.isDirectory()) return refusedAction(tx('dialog.folderNotOnDisk'));
+      deps.showItemInFolder(real);
+      return { ok: true };
     },
 
     workflowResume: async (projectPath): Promise<WorkflowStartAnswer> => {
@@ -892,7 +999,10 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         };
       const read = await deps.context();
       if (read === null) return { started: false, message: noCli().message };
-      const status = await workflowStatus(read, folder);
+      // A tool's own record is named by the tool: a run folder remembers it, and so does a finished tool run's snapshot.
+      const earlier = runFolders.get(folder) ?? deps.supervisor.snapshot(folder)?.workflow ?? null;
+      const tool = earlier !== null && (runFolders.has(folder) || (await toolListed(read, earlier)) === null) ? earlier : null;
+      const status = await workflowStatus(read, folder, tool ?? undefined);
       if (!status.ok) return { started: false, message: status.message };
       const record = status.data.run;
       if (record === null)
@@ -900,7 +1010,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           started: false,
           message: tx('dialog.workflow.noEarlierRun'),
         };
-      if (record.provider === null || record.repository === null)
+      if (record.provider === null || (tool === null && record.repository === null))
         return {
           started: false,
           message: tx('dialog.workflow.noProvider'),
@@ -917,8 +1027,9 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           workflow: record.workflow,
           path: folder,
           provider: record.provider,
-          repository: record.repository,
-          ...(record.visibility !== null ? { visibility: record.visibility } : {}),
+          // A tool has no repository, visibility or mode; the CLI continues its own record.
+          ...(tool === null && record.repository !== null ? { repository: record.repository } : {}),
+          ...(tool === null && record.visibility !== null ? { visibility: record.visibility } : {}),
           inputs: [],
           resume: true,
         },
@@ -1041,6 +1152,7 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
     ipcMain.handle(channel, trustedHandler(deps.trustedRenderer, listener));
   handle(CHANNELS.workflowList, (_event, kind: unknown) => handlers.workflowList(kind));
   handle(CHANNELS.chooseWorkflowFolder, () => handlers.chooseWorkflowFolder());
+  handle(CHANNELS.offerWorkflowProject, (_event, projectId: unknown) => handlers.offerWorkflowProject(projectId));
   handle(CHANNELS.chooseWorkflowInputs, (_event, workflow: unknown, key: unknown) => handlers.chooseWorkflowInputs(workflow, key));
   handle(CHANNELS.workflowInputPreview, (_event, id: unknown) => handlers.workflowInputPreview(id));
   handle(CHANNELS.openWorkflowInput, (_event, id: unknown, mode: unknown) => handlers.openWorkflowInput(id, mode));
@@ -1049,6 +1161,8 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   handle(CHANNELS.workflowStart, (_event, request: unknown) => handlers.workflowStart(request));
   handle(CHANNELS.toolPreflight, (_event, request: unknown) => handlers.toolPreflight(request));
   handle(CHANNELS.toolStart, (_event, request: unknown) => handlers.toolStart(request));
+  handle(CHANNELS.saveToolResults, (_event, path: unknown, workflow: unknown, as: unknown) => handlers.saveToolResults(path, workflow, as));
+  handle(CHANNELS.revealToolFolder, (_event, path: unknown) => handlers.revealToolFolder(path));
   handle(CHANNELS.workflowResume, (_event, path: unknown) => handlers.workflowResume(path));
   handle(CHANNELS.workflowStop, (_event, path: unknown) => handlers.workflowStop(path));
   handle(CHANNELS.workflowAnswer, (_event, path: unknown, step: unknown, choice: unknown, notes: unknown) =>

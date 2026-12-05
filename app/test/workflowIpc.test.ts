@@ -78,6 +78,7 @@ function harness(
     mode?: string;
     record?: boolean;
     picks?: string[][];
+    /** The folder dialog's answer; the empty string cancels it. */
     folder?: string;
     thumbnail?: (path: string, size: number) => Promise<string | null>;
     env?: Record<string, string>;
@@ -117,7 +118,7 @@ function harness(
     supervisor,
     showOpenDialog: (dialogOptions) => {
       calls.dialogs.push(dialogOptions);
-      const next = dialogOptions.properties.includes('openDirectory') ? [options.folder ?? project] : (picks.shift() ?? []);
+      const next = dialogOptions.properties.includes('openDirectory') ? (options.folder === '' ? [] : [options.folder ?? project]) : (picks.shift() ?? []);
       return Promise.resolve({ canceled: next.length === 0, filePaths: next });
     },
     ...(options.now !== undefined ? { now: options.now } : {}),
@@ -261,6 +262,16 @@ describe.skipIf(skip)('a folder main never handed out', () => {
       ok: false,
       kind: 'refused',
     });
+  });
+
+  it('accepts a bound project by its id, resolved from the CLI list, and refuses an unknown id', async () => {
+    const { handlers } = harness();
+    expect(await handlers.workflowDetect(project)).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.offerWorkflowProject('nope')).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.offerWorkflowProject(5)).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.offerWorkflowProject('bound-1')).toMatchObject({ ok: true, data: { path: project } });
+    // Accepted now: the fake CLI has no `detect`, so it fails there rather than being refused by main.
+    expect(await handlers.workflowDetect(project)).not.toMatchObject({ kind: 'refused' });
   });
 
   it('lets the folder picker create a folder', async () => {
@@ -1128,6 +1139,7 @@ describe.skipIf(skip)('input thumbnails', () => {
 
 const toolRequest = (overrides: Partial<ToolRequest> = {}): ToolRequest => ({
   workflow: 'logo-kit',
+  destination: 'project',
   path: project,
   provider: 'claude',
   inputs: {},
@@ -1144,9 +1156,19 @@ describe('the tool request shape (ADR-0092)', () => {
 
   it('leaves the provider out only on a preflight, and refuses the rest like a workflow request', () => {
     expect(parseToolRequest({ ...toolRequest(), provider: null }, true)).toEqual({ ...toolRequest(), provider: null });
-    for (const bad of [null, 'x', { ...toolRequest(), workflow: '--x' }, { ...toolRequest(), path: 5 }, { ...toolRequest(), provider: null }, { ...toolRequest(), inputs: [] }, { ...toolRequest(), options: { a: '--x' } }]) {
+    for (const bad of [null, 'x', { ...toolRequest(), workflow: '--x' }, { ...toolRequest(), path: 5 }, { ...toolRequest(), destination: 'elsewhere' }, { ...toolRequest(), destination: undefined }, { ...toolRequest(), provider: null }, { ...toolRequest(), inputs: [] }, { ...toolRequest(), options: { a: '--x' } }]) {
       expect(typeof parseToolRequest(bad), JSON.stringify(bad)).toBe('string');
     }
+  });
+});
+
+describe('the standalone tool request', () => {
+  it('reads no path for standalone, whatever the renderer sent', () => {
+    const standalone = { ...toolRequest({ destination: 'standalone' }), path: '/etc' };
+    const parsed = parseToolRequest(standalone);
+    expect(parsed).toEqual({ workflow: 'logo-kit', destination: 'standalone', provider: 'claude', inputs: {}, options: {} });
+    expect(parsed).not.toHaveProperty('path');
+    expect(parseToolRequest({ ...standalone, path: undefined })).toMatchObject({ destination: 'standalone' });
   });
 });
 
@@ -1245,5 +1267,133 @@ describe.skipIf(skip)('standalone tools (ADR-0092)', () => {
       expect(await handlers.saveWorkflowArtifactFile(project, 'brief', 'kit', 'logo.png', bad)).toMatchObject({ saved: false });
     }
     expect((await argvs()).length).toBe(before);
+  });
+});
+
+describe.skipIf(skip)('standalone tool runs (ADR-0092)', () => {
+  let runFolder: string;
+  beforeEach(async () => {
+    runFolder = join(root, 'tool-outputs', 'logo-kit', '20261205-100000-ab12');
+    await mkdir(runFolder, { recursive: true });
+  });
+  const standalone = (overrides: Partial<ToolRequest> = {}): ToolRequest => toolRequest({ destination: 'standalone', ...overrides });
+  const start = async (mode = 'complete', extra: Record<string, string> = {}) => {
+    const h = harness({ mode, env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder, ...extra }, saveTo: join(root, 'results.zip') });
+    const answer = await h.handlers.toolStart(standalone());
+    return { ...h, answer };
+  };
+
+  it('preflights and starts with --standalone and no path, and answers with the folder the run line named', async () => {
+    const { handlers, argvs, supervisor } = harness({ mode: 'complete', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder } });
+    expect(await handlers.toolPreflight(standalone({ path: '/never/read' }))).toMatchObject({ ok: true });
+    const answer = await handlers.toolStart(standalone({ path: '/never/read' }));
+    expect(answer).toMatchObject({ started: true, snapshot: { projectPath: runFolder, workflow: 'logo-kit', destination: 'standalone' } });
+    const all = await argvs();
+    expect(all.find((argv) => argv[1] === 'preflight')).toEqual(['workflow', 'preflight', 'logo-kit', '--standalone', '--provider', 'claude']);
+    expect(all.find((argv) => argv[1] === 'run')).toEqual(['workflow', 'run', 'logo-kit', '--standalone', '--provider', 'claude']);
+    expect(JSON.stringify(all)).not.toContain('/never/read');
+    await vi.waitFor(() => expect(supervisor.snapshot(runFolder)?.state).toBe('ended'));
+    expect(await handlers.workflowSnapshot(runFolder)).toMatchObject({ end: { reason: 'completed', written: ['docs/brand/logo.svg', 'docs/brand/palette.md'] } });
+  });
+
+  it('is a refusal with the CLI message when the CLI exits before its run line, and records no folder', async () => {
+    const { handlers, answer } = await start('refuse');
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('no AI tool was chosen') });
+    expect(await handlers.workflowSnapshot(runFolder)).toBeNull();
+    expect(await handlers.revealToolFolder(runFolder)).toMatchObject({ ok: false });
+  });
+
+  it('gives two standalone runs two folders that proceed in parallel', async () => {
+    const second = join(root, 'tool-outputs', 'logo-kit', '20261205-100001-cd34');
+    await mkdir(second, { recursive: true });
+    const first = harness({ mode: 'wait', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder } });
+    expect(await first.handlers.toolStart(standalone())).toMatchObject({ started: true });
+    const other = await first.handlers.toolStart(standalone());
+    // The same fake names the same folder, which the supervisor holds once: the second is refused, not merged.
+    expect(other).toMatchObject({ started: false });
+    expect(first.supervisor.isRunning(runFolder)).toBe(true);
+    first.supervisor.stopAll();
+    await vi.waitFor(() => expect(first.supervisor.snapshot(runFolder)?.state).toBe('ended'));
+    expect(second).not.toBe(runFolder);
+  });
+
+  it('refuses every call on a path it did not record, without spawning anything', async () => {
+    const { handlers, argvs, calls } = await start();
+    const before = (await argvs()).length;
+    const unrecorded = join(root, 'tool-outputs', 'logo-kit', 'other');
+    for (const path of [unrecorded, project, '', 5, runFolder + '/..']) {
+      expect(await handlers.saveToolResults(path, 'logo-kit', 'zip')).toMatchObject({ saved: false, cancelled: false });
+      expect(await handlers.revealToolFolder(path)).toMatchObject({ ok: false });
+      expect(await handlers.workflowArtifact(path, 'logo-kit')).toMatchObject({ ok: false, kind: 'refused' });
+      expect(await handlers.workflowStatus(path, 'logo-kit')).toMatchObject({ ok: false, kind: 'refused' });
+      expect(await handlers.revealWorkflowArtifact(path, 'logo-kit', 'kit', 'logo-kit')).toMatchObject({ ok: false });
+      expect(await handlers.workflowResume(path)).toMatchObject({ started: false });
+    }
+    expect((await argvs()).length).toBe(before);
+    expect(calls.saves).toEqual([]);
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it('accepts the recorded run folder for artifact reads, with --workflow', async () => {
+    const { handlers, argvs } = await start();
+    expect(await handlers.workflowArtifact(runFolder, 'logo-kit', 'logo-kit')).toMatchObject({ ok: true });
+    expect((await argvs()).filter((argv) => argv[1] === 'artifact').at(-1)).toEqual(['workflow', 'artifact', 'logo-kit', '--path', runFolder, '--workflow', 'logo-kit']);
+  });
+
+  it('saves as a zip: the dialog starts from the Downloads name, and the CLI is handed the chosen file', async () => {
+    const { handlers, argvs, calls } = await start();
+    expect(await handlers.saveToolResults(runFolder, 'logo-kit', 'zip')).toEqual({ saved: true });
+    expect(calls.saves).toHaveLength(1);
+    expect(calls.saves[0]).toMatchObject({ defaultName: 'logo-kit-20261205-100000-ab12.zip' });
+    const exported = (await argvs()).find((argv) => argv[1] === 'export')!;
+    expect(exported).toEqual(['workflow', 'export', '--written', '--to', join(root, 'results.zip'), '--overwrite', '--path', runFolder, '--workflow', 'logo-kit']);
+  });
+
+  it('saves to a folder: the folder dialog answer goes to --to-dir, with no overwrite', async () => {
+    const dest = join(root, 'dest');
+    await mkdir(dest);
+    const h = harness({ mode: 'complete', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder }, folder: dest });
+    expect(await h.handlers.toolStart(standalone())).toMatchObject({ started: true });
+    expect(await h.handlers.saveToolResults(runFolder, 'logo-kit', 'folder')).toEqual({ saved: true });
+    expect(h.calls.dialogs.at(-1)?.properties).toEqual(['openDirectory', 'createDirectory']);
+    expect((await h.argvs()).find((argv) => argv[1] === 'export')).toEqual(['workflow', 'export', '--written', '--to-dir', dest, '--path', runFolder, '--workflow', 'logo-kit']);
+  });
+
+  it('reports a cancelled dialog as cancelled, runs no export, and refuses a wrong tool name or mode', async () => {
+    const h = harness({ mode: 'complete', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder }, folder: '' });
+    expect(await h.handlers.toolStart(standalone())).toMatchObject({ started: true });
+    expect(await h.handlers.saveToolResults(runFolder, 'logo-kit', 'zip')).toEqual({ saved: false, cancelled: true });
+    expect(await h.handlers.saveToolResults(runFolder, 'logo-kit', 'folder')).toEqual({ saved: false, cancelled: true });
+    expect(await h.handlers.saveToolResults(runFolder, 'seo-guide', 'zip')).toMatchObject({ saved: false, cancelled: false });
+    expect(await h.handlers.saveToolResults(runFolder, 'logo-kit', 'file')).toMatchObject({ saved: false, cancelled: false });
+    expect((await h.argvs()).some((argv) => argv[1] === 'export')).toBe(false);
+  });
+
+  it('says so when the CLI refuses the export', async () => {
+    const { handlers } = await start('complete', { FAKE_WORKFLOW_EXPORT_FAIL: 'a folder of that name exists' });
+    expect(await handlers.saveToolResults(runFolder, 'logo-kit', 'zip')).toMatchObject({ saved: false, cancelled: false, message: expect.stringContaining('exists') });
+  });
+
+  it('reveals the recorded run folder by its real path', async () => {
+    const { handlers, calls } = await start();
+    expect(await handlers.revealToolFolder(runFolder)).toEqual({ ok: true });
+    expect(calls.revealed).toEqual([await realpath(runFolder)]);
+  });
+
+  it('resumes a run folder with --path <folder> --resume, reading the tool record by name', async () => {
+    const { handlers, argvs, supervisor } = await start('complete', { FAKE_WORKFLOW_RECORD: '1' });
+    await vi.waitFor(() => expect(supervisor.snapshot(runFolder)?.state).toBe('ended'));
+    expect(await handlers.workflowResume(runFolder)).toMatchObject({ started: true, snapshot: { projectPath: runFolder } });
+    await vi.waitFor(async () => expect((await argvs()).filter((argv) => argv[1] === 'run')).toHaveLength(2));
+    const all = await argvs();
+    expect(all.find((argv) => argv[1] === 'status')).toEqual(['workflow', 'status', '--path', runFolder, '--workflow', 'logo-kit']);
+    expect(all.filter((argv) => argv[1] === 'run').at(-1)).toEqual(['workflow', 'run', 'logo-kit', '--path', runFolder, '--provider', 'claude', '--resume']);
+  });
+
+  it('marks a project tool run as destination project', async () => {
+    const { handlers, supervisor } = harness({ mode: 'complete' });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.toolStart(toolRequest())).toMatchObject({ started: true });
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.destination).toBe('project'));
   });
 });
