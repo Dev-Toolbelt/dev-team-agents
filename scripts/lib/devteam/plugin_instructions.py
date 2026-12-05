@@ -100,7 +100,7 @@ def instruction_text(plugin):
 # ── one file ───────────────────────────────────────────────────────────────────
 
 
-def _content(line):
+def line_text(line):
     """A line without its line ending."""
     return line.rstrip("\r\n")
 
@@ -108,7 +108,7 @@ def _content(line):
 _FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
 
-def _fences(lines):
+def code_fences(lines):
     """``(flags, open)``: one flag per line, True inside a fenced code block (fence lines
     included), and whether the file ends inside one. CommonMark rules: at most three spaces of
     indentation, and a closing fence of the same character, at least as long, with nothing after.
@@ -117,7 +117,7 @@ def _fences(lines):
     """
     flags, fence = [], None
     for line in lines:
-        match = _FENCE_RE.match(_content(line))
+        match = _FENCE_RE.match(line_text(line))
         if fence is None:
             if match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
                 fence = match.group(1)
@@ -132,8 +132,8 @@ def _fences(lines):
     return flags, fence is not None
 
 
-def _in_code(lines):
-    return _fences(lines)[0]
+def code_flags(lines):
+    return code_fences(lines)[0]
 
 
 def _find_block(lines, name):
@@ -144,10 +144,10 @@ def _find_block(lines, name):
     """
     start_line, end_line = start_marker(name), end_marker(name)
     start, span = None, None
-    for index, (line, code) in enumerate(zip(lines, _in_code(lines))):
+    for index, (line, code) in enumerate(zip(lines, code_flags(lines))):
         if code:
             continue
-        text = _content(line)
+        text = line_text(line)
         if span is None and start is None and text == start_line:
             start = index
         elif span is None and start is not None and text == end_line:
@@ -166,18 +166,18 @@ def _block_lines(name, text, newline):
 def _drop_block(lines, span):
     start, end = span
     # Take the blank line the append put before the block with it.
-    if start > 0 and not _content(lines[start - 1]).strip():
+    if start > 0 and not line_text(lines[start - 1]).strip():
         start -= 1
     return lines[:start] + lines[end + 1:]
 
 
-def _section_span(lines):
+def section_span(lines):
     """``(start, end)`` of the ``## dev-team-agents`` section (end exclusive), or ``None``."""
-    code = _in_code(lines)
+    code = code_flags(lines)
     for index, line in enumerate(lines):
-        if not code[index] and _content(line).rstrip() == SECTION_HEADING:
+        if not code[index] and line_text(line).rstrip() == SECTION_HEADING:
             for stop in range(index + 1, len(lines)):
-                text = _content(lines[stop])
+                text = line_text(lines[stop])
                 if not code[stop] and (text.startswith("# ") or text.startswith("## ")
                                        or text.startswith("<!-- dev-team-agents:")
                                        or text.startswith("<!-- devteam:plugin")):
@@ -192,15 +192,15 @@ def retired_key(name):
 
 
 def _drop_retired_keys(lines, keys):
-    span = _section_span(lines)
+    span = section_span(lines)
     if span is None or not keys:
         return lines, []
     start, stop = span
     pattern = re.compile(r"^({}):\s*(enabled|disabled)\s*$".format("|".join(re.escape(k) for k in keys)))
-    code = _in_code(lines)
+    code = code_flags(lines)
     kept, dropped = [], []
     for index, line in enumerate(lines):
-        match = pattern.match(_content(line).strip()) if start < index < stop and not code[index] else None
+        match = pattern.match(line_text(line).strip()) if start < index < stop and not code[index] else None
         if match:
             dropped.append(match.group(1))
         else:
@@ -215,14 +215,14 @@ def _block_error(exc, name):
         "block by hand".format(start_marker(name), end_marker(name))
 
 
-def _newline(raw):
+def line_ending(raw):
     """The ending new lines get: CRLF when most of the file uses it. Existing lines keep theirs."""
     if not raw:
         return "\n"
     return "\r\n" if raw.count("\r\n") * 2 > raw.count("\n") else "\n"
 
 
-def _resolve(project_root, rel):
+def resolve(project_root, rel):
     """``(path, shown, error)``: the file to edit, following a link only when it stays in the project.
 
     ``CLAUDE.md -> AGENTS.md`` is a common setup: the target is edited and the link kept. A link
@@ -246,7 +246,7 @@ def _resolve(project_root, rel):
     return Path(target), os.path.relpath(target, root).replace(os.sep, "/"), None
 
 
-def _stamp(path):
+def file_stamp(path):
     try:
         info = path.stat()
     except FileNotFoundError:
@@ -256,7 +256,7 @@ def _stamp(path):
 
 def _reconcile_file(project_root, path, rel, texts, managed, keys):
     """Make ``path`` hold exactly the blocks in ``texts`` among ``managed``; drop ``keys`` lines."""
-    before = _stamp(path)
+    before = file_stamp(path)
     try:
         # Bytes, not read_text: universal-newline reading would turn a CRLF file into LF.
         raw = path.read_bytes().decode("utf-8") if before is not None else None
@@ -264,7 +264,7 @@ def _reconcile_file(project_root, path, rel, texts, managed, keys):
         return [], [{"file": rel, "error": str(exc)}]
     if raw is None and not texts:
         return [], []
-    newline = _newline(raw)
+    newline = line_ending(raw)
     lines = raw.splitlines(keepends=True) if raw else []
     changes, problems = [], []
     for name in sorted(managed):
@@ -275,20 +275,20 @@ def _reconcile_file(project_root, path, rel, texts, managed, keys):
             return [], problems
         if name in texts:
             block = _block_lines(name, texts[name], newline)
-            if span is None and _fences(lines)[1]:
+            if span is None and code_fences(lines)[1]:
                 # Appended after an unclosed fence, the block would be invisible to the next run,
                 # which would append another one.
                 problems.append({"file": rel, "error": "ends inside an unclosed ``` code block; left as it "
                                  "is — close the code block, then run `devteam sync`"})
                 return [], problems
             if span is None:
-                while lines and not _content(lines[-1]).strip():
+                while lines and not line_text(lines[-1]).strip():
                     lines.pop()
-                if lines and lines[-1] == _content(lines[-1]):
+                if lines and lines[-1] == line_text(lines[-1]):
                     lines[-1] += newline
                 lines = lines + ([newline] if lines else []) + block
                 changes.append({"file": rel, "plugin": name, "action": "added"})
-            elif [_content(x) for x in lines[span[0]:span[1] + 1]] != [_content(x) for x in block]:
+            elif [line_text(x) for x in lines[span[0]:span[1] + 1]] != [line_text(x) for x in block]:
                 lines = lines[:span[0]] + block + lines[span[1] + 1:]
                 changes.append({"file": rel, "plugin": name, "action": "updated"})
         elif span is not None:
@@ -301,7 +301,7 @@ def _reconcile_file(project_root, path, rel, texts, managed, keys):
     from .bind import require_inside  # bind imports this module; a top-level import would cycle
 
     require_inside(path, project_root, what="instruction file")
-    if _stamp(path) != before:
+    if file_stamp(path) != before:
         # Someone wrote the file while it was being read: writing now would drop their edit.
         return [], problems + [{"file": rel, "error": "changed while devteam was updating it; left as it is — "
                                 "run `devteam sync` again"}]
@@ -345,7 +345,7 @@ def _quarantine_settings(project_root, project_id, names):
 # ── public entry points ────────────────────────────────────────────────────────
 
 
-def _files_for(project_root, selected):
+def files_for(project_root, selected):
     """``[(path, shown, providers, error)]`` for the bound providers, one per real file.
 
     Grouped by the resolved file, so ``CLAUDE.md -> AGENTS.md`` gets one block, not two.
@@ -354,7 +354,7 @@ def _files_for(project_root, selected):
     for provider in ALL_PROVIDERS:
         if provider not in selected:
             continue
-        path, shown, error = _resolve(project_root, FILES[provider])
+        path, shown, error = resolve(project_root, FILES[provider])
         key = os.path.realpath(str(path)) if path is not None else "!" + FILES[provider]
         entry = grouped.setdefault(key, [path, shown, [], error])
         entry[2].append(provider)
@@ -387,7 +387,7 @@ def reconcile(project_root, selected, plugins, project_id=None, want=None):
     managed = {name: plugin for name, plugin in managed.items() if name in texts or name not in enabled}
     keys = [retired_key(name) for name in replaced]
     with store_lock(LOCK_NAME):
-        for path, rel, providers, error in _files_for(project_root, selected):
+        for path, rel, providers, error in files_for(project_root, selected):
             if error:
                 if texts or keys:
                     result["problems"].append({"file": rel, "error": error, "providers": providers})
@@ -424,7 +424,7 @@ def missing(project_root, selected, plugins):
         except ValueError:
             continue
     found = []
-    for path, rel, providers, error in _files_for(project_root, selected):
+    for path, rel, providers, error in files_for(project_root, selected):
         if error:
             continue
         try:
@@ -441,9 +441,9 @@ def missing(project_root, selected, plugins):
                 state = "duplicate"
             else:
                 if span is None:
-                    state = "unclosed-fence" if _fences(lines)[1] else "absent"
-                elif [_content(x) for x in lines[span[0]:span[1] + 1]] != [
-                        _content(x) for x in _block_lines(name, texts[name], "\n")]:
+                    state = "unclosed-fence" if code_fences(lines)[1] else "absent"
+                elif [line_text(x) for x in lines[span[0]:span[1] + 1]] != [
+                        line_text(x) for x in _block_lines(name, texts[name], "\n")]:
                     state = "stale"
                 else:
                     continue
