@@ -133,7 +133,15 @@ export function snapshotFromRecord(projectPath: string, record: WorkflowRunRecor
 }
 
 /**
- * The activity lines of each step. An array whose lines did not change is the one `previous` held,
+ * A refused shell call. Unattended runs expect these and the session carries on without the call, so
+ * the log leaves them out; the run record and the CLI's events keep them. Other refusals stay shown.
+ */
+export function isHiddenActivity(entry: Pick<WorkflowActivityEntry, 'level' | 'message'>): boolean {
+  return entry.level === 'warn' && entry.message.startsWith('Refused: Shell:');
+}
+
+/**
+ * The activity lines of each step, without the hidden ones. An array whose lines did not change is the one `previous` held,
  * so a step that got no new line keeps its identity and a memoized view of it does not re-render.
  */
 export function groupActivity(
@@ -142,6 +150,7 @@ export function groupActivity(
 ): ReadonlyMap<string, readonly WorkflowActivityEntry[]> {
   const fresh = new Map<string, WorkflowActivityEntry[]>();
   for (const entry of entries) {
+    if (isHiddenActivity(entry)) continue;
     const list = fresh.get(entry.step);
     if (list === undefined) fresh.set(entry.step, [entry]);
     else list.push(entry);

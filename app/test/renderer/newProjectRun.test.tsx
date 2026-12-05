@@ -283,6 +283,27 @@ describe("the run screen", () => {
     expect(screen.getByText("The stream hiccuped.")).toBeInTheDocument();
   });
 
+  it.each([
+    ["a project run", {}],
+    ["a standalone tool run", { destination: "standalone" as const, workflow: "logo-kit" }],
+  ])("hides a refused shell call in the activity of %s and keeps other refusals", (_name, extra) => {
+    installBridge(runBridge());
+    const snapshot = workflowSnapshot({
+      ...extra,
+      steps: [workflowStep({ id: "brief", title: "Client briefing", status: "running", started_at: Date.now() / 1000 - 30 })],
+      activity: [
+        { seq: 1, step: "brief", message: "Read briefing.pdf", level: "info" },
+        { seq: 2, step: "brief", message: "Refused: Shell: npm install", level: "warn", detail: "npm install" },
+        { seq: 3, step: "brief", message: "Refused: Wrote notes.md", level: "warn" },
+      ],
+    });
+    render(<RunScreen {...props} snapshot={snapshot} />);
+    const log = screen.getByRole("log", { name: "Activity: Client briefing" });
+    expect(within(log).getByText("Read briefing.pdf")).toBeInTheDocument();
+    expect(within(log).getByText(/Refused: Wrote notes\.md/)).toBeInTheDocument();
+    expect(within(log).queryByText(/Refused: Shell/)).toBeNull();
+  });
+
   it("marks a finished step with its own border and locks a waiting one", () => {
     installBridge(runBridge());
     const snapshot = workflowSnapshot({
