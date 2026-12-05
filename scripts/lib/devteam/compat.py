@@ -572,7 +572,7 @@ STORE_NEUTRAL = {
     **{
         ("autopilot", leaf): "writes the run record, the decisions log or the arming under the machine-local "
         "`autopilot-runs/` directory (ADR-0089); no declared store shape"
-        for leaf in ("arm", "pause", "start", "resume", "defer", "note", "step", "park", "end", "stop-check", "resolve")
+        for leaf in ("arm", "pause", "start", "resume", "defer", "note", "step", "park", "end", "stop-check", "resolve", "wait")
     },
     **{
         ("autopilot", leaf): "pushes the run branch, merges into it or opens a draft PR of it, as the user's chosen "

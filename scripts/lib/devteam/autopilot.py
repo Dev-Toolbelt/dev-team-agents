@@ -45,6 +45,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -69,6 +70,11 @@ HOOK_LOCK_TIMEOUT = 2.0
 #: Codex Stop hook timeouts are not verified here.
 #: A lock-free continuation needs a live holder recorded at most this many seconds ago.
 LOCKFREE_HOLDER_MAX_AGE = 60.0
+#: How long a ``devteam autopilot wait`` signal stays valid, in seconds: the agent runs it right before ending a
+#: waiting turn, so a signal older than this was left by a turn that went on and never ends a later one.
+WAIT_SIGNAL_TTL = 300.0
+#: A signal stamped slightly ahead of the Stop's clock (a clock step between the two calls) still counts.
+WAIT_SIGNAL_SKEW = 5.0
 
 ARMING_TTL = 30 * 60
 DEFAULT_HOURS = 12
@@ -140,7 +146,8 @@ AUTOMATION_PROMPTS = tuple(tasks._INJECTED_PROMPTS) + (
     "[DEVTEAM:AUTOPILOT]",
 )
 
-#: One line that is only the waiting marker, in either form: the HTML comment (kept for runs and installs already out
+#: Legacy form of the waiting signal (``devteam autopilot wait`` is the current one): one line that is only the
+#: waiting marker, in either form: the HTML comment (kept for runs and installs already out
 #: there; a chat that renders HTML comments shows it as text) or the CommonMark link reference definition
 #: `[//]: # (autopilot: waiting)` (renders as nothing); both take up to three leading spaces, since four spaces or a
 #: tab make a Markdown code block. It counts only as the last
@@ -158,6 +165,20 @@ def is_waiting(text):
 
 def _iso(epoch):
     return datetime.datetime.fromtimestamp(epoch).astimezone().isoformat(timespec="seconds")
+
+
+def _wait_signal_fresh(run, now):
+    """Whether ``devteam autopilot wait`` recorded a signal at most ``WAIT_SIGNAL_TTL`` seconds before ``now``.
+    Anything but a finite number (a bool, NaN, a string, an int too large for a float) or a time more than
+    ``WAIT_SIGNAL_SKEW`` seconds ahead of ``now`` counts as no signal."""
+    at = run["counters"].get("wait_requested_at")
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        return False
+    try:
+        at = float(at)
+    except (OverflowError, ValueError):
+        return False
+    return math.isfinite(at) and -WAIT_SIGNAL_SKEW <= now - at <= WAIT_SIGNAL_TTL
 
 
 def _note_waiting(run, now):
@@ -1326,6 +1347,7 @@ def _step(run, step_id):
 
 def _progress(run, now):
     counters = run["counters"]
+    counters.pop("wait_requested_at", None)
     counters["no_progress_stops"] = 0
     counters["last_progress_at"] = now
 
@@ -1823,6 +1845,21 @@ def _continue_reason(run, now):
     return head + tail
 
 
+def request_wait(root, session=None, now=None):
+    """Agent-facing: record that this turn ends because it waits on a background agent or a wakeup, so the next
+    Stop is allowed to end (one-shot, valid for ``WAIT_SIGNAL_TTL``). Returns ``{"run", "wait_requested_at"}``."""
+    _require_bound(root)
+    now = _now() if now is None else now
+    with _lock(root):
+        run_dir, run = _need_current(root, allow_paused=False)
+        if session and run.get("session_id") != session:
+            raise _refuse(EnvError, "this autopilot run belongs to another session", "session_mismatch",
+                          hint="Only the session the run was armed in can signal that it is waiting.")
+        run["counters"]["wait_requested_at"] = now
+        _write_run(run_dir, run)
+    return {"run": run, "wait_requested_at": now}
+
+
 def _stop_gate(run, payload, now):
     """Pure: what a Stop means for ``run``. One of ``skip``, ``expired``, ``budget-exhausted``, ``waiting``,
     ``stalled`` (loop cap reached) or ``go`` (continue, subject to the no-progress cap)."""
@@ -1836,7 +1873,7 @@ def _stop_gate(run, payload, now):
         return "expired"
     if now >= run["until"]:
         return "budget-exhausted"
-    if is_waiting(tasks.last_assistant_text(payload) or ""):
+    if _wait_signal_fresh(run, now) or is_waiting(tasks.last_assistant_text(payload) or ""):
         return "waiting"
     if run["counters"]["continuations"] >= caps["max_continuations"]:
         return "stalled"
@@ -1881,6 +1918,7 @@ def stop_check(root, payload, now=None):
                 return result
             if gate == "waiting":
                 _note_waiting(run, now)
+                counters.pop("wait_requested_at", None)
                 _write_run(run_dir, run)
                 return result
             if gate == "stalled":
@@ -1899,7 +1937,7 @@ def stop_check(root, payload, now=None):
             result.update(block=True, reason=_continue_reason(run, now))
         finally:
             guard.release()
-    except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
+    except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
         result.update(block=False, reason="")
     return result
 

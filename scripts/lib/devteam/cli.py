@@ -1343,6 +1343,11 @@ def cmd_autopilot_end(args, emitter):
     return result, "ended {}: {}".format(_run_line(result["run"]), result["run"]["end_reason"])
 
 
+def cmd_autopilot_wait(args, emitter):
+    result = autopilot.request_wait(_autopilot_root(args), session=args.session)
+    return result, "waiting signal recorded for {}".format(result["run"]["run_id"])
+
+
 def cmd_autopilot_stop_check(args, emitter):
     try:
         result = autopilot.stop_check(_autopilot_hook_root(args), _hook_payload())
@@ -2770,6 +2775,10 @@ def build_parser():
     autopilot_path(ap_end)
     ap_end.add_argument("--reason", default="done", choices=autopilot.END_REASONS)
     ap_end.set_defaults(func=cmd_autopilot_end)
+    ap_wait = ap_leaf("wait", help="signal that this turn ends because it waits on a background agent or a wakeup")
+    autopilot_path(ap_wait)
+    ap_wait.add_argument("--session", metavar="ID", help="refuse unless this is the run's session id")
+    ap_wait.set_defaults(func=cmd_autopilot_wait)
     ap_stop = ap_leaf("stop-check", help="hook-only: whether a Stop becomes continue")
     autopilot_path(ap_stop, hook=True)
     ap_stop.set_defaults(func=cmd_autopilot_stop_check)

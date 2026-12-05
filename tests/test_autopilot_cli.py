@@ -413,6 +413,15 @@ class ResumeTest(AutopilotCase):
                 self.assertEqual(autopilot._load_armings(self.root, self.t0 + self.LATER), [])
                 self.assertTrue(autopilot.stop_check(self.root, {"session_id": SESSION}, now=self.t0 + self.LATER + 5)["block"])
 
+    def test_resume_clears_a_wait_signal_left_before_the_pause(self):
+        run = self.started()
+        autopilot.request_wait(self.root, session=SESSION, now=self.t0 + 5)
+        autopilot.pause(self.root, PROMPT_PAYLOADS["claude"]("back"), now=self.t0 + 60)
+        self.assertIn("wait_requested_at", self.stored(run)["counters"])
+        self.arm_resume()
+        self.resume()
+        self.assertNotIn("wait_requested_at", self.stored(run)["counters"])
+
     def test_the_deadline_stays_when_ahead_and_a_new_budget_replaces_it(self):
         run = self.paused()
         self.arm_resume()
@@ -753,6 +762,96 @@ class StopCheckTest(AutopilotCase):
         self.assertTrue(self.stop(last_assistant_message="no marker here")["block"])
         self.assertEqual(self.stored(run)["counters"]["last_stop"], "continued")
         self.assertEqual(self.stored(run)["counters"]["waiting_stops"], len(messages))
+
+    def wait(self, offset=5, **kwargs):
+        return autopilot.request_wait(self.root, now=self.t0 + offset, **kwargs)
+
+    def test_wait_records_a_one_shot_signal_that_lets_one_stop_through_and_is_consumed(self):
+        run = self.started()
+        body = self.wait()
+        self.assertEqual(body["wait_requested_at"], self.t0 + 5)
+        self.assertEqual(self.stored(run)["counters"]["wait_requested_at"], self.t0 + 5)
+        self.assertEqual(self.stop(offset=10), {"block": False, "reason": ""})
+        counters = self.stored(run)["counters"]
+        self.assertNotIn("wait_requested_at", counters)
+        self.assertEqual((counters["waiting_stops"], counters["last_stop"], counters["continuations"]), (1, "waiting", 0))
+        self.assertEqual(counters["last_waiting_at"], autopilot._iso(self.t0 + 10))
+        self.assertTrue(self.stop(offset=11)["block"])
+        self.assertEqual(self.stored(run)["counters"]["continuations"], 1)
+
+    def test_a_stale_or_malformed_wait_signal_is_ignored(self):
+        run = self.started()
+        self.edit_run(run, no_progress_stops=1000, max_continuations=1000)
+        stale = autopilot.WAIT_SIGNAL_TTL
+        for value in (self.t0 + 10 - stale - 1, self.t0 + 10 + autopilot.WAIT_SIGNAL_SKEW + 1, 10 ** 400, -(10 ** 400),
+                      True, False, -5, float("nan"), float("inf"),
+                      "soon", None, [1]):
+            with self.subTest(value=value):
+                stored = self.stored(run)
+                stored["counters"]["wait_requested_at"] = value
+                jsonio.write_json_atomic(self.run_dir(run) / "run.json", stored)
+                self.assertTrue(self.stop(offset=10)["block"])
+        self.assertEqual(self.stored(run)["counters"].get("waiting_stops", 0), 0)
+        stored = self.stored(run)
+        stored["counters"]["wait_requested_at"] = self.t0 + 10 - autopilot.WAIT_SIGNAL_TTL
+        jsonio.write_json_atomic(self.run_dir(run) / "run.json", stored)
+        self.assertFalse(self.stop(offset=10)["block"])
+
+    def test_wait_refuses_another_session_no_run_and_a_paused_run(self):
+        self.assertEqual(self.reason(self.wait)[0], "no_active_run")
+        run = self.started()
+        self.assertEqual(self.reason(self.wait, session="stranger")[0], "session_mismatch")
+        self.assertNotIn("wait_requested_at", self.stored(run)["counters"])
+        self.wait(session=SESSION)
+        self.assertIn("wait_requested_at", self.stored(run)["counters"])
+        self.pause_run()
+        self.assertEqual(self.reason(self.wait)[0], "no_active_run")
+
+    def pause_run(self):
+        self.assertTrue(autopilot.pause(self.root, PROMPT_PAYLOADS["claude"]("hello"), now=self.t0 + 6)["paused"])
+
+    def test_wait_through_the_cli_is_additive_json_and_refuses_without_a_run(self):
+        code, _out, _err = self.run_cli("autopilot", "wait", "--path", str(self.root), "--json")
+        self.assertNotEqual(code, 0)
+        run = self.started()
+        code, out, err = self.run_cli("autopilot", "wait", "--path", str(self.root), "--session", SESSION, "--json")
+        self.assertEqual(code, 0, err)
+        body = json.loads(out)
+        self.assertEqual(body["run"]["run_id"], run["run_id"])
+        self.assertIsInstance(body["wait_requested_at"], (int, float))
+        code, _out, _err = self.run_cli("autopilot", "wait", "--path", str(self.root), "--session", "stranger", "--json")
+        self.assertNotEqual(code, 0)
+
+    def test_a_busy_lock_honors_a_fresh_wait_signal_without_consuming_it(self):
+        run = self.started()
+        self.wait()
+        result, untouched = self.busy_stop(run)
+        self.assertEqual(result, {"block": False, "reason": ""})
+        self.assertTrue(untouched)
+        self.assertEqual(self.stored(run)["counters"]["wait_requested_at"], self.t0 + 5)
+        result, untouched = self.busy_stop(run, offset=5 + int(autopilot.WAIT_SIGNAL_TTL) + 1)
+        self.assertTrue(result["block"])
+        self.assertTrue(untouched)
+        self.assertEqual(self.stored(run)["counters"]["wait_requested_at"], self.t0 + 5)
+
+    def test_a_signal_a_few_seconds_ahead_of_the_clock_still_counts_and_a_second_busy_stop_also_ends(self):
+        run = self.started()
+        self.wait(offset=12)
+        for _ in range(2):
+            result, untouched = self.busy_stop(run, offset=10)
+            self.assertEqual(result, {"block": False, "reason": ""})
+            self.assertTrue(untouched)
+        self.assertFalse(self.stop(offset=10)["block"])
+        self.assertNotIn("wait_requested_at", self.stored(run)["counters"])
+
+    def test_progress_clears_a_wait_signal(self):
+        run = self.started()
+        self.wait(offset=1)
+        autopilot.set_step(self.root, "1", "running", now=self.t0 + 2)
+        self.assertIn("wait_requested_at", self.stored(run)["counters"])
+        autopilot.set_step(self.root, "1", "done", now=self.t0 + 3)
+        self.assertNotIn("wait_requested_at", self.stored(run)["counters"])
+        self.assertTrue(self.stop(offset=4)["block"])
 
     def test_a_waiting_marker_counts_only_as_the_last_non_blank_line(self):
         self.started()
