@@ -30,6 +30,7 @@ Every Task spawn prompt below MUST end with, verbatim: "Before your last paragra
 
 **Sequence — the main conversation owns it:**
 1. Spawn `software-architect`; relay its Open Decisions (§ Sub-agent Question Relay) until the plan is approved. Unless `--attended`, apply autopilot § Pre-flight point 1 to the approved plan before step 2 cuts the worktree.
+   **Layout preview.** On a layout-shaped approved plan, ask the **Layout Preview Gate** from the interaction-patterns skill loaded above before step 2, and pass its `LAYOUT_PREVIEW:` line when continuing the architect in step 4.
 2. Answer the architect's strategy Open Decision by running the **Execution Strategy Gate** from `skills/architecture/orchestration/SKILL.md` yourself — asked once, never twice — create the worktree or branch, and write the session file.
 3. **Autopilot** (not `--attended`): run autopilot § Pre-flight — point 6 is the strategy of step 2. On an `Autopilot…` label of point 7, from the worktree: `devteam autopilot start --path <worktree> --plan <plan file> --command architect [--until HH:MM | --for <hours>] [--allow <what the label grants>] --step "<title>" … --json`, one `--step` per Steps row of the approved plan, in order. **Run attended** continues with no run.
 4. Continue the same `software-architect` with `WORKTREE_PATH=<path>` and `BRANCH=<branch>` to delegate the implementation; keep relaying any decision it returns. Its report carries every spawned agent's run banner unchanged — those banners fill the summary below.
