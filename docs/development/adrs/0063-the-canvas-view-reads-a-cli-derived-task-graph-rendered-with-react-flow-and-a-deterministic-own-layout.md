@@ -170,3 +170,11 @@ carry additive list-price estimates, coverage and bounded model breakdowns. The 
 explains those fields but never resolves a tariff or sums business totals. Missing, partial and legacy
 pricing remain explicit states and never render as an exact zero. The existing subscription, debounce,
 polling, retention and deterministic layout are unchanged.
+
+## Amendment — 2026-12-05: a locked canvas, a graph shared with the board, and models grouped by the CLI
+
+Decision § 6 (user layout overrides) is superseded. Nodes and session frames are not draggable, the "Reset layout" control is removed, and the renderer no longer reads or writes stored positions. The picture is always the deterministic layout (§ 5). Without a reset control, a stored override could freeze a stale layout with no way back. Existing `devteam.canvas.positions.v1:*` localStorage keys stay in place, unread, so nothing is destroyed. Pan, zoom, selection, focus, heatmap, outline and full screen are unchanged.
+
+The `tasks graph` subscription (§ 4) moves from the Canvas to the open project's panel. It runs while the project tab shows either Board or Canvas, and one subscription serves both views. Debounce, polling and the generation guard are unchanged. The kanban uses the graph only to look up a card's figures by `(node.record_id ?? the node's session, node.task_key)`, the key "Show on board" already uses, and shows the CLI's `tokens` and `cost` on the card. This is a lookup of CLI-derived graph values, not the renderer-side join of board and trace rejected above. A card with no matching node shows no usage, and the board JSON contract is unchanged.
+
+A node's `model_costs` is grouped by the CLI per `(provider, model)` with `model_pricing.combine()`, giving one entry per model. Each entry gains an additive optional `calls` field, the number of usage segments merged. The item shape is otherwise the same, so consumers keyed by provider and model now get unique entries. The renderer still never sums prices (the 2026-12-02 cost amendment stands). It renders the entries as a table (Model · Calls · Tokens · List-rate), and an older CLI's per-segment entries render as one row each.

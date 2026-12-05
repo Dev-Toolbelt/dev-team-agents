@@ -99,6 +99,7 @@ This is an additive extension of ADR-0063 schema 1. Existing graph errors and no
 missing price is a data state, not a command failure.
 
 - Activity nodes add `cost`, descendant-inclusive `subtree_cost`, and `model_costs`.
+- `model_costs` holds one entry per `(provider, model)`, combined by the CLI from the node's usage segments, with an optional `calls` count of the segments merged; a consumer must accept its absence (older CLIs list one entry per segment).
 - The main node has no own activity cost and uses `subtree_cost` for the session total.
 - Turn and session groups add `cost`, equal to the sum of their descendant activity costs.
 - Token and cost aggregates come only from trace spans; board-only fallback nodes remain unavailable.
