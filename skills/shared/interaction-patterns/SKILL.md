@@ -316,6 +316,37 @@ With a flagged or untrusted row, `One by one` moves first and carries `(Recommen
 
 ---
 
+## Layout Preview Gate
+
+Canonical pre-implementation gate, on every provider (ADR-0093). A request that adds or reshapes a screen's layout gets a visual preview offered before any code is written. Never offer it as a plain-text "want a preview first?" line. Payloads, build rules and storage examples: `references/layout-preview.md`.
+
+| Ask for (triggers) | Never ask for (exceptions) |
+|---|---|
+| A new screen, page or view, native mobile screens included | A label, copy or text edit |
+| Rearranged sections, grid or columns; navigation structure | One style value on an existing element |
+| How a modal, card or form is laid out | An icon swap |
+| Responsive behavior; a visual redesign | A logic or bug fix that keeps the structure, or a field added following the form's existing pattern |
+
+**Skip it when** any of these holds: an approved visual reference already exists for that screen (a reference image, an approved layout direction or prototype, a design-tool export, an earlier approved preview under the `layout-previews` doc-layout key); the gate was already asked for these screens this session (an outer orchestrator owns it); no preview surface is listed (Surface step 3); an unattended or autopilot run is active (last row of the table below).
+
+**Who asks.** Only the main conversation or the command, before it spawns implementation agents. A sub-agent never asks and never builds the preview. For a layout-shaped request, every implementation spawn prompt carries exactly one line: `LAYOUT_PREVIEW: <path> (approved)`, which makes the approved preview the visual target (an earlier approved preview under `layout-previews` counts), or `LAYOUT_PREVIEW: skipped`.
+
+**Surface.** Check your own tool list at runtime and take the first match; never decide by provider name. The names below are capabilities to look for, not tool-map entries.
+1. The `Artifact` tool is listed → an HTML page published as a private Artifact, built under that tool's own design guidance; the source HTML is what gets stored.
+2. An image-generation tool is listed (Codex's built-in `image_gen`; opencode's `generate_image`, experimental, present only when a connected provider has an image model) → a mockup image, copied into the store from where the tool saved it.
+3. Neither → the normal flow: no quiz, no preview, no ASCII wireframe.
+
+| Point | Rule |
+|---|---|
+| **Quiz** | `Preview first (Recommended)` (description names the surface; for Artifact, that the page is published as a private Artifact on the user's account) · `Implement directly` · `Other`, in the user's language. `Implement directly` → `LAYOUT_PREVIEW: skipped` |
+| **Build** | From the `design-system` doc when present, resolved per `skills/shared/project-context/SKILL.md` § Doc Layout; placeholder content only, never real user data, client assets the user did not ask to include, or secrets; a mobile screen drawn at phone width |
+| **Approval** | `Approve` · `Change` (the user says what, in free text) · `Implement without preview`. At most 3 revision rounds, then ask whether to keep revising or implement. On `Approve`: store it, then spawn with the `LAYOUT_PREVIEW:` line |
+| **Storage** | Committed under the `layout-previews` key (`docs/design/previews/` in both layouts; resolve by key) as `<slug>.html` or `<slug>.png`. Slug: the spec's feature filename when the screen comes from a spec, otherwise a kebab-case screen name. An Artifact URL is reported to the user but is never the stored reference: only Claude Code can read it |
+| **Plan and sprint** | `/devteam:plan` asks the gate at its close for each approved spec that adds or reshapes a screen, slug = the spec's feature filename. `/devteam:sprint` never asks: when `layout-previews` holds `<feature>.*` for a task's spec it passes `LAYOUT_PREVIEW: <path> (approved)`, otherwise `LAYOUT_PREVIEW: skipped` |
+| **Runs without a user** | § Unattended Run: not asked, the default is no preview (`LAYOUT_PREVIEW: skipped`), named in the report. Autopilot active: not asked, no preview, and the screens go under a "not previewed" note in the morning report (`skills/shared/autopilot/SKILL.md` § Morning Report) |
+
+---
+
 ## Review Next-Step Gate
 
 Canonical close for any flow that changed code and whose recommended next step is a review. Never end such a flow with a plain-text "run `/devteam:review`" line — ask instead.
