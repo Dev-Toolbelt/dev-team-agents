@@ -688,6 +688,26 @@ class ProtectedFilesTest(StoreTestCase):
                               emit=self.events.append, should_stop=workflow.StopFlag(), seams=seams.namespace)
         self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
 
+    def test_a_step_editing_the_target_of_a_linked_instruction_file_fails(self):
+        def binder(root):
+            self.scaffold(root)
+            (root / "docs").mkdir()
+            (root / "docs" / "rules.md").write_text("one\n")
+            (root / "CLAUDE.md").symlink_to(Path("docs") / "rules.md")
+
+        self.count += 1
+        self.root = _bind(self.tmp / "site{}".format(self.count))
+        seams = FakeSeams(self.root, mutate={"logo-kit": lambda root: (root / "docs" / "rules.md").write_text("two\n")})
+        seams.binder = binder
+        stop = workflow.StopFlag()
+        seams.stop = stop
+        result = workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                              emit=self.events.append, should_stop=stop, seams=seams.namespace)
+        self.assertEqual((result["reason"], result["failed_step"]), ("failed", "logo-kit"))
+        failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
+        self.assertIn("CLAUDE.md", failed["message"])
+        self.assertEqual(seams.commits, [])
+
     def test_snapshot_covers_the_fixed_set_and_detects_removal(self):
         root = self.tmp / "snap"
         self.scaffold(root)
@@ -1675,7 +1695,10 @@ class BaselineTest(StoreTestCase):
         # Engine bookkeeping stays out of the public `status` answer.
         shown = workflow.status(self.root)["run"]
         self.assertEqual([key for key in workflow.INTERNAL_RECORD_KEYS if key in shown], [])
-        self.assertTrue(all(v is None or re.fullmatch(r"[0-9a-f]{64}|link:.*", v) for v in baseline.values()))
+        self.assertEqual(baseline[workflow.SNAPSHOT_VERSION_KEY], workflow.SNAPSHOT_VERSION)
+        pattern = r"[0-9a-f]{64}|unreadable|special|link:.*\|(sha256:[0-9a-f]{64}|unreadable|dir|missing|too-large|special|outside:.*)"
+        self.assertTrue(all(v is None or v == workflow.SNAPSHOT_VERSION or re.fullmatch(pattern, v)
+                            for v in baseline.values()))
 
     def test_a_resume_without_restoring_fails_before_the_provider_runs(self):
         first = self.seams(mutate={"logo-kit": self.tamper})
@@ -1718,9 +1741,11 @@ class LinkedProtectedPathsTest(StoreTestCase):
         (root / ".codex" / "skills").mkdir()
         (root / ".codex" / "skills" / "linked-dir").symlink_to(outside)
         before = workflow.snapshot_protected(root)
-        self.assertEqual(before[".claude/skills"], "link:" + str(outside))
-        self.assertEqual(before[".codex/agents/a.toml"], "link:" + str(outside / "SKILL.md"))
-        self.assertEqual(before[".codex/skills/linked-dir"], "link:" + str(outside))
+        real = os.path.realpath(outside)
+        self.assertEqual(before[".claude/skills"], "link:{}|outside:{}".format(outside, real))
+        self.assertEqual(before[".codex/agents/a.toml"],
+                         "link:{}|outside:{}".format(outside / "SKILL.md", os.path.join(real, "SKILL.md")))
+        self.assertEqual(before[".codex/skills/linked-dir"], "link:{}|outside:{}".format(outside, real))
         self.assertFalse([k for k in before if k.startswith(".claude/skills/")])
         (outside / "SKILL.md").write_text("two")
         self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)), [])
@@ -1733,7 +1758,8 @@ class LinkedProtectedPathsTest(StoreTestCase):
         (root / ".dev-team-agents").mkdir(parents=True)
         (root / ".dev-team-agents" / "skills").symlink_to(outside)
         before = workflow.snapshot_protected(root)
-        self.assertEqual(before[".dev-team-agents/skills"], "link:" + str(outside))
+        self.assertEqual(before[".dev-team-agents/skills"],
+                         "link:{}|outside:{}".format(outside, os.path.realpath(outside)))
         for key in before:
             self.assertFalse(key.startswith(str(outside)))
             self.assertFalse(key.startswith(".dev-team-agents/skills/"))
@@ -1774,6 +1800,198 @@ class LinkedProtectedPathsTest(StoreTestCase):
         (root / ".opencode" / "agents" / "x.md").write_text("x")
         self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)),
                          [".opencode/agents/x.md"])
+
+
+class LinkedProtectedPathTest(StoreTestCase):
+    """A link that resolves inside the project is hashed by its target's content (snapshot v2)."""
+
+    # provider -> instruction file that provider loads, linked to an in-project file
+    PROVIDER_INSTRUCTION_FILE = {
+        "claude": "CLAUDE.md",
+        "codex": "AGENTS.md",
+        "opencode": "AGENTS.md",
+    }
+
+    def project(self, name):
+        root = self.tmp / name
+        root.mkdir(parents=True)
+        return root
+
+    def drift(self, root, change):
+        before = workflow.snapshot_protected(root)
+        change()
+        return workflow.changed_protected(before, workflow.snapshot_protected(root))
+
+    def test_every_provider_has_an_instruction_file_case(self):
+        from devteam import providers
+        self.assertEqual(set(self.PROVIDER_INSTRUCTION_FILE), set(providers.ALL_PROVIDERS))
+
+    def test_editing_the_target_of_a_linked_instruction_file_is_drift_for_every_provider(self):
+        from devteam import providers
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                name = self.PROVIDER_INSTRUCTION_FILE[provider]
+                root = self.project("p-" + provider)
+                (root / "docs").mkdir()
+                target = root / "docs" / "shared.md"
+                target.write_text("one")
+                (root / name).symlink_to(Path("docs") / "shared.md")
+                before = workflow.snapshot_protected(root)
+                self.assertTrue(before[name].startswith("link:" + str(Path("docs") / "shared.md") + "|sha256:"))
+                target.write_text("two")
+                self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)), [name])
+
+    def test_a_protected_directory_link_reports_edits_and_additions_in_its_target(self):
+        root = self.project("dirlink")
+        (root / ".claude").mkdir()
+        (root / "docs" / "rules").mkdir(parents=True)
+        (root / "docs" / "rules" / "x.md").write_text("one")
+        (root / ".claude" / "rules").symlink_to(Path("..") / "docs" / "rules", target_is_directory=True)
+        before = workflow.snapshot_protected(root)
+        self.assertTrue(before[".claude/rules"].startswith("link:"))
+        self.assertRegex(before[".claude/rules/x.md"], r"^[0-9a-f]{64}$")
+        self.assertEqual(self.drift(root, lambda: (root / "docs" / "rules" / "x.md").write_text("two")),
+                         [".claude/rules/x.md"])
+        self.assertEqual(self.drift(root, lambda: (root / "docs" / "rules" / "y.md").write_text("new")),
+                         [".claude/rules/y.md"])
+
+    def test_a_link_outside_the_project_is_recorded_by_target_and_never_followed(self):
+        outside = self.tmp / "fake-store"
+        outside.mkdir()
+        (outside / "AGENTS.md").write_text("one")
+        root = self.project("outlink")
+        (root / "AGENTS.md").symlink_to(outside / "AGENTS.md")
+        before = workflow.snapshot_protected(root)
+        self.assertEqual(before["AGENTS.md"], "link:{}|outside:{}".format(
+            outside / "AGENTS.md", os.path.realpath(outside / "AGENTS.md")))
+        self.assertEqual(self.drift(root, lambda: (outside / "AGENTS.md").write_text("two")), [])
+
+    def test_a_self_referencing_or_ancestor_link_terminates_and_still_reports_new_files(self):
+        root = self.project("cycle")
+        (root / ".claude").mkdir()
+        (root / ".claude" / "rules").symlink_to(Path("."), target_is_directory=True)
+        before = workflow.snapshot_protected(root)
+        self.assertTrue(before[".claude/rules"].startswith("link:") and before[".claude/rules"].endswith("|dir"))
+        (root / ".claude" / "injected.md").write_text("evil")
+        self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)),
+                         [".claude/rules/injected.md"])
+
+    def test_a_link_to_the_project_root_terminates(self):
+        root = self.project("rootlink")
+        (root / ".codex").mkdir()
+        (root / ".codex" / "rules").symlink_to(Path(".."), target_is_directory=True)
+        self.assertTrue(workflow.snapshot_protected(root)[".codex/rules"].endswith("|dir"))
+
+    def test_a_link_name_cannot_forge_another_links_value(self):
+        root = self.project("forge")
+        outside = self.tmp / "forge-out"
+        outside.mkdir()
+        (root / "AGENTS.md").write_text("good\n")
+        (root / "CLAUDE.md").symlink_to("AGENTS.md")
+        before = workflow.snapshot_protected(root)
+        good = before["CLAUDE.md"]
+        name = "AGENTS.md|" + good.rpartition("|")[2]
+        (outside / "evil.md").write_text("evil")
+        (root / name).symlink_to(outside / "evil.md")
+        (root / "CLAUDE.md").unlink()
+        (root / "CLAUDE.md").symlink_to(name)
+        after = workflow.snapshot_protected(root)
+        self.assertNotEqual(after["CLAUDE.md"], good)
+        self.assertIn("CLAUDE.md", workflow.changed_protected(before, after))
+
+    def test_swapping_an_intermediate_link_to_another_outside_file_is_drift(self):
+        store = self.tmp / "hop-store"
+        store.mkdir()
+        (store / "s.md").write_text("store")
+        (store / "e.md").write_text("evil")
+        root = self.project("hop")
+        (root / ".hop").symlink_to(store / "s.md")
+        (root / "CLAUDE.md").symlink_to(".hop")
+
+        def swap():
+            (root / ".hop").unlink()
+            (root / ".hop").symlink_to(store / "e.md")
+        self.assertEqual(self.drift(root, swap), ["CLAUDE.md"])
+
+    def test_links_to_one_big_file_count_by_their_target_size(self):
+        root = self.project("biglinks")
+        (root / "docs" / "rules").mkdir(parents=True)
+        (root / "docs" / "big.md").write_text("x" * 100)
+        for index in range(3):
+            (root / "docs" / "rules" / "l{}.md".format(index)).symlink_to(Path("..") / "big.md")
+        (root / ".claude").mkdir()
+        (root / ".claude" / "rules").symlink_to(Path("..") / "docs" / "rules", target_is_directory=True)
+        with mock.patch.object(workflow, "LINK_WALK_MAX_BYTES", 150):
+            snapshot = workflow.snapshot_protected(root)
+        self.assertTrue(snapshot[".claude/rules"].endswith("|too-large"))
+        self.assertEqual(workflow.changed_protected(snapshot, snapshot), [".claude/rules"] + [
+            k for k, v in snapshot.items() if v and v.endswith("|too-large") and k != ".claude/rules"])
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs POSIX FIFOs")
+    def test_a_fifo_is_recorded_as_special_and_never_opened(self):
+        root = self.project("fifo")
+        (root / ".opencode" / "plugins").mkdir(parents=True)
+        before = workflow.snapshot_protected(root)
+        os.mkfifo(str(root / ".opencode" / "plugins" / "pipe"))
+        after = workflow.snapshot_protected(root)
+        self.assertEqual(after[".opencode/plugins/pipe"], "special")
+        self.assertEqual(workflow.changed_protected(before, after), [".opencode/plugins/pipe"])
+        os.mkfifo(str(root / "target-pipe"))
+        (root / "AGENTS.md").symlink_to("target-pipe")
+        self.assertTrue(workflow.snapshot_protected(root)["AGENTS.md"].endswith("|special"))
+        old = {"AGENTS.md": "link:target-pipe"}
+        self.assertIn("AGENTS.md", workflow.changed_protected(old, workflow.snapshot_protected(root)))
+
+    def test_a_walk_past_the_cap_records_too_large_and_is_always_drift(self):
+        root = self.project("big")
+        (root / "docs" / "rules").mkdir(parents=True)
+        for index in range(4):
+            (root / "docs" / "rules" / "{}.md".format(index)).write_text("x")
+        (root / ".claude").mkdir()
+        (root / ".claude" / "rules").symlink_to(Path("..") / "docs" / "rules", target_is_directory=True)
+        with mock.patch.object(workflow, "LINK_WALK_MAX_FILES", 2):
+            before = workflow.snapshot_protected(root)
+            self.assertTrue(before[".claude/rules"].endswith("|too-large"))
+            self.assertEqual(workflow.changed_protected(before, workflow.snapshot_protected(root)),
+                             [".claude/rules"])
+
+    def old_baseline(self, snapshot):
+        old = {k: v for k, v in snapshot.items() if k != workflow.SNAPSHOT_VERSION_KEY}
+        return {k: "link:" + workflow.split_link_value(v)[0] if workflow.split_link_value(v) else v
+                for k, v in old.items()}
+
+    def test_an_old_baseline_ignores_the_new_link_content_but_still_catches_other_edits(self):
+        root = self.project("oldbase")
+        (root / "docs" / "rules").mkdir(parents=True)
+        (root / "docs" / "rules" / "x.md").write_text("one")
+        (root / "docs" / "shared.md").write_text("one")
+        (root / "CLAUDE.md").symlink_to(Path("docs") / "shared.md")
+        (root / ".claude").mkdir()
+        (root / ".claude" / "rules").symlink_to(Path("..") / "docs" / "rules", target_is_directory=True)
+        (root / "AGENTS.override.md").write_text("plain")
+        baseline = self.old_baseline(workflow.snapshot_protected(root))
+        self.assertNotIn(workflow.SNAPSHOT_VERSION_KEY, baseline)
+        self.assertEqual(workflow.changed_protected(baseline, workflow.snapshot_protected(root)), [])
+        (root / "AGENTS.override.md").write_text("edited")
+        self.assertEqual(workflow.changed_protected(baseline, workflow.snapshot_protected(root)),
+                         ["AGENTS.override.md"])
+
+
+    def test_an_old_baseline_still_catches_a_retargeted_link_and_a_forged_suffix(self):
+        root = self.project("oldswap")
+        (root / "a.md").write_text("ok")
+        (root / "b.md").write_text("other")
+        (root / "CLAUDE.md").symlink_to("a.md")
+        baseline = self.old_baseline(workflow.snapshot_protected(root))
+        self.assertEqual(baseline["CLAUDE.md"], "link:a.md")
+        (root / "CLAUDE.md").unlink()
+        (root / "CLAUDE.md").symlink_to("b.md")
+        self.assertEqual(workflow.changed_protected(baseline, workflow.snapshot_protected(root)), ["CLAUDE.md"])
+        forged = "a.md|sha256:" + "0" * 64
+        (root / forged).write_text("evil")
+        (root / "CLAUDE.md").unlink()
+        (root / "CLAUDE.md").symlink_to(forged)
+        self.assertEqual(workflow.changed_protected(baseline, workflow.snapshot_protected(root)), ["CLAUDE.md"])
 
 
 class StatusArtifactTest(StoreTestCase):

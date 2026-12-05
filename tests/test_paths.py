@@ -163,6 +163,21 @@ class MachineLocalClassifierTest(unittest.TestCase):
         self.assertFalse(paths.path_is_machine_local("notes/session-summary.md"))
 
 
+class IsInsideTest(StoreTestCase):
+    def test_inside_equal_sibling_and_symlinked_root(self):
+        root = self.tmp / "proj"
+        (root / "sub").mkdir(parents=True)
+        (self.tmp / "proj2").mkdir()
+        self.assertTrue(paths.is_inside(root / "sub", root))
+        self.assertTrue(paths.is_inside(root, root))
+        self.assertFalse(paths.is_inside(self.tmp / "proj2", root))
+        self.assertFalse(paths.is_inside(self.tmp, root))
+        alias = self.tmp / "alias"
+        alias.symlink_to(root, target_is_directory=True)
+        self.assertTrue(paths.is_inside(root / "sub", alias))
+        self.assertTrue(paths.is_inside(alias / "sub", root))
+
+
 class CredentialPathsTest(StoreTestCase):
     """Where reference layers, secret values and the audit log each live (ADR-0010).
 
