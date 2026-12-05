@@ -6,11 +6,16 @@ spec: app-tools.md
 Decision record: ADR-0092. Base contracts: ADR-0073 (workflow engine, stream, record), ADR-0086
 (options, approval), ADR-0011/0014 (`--json` is additive), ADR-0090 (catalog).
 
+A tool runs in one of two **destinations**. **Project**: `--path <dir>`, a project bound on this
+machine. **Standalone**: `--standalone`, a run folder the CLI creates under the machine-local store
+for that run alone. The same three definitions serve both; only the preflight, the folder and the
+end-of-run actions differ.
+
 ### Interfaces
 
 **Workflow definition field `kind`** — covers S1, S8 — new
 - `"kind": "tool"` at the top level of `scripts/lib/devteam/workflows/<name>.json`; absent means `"project"`.
-- A `tool` definition: only `command` steps (`builtin` and `approval` refused), no `commit` block while the commit rule below stands, everything else as ADR-0073 / ADR-0086.
+- A `tool` definition: only `command` steps (`builtin` and `approval` refused), no `commit` block, everything else as ADR-0073 / ADR-0086.
 - Definitions (step blocks copied from `static-site.json`; a test asserts the copied blocks stay equal):
 
 | File | `inputs` | Steps (`command`, `args`) | Artifacts |
@@ -24,52 +29,84 @@ Decision record: ADR-0092. Base contracts: ADR-0073 (workflow engine, stream, re
 - `--kind tool`: `{workflows: [...]}`, same entry shape.
 - Every entry gains `kind: "project" | "tool"` (additive).
 
-**`devteam workflow preflight <tool> --path <dir> --provider p [--input key=path …] [--option …]`** — covers S3, S4, S5, S9, S12
-- `--repo`, `--visibility`, `--mode` given with a tool → exit 2 (usage).
-- Checks, in order: `folder`, `idle`, `input:<key>`, `options` (when declared), `provider`, `provider-auth`, `provider-bound`, `core`, `git`.
-- `folder` for a tool: ok when `<dir>` holds `project.json` and this machine has a bind manifest for it; otherwise `fix` = "Bind it first: `devteam bind <dir>`".
-- `idle` (new id): ok when `workflow.live_run(root)` finds no live run.
-- `provider-bound` (new id): ok when the provider is in the bind manifest's `providers`; `command` = `devteam bind <dir> --provider <p>`.
-- `git`: `<dir>` is a git work tree (intake checks `.gitignore` coverage through git).
+**Run folder (standalone workspace)** — covers S14, S18, S19, S21 — new
+- Root: `paths.tool_outputs_dir()` = `data/machines/<machine-id>/tool-outputs/`. Machine-local by location: `machines/` is a `MACHINE_LOCAL_STORE_ENTRIES` entry, so store export never carries it. `tool-outputs` does **not** join `MACHINE_LOCAL_RECORDS`: it is not a per-project record, and that basename matcher works at any depth, where it would classify a user's own `tool-outputs/` folder.
+- One folder per run: `<root>/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/` (local time; created with an exclusive `mkdir`, owner-only permissions). The CLI alone chooses and creates it. No CLI flag and no app call accepts a path for it.
+- **Workspace:** a folder is a standalone workspace when its real path is exactly two levels below the real `tool_outputs_dir()` and it holds `.dev-team-agents/project.json`; `workflow.is_workspace(root)` is the one answer and every check below asks it.
+- **Preparation (workspace bind):** `bind.prepare_workspace(root, provider)` runs the same code as `devteam bind` for the chosen provider only (`auto` mode, Claude artifacts or the opencode or Codex installer, runtime root links, hook wiring, plugin MCP and instruction reconcile). It writes `project.json`, the bind manifest and machine-local state as any bind does. It **never writes the registry** (`registry.upsert` / `add_worktree`), writes no `.gitignore` block, no `.git/info/exclude`, no `credentials.local.json` starter and installs no helper tool. Nothing is written under the portable `data/projects/`. It runs at every start and every resume, before the first step, reported by `activity` lines; a failure ends the run as a failed start, never as a failed step.
+- Every registry reader is unchanged and does not see the folder: `devteam list`, `status --all`, `sync --all`, `doctor`, `docker`, `tasks`, notifications, `upgrade`, version GC and the app's Projects list.
+- **Git:** the folder is never a repository. The engine's git calls and the provider's child process for a workspace run carry `GIT_CEILING_DIRECTORIES=<parent of the folder>`, so an enclosing repository (a store under a versioned home) is never found. Input intake skips the `.gitignore` step without a warning.
+- **Retention:** nothing deletes a run folder: no CLI command, GC, `doctor` or `sync` touches `tool-outputs/`. `devteam uninstall --purge` removes it with the rest of the data store, as it states.
+
+**`devteam workflow preflight <tool> (--path <dir> | --standalone) --provider p [--input key=path …] [--option …]`** — covers S3, S4, S5, S9, S12, S14
+- `--path` and `--standalone` are exclusive; neither, both, or `--standalone` with a project workflow → exit 2 (usage). `--repo`, `--visibility`, `--mode` given with a tool → exit 2.
+- **Project** (`--path`), in order: `folder`, `idle`, `input:<key>`, `options` (when declared), `provider`, `provider-auth`, `provider-bound`, `core`, `git`.
+  - `folder`: ok when `<dir>` holds `project.json`, this machine has a bind manifest for it, and it is not a workspace; otherwise `fix` = "Bind it first: `devteam bind <dir>`" (a workspace: "Run the tool with no project instead").
+  - `idle` (new id): ok when `workflow.live_run(root)` finds no live run.
+  - `provider-bound` (new id): ok when the provider is in the bind manifest's `providers`; `command` = `devteam bind <dir> --provider <p>`.
+  - `git`: `<dir>` is a git work tree (intake checks `.gitignore` coverage through git).
+- **Standalone** (`--standalone`), in order: `workspace`, `input:<key>`, `options` (when declared), `provider`, `provider-auth`, `core`.
+  - `workspace` (new id): ok when `tool_outputs_dir()` exists or can be created and is writable; on Windows it also fails when that path is longer than 150 characters, the margin a kit's deepest file needs under MAX_PATH, with `fix` = "Set `DEVTEAM_HOME` to a shorter folder".
+  - `core` reads the active core version (no registry pin applies).
+  - Dropped, with what replaces them: `folder` (the CLI creates a new folder), `idle` (a new folder has no run), `provider-bound` (preparation binds the chosen provider), `git` (no repository; intake skips `.gitignore`).
+  - Writes nothing: no folder is created by a preflight.
 - Result shape unchanged: `{workflow, ready, checks: [{id, ok, message, fix, command?}]}`.
 
-**`devteam workflow run <tool> --path <dir> --provider p [--input …] [--option …] [--resume]`** — covers S6, S8, S10, S11
-- Same event stream as ADR-0073 § 2. The `run` line gains `kind` (additive).
-- The `end` line of a tool run gains `written`: the project-relative paths of the artifacts (shown and `show: false`) of every step that ended `done`, which a tool leaves uncommitted; before it, one info `activity` line names them. The record keeps the same list as `written`. A project run carries neither.
+**`devteam workflow run <tool> (--path <dir> | --standalone) --provider p [--input …] [--option …] [--resume]`** — covers S6, S8, S10, S11, S14, S19, S20
+- Same event stream as ADR-0073 § 2. The `run` line of a tool run gains `kind: "tool"`, `destination: "project" | "standalone"` and `path` (the absolute real path of the folder the run writes in) — additive.
+- `--standalone`: the standalone checks run first; when one fails, exit as for any preflight failure and nothing is created. Then the CLI creates the run folder, emits the `run` line, prepares the workspace, runs the steps. Every standalone run makes a new folder (S19: two runs never share one, and the run lock is per folder, so they proceed in parallel).
+- `--path <workspace> --resume`: continues that folder's run (S20), preparing the workspace again first. `--path <workspace>` without `--resume`, and `--standalone --resume`, → exit 2.
+- The `end` line of a tool run gains `written`: the paths, relative to the run's folder, of the artifacts (shown and `show: false`) of every step that ended `done`; before it, one info `activity` line names them. The record keeps the same list as `written`. A project workflow run carries neither.
 - A tool definition never has a `commit` block; the engine never commits for a tool.
-- Record: `tool-runs/<tool>.json` in the project's machine-local state directory, schema identical to `workflow-run.json`; `repository`, `visibility` and `mode` are `null`.
-- Lock: the project's existing run lock, so `refuse_while_running` (bind, sync, unbind, migrate, upgrade) covers tool runs unchanged.
+- Record: `tool-runs/<tool>.json` in the folder's machine-local state directory, schema identical to `workflow-run.json`; `repository`, `visibility` and `mode` are `null`. For a workspace that directory is `data/machines/<machine-id>/projects/<workspace project_id>/`, written by the same `RunRecord` code.
+- Lock: the folder's run lock (`run_lock_name(realpath)`), so in a project `refuse_while_running` (bind, sync, unbind, migrate, upgrade) covers tool runs unchanged.
 - `--resume` continues the tool's own record only.
 
-**`devteam workflow status|artifact|export … [--workflow <name>]`** — covers S7, S8
+**`devteam workflow status|artifact|export … [--workflow <name>]`** — covers S7, S8, S15
 - With a tool name: read `tool-runs/<name>.json`; without: unchanged (`workflow-run.json`).
 - `--workflow` naming a project workflow reads `workflow-run.json` only when its `workflow` field matches, else `{run: null}` / usage error as today for a missing record.
-- `status --all` unchanged: project workflows only.
+- A standalone run is addressed like a project run: `--path <workspace> --workflow <tool>`, the path being the one its `run` line reported.
+- `status --all` unchanged: registry projects and project workflows only.
 
-**Preload API (`app/src/shared/api.ts`)** — covers S1–S9
+**`devteam workflow export --written (--to <file.zip> | --to-dir <dir>) [--overwrite] --path <dir> --workflow <tool>`** — covers S16, S17 — new form; today's `export <step> …` is unchanged
+- Exports the run's results: exactly the record's `written` list, each path resolved through `realpath` and required to stay inside `<dir>`. No other file of the folder (client files, provider setup, state pointers) can be named.
+- Each file passes the checks today's export applies (`EXPORT_EXTENSIONS`, `EXPORT_FILE_BYTES`, plain-drawing SVG, image check, secret scan); a file that fails is left out and counted in `skipped`.
+- `--to`: one zip, entries under their run-relative paths, written through the existing `_Target` (temporary file then rename); an existing file needs `--overwrite`.
+- `--to-dir`: an existing folder; the CLI creates `<to-dir>/<tool>-<run folder name>/` with an exclusive `mkdir` and writes the files inside through directory handles. A folder of that name already present → conflict (exit as for `ConflictError`); `--overwrite` does not apply and nothing is ever replaced.
+- Both destinations are refused inside the run's folder and inside the devteam store (`_forbidden_roots`), as today.
+- `step` and `--written` are exclusive; `--written` on a run without a `written` list (a project workflow) → exit 2.
+- Answer: `{to, files, bytes, archive, skipped}`, `archive` false for `--to-dir`.
+
+**Preload API (`app/src/shared/api.ts`)** — covers S1–S21
 - `workflowList(kind?: 'project' | 'tool')`.
-- `toolStart(request: ToolRequest): Promise<WorkflowStartAnswer>` and `toolPreflight(request: ToolPreflightRequest): Promise<OperationResult<WorkflowPreflight>>`, where `ToolRequest = { workflow; path; provider; inputs; options }` (no repository, visibility, mode). Main validates that `workflow` is a `kind: tool` name from its last `--kind tool` list before spawning.
-- `WorkflowSnapshot.end` gains optional `written?: readonly string[]`; `WorkflowDefinition` gains optional `kind?: 'project' | 'tool'` (absent from an older CLI).
-- Optional trailing `workflow?: string` on `workflowStatus`, `workflowArtifact`, `revealWorkflowArtifact`, `openWorkflowArtifact`, `copyWorkflowArtifact`, `workflowArtifactPreview`, `saveWorkflowArtifactFile`, forwarded as `--workflow`.
-- `workflowStop`, `workflowSnapshot`, `onWorkflowEvent` unchanged: keyed by project path, which the shared lock keeps unique; `WorkflowSnapshot.workflow` says which definition ran.
+- `toolStart(request: ToolRequest): Promise<WorkflowStartAnswer>` and `toolPreflight(request: ToolPreflightRequest): Promise<OperationResult<WorkflowPreflight>>`, where `ToolRequest = { workflow; destination: 'standalone' | 'project'; path?; provider; inputs; options }`. `path` is read only for `project` and must be a folder main already accepted (picker or registry); for `standalone` main passes `--standalone` and never a path. Main validates that `workflow` is a `kind: tool` name from its last `--kind tool` list before spawning.
+- A standalone `toolStart` answers once the CLI's `run` line arrives (or the CLI exits first, which is a refusal with its message). Main records that line's `path` as a **run folder** it accepted, holds the run in the supervisor under that path from then on, and returns the snapshot with it; the renderer opens `{kind: 'run', path}` from the answer. Nothing before the `run` line names a folder.
+- `saveToolResults(projectPath: string, workflow: string, as: 'zip' | 'folder'): Promise<WorkflowSaveAnswer>`: only for a path main recorded as a run folder. `zip` opens a save dialog in the Downloads folder named `<tool>-<run folder name>.zip`, then `export --written --to`; `folder` opens a folder dialog, then `export --written --to-dir`. Main hands the CLI the dialog's answer and touches no file itself.
+- `revealToolFolder(projectPath: string): Promise<WorkflowActionAnswer>`: reveals the run folder; only for a path main recorded as a run folder.
+- `WorkflowSnapshot.end` gains optional `written?: readonly string[]`; `WorkflowSnapshot` gains optional `destination?: 'project' | 'standalone'` from the `run` line; `WorkflowDefinition` gains optional `kind?: 'project' | 'tool'` (absent from an older CLI).
+- Optional trailing `workflow?: string` on `workflowStatus`, `workflowArtifact`, `revealWorkflowArtifact`, `openWorkflowArtifact`, `copyWorkflowArtifact`, `workflowArtifactPreview`, `saveWorkflowArtifactFile`, forwarded as `--workflow`. These accept a recorded run folder as they accept a project folder, with the same inside-the-folder path checks.
+- `workflowStop`, `workflowSnapshot`, `workflowResume`, `onWorkflowEvent` unchanged: keyed by folder path, which the per-folder lock keeps unique; `WorkflowSnapshot.workflow` says which definition ran. Resuming a run folder spawns `run <tool> --path <folder> --resume`.
 
-**Renderer** — covers S1, S2, S13
+**Renderer** — covers S1, S2, S3, S13, S15
 - `app/src/renderer/tools/ToolsMenu.tsx` (left of `NewProjectMenu` in `Projects.tsx`), `ToolIntakeScreen.tsx`, `toolIcons.ts` (`logo-kit` → `Shapes`, `seo-guide` → `SearchCheck`, `design-system` → `Palette`, else and button → `Wrench`).
-- `FlowView` gains `{kind: 'tool-intake', workflow}`; a tool run opens the existing `{kind: 'run', path}` view, which passes `snapshot.workflow` down to artifact calls.
+- Intake Project block: a two-option choice, **No project — generate and download** (default) and **In a project** (the existing project picker). Preflight is asked for the chosen destination.
+- `FlowView` gains `{kind: 'tool-intake', workflow}`; a tool run opens the existing `{kind: 'run', path}` view, which passes `snapshot.workflow` down to artifact calls. At the end of a standalone run (`snapshot.destination === 'standalone'`) it lists `end.written` with **Download .zip**, **Save to folder…** and **Reveal**; a project tool run keeps the "written, not committed" list.
 - Strings: catalog keys `onboarding.tools.*` in `app/src/shared/i18n/onboarding.ts`, `en` and `ptBR`.
 
 ### Schema
 - New machine-local record directory `tool-runs/` (one JSON file per tool, schema 1 = `workflow-run.json`). Added to `paths.MACHINE_LOCAL_RECORDS` and mirrored in `CLAUDE-md/cli.md`, `CLAUDE-md/user-data.md`, the `paths.py` docstring and the `CLAUDE.md` Machine-Local Records list.
-- No change to `project.json`, `preferences.json` or any committed file.
+- New machine subtree `data/machines/<machine-id>/tool-outputs/<tool>/<run>/` (`paths.tool_outputs_dir()`), listed in the `CLAUDE-md/cli.md` machine subtree section and `CLAUDE-md/user-data.md`; not a `MACHINE_LOCAL_RECORDS` entry (see Run folder).
+- No change to the registry schema, `project.json` schema, `preferences.json` or any committed file.
 
 ### Error Format
-CLI errors follow the existing `--json` error envelope and exit codes (`CLAUDE-md/cli.md` § exit codes). Preflight failures are checks, never errors.
+CLI errors follow the existing `--json` error envelope and exit codes (`CLAUDE-md/cli.md` § exit codes). Preflight failures are checks, never errors. A failed workspace preparation is an `end` line with `reason: "failed"` and no `failed_step`, with the preparation's message in the preceding error `activity` line.
 
 ### Dependency Order
-1. Engine and CLI (`kind`, record path, preflight, `--kind`, `--workflow`) with tests.
-2. Tool definitions and the command changes they need (existing-output defaults).
-3. App main/preload, then renderer.
-The app can be built against a stubbed list in parallel with 2.
+1. Engine and CLI for the project destination (`kind`, record path, preflight, `--kind`, `--workflow`) with tests — done.
+2. Tool definitions and the command changes they need (existing-output defaults) — done.
+3. Engine and CLI for the standalone destination (`tool_outputs_dir`, `is_workspace`, `prepare_workspace`, `--standalone`, `workspace` check, `run` line fields, `export --written`) with tests.
+4. App main/preload (project destination done; standalone start, `saveToolResults`, `revealToolFolder`), then renderer.
+The app can be built against the fake CLI fixture in parallel with 3.
 
 ### Open Points
 - none
@@ -77,3 +114,4 @@ The app can be built against a stubbed list in parallel with 2.
 ### Amendment Log
 - 2026-12-04 | software-architect | created | ADR-0092
 - 2026-12-04 | software-architect | open points resolved by the user (see the plan's Status); added `written` on the tool run's `end` line and record, `kind` on definitions in the preload types | the user chose uncommitted output listed at the end of the run
+- 2026-12-05 | software-architect | standalone destination: run folder under `data/machines/<id>/tool-outputs/`, registry-free workspace bind, `--standalone` preflight and run, `destination` and `path` on the `run` line, `export --written` (zip or folder), `saveToolResults` / `revealToolFolder`; `written` paths are relative to the run's folder | the user made the project optional (prototype review)

@@ -1,9 +1,9 @@
-# ADR-0092: Standalone tools are workflow definitions of kind tool run on a bound project with their own run record
+# ADR-0092: Standalone tools are workflow definitions of kind tool, run in a bound project or in a registry-free run folder, with their own run record
 
-**Date:** 2026-12-04  
+**Date:** 2026-12-04 (amended 2026-12-05)  
 **Status:** Proposed  
 **Deciders:** project maintainer, software-architect  
-**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/workflows/*.json`, `app/src/renderer/tools/**`, `app/src/main/workflowIpc.ts`
+**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/workflows/*.json`, `scripts/lib/devteam/bind.py`, `scripts/lib/devteam/inputs.py`, `app/src/renderer/tools/**`, `app/src/renderer/newProject/tool*.ts`, `app/src/main/workflowIpc.ts`, `app/src/main/workflowSupervisor.ts`
 
 ## Context
 
@@ -14,7 +14,10 @@ a new GitHub repository, a bind, and nine more steps. A client that needs only a
 existing site that needs an SEO guide, has no way to get one from the app.
 
 The request is a **Tools** button beside **New project**, one entry per tool, each reusing the
-workflow screens. Five constraints shape the design:
+workflow screens. After reviewing a prototype the user made the project optional: the default is
+**No project — generate and download**, where the files are made somewhere on this machine and the
+user downloads or saves them; **In a project** writes them into a project already bound here. The
+constraints:
 
 - The CLI owns workflows and the app only draws them (ADR-0073 § 1); the CLI `--json` output is the
   app's public API and changes only additively (ADR-0011, ADR-0014).
@@ -22,11 +25,15 @@ workflow screens. Five constraints shape the design:
   (ADR-0073 § 3). A tool run written there would replace the record of the project's site run, which
   the app reads to resume it and to show its artifacts.
 - The engine's folder check accepts only an empty folder or the project of the same workflow; a tool
-  runs inside a project that already exists.
+  runs inside a project that already exists, or in a folder nobody chose.
 - `seo-guide` refuses the client's raw files and needs the `client-briefing` doc; `design-system`
   cancels, unattended, when its doc already exists, so a second run would fail the artifact check.
-- The commands run headless on every provider in `ALL_PROVIDERS`; a tool picks a provider that may
-  not be bound in the target project, where its session would not find the command.
+- The commands run headless on every provider in `ALL_PROVIDERS`, and a session finds `/devteam:*`
+  only in a folder where that provider is bound. A bind registers the folder, and the registry is
+  what `devteam list`, `sync --all`, `status --all`, `doctor`, version GC and the app's Projects list
+  read: a folder made only to hold one tool's output must not appear in any of them.
+- The record, the run lock and the app's run view are all keyed by a folder path, and the app must
+  never be the one to choose where a standalone run writes.
 
 ## Decision
 
@@ -34,58 +41,106 @@ workflow screens. Five constraints shape the design:
    (`scripts/lib/devteam/workflows/logo-kit.json`, `seo-guide.json`, `design-system.json`), run by
    the same engine, event stream and headless launch map. A definition without `kind` is a
    `project` workflow. A tool has only `command` steps: no `builtin` step (no folder creation,
-   repository or bind) and no `approval` step; validation refuses both.
-2. **Tools run on a bound project.** Their preflight replaces the empty-folder rule with "a project
-   this machine has bound", drops the repository, visibility, GitHub and bind-mode checks, and adds
-   `provider-bound` (the chosen provider is in the project's bind manifest; the fix is
-   `devteam bind --provider <p>`) and `idle` (no workflow or tool is running in the project).
-   `--repo`, `--visibility` and `--mode` are refused for a tool.
-3. **Each tool keeps its own record**, `tool-runs/<name>.json` in the project's machine-local state
+   repository or bind) and no `approval` step; validation refuses both. One definition serves both
+   destinations.
+2. **A tool runs in one of two destinations, chosen per run.**
+   - **Project** (`--path <dir>`): a project this machine has bound. Its preflight replaces the
+     empty-folder rule with "a bound project that is not a run folder", drops the repository,
+     visibility, GitHub and bind-mode checks, and adds `provider-bound` (the fix is
+     `devteam bind --provider <p>`) and `idle` (no workflow or tool is running there).
+   - **Standalone** (`--standalone`, the app's default): the CLI creates a new run folder for that
+     run alone, `data/machines/<machine-id>/tool-outputs/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/`
+     (`paths.tool_outputs_dir()`), after the checks pass and before the `run` line, which reports its
+     path. No flag or app call accepts a path for it. Its preflight is `workspace` (the root can be
+     created and written; a Windows path-length margin), the inputs, `options`, `provider`,
+     `provider-auth` and `core`; `folder`, `idle`, `provider-bound` and `git` do not apply.
+   - `--repo`, `--visibility` and `--mode` are refused for a tool in both.
+3. **A run folder is prepared by a registry-free bind.** `bind.prepare_workspace(root, provider)` runs
+   the bind code for the chosen provider (Claude artifacts, the opencode or Codex installer, runtime
+   links, hooks, plugin MCP and instructions), so provider parity comes from the code that already
+   has it. It writes `project.json`, the bind manifest and machine-local state, and never the
+   registry, a `.gitignore` or exclude block, a credentials starter or helper tools. It runs again at
+   every start and resume, so a folder whose core version was collected still runs. Because no
+   registry reader is changed, none of them can list the folder; no filter has to be kept in step
+   across them. A folder is a run folder when its real path is two levels below
+   `tool_outputs_dir()` and holds `project.json`; `workflow.is_workspace` is that one answer. A run
+   folder is never a git repository: its git calls and the provider's child process carry
+   `GIT_CEILING_DIRECTORIES` set to its parent, and intake skips `.gitignore`.
+4. **Each tool keeps its own record**, `tool-runs/<name>.json` in the folder's machine-local state
    directory, with the same schema as `workflow-run.json`. `tool-runs/` joins
-   `paths.MACHINE_LOCAL_RECORDS` and its mirrors. The per-project run lock is shared, so a tool and a
-   site run never overlap, and `bind`/`sync` refuse while a tool runs exactly as they do for a
-   workflow (ADR-0073 § 3).
-4. **The CLI surface grows additively.** `workflow list` keeps returning project workflows only, so an
+   `paths.MACHINE_LOCAL_RECORDS` and its mirrors. The run lock is the folder's: in a project, a tool
+   and a site run never overlap and `bind`/`sync` refuse while a tool runs exactly as for a workflow
+   (ADR-0073 § 3); two standalone runs always have two folders and run in parallel. A run folder
+   holds one run: `--path <run folder>` is accepted only with `--resume`.
+5. **The CLI surface grows additively.** `workflow list` keeps returning project workflows only, so an
    older app never shows a tool as a project type; `workflow list --kind tool` returns the tools.
    Every listed definition gains a `kind` field. `workflow status`, `artifact` and `export` take an
-   optional `--workflow <name>`; with a tool's name they read that tool's record, without it they
-   behave as today. `workflow status --all` stays project workflows only.
-5. **Outputs land where the site workflow puts them**, resolved through `doc-layouts.json`
+   optional `--workflow <name>`; with a tool's name they read that tool's record. The `run` line of a
+   tool run gains `kind`, `destination` and `path`; its `end` line and record gain `written`, the
+   results relative to the run's folder. `workflow status --all` stays registry projects only.
+6. **Results are downloaded through the CLI, from the record's list only.**
+   `workflow export --written` writes the `written` paths, each resolved inside the folder and vetted
+   as today's export vets a kit (extensions, size, SVG, image, secret scan), either as one zip
+   (`--to`) or into a new `<tool>-<run>` folder the CLI creates inside a folder the user picked
+   (`--to-dir`, exclusive, never replacing anything). Destinations inside the run's folder or the
+   devteam store are refused. Main passes only a save or folder dialog's answer, and acts only on a
+   run folder whose path came from the CLI's own `run` line in this session; the renderer never
+   names one.
+7. **Outputs land where the site workflow puts them**, resolved through `doc-layouts.json`
    (`kit-logomarca/` beside `brand-guide`, the `seo-guide` doc, `design-system-full` and
-   `tokens.css`), so a later site workflow or command finds them. Client files enter through the
-   same intake (`client-inputs/`, git-ignored).
-6. **The app reuses the flow's parts, not its screens wholesale.** A `Tools` menu sits left of
+   `tokens.css`), in the project or in the run folder, so a later site workflow or command finds them
+   in a project. Client files enter through the same intake (`client-inputs/`, git-ignored in a
+   project).
+8. **Run folders are kept until the user deletes them.** No command, GC, `doctor` or `sync` removes
+   one (No-Destruction Rule, `skills/shared/setup-health-check/SKILL.md`). The app offers **Reveal**
+   and no delete action.
+9. **The app reuses the flow's parts, not its screens wholesale.** A `Tools` menu sits left of
    `New project`, one item per `workflow list --kind tool` entry with an icon the app maps by tool
    name (`Shapes` logo kit, `SearchCheck` SEO guide, `Palette` design system, `Wrench` for an
-   unknown tool and the button). A tool intake composes `SectionTitle`, `ProviderChoice`,
-   `InputPicker`, `SectionProblems` and a project picker; the run screen is `RunScreen` with
-   `StepCard`, `ArtifactPanel` and `ArtifactGallery`, reading through `--workflow`. New strings go
+   unknown tool and the button). A tool intake composes `SectionTitle`, a destination choice
+   (**No project** by default, **In a project** with the project picker), `ProviderChoice`,
+   `InputPicker` and `SectionProblems`; the run screen is `RunScreen` with `StepCard`,
+   `ArtifactPanel` and `ArtifactGallery`, reading through `--workflow`, and ends a standalone run
+   with **Download .zip**, **Save to folder…** and **Reveal**. A standalone start answers once the
+   `run` line names the folder, and the run is held under that path from then on. New strings go
    through the catalog (ADR-0090).
 
-Recorded as recommendations and open until the user decides (they set the final text of 1, 5 and
-the commit rule):
+User decisions (2026-12-04, 2026-12-05):
 
 - **SEO guide input**: the tool asks for the client's briefing files and runs `briefing` then
-  `seo-guide`.
-- **Existing outputs**: a re-run versions what it replaces (`-v<N>`), as `seo-guide` and
-  `logo-kit` already do; `brief` and `design-system` change their unattended default to match.
-- **Commits**: a tool leaves its files uncommitted; the run's end lists them.
+  `seo-guide`; both outputs are results.
+- **Existing outputs in a project**: a re-run versions what it replaces (`-v<N>`), as `seo-guide` and
+  `logo-kit` already do; `brief` and `design-system` changed their unattended default to match.
+- **Commits**: a tool commits nothing in either destination; the run's end lists the written files.
+- **Design system input**: always a brand image the user adds.
+- **Project optional**: **No project — generate and download** is the default destination.
 
 ## Consequences
 
 ### Positive
-- One engine, one stream, one launch map: tools inherit unattended safety (protected files, history
-  check, scratch clearing, secret-free records) and provider parity without new code paths.
+- One engine, one stream, one launch map, one bind: tools inherit unattended safety (protected files,
+  history check, scratch clearing, secret-free records) and provider parity without new code paths.
 - The site run record and its resume are untouched by any tool run.
+- A run folder is invisible to every registry reader by construction, not by a filter each of them
+  has to remember.
+- A download carries only the record's results, vetted like a kit export; the client's files and the
+  provider setup in the folder cannot leave through it.
 - An older app on a newer CLI sees no change; a newer app on an older CLI gets an empty tool list.
 
 ### Negative
-- `status`, `artifact` and `export` gain a selector, and the app's IPC calls for them gain an
-  optional argument.
+- `status`, `artifact` and `export` gain a selector, `export` a second form, and the app's IPC calls
+  for them an optional argument.
+- Run folders accumulate in the data store until the user deletes them; there is no list of them
+  after the app restarts, and `devteam uninstall --purge` removes them with the store.
+- A run folder holds the provider's setup files (`.claude/`, `AGENTS.md`, …) and the client's files
+  beside the results, so **Reveal** shows more than the download does.
+- A run folder's bind manifest and state sit under `data/machines/<id>/projects/` without a registry
+  entry; a future reader that walks that directory instead of the registry must know about
+  workspaces.
 - A failed tool run is not listed by `status --all`; after an app restart it is run again, not
   resumed from a list.
-- A tool's input intake adds `client-inputs/` to the target project's `.gitignore`, a visible change
-  in an existing project.
+- In a project, the tool's input intake adds `client-inputs/` to `.gitignore`, a visible change in an
+  existing project.
 
 ### Neutral
 - The tool definitions repeat the step blocks of `static-site.json`. A shared fragment would couple
@@ -101,3 +156,9 @@ the commit rule):
 | Run the command directly from the app through a provider session | Breaks ADR-0073 § 1 (the CLI owns runs) and skips the unattended safety checks |
 | Tools listed in the plain `workflow list` with a `kind` field | An older app would offer them as project types and try to create a repository |
 | One record per project for all tools (`tool-run.json`) | The last tool would hide the others' artifacts; per-tool records cost nothing more |
+| Standalone: a full bind that registers the folder with a `scratch` flag, filtered out by readers | Ten registry readers (CLI and app) would each need the filter; one missed and the folder shows up as a project, is synced, or pins a version |
+| Standalone: install the commands at user level instead of in the folder | Codex reads `$devteam-*` skills only project-locally; user-level installs would change every session on the machine |
+| Standalone: the app picks or names the folder (a temp dir, `~/Downloads/...`) | The app would pass a path the CLI then writes into; the CLI choosing under its own store keeps that surface closed |
+| Standalone: a separate `workflow workspace create` call before `run` | Leaves an empty folder for every start that fails, and a second call that can race; one `run` that creates the folder after its checks pass does neither |
+| Standalone: `git init` the run folder so the project checks apply unchanged | The user asked for no git; a repository with no remote adds nothing the protected-files and artifact checks do not already give |
+| Download: main zips or copies the folder itself | Main would read the client's files and the provider setup; the CLI's export already scans and vets what leaves |
