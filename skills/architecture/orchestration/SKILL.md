@@ -399,6 +399,10 @@ than one or two parallel spawns.
    `skills/shared/model-identity/SKILL.md` and announce your model. All file operations MUST target
    WORKTREE_PATH — never write files outside this directory."
 
+   Before spawning an implementation agent for a task that adds or reshapes a screen's layout,
+   ask `skills/shared/interaction-patterns/SKILL.md` § Layout Preview Gate; the spawn prompt then
+   carries its `LAYOUT_PREVIEW:` line.
+
 3. **Spawning rules:**
    - Agents with no dependency on each other MUST be spawned in **parallel**
    - Schema before backend: `database-specialist` completes before `backend-developer` starts

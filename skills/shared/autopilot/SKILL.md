@@ -150,6 +150,7 @@ A refusal's `details.reason` decides the next action:
 | Command Run Plan rows | Never approved under autopilot (that section's Autonomous run row): park the step that needs them | `policy-park` |
 | Review Next-Step Gate | Not asked: the review runs as under `review_gate_mode=auto` | — |
 | Visual Check Gate | Not asked: the changed screens go under **Screens to check** in the morning report | — |
+| Layout Preview Gate | Not asked: no preview; the screens go under a "not previewed" note in the morning report | — |
 
 ---
 
@@ -222,6 +223,7 @@ The report renders from the record, not the session, so it can come after `end`.
 | Budget used | Record |
 | Test status (last scoped run per step) | Session |
 | **Screens to check** | Session: sub-agents' lists |
+| **Not previewed** | Session: layout-shaped screens built without a preview (interaction-patterns § Layout Preview Gate) |
 | Next step: `/devteam:autopilot review <run-id>` | Always the last line |
 
 ---

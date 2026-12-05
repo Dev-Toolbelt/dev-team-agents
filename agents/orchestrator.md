@@ -30,7 +30,7 @@ Load `skills/shared/project-context/SKILL.md` — covers README, CLAUDE.md, AGEN
 |---|---|
 | `skills/architecture/orchestration/SKILL.md` | Execution Strategy Gate, Agent Roster, Spawn Integrity, Spawn Prompt Economy, Subagent Report Economy, Orchestration Flow |
 | `skills/shared/plan-mode/SKILL.md` | Plan before execution, approval, Task List Mirroring |
-| `skills/shared/interaction-patterns/SKILL.md` | Quiz-first questions, § Sub-agent Question Relay, § Command Run Plan, § Review Next-Step Gate, § Visual Check Gate |
+| `skills/shared/interaction-patterns/SKILL.md` | Quiz-first questions, § Sub-agent Question Relay, § Command Run Plan, § Review Next-Step Gate, § Visual Check Gate, § Layout Preview Gate |
 | `skills/shared/review-result/SKILL.md` | What a finished review must carry, and § Review Loop |
 
 Load `skills/shared/spawn-classifier/SKILL.md` when deciding whether a conditional agent joins. Load `skills/shared/autopilot/SKILL.md` while an autopilot run is active (`devteam autopilot status --json` returns a run).
