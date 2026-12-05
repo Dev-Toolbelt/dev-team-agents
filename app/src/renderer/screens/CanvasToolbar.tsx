@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
-import { ArchiveX, Crosshair, Flame, Layers, ListTree, Maximize2, Minimize2, RotateCcw, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArchiveX, Crosshair, Flame, Layers, ListTree, Maximize2, Minimize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -42,8 +42,6 @@ export interface CanvasToolbarProps {
   readonly onOutline: () => void;
   readonly fullScreen: boolean;
   readonly onFullScreen: () => void;
-  readonly canReset: boolean;
-  readonly onReset: () => void;
 }
 
 /** Where Tab lands in the toolbar, and how its arrow keys reach every button (WAI-ARIA toolbar). */
@@ -260,17 +258,6 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       </ToolButton>
       <ToolButton id="full-screen" roving={roving} label={props.fullScreen ? t('board.toolbar.exitFullScreen') : t('board.toolbar.fullScreen')} onClick={props.onFullScreen}>
         {props.fullScreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-      </ToolButton>
-      <Divider />
-      <ToolButton
-        id="reset"
-        roving={roving}
-        label={t('board.toolbar.reset')}
-        hint={t('board.toolbar.resetHint')}
-        disabled={!props.canReset}
-        onClick={props.onReset}
-      >
-        <RotateCcw aria-hidden="true" />
       </ToolButton>
     </div>
   );

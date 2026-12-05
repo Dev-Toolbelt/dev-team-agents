@@ -5,7 +5,6 @@ import {
   Panel,
   ReactFlow,
   ReactFlowProvider,
-  applyNodeChanges,
   useReactFlow,
   type Edge,
   type NodeChange,
@@ -44,13 +43,12 @@ import {
   traceProblems,
   type CollapseChoices,
   type CollapseLevel,
-  type Overrides,
 } from '../canvasModel.js';
-import { clearPositions, loadPositions, savePosition } from '../canvasPositions.js';
 import { CanvasGroup, type CanvasFlowGroup } from './CanvasGroup.js';
 import { CanvasClock, CanvasNode, STATUS_ICON, STATUS_TEXT_CLASS, WorktreeChip, type CanvasFlowNode } from './CanvasNode.js';
 import { CanvasOutline } from './CanvasOutline.js';
 import { CanvasToolbar } from './CanvasToolbar.js';
+import { ModelCostTable } from './ModelCostTable.js';
 import { PrBadge } from './PrBadge.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import type { MessageKey } from '../../shared/i18n/index.js';
@@ -80,43 +78,12 @@ function useClock(clock: () => number, intervalSeconds: number, enabled: boolean
 }
 
 /**
- * The live graph of one project, read while `active` (ADR-0063): subscribe first, then ask for
- * the latest result; a push that lands before the first answer is newer than it. The last
- * result stays on screen while the canvas is hidden, and nothing is polled then.
- */
-function useTaskGraph(projectId: string, active: boolean): TaskGraphResult | null {
-  const [result, setResult] = useState<TaskGraphResult | null>(null);
-  useEffect(() => {
-    if (!active) return;
-    let live = true;
-    let pushed = false;
-    const unsubscribe = window.devteam.onTaskGraph(projectId, (next) => {
-      if (!live) return;
-      pushed = true;
-      setResult(next);
-    });
-    window.devteam.taskGraph(projectId).then(
-      (initial) => {
-        if (live && !pushed) setResult(initial);
-      },
-      (error: unknown) => {
-        if (live && !pushed) setResult({ ok: false, reason: 'error', detail: error instanceof Error ? error.message : String(error) });
-      },
-    );
-    return () => {
-      live = false;
-      unsubscribe();
-    };
-  }, [projectId, active]);
-  return result;
-}
-
-/**
  * The canvas next to a project's kanban: who spawned what, read-only. Data comes from the CLI's
  * `tasks graph`; layout and every derived figure come from `canvasModel`.
  */
 export function Canvas({
   project,
+  graphResult: result,
   period,
   retentionHours,
   active,
@@ -124,6 +91,8 @@ export function Canvas({
   onShowOnBoard,
 }: {
   project: BoardProject;
+  /** The project's live graph, read by the parent; null while it loads. */
+  graphResult: TaskGraphResult | null;
   period: Period;
   /** Hours after which ended sessions and finished turns are hidden (the board's retention). */
   retentionHours: number;
@@ -132,7 +101,6 @@ export function Canvas({
   onShowOnBoard?: (card: BoardCardRef) => void;
 }) {
   const t = useT();
-  const result = useTaskGraph(project.project_id, active);
   if (result === null) return <Empty>{t('board.canvas.loading')}</Empty>;
   if (!result.ok) return <GraphProblem result={result} />;
   return (
@@ -207,7 +175,6 @@ function CanvasBoard({
 
   const [level, setLevel] = useState<CollapseLevel>('all');
   const [choices, setChoices] = useState<CollapseChoices>(() => new Map());
-  const [overrides, setOverrides] = useState<Overrides>(() => loadPositions(projectId));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [focusOn, setFocusOn] = useState(false);
   const [heatOn, setHeatOn] = useState(false);
@@ -215,7 +182,7 @@ function CanvasBoard({
 
   const collapsed = useMemo(() => effectiveCollapsed(graph, choices), [graph, choices]);
   const expanded = useMemo(() => explicitlyExpanded(choices), [choices]);
-  const layout = useMemo(() => layoutGraph(graph, { level, collapsed, expanded }, overrides), [graph, level, collapsed, expanded, overrides]);
+  const layout = useMemo(() => layoutGraph(graph, { level, collapsed, expanded }), [graph, level, collapsed, expanded]);
   const { view } = layout;
   const traceProblem = useMemo(() => traceProblems(graph.notices), [graph.notices]);
   const selectedNode = selectedId === null ? undefined : view.index.nodes.get(selectedId);
@@ -264,7 +231,7 @@ function CanvasBoard({
         return {
           ...base,
           type: 'canvasGroup',
-          draggable: box.kind === 'session',
+          draggable: false,
           selectable: false,
           focusable: false,
           zIndex: box.kind === 'session' ? 0 : 1,
@@ -331,29 +298,12 @@ function CanvasBoard({
     [view, focus],
   );
 
-  // React Flow moves nodes through `onNodesChange` while dragging; the layout is re-adopted on
-  // every change, except mid-drag, when a live update must not yank the node from the pointer.
-  // A move that settles (`dragging: false`) is saved: the end of a pointer drag and an arrow-key
-  // move alike, so both take the same path into the layout.
-  const [nodes, setNodes] = useState<FlowNode[]>(flowNodes);
-  const dragging = useRef(false);
-  useEffect(() => {
-    if (!dragging.current) setNodes(flowNodes);
-  }, [flowNodes]);
-  const onNodesChange = useCallback(
-    (changes: NodeChange<FlowNode>[]) => {
-      setNodes((was) => applyNodeChanges(changes, was));
-      for (const change of changes) {
-        if (change.type === 'select' && change.selected) setSelectedId(change.id);
-        if (change.type !== 'position') continue;
-        dragging.current = change.dragging === true;
-        if (change.dragging === false && change.position !== undefined) {
-          setOverrides(savePosition(projectId, change.id, change.position));
-        }
-      }
-    },
-    [projectId],
-  );
+  // The layout is locked (S10): React Flow only reports selection, never a move.
+  const onNodesChange = useCallback((changes: NodeChange<FlowNode>[]) => {
+    for (const change of changes) {
+      if (change.type === 'select' && change.selected) setSelectedId(change.id);
+    }
+  }, []);
 
   const fitted = useRef(false);
   useEffect(() => {
@@ -381,19 +331,14 @@ function CanvasBoard({
     setPendingFit(id);
   };
   useEffect(() => {
-    if (pendingFit === null || !nodes.some((each) => each.id === pendingFit)) return;
+    if (pendingFit === null || !flowNodes.some((each) => each.id === pendingFit)) return;
     const id = pendingFit;
     setPendingFit(null);
     const frame = requestAnimationFrame(() => void flow.fitView({ nodes: [{ id }], padding: 0.6, duration: 200, maxZoom: 1.2 }));
     return () => cancelAnimationFrame(frame);
-  }, [pendingFit, nodes, flow]);
+  }, [pendingFit, flowNodes, flow]);
   const outline = useMemo(() => outlineTree(graph, view.index, t), [graph, view.index, t]);
 
-  const resetLayout = () => {
-    clearPositions(projectId);
-    setOverrides({});
-  };
-  const hasOverrides = Object.keys(overrides).length > 0;
   const fullScreen = useFullScreen(() => void flow.fitView({ padding: 0.1, duration: 200 }));
   // Nothing left to show takes the canvas, and its full screen, away: it comes back windowed.
   const empty = graph.groups.length === 0;
@@ -433,7 +378,8 @@ function CanvasBoard({
             <CanvasClock.Provider value={tick}>
               <ReactFlow<FlowNode, Edge>
                 className="devteam-canvas"
-                nodes={nodes}
+                nodes={flowNodes}
+                nodesDraggable={false}
                 edges={flowEdges}
                 nodeTypes={NODE_TYPES}
                 onNodesChange={onNodesChange}
@@ -473,8 +419,6 @@ function CanvasBoard({
                     onOutline={() => setOutlineOn((was) => !was)}
                     fullScreen={fullScreen.on}
                     onFullScreen={fullScreen.toggle}
-                    canReset={hasOverrides}
-                    onReset={resetLayout}
                   />
                 </Panel>
                 <MiniMap
@@ -666,11 +610,6 @@ function NodeDetail({
           </Badge>
         </DetailRow>
         <DetailRow label={t('board.detail.estimate')}>{costLabel(node.kind === 'main' ? node.subtree_cost ?? node.cost : node.cost, t)}</DetailRow>
-        {node.model_costs !== undefined && node.model_costs.length > 1 ? (
-          <DetailRow label={t('board.detail.models')}>
-            <ul className="space-y-1">{node.model_costs.map((item) => <li key={`${item.provider}:${item.model}`}>{item.provider}/{item.model}: {costLabel(item, t)}</li>)}</ul>
-          </DetailRow>
-        ) : null}
         {elapsed !== null ? <DetailRow label={status.tone === 'running' ? t('board.detail.runningFor') : t('board.detail.took')}>{formatDuration(elapsed)}</DetailRow> : null}
         {node.started_at !== null ? <DetailRow label={t('board.detail.started')}>{formatDateTime(node.started_at)}</DetailRow> : null}
         {node.ended_at !== null ? <DetailRow label={t('board.detail.finished')}>{formatDateTime(node.ended_at)}</DetailRow> : null}
@@ -698,6 +637,12 @@ function NodeDetail({
           </DetailRow>
         ) : null}
       </dl>
+      {node.model_costs !== undefined && node.model_costs.length > 0 ? (
+        <div className="space-y-1">
+          <h5 className="text-xs font-medium text-muted-foreground">{t('board.detail.models')}</h5>
+          <ModelCostTable entries={node.model_costs} />
+        </div>
+      ) : null}
       {node.finding_details.length > 0 || (node.findings !== null && node.findings > 0) ? <FindingSummary findings={node.finding_details} total={node.findings ?? 0} /> : null}
       {node.last_output !== null && node.last_output !== '' ? (
         <div className="space-y-1">

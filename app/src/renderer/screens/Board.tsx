@@ -42,6 +42,7 @@ import { useDragScroll } from '../useDragScroll.js';
 import { NO_TABS, closeTab, moveTab, openTab, pruneTabs, type BoardTabs as TabsState } from '../boardTabs.js';
 import { BoardTabs, panelId, tabId } from './BoardTabs.js';
 import type { BoardCardRef } from './Canvas.js';
+import { useTaskGraph } from '../useTaskGraph.js';
 import {
   PERIODS,
   basename,
@@ -800,6 +801,7 @@ function ProjectPanel({
   const [canvasMounted, setCanvasMounted] = useState(mode === 'canvas');
   if (mode === 'canvas' && !canvasMounted) setCanvasMounted(true);
   const [reveal, setReveal] = useState<CardReveal | null>(null);
+  const graphResult = useTaskGraph(project.project_id, active);
   return (
     <div className={`space-y-4 ${mode === 'canvas' ? 'flex min-h-0 flex-1 flex-col' : ''}`}>
       <div hidden={mode !== 'board'}>
@@ -819,6 +821,7 @@ function ProjectPanel({
             <Suspense fallback={<LoadingScreen what={t('board.panel.canvasLoading')} />}>
               <Canvas
                 project={project}
+                graphResult={graphResult}
                 period={period}
                 retentionHours={settings.doneRetentionHours}
                 clock={clock}

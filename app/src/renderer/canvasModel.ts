@@ -40,8 +40,6 @@ export interface XY {
   readonly y: number;
 }
 
-export type Overrides = Readonly<Record<string, XY>>;
-
 // ── indexing ─────────────────────────────────────────────────────────────────
 
 export interface GraphIndex {
@@ -438,18 +436,8 @@ function forestOf(nodes: readonly GraphNode[], index: GraphIndex): Forest {
   return layoutForest(roots, (id) => (index.children.get(id) ?? []).filter((each) => members.has(each)));
 }
 
-function overridden(overrides: Overrides, id: string, auto: XY, min: XY): XY {
-  const own = overrides[id];
-  if (own === undefined || !Number.isFinite(own.x) || !Number.isFinite(own.y)) return auto;
-  return { x: Math.max(min.x, own.x), y: Math.max(min.y, own.y) };
-}
-
-/**
- * Where everything goes. `overrides` (a dragged node's last position, relative to its frame, or a
- * dragged session frame's absolute one) win over the computed position; a frame grows to hold a
- * child dragged past its edge. Turn frames are not draggable, so an override for one is ignored.
- */
-export function layoutGraph(graph: TaskGraph, state: CollapseState, overrides: Overrides = {}): CanvasLayout {
+/** Where everything goes. The layout is locked: every position is computed, none is user-set (S10). */
+export function layoutGraph(graph: TaskGraph, state: CollapseState): CanvasLayout {
   const view = visibleGraph(graph, state);
   const boxes: LayoutBox[] = [];
   let cursorX = 0;
@@ -459,7 +447,7 @@ export function layoutGraph(graph: TaskGraph, state: CollapseState, overrides: O
   for (const session of view.sessions) {
     const sessionId = session.group.id;
     if (session.collapsed) {
-      const at = overridden(overrides, sessionId, { x: cursorX, y: 0 }, { x: Number.NEGATIVE_INFINITY, y: Number.NEGATIVE_INFINITY });
+      const at = { x: cursorX, y: 0 };
       boxes.push({ id: sessionId, kind: 'session', parent: null, ...at, width: COLLAPSED_SESSION_WIDTH, height: COLLAPSED_SESSION_HEIGHT, collapsed: true });
       cursorX += COLLAPSED_SESSION_WIDTH + SESSION_GAP;
       width = Math.max(width, at.x + COLLAPSED_SESSION_WIDTH);
@@ -471,33 +459,23 @@ export function layoutGraph(graph: TaskGraph, state: CollapseState, overrides: O
     const turnPlans = session.turns.map((turn) => {
       const forest = turn.collapsed ? null : forestOf(turn.nodes, view.index);
       const autoW = forest === null ? NODE_WIDTH + 2 * FRAME_PAD : forest.width + 2 * FRAME_PAD;
-      let needW = autoW;
-      let needH = forest === null ? COLLAPSED_TURN_HEIGHT : TURN_HEADER + forest.height + FRAME_PAD;
-      for (const node of turn.nodes) {
-        const own = overrides[node.id];
-        if (own === undefined || !Number.isFinite(own.x) || !Number.isFinite(own.y)) continue;
-        needW = Math.max(needW, Math.max(0, own.x) + NODE_WIDTH + FRAME_PAD);
-        needH = Math.max(needH, Math.max(TURN_HEADER, own.y) + NODE_HEIGHT + FRAME_PAD);
-      }
-      return { turn, forest, autoW, needW, needH };
+      const needH = forest === null ? COLLAPSED_TURN_HEIGHT : TURN_HEADER + forest.height + FRAME_PAD;
+      return { turn, forest, autoW, needH };
     });
-    // Automatic positions are centred on the automatic width, so a dragged node that widens a
-    // frame never moves its neighbours; the frames themselves grow to the widest need.
     const contentW = Math.max(
       NODE_WIDTH,
       looseForest.width,
       ...turnPlans.map((each) => each.autoW - 2 * FRAME_PAD),
       COLLAPSED_SESSION_WIDTH - 2 * FRAME_PAD,
     );
-    const frameW = Math.max(contentW, ...turnPlans.map((each) => each.needW - 2 * FRAME_PAD));
-    const innerMin = { x: 0, y: SESSION_HEADER };
+    const frameW = contentW;
     const children: LayoutBox[] = [];
     let cursorY = SESSION_HEADER;
     let right = FRAME_PAD + contentW;
     let bottom = SESSION_HEADER;
 
     if (session.main !== null) {
-      const at = overridden(overrides, session.main.id, { x: FRAME_PAD + (contentW - NODE_WIDTH) / 2, y: cursorY }, innerMin);
+      const at = { x: FRAME_PAD + (contentW - NODE_WIDTH) / 2, y: cursorY };
       children.push({ id: session.main.id, kind: 'node', parent: sessionId, ...at, width: NODE_WIDTH, height: NODE_HEIGHT, collapsed: false });
       right = Math.max(right, at.x + NODE_WIDTH);
       bottom = Math.max(bottom, at.y + NODE_HEIGHT);
@@ -508,7 +486,7 @@ export function layoutGraph(graph: TaskGraph, state: CollapseState, overrides: O
       const left = FRAME_PAD + (contentW - looseForest.width) / 2;
       for (const node of session.loose) {
         const auto = looseForest.positions.get(node.id) ?? { x: 0, y: 0 };
-        const at = overridden(overrides, node.id, { x: left + auto.x, y: cursorY + auto.y }, innerMin);
+        const at = { x: left + auto.x, y: cursorY + auto.y };
         children.push({ id: node.id, kind: 'node', parent: sessionId, ...at, width: NODE_WIDTH, height: NODE_HEIGHT, collapsed: view.hiddenBelow.has(node.id) });
         right = Math.max(right, at.x + NODE_WIDTH);
         bottom = Math.max(bottom, at.y + NODE_HEIGHT);
@@ -524,7 +502,7 @@ export function layoutGraph(graph: TaskGraph, state: CollapseState, overrides: O
         const left = FRAME_PAD + (contentW - plan.forest.width) / 2;
         for (const node of plan.turn.nodes) {
           const auto = plan.forest.positions.get(node.id) ?? { x: 0, y: 0 };
-          const at = overridden(overrides, node.id, { x: left + auto.x, y: TURN_HEADER + auto.y }, { x: 0, y: TURN_HEADER });
+          const at = { x: left + auto.x, y: TURN_HEADER + auto.y };
           children.push({ id: node.id, kind: 'node', parent: plan.turn.group.id, ...at, width: NODE_WIDTH, height: NODE_HEIGHT, collapsed: view.hiddenBelow.has(node.id) });
         }
       }
@@ -535,7 +513,7 @@ export function layoutGraph(graph: TaskGraph, state: CollapseState, overrides: O
 
     const sessionW = right + FRAME_PAD;
     const sessionH = bottom + FRAME_PAD;
-    const at = overridden(overrides, sessionId, { x: cursorX, y: 0 }, { x: Number.NEGATIVE_INFINITY, y: Number.NEGATIVE_INFINITY });
+    const at = { x: cursorX, y: 0 };
     boxes.push({ id: sessionId, kind: 'session', parent: null, ...at, width: sessionW, height: sessionH, collapsed: false });
     boxes.push(...children);
     cursorX += sessionW + SESSION_GAP;
