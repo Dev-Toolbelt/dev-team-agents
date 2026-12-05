@@ -28,6 +28,7 @@ Each branch takes the next free ADR number from its own tree. When another branc
 - Check the number before creating an ADR (`skills/shared/adr/SKILL.md` § Check Before Creating). That check does not see an unmerged branch, so it does not prevent a collision.
 - A collision can stay hidden until the rebase. Two ADRs with different file names under one number do not conflict as files, so git keeps both. Only the shared index row conflicts. Check the file list after the rebase, not only the conflicts (`ls docs/development/adrs/`, then `bash scripts/index-lint.sh`).
 - The same "both sides added lines" conflict repeats on each replayed commit of a long rebase in the ADR index, the wiki index's "Last entries added" line and the top of CHANGELOG `[Unreleased]`. Keep both sides, with index rows in number order. After renaming a row, grep the old name, because a resolved conflict can leave the old row behind as a duplicate that points at a missing file.
+- An ADR number can be held by an uncommitted ADR file in another worktree, which no branch or log shows. When picking the free number, list `docs/development/adrs/` in every linked worktree (`git worktree list`), including `.claude/worktrees/*`, not only the branch tips.
 
 ## References
 - `skills/shared/adr/SKILL.md` § File Location, § ADR Index
