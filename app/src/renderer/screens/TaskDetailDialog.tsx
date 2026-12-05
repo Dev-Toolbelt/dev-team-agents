@@ -6,7 +6,7 @@ import { Dialog, DialogBody, DialogContent, DialogHeader, DialogTitle } from '@/
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { useT } from '../i18n/LanguageProvider.js';
 import type { MessageKey } from '../../shared/i18n/index.js';
-import { costLabel, nodeTokensLabel } from '../canvasModel.js';
+import { costLabel, displayedCost, nodeTokensLabel } from '../canvasModel.js';
 import {
   cardKey,
   formatDateTime,
@@ -314,7 +314,7 @@ function Usage({ node }: { node: GraphNode }) {
             {nodeTokensLabel(node, t)}
           </Badge>
         </Row>
-        <Row label={t('board.detail.estimate')}>{costLabel(node.kind === 'main' ? (node.subtree_cost ?? node.cost) : node.cost, t)}</Row>
+        <Row label={t('board.detail.estimate')}>{costLabel(displayedCost(node), t)}</Row>
       </dl>
       {node.model_costs !== undefined && node.model_costs.length > 0 ? <ModelCostTable entries={node.model_costs} /> : null}
     </div>

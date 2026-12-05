@@ -40,6 +40,7 @@ import {
   sessionOf,
   statusTone,
   formatTokens,
+  displayedCost,
   traceProblems,
   type CollapseChoices,
   type CollapseLevel,
@@ -609,7 +610,7 @@ function NodeDetail({
             {nodeTokensLabel(node, t)}
           </Badge>
         </DetailRow>
-        <DetailRow label={t('board.detail.estimate')}>{costLabel(node.kind === 'main' ? node.subtree_cost ?? node.cost : node.cost, t)}</DetailRow>
+        <DetailRow label={t('board.detail.estimate')}>{costLabel(displayedCost(node), t)}</DetailRow>
         {elapsed !== null ? <DetailRow label={status.tone === 'running' ? t('board.detail.runningFor') : t('board.detail.took')}>{formatDuration(elapsed)}</DetailRow> : null}
         {node.started_at !== null ? <DetailRow label={t('board.detail.started')}>{formatDateTime(node.started_at)}</DetailRow> : null}
         {node.ended_at !== null ? <DetailRow label={t('board.detail.finished')}>{formatDateTime(node.ended_at)}</DetailRow> : null}

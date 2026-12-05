@@ -347,6 +347,18 @@ describe('Board — opening a card', () => {
     expect(bridge.openTaskLink).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it('[spec:task-board#30] does not open the dialog on Enter from the PR, issue or worktree controls', async () => {
+    const { user } = await openKanban();
+    const card = cardOf('Build the cart API');
+
+    for (const name of ['Open pull request #42 in browser', 'Open issue PROJ-12 in browser', /^Worktree: /]) {
+      act(() => within(card).getByRole('button', { name }).focus());
+      await user.keyboard('{Enter}');
+    }
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });
 
 describe('Board — the task details dialog', () => {
@@ -453,6 +465,17 @@ describe('Board — the task details dialog', () => {
     harness.push(boardFeed({ projects: [project()].map((each) => ({ ...each, sessions: each.sessions.map((s) => ({ ...s, tasks: s.tasks.filter((task) => task.key !== 'plain') })) })) }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('[spec:task-board#30] stays open when the task moves to another column', async () => {
+    const harness = await openKanban();
+    await open('Build the cart API', harness);
+    const moved = project([], [agentTask({ status: 'completed', column: 'in_review' })]);
+
+    harness.push(boardFeed({ projects: [moved] }));
+
+    await waitFor(() => expect(document.querySelector('[data-card="s1:t4"]')?.closest('section')?.querySelector('h4')?.textContent).toMatch(/in review/i));
+    expect(screen.getByRole('dialog', { name: 'Build the cart API' })).toBeInTheDocument();
   });
 
   it('[spec:task-board#30] follows a live update of the open task', async () => {

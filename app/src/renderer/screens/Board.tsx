@@ -49,7 +49,7 @@ import { NO_TABS, closeTab, moveTab, openTab, pruneTabs, type BoardTabs as TabsS
 import { BoardTabs, panelId, tabId } from './BoardTabs.js';
 import type { BoardCardRef } from './Canvas.js';
 import { useTaskGraph } from '../useTaskGraph.js';
-import { costLabel, nodeTokensLabel } from '../canvasModel.js';
+import { costLabel, displayedCost, nodeTokensLabel } from '../canvasModel.js';
 import {
   PERIODS,
   basename,
@@ -1264,7 +1264,7 @@ const TaskCard = memo(function TaskCard({
       <article
         aria-labelledby={contentId}
         data-card={cardKey(session.session_id, task.key)}
-        className="relative cursor-pointer space-y-3 rounded-md border bg-card p-4 text-sm text-card-foreground shadow-xs outline-hidden transition-[border-color,box-shadow] hover:border-primary/50 hover:shadow-md focus:ring-[3px] focus:ring-ring/50"
+        className="relative cursor-pointer space-y-3 rounded-md border bg-card p-4 text-sm text-card-foreground shadow-xs outline-hidden transition-[border-color,box-shadow] hover:border-primary/50 hover:shadow-md"
       >
         {node !== undefined ? (
           <div className={`${ABOVE_TITLE} flex flex-wrap items-center gap-2 text-xs text-muted-foreground`}>
@@ -1279,7 +1279,7 @@ const TaskCard = memo(function TaskCard({
               <span className="inline-flex items-center gap-1 tabular-nums">
                 <CircleDollarSign className="size-3.5" aria-hidden="true" />
                 <span className="sr-only">{t('board.card.costSr')}</span>
-                {costLabel(node.kind === 'main' ? (node.subtree_cost ?? node.cost) : node.cost, t)}
+                {costLabel(displayedCost(node), t)}
               </span>
             </Hint>
           </div>

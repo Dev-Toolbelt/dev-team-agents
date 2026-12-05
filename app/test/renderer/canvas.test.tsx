@@ -105,6 +105,39 @@ async function chooseLevel(user: ReturnType<typeof userEvent.setup>, label: stri
   await user.click(await screen.findByRole('menuitemradio', { name: label }));
 }
 
+describe('Canvas view — the shared graph subscription', () => {
+  it('keeps one subscription and one fetch across mode switches, and drops it when inactive', async () => {
+    const user = userEvent.setup();
+    const unsubscribe = vi.fn();
+    const bridge = fakeBridge({
+      taskBoard: vi.fn(() => Promise.resolve(feed([]))),
+      onTaskBoard: vi.fn(() => () => undefined),
+      taskGraph: vi.fn(() => Promise.resolve({ ok: true as const, graph: sampleGraph() })),
+      onTaskGraph: vi.fn(() => unsubscribe),
+    });
+    installBridge(bridge);
+    const view = render(<Board clock={clock} active />);
+    const list = await screen.findByRole('list', { name: 'Projects with tasks' });
+    await user.click(within(list).getByText('storefront').closest('button')!);
+    const modes = await screen.findByRole('group', { name: 'View' });
+    await waitFor(() => expect(bridge.taskGraph).toHaveBeenCalledTimes(1));
+
+    await user.click(within(modes).getByRole('button', { name: 'Canvas' }));
+    await screen.findByRole('toolbar', { name: 'Canvas controls' }, { timeout: 5_000 });
+    await user.click(within(modes).getByRole('button', { name: 'Board' }));
+    await user.click(within(modes).getByRole('button', { name: 'Canvas' }));
+
+    expect(bridge.onTaskGraph).toHaveBeenCalledTimes(1);
+    expect(bridge.taskGraph).toHaveBeenCalledTimes(1);
+    expect(unsubscribe).not.toHaveBeenCalled();
+
+    view.rerender(<Board clock={clock} active={false} />);
+
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(bridge.onTaskGraph).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Canvas view', () => {
   it('[spec:canvas-view#S1] switches a project tab between its board and its canvas, keeping both mounted', async () => {
     const user = userEvent.setup();

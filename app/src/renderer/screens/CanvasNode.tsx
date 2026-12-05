@@ -11,6 +11,7 @@ import {
   costLabel,
   elapsedSeconds,
   nodeDescription,
+  displayedCost,
   nodeTokensLabel,
   roleFamily,
   statusTone,
@@ -126,7 +127,7 @@ function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
         ? t(spawned === 1 ? 'board.node.coordinatingOne' : 'board.node.coordinatingMany', { count: spawned })
         : t('board.node.noAgents')
       : nodeDescription(node);
-  const displayedCost = node.kind === 'main' ? node.subtree_cost ?? node.cost : node.cost;
+  const shownCost = displayedCost(node);
   return (
     <div
       data-status={status.tone}
@@ -205,7 +206,7 @@ function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
           <span className="sr-only">{t('board.node.tokensSr')}</span>
           {nodeTokensLabel(node, t)}
         </span>
-        <span className="shrink-0 whitespace-nowrap tabular-nums" title={t('board.node.listRate')}>{costLabel(displayedCost, t)}</span>
+        <span className="shrink-0 whitespace-nowrap tabular-nums" title={t('board.node.listRate')}>{costLabel(shownCost, t)}</span>
         {heat !== null ? <span className="sr-only">{', ' + t(HEAT_LABEL[heat])}</span> : null}
         {status.tone === 'running' ? <RunningElapsed node={node} /> : <Elapsed node={node} now={0} />}
         {node.findings !== null && node.findings > 0 ? (

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   NODE_WIDTH,
   defaultCollapsed,
+  displayedCost,
   effectiveCollapsed,
   explicitlyExpanded,
   filterGraphByPeriod,
@@ -20,6 +21,7 @@ import {
   nodeDescription,
   nodeTitle,
   nodeTokensLabel,
+  orderModelCosts,
   outlineTree,
   revealPlan,
   roleFamily,
@@ -378,5 +380,48 @@ describe('nodeDescription', () => {
     expect(nodeDescription(node('software-architect', 'software-architect:'))).toBe('software-architect:');
     expect(nodeDescription(node('software-architect', '   '))).toBeNull();
     expect(nodeDescription(node('software-architect', null))).toBeNull();
+  });
+});
+
+describe('displayedCost', () => {
+  const priced = (usd: string) => ({ known_usd: usd, state: 'known' as const, priced_tokens: 1, total_tokens: 1, basis: 'snapshot' as const, source: 'fixture', as_of: '2026-12-02' });
+  const node = (kind: 'main' | 'agent', own: string, subtree?: string) =>
+    ({ kind, cost: priced(own), ...(subtree === undefined ? {} : { subtree_cost: priced(subtree) }) }) as unknown as Parameters<typeof displayedCost>[0];
+
+  it('uses the subtree cost of a main node', () => {
+    expect(displayedCost(node('main', '0.1', '2'))?.known_usd).toBe('2');
+  });
+
+  it('falls back to its own cost when a main node has no subtree cost', () => {
+    expect(displayedCost(node('main', '0.1'))?.known_usd).toBe('0.1');
+  });
+
+  it('uses the own cost of any other node, even with a subtree cost', () => {
+    expect(displayedCost(node('agent', '0.5', '9'))?.known_usd).toBe('0.5');
+  });
+});
+
+describe('orderModelCosts', () => {
+  const entry = (model: string, usd: string | null, state: 'known' | 'unknown' = 'known') =>
+    ({ provider: 'anthropic', model, known_usd: usd, state, priced_tokens: 1, total_tokens: 1, basis: 'snapshot', source: 'fixture', as_of: '2026-12-02' }) as const;
+
+  it('orders highest list-rate first and keeps ties in the given order', () => {
+    const rows = [entry('a', '1'), entry('b', '5'), entry('c', '1')];
+
+    expect(orderModelCosts(rows).map((each) => each.model)).toEqual(['b', 'a', 'c']);
+  });
+
+  it('puts unknown and unusable amounts last, stable', () => {
+    const rows = [entry('u1', null, 'unknown'), entry('p', '0.01'), entry('nan', 'abc'), entry('u2', '9', 'unknown')];
+
+    expect(orderModelCosts(rows).map((each) => each.model)).toEqual(['p', 'u1', 'nan', 'u2']);
+  });
+
+  it('does not mutate its input', () => {
+    const rows = [entry('a', '1'), entry('b', '2')];
+
+    orderModelCosts(rows);
+
+    expect(rows.map((each) => each.model)).toEqual(['a', 'b']);
   });
 });

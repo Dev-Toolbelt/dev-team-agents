@@ -78,10 +78,13 @@ describe('ModelCostTable [spec:canvas-view#S26]', () => {
     expect(bodyRows().map((cells) => cells[0])).toEqual(['anthropic/priced', 'anthropic/unknown-1', 'anthropic/unknown-2']);
   });
 
-  it('counts one call when the CLI predates grouping', () => {
+  it('shows an empty value, never an invented count, when the CLI predates grouping', () => {
     render(<ModelCostTable entries={[entry('old')]} />);
 
-    expect(bodyRows()[0]![1]).toBe('1');
+    const cell = within(screen.getByRole('table')).getAllByRole('cell')[1]!;
+    expect(within(cell).getByText('-')).toHaveAttribute('aria-hidden', 'true');
+    expect(within(cell).getByText('None')).toHaveClass('sr-only');
+    expect(cell.textContent).not.toContain('1');
   });
 
   it('never renders an unknown price as $0', () => {

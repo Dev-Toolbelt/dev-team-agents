@@ -8,7 +8,7 @@
  * tidy tree with depth along y, siblings ordered by (started_at, id). Positions of a frame's
  * children are relative to that frame, which is what React Flow expects of child nodes.
  */
-import type { CostEstimate, GraphEdge, GraphGroup, GraphNode, GraphNodeKind, GraphNodeStatus, GraphPromptOrigin, TaskGraph } from '../shared/api.js';
+import type { CostEstimate, GraphEdge, GraphGroup, GraphNode, GraphNodeKind, GraphNodeStatus, GraphPromptOrigin, ModelCost, TaskGraph } from '../shared/api.js';
 import { createTranslator, type MessageKey, type Translate } from '../shared/i18n/index.js';
 import { formatNumber, formatUsd, regionalLocale } from './i18n/format.js';
 
@@ -864,4 +864,29 @@ export function outlineTree(graph: TaskGraph, index: GraphIndex = indexGraph(gra
       children,
     };
   });
+}
+
+/** The cost a node shows: a main agent includes its sub-agents, every other node its own. */
+export function displayedCost(node: GraphNode): CostEstimate | undefined {
+  return node.kind === 'main' ? (node.subtree_cost ?? node.cost) : node.cost;
+}
+
+/** The list-rate figure to order by; null when the entry has no usable amount. */
+function knownAmount(entry: ModelCost): number | null {
+  if (entry.state === 'unknown' || entry.known_usd === null) return null;
+  const value = Number(entry.known_usd);
+  return Number.isFinite(value) ? value : null;
+}
+
+/** Model usage rows, highest list-rate first and unknown last; ties keep the given order. */
+export function orderModelCosts(entries: readonly ModelCost[]): ModelCost[] {
+  return entries
+    .map((entry, index) => ({ entry, index, amount: knownAmount(entry) }))
+    .sort((a, b) => {
+      if (a.amount === null && b.amount === null) return a.index - b.index;
+      if (a.amount === null) return 1;
+      if (b.amount === null) return -1;
+      return b.amount - a.amount || a.index - b.index;
+    })
+    .map((each) => each.entry);
 }
