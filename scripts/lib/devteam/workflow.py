@@ -1029,9 +1029,10 @@ def _step_view(record_step):
 
 
 def _hash_file(path):
+    """sha256 of a regular file; ``special`` for any other type (a FIFO would block the open)."""
     try:
-        if paths.is_link(path):
-            return "link:" + paths.read_link(path)
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return "special"
         digest = hashlib.sha256()
         with open(path, "rb") as stream:
             for chunk in iter(lambda: stream.read(65536), b""):
@@ -1041,31 +1042,189 @@ def _hash_file(path):
         return "unreadable"
 
 
+#: Key of the marker `snapshot_protected` puts in every snapshot. No project-relative path can be
+#: it (every protected path is a named file or lives under a named folder), and drift never lists it.
+SNAPSHOT_VERSION_KEY = "_snapshot_version"
+#: 2: every link value is ``link:<target>|<suffix>``, and a link resolving inside the project is
+#: hashed by its target's content too.
+SNAPSHOT_VERSION = "2"
+#: One walk behind a link stops at this many files or bytes and records ``|too-large``, which is
+#: always drift: a step cannot hide an edit in a tree too big to hash.
+LINK_WALK_MAX_FILES = 5000
+LINK_WALK_MAX_BYTES = 256 * 1024 * 1024
+_SHA_SUFFIX = re.compile(r"sha256:[0-9a-f]{64}")
+_FIXED_SUFFIXES = ("unreadable", "dir", "missing", "too-large", "special")
+_TOO_LARGE = "|too-large"
+
+
+def _is_suffix(token):
+    return token in _FIXED_SUFFIXES or token.startswith("outside:") or bool(_SHA_SUFFIX.fullmatch(token))
+
+
+def split_link_value(value):
+    """``(target, suffix)`` of a ``link:`` value, or ``None`` for any other value.
+
+    The suffix is the single token after the last ``|`` (``sha256:<hex>``, ``unreadable``,
+    ``outside:<realpath>``, ``dir``, ``missing``, ``too-large``, ``special``); a target may itself hold a ``|``
+    and never changes where the suffix starts. A value of a baseline taken before snapshot v2 has
+    no suffix: ``(target, None)``.
+    """
+    if not isinstance(value, str) or not value.startswith("link:"):
+        return None
+    body = value[len("link:"):]
+    head, sep, tail = body.rpartition("|")
+    if sep and _is_suffix(tail):
+        return head, tail
+    return body, None
+
+
+class _Budget:
+    def __init__(self):
+        self.files = 0
+        self.size = 0
+        self.over = False
+
+    def add(self, path):
+        self.files += 1
+        try:
+            self.size += os.lstat(path).st_size
+        except OSError:
+            pass
+        return self.charge(0)
+
+    def charge(self, size):
+        """Count ``size`` bytes (a link's target is hashed in full, whatever the link weighs)."""
+        self.size += size
+        self.over = self.over or self.files > LINK_WALK_MAX_FILES or self.size > LINK_WALK_MAX_BYTES
+        return not self.over
+
+
+def _record_protected(root_real, path, rel, state, visited, budget=None):
+    """Record ``path`` (a file or a link) under ``rel``; walk a linked in-project directory."""
+    if not paths.is_link(path):
+        state[rel] = _hash_file(path)
+        return
+    try:
+        value = "link:" + paths.read_link(path)
+    except OSError:
+        state[rel] = "unreadable"
+        return
+    real = paths.realpath_normalized(path)
+    walk = False
+    if not paths.is_inside(real, root_real):
+        value += "|outside:" + str(real)
+    elif os.path.isfile(real):
+        try:
+            charged = budget is None or budget.charge(os.stat(real).st_size)
+        except OSError:
+            charged = True
+        if not charged:
+            value += _TOO_LARGE
+        else:
+            digest = _hash_file(real)
+            value += "|unreadable" if digest == "unreadable" else (
+                "|special" if digest == "special" else "|sha256:" + digest)
+    elif os.path.isdir(real):
+        value += "|dir"
+        walk = True
+    elif os.path.exists(real):
+        value += "|special"
+    else:
+        value += "|missing"
+    state[rel] = value
+    # A directory is walked once: `visited` also ends a link that points at its own ancestor.
+    if not walk or str(real) in visited:
+        return
+    budget = budget or _Budget()
+    if not _walk_protected_dir(root_real, str(real), rel, state, visited, budget):
+        state[rel] = value.rpartition("|")[0] + _TOO_LARGE
+
+
+def _walk_protected_dir(root_real, folder_path, rel, state, visited, budget=None):
+    """Record every file under ``folder_path`` keyed ``rel/...``; a link inside goes back through
+    `_record_protected`, so a linked in-project directory is walked and any other link is a leaf.
+    False when ``budget`` ran out."""
+    visited.add(str(paths.realpath_normalized(folder_path)))
+    for folder, dirs, files in os.walk(folder_path, followlinks=False):
+        linked = [d for d in dirs if paths.is_link(os.path.join(folder, d))]
+        dirs[:] = sorted(d for d in dirs if d not in linked)
+        for name in sorted(files + linked):
+            path = os.path.join(folder, name)
+            if budget is not None and not budget.add(path):
+                return False
+            sub = os.path.relpath(path, folder_path).replace(os.sep, "/")
+            _record_protected(root_real, path, rel + "/" + sub, state, visited, budget)
+            if budget is not None and budget.over:
+                return False
+    return True
+
+
 def snapshot_protected(root):
-    """``{project-relative path: sha256 | None}`` over ``PROTECTED_PATHS``; None means absent."""
+    """``{project-relative path: value}`` over ``PROTECTED_PATHS``, plus ``_snapshot_version``.
+
+    A value is the file's sha256, ``None`` for an absent path, ``"unreadable"``, or for a link
+    ``"link:<target>|<suffix>"`` (see `split_link_value`). A link that resolves inside the project
+    is followed by content: a file target adds ``sha256:<hex>`` (or ``unreadable``), a directory
+    target adds ``dir`` and is walked, its files recorded under the path as the project sees it
+    (``.claude/rules/x.md``), so an edit through ``CLAUDE.md -> AGENTS.md`` or
+    ``.claude/rules -> docs/rules`` is drift. A link that resolves outside the project (the core
+    store) records its resolved path as ``outside:<realpath>`` and is never followed. A walk behind
+    a link past ``LINK_WALK_MAX_FILES`` / ``LINK_WALK_MAX_BYTES`` records ``too-large``.
+    """
     root = str(root)
-    state = {}
+    root_real = paths.realpath_normalized(root)
+    state = {SNAPSHOT_VERSION_KEY: SNAPSHOT_VERSION}
+    visited = set()
     for entry in PROTECTED_PATHS:
         full = os.path.join(root, *entry.rstrip("/").split("/"))
-        if entry.endswith("/"):
+        key = entry.rstrip("/")
+        if not os.path.lexists(full):
+            state[key] = None
+        elif entry.endswith("/") and os.path.isdir(full) and not paths.is_link(full):
+            _walk_protected_dir(root_real, full, key, state, visited)
+        else:
             # `paths.is_link` also sees an NTFS junction, which `os.path.islink` does not
             # (ADR-0069): a link-mode bind on Windows must not be walked into the store.
-            if not os.path.isdir(full) or paths.is_link(full):
-                state[entry.rstrip("/")] = None if not os.path.lexists(full) else _hash_file(full)
-                continue
-            for folder, dirs, files in os.walk(full, followlinks=False):
-                linked = [d for d in dirs if paths.is_link(os.path.join(folder, d))]
-                dirs[:] = sorted(d for d in dirs if d not in linked)
-                for name in sorted(files + linked):
-                    path = os.path.join(folder, name)
-                    state[os.path.relpath(path, root).replace(os.sep, "/")] = _hash_file(path)
-        else:
-            state[entry] = _hash_file(full) if os.path.lexists(full) else None
+            _record_protected(root_real, full, key, state, visited)
     return state
 
 
+def _same_link(was, now):
+    """An old ``link:X`` against a new value for the same target ``X`` and a valid suffix."""
+    old, new = split_link_value(was), split_link_value(now)
+    return (old is not None and new is not None and old[1] is None and new[1] not in (None, "special")
+            and old[0] == new[0])
+
+
 def changed_protected(before, after):
-    return sorted(path for path in set(before) | set(after) if before.get(path) != after.get(path))
+    """Sorted paths whose value differs; the version marker is never listed.
+
+    A path whose new value is ``|too-large`` is always listed. A baseline without the marker was
+    taken before links were followed by content, so it keeps its own guarantee: ``link:X`` matches
+    a new value for the same target ``X`` with any suffix, and keys that exist only because a
+    linked directory is now walked (a path under a ``link:`` entry of the baseline) are ignored.
+    """
+    old = SNAPSHOT_VERSION_KEY not in before
+    links = [k for k, v in before.items() if split_link_value(v) is not None] if old else []
+    changed = []
+    for path in set(before) | set(after):
+        if path == SNAPSHOT_VERSION_KEY:
+            continue
+        was, now = before.get(path), after.get(path)
+        split = split_link_value(now)
+        if split is not None and split[1] == "too-large":
+            changed.append(path)
+            continue
+        if was == now:
+            continue
+        if old:
+            if _same_link(was, now):
+                continue
+            appeared = path not in before and (split or (now,))[-1] != "special"
+            if appeared and any(path.startswith(k + "/") for k in links):
+                continue
+        changed.append(path)
+    return sorted(changed)
 
 
 def run_lock_name(root):
