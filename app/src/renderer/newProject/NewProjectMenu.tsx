@@ -31,6 +31,7 @@ export function NewProjectMenu({
       <Hint content={reason}>
         <Button
           size="sm"
+          variant="outline"
           aria-disabled="true"
           aria-label={`${COPY.menu.button}: ${reason ?? ''}`}
           data-new-project-trigger=""
@@ -48,7 +49,7 @@ export function NewProjectMenu({
     <DropdownMenu>
       <Hint content={COPY.menu.tooltip}>
         <DropdownMenuTrigger asChild>
-          <Button size="sm" data-new-project-trigger="">
+          <Button size="sm" variant="outline" data-new-project-trigger="">
             <Plus aria-hidden="true" />
             {COPY.menu.button}
             <ChevronDown aria-hidden="true" />
