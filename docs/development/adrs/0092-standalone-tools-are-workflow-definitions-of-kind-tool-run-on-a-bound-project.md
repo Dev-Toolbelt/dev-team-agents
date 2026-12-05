@@ -1,7 +1,7 @@
 # ADR-0092: Standalone tools are workflow definitions of kind tool, run in a bound project or in a registry-free run folder, with their own run record
 
-**Date:** 2026-12-04 (amended 2026-12-05)  
-**Status:** Proposed  
+**Date:** 2026-12-04 (amended and accepted 2026-12-05)  
+**Status:** Accepted  
 **Deciders:** project maintainer, software-architect  
 **Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/workflows/*.json`, `scripts/lib/devteam/bind.py`, `scripts/lib/devteam/inputs.py`, `app/src/renderer/tools/**`, `app/src/renderer/newProject/tool*.ts`, `app/src/main/workflowIpc.ts`, `app/src/main/workflowSupervisor.ts`
 
@@ -60,7 +60,8 @@ constraints:
    links, hooks, plugin MCP and instructions), so provider parity comes from the code that already
    has it. It writes `project.json`, the bind manifest and machine-local state, and never the
    registry, a `.gitignore` or exclude block, a credentials starter or helper tools. It runs again at
-   every start and resume, so a folder whose core version was collected still runs. Because no
+   every start and resume, so the provider's files are in place whenever a step runs; a resume after
+   a core update fails its first step on the protected-files check (see Consequences). Because no
    registry reader is changed, none of them can list the folder; no filter has to be kept in step
    across them. A folder is a run folder when its real path is two levels below
    `tool_outputs_dir()` and holds `project.json`; `workflow.is_workspace` is that one answer. A run
@@ -138,7 +139,12 @@ User decisions (2026-12-04, 2026-12-05):
   entry; a future reader that walks that directory instead of the registry must know about
   workspaces.
 - A failed tool run is not listed by `status --all`; after an app restart it is run again, not
-  resumed from a list.
+  resumed from a list. The app recognises a run folder only from a `run` line it read in the same
+  session, so a standalone run cannot be resumed from the app after a restart.
+- Resuming a run folder after a devteam core update re-points its provider files, which the run's
+  protected-files baseline reads as changed: the first resumed step fails and the tool is started
+  again in a new folder. Re-taking the baseline after a workspace preparation (those files are the
+  CLI's own) would lift this; it is left for a later change.
 - In a project, the tool's input intake adds `client-inputs/` to `.gitignore`, a visible change in an
   existing project.
 
