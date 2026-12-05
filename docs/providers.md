@@ -84,8 +84,9 @@ The layout preview gate ([ADR-0093](development/adrs/0093-layout-changes-are-pre
 | claude | `Artifact` tool, private Artifact page | the account exposes the Artifact tool | Claude Code tool list |
 | codex | built-in `image_gen`, mockup image | the bundled `imagegen` skill's default mode, no API key | [skills.sh/openai/codex/imagegen](https://skills.sh/openai/codex/imagegen); [third-party write-up](https://codex.danielvaughan.com/2026/04/27/codex-cli-image-generation-gpt-image-2-visual-development-workflows/) (not an official OpenAI changelog) |
 | opencode | `generate_image` (experimental), mockup image | only when a connected provider has an image model | [opencode.ai/docs/tools](https://opencode.ai/docs/tools) |
+| all | local HTML preview: a self-contained file (no scripts, no external URLs) in `docs/design/previews/<slug>.html`, opened in a local browser | a browser can be opened on this machine; nothing leaves the machine | ADR-0093; [`interaction-patterns`](../skills/shared/interaction-patterns/SKILL.md) § Layout Preview Gate |
 
-The harness's default opencode tier models are text models, so on opencode the normal flow (no preview) is the usual result.
+The surfaces are tried in this order: the `Artifact` tool, then an image tool, then the local HTML preview. The normal flow runs only when none of them is possible, for example when no browser can be opened. The harness's default opencode tier models are text models, so on opencode the local HTML preview is the usual result.
 
 Checked 2026-12-05. The gate reads the live tool list on each run, so a stale row changes only which surface is picked. The rule and its surfaces live in [`skills/shared/interaction-patterns/SKILL.md`](../skills/shared/interaction-patterns/SKILL.md) § Layout Preview Gate.
 
