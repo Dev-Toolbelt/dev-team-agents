@@ -47,7 +47,12 @@ quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it. ``pre-tool`` 
       ``>`` that writes anywhere else is refused, and so is a search for the bare ``autopilot-`` prefix or a
       ``*run*`` glob with one. Not caught (best effort): a ``cd`` into the
       records in one call and a relative write in a later one.
-2. While a run is active for the session: a question tool; a shell command that names one of
+2. While a run is active, whatever the session: ``devteam autopilot wait`` from another session than the run's
+   or from a sub-agent (the payload carries ``agent_id`` or an opencode ``parent_id``; ``agent_type`` alone does not count); the
+   signal lets the run's own main session end a turn, so nobody else may record it. Where a provider's
+   payload carries none of those fields the call cannot be told from the main session's (``wait`` is then
+   bound to the session id alone).
+3. While a run is active for the session: a question tool; a shell command that names one of
    ``SHAPE_WORDS`` (or ``EXTRA_SHAPES``), except ONE simple call of an in-run ``devteam autopilot``
    leaf or of ``devteam backlog claim|release|prime|ready``; a git, gh, package or deploy command with a
    substitution (``$(``, a backtick, ``${``); a ``git config``/``git -c`` write of a remote, branch
@@ -98,6 +103,16 @@ SHAPE_REASON = (
     "§ Decision Policy). If the word is only text (a commit message, a search), write the message to a file "
     "and use `git commit -F <file>`, or use the Grep and Read tools."
 )
+WAIT_REASON = (
+    "[DEVTEAM:AUTOPILOT] Refused: `devteam autopilot wait` {why}. Only the session the run belongs to signals that its "
+    "turn waits; a sub-agent reports its result instead and the main session decides (skills/shared/autopilot/SKILL.md "
+    "§ Waiting)."
+)
+#: Payload fields that mark a call as a sub-agent's: Claude Code and Codex ``agent_id`` (Codex keeps the parent's
+#: ``session_id``), opencode ``parent_id`` on a child session. ``agent_type`` alone is not a mark: a main session
+#: started under ``--agent`` or a default agent (``orchestrator_default``) carries it in every payload.
+SUBAGENT_FIELDS = ("agent_id", "agentId", "parent_id")
+_NAMES_WAIT = re.compile(r"(?<![\w-])wait(?![\w-])", re.I)
 GENERIC_REASON = (
     "Class C: this call could not be checked during the autopilot run, so it was denied. Park this work with "
     "devteam autopilot park and continue with independent work (skills/shared/autopilot/SKILL.md § Decision Policy)."
@@ -157,10 +172,10 @@ _CHAIN = re.compile(r"[;&|`\n<>()]|\$\(")
 #: The `devteam autopilot` subcommands an agent may run; anything else after `autopilot` (a hook-only verb,
 #: a variable, nothing) is refused always.
 AGENT_SUBCOMMANDS = ("start", "resume", "status", "defer", "note", "step", "park", "end", "push", "merge", "draft-pr",
-                     "report", "list", "show", "resolve")
+                     "report", "list", "show", "resolve", "wait")
 HOOK_VERBS = ("arm", "pause", "stop-check", "prime")
 #: In-run leaves an agent may call during a run; a single simple call of one passes the word test.
-AGENT_LEAVES = ("push", "merge", "draft-pr", "defer", "note", "step", "park", "end", "status", "report", "list", "show")
+AGENT_LEAVES = ("push", "merge", "draft-pr", "defer", "note", "step", "park", "end", "status", "report", "list", "show", "wait")
 #: The `devteam backlog` leaves a sprint runs during a run (claims and the ready list, steps 4–6 of
 #: commands/sprint.md, and the SessionStart re-prime).
 BACKLOG_LEAVES = ("claim", "release", "prime", "ready")
@@ -413,17 +428,33 @@ def _devteam_args(words):
     return None
 
 
-def _hook_only_cli(args):
-    """Why ``devteam <args>`` runs a hook-only verb, else ``None``."""
-    if any(a.lower().startswith("--from-h") for a in args):
-        return "`defer --from-hook`, which only a hook runs"
+def _autopilot_subs(args):
+    """``(index of an "autopilot" word, its subcommand or "")`` for each one in ``args``, skipping the options
+    between them (``--client-schemas`` takes a value word)."""
     for k, arg in enumerate(args):
         if arg != "autopilot":
             continue
         j = k + 1
         while j < len(args) and args[j].startswith("-"):
             j += 2 if args[j] == "--client-schemas" else 1
-        sub = args[j] if j < len(args) else ""
+        yield k, (args[j] if j < len(args) else "")
+
+
+def _calls_wait(command):
+    """Whether a shell command runs ``devteam autopilot wait`` (the parser the always-on check uses)."""
+    for words in _segments(normalized(command)):
+        words, _via = _program(words)
+        args = _devteam_args(words)
+        if args is not None and any(sub == "wait" for _k, sub in _autopilot_subs(args)):
+            return True
+    return False
+
+
+def _hook_only_cli(args):
+    """Why ``devteam <args>`` runs a hook-only verb, else ``None``."""
+    if any(a.lower().startswith("--from-h") for a in args):
+        return "`defer --from-hook`, which only a hook runs"
+    for k, sub in _autopilot_subs(args):
         if sub in AGENT_SUBCOMMANDS or (not sub and any(a in ("-h", "--help") for a in args[k + 1:])):
             continue
         if sub in HOOK_VERBS:
@@ -860,6 +891,21 @@ def _active_run(root, payload):
     return run
 
 
+def _wait_refusal(root, payload):
+    """Why a shell call running ``devteam autopilot wait`` is refused, else ``None``: the live run is another
+    session's (or the payload names none), or the call is a sub-agent's."""
+    if not any(_calls_wait(c) for c in _commands_of(payload)):
+        return None
+    run = autopilot.status(root)["run"]
+    if run is None or run["status"] != "active":
+        return None
+    if not autopilot._session_of(payload) or autopilot._session_of(payload) != run.get("session_id"):
+        return "from a session other than the run's"
+    if any(autopilot._first(payload, name) for name in SUBAGENT_FIELDS):
+        return "from a sub-agent"
+    return None
+
+
 def _logged(root, payload):
     try:
         entry = autopilot.defer_from_hook(root, payload)["id"] if root else None
@@ -880,6 +926,13 @@ def pre_tool(root, payload):
         if root and _active_run(root, payload) is not None:
             autopilot.defer_from_hook(root, payload)
         return ALWAYS_REASON.format(what=forbidden)
+    if root and kind == "shell":
+        try:
+            why = _wait_refusal(root, payload)
+        except Exception:  # noqa: BLE001 - the run is known to be live only inside; fail closed on a wait call
+            why = "that could not be checked" if any(_NAMES_WAIT.search(normalized(c)) for c in _commands_of(payload)) else None
+        if why:
+            return WAIT_REASON.format(why=why)
     if not root:
         return ""
     run = _active_run(root, payload)

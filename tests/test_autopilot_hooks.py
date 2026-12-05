@@ -398,6 +398,7 @@ class ShellGuardTest(HookCase):
         "rm -f build/out.txt", "git branch --show-current", "pytest tests/test_x.py", "npm test", "git diff main",
         "git merge-base HEAD main", "cargo build --release", "git stash push -m wip", "find . -name '*.pyc' -delete",
         "devteam autopilot push --json", "devteam autopilot merge task/one --json", "devteam autopilot draft-pr --json",
+        "devteam autopilot wait", "devteam autopilot wait --json", "devteam autopilot wait --session abc-123 --json",
         'devteam autopilot defer --kind policy-park --class C --question "Push and merge; or not?" --json',
     )
 
@@ -477,6 +478,81 @@ class ShellGuardTest(HookCase):
                     result = self.run_hook(self.GUARD, _shell(shape, command), provider)
                     self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertTrue(self.entries(run))
+
+    #: What marks a tool call as a sub-agent's, per provider: Claude Code and Codex send `agent_id` / `agent_type`
+    #: (Codex keeps the parent's `session_id`), opencode a child session with a `parent_id`.
+    SUBAGENT_MARKS = {"claude": {"agent_id": "a-1", "agent_type": "Explore"},
+                      "codex": {"agent_id": "a-1", "agent_type": "scratch-writer"},
+                      "opencode": {"parent_id": SESSION}}
+
+    def test_every_provider_has_a_sub_agent_mark(self):
+        self.assertEqual(set(self.SUBAGENT_MARKS), set(providers.ALL_PROVIDERS))
+
+    def test_wait_is_allowed_from_the_runs_main_session_on_every_provider_and_shape(self):
+        run = self.started()
+        for provider, shape in _shapes():
+            for command in ("devteam autopilot wait", "devteam autopilot wait --json", "cd sub && devteam autopilot wait --json"):
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider, cwd=self.root)
+                    self.assertEqual((result.returncode, result.stderr), (0, ""))
+            with self.subTest(shape=shape, case="agent_type only"):
+                # A main session started under an agent (`orchestrator_default`) carries agent_type in every payload.
+                payload = dict(_shell(shape, "devteam autopilot wait --json"), agent_type="orchestrator")
+                result = self.run_hook(self.GUARD, payload, provider, cwd=self.root)
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(self.entries(run), [])
+
+    #: Option-before-subcommand spellings a plain pattern misses: `--client-schemas` takes a separate value word.
+    WAIT_SPELLINGS = ("devteam --client-schemas s.json autopilot wait", "devteam autopilot --client-schemas s.json wait --json")
+
+    def test_wait_spellings_with_an_option_value_are_bound_too_on_every_provider_and_shape(self):
+        self.started()
+        for provider, shape in _shapes():
+            for command in self.WAIT_SPELLINGS:
+                with self.subTest(shape=shape, command=command, case="main"):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider, cwd=self.root)
+                    self.assertEqual((result.returncode, result.stderr), (0, ""))
+                with self.subTest(shape=shape, command=command, case="other session"):
+                    payload = dict(_shell(shape, command), session_id="someone-else", sessionID="someone-else")
+                    result = self.run_hook(self.GUARD, payload, provider, cwd=self.root)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("other than the run's", result.stderr)
+                with self.subTest(shape=shape, command=command, case="sub-agent"):
+                    payload = dict(_shell(shape, command), **self.SUBAGENT_MARKS[provider])
+                    result = self.run_hook(self.GUARD, payload, provider, cwd=self.root)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("from a sub-agent", result.stderr)
+
+    def test_wait_from_another_session_or_without_a_session_is_refused_on_every_provider_and_shape(self):
+        self.started()
+        for provider, shape in _shapes():
+            with self.subTest(shape=shape, case="other session"):
+                payload = dict(_shell(shape, "devteam autopilot wait --json"), session_id="someone-else", sessionID="someone-else")
+                result = self.run_hook(self.GUARD, payload, provider, cwd=self.root)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertTrue(result.stderr.startswith("[DEVTEAM:AUTOPILOT] Refused: `devteam autopilot wait`"), result.stderr)
+                self.assertIn("other than the run's", result.stderr)
+            with self.subTest(shape=shape, case="no session"):
+                payload = {k: v for k, v in _shell(shape, "devteam autopilot wait").items() if k not in ("session_id", "sessionID")}
+                self.assertEqual(self.run_hook(self.GUARD, payload, provider, cwd=self.root).returncode, 2)
+
+    def test_wait_from_a_sub_agent_is_refused_where_the_provider_marks_one(self):
+        self.started()
+        for provider, shape in _shapes():
+            for command in ("devteam autopilot wait", "cd sub && devteam autopilot wait --json"):
+                with self.subTest(shape=shape, command=command):
+                    payload = dict(_shell(shape, command), **self.SUBAGENT_MARKS[provider])
+                    result = self.run_hook(self.GUARD, payload, provider, cwd=self.root)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("from a sub-agent", result.stderr)
+                    ordinary = dict(_shell(shape, "git status"), **self.SUBAGENT_MARKS[provider])
+                    self.assertEqual(self.run_hook(self.GUARD, ordinary, provider, cwd=self.root).returncode, 0)
+
+    def test_wait_is_not_judged_without_a_live_run(self):
+        for provider, shape in _shapes():
+            with self.subTest(shape=shape):
+                payload = dict(_shell(shape, "devteam autopilot wait"), session_id="someone-else", sessionID="someone-else")
+                self.assertEqual(self.run_hook(self.GUARD, payload, provider, cwd=self.root).returncode, 0)
 
     def test_the_probes_are_refused_on_every_provider(self):
         run = self.started()
@@ -793,7 +869,7 @@ class AlwaysOnGuardTest(HookCase):
         "cat {state}/autopilot-runs/armed/x.json", "ls {state}/autopilot-runs", "grep -rn autopilot-runs docs/ | head",
         "devteam autopilot status --json", "devteam autopilot start --plan p.md --command sprint --step a --json",
         "grep -rn autopilot docs/", "python3 -m unittest tests.test_autopilot_cli", "devteam backlog prime --json",
-        "devteam autopilot --help", "devteam autopilot report --json",
+        "devteam autopilot --help", "devteam autopilot report --json", "devteam autopilot wait --json",
     )
 
     def test_a_hook_only_verb_or_a_records_write_is_refused_with_no_run_on_every_provider_and_shape(self):
@@ -1110,6 +1186,21 @@ class StopHookTest(HookCase):
         for provider in providers.ALL_PROVIDERS:
             with self.subTest(provider=provider, state="ended"):
                 self.assertEqual(self.run_hook(self.SCRIPT, self.stop_payload(provider), provider, as_file=True).returncode, 0)
+
+    def test_a_wait_signal_lets_the_stop_through_once_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                if autopilot.status(self.root)["run"]:
+                    autopilot.end(self.root)
+                run = self.started()
+                autopilot.request_wait(self.root, session=SESSION)
+                result = self.run_hook(self.SCRIPT, self.stop_payload(provider), provider, as_file=True)
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+                counters = self.stored(run)["counters"]
+                self.assertEqual((counters["waiting_stops"], counters["continuations"]), (1, 0))
+                self.assertNotIn("wait_requested_at", counters)
+                again = self.run_hook(self.SCRIPT, self.stop_payload(provider), provider, as_file=True)
+                self.assertEqual(again.returncode, 2, again.stderr)
 
     def test_a_waiting_form_that_is_not_a_whole_line_does_not_let_the_stop_through(self):
         # One run, with the no-progress and continuation caps raised: restarting a run between cases made a hook call
