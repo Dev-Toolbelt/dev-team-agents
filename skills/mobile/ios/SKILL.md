@@ -29,6 +29,8 @@ The **design** half lives in `skills/mobile/ios-hig/SKILL.md` (navigation patter
 - Use **TestFlight** for all pre-production builds — never distribute `.ipa` files directly
 - Increment `CFBundleVersion` (build number) for every TestFlight build; increment `CFBundleShortVersionString` only for user-visible releases
 
+→ Load `skills/mobile/ios/references/apple-developer-access.md` when signing in a build tool to Apple, registering a device, or running on a physical device.
+
 ## Native Swift / SwiftUI Standards
 
 - Prefer **SwiftUI** for new screens; use **UIKit** only when SwiftUI cannot achieve the required behavior
