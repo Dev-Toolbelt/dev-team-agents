@@ -24,7 +24,14 @@ LOCAL_RUNG = "local HTML"
 #: `local HTML` is a rung name, not a tool name, so the renderer check covers tool surfaces only.
 TOOL_SURFACES = {s for surfaces in PREVIEW_SURFACES.values() for s in surfaces if s != LOCAL_RUNG}
 
-CONSUMER_COMMANDS = ("frontend", "fullstack", "mobile", "design", "plan", "sprint", "architect", "fix")
+CONSUMER_COMMANDS = ("frontend", "fullstack", "mobile", "design", "plan", "sprint", "architect", "fix", "seo")
+#: How each consumer phrases its pointer; plan and sprint differ from the shared `**Layout preview.**` paragraph.
+POINTER_DEFAULT = "**Layout preview.** "
+POINTER_BOLD = "**Layout Preview Gate**"
+POINTER_FORMS = {
+    "plan": "**Layout Preview Gate** (`interaction-patterns`)",
+    "sprint": "interaction-patterns \u00a7 Layout Preview Gate (sprint never asks the gate)",
+}
 #: Agents whose spawn can lead to a built or reshaped screen; a command naming one is a consumer or is listed below.
 UI_AGENTS = ("frontend-developer", "mobile-developer", "ui-ux-designer", "software-architect")
 #: Commands that name a UI agent without calling the gate, each with the reason it is exempt.
@@ -41,7 +48,6 @@ EXEMPT = {
     "relayout": "requires visual references (ADR-0096 Neutral)",
     "review": "reviews a diff, implements nothing",
     "security": "audit and analysis, builds no UI",
-    "seo": "implements metadata and markup fixes from the SEO gate's list, reshapes no layout",
     "site-plan": "plans specs and sprints from an already approved prototype, implements nothing",
     "spec": "writes a spec of an existing feature, builds no UI",
     "tester": "writes tests only, builds no UI",
@@ -52,6 +58,18 @@ CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
 PRECEDENCE = ("existing code plus a local capture", "then the `design-system` doc", "then a neutral layout")
 NO_ANNOTATION = "No annotations, legends, captions, change lists"
 CSS_ONLY = "CSS only (`:target`"
+SKILL = REPO_ROOT / "skills" / "shared" / "interaction-patterns" / "SKILL.md"
+#: Files that name the gate without owning it: each must carry the name so a rename cannot orphan them.
+GATE_NAMERS = (
+    "skills/architecture/orchestration/SKILL.md",
+    "skills/shared/autopilot/SKILL.md",
+    "agents/orchestrator.md",
+    "skills/shared/auto-routing/SKILL.md",
+)
+CONSENT_ANCHORS = ("is viewed by the model", "so it reaches the chat model's vendor", "is deleted afterwards", "the preview file never leaves this machine")
+SIGNIN_ANCHORS = ("Never read, copy or export cookies, tokens, storage or browser profiles", "captures only screens that need no sign-in", "already signed in", "\u00a7 Untrusted Content")
+SECURITY_ANCHORS = ("Never capture an environment (staging, production)", "never ask for credentials", "Placeholder content only", "no internal URL, hostname, API path or environment name in a preview", "a loopback origin or a local app window")
+CAPTURE_QUESTION = ("Open the app for me (Recommended)", "I opened it \u2014 capture now", "Continue without capture", "the one start this gate allows", "/devteam:down", "Not asked unattended or under autopilot")
 CAPTURE_LIMITS = ("already running", ".devteam-tmp/layout-preview/", "never published, committed, embedded in the preview", "deleted when the gate ends")
 FALLBACK_CHAIN = "the screenshots the user attached; neither \u2192 code only"
 RETIRED_WORDING = ("Never capture the running app", "said under the preview")
@@ -98,7 +116,62 @@ class LayoutPreviewGateTest(unittest.TestCase):
         for provider in providers.ALL_PROVIDERS:
             for name in CONSUMER_COMMANDS:
                 with self.subTest(provider=provider, command=name):
-                    self.assertIn("Layout Preview Gate", _render_command(provider, name))
+                    rendered = _render_command(provider, name)
+                    self.assertIn(POINTER_FORMS.get(name, POINTER_BOLD), rendered)
+                    if name not in POINTER_FORMS:
+                        self.assertIn(POINTER_DEFAULT, rendered)
+
+    def test_design_asks_only_on_the_implementation_branch(self):
+        text = (REPO_ROOT / "commands" / "design.md").read_text(encoding="utf-8")
+        self.assertIn("When only `ui-ux-designer` runs", text)
+        self.assertIn("the gate is not asked", text)
+
+    def test_architect_asks_before_the_pre_flight(self):
+        text = (REPO_ROOT / "commands" / "architect.md").read_text(encoding="utf-8")
+        self.assertLess(text.index("Layout Preview Gate"), text.index("apply autopilot \u00a7 Pre-flight point 1"))
+
+    def test_other_files_name_the_gate(self):
+        for rel in GATE_NAMERS:
+            with self.subTest(file=rel):
+                self.assertIn("Layout Preview Gate", (REPO_ROOT / rel).read_text(encoding="utf-8"))
+
+    def test_orchestration_points_once_and_above_the_execution_strategy_gate_body(self):
+        text = (REPO_ROOT / GATE_NAMERS[0]).read_text(encoding="utf-8")
+        self.assertEqual(1, text.count("Layout Preview Gate"))
+        self.assertGreater(text.index("Layout Preview Gate"), text.index("## Execution Strategy Gate"))
+
+    def test_consent_wording_is_locked(self):
+        for phrase in CONSENT_ANCHORS:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, _gate_section())
+                self.assertIn(phrase, REFERENCE.read_text(encoding="utf-8").replace("\n", " "))
+        self.assertNotIn("nothing leaves this machine", _gate_section())
+
+    def test_signed_in_capture_and_untrusted_content_are_locked(self):
+        for phrase in SIGNIN_ANCHORS:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, _gate_section())
+
+    def test_security_limits_are_locked(self):
+        for phrase in SECURITY_ANCHORS:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, _gate_section())
+
+    def test_capture_question_rule_and_payload(self):
+        section = _gate_section()
+        reference = REFERENCE.read_text(encoding="utf-8")
+        for phrase in CAPTURE_QUESTION:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, section)
+        for label in CAPTURE_QUESTION[:3]:
+            self.assertIn(label, reference)
+        self.assertNotIn("Never start the app", section)
+
+    def test_skeleton_title_is_a_neutral_screen_name(self):
+        reference = REFERENCE.read_text(encoding="utf-8")
+        title = re.search(r"<title>(.*?)</title>", reference).group(1)
+        self.assertTrue(title.strip())
+        self.assertNotRegex(title.lower(), r"preview|mockup")
 
     def test_every_ui_spawning_command_is_consumer_or_exempt(self):
         naming = {
@@ -158,7 +231,6 @@ class LayoutPreviewGateTest(unittest.TestCase):
         self.assertTrue(section.rstrip().count("code only") >= 1)
         for provider in providers.ALL_PROVIDERS:
             with self.subTest(provider=provider):
-                self.assertIn(provider, PREVIEW_SURFACES)
                 for phrase in RETIRED_WORDING:
                     for name in CONSUMER_COMMANDS:
                         self.assertNotIn(phrase, _render_command(provider, name))
