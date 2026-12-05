@@ -92,6 +92,11 @@
     },
     {
       "file": "src/cli/workflowOperations.ts",
+      "function": "workflowFlagProblem",
+      "reason": "Rejects a workflow name that is not a valid id before it reaches a read of a run record; main refuses the same value with a translated message first, so this is the second guard on the same path. The answer is a refused failure shown as technical detail under a translated heading."
+    },
+    {
+      "file": "src/cli/workflowOperations.ts",
       "function": "answerProblem",
       "reason": "Rejects a workflow answer whose step id, choice id or notes are malformed; the notes field is capped by `maxLength` in the form, so the limit is not reachable from it. The answer is a `refused` failure shown as technical detail under a translated heading."
     },

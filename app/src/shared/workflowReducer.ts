@@ -82,7 +82,11 @@ export function reduceWorkflowEvent(snapshot: WorkflowSnapshot, event: WorkflowE
       return {
         ...snapshot,
         state: 'ended',
-        end: { reason: event.reason, failed_step: event.failed_step },
+        end: {
+          reason: event.reason,
+          failed_step: event.failed_step,
+          ...(event.written !== undefined ? { written: [...event.written] } : {}),
+        },
         problem: event.problem ?? snapshot.problem,
       };
   }

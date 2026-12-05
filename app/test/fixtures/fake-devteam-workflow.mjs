@@ -45,6 +45,21 @@ if (args[0] !== 'workflow') {
 
 switch (args[1]) {
   case 'list':
+    if (args.includes('--kind') && args[args.indexOf('--kind') + 1] === 'tool') {
+      out({
+        ok: true,
+        workflows: [
+          {
+            name: 'logo-kit',
+            kind: 'tool',
+            title: 'Logo kit',
+            steps: [{ id: 'logo-kit', title: 'Logo kit', approx_minutes: 3, kind: 'command' }],
+            inputs: [{ key: 'logo-reference', label: 'Logo reference', min: 1, extensions: ['png', 'svg'] }],
+          },
+        ],
+      });
+      break;
+    }
     out({
       ok: true,
       workflows: [
@@ -152,6 +167,13 @@ switch (args[1]) {
       // A refusal before the first step: the stream's terminal `error` event, exit 2, nothing on stderr.
       out({ event: 'error', ok: false, error: 'the workflow cannot start: no AI tool was chosen', hint: 'Choose one and run it again.', exit_code: 2 });
       process.exit(2);
+    }
+    if (args[2] === 'logo-kit') {
+      // A tool run: no project step, and the end line names what it left uncommitted.
+      out({ event: 'run', kind: 'tool', workflow: 'logo-kit', run_id: 't1', steps: [{ id: 'logo-kit', title: 'Logo kit', approx_minutes: 3, status: 'pending' }] });
+      out({ event: 'step', step: 'logo-kit', status: 'done', started_at: 1790000000, finished_at: 1790000010, message: null });
+      out({ event: 'end', reason: 'completed', failed_step: null, written: ['docs/brand/logo.svg', 'docs/brand/palette.md'] });
+      process.exit(0);
     }
     const base = { workflow: 'static-site', run_id: 'r1', steps: STEPS.map((step) => ({ ...step, status: 'pending' })) };
     out({ event: 'run', ...base });

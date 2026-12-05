@@ -53,6 +53,8 @@ import {
   type DetectReport,
   type DirectoryChoice,
   type OperationResult,
+  type ToolPreflightRequest,
+  type ToolRequest,
   type WorkflowActionAnswer,
   type WorkflowArtifactFile,
   type WorkflowArtifacts,
@@ -60,6 +62,7 @@ import {
   type WorkflowInputChoice,
   type WorkflowInputFile,
   type WorkflowInputPreview,
+  type WorkflowKind,
   type WorkflowList,
   type WorkflowPreflight,
   type WorkflowPreflightRequest,
@@ -195,6 +198,25 @@ export function parseWorkflowRequest(raw: unknown, partial = false): WorkflowPre
   }
   if (visibility !== 'private' && visibility !== 'public') return tx('dialog.workflow.request.visibility');
   if (!isBindMode(mode)) return tx('dialog.workflow.request.bindMode');
+  const chosen = parseInputsAndOptions(inputs, options);
+  if (typeof chosen === 'string') return chosen;
+  return {
+    workflow,
+    path,
+    provider: noProvider ? null : (provider as Provider),
+    repository: noRepository ? '' : String(repository),
+    visibility,
+    mode,
+    inputs: chosen.inputs,
+    options: chosen.options,
+  };
+}
+
+/** The `inputs` and `options` of a request, rebuilt from `unknown`, or the reason they were refused. */
+function parseInputsAndOptions(
+  inputs: unknown,
+  options: unknown,
+): { readonly inputs: Record<string, string[]>; readonly options: Record<string, string> } | string {
   if (!isRecord(inputs)) return tx('dialog.workflow.request.inputs');
   const rebuilt: Record<string, string[]> = {};
   for (const [key, ids] of Object.entries(inputs)) {
@@ -215,16 +237,32 @@ export function parseWorkflowRequest(raw: unknown, partial = false): WorkflowPre
     if (typeof value !== 'string' || !WORKFLOW_OPTION_VALUE.test(value)) return tx('dialog.workflow.request.optionValue', { key });
     chosen[key] = value;
   }
-  return {
-    workflow,
-    path,
-    provider: noProvider ? null : (provider as Provider),
-    repository: noRepository ? '' : String(repository),
-    visibility,
-    mode,
-    inputs: rebuilt,
-    options: chosen,
-  };
+  return { inputs: rebuilt, options: chosen };
+}
+
+/**
+ * A standalone tool's request (ADR-0092), rebuilt from `unknown`. A repository, visibility or bind
+ * mode is never read: a tool has none, and the CLI refuses them for one. As for a workflow request,
+ * only a preflight (`partial`) may leave the provider out (`null`).
+ */
+export function parseToolRequest(raw: unknown): ToolRequest | string;
+export function parseToolRequest(raw: unknown, partial: true): ToolPreflightRequest | string;
+export function parseToolRequest(raw: unknown, partial = false): ToolPreflightRequest | string {
+  if (!isRecord(raw)) return tx('dialog.workflow.request.object');
+  const { workflow, path, provider, inputs, options } = raw;
+  if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return tx('dialog.workflow.request.name');
+  if (typeof path !== 'string') return tx('dialog.workflow.request.path');
+  const noProvider = partial && provider === null;
+  if (!noProvider && !PROVIDERS.includes(provider as Provider)) return tx('dialog.workflow.request.provider');
+  const chosen = parseInputsAndOptions(inputs, options);
+  if (typeof chosen === 'string') return chosen;
+  return { workflow, path, provider: noProvider ? null : (provider as Provider), inputs: chosen.inputs, options: chosen.options };
+}
+
+/** The optional workflow name a read of a run record carries: absent, a valid name, or `false` when it is neither. */
+function workflowFlagOf(value: unknown): string | undefined | false {
+  if (value === undefined || value === null) return undefined;
+  return typeof value === 'string' && WORKFLOW_NAME.test(value) ? value : false;
 }
 
 function insideFolder(root: string, target: string): boolean {
@@ -334,7 +372,7 @@ interface RememberedFile {
 }
 
 export interface WorkflowHandlers {
-  readonly workflowList: () => Promise<OperationResult<WorkflowList>>;
+  readonly workflowList: (kind?: unknown) => Promise<OperationResult<WorkflowList>>;
   readonly chooseWorkflowFolder: () => Promise<DirectoryChoice>;
   readonly chooseWorkflowInputs: (workflow: unknown, key: unknown) => Promise<WorkflowInputChoice>;
   readonly workflowInputPreview: (id: unknown) => Promise<WorkflowInputPreview>;
@@ -342,19 +380,21 @@ export interface WorkflowHandlers {
   readonly workflowDetect: (projectPath: unknown) => Promise<OperationResult<DetectReport>>;
   readonly workflowPreflight: (request: unknown) => Promise<OperationResult<WorkflowPreflight>>;
   readonly workflowStart: (request: unknown) => Promise<WorkflowStartAnswer>;
+  readonly toolPreflight: (request: unknown) => Promise<OperationResult<WorkflowPreflight>>;
+  readonly toolStart: (request: unknown) => Promise<WorkflowStartAnswer>;
   readonly workflowResume: (projectPath: unknown) => Promise<WorkflowStartAnswer>;
   readonly workflowStop: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowAnswer: (projectPath: unknown, step: unknown, choice: unknown, notes: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowSnapshot: (projectPath: unknown) => Promise<WorkflowSnapshot | null>;
-  readonly workflowStatus: (projectPath: unknown) => Promise<OperationResult<WorkflowStatus>>;
+  readonly workflowStatus: (projectPath: unknown, workflow?: unknown) => Promise<OperationResult<WorkflowStatus>>;
   readonly workflowRuns: () => Promise<OperationResult<WorkflowRunRows>>;
-  readonly workflowArtifact: (projectPath: unknown, step: unknown) => Promise<OperationResult<WorkflowArtifacts>>;
-  readonly revealWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown) => Promise<WorkflowActionAnswer>;
-  readonly openWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown) => Promise<WorkflowActionAnswer>;
-  readonly copyWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown) => Promise<WorkflowActionAnswer>;
-  readonly workflowArtifactPreview: (projectPath: unknown, step: unknown, key: unknown, file: unknown) => Promise<WorkflowInputPreview>;
-  readonly saveWorkflowArtifactFile: (projectPath: unknown, step: unknown, key: unknown, file: unknown) => Promise<WorkflowSaveAnswer>;
-  readonly saveWorkflowArtifactZip: (projectPath: unknown, step: unknown, key: unknown) => Promise<WorkflowSaveAnswer>;
+  readonly workflowArtifact: (projectPath: unknown, step: unknown, workflow?: unknown) => Promise<OperationResult<WorkflowArtifacts>>;
+  readonly revealWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown, workflow?: unknown) => Promise<WorkflowActionAnswer>;
+  readonly openWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown, workflow?: unknown) => Promise<WorkflowActionAnswer>;
+  readonly copyWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown, workflow?: unknown) => Promise<WorkflowActionAnswer>;
+  readonly workflowArtifactPreview: (projectPath: unknown, step: unknown, key: unknown, file: unknown, workflow?: unknown) => Promise<WorkflowInputPreview>;
+  readonly saveWorkflowArtifactFile: (projectPath: unknown, step: unknown, key: unknown, file: unknown, workflow?: unknown) => Promise<WorkflowSaveAnswer>;
+  readonly saveWorkflowArtifactZip: (projectPath: unknown, step: unknown, key: unknown, workflow?: unknown) => Promise<WorkflowSaveAnswer>;
 }
 
 export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers {
@@ -364,6 +404,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   const listed = new Set<string>();
   const files = new Map<string, RememberedFile>();
   let definitions: readonly WorkflowDefinition[] | null = null;
+  /** The last `workflow list --kind tool` answer: the only names `toolStart` and `toolPreflight` accept. */
+  let toolDefinitions: readonly WorkflowDefinition[] | null = null;
   const thumbnailSlot = limiter(WORKFLOW_THUMBNAIL_CONCURRENCY, WORKFLOW_PREVIEW_MAX_QUEUED);
   const now = deps.now ?? Date.now;
   /** A step's artifact listing, shared by the previews of one gallery for a few seconds. Saves never read it. */
@@ -408,6 +450,25 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     return definitions;
   }
 
+  async function toolDefinitionsFor(ctx: CliContext): Promise<readonly WorkflowDefinition[] | string> {
+    if (toolDefinitions !== null) return toolDefinitions;
+    const listed = await workflowList(ctx, 'tool');
+    if (!listed.ok) return listed.message;
+    toolDefinitions = listed.data.workflows;
+    return toolDefinitions;
+  }
+
+  /** A definition by name, from the project workflows and then the tools; `null` when neither lists it. */
+  async function definitionOf(ctx: CliContext, name: string): Promise<WorkflowDefinition | string | null> {
+    const defined = await definitionsFor(ctx);
+    if (typeof defined === 'string') return defined;
+    const project = defined.find((entry) => entry.name === name);
+    if (project !== undefined) return project;
+    const tools = await toolDefinitionsFor(ctx);
+    if (typeof tools === 'string') return tools;
+    return tools.find((entry) => entry.name === name) ?? null;
+  }
+
   /** A file's size when it is a regular file with one of the extensions, else why not. */
   async function checkFile(path: string, extensions: readonly string[]): Promise<number | string> {
     const name = basename(path);
@@ -419,11 +480,13 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   }
 
   /** The request's file ids as `key=path` pairs, each checked again now. */
-  async function resolveInputs(ctx: CliContext, request: WorkflowPreflightRequest): Promise<WorkflowInvocation['inputs'] | string> {
-    const defined = await definitionsFor(ctx);
-    if (typeof defined === 'string') return defined;
-    const definition = defined.find((entry) => entry.name === request.workflow);
-    if (definition === undefined) return tx('dialog.workflow.notListed');
+  async function resolveInputs(
+    ctx: CliContext,
+    request: Pick<WorkflowPreflightRequest, 'workflow' | 'inputs'>,
+  ): Promise<WorkflowInvocation['inputs'] | string> {
+    const definition = await definitionOf(ctx, request.workflow);
+    if (typeof definition === 'string') return definition;
+    if (definition === null) return tx('dialog.workflow.notListed');
     const resolved: { key: string; path: string }[] = [];
     let total = 0;
     for (const [key, ids] of Object.entries(request.inputs)) {
@@ -461,12 +524,32 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     };
   }
 
-  /** One listing per (folder, step) within the TTL; a failed answer is not kept. */
-  function cachedListing(ctx: CliContext, folder: string, step: string): ReturnType<typeof workflowArtifacts> {
-    const id = `${folder}\0${step}`;
+  /** A tool's invocation: no repository, visibility or mode, so the CLI is never handed one. */
+  async function toolInvocationFor(ctx: CliContext, request: ToolPreflightRequest, path: string): Promise<WorkflowInvocation | string> {
+    const inputs = await resolveInputs(ctx, request);
+    if (typeof inputs === 'string') return inputs;
+    return {
+      workflow: request.workflow,
+      path,
+      ...(request.provider !== null ? { provider: request.provider } : {}),
+      inputs,
+      options: request.options,
+    };
+  }
+
+  /** The name of a tool in the last tool list, fetched when absent; otherwise why it is refused. */
+  async function toolListed(ctx: CliContext, name: string): Promise<string | null> {
+    const tools = await toolDefinitionsFor(ctx);
+    if (typeof tools === 'string') return tools;
+    return tools.some((entry) => entry.name === name) ? null : tx('dialog.workflow.notListed');
+  }
+
+  /** One listing per (folder, workflow, step) within the TTL; a failed answer is not kept. */
+  function cachedListing(ctx: CliContext, folder: string, step: string, workflow?: string): ReturnType<typeof workflowArtifacts> {
+    const id = `${folder}\0${workflow ?? ''}\0${step}`;
     const kept = listings.get(id);
     if (kept !== undefined && now() - kept.at < WORKFLOW_LISTING_TTL_MS) return kept.answer;
-    const answer = workflowArtifacts(ctx, folder, step);
+    const answer = workflowArtifacts(ctx, folder, step, workflow);
     // Entries past their TTL are never read again; without this the map grows with every folder and step.
     for (const [key, entry] of listings) if (now() - entry.at >= WORKFLOW_LISTING_TTL_MS) listings.delete(key);
     listings.set(id, { at: now(), answer });
@@ -480,6 +563,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     projectPath: unknown,
     step: unknown,
     key: unknown,
+    workflowName: unknown,
     cached = false,
   ): Promise<
     | {
@@ -490,12 +574,14 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   > {
     const folder = folderOf(projectPath);
     if (folder === null) return tx('dialog.workflow.notOffered');
+    const workflow = workflowFlagOf(workflowName);
+    if (workflow === false) return tx('dialog.workflow.notWorkflow');
     if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step)) return tx('dialog.workflow.notStep');
     if (typeof key !== 'string' || key === '' || key.length > 256) return tx('dialog.workflow.notDocument');
     const ctx = await deps.context();
     if (ctx === null) return noCli().message;
     // Asked again rather than remembered: the path acted on is the CLI's current answer.
-    const listed = await (cached ? cachedListing(ctx, folder, step) : workflowArtifacts(ctx, folder, step));
+    const listed = await (cached ? cachedListing(ctx, folder, step, workflow) : workflowArtifacts(ctx, folder, step, workflow));
     if (!listed.ok) return listed.message;
     const artifact = listed.data.artifacts.find((entry) => entry.key === key);
     if (artifact === undefined) return tx('dialog.workflow.notProducedDocument');
@@ -508,6 +594,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     step: unknown,
     key: unknown,
     file: unknown,
+    workflow: unknown,
     cached = false,
   ): Promise<
     | {
@@ -517,7 +604,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       }
     | string
   > {
-    const found = await artifactOf(projectPath, step, key, cached);
+    const found = await artifactOf(projectPath, step, key, workflow, cached);
     if (typeof found === 'string') return found;
     if (found.artifact.files === undefined && found.artifact.kind !== 'directory') return tx('dialog.workflow.notFolderOfFiles');
     if (file === undefined) return { ...found, entry: null };
@@ -533,14 +620,17 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     key: unknown,
     file: unknown,
     whole: boolean,
+    workflowName: unknown,
   ): Promise<WorkflowSaveAnswer> {
     const refuse = (message: string): WorkflowSaveAnswer => ({ saved: false, cancelled: false, message });
     const folder = folderOf(projectPath);
     if (folder === null) return refuse(tx('dialog.workflow.notOffered'));
+    const workflow = workflowFlagOf(workflowName);
+    if (workflow === false) return refuse(tx('dialog.workflow.notWorkflow'));
     if (saving.has(folder)) return refuse(tx('dialog.workflow.saveBusy'));
     saving.add(folder);
     try {
-      const found = await kitOf(projectPath, step, key, whole ? undefined : file);
+      const found = await kitOf(projectPath, step, key, whole ? undefined : file, workflow);
       if (typeof found === 'string') return refuse(found);
       const checked = found.entry === null
         ? await artifactPathProblem(found.folder, found.artifact.path, true)
@@ -563,6 +653,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         step: step as string,
         key: found.artifact.key,
         ...(found.entry !== null ? { file: found.entry.name } : {}),
+        ...(workflow !== undefined ? { workflow } : {}),
         to: chosen.filePath,
       });
       return exported.ok ? { saved: true } : refuse(exported.message);
@@ -579,11 +670,16 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   }
 
   return {
-    workflowList: async () => {
+    workflowList: async (kind) => {
+      if (kind !== undefined && kind !== null && kind !== 'project' && kind !== 'tool') return refusedResult('workflow list', tx('dialog.workflow.notWorkflow'));
       const ctx = await deps.context();
       if (ctx === null) return noCli();
-      const result = await workflowList(ctx);
-      if (result.ok) definitions = result.data.workflows;
+      const wanted: WorkflowKind = kind === 'tool' ? 'tool' : 'project';
+      const result = await workflowList(ctx, wanted);
+      if (result.ok) {
+        if (wanted === 'tool') toolDefinitions = result.data.workflows;
+        else definitions = result.data.workflows;
+      }
       return result;
     },
 
@@ -603,9 +699,9 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       if (typeof key !== 'string' || !WORKFLOW_INPUT_KEY.test(key)) return { chosen: false, message: tx('dialog.workflow.notInput') };
       const ctx = await deps.context();
       if (ctx === null) return { chosen: false, message: noCli().message };
-      const defined = await definitionsFor(ctx);
-      if (typeof defined === 'string') return { chosen: false, message: defined };
-      const input = defined.find((entry) => entry.name === workflow)?.inputs.find((entry) => entry.key === key);
+      const definition = await definitionOf(ctx, workflow);
+      if (typeof definition === 'string') return { chosen: false, message: definition };
+      const input = definition?.inputs.find((entry) => entry.key === key);
       if (input === undefined)
         return {
           chosen: false,
@@ -653,9 +749,9 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         if (remembered === undefined || !wantsThumbnail(remembered.name)) return none;
         const ctx = await deps.context();
         if (ctx === null) return none;
-        const defined = await definitionsFor(ctx);
-        if (typeof defined === 'string') return none;
-        const input = defined.find((entry) => entry.name === remembered.workflow)?.inputs.find((entry) => entry.key === remembered.key);
+        const definition = await definitionOf(ctx, remembered.workflow);
+        if (typeof definition === 'string') return none;
+        const input = definition?.inputs.find((entry) => entry.key === remembered.key);
         if (input === undefined) return none;
         if (typeof (await checkFile(remembered.path, input.extensions)) === 'string') return none;
         const dataUrl = await render(remembered.path);
@@ -672,9 +768,9 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       try {
         const ctx = await deps.context();
         if (ctx === null) return refusedAction(noCli().message);
-        const defined = await definitionsFor(ctx);
-        if (typeof defined === 'string') return refusedAction(defined);
-        const input = defined.find((entry) => entry.name === remembered.workflow)?.inputs.find((entry) => entry.key === remembered.key);
+        const definition = await definitionOf(ctx, remembered.workflow);
+        if (typeof definition === 'string') return refusedAction(definition);
+        const input = definition?.inputs.find((entry) => entry.key === remembered.key);
         if (input === undefined) return refusedAction(tx('dialog.workflow.fileNotInput'));
         // Checked again now: the file may have been replaced since it was chosen.
         const size = await checkFile(remembered.path, input.extensions);
@@ -751,6 +847,37 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           message: tx('dialog.workflow.runWithheld'),
         };
       const invocation = await invocationFor(ctx, request, folder);
+      if (typeof invocation === 'string') return { started: false, message: invocation };
+      return startRun(folder, invocation, ctx);
+    },
+
+    toolPreflight: async (raw) => {
+      const request = parseToolRequest(raw, true);
+      if (typeof request === 'string') return refusedResult('workflow preflight', request);
+      const folder = pickedFolderOf(request.path);
+      if (folder === null) return refusedResult('workflow preflight', tx('dialog.workflow.notOffered'));
+      const ctx = await deps.context();
+      if (ctx === null) return noCli();
+      const unlisted = await toolListed(ctx, request.workflow);
+      if (unlisted !== null) return refusedResult('workflow preflight', unlisted);
+      const invocation = await toolInvocationFor(ctx, request, folder);
+      if (typeof invocation === 'string') return refusedResult('workflow preflight', invocation);
+      return workflowPreflight(ctx, invocation);
+    },
+
+    toolStart: async (raw): Promise<WorkflowStartAnswer> => {
+      const request = parseToolRequest(raw);
+      if (typeof request === 'string') return { started: false, message: request };
+      const folder = pickedFolderOf(request.path);
+      if (folder === null) return { started: false, message: tx('dialog.workflow.notOffered') };
+      if (deps.supervisor.isRunning(folder)) return { started: false, message: tx('dialog.workflow.runInProgress') };
+      const read = await deps.context();
+      if (read === null) return { started: false, message: noCli().message };
+      const unlisted = await toolListed(read, request.workflow);
+      if (unlisted !== null) return { started: false, message: unlisted };
+      const ctx = await deps.gatedContext('workflow run');
+      if (ctx === null) return { started: false, message: tx('dialog.workflow.runWithheld') };
+      const invocation = await toolInvocationFor(ctx, request, folder);
       if (typeof invocation === 'string') return { started: false, message: invocation };
       return startRun(folder, invocation, ctx);
     },
@@ -834,23 +961,27 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       return result;
     },
 
-    workflowStatus: async (projectPath) => {
+    workflowStatus: async (projectPath, workflowName) => {
       const folder = folderOf(projectPath);
       if (folder === null) return refusedResult('workflow status', tx('dialog.workflow.notOffered'));
+      const workflow = workflowFlagOf(workflowName);
+      if (workflow === false) return refusedResult('workflow status', tx('dialog.workflow.notWorkflow'));
       const ctx = await deps.context();
-      return ctx === null ? noCli() : workflowStatus(ctx, folder);
+      return ctx === null ? noCli() : workflowStatus(ctx, folder, workflow);
     },
 
-    workflowArtifact: async (projectPath, step) => {
+    workflowArtifact: async (projectPath, step, workflowName) => {
       const folder = folderOf(projectPath);
       if (folder === null) return refusedResult('workflow artifact', tx('dialog.workflow.notOffered'));
       if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step)) return refusedResult('workflow artifact', tx('dialog.workflow.notStep'));
+      const workflow = workflowFlagOf(workflowName);
+      if (workflow === false) return refusedResult('workflow artifact', tx('dialog.workflow.notWorkflow'));
       const ctx = await deps.context();
-      return ctx === null ? noCli() : workflowArtifacts(ctx, folder, step);
+      return ctx === null ? noCli() : workflowArtifacts(ctx, folder, step, workflow);
     },
 
-    revealWorkflowArtifact: async (projectPath, step, key) => {
-      const found = await artifactOf(projectPath, step, key);
+    revealWorkflowArtifact: async (projectPath, step, key, workflow) => {
+      const found = await artifactOf(projectPath, step, key, workflow);
       if (typeof found === 'string') return refusedAction(found);
       const checked = await artifactPathProblem(found.folder, found.artifact.path, true);
       if (!checked.ok) return refusedAction(checked.message);
@@ -858,8 +989,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       return { ok: true };
     },
 
-    openWorkflowArtifact: async (projectPath, step, key) => {
-      const found = await artifactOf(projectPath, step, key);
+    openWorkflowArtifact: async (projectPath, step, key, workflow) => {
+      const found = await artifactOf(projectPath, step, key, workflow);
       if (typeof found === 'string') return refusedAction(found);
       const checked = await artifactPathProblem(found.folder, found.artifact.path);
       if (!checked.ok) return refusedAction(checked.message);
@@ -872,20 +1003,20 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       return { ok: true };
     },
 
-    copyWorkflowArtifact: async (projectPath, step, key) => {
-      const found = await artifactOf(projectPath, step, key);
+    copyWorkflowArtifact: async (projectPath, step, key, workflow) => {
+      const found = await artifactOf(projectPath, step, key, workflow);
       if (typeof found === 'string') return refusedAction(found);
       if (found.artifact.content === null) return refusedAction(tx('dialog.workflow.documentTooLarge'));
       await deps.writeClipboard(found.artifact.content);
       return { ok: true };
     },
 
-    workflowArtifactPreview: async (projectPath, step, key, file): Promise<WorkflowInputPreview> => {
+    workflowArtifactPreview: async (projectPath, step, key, file, workflow): Promise<WorkflowInputPreview> => {
       const none: WorkflowInputPreview = { ok: false };
       try {
         // The listing, the checks and the render all happen in one slot, so a burst cannot start a flood of processes.
         const answer = await thumbnailSlot(async (): Promise<WorkflowInputPreview> => {
-          const found = await kitOf(projectPath, step, key, file ?? null, true);
+          const found = await kitOf(projectPath, step, key, file ?? null, workflow, true);
           if (typeof found === 'string' || found.entry === null || found.entry.kind !== 'image') return none;
           const checked = await artifactFileProblem(found.folder, found.entry.path, WORKFLOW_IMAGE_EXTENSIONS);
           if (!checked.ok) return none;
@@ -898,9 +1029,9 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       }
     },
 
-    saveWorkflowArtifactFile: (projectPath, step, key, file) => save(projectPath, step, key, file ?? null, false),
+    saveWorkflowArtifactFile: (projectPath, step, key, file, workflow) => save(projectPath, step, key, file ?? null, false, workflow),
 
-    saveWorkflowArtifactZip: (projectPath, step, key) => save(projectPath, step, key, undefined, true),
+    saveWorkflowArtifactZip: (projectPath, step, key, workflow) => save(projectPath, step, key, undefined, true, workflow),
   };
 }
 
@@ -908,7 +1039,7 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   const handlers = createWorkflowHandlers(deps);
   const handle = (channel: string, listener: Parameters<typeof trustedHandler>[1]): void =>
     ipcMain.handle(channel, trustedHandler(deps.trustedRenderer, listener));
-  handle(CHANNELS.workflowList, () => handlers.workflowList());
+  handle(CHANNELS.workflowList, (_event, kind: unknown) => handlers.workflowList(kind));
   handle(CHANNELS.chooseWorkflowFolder, () => handlers.chooseWorkflowFolder());
   handle(CHANNELS.chooseWorkflowInputs, (_event, workflow: unknown, key: unknown) => handlers.chooseWorkflowInputs(workflow, key));
   handle(CHANNELS.workflowInputPreview, (_event, id: unknown) => handlers.workflowInputPreview(id));
@@ -916,32 +1047,36 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   handle(CHANNELS.workflowDetect, (_event, path: unknown) => handlers.workflowDetect(path));
   handle(CHANNELS.workflowPreflight, (_event, request: unknown) => handlers.workflowPreflight(request));
   handle(CHANNELS.workflowStart, (_event, request: unknown) => handlers.workflowStart(request));
+  handle(CHANNELS.toolPreflight, (_event, request: unknown) => handlers.toolPreflight(request));
+  handle(CHANNELS.toolStart, (_event, request: unknown) => handlers.toolStart(request));
   handle(CHANNELS.workflowResume, (_event, path: unknown) => handlers.workflowResume(path));
   handle(CHANNELS.workflowStop, (_event, path: unknown) => handlers.workflowStop(path));
   handle(CHANNELS.workflowAnswer, (_event, path: unknown, step: unknown, choice: unknown, notes: unknown) =>
     handlers.workflowAnswer(path, step, choice, notes),
   );
   handle(CHANNELS.workflowSnapshot, (_event, path: unknown) => handlers.workflowSnapshot(path));
-  handle(CHANNELS.workflowStatus, (_event, path: unknown) => handlers.workflowStatus(path));
+  handle(CHANNELS.workflowStatus, (_event, path: unknown, workflow: unknown) => handlers.workflowStatus(path, workflow));
   handle(CHANNELS.workflowRuns, () => handlers.workflowRuns());
-  handle(CHANNELS.workflowArtifact, (_event, path: unknown, step: unknown) => handlers.workflowArtifact(path, step));
-  handle(CHANNELS.revealWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown) =>
-    handlers.revealWorkflowArtifact(path, step, key),
+  handle(CHANNELS.workflowArtifact, (_event, path: unknown, step: unknown, workflow: unknown) =>
+    handlers.workflowArtifact(path, step, workflow),
   );
-  handle(CHANNELS.openWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown) =>
-    handlers.openWorkflowArtifact(path, step, key),
+  handle(CHANNELS.revealWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown, workflow: unknown) =>
+    handlers.revealWorkflowArtifact(path, step, key, workflow),
   );
-  handle(CHANNELS.copyWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown) =>
-    handlers.copyWorkflowArtifact(path, step, key),
+  handle(CHANNELS.openWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown, workflow: unknown) =>
+    handlers.openWorkflowArtifact(path, step, key, workflow),
   );
-  handle(CHANNELS.workflowArtifactPreview, (_event, path: unknown, step: unknown, key: unknown, file: unknown) =>
-    handlers.workflowArtifactPreview(path, step, key, file),
+  handle(CHANNELS.copyWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown, workflow: unknown) =>
+    handlers.copyWorkflowArtifact(path, step, key, workflow),
   );
-  handle(CHANNELS.saveWorkflowArtifactFile, (_event, path: unknown, step: unknown, key: unknown, file: unknown) =>
-    handlers.saveWorkflowArtifactFile(path, step, key, file),
+  handle(CHANNELS.workflowArtifactPreview, (_event, path: unknown, step: unknown, key: unknown, file: unknown, workflow: unknown) =>
+    handlers.workflowArtifactPreview(path, step, key, file, workflow),
   );
-  handle(CHANNELS.saveWorkflowArtifactZip, (_event, path: unknown, step: unknown, key: unknown) =>
-    handlers.saveWorkflowArtifactZip(path, step, key),
+  handle(CHANNELS.saveWorkflowArtifactFile, (_event, path: unknown, step: unknown, key: unknown, file: unknown, workflow: unknown) =>
+    handlers.saveWorkflowArtifactFile(path, step, key, file, workflow),
+  );
+  handle(CHANNELS.saveWorkflowArtifactZip, (_event, path: unknown, step: unknown, key: unknown, workflow: unknown) =>
+    handlers.saveWorkflowArtifactZip(path, step, key, workflow),
   );
   return handlers;
 }

@@ -47,6 +47,8 @@ import {
   type StartRequest,
   type TaskGraphResult,
   type TaskGraphUpdate,
+  type ToolPreflightRequest,
+  type ToolRequest,
   type WorkflowEventMessage,
   type WorkflowPreflightRequest,
   type WorkflowRequest,
@@ -83,6 +85,24 @@ function workflowRequest(request: WorkflowRequest | WorkflowPreflightRequest): R
     options,
   };
 }
+
+/** A tool request rebuilt into plain data; a repository, visibility or mode is never carried. */
+function toolRequest(request: ToolRequest | ToolPreflightRequest): Record<string, unknown> {
+  const inputs: Record<string, string[]> = {};
+  for (const [key, ids] of Object.entries(request.inputs)) inputs[String(key)] = [...ids].map(String);
+  const options: Record<string, string> = {};
+  for (const [key, value] of Object.entries(request.options ?? {})) options[String(key)] = String(value);
+  return {
+    workflow: String(request.workflow),
+    path: String(request.path),
+    provider: request.provider === null ? null : String(request.provider),
+    inputs,
+    options,
+  };
+}
+
+/** The optional trailing workflow name: a string passes, anything else is sent as null. */
+const workflowName = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
 const bridge: DevteamBridge = {
   buildInfo: () => ipcRenderer.invoke(CHANNELS.buildInfo),
@@ -403,7 +423,7 @@ const bridge: DevteamBridge = {
   // Project workflows (ADR-0073). A folder and a client file are chosen in a main-process dialog
   // and named afterwards by what main handed back; a request is rebuilt into plain data here and
   // validated again in the main process.
-  workflowList: () => ipcRenderer.invoke(CHANNELS.workflowList),
+  workflowList: (kind?: 'project' | 'tool') => ipcRenderer.invoke(CHANNELS.workflowList, kind === 'tool' ? 'tool' : null),
   chooseWorkflowFolder: () => ipcRenderer.invoke(CHANNELS.chooseWorkflowFolder),
   chooseWorkflowInputs: (workflow: string, key: string) => ipcRenderer.invoke(CHANNELS.chooseWorkflowInputs, text(workflow), text(key)),
   workflowInputPreview: (id: string) => ipcRenderer.invoke(CHANNELS.workflowInputPreview, text(id)),
@@ -411,26 +431,29 @@ const bridge: DevteamBridge = {
   workflowDetect: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowDetect, text(projectPath)),
   workflowPreflight: (request: WorkflowPreflightRequest) => ipcRenderer.invoke(CHANNELS.workflowPreflight, workflowRequest(request)),
   workflowStart: (request: WorkflowRequest) => ipcRenderer.invoke(CHANNELS.workflowStart, workflowRequest(request)),
+  toolPreflight: (request: ToolPreflightRequest) => ipcRenderer.invoke(CHANNELS.toolPreflight, toolRequest(request)),
+  toolStart: (request: ToolRequest) => ipcRenderer.invoke(CHANNELS.toolStart, toolRequest(request)),
   workflowResume: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowResume, text(projectPath)),
   workflowStop: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowStop, text(projectPath)),
   workflowAnswer: (projectPath: string, step: string, choice: string, notes: string) =>
     ipcRenderer.invoke(CHANNELS.workflowAnswer, text(projectPath), text(step), text(choice), text(notes)),
   workflowSnapshot: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowSnapshot, text(projectPath)),
-  workflowStatus: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowStatus, text(projectPath)),
+  workflowStatus: (projectPath: string, workflow?: string) => ipcRenderer.invoke(CHANNELS.workflowStatus, text(projectPath), workflowName(workflow)),
   workflowRuns: () => ipcRenderer.invoke(CHANNELS.workflowRuns),
-  workflowArtifact: (projectPath: string, step: string) => ipcRenderer.invoke(CHANNELS.workflowArtifact, text(projectPath), text(step)),
-  revealWorkflowArtifact: (projectPath: string, step: string, key: string) =>
-    ipcRenderer.invoke(CHANNELS.revealWorkflowArtifact, text(projectPath), text(step), text(key)),
-  openWorkflowArtifact: (projectPath: string, step: string, key: string) =>
-    ipcRenderer.invoke(CHANNELS.openWorkflowArtifact, text(projectPath), text(step), text(key)),
-  copyWorkflowArtifact: (projectPath: string, step: string, key: string) =>
-    ipcRenderer.invoke(CHANNELS.copyWorkflowArtifact, text(projectPath), text(step), text(key)),
-  workflowArtifactPreview: (projectPath: string, step: string, key: string, file: string) =>
-    ipcRenderer.invoke(CHANNELS.workflowArtifactPreview, text(projectPath), text(step), text(key), text(file)),
-  saveWorkflowArtifactFile: (projectPath: string, step: string, key: string, file: string) =>
-    ipcRenderer.invoke(CHANNELS.saveWorkflowArtifactFile, text(projectPath), text(step), text(key), text(file)),
-  saveWorkflowArtifactZip: (projectPath: string, step: string, key: string) =>
-    ipcRenderer.invoke(CHANNELS.saveWorkflowArtifactZip, text(projectPath), text(step), text(key)),
+  workflowArtifact: (projectPath: string, step: string, workflow?: string) =>
+    ipcRenderer.invoke(CHANNELS.workflowArtifact, text(projectPath), text(step), workflowName(workflow)),
+  revealWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string) =>
+    ipcRenderer.invoke(CHANNELS.revealWorkflowArtifact, text(projectPath), text(step), text(key), workflowName(workflow)),
+  openWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string) =>
+    ipcRenderer.invoke(CHANNELS.openWorkflowArtifact, text(projectPath), text(step), text(key), workflowName(workflow)),
+  copyWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string) =>
+    ipcRenderer.invoke(CHANNELS.copyWorkflowArtifact, text(projectPath), text(step), text(key), workflowName(workflow)),
+  workflowArtifactPreview: (projectPath: string, step: string, key: string, file: string, workflow?: string) =>
+    ipcRenderer.invoke(CHANNELS.workflowArtifactPreview, text(projectPath), text(step), text(key), text(file), workflowName(workflow)),
+  saveWorkflowArtifactFile: (projectPath: string, step: string, key: string, file: string, workflow?: string) =>
+    ipcRenderer.invoke(CHANNELS.saveWorkflowArtifactFile, text(projectPath), text(step), text(key), text(file), workflowName(workflow)),
+  saveWorkflowArtifactZip: (projectPath: string, step: string, key: string, workflow?: string) =>
+    ipcRenderer.invoke(CHANNELS.saveWorkflowArtifactZip, text(projectPath), text(step), text(key), workflowName(workflow)),
   // Local Docker (ADR-0081). Ids and names are coerced here; `main/dockerIpc.ts` re-checks all of them.
   dockerStatus: (projectId: ProjectId, refreshProject?: boolean) =>
     ipcRenderer.invoke(CHANNELS.dockerStatus, String(projectId), refreshProject === true),

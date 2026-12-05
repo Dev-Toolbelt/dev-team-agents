@@ -12,10 +12,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliContext } from '../src/cli/operations.js';
-import { WORKFLOW_INPUT_LIMITS, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
+import { WORKFLOW_INPUT_LIMITS, type ToolRequest, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
 import {
   artifactPathProblem,
   createWorkflowHandlers,
+  parseToolRequest,
   parseWorkflowRequest,
   type OpenDialogOptions,
   type SaveDialogOptions,
@@ -1122,5 +1123,127 @@ describe.skipIf(skip)('input thumbnails', () => {
     expect(await gone.handlers.workflowInputPreview(gone.id)).toEqual({
       ok: false,
     });
+  });
+});
+
+const toolRequest = (overrides: Partial<ToolRequest> = {}): ToolRequest => ({
+  workflow: 'logo-kit',
+  path: project,
+  provider: 'claude',
+  inputs: {},
+  options: {},
+  ...overrides,
+});
+
+describe('the tool request shape (ADR-0092)', () => {
+  it('carries no repository, visibility or mode, whatever the renderer sent', () => {
+    expect(parseToolRequest({ ...toolRequest(), repository: 'acme/x', visibility: 'public', mode: 'link', inputs: { 'logo-reference': ['a', 'a'] } })).toEqual(
+      toolRequest({ inputs: { 'logo-reference': ['a'] } }),
+    );
+  });
+
+  it('leaves the provider out only on a preflight, and refuses the rest like a workflow request', () => {
+    expect(parseToolRequest({ ...toolRequest(), provider: null }, true)).toEqual({ ...toolRequest(), provider: null });
+    for (const bad of [null, 'x', { ...toolRequest(), workflow: '--x' }, { ...toolRequest(), path: 5 }, { ...toolRequest(), provider: null }, { ...toolRequest(), inputs: [] }, { ...toolRequest(), options: { a: '--x' } }]) {
+      expect(typeof parseToolRequest(bad), JSON.stringify(bad)).toBe('string');
+    }
+  });
+});
+
+describe.skipIf(skip)('standalone tools (ADR-0092)', () => {
+  it('lists the tools only for kind tool, and a plain list stays the project list', async () => {
+    const { handlers, argvs } = harness();
+    expect(await handlers.workflowList('tool')).toMatchObject({ ok: true, data: { workflows: [{ name: 'logo-kit', kind: 'tool' }] } });
+    expect(await handlers.workflowList()).toMatchObject({ ok: true, data: { workflows: [{ name: 'static-site', kind: 'project' }] } });
+    expect(await handlers.workflowList('project')).toMatchObject({ ok: true });
+    expect(await handlers.workflowList('nope')).toMatchObject({ ok: false, kind: 'refused' });
+    expect((await argvs()).map((argv) => argv.join(' '))).toEqual(['workflow list --kind tool', 'workflow list', 'workflow list']);
+  });
+
+  it('refuses a name that is not in the tool list, fetching the list once, and spawns no run', async () => {
+    const { handlers, argvs, gated } = harness();
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.toolStart(toolRequest({ workflow: 'static-site' }))).toMatchObject({ started: false });
+    expect(await handlers.toolPreflight(toolRequest({ workflow: 'static-site' }))).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.toolStart(toolRequest({ workflow: 'unknown-tool' }))).toMatchObject({ started: false });
+    const all = await argvs();
+    expect(all.filter((argv) => argv[1] === 'list')).toEqual([['workflow', 'list', '--kind', 'tool']]);
+    expect(all.some((argv) => argv[1] === 'run' || argv[1] === 'preflight')).toBe(false);
+    expect(gated).not.toHaveBeenCalled();
+  });
+
+  it('refuses a folder the picker never handed out', async () => {
+    const { handlers, argvs } = harness();
+    expect(await handlers.toolStart(toolRequest())).toMatchObject({ started: false, message: expect.stringContaining('never offered') });
+    expect(await handlers.toolPreflight(toolRequest())).toMatchObject({ ok: false, message: expect.stringContaining('never offered') });
+    expect(await argvs()).toEqual([]);
+  });
+
+  it('builds preflight and run argv without repo, visibility or mode, with the chosen file as an input', async () => {
+    await writeFile(join(root, 'mark.png'), 'png');
+    const { handlers, argvs, supervisor } = harness({ mode: 'complete', picks: [[join(root, 'mark.png')]] });
+    await handlers.chooseWorkflowFolder();
+    const picked = await chosen(handlers.chooseWorkflowInputs('logo-kit', 'logo-reference'));
+    const input = toolRequest({ inputs: { 'logo-reference': picked.files.map((file) => file.id) }, options: { profile: 'max' } });
+    expect(await handlers.toolPreflight(input)).toMatchObject({ ok: true });
+    expect(await handlers.toolStart(input)).toMatchObject({ started: true });
+    await vi.waitFor(async () => expect((await argvs()).some((argv) => argv[1] === 'run')).toBe(true));
+    const all = await argvs();
+    const preflight = all.find((argv) => argv[1] === 'preflight')!;
+    const runArgv = all.find((argv) => argv[1] === 'run')!;
+    const expected = ['logo-kit', '--path', project, '--provider', 'claude', '--input', `logo-reference=${join(root, 'mark.png')}`, '--option', 'profile=max'];
+    expect(preflight).toEqual(['workflow', 'preflight', ...expected]);
+    expect(runArgv).toEqual(['workflow', 'run', ...expected]);
+    for (const argv of [preflight, runArgv]) for (const flag of ['--repo', '--visibility', '--mode']) expect(argv).not.toContain(flag);
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+  });
+
+  it('puts the written paths of a tool run on the snapshot, and none on a project run', async () => {
+    const { handlers, supervisor } = harness({ mode: 'complete' });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.toolStart(toolRequest())).toMatchObject({ started: true });
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+    expect(await handlers.workflowSnapshot(project)).toMatchObject({
+      workflow: 'logo-kit',
+      end: { reason: 'completed', written: ['docs/brand/logo.svg', 'docs/brand/palette.md'] },
+    });
+    expect(await handlers.workflowStart(request())).toMatchObject({ started: true });
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.workflow).toBe('static-site'));
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+    expect((await handlers.workflowSnapshot(project))?.end).not.toHaveProperty('written');
+  });
+
+  it('chooses and previews a tool input through the tool list', async () => {
+    await writeFile(join(root, 'mark.png'), 'png');
+    const { handlers } = harness({ picks: [[join(root, 'mark.png')]] });
+    const picked = await chosen(handlers.chooseWorkflowInputs('logo-kit', 'logo-reference'));
+    expect(picked.files).toHaveLength(1);
+    expect(await handlers.workflowInputPreview(picked.files[0]!.id)).toMatchObject({ ok: true });
+    expect(await handlers.chooseWorkflowInputs('logo-kit', 'briefing')).toMatchObject({ chosen: false });
+  });
+
+  it('forwards --workflow to status, artifact and export, and validates it before argv', async () => {
+    const { handlers, argvs } = harness({ saveTo: join(root, 'out.png') });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.workflowStatus(project, 'logo-kit')).toMatchObject({ ok: true });
+    expect(await handlers.workflowArtifact(project, 'brief', 'logo-kit')).toMatchObject({ ok: true });
+    expect(await handlers.saveWorkflowArtifactFile(project, 'brief', 'kit', 'logo.png', 'logo-kit')).toMatchObject({ saved: true });
+    const all = await argvs();
+    expect(all.find((argv) => argv[1] === 'status')).toEqual(['workflow', 'status', '--path', project, '--workflow', 'logo-kit']);
+    expect(all.filter((argv) => argv[1] === 'artifact').every((argv) => argv.slice(-2).join(' ') === '--workflow logo-kit')).toBe(true);
+    expect(all.find((argv) => argv[1] === 'export')!.slice(-2)).toEqual(['--workflow', 'logo-kit']);
+    // Absent, the call is unchanged.
+    await handlers.workflowStatus(project);
+    expect((await argvs()).at(-1)).toEqual(['workflow', 'status', '--path', project]);
+    const before = (await argvs()).length;
+    for (const bad of ['--x', 'Logo Kit', 'a/b', 5, '']) {
+      expect(await handlers.workflowStatus(project, bad)).toMatchObject({ ok: false, kind: 'refused' });
+      expect(await handlers.workflowArtifact(project, 'brief', bad)).toMatchObject({ ok: false, kind: 'refused' });
+      expect(await handlers.revealWorkflowArtifact(project, 'brief', 'brief', bad)).toMatchObject({ ok: false });
+      expect(await handlers.copyWorkflowArtifact(project, 'brief', 'brief', bad)).toMatchObject({ ok: false });
+      expect(await handlers.workflowArtifactPreview(project, 'brief', 'kit', 'logo.png', bad)).toMatchObject({ ok: false });
+      expect(await handlers.saveWorkflowArtifactFile(project, 'brief', 'kit', 'logo.png', bad)).toMatchObject({ saved: false });
+    }
+    expect((await argvs()).length).toBe(before);
   });
 });

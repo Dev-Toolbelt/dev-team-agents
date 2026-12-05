@@ -2200,7 +2200,7 @@ export interface DevteamBridge {
   // renderer never names a path: a folder, and each client file, is chosen in a main-process
   // dialog and referred to afterwards by the path or id main handed back.
   /** `workflow list`: every workflow with its steps and the inputs it asks for. */
-  readonly workflowList: () => Promise<OperationResult<WorkflowList>>;
+  readonly workflowList: (kind?: WorkflowKind) => Promise<OperationResult<WorkflowList>>;
   /** Opens the native folder picker, which may create a folder. Spawns nothing. */
   readonly chooseWorkflowFolder: () => Promise<DirectoryChoice>;
   /** Opens a multi-select file dialog filtered to the input's extensions. Spawns nothing. */
@@ -2218,6 +2218,10 @@ export interface DevteamBridge {
   readonly workflowPreflight: (request: WorkflowPreflightRequest) => Promise<OperationResult<WorkflowPreflight>>;
   /** Starts the run and returns its first snapshot; refused while that folder already has a run. */
   readonly workflowStart: (request: WorkflowRequest) => Promise<WorkflowStartAnswer>;
+  /** `workflow preflight` for a standalone tool (ADR-0092): no repository, visibility or mode. */
+  readonly toolPreflight: (request: ToolPreflightRequest) => Promise<OperationResult<WorkflowPreflight>>;
+  /** Starts a standalone tool's run in a bound project folder; `request.workflow` must be a name `workflowList('tool')` returned. */
+  readonly toolStart: (request: ToolRequest) => Promise<WorkflowStartAnswer>;
   /** Continues the folder's last run at the first step that is not done. */
   readonly workflowResume: (projectPath: string) => Promise<WorkflowStartAnswer>;
   /** Closes the run's stream; the CLI ends it as `stdin-closed`. A no-op without a live run. */
@@ -2227,29 +2231,29 @@ export interface DevteamBridge {
   /** The latest state of the folder's run in this session, or `null` when none ran. */
   readonly workflowSnapshot: (projectPath: string) => Promise<WorkflowSnapshot | null>;
   /** `workflow status`: the stored record of the folder's last run, across app launches. */
-  readonly workflowStatus: (projectPath: string) => Promise<OperationResult<WorkflowStatus>>;
+  readonly workflowStatus: (projectPath: string, workflow?: string) => Promise<OperationResult<WorkflowStatus>>;
   /** `workflow status --all`: the registered projects that hold a run, each folder offered for the workflow calls. */
   readonly workflowRuns: () => Promise<OperationResult<WorkflowRunRows>>;
   /** `workflow artifact`: the documents a step produced. */
-  readonly workflowArtifact: (projectPath: string, step: string) => Promise<OperationResult<WorkflowArtifacts>>;
+  readonly workflowArtifact: (projectPath: string, step: string, workflow?: string) => Promise<OperationResult<WorkflowArtifacts>>;
   /** Shows one artifact in the OS file manager. */
-  readonly revealWorkflowArtifact: (projectPath: string, step: string, key: string) => Promise<WorkflowActionAnswer>;
+  readonly revealWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string) => Promise<WorkflowActionAnswer>;
   /**
    * Previews one `.html` artifact in a sandboxed window of this app with no network (label it
    * "Preview", not "Open in browser"). A Markdown artifact is refused; it is shown, copied or revealed instead.
    */
-  readonly openWorkflowArtifact: (projectPath: string, step: string, key: string) => Promise<WorkflowActionAnswer>;
+  readonly openWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string) => Promise<WorkflowActionAnswer>;
   /** Puts one artifact's text on the clipboard. */
-  readonly copyWorkflowArtifact: (projectPath: string, step: string, key: string) => Promise<WorkflowActionAnswer>;
+  readonly copyWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string) => Promise<WorkflowActionAnswer>;
   /**
    * A thumbnail of one image in a directory artifact (a logo kit), rendered by the main process from
    * a path the CLI named for that step. `{ ok: false }` for anything it will not render. Never a path.
    */
-  readonly workflowArtifactPreview: (projectPath: string, step: string, key: string, file: string) => Promise<WorkflowInputPreview>;
+  readonly workflowArtifactPreview: (projectPath: string, step: string, key: string, file: string, workflow?: string) => Promise<WorkflowInputPreview>;
   /** Saves one file of a directory artifact where the user chooses in a system save dialog; the chosen path never comes back. */
-  readonly saveWorkflowArtifactFile: (projectPath: string, step: string, key: string, file: string) => Promise<WorkflowSaveAnswer>;
+  readonly saveWorkflowArtifactFile: (projectPath: string, step: string, key: string, file: string, workflow?: string) => Promise<WorkflowSaveAnswer>;
   /** Saves a directory artifact as one .zip where the user chooses in a system save dialog; the chosen path never comes back. */
-  readonly saveWorkflowArtifactZip: (projectPath: string, step: string, key: string) => Promise<WorkflowSaveAnswer>;
+  readonly saveWorkflowArtifactZip: (projectPath: string, step: string, key: string, workflow?: string) => Promise<WorkflowSaveAnswer>;
   /** Called with every event of every run, in order, until unsubscribed. */
   readonly onWorkflowEvent: (listener: (message: WorkflowEventMessage) => void) => () => void;
 
@@ -2881,8 +2885,13 @@ export interface WorkflowOptionDefinition {
   readonly choices: readonly WorkflowOptionChoice[];
 }
 
+/** Whether a workflow creates a project (`project`) or runs standalone in a bound folder (`tool`, ADR-0092). */
+export type WorkflowKind = 'project' | 'tool';
+
 export interface WorkflowDefinition {
   readonly name: string;
+  /** Absent from a CLI that predates ADR-0092; the parser fills it, so a reader may rely on it. */
+  readonly kind?: WorkflowKind;
   readonly title: string;
   readonly description: string | null;
   readonly steps: readonly WorkflowStepDefinition[];
@@ -2940,6 +2949,24 @@ export interface WorkflowRequest {
 export type WorkflowPreflightRequest = Omit<WorkflowRequest, 'provider' | 'repository'> & {
   readonly provider: Provider | null;
   readonly repository: string;
+};
+
+/**
+ * What the tool intake sends to preflight and to start (ADR-0092). `path` is a folder
+ * `chooseWorkflowFolder` handed back; each id in `inputs` is one `chooseWorkflowInputs` returned.
+ * A tool has no repository, visibility or bind mode.
+ */
+export interface ToolRequest {
+  readonly workflow: string;
+  readonly path: string;
+  readonly provider: Provider;
+  readonly inputs: Readonly<Record<string, readonly string[]>>;
+  readonly options: Readonly<Record<string, string>>;
+}
+
+/** A tool preflight may come before the provider is chosen, which is `null`. */
+export type ToolPreflightRequest = Omit<ToolRequest, 'provider'> & {
+  readonly provider: Provider | null;
 };
 
 /** One client file the user chose. The path stays in the main process. */
@@ -3070,6 +3097,8 @@ export type WorkflowEvent =
       readonly event: 'end';
       readonly reason: WorkflowEndReason;
       readonly failed_step: string | null;
+      /** A tool run only: the project-relative paths it left uncommitted. */
+      readonly written?: readonly string[];
       /** Only on an `end` main composed because the child died without writing one. */
       readonly problem?: string;
     };
@@ -3121,7 +3150,12 @@ export interface WorkflowSnapshot {
   /** The newest entries only; older ones are dropped past a cap. */
   readonly activity: readonly WorkflowActivityEntry[];
   /** `null` while running. */
-  readonly end: { readonly reason: WorkflowEndReason; readonly failed_step: string | null } | null;
+  readonly end: {
+    readonly reason: WorkflowEndReason;
+    readonly failed_step: string | null;
+    /** A tool run only: the project-relative paths it left uncommitted. */
+    readonly written?: readonly string[];
+  } | null;
   /** The decision the run stopped at, or absent / `null` when it waits for none. */
   readonly approval?: WorkflowApproval | null;
   /** Why the run ended without the CLI saying so (it could not start, or died); otherwise `null`. */
@@ -3368,6 +3402,8 @@ export const CHANNELS = {
   workflowDetect: 'devteam:workflow-detect',
   workflowPreflight: 'devteam:workflow-preflight',
   workflowStart: 'devteam:workflow-start',
+  toolPreflight: 'devteam:tool-preflight',
+  toolStart: 'devteam:tool-start',
   workflowResume: 'devteam:workflow-resume',
   workflowStop: 'devteam:workflow-stop',
   workflowAnswer: 'devteam:workflow-answer',

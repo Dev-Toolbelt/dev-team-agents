@@ -26,6 +26,7 @@ import type {
   WorkflowDefinition,
   WorkflowEvent,
   WorkflowFinding,
+  WorkflowKind,
   WorkflowList,
   WorkflowOptionDefinition,
   WorkflowPreflight,
@@ -67,6 +68,9 @@ const END_REASONS = ['completed', 'failed', 'needs-input', 'stdin-closed'] as co
 const MAX_TEXT = 2_000;
 const MAX_CHOICES = 12;
 const MAX_ID = 128;
+/** Most paths of an end line's written list that are kept, and the longest one. */
+const MAX_WRITTEN = 500;
+const MAX_WRITTEN_PATH = 1_024;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -208,6 +212,7 @@ export function parseWorkflowList(body: Record<string, unknown>): WorkflowList |
     if (typeof options === 'string') return options;
     workflows.push({
       name,
+      kind: entry['kind'] === 'tool' ? 'tool' : 'project',
       title: typeof entry['title'] === 'string' && entry['title'] !== '' ? entry['title'] : name,
       description: text(entry['description']),
       steps,
@@ -525,7 +530,13 @@ export function parseWorkflowEvent(raw: Record<string, unknown>): WorkflowEvent 
     case 'end': {
       const reason = oneOf(END_REASONS, raw['reason']);
       if (reason === null) return '`end` has an unknown `reason`';
-      return { event: 'end', reason, failed_step: id(raw['failed_step']) };
+      // A project run carries no written list; a tool run lists what it left uncommitted. Bounded plain text.
+      const written = Array.isArray(raw['written'])
+        ? strings(raw['written'])
+            .filter((entry) => entry !== '' && entry.length <= MAX_WRITTEN_PATH)
+            .slice(0, MAX_WRITTEN)
+        : undefined;
+      return { event: 'end', reason, failed_step: id(raw['failed_step']), ...(written !== undefined ? { written } : {}) };
     }
     default:
       return null;
@@ -614,8 +625,9 @@ export function runArgs(invocation: WorkflowInvocation): string[] {
 
 // ── operations ────────────────────────────────────────────────────────────────
 
-export function workflowList(context: CliContext): Promise<OperationResult<WorkflowList>> {
-  return run(context, ['workflow', 'list'], parseWorkflowList);
+/** The project workflows, or with kind tool the standalone tools (ADR-0092). */
+export function workflowList(context: CliContext, kind?: WorkflowKind): Promise<OperationResult<WorkflowList>> {
+  return run(context, kind === 'tool' ? ['workflow', 'list', '--kind', 'tool'] : ['workflow', 'list'], parseWorkflowList);
 }
 
 export function workflowPreflight(context: CliContext, invocation: WorkflowInvocation): Promise<OperationResult<WorkflowPreflight>> {
@@ -624,10 +636,16 @@ export function workflowPreflight(context: CliContext, invocation: WorkflowInvoc
   return run(context, preflightArgs(invocation), parseWorkflowPreflight);
 }
 
-export function workflowStatus(context: CliContext, path: string): Promise<OperationResult<WorkflowStatus>> {
-  const problem = folderProblem(path);
+/** Why a workflow flag value may not reach an argv, or null when it is absent or a workflow name. */
+function workflowFlagProblem(workflow: string | undefined): string | null {
+  return workflow === undefined || WORKFLOW_NAME.test(workflow) ? null : 'that is not a workflow name';
+}
+
+/** The stored run record; with a workflow name it is that workflow's own record (a tool's), else the project's. */
+export function workflowStatus(context: CliContext, path: string, workflow?: string): Promise<OperationResult<WorkflowStatus>> {
+  const problem = folderProblem(path) ?? workflowFlagProblem(workflow);
   if (problem !== null) return refused('workflow status', problem);
-  return run(context, ['workflow', 'status', '--path', path], parseWorkflowStatus);
+  return run(context, ['workflow', 'status', '--path', path, ...(workflow !== undefined ? ['--workflow', workflow] : [])], parseWorkflowStatus);
 }
 
 /** `workflow status --all`: every registered project that holds a run record. */
@@ -664,11 +682,11 @@ export function parseWorkflowRunRows(body: Record<string, unknown>): WorkflowRun
   return { runs };
 }
 
-export function workflowArtifacts(context: CliContext, path: string, step: string): Promise<OperationResult<WorkflowArtifacts>> {
-  const problem = folderProblem(path);
+export function workflowArtifacts(context: CliContext, path: string, step: string, workflow?: string): Promise<OperationResult<WorkflowArtifacts>> {
+  const problem = folderProblem(path) ?? workflowFlagProblem(workflow);
   if (problem !== null) return refused('workflow artifact', problem);
   if (!WORKFLOW_STEP_ID.test(step)) return refused('workflow artifact', 'that is not a step id');
-  return run(context, ['workflow', 'artifact', step, '--path', path], parseWorkflowArtifacts);
+  return run(context, ['workflow', 'artifact', step, '--path', path, ...(workflow !== undefined ? ['--workflow', workflow] : [])], parseWorkflowArtifacts);
 }
 
 export interface WorkflowAnswerRequest {
@@ -725,11 +743,13 @@ export interface WorkflowExportRequest {
   readonly file?: string;
   /** The absolute destination the user chose in a save dialog. */
   readonly to: string;
+  /** Reads this workflow's own record (a tool's); absent reads the project's. */
+  readonly workflow?: string;
 }
 
 /** `devteam workflow export`, as an array: the destination is the user's own save-dialog choice, replaced without asking again. */
 export function workflowExport(context: CliContext, request: WorkflowExportRequest): Promise<OperationResult<WorkflowExportAnswer>> {
-  const problem = folderProblem(request.path);
+  const problem = folderProblem(request.path) ?? workflowFlagProblem(request.workflow);
   if (problem !== null) return refused('workflow export', problem);
   if (!WORKFLOW_STEP_ID.test(request.step)) return refused('workflow export', 'that is not a step id');
   if (request.key === '' || request.key.startsWith('-')) return refused('workflow export', 'that is not an artifact key');
@@ -738,6 +758,7 @@ export function workflowExport(context: CliContext, request: WorkflowExportReque
   const args = ['workflow', 'export', request.step, '--key', request.key];
   if (request.file !== undefined) args.push('--file', request.file);
   args.push('--to', request.to, '--overwrite', '--path', request.path);
+  if (request.workflow !== undefined) args.push('--workflow', request.workflow);
   return run(context, args, parseWorkflowExport);
 }
 
