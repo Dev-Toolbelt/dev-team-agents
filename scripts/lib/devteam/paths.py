@@ -602,6 +602,9 @@ def locks_dir():
 #: `workflow-run.json` is the last workflow run of a project on this machine (ADR-0073): step
 #: states, timestamps, provider, repository and the input paths as copied into the project.
 #:
+#: `tool-runs/` holds one record per standalone tool run in the project (ADR-0092), `<tool>.json`,
+#: the schema of `workflow-run.json` with no repository: a live fact about this host.
+#:
 #: `qa-sessions/` holds the browser sessions `devteam qa auth` signed in for a release QA run
 #: (ADR-0054): one 0600 Playwright storageState file per credentials group, a credential
 #: that means nothing on another host.
@@ -657,6 +660,10 @@ MACHINE_LOCAL_RECORDS = (
     # when, with which provider and which copied input paths. No token, no file content; a run
     # in progress is a live fact about this host only.
     "workflow-run.json",
+    # The last run of each standalone tool (logo kit, SEO guide, design system) in THIS project on
+    # THIS machine (ADR-0092): `tool-runs/<tool>.json`, the schema of `workflow-run.json`. A
+    # directory, so everything under it is machine-local; it never replaces the project's own run.
+    "tool-runs",
     # Browser sessions `devteam qa auth` signed in for a release QA run (ADR-0054): one 0600
     # Playwright storageState file per credentials group. A directory, so everything under it
     # is machine-local. A cookie jar from this host's run means nothing, and is a credential,

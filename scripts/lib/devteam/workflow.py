@@ -36,6 +36,7 @@ import re
 import secrets
 import shutil
 import stat
+import subprocess
 import sys
 import threading
 import time
@@ -55,6 +56,9 @@ import docs_root  # noqa: E402
 
 SCHEMA = 1
 RUN_FILE = "workflow-run.json"
+#: A standalone tool keeps its own record here, one file per tool, so a project's site run is never overwritten.
+TOOL_RUNS_DIR = "tool-runs"
+KINDS = ("project", "tool")
 WORKFLOWS_DIR = Path(__file__).resolve().parent / "workflows"
 LOCK_TIMEOUT = 5.0
 #: A document larger than this is reported by path and kind only.
@@ -224,6 +228,9 @@ def _validate_definition(data, name):
 
     if not isinstance(data, dict) or data.get("name") != name:
         bad("`name` must equal the file name")
+    if data.get("kind", "project") not in KINDS:
+        bad("`kind` must be one of {}".format(", ".join(KINDS)))
+    is_tool = data.get("kind") == "tool"
     input_keys = set()
     for item in data.get("inputs") or []:
         key = item.get("key") if isinstance(item, dict) else None
@@ -259,6 +266,8 @@ def _validate_definition(data, name):
         seen.add(sid)
         if step.get("kind") not in STEP_KINDS or not isinstance(step.get("title"), str):
             bad("step {!r} needs a `title` and a `kind` of builtin, command or approval".format(sid))
+        if is_tool and step["kind"] != "command":
+            bad("a tool has only command steps; {!r} is {}".format(sid, step["kind"]))
         if step["kind"] == "approval":
             for field in ("choices", "record"):
                 spec = step.get(field)
@@ -301,6 +310,8 @@ def _validate_definition(data, name):
             if "profile" in step and not isinstance(step["profile"], str):
                 bad("step {!r} has a `profile` that is not a string".format(sid))
             commit = step.get("commit")
+            if commit is not None and is_tool:
+                bad("a tool never commits; step {!r} has a `commit`".format(sid))
             if commit is not None:
                 paths = commit.get("paths") if isinstance(commit, dict) else None
                 if not isinstance(commit.get("message") if isinstance(commit, dict) else None, str) or not paths:
@@ -387,6 +398,7 @@ def _summary(definition):
     readable = default_seams().inputs.readable_extensions
     return {
         "name": definition["name"],
+        "kind": definition.get("kind", "project"),
         "title": definition.get("title", definition["name"]),
         "description": definition.get("description", ""),
         "steps": [
@@ -436,9 +448,18 @@ def resolve_options(definition, given):
     return {key: (given or {}).get(key, option["default"]) for key, option in declared.items()}
 
 
-def list_workflows():
+def list_workflows(kind=None):
+    """The definitions of one ``kind``: project workflows unless ``kind="tool"`` asks for the tools."""
+    kind = kind or "project"
+    if kind not in KINDS:
+        raise UsageError("not a workflow kind: {!r}".format(kind), hint="Kinds: {}".format(", ".join(KINDS)))
     names = sorted(p.stem for p in WORKFLOWS_DIR.glob("*.json")) if WORKFLOWS_DIR.is_dir() else []
-    return [_summary(load_definition(n)) for n in names]
+    definitions = [load_definition(n) for n in names]
+    return [_summary(d) for d in definitions if d.get("kind", "project") == kind]
+
+
+def is_tool(definition):
+    return definition.get("kind", "project") == "tool"
 
 
 def doc_relative_path(root, key):
@@ -492,17 +513,23 @@ def expand_args(args, inputs, inputs_dir, doc_path, options=None, answers=None):
 
 
 class RunRecord:
-    """The run record of one project. ``data`` is the live dict; ``save`` persists it once bound."""
+    """The run record of one project. ``data`` is the live dict; ``save`` persists it once bound.
 
-    def __init__(self, root, data=None):
+    ``tool`` names a standalone tool: its record is ``tool-runs/<tool>.json`` beside the project's own
+    ``workflow-run.json``, with the same schema.
+    """
+
+    def __init__(self, root, data=None, tool=None):
         self.root = Path(root)
         self.data = data
+        self.tool = tool
 
     def path(self):
         try:
             if project.load(self.root) is None:
                 return None
-            return Path(project.state_dir(self.root)) / RUN_FILE
+            base = Path(project.state_dir(self.root))
+            return base / TOOL_RUNS_DIR / "{}.json".format(self.tool) if self.tool else base / RUN_FILE
         except DevteamError:
             return None
 
@@ -516,8 +543,8 @@ class RunRecord:
         return True
 
     @classmethod
-    def load(cls, root):
-        record = cls(root)
+    def load(cls, root, tool=None):
+        record = cls(root, tool=tool)
         path = record.path()
         data = jsonio.read_json(path) if path is not None else None
         if isinstance(data, dict) and data.get("schema") == SCHEMA and isinstance(data.get("steps"), list):
@@ -610,13 +637,78 @@ def _folder_check(root, name):
     return _check("folder", True, "{} will be created".format(root))
 
 
-def preflight(root, name, provider=None, repository=None, visibility="private", inputs=None, seams=None,
+def _refuse_repository_flags(definition, repository, visibility, mode):
+    """A tool has no repository: ``--repo``, ``--visibility`` and ``--mode`` are a usage error."""
+    given = [flag for flag, value in (("--repo", repository), ("--visibility", visibility), ("--mode", mode)) if value]
+    if given:
+        raise UsageError("the {} tool takes no {}".format(definition["name"], ", ".join(given)),
+                         hint="A tool runs in a project that is already bound; it has no repository.")
+
+
+def _tool_folder_check(root):
+    root = Path(root)
+    fix = "Bind it first: `devteam bind {}`".format(root)
+    if not root.is_dir():
+        return _check("folder", False, "{} is not a folder".format(root), fix)
+    if not _is_bound(root):
+        return _check("folder", False, "{} is not a project bound on this machine".format(root), fix)
+    return _check("folder", True, "{} is a bound project".format(root))
+
+
+def _idle_check(root):
+    holder = live_run(root)
+    if holder is None:
+        return _check("idle", True, "No workflow is running in this project.")
+    return _check("idle", False, "A workflow is already running in this project (process {}).".format(holder.get("pid")),
+                  "Wait for it to finish, or stop it, then run this again.")
+
+
+def _bound_providers(root):
+    try:
+        data = project.load(Path(root))
+        return (bind_module.read_manifest(data["project_id"]).get("providers") or []) if data else []
+    except (DevteamError, OSError, KeyError, TypeError):
+        return []
+
+
+def _provider_bound_check(root, provider):
+    if provider in _bound_providers(root):
+        return _check("provider-bound", True, "{} is bound in this project.".format(provider))
+    command = "devteam bind {} --provider {}".format(root, provider)
+    check = _check("provider-bound", False, "{} is not bound in this project.".format(provider),
+                   "Bind it first: `{}`".format(command))
+    check["command"] = command
+    return check
+
+
+def _git_check(root):
+    try:
+        done = subprocess.run(["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"],
+                              capture_output=True, text=True, timeout=30)
+        inside = done.returncode == 0 and done.stdout.strip() == "true"
+    except (OSError, subprocess.SubprocessError):
+        inside = False
+    if inside:
+        return _check("git", True, "{} is a git work tree.".format(root))
+    return _check("git", False, "{} is not a git work tree.".format(root), "Run `git init` in the project folder.")
+
+
+def preflight(root, name, provider=None, repository=None, visibility=None, inputs=None, seams=None,
               skip_inputs=False, mode=None, options=None):
-    """The checks a run needs; writes nothing. ``ready`` is true only when every check is ok."""
+    """The checks a run needs; writes nothing. ``ready`` is true only when every check is ok.
+
+    A tool (``kind: tool``) runs in a project already bound on this machine: its checks are ``folder``,
+    ``idle``, the inputs, ``options``, ``provider``, ``provider-auth``, ``provider-bound``, ``core`` and
+    ``git``, and a repository, visibility or bind mode is refused.
+    """
     seams = seams or default_seams()
     definition = load_definition(name)
+    tool = is_tool(definition)
+    if tool:
+        _refuse_repository_flags(definition, repository, visibility, mode)
+    visibility = visibility or "private"
     ctx = Context(root, provider, repository, visibility, RunRecord(root), definition, inputs, mode or DEFAULT_MODE)
-    checks = [_folder_check(root, name)]
+    checks = [_tool_folder_check(root), _idle_check(root)] if tool else [_folder_check(root, name)]
     if not skip_inputs:
         checks.extend(seams.inputs.check(definition, inputs or {}))
     if definition.get("options") or options:
@@ -644,6 +736,8 @@ def preflight(root, name, provider=None, repository=None, visibility="private", 
             check = _check("provider-auth", signed["ok"] is not False, signed["message"], signed.get("fix"))
             check["command"] = signed.get("command")
             checks.append(check)
+    if tool and provider:
+        checks.append(_provider_bound_check(root, provider))
     commands = [s["command"] for s in definition["steps"] if s["kind"] == "command"]
     if commands:
         # The session loads its commands from the installed core, which may be older than this
@@ -652,6 +746,9 @@ def preflight(root, name, provider=None, repository=None, visibility="private", 
         check = _check("core", core["ok"], core["message"], core.get("fix"))
         check["command"] = core.get("command")
         checks.append(check)
+    if tool:
+        checks.append(_git_check(root))
+        return {"workflow": name, "ready": all(c["ok"] for c in checks), "checks": checks}
     if not repository or not _REPOSITORY.match(repository):
         checks.append(_check("repository", False, "The repository must be written owner/name.",
                              "Pass --repo owner/name."))
@@ -665,6 +762,9 @@ def preflight(root, name, provider=None, repository=None, visibility="private", 
 
 
 def _new_record(definition, provider, repository, visibility, mode=DEFAULT_MODE, options=None):
+    # A tool has no repository, visibility or bind mode: the same schema, with those three null.
+    if is_tool(definition):
+        repository = visibility = mode = None
     return {
         "schema": SCHEMA,
         "run_id": secrets.token_hex(8),
@@ -883,7 +983,7 @@ def refuse_while_running(root, action):
     )
 
 
-def run(root, name, provider, repository, visibility="private", inputs=None, resume=False, emit=None,
+def run(root, name, provider, repository, visibility=None, inputs=None, resume=False, emit=None,
         should_stop=None, watch_stdin=True, seams=None, mode=None, options=None):
     """Run the workflow; returns ``{"reason", "failed_step", "run_id"}``.
 
@@ -899,7 +999,10 @@ def run(root, name, provider, repository, visibility="private", inputs=None, res
     """
     seams = seams or default_seams()
     emit = emit or (lambda event: None)
-    load_definition(name)
+    definition = load_definition(name)
+    if is_tool(definition):
+        _refuse_repository_flags(definition, repository, visibility, mode)
+    visibility = visibility or "private"
     root = Path(root).resolve()
     held = lock.store_lock(run_lock_name(root), timeout=0)
     try:
@@ -919,13 +1022,15 @@ def run(root, name, provider, repository, visibility="private", inputs=None, res
 def _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop, watch_stdin,
                 seams, mode=None, options=None):
     definition = load_definition(name)
+    tool = is_tool(definition)
     if should_stop is None:
         stop = StopFlag()
         should_stop = stop
         if watch_stdin and _stdin_watchable():
             threading.Thread(target=_watch_stdin, args=(stop,), daemon=True).start()
 
-    stored = RunRecord.load(root) if resume else RunRecord(root)
+    owner = name if tool else None
+    stored = RunRecord.load(root, tool=owner) if resume else RunRecord(root, tool=owner)
     mode_locked = False
     resuming = bool(resume and stored.data and stored.data.get("workflow") == name and resumable(stored.data))
     upgraded_from = None
@@ -939,8 +1044,8 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         provider = provider or stored.data.get("provider")
         repository = repository or stored.data.get("repository")
         visibility = stored.data.get("visibility") or visibility
-        stored_mode = stored.data.get("mode", DEFAULT_MODE)
-        if stored_mode not in bind_module.MODES:
+        stored_mode = stored.data.get("mode", DEFAULT_MODE) if not tool else None
+        if not tool and stored_mode not in bind_module.MODES:
             raise UsageError(
                 "the earlier run recorded an unknown bind mode",
                 hint="Start a new run instead of resuming this one.",
@@ -955,16 +1060,16 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             stored.data["steps"] = _upgraded_steps(stored.data["steps"], definition, point)
         # The bind happens early in the project step and is never redone, so the recorded mode is
         # the one in use from that moment, whether or not the rest of the step finished.
-        mode_locked = bool(mode and mode != stored_mode and _is_bound(root))
+        mode_locked = bool(not tool and mode and mode != stored_mode and _is_bound(root))
         mode = stored_mode if mode_locked or not mode else mode
-    mode = mode or DEFAULT_MODE
+    mode = None if tool else (mode or DEFAULT_MODE)
     options_kept = False
     if resuming and isinstance(stored.data.get("options"), dict):
         if options:
             resolve_options(definition, options)  # a bad key or value is refused, resumed or not
         options_kept = bool(options) and any(stored.data["options"].get(k) != v for k, v in options.items())
         options = stored.data["options"]
-    report = preflight(root, name, provider, repository, visibility, inputs, seams,
+    report = preflight(root, name, provider, None if tool else repository, None if tool else visibility, inputs, seams,
                        skip_inputs=resuming and bool(stored.data.get("inputs")), mode=mode, options=options)
     if not report["ready"]:
         failing = [c for c in report["checks"] if not c["ok"]]
@@ -986,7 +1091,7 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         data.setdefault("answers", {})
     else:
         record = RunRecord(root, _new_record(definition, provider, repository, visibility, mode,
-                                             resolve_options(definition, options)))
+                                             resolve_options(definition, options)), tool=owner)
         data = record.data
     ctx = Context(root, data["provider"], data["repository"], data["visibility"], record, definition,
                   data.get("inputs") or {}, data["mode"])
@@ -1014,8 +1119,11 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
 
     emit = record_and_emit  # noqa: F841 - `tagged` and `finish` below call it
 
-    emit({"event": "run", "workflow": name, "run_id": data["run_id"],
-          "steps": [_step_view(s) for s in data["steps"]]})
+    started = {"event": "run", "workflow": name, "run_id": data["run_id"],
+               "steps": [_step_view(s) for s in data["steps"]]}
+    if tool:
+        started["kind"] = "tool"
+    emit(started)
     if mode_locked:
         emit({"event": "activity", "level": "warn",
               "message": "The bind type cannot change after the project was set up; keeping {}.".format(mode)})
@@ -1028,10 +1136,20 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         data["status"] = {"completed": "completed", "failed": "failed", "needs-input": "needs-input",
                           "stdin-closed": "interrupted"}[reason]
         data["finished_at"] = _now()
+        ending = {"event": "end", "reason": reason, "failed_step": failed_step}
+        if tool:
+            # Nothing a tool wrote is committed: the run says which files it left, and the record keeps the list.
+            written = _written_paths(root, definition, data)
+            data["written"] = written
+            ending["written"] = written
         record.save()
         # A run stopped between steps skipped the step-end clear; nothing is left behind either way.
         clear_scratch(root)
-        emit({"event": "end", "reason": reason, "failed_step": failed_step})
+        if tool and written:
+            last = next((e["id"] for e in reversed(data["steps"]) if e.get("status") == "done"), None)
+            emit({"event": "activity", "step": last, "level": "info",
+                  "message": "Written, not committed: {}".format(", ".join(written))})
+        emit(ending)
         return {"reason": reason, "failed_step": failed_step, "run_id": data["run_id"]}
 
     scratch_tracked_warned = []
@@ -1109,6 +1227,20 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         if should_stop() and entry is not data["steps"][-1]:
             return finish("stdin-closed")
     return finish("completed")
+
+
+def _written_paths(root, definition, data):
+    """The project-relative paths of the artifacts, shown or not, of every step that ended done."""
+    done = {e.get("id") for e in data.get("steps") or [] if isinstance(e, dict) and e.get("status") == "done"}
+    found = []
+    for step in definition["steps"]:
+        if step["id"] not in done:
+            continue
+        for item in step.get("artifacts") or []:
+            rel = _artifact_path(root, item)
+            if rel and rel not in found and os.path.lexists(str(Path(root) / rel)):
+                found.append(rel)
+    return found
 
 
 def _is_bound(root):
@@ -1413,8 +1545,21 @@ def _commit_step(seams, ctx, root, step, emit, inputs_rel):
 INTERNAL_RECORD_KEYS = ("protected_baseline", "inputs_ignored")
 
 
-def status(root):
+def _selected_record(root, workflow_name=None):
+    """The record ``--workflow`` names: a tool's own, or the project's run when it is of that workflow."""
+    if workflow_name is None:
+        return RunRecord.load(root)
+    definition = load_definition(workflow_name)
+    if is_tool(definition):
+        return RunRecord.load(root, tool=workflow_name)
     record = RunRecord.load(root)
+    if record.data is not None and record.data.get("workflow") != workflow_name:
+        record.data = None
+    return record
+
+
+def status(root, workflow_name=None):
+    record = _selected_record(root, workflow_name)
     if record.data is None:
         return {"run": None}
     run = {key: value for key, value in record.data.items() if key not in INTERNAL_RECORD_KEYS}
@@ -1467,8 +1612,8 @@ def _inside_real(root, path):
         return False
 
 
-def _step_of_run(root, step_id):
-    record = RunRecord.load(root)
+def _step_of_run(root, step_id, workflow_name=None):
+    record = _selected_record(root, workflow_name)
     if record.data is None:
         raise UsageError("no workflow run is recorded for this project", hint="devteam workflow run")
     definition = load_definition(record.data["workflow"])
@@ -1502,14 +1647,14 @@ def _file_kind(name):
     return "markdown" if suffix == "md" else "file"
 
 
-def artifact(root, step_id):
+def artifact(root, step_id, workflow_name=None):
     """The documents a step produced: ``[{"key", "path", "kind", "content"}]``, existing files only.
 
     A directory artifact also carries ``files`` (its regular files, not recursive) and ``truncated``
     when the list was cut at ``MAX_LISTED_FILES``.
     """
     root = Path(root)
-    record, step = _step_of_run(root, step_id)
+    record, step = _step_of_run(root, step_id, workflow_name)
     found = []
     for item, rel, full in _shown_artifacts(root, step):
         if full.is_dir():
@@ -1893,7 +2038,7 @@ def _zip_walk(directory, prefix, depth, zf, copy, seen):
             entry.write(data)
 
 
-def export(root, step_id, to, key=None, file=None, overwrite=False):
+def export(root, step_id, to, key=None, file=None, overwrite=False, workflow_name=None):
     """Write one file of a step's directory artifact, or a zip of all of it, to ``to``.
 
     Only files the step could commit are exported: its ``commit.extensions`` and ``max_file_bytes``
@@ -1903,7 +2048,7 @@ def export(root, step_id, to, key=None, file=None, overwrite=False):
     ``bytes`` is the uncompressed total of the exported files and ``skipped`` counts files left out.
     """
     root = Path(root)
-    _, step = _step_of_run(root, step_id)
+    _, step = _step_of_run(root, step_id, workflow_name)
     directories = [(item, rel, full) for item, rel, full in _shown_artifacts(root, step) if full.is_dir()]
     if key is not None:
         chosen = [d for d in directories if _artifact_key(d[0]) == key]
