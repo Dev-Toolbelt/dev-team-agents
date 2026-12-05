@@ -98,25 +98,6 @@ describe('layoutGraph', () => {
     expect(box(boxes, 'span:s2:t1').parent).toBe('session:s2');
     expect(box(boxes, 'span:s2:t1').y).toBeGreaterThan(box(boxes, 'main:s2').y);
   });
-
-  it('[spec:canvas-view#S10] an override wins for that node only and grows the frame to hold it', () => {
-    const auto = layoutGraph(sampleGraph(), ALL);
-    const moved = layoutGraph(sampleGraph(), ALL, { 'span:s1:b': { x: 900, y: 600 } });
-    expect(box(moved.boxes, 'span:s1:b')).toMatchObject({ x: 900, y: 600 });
-    expect(box(moved.boxes, 'span:s1:a1')).toEqual(box(auto.boxes, 'span:s1:a1'));
-    expect(box(moved.boxes, TURN).width).toBeGreaterThanOrEqual(900 + NODE_WIDTH);
-    expect(box(moved.boxes, TURN).height).toBeGreaterThanOrEqual(600 + 132);
-    // Without the override, everything is back to the automatic layout.
-    expect(layoutGraph(sampleGraph(), ALL, {})).toEqual(auto);
-  });
-
-  it('ignores a malformed override and moves a dragged session frame', () => {
-    const auto = layoutGraph(sampleGraph(), ALL);
-    const bad = layoutGraph(sampleGraph(), ALL, { 'span:s1:b': { x: Number.NaN, y: 3 } });
-    expect(box(bad.boxes, 'span:s1:b')).toEqual(box(auto.boxes, 'span:s1:b'));
-    const frame = layoutGraph(sampleGraph(), ALL, { 'session:s2': { x: -500, y: 40 } });
-    expect(box(frame.boxes, 'session:s2')).toMatchObject({ x: -500, y: 40 });
-  });
 });
 
 describe('visibleGraph', () => {

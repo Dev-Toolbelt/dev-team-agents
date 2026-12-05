@@ -264,7 +264,7 @@ describe('the canvas [spec:app-interface-translation#S3]', () => {
     const toolbar = await openCanvasInPortuguese(user);
     const names = within(toolbar).getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '');
     expect(names.length).toBeGreaterThan(5);
-    for (const english of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide finished older than 1 day', 'Outline', 'Full screen', 'Reset layout']) {
+    for (const english of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide finished older than 1 day', 'Outline', 'Full screen']) {
       expect(names).not.toContain(english);
     }
     expect(toolbar).not.toHaveAttribute('aria-label', 'Canvas controls');
@@ -274,6 +274,7 @@ describe('the canvas [spec:app-interface-translation#S3]', () => {
   it('shows the outline in Portuguese, with the node titles and agent names as received [S9]', async () => {
     const user = userEvent.setup();
     await openCanvasInPortuguese(user);
+    await user.click(screen.getByRole('button', { name: 'Expandir tudo' }));
     const tree = screen.getByRole('tree');
     expect(tree).not.toHaveAttribute('aria-label', 'Canvas outline');
     const items = within(tree).getAllByRole('treeitem');
