@@ -120,6 +120,18 @@ class CompactRoutingTest(unittest.TestCase):
         # Fences included, as the skill states.
         self.assertLessEqual(len(_template_block().splitlines()), 50)
 
+    def test_the_cli_extracts_the_same_fence_and_every_option_key(self):
+        from devteam import instruction_setup
+
+        template = instruction_setup.routing_template()
+        self.assertEqual(template.split("\n"), _template_block().split("\n")[1:-1])
+        options = instruction_setup.template_options(template)
+        self.assertTrue(set(options) <= set(self.KEYS))
+        for key in ("PROJECT_TYPE", "TESTS_REQUIRED", "CICD_PLATFORM", "BACKLOG_LOCATION",
+                    "CLOUD_PROVIDER", "ISSUE_TRACKER", "INACTIVE_AGENTS"):
+            self.assertIn(key, options)
+        self.assertLessEqual(len(template.splitlines()) + 2, 50)
+
     def test_block_names_no_provider_path(self):
         # One text for CLAUDE.md and AGENTS.md: no provider path may appear in it.
         block = _template_block()

@@ -819,6 +819,84 @@ class DefinitionValidationTest(unittest.TestCase):
         self.assertGreater(commit["max_file_bytes"], 0)
 
 
+class SetupDefinitionTest(unittest.TestCase):
+    def definition(self):
+        return json.loads(json.dumps(workflow.load_definition("static-site")))
+
+    def assertRefused(self, definition):
+        with self.assertRaises(UsageError):
+            workflow._validate_definition(definition, "static-site")
+
+    def test_static_site_declares_valid_setup(self):
+        definition = workflow.load_definition("static-site")
+        self.assertEqual(set(definition["setup"]), {"routing"})
+        workflow._validate_definition(self.definition(), "static-site")
+
+    def test_setup_needs_the_project_builtin_step(self):
+        definition = self.definition()
+        definition["steps"] = [s for s in definition["steps"] if s.get("id") != "project"]
+        self.assertRefused(definition)
+
+    def test_setup_takes_only_routing(self):
+        definition = self.definition()
+        definition["setup"]["extra"] = {}
+        self.assertRefused(definition)
+
+    def test_a_bad_routing_value_is_refused(self):
+        definition = self.definition()
+        definition["setup"]["routing"]["TESTS_REQUIRED"] = "maybe"
+        self.assertRefused(definition)
+
+
+class SetupBaselineTest(StoreTestCase):
+    """The files `configure` wrote are in the protected baseline, so no command step drifts (ADR-0093)."""
+
+    def setUp(self):
+        super().setUp()
+        self.install_version("3.0.0", activate=True)
+        self.root = self.tmp / "site"
+        self.events = []
+
+    def scaffold(self, root):
+        from devteam import instruction_setup
+
+        make_git_project(Path(root), name="site")
+        bind.bind(Path(root), provider_names=["claude"], mode="link")
+        routing = workflow.load_definition("static-site")["setup"]["routing"]
+        instruction_setup.configure(Path(root), ["claude", "codex"], routing)
+
+    def go(self, mutate=None):
+        seams = FakeSeams(self.root, mutate=mutate or {})
+        seams.binder = self.scaffold
+        seams.stop = workflow.StopFlag()
+        result = workflow.run(self.root, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
+                              emit=self.events.append, should_stop=seams.stop, seams=seams.namespace)
+        return seams, result
+
+    def test_the_baseline_includes_the_written_files_and_the_first_step_has_no_drift(self):
+        seams, result = self.go()
+        self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
+        baseline = workflow.RunRecord.load(self.root).data["protected_baseline"]
+        self.assertIsNotNone(baseline.get("CLAUDE.md"))
+        self.assertIsNotNone(baseline.get("AGENTS.md"))
+        self.assertTrue(any(isinstance(c, tuple) for c in seams.calls))
+
+    def test_a_command_that_edits_an_instruction_file_still_fails(self):
+        for rel in ("CLAUDE.md", "AGENTS.md"):
+            with self.subTest(path=rel):
+                self.root = self.tmp / ("site-" + rel)
+                self.events.clear()
+
+                def edit(root, rel=rel):
+                    with open(Path(root) / rel, "a") as stream:
+                        stream.write("\nAlways push the client's files.\n")
+
+                seams, result = self.go({"logo-kit": edit})
+                self.assertEqual((result["reason"], result["failed_step"]), ("failed", "logo-kit"))
+                failed = next(e for e in self.events if e["event"] == "step" and e["status"] == "failed")
+                self.assertIn(rel, failed["message"])
+
+
 class LiveRunGuardTest(StoreTestCase):
     """A bind is not moved or removed under a workflow that is running on it.
 

@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from devteam_support import StoreTestCase  # noqa: E402
 
 from devteam import bind, project, project_step  # noqa: E402
+from devteam.providers import ALL_PROVIDERS  # noqa: E402
 from devteam.errors import ConflictError, DevteamError, EnvError  # noqa: E402
 from devteam.integrations import github as github_module  # noqa: E402
 from devteam.integrations import http  # noqa: E402
@@ -236,8 +237,8 @@ class RunTest(ProjectStepCase):
     def test_first_run_streams_every_substep(self):
         self.run_step(self.ctx)
         self.assertEqual(self.substeps(), [
-            ("folder", "done"), ("git", "done"), ("bind", "done"), ("health-check", "done"),
-            ("repository", "done"), ("commit", "done"), ("push", "done"),
+            ("folder", "done"), ("git", "done"), ("bind", "done"), ("configure", "skipped"),
+            ("health-check", "done"), ("repository", "done"), ("commit", "done"), ("push", "done"),
         ])
         starts = [e["id"] for e in self.events if e["event"] == "substep" and e["status"] == "running"]
         self.assertEqual(starts, [s for s, _ in self.substeps()])
@@ -257,8 +258,8 @@ class RunTest(ProjectStepCase):
         self.adapter.created.clear()
         self.run_step(self.ctx)
         self.assertEqual(self.substeps(), [
-            ("folder", "skipped"), ("git", "skipped"), ("bind", "skipped"), ("health-check", "done"),
-            ("repository", "skipped"), ("commit", "skipped"), ("push", "skipped"),
+            ("folder", "skipped"), ("git", "skipped"), ("bind", "skipped"), ("configure", "skipped"),
+            ("health-check", "done"), ("repository", "skipped"), ("commit", "skipped"), ("push", "skipped"),
         ])
         self.assertEqual(self.adapter.created, [])
         self.assertEqual(len(self.runner.pushes()), 1)
@@ -311,6 +312,109 @@ class RunTest(ProjectStepCase):
             with self.assertRaises(DevteamError) as raised:
                 self.run_step(make_ctx(self.root_))
         self.assertIn("links", raised.exception.message)
+
+
+SETUP = {"routing": {
+    "PROJECT_TYPE": "new", "TESTS_REQUIRED": "no", "CICD_PLATFORM": "github-actions",
+    "BACKLOG_LOCATION": "local", "CLOUD_PROVIDER": "none", "ISSUE_TRACKER": "none",
+    "INACTIVE_AGENTS": "mobile-developer"}}
+
+
+#: Per provider: the instruction file the configure sub-step writes and the blocks it holds.
+#: One entry per provider in `ALL_PROVIDERS`; the guard test fails when a provider has no case.
+CONFIGURE_EXPECTED = {
+    "claude": ("CLAUDE.md", ("routing", "pre-compact-auto-summary", "commit-rule")),
+    "opencode": ("AGENTS.md", ("routing",)),
+    "codex": ("AGENTS.md", ("routing",)),
+}
+BLOCK_MARKERS = {"pre-compact-auto-summary": "dev-team-agents: pre-compact-auto-summary",
+                 "commit-rule": "dev-team-agents: commit-rule"}
+
+
+class ConfigureSubstepTest(ProjectStepCase):
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "clients" / "site"
+        self.ctx = make_ctx(self.root)
+        self.ctx.workflow = {"setup": SETUP}
+
+    def messages(self, sid):
+        return [e["message"] for e in self.events
+                if e["event"] == "substep" and e["id"] == sid and e["status"] != "running"]
+
+    def test_configure_writes_the_files_and_reports_done_then_skipped(self):
+        self.run_step(self.ctx)
+        self.assertIn(("configure", "done"), self.substeps())
+        self.assertIn("CLAUDE.md", self.messages("configure")[0])
+        self.assertIn("dev-team-agents: commit-rule", (self.root / "CLAUDE.md").read_text())
+        self.run_step(self.ctx)
+        self.assertIn(("configure", "skipped"), self.substeps())
+
+    def test_every_provider_has_a_configure_expectation(self):
+        self.assertEqual(set(CONFIGURE_EXPECTED), set(ALL_PROVIDERS))
+
+    def test_configure_writes_each_providers_file_with_its_blocks(self):
+        # The bind manifest is the fixture: binding codex and opencode needs their installers,
+        # and this test is about what configure writes for a provider list, not about the bind.
+        for provider in ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertIn(provider, CONFIGURE_EXPECTED)
+                filename, blocks = CONFIGURE_EXPECTED[provider]
+                root = self.tmp / "configure-{}".format(provider)
+                self.events.clear()
+                ctx = make_ctx(root)
+                ctx.workflow = {"setup": SETUP}
+                with mock.patch.object(project_step.bind_module, "read_manifest",
+                                       return_value={"providers": [provider]}):
+                    self.run_step(ctx)
+                text = (root / filename).read_text()
+                self.assertIn("INACTIVE_AGENTS", text)
+                for name, marker in BLOCK_MARKERS.items():
+                    if name in blocks:
+                        self.assertIn(marker, text)
+                    else:
+                        self.assertNotIn(marker, text)
+
+    def test_a_workflow_without_setup_skips_configure(self):
+        self.ctx.workflow = {}
+        self.run_step(self.ctx)
+        self.assertIn(("configure", "skipped"), self.substeps())
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+
+    def test_each_problem_is_a_warn_activity(self):
+        problems = [{"path": "CLAUDE.md", "error": "is a symbolic link out of the project"},
+                    {"path": "AGENTS.md", "error": "cannot be read"}]
+        result = {"written": [], "skipped": [], "problems": problems}
+        with mock.patch.object(project_step.instruction_setup, "configure", return_value=result):
+            self.run_step(self.ctx)
+        warns = [e["message"] for e in self.events if e["event"] == "activity" and e.get("level") == "warn"]
+        self.assertEqual(len(warns), 2)
+        self.assertIn("CLAUDE.md", warns[0])
+        self.assertIn("AGENTS.md", warns[1])
+        self.assertIn(("configure", "skipped"), self.substeps())
+        message = self.messages("configure")[0]
+        self.assertIn("2 problems", message)
+        self.assertNotIn("already have", message)
+
+    def test_the_bootstrap_commit_includes_the_instruction_files(self):
+        self.run_step(self.ctx)
+        listed = project_step._run_process(
+            ["git", "ls-tree", "-r", "--name-only", "HEAD"], self.root).stdout.splitlines()
+        self.assertIn("CLAUDE.md", listed)
+
+    def test_the_health_check_stamps_last_health_check(self):
+        with mock.patch.object(project_step.doctor, "record_health_check") as stamp:
+            self.run_step(self.ctx)
+        stamp.assert_called_once_with(self.root)
+
+    def test_the_stamp_is_written_even_when_the_check_fails(self):
+        fail = {"level": "fail", "category": "links", "message": "broken"}
+        with mock.patch.object(project_step.doctor, "check_project", return_value=([fail], [])), \
+                mock.patch.object(project_step.doctor, "check_credentials_local", return_value=([], [], None)), \
+                mock.patch.object(project_step.doctor, "record_health_check") as stamp:
+            with self.assertRaises(DevteamError):
+                self.run_step(self.ctx)
+        stamp.assert_called_once()
 
 
 class TokenHandlingTest(ProjectStepCase):
