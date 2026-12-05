@@ -75,7 +75,6 @@ Paths are relative to the docs root (`context_paths[0]`, `docs` by default).
 | `design-prototypes` | `design/prototypes/` | `ui-ux-designer` | yes |
 | `design-screens` | `design/screens/` | `ui-ux-designer` | no |
 | `design-flows` | `design/flows/` | `ui-ux-designer` | no |
-| `layout-previews` | `design/previews/` | `ui-ux-designer` | no |
 | `specs` | `specs/` | `product-analyst` | no |
 | `evals` | `ai/evals.md` | `software-architect` | no |
 | `testing` | `testing.md` | `software-architect` | no |
