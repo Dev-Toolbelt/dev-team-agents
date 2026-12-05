@@ -17,7 +17,7 @@ If the task links a spec (`docs/specs/<feature>.md`) or names a sprint task (`TA
 
 Every Task spawn prompt below MUST end with, verbatim: "Before your last paragraph, emit your run-banner table under **Ran on:** exactly as defined in your agent file's `<!-- run-banner -->` block — this is not optional. Then close with a concise report only: files changed (paths, no diffs), key decisions and why, and anything the user must know. Do not paste full file contents, command logs, or a play-by-play of intermediate steps."
 
-**Layout preview.** When the task adds or reshapes a screen's layout, ask the **Layout Preview Gate** from the interaction-patterns skill loaded above before the first spawn, and pass its `LAYOUT_PREVIEW:` line in every implementation spawn prompt below.
+**Layout preview.** On a layout-shaped task, ask the **Layout Preview Gate** from the interaction-patterns skill loaded above before the first spawn.
 
 **Run mode.** Once `mobile-developer`'s plan is approved (`interaction-patterns` § Sub-agent Question Relay), ask the Run mode question of `skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate when its conditions hold. On an `Autopilot…` label run `skills/shared/autopilot/SKILL.md` § Pre-flight, which isolates the run, then its § Start with `--command mobile`, and continue the developer with the run's `WORKTREE_PATH` and `BRANCH`; the phases below then run under autopilot § Decision Policy and close with its § Morning Report instead of Session close step 3.
 

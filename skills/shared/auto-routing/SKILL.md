@@ -31,7 +31,7 @@ INACTIVE_AGENTS: [none|comma-separated agent names]
 
 ### Auto-Routing: Execution
 
-**MANDATORY** (unless opted out, and skipping `INACTIVE_AGENTS`): spawn the agent whose scope matches for every implementation task — never write code in the main context. Independent scopes run in parallel. Each agent's description holds its full scope; the triggers below are the short form. A task that adds or reshapes a screen's layout first runs the `interaction-patterns` skill § Layout Preview Gate.
+**MANDATORY** (unless opted out, and skipping `INACTIVE_AGENTS`): spawn the agent whose scope matches for every implementation task — never write code in the main context. Independent scopes run in parallel. Each agent's description holds its full scope; the triggers below are the short form. On a layout-shaped task, ask the `interaction-patterns` skill § Layout Preview Gate first.
 
 | Agent | Route when the task is about |
 |---|---|

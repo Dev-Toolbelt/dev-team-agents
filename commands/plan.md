@@ -31,7 +31,7 @@ The `product-analyst` runs as a sub-agent, so its questions and approval gates r
 1. **Scope** — spawn `product-analyst`; relay its decision rounds; it writes the overview and returns it for approval; relay the approval.
 2. **Specs** — continue the same agent for Step 5b (one spec per feature, `skills/shared/spec-gate/SKILL.md`); relay its spec approval gate, so every spec it returns is `approved` or stays `draft` by the user's choice.
 3. **Contract gate** — the main conversation evaluates § Gate Rule of `spec-gate` on each returned spec and spawns `software-architect` once for every spec that trips it, in parallel.
-4. **Close** — list the overview, specs, and contracts written; ask the **Layout Preview Gate** (`interaction-patterns`) for each approved spec that adds or reshapes a screen, slug = the spec's feature filename; then offer sprint generation (Step 6) with `AskUserQuestion`; never generate sprints unasked. Once sprints exist, offer to execute the first one with `/devteam:sprint <scope-slug> 1` — never start it unasked.
+4. **Close** — list the overview, specs, and contracts written; ask the **Layout Preview Gate** (`interaction-patterns`) for each approved layout-shaped spec; then offer sprint generation (Step 6) with `AskUserQuestion`; never generate sprints unasked. Once sprints exist, offer to execute the first one with `/devteam:sprint <scope-slug> 1` — never start it unasked.
 
 ## Gated Sequence — `docs_layout: gated`
 
@@ -41,7 +41,7 @@ The main conversation walks `skills/shared/doc-flow/SKILL.md` § Stages 0→5 �
 2. **Stages 2a ‖ 2b** — after PRD approval, spawn `software-architect` (2a) and `ui-ux-designer` (2b) **in parallel, in one message**. When `software-architect` returns its 2a draft, the main conversation spawns `database-specialist` (schema review) and `security-specialist` (findings and sign-off) in parallel, hands their findings back to the same `software-architect` to write the threat model and apply the review, and relays the 2a gate only after both returned. Relay the 2b gate as its report returns.
 3. **Stage 3** — when both gates passed, spawn `software-architect` and `ui-ux-designer` in parallel on doc-flow § Reconciliation; relay its gate.
 4. **Stage 4, per feature** — continue `product-analyst` for the spec; then, in parallel, `software-architect` (contract, evals when the product uses LLMs, testing) and `ui-ux-designer` (flow). Relay the gate for each feature.
-5. **Stage 5 and close** — ask the **Layout Preview Gate** (`interaction-patterns`) for each approved spec that adds or reshapes a screen, slug = the spec's feature filename; then offer sprint generation with `AskUserQuestion`, never unasked; on yes, continue `product-analyst` for the backlog index, overview and sprints, and relay its gate. Then offer `/devteam:sprint <scope-slug> 1`, never starting it unasked.
+5. **Stage 5 and close** — offer sprint generation with `AskUserQuestion`, never unasked; on yes, continue `product-analyst` for the backlog index, overview and sprints, and relay its gate. Then offer `/devteam:sprint <scope-slug> 1`, never starting it unasked.
 
 ## Conditional — software-architect
 
