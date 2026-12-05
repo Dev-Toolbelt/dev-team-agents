@@ -97,18 +97,52 @@ describe('App — the footer and the versions around the Board', () => {
     await screen.findByRole('tab', { name: 'Projects' });
     expect(screen.getByRole('contentinfo')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'Board' }));
+    await openFromMenu(user, 'Board');
     expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('tab', { name: 'Projects' }));
+    await openFromMenu(user, 'Projects');
     expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+  });
+
+  it('keeps focus in the Board when ArrowRight activates it from the tab strip', async () => {
+    const user = userEvent.setup();
+    boardBridge();
+    render(<App />);
+    (await screen.findByRole('tab', { name: 'Projects' })).focus();
+    await user.keyboard('{ArrowRight}');
+
+    const panel = await screen.findByRole('tabpanel', { name: 'Board' });
+    expect(screen.queryByRole('tab', { name: 'Board' })).not.toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+    expect(panel).toContainElement(document.activeElement as HTMLElement);
+  });
+
+  it('drops the Projects, Board and Integrations tab bar on the Board and offers them in the menu', async () => {
+    const user = userEvent.setup();
+    boardBridge();
+    render(<App />);
+    expect(await screen.findByRole('tab', { name: 'Projects', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Integrations' })).toBeInTheDocument();
+
+    await openFromMenu(user, 'Board');
+    for (const name of ['Projects', 'Board', 'Integrations']) {
+      expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
+    }
+
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
+    expect(items.slice(0, 3)).toEqual(['Projects', 'Board', 'Integrations']);
+    expect(screen.getByRole('menuitem', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
+    await user.click(screen.getByRole('menuitem', { name: 'Projects' }));
+    expect(await screen.findByRole('tab', { name: 'Projects', selected: true })).toBeInTheDocument();
   });
 
   it('shows the app version with its beta badge and the harness line at the foot of the menu', async () => {
     const user = userEvent.setup();
     boardBridge('0.0.0');
     render(<App />);
-    await user.click(await screen.findByRole('tab', { name: 'Board' }));
+    await screen.findByRole('tab', { name: 'Projects' });
+    await openFromMenu(user, 'Board');
 
     await user.click(screen.getByRole('button', { name: 'Menu' }));
     const menu = await screen.findByRole('menu');
@@ -121,12 +155,13 @@ describe('App — the footer and the versions around the Board', () => {
     const user = userEvent.setup();
     boardBridge();
     render(<App />);
-    await user.click(await screen.findByRole('tab', { name: 'Board' }));
+    await screen.findByRole('tab', { name: 'Projects' });
+    await openFromMenu(user, 'Board');
     await user.click(await screen.findByRole('button', { name: 'Back to Projects' }));
     expect(screen.getByRole('tab', { name: 'Projects', selected: true })).toBeInTheDocument();
 
     await openFromMenu(user, 'Global Skills');
-    await user.click(screen.getByRole('tab', { name: 'Board' }));
+    await openFromMenu(user, 'Board');
     await user.click(await screen.findByRole('button', { name: 'Back to Global Skills' }));
     expect(screen.queryByRole('tab', { name: 'Board', selected: true })).not.toBeInTheDocument();
     expect(screen.getByRole('contentinfo')).toBeInTheDocument();
@@ -302,6 +337,22 @@ describe('App — the unsigned-build banner names the platform it is read on', (
 });
 
 describe('App — the header menu', () => {
+  it('reads as pressed only while a non-tab screen is open', async () => {
+    state.catalogThrows = false;
+    const user = userEvent.setup();
+    installBridge(fakeBridge());
+    render(<App />);
+    await screen.findByRole('tab', { name: 'Projects', selected: true });
+    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('data-active', 'false');
+
+    await openFromMenu(user, 'Catalog');
+    await screen.findByText('catalog is fine');
+    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('data-active', 'true');
+
+    await openFromMenu(user, 'Board');
+    expect(screen.getByRole('button', { name: 'Menu' })).toHaveAttribute('data-active', 'false');
+  });
+
   it('lists Catalog and Global Skills instead of tabs, and opens them', async () => {
     state.catalogThrows = false;
     const user = userEvent.setup();

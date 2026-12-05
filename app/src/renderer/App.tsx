@@ -13,7 +13,7 @@ import { Board } from './screens/Board.js';
 import { Integrations } from './screens/Integrations.js';
 import { Projects } from './screens/Projects.js';
 import { Settings } from './screens/Settings.js';
-import { NavMenu, type NavMenuItem } from './NavMenu.js';
+import { NavMenu, focusActivePanel, type NavMenuItem } from './NavMenu.js';
 import { NotificationBell } from './NotificationBell.js';
 import { UpdateBanner } from './UpdateBanner.js';
 import { AccountGate } from './account/AccountGate.js';
@@ -81,6 +81,10 @@ export function App() {
   // The tab the person left last, so a screen that is a way in from another one can lead back to it.
   const [previousTab, setPreviousTab] = useState<string | null>(null);
   const tabRef = useRef('projects');
+  // The Board hides the tab strip, so a tab that held focus is gone from the page by now.
+  useEffect(() => {
+    if (tab === 'board') focusActivePanel();
+  }, [tab]);
   const setTab = useCallback((next: string) => {
     if (tabRef.current !== next) {
       setPreviousTab(tabRef.current);
@@ -341,11 +345,13 @@ export function App() {
           <>
             <HandshakeBanner handshake={handshake} />
             <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col">
-              <TabsList>
-                <TabsTrigger value="projects">{t('shell.tab.projects')}</TabsTrigger>
-                <TabsTrigger value="board">{t('shell.tab.board')}</TabsTrigger>
-                <TabsTrigger value="integrations">{t('shell.tab.integrations')}</TabsTrigger>
-              </TabsList>
+              {tab === 'board' ? null : (
+                <TabsList>
+                  <TabsTrigger value="projects">{t('shell.tab.projects')}</TabsTrigger>
+                  <TabsTrigger value="board">{t('shell.tab.board')}</TabsTrigger>
+                  <TabsTrigger value="integrations">{t('shell.tab.integrations')}</TabsTrigger>
+                </TabsList>
+              )}
               {/* Kept mounted while another tab is shown: the project settings screen lives
                   inside this tab, and unmounting it would silently drop unsaved edits. */}
               <TabsContent value="projects" forceMount className="pt-4 data-[state=inactive]:hidden">
@@ -364,6 +370,7 @@ export function App() {
               <TabsContent
                 value="board"
                 forceMount
+                aria-label={t('shell.tab.board')}
                 className="pt-4 data-[state=active]:flex data-[state=active]:flex-1 data-[state=active]:flex-col data-[state=inactive]:hidden"
               >
                 <Board
@@ -480,15 +487,19 @@ function tabLabel(t: Translate, tab: string): string {
   }
 }
 
-/** The screens reached from the header menu rather than from a tab. */
+/** The header menu: the three tabbed screens, which the Board has no strip for, then the screens that have no tab. */
 function menuItems(t: Translate, settingsShown: boolean): NavMenuItem[] {
   return [
+    { value: 'projects', label: t('shell.tab.projects'), tab: true },
+    { value: 'board', label: t('shell.tab.board'), tab: true },
+    { value: 'integrations', label: t('shell.tab.integrations'), tab: true },
     { value: 'catalog', label: t('shell.tab.catalog') },
     { value: 'skills', label: t('shell.tab.skills') },
     // Only while the launch lock is off: the screen holds nothing else yet (S12).
     ...(settingsShown ? [{ value: 'settings', label: t('shell.tab.settings') }] : []),
   ];
 }
+
 
 /**
  * The status bar fixed to the bottom of every screen: this app's version and the harness's,

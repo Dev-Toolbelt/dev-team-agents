@@ -1073,10 +1073,13 @@ describe('the shell', () => {
     installBridge(fakeBridge());
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('tab', { name: 'Board' }));
+    await screen.findByRole('tab', { name: 'Projects' });
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Board' }));
     await user.click(await screen.findByRole('button', { name: /account: ana souza/i }));
     await user.click(await screen.findByRole('button', { name: /back to board/i }));
-    expect(screen.getByRole('tab', { name: 'Board', selected: true })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Menu' }));
+    expect(await screen.findByRole('menuitem', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('opening the Account page focuses its heading, and Back focuses the avatar', async () => {

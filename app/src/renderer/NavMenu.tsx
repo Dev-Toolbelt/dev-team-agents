@@ -11,9 +11,18 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useT } from './i18n/LanguageProvider.js';
 
+/** Moves focus to the visible screen's tab panel, for when the control that held it is gone. */
+export function focusActivePanel(): void {
+  const focused = document.activeElement;
+  if (focused !== null && focused !== document.body) return;
+  document.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"]')?.focus();
+}
+
 export interface NavMenuItem {
   value: string;
   label: string;
+  /** A screen that has its own tab: it never makes the trigger read as pressed. */
+  tab?: boolean;
 }
 
 /**
@@ -35,7 +44,7 @@ export function NavMenu({
   footer?: ReactNode;
 }) {
   const t = useT();
-  const active = items.some((item) => item.value === current);
+  const active = items.some((item) => item.tab !== true && item.value === current);
   const chose = useRef(false);
   const pendingFocus = useRef<number | null>(null);
   useEffect(
@@ -47,7 +56,12 @@ export function NavMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant={active ? 'secondary' : 'ghost'} size="icon" aria-label={t('shell.nav.menu')}>
+        <Button
+          variant={active ? 'secondary' : 'ghost'}
+          size="icon"
+          aria-label={t('shell.nav.menu')}
+          data-active={active}
+        >
           <Menu aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
@@ -59,9 +73,7 @@ export function NavMenu({
           event.preventDefault();
           pendingFocus.current = requestAnimationFrame(() => {
             pendingFocus.current = null;
-            const focused = document.activeElement;
-            if (focused !== null && focused !== document.body) return;
-            document.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"]')?.focus();
+            focusActivePanel();
           });
         }}
       >
