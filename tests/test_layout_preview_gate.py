@@ -69,7 +69,9 @@ GATE_NAMERS = (
 CONSENT_ANCHORS = ("is viewed by the model", "so it reaches the chat model's vendor", "is deleted afterwards", "the preview file never leaves this machine")
 SIGNIN_ANCHORS = ("Never read, copy or export cookies, tokens, storage or browser profiles", "captures only screens that need no sign-in", "already signed in", "\u00a7 Untrusted Content")
 SECURITY_ANCHORS = ("Never capture an environment (staging, production)", "never ask for credentials", "Placeholder content only", "no internal URL, hostname, API path or environment name in a preview", "a loopback origin or a local app window")
-CAPTURE_QUESTION = ("Open the app for me (Recommended)", "I opened it \u2014 capture now", "Continue without capture", "the one start this gate allows", "/devteam:down", "Not asked unattended or under autopilot")
+CAPTURE_QUESTION = ("Open the app for me (Recommended)", "I opened it \u2014 capture now", "Continue without capture", "the one start this gate allows", "/devteam:down", "Not asked unattended or under autopilot", "§ Start → Caller's confirmation", "one direct command, quoted in full", "only after `Preview first` was chosen")
+UNCONDITIONAL_START = ("the click approves it", "Your click approves that start")
+SCREENSHOT_CONSENT = "it is viewed by the model (so it reaches the chat model's vendor) and is deleted afterwards"
 CAPTURE_LIMITS = ("already running", ".devteam-tmp/layout-preview/", "never published, committed, embedded in the preview", "deleted when the gate ends")
 FALLBACK_CHAIN = "the screenshots the user attached; neither \u2192 code only"
 RETIRED_WORDING = ("Never capture the running app", "said under the preview")
@@ -166,6 +168,19 @@ class LayoutPreviewGateTest(unittest.TestCase):
         for label in CAPTURE_QUESTION[:3]:
             self.assertIn(label, reference)
         self.assertNotIn("Never start the app", section)
+        for phrase in UNCONDITIONAL_START:
+            with self.subTest(retired=phrase):
+                self.assertNotIn(phrase, section)
+                self.assertNotIn(phrase, reference)
+
+    def test_capture_options_carry_the_screenshot_consent_sentence(self):
+        reference = REFERENCE.read_text(encoding="utf-8")
+        block = reference[reference.index("I found no running local app"):]
+        block = block[: block.index("## The Approval Question")]
+        for label in CAPTURE_QUESTION[:2]:
+            option = block[block.index(label):].split("}", 1)[0]
+            with self.subTest(option=label):
+                self.assertIn(SCREENSHOT_CONSENT, option)
 
     def test_skeleton_title_is_a_neutral_screen_name(self):
         reference = REFERENCE.read_text(encoding="utf-8")

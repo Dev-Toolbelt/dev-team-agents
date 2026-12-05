@@ -77,7 +77,7 @@ The first description for the other rungs (the screenshot sentence is left out w
 
 ## The Capture Question
 
-Asked when no running local app can be captured, in the user's language. Replace `<what>` with the command or stack the local-environment discovery found.
+Asked when no running local app can be captured, in the user's language. Asked only after `Preview first` was chosen. The first option quotes the one direct command the local-environment discovery found, in full, which is what `skills/devops/local-environment/SKILL.md` § Start → Caller's confirmation requires. For any other start (a wrapper, compose, a risky shape, a pre-existing `launch.json` entry, several commands) replace the first sentence of that description with: "I start the app on this machine, reusing it if it is already up. I show you the start commands and ask before running them; /devteam:down stops it."
 
 ```json
 {
@@ -87,8 +87,8 @@ Asked when no running local app can be captured, in the user's language. Replace
       "header": "Capture",
       "multiSelect": false,
       "options": [
-        { "label": "Open the app for me (Recommended)", "description": "I start <what> on this machine, as skills/devops/local-environment describes, reusing it if it is already up. Your click approves that start; /devteam:down stops it." },
-        { "label": "I opened it — capture now", "description": "You start the app yourself and confirm here; if the capture still fails I continue without it." },
+        { "label": "Open the app for me (Recommended)", "description": "I start `<the exact command, quoted in full>` on this machine, reusing the app if it is already up; /devteam:down stops it. Then I take a local screenshot of the screen; it is viewed by the model (so it reaches the chat model's vendor) and is deleted afterwards." },
+        { "label": "I opened it — capture now", "description": "You start the app yourself and confirm here; if the capture still fails I continue without it. Then I take a local screenshot of the screen; it is viewed by the model (so it reaches the chat model's vendor) and is deleted afterwards." },
         { "label": "Continue without capture", "description": "I use the screenshots you attached, otherwise the screen's code only, and say so in chat." }
       ]
     }
