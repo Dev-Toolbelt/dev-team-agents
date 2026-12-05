@@ -7,7 +7,8 @@
  * narrows and formats them. Nothing here recomputes a stale or abandoned flag.
  */
 
-import type { BoardCounts, BoardProject, BoardSession, BoardTask } from '../shared/api.js';
+import type { BoardCounts, BoardProject, BoardSession, BoardTask, GraphNode, TaskGraph } from '../shared/api.js';
+import { indexGraph, sessionIdOf, sessionOf } from './canvasModel.js';
 import { createTranslator, type MessageKey, type Translate } from '../shared/i18n/index.js';
 import { formatDateTime as formatRegionalDateTime, regionalLocale } from './i18n/format.js';
 
@@ -469,4 +470,36 @@ export function splitAgentTask(content: string): { agent: string; title: string 
   const title = content.slice(at + 2).trim();
   if (title === '' || agent.length > 64 || /\s/.test(agent)) return null;
   return { agent, title };
+}
+
+/** The key a board card and its graph node share: the record the task lives in, then the task key. */
+export function cardKey(sessionId: string, taskKey: string): string {
+  return `${sessionId}:${taskKey}`;
+}
+
+/**
+ * The graph nodes that stand for a board card, by `cardKey`. Only nodes with a task key count; the
+ * record is resolved as "Show on board" does (the node's own record, else the session it is drawn in).
+ * A lookup of CLI-derived figures, never a sum (ADR-0063).
+ */
+export function buildNodeLookup(graph: TaskGraph | null): ReadonlyMap<string, GraphNode> {
+  const lookup = new Map<string, GraphNode>();
+  if (graph === null) return lookup;
+  const index = indexGraph(graph);
+  for (const node of graph.nodes) {
+    if (node.task_key === null) continue;
+    const sessionId = node.record_id ?? node.session_id ?? sessionIdOf(sessionOf(index, node.id) ?? '');
+    const key = cardKey(sessionId, node.task_key);
+    if (!lookup.has(key)) lookup.set(key, node);
+  }
+  return lookup;
+}
+
+/**
+ * The name a card goes by: a direct card is the session's own work, so it carries the session's
+ * current title (renames included); an agent card drops its `<agent>:` prefix.
+ */
+export function taskTitle(session: BoardSession, task: BoardTask): string {
+  if (task.kind === 'direct') return session.title ?? task.content;
+  return (task.kind === 'agent' ? splitAgentTask(task.content)?.title : undefined) ?? task.content;
 }
