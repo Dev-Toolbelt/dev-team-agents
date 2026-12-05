@@ -17,6 +17,8 @@ While an autopilot run is active (`devteam autopilot status --json` returns a ru
 
 ## Execution Strategy Gate
 
+On a layout-shaped task the Layout Preview Gate (`skills/shared/interaction-patterns/SKILL.md` → Order, Who asks) is asked before this gate's Run mode question.
+
 **Mandatory step between plan approval and execution.** Present it before executing any step.
 
 Load `skills/shared/interaction-patterns/SKILL.md` for the quiz structure.
@@ -398,9 +400,6 @@ than one or two parallel spawns.
    instruction: "Read the architecture documents before implementing, then load
    `skills/shared/model-identity/SKILL.md` and announce your model. All file operations MUST target
    WORKTREE_PATH — never write files outside this directory."
-
-   On a layout-shaped task, follow `skills/shared/interaction-patterns/SKILL.md` § Layout Preview
-   Gate → Who asks before spawning.
 
 3. **Spawning rules:**
    - Agents with no dependency on each other MUST be spawned in **parallel**

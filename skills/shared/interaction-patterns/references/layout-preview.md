@@ -59,7 +59,7 @@ With the `local HTML` rung:
       "header": "Layout preview",
       "multiSelect": false,
       "options": [
-        { "label": "Preview first (Recommended)", "description": "I build an HTML mockup of the current screen with placeholder content in a git-ignored scratch folder and open it in your browser. It is stored in docs/design/previews/ only if you approve it, and nothing leaves this machine. Code starts after you approve it." },
+        { "label": "Preview first (Recommended)", "description": "I build an HTML mockup of the current screen with placeholder content in a git-ignored scratch folder and open it in your browser. It is stored in docs/design/previews/ only if you approve it, and the preview file never leaves this machine. I also take a local screenshot of the running screen to compare against; it is viewed by the model (so it reaches the chat model's vendor) and is deleted afterwards. Code starts after you approve it." },
         { "label": "Implement directly", "description": "Skip the preview and start implementing." },
         { "label": "Other", "description": "Type your own answer." }
       ]
@@ -68,12 +68,33 @@ With the `local HTML` rung:
 }
 ```
 
-The first description for the other rungs:
+The first description for the other rungs (the screenshot sentence is left out when no capture is planned):
 
 | Rung | First option description |
 |---|---|
-| `Artifact` | "I build an HTML mockup of the current screen with placeholder content and publish it to claude.ai as a private Artifact on your account, so it leaves this machine. Code starts after you approve it." |
-| `image` | "I generate a mockup image with placeholder content. The prompt goes to the image provider, which on opencode may be a different vendor than this chat's model. Code starts after you approve it." |
+| `Artifact` | "I build an HTML mockup of the current screen with placeholder content and publish it to claude.ai as a private Artifact on your account, so it leaves this machine. I also take a local screenshot of the running screen to compare against; it is viewed by the model (so it reaches the chat model's vendor) and is deleted afterwards. Code starts after you approve it." |
+| `image` | "I generate a mockup image with placeholder content. The prompt goes to the image provider, which on opencode may be a different vendor than this chat's model. I also take a local screenshot of the running screen to compare against; it is viewed by the model (so it reaches the chat model's vendor) and is deleted afterwards. Code starts after you approve it." |
+
+## The Capture Question
+
+Asked when no running local app can be captured, in the user's language. Replace `<what>` with the command or stack the local-environment discovery found.
+
+```json
+{
+  "questions": [
+    {
+      "question": "I found no running local app to capture for the comparison. How do you want to proceed?",
+      "header": "Capture",
+      "multiSelect": false,
+      "options": [
+        { "label": "Open the app for me (Recommended)", "description": "I start <what> on this machine, as skills/devops/local-environment describes, reusing it if it is already up. Your click approves that start; /devteam:down stops it." },
+        { "label": "I opened it — capture now", "description": "You start the app yourself and confirm here; if the capture still fails I continue without it." },
+        { "label": "Continue without capture", "description": "I use the screenshots you attached, otherwise the screen's code only, and say so in chat." }
+      ]
+    }
+  ]
+}
+```
 
 ## The Approval Question
 
@@ -105,7 +126,7 @@ The same file is the `Artifact` page, the `local HTML` page and the stored copy.
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
-  <title>Checkout — layout preview</title>
+  <title>Checkout</title>
   <style>
     body { margin: 0; font-family: system-ui, sans-serif; }
     .modal { display: none; position: fixed; inset: 0; background: #fff; }
