@@ -6,6 +6,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   boardProjectName,
+  buildNodeLookup,
+  cardKey,
+  taskTitle,
   disambiguatedNames,
   buildKanban,
   countUnshown,
@@ -24,6 +27,7 @@ import {
   stepDurations,
   viewProject,
 } from '../src/renderer/boardModel.js';
+import { graphNode, sampleGraph } from './fixtures/canvasGraph.js';
 import { NOW, boardProject, boardSession, boardTask, tasksOf } from './fixtures/board.js';
 
 describe('formatDurationMinutes', () => {
@@ -537,5 +541,73 @@ describe('retention helpers', () => {
     expect(hiddenNote(3, 0)).toBe('3 older done tasks are hidden');
     expect(hiddenNote(2, 1)).toBe('2 older done tasks and 1 ended session are hidden');
     expect(hiddenNote(0, 1)).toBe('1 ended session is hidden');
+  });
+});
+
+describe('cardKey', () => {
+  it('joins the record and the task key', () => {
+    expect(cardKey('s1', 't4')).toBe('s1:t4');
+  });
+});
+
+describe('buildNodeLookup [spec:task-board#29]', () => {
+  it('is empty without a graph', () => {
+    expect(buildNodeLookup(null).size).toBe(0);
+  });
+
+  it('finds a node by the session of the frame it is drawn in', () => {
+    const lookup = buildNodeLookup(sampleGraph());
+
+    expect(lookup.get(cardKey('s1', 't4'))?.id).toBe('span:s1:a');
+    expect(lookup.get(cardKey('s2', 't1'))?.id).toBe('span:s2:t1');
+  });
+
+  it('ignores a node without a task key', () => {
+    const lookup = buildNodeLookup(sampleGraph());
+
+    expect([...lookup.values()].map((node) => node.id).sort()).toEqual(['span:s1:a', 'span:s2:t1']);
+  });
+
+  it('prefers the node record id over the frame session', () => {
+    const graph = sampleGraph();
+    const nodes = graph.nodes.map((node) => (node.id === 'span:s1:a' ? { ...node, record_id: 'child-record' } : node));
+
+    const lookup = buildNodeLookup({ ...graph, nodes });
+
+    expect(lookup.get(cardKey('child-record', 't4'))?.id).toBe('span:s1:a');
+    expect(lookup.has(cardKey('s1', 't4'))).toBe(false);
+  });
+
+  it('prefers the node own session id over the frame it is drawn in, after the record id', () => {
+    const graph = sampleGraph();
+    const nodes = graph.nodes.map((node) => (node.id === 'span:s1:a' ? { ...node, session_id: 'own-session' } : node));
+
+    expect(buildNodeLookup({ ...graph, nodes }).get(cardKey('own-session', 't4'))?.id).toBe('span:s1:a');
+  });
+
+  it('keeps the first node when two share a card', () => {
+    const graph = sampleGraph();
+    const twin = graphNode({ id: 'span:s1:twin', group: 'session:s1', task_key: 't4' });
+
+    const lookup = buildNodeLookup({ ...graph, nodes: [...graph.nodes, twin] });
+
+    expect(lookup.get(cardKey('s1', 't4'))?.id).toBe('span:s1:a');
+  });
+});
+
+describe('taskTitle', () => {
+  it('drops the agent prefix of an agent task', () => {
+    expect(taskTitle(boardSession(), boardTask({ kind: 'agent', content: 'backend-developer: Build the cart API' }))).toBe('Build the cart API');
+  });
+
+  it('names a direct task after its session, or keeps its content without a title', () => {
+    const direct = boardTask({ kind: 'direct', content: 'Direct work' });
+
+    expect(taskTitle(boardSession({ title: 'Cart rework' }), direct)).toBe('Cart rework');
+    expect(taskTitle(boardSession({ title: null }), direct)).toBe('Direct work');
+  });
+
+  it('keeps a plain task as written', () => {
+    expect(taskTitle(boardSession(), boardTask({ content: 'Write the migration' }))).toBe('Write the migration');
   });
 });

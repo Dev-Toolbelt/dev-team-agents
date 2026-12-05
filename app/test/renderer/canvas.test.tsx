@@ -14,7 +14,7 @@ import { canvasActions } from '../../src/renderer/canvasActions.js';
 import { Board } from '../../src/renderer/screens/Board.js';
 import type { BoardFeed, BoardSession, TaskGraph, TaskGraphResult } from '../../src/shared/api.js';
 import { NOW, boardProject, boardSession, boardTask } from '../fixtures/board.js';
-import { TURN, graphNode, sampleGraph, spawn } from '../fixtures/canvasGraph.js';
+import { TURN, graphGroup, graphNode, sampleGraph, spawn } from '../fixtures/canvasGraph.js';
 import { boardFeed, fakeBridge, installBridge } from './support.js';
 
 // React Flow measures its pane and nodes; jsdom lays nothing out, so give elements a size and
@@ -774,5 +774,193 @@ describe('Canvas view', () => {
     expect(await screen.findByText('The installed devteam CLI does not support the canvas')).toBeInTheDocument();
     await user.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Board' }));
     expect(screen.getByRole('group', { name: 'Kanban columns' })).toBeVisible();
+  });
+});
+
+/** Opens the canvas and leaves the outline as it starts, collapsed. */
+async function openCanvasCollapsed(user: ReturnType<typeof userEvent.setup>) {
+  const list = await screen.findByRole('list', { name: 'Projects with tasks' });
+  await user.click(within(list).getByText('storefront').closest('button')!);
+  const view = await screen.findByRole('group', { name: 'View' });
+  await user.click(within(view).getByRole('button', { name: 'Canvas' }));
+  await screen.findByRole('toolbar', { name: 'Canvas controls' });
+  return screen.getByRole('tree', { name: 'Canvas outline' });
+}
+
+const expandable = (tree: HTMLElement) => within(tree).queryAllByRole('treeitem').filter((item) => item.hasAttribute('aria-expanded'));
+
+describe('Canvas view — locked layout', () => {
+  it('[spec:canvas-view#S10] offers no Reset layout control', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const toolbar = await openCanvas(user);
+
+    expect(screen.queryByRole('button', { name: /reset layout/i })).not.toBeInTheDocument();
+    expect(within(toolbar).getAllByRole('button').length).toBeGreaterThan(0);
+  });
+
+  it('[spec:canvas-view#S10] draws nodes and session frames that cannot be dragged', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    await openCanvas(user);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    await within(canvas).findByText('Cart screen');
+
+    const nodes = canvas.querySelectorAll('.react-flow__node');
+    expect(nodes.length).toBeGreaterThan(0);
+    // Agents stay selectable (the control exists), yet nothing, frames included, is draggable.
+    expect(canvas.querySelectorAll('.react-flow__node.selectable').length).toBeGreaterThan(0);
+    for (const node of nodes) expect(node).not.toHaveClass('draggable');
+  });
+});
+
+describe('Canvas view — collapsed outline', () => {
+  it('[spec:canvas-view#S25] starts with every item that has children collapsed', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+
+    const items = expandable(tree);
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) expect(item).toHaveAttribute('aria-expanded', 'false');
+    expect(within(tree).queryByRole('treeitem', { name: 'backend-developer: Build the cart API' })).not.toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S25] Expand all opens every item and Collapse all closes them again', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+    for (const item of expandable(tree)) expect(item).toHaveAttribute('aria-expanded', 'true');
+    expect(within(tree).getByRole('treeitem', { name: 'code-reviewer: Review the API' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
+    for (const item of expandable(tree)) expect(item).toHaveAttribute('aria-expanded', 'false');
+    expect(within(tree).queryByRole('treeitem', { name: 'code-reviewer: Review the API' })).not.toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S25] a single row still toggles after Expand all, leaving the others open', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+
+    const session = within(tree).getByRole('treeitem', { name: /Session: Cart rework/ });
+    await user.click(session);
+    await user.keyboard('{ArrowLeft}');
+
+    expect(session).toHaveAttribute('aria-expanded', 'false');
+    expect(within(tree).getByRole('treeitem', { name: /Session: Old session/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('[spec:canvas-view#S25] items arriving in a live update follow the last expand or collapse choice', async () => {
+    const user = userEvent.setup();
+    const { push } = renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+    const withNewSession = (): TaskGraphResult => {
+      const graph = sampleGraph();
+      return {
+        ok: true,
+        graph: {
+          ...graph,
+          groups: [...graph.groups, graphGroup({ id: 'session:s3', kind: 'session', label: 'Late session', provider: 'claude', status: 'active', started_at: NOW - 100 })],
+          nodes: [...graph.nodes, graphNode({ id: 'main:s3', kind: 'main', group: 'session:s3', label: 'Late main', status: 'running' }), graphNode({ id: 'span:s3:x', group: 'session:s3', agent: 'qa-specialist', description: 'Late check' })],
+          edges: [...graph.edges, spawn('main:s3', 'span:s3:x')],
+        },
+      };
+    };
+
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+    push(withNewSession());
+    expect(await within(tree).findByRole('treeitem', { name: /Session: Late session/ })).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
+    expect(within(tree).getByRole('treeitem', { name: /Session: Late session/ })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('[spec:canvas-view#S25] shows the outline row of a node selected on the canvas, with its ancestors open', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    expect(within(tree).queryByRole('treeitem', { name: 'code-reviewer: Review the API' })).not.toBeInTheDocument();
+
+    fireEvent.click((await within(canvas).findByText('Review the API')).closest('[data-status]')!);
+
+    const row = await within(tree).findByRole('treeitem', { name: 'code-reviewer: Review the API' });
+    expect(row).toHaveAttribute('aria-selected', 'true');
+    expect(within(tree).getByRole('treeitem', { name: /Session: Cart rework/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('[spec:canvas-view#S25] search reveals matches while the outline is collapsed and collapses again when cleared', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+    const search = screen.getByRole('textbox', { name: 'Search canvas hierarchy' });
+
+    await user.type(search, 'Review the API');
+    expect(within(tree).getByRole('treeitem', { name: 'code-reviewer: Review the API' })).toBeInTheDocument();
+
+    await user.clear(search);
+    expect(within(tree).queryByRole('treeitem', { name: 'code-reviewer: Review the API' })).not.toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S25] names Expand all and Collapse all and explains each in a tooltip', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    await openCanvasCollapsed(user);
+
+    for (const name of ['Expand all', 'Collapse all']) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveTextContent('');
+      act(() => button.focus());
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(name);
+      act(() => button.blur());
+      await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    }
+  });
+});
+
+describe('Canvas view — models table', () => {
+  const entry = (model: string, usd: string | null, extra: Record<string, unknown> = {}) => ({
+    provider: 'anthropic',
+    model,
+    known_usd: usd,
+    state: usd === null ? ('unknown' as const) : ('known' as const),
+    priced_tokens: usd === null ? null : 1000,
+    total_tokens: 1000,
+    basis: 'snapshot' as const,
+    source: 'fixture',
+    as_of: '2026-12-02',
+    ...extra,
+  });
+
+  it('[spec:canvas-view#S26] shows the per-model table in the details panel when the node has model costs', async () => {
+    const graph = sampleGraph();
+    const nodes = graph.nodes.map((node) => (node.id === 'span:s1:a' ? { ...node, model_costs: [entry('opus-5', '1.5', { calls: 3 })] } : node));
+    const user = userEvent.setup();
+    renderCanvas({ ok: true, graph: { ...graph, nodes } });
+    const tree = await openCanvasCollapsed(user);
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+
+    await user.click(within(tree).getByRole('treeitem', { name: 'backend-developer: Build the cart API' }));
+    const detail = await screen.findByRole('complementary', { name: 'backend-developer' });
+
+    const table = within(detail).getByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Model', 'Calls', 'Tokens', 'List-rate']);
+    expect(within(table).getByText('anthropic/opus-5')).toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S26] shows no table for a node without model costs', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+
+    await user.click(within(tree).getByRole('treeitem', { name: 'backend-developer: Build the cart API' }));
+    const detail = await screen.findByRole('complementary', { name: 'backend-developer' });
+
+    expect(within(detail).queryByRole('table')).not.toBeInTheDocument();
   });
 });
