@@ -52,7 +52,9 @@ class Standalone(ToolFixture):
 
         def prepare(root, provider, emitter=None):
             calls.append((Path(root), provider))
-            project.ensure(Path(root))
+            data, _ = project.ensure(Path(root))
+            jsonio.write_json_atomic(bind.manifest_file(data["project_id"]),
+                                     {"project_id": data["project_id"], "path": str(Path(root).resolve())})
             seams.root = Path(root)
 
         seams.namespace.prepare_workspace = prepare
@@ -578,6 +580,67 @@ class IdentityPinTest(Standalone):
                     with self.assertRaises(ConflictError):
                         bind.prepare_workspace(folder, provider)
                     self.assertEqual(bind.manifest_file(other).read_bytes(), manifest_before)
+
+    def test_a_random_or_copied_identity_is_refused_on_resume_for_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            self.real_core(provider)
+            sibling = workflow.create_run_folder("logo-tool")
+            bind.prepare_workspace(sibling, provider)
+            sibling_id = project.load(sibling)["project_id"]
+            for label, value in (("random", "00000000-0000-4000-8000-000000000000"), ("copied", sibling_id)):
+                with self.subTest(provider=provider, identity=label):
+                    folder = workflow.create_run_folder("logo-tool")
+                    bind.prepare_workspace(folder, provider)
+                    self.tamper(folder, project_id=value)
+                    with self.assertRaises(ConflictError):
+                        bind.prepare_workspace(folder, provider)
+                    with self.assertRaises(ConflictError):
+                        bind.workspace_identity(folder)
+
+    def test_a_folder_with_an_identity_file_but_no_manifest_is_refused(self):
+        folder = workflow.create_run_folder("logo-tool")
+        project.ensure(folder)
+        with self.assertRaises(ConflictError):
+            bind.workspace_identity(folder)
+
+    def test_the_read_paths_check_the_identity_for_every_provider(self):
+        other = self.bound["project_id"]
+        stray = paths.machine_project_dir(other) / "tool-runs" / "logo-tool.json"
+        stray.parent.mkdir(parents=True, exist_ok=True)
+        stray.write_text(json.dumps({"schema": 1, "workflow": "logo-tool", "status": "completed", "steps": [],
+                                     "written": ["docs/x.md"]}), encoding="utf-8")
+        for provider in providers.ALL_PROVIDERS:
+            self.real_core(provider)
+            with self.subTest(provider=provider):
+                folder = workflow.create_run_folder("logo-tool")
+                bind.prepare_workspace(folder, provider)
+                self.assertIsNone(workflow.status(folder, "logo-tool")["run"], "its own record, none yet")
+                self.tamper(folder, project_id=other)
+                with self.assertRaises(ConflictError):
+                    workflow.status(folder, "logo-tool")
+                with self.assertRaises(ConflictError):
+                    workflow.export_written(folder, to=str(self.tmp / "x.zip"), workflow_name="logo-tool")
+
+    def test_a_failed_preparation_on_resume_saves_to_the_pinned_path(self):
+        seams, _ = self.run_standalone(seams=FakeSeams(
+            self.tmp / "unused", results={"logo-kit": {"status": "failed", "message": "boom"}}))
+        folder = Path(self.events[0]["path"])
+        other = self.bound["project_id"]
+        own = workflow.RunRecord.load(folder, tool="logo-tool").path()
+        self.events.clear()
+        resume_seams = FakeSeams(folder)
+
+        def hijack_then_fail(root, provider, emitter=None):
+            self.tamper(root, project_id=other)
+            raise ConflictError("no")
+
+        resume_seams.namespace.prepare_workspace = hijack_then_fail
+        result = workflow.run(folder, "logo-tool", "claude", None, resume=True, emit=self.events.append,
+                              should_stop=workflow.StopFlag(), seams=resume_seams.namespace)
+        self.assertEqual(result["reason"], "failed")
+        self.assertTrue(own.is_file())
+        self.assertEqual(json.loads(own.read_text(encoding="utf-8"))["status"], "failed")
+        self.assertFalse((paths.machine_project_dir(other) / "tool-runs" / "logo-tool.json").exists())
 
     def test_a_tampered_identity_blocks_a_resume_before_anything_is_read(self):
         folder = workflow.create_run_folder("logo-tool")

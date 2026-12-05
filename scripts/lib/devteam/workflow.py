@@ -603,8 +603,8 @@ class RunRecord:
         #: folder's ``project.json`` afterwards, and the record must not follow the edit.
         self.pinned = None
 
-    def pin(self):
-        self.pinned = self.path()
+    def pin(self, path=None):
+        self.pinned = path or self.path()
 
     def path(self):
         if self.pinned is not None:
@@ -627,8 +627,10 @@ class RunRecord:
         return True
 
     @classmethod
-    def load(cls, root, tool=None):
+    def load(cls, root, tool=None, path=None):
         record = cls(root, tool=tool)
+        if path is not None:
+            record.pinned = path
         path = record.path()
         data = jsonio.read_json(path) if path is not None else None
         if isinstance(data, dict) and data.get("schema") == SCHEMA and isinstance(data.get("steps"), list):
@@ -1197,13 +1199,13 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             threading.Thread(target=_watch_stdin, args=(stop,), daemon=True).start()
 
     owner = name if tool else None
+    pinned = None
     if workspace and resume:
         # Before anything is read or prepared: the folder's identity file is writable by the provider.
-        problem = bind_module.workspace_identity_problem(root)
-        if problem:
-            raise ConflictError("the run folder {} cannot be resumed: {}".format(root, problem),
-                                hint="Start the tool again; this run folder is not reused.")
-    stored = RunRecord.load(root, tool=owner) if resume else RunRecord(root, tool=owner)
+        # The identity validated here fixes the record's path for the whole run.
+        pinned = _workspace_record_path(bind_module.workspace_identity(root), owner)
+    stored = RunRecord.load(root, tool=owner, path=pinned) if resume else RunRecord(root, tool=owner)
+    stored.pinned = pinned
     mode_locked = False
     resuming = bool(resume and stored.data and stored.data.get("workflow") == name and resumable(stored.data))
     upgraded_from = None
@@ -1340,7 +1342,7 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
             emit({"event": "activity", "level": "error",
                   "message": "The run folder could not be prepared: {}".format(reason)})
             return finish("failed")
-        record.pin()
+        record.pin(pinned)
 
     scratch_tracked_warned = []
 
@@ -1735,8 +1737,25 @@ def _commit_step(seams, ctx, root, step, emit, inputs_rel):
 INTERNAL_RECORD_KEYS = ("protected_baseline", "inputs_ignored")
 
 
+def _workspace_record_path(identity, tool):
+    """Where a run folder's record lives, from the identity already validated (never a fresh read of the file)."""
+    if identity is None:
+        return None
+    return paths.machine_project_dir(identity["project_id"]) / TOOL_RUNS_DIR / "{}.json".format(tool)
+
+
 def _selected_record(root, workflow_name=None):
-    """The record ``--workflow`` names: a tool's own, or the project's run when it is of that workflow."""
+    """The record ``--workflow`` names: a tool's own, or the project's run when it is of that workflow.
+
+    A run folder's identity file is writable by the provider, so a run folder is read only after its
+    identity checked out, and from the path that identity gives.
+    """
+    if is_workspace(root):
+        tool = workflow_name or "-"
+        if workflow_name is not None and not is_tool(load_definition(workflow_name)):
+            return RunRecord(root)
+        return RunRecord.load(root, tool=workflow_name,
+                              path=_workspace_record_path(bind_module.workspace_identity(root), tool))
     if workflow_name is None:
         return RunRecord.load(root)
     definition = load_definition(workflow_name)
