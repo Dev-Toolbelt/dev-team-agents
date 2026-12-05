@@ -243,6 +243,13 @@
       ],
       "why": "Google favorites (preferred sources) only make a site's content more likely to appear for the users who chose it; they guarantee no ranking or citation, and Google's button or link is optional",
       "source": "https://developers.google.com/search/docs/appearance/preferred-sources"
+    },
+    {
+      "id": "archive-next-free-number",
+      "pattern": "v<N>[^|]{0,160}\\bnext free number\\b|\\bnext free number N\\b",
+      "allow": [],
+      "why": "a -v<N> archive takes one more than the highest -v<N> any member of its set carries, and a command points at the rule instead of restating it",
+      "source": "skills/shared/docs-sync/SKILL.md § Archived Versions"
     }
   ]
 }
