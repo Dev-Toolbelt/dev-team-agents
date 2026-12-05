@@ -1,6 +1,6 @@
 # Layout Preview — Payloads and Examples
 
-Payloads and examples for `../SKILL.md` § Layout Preview Gate (ADR-0094). Every rule of the gate lives there; this file holds only the question payloads, a stored HTML skeleton and the spawn lines.
+Payloads and examples for `../SKILL.md` § Layout Preview Gate (ADR-0096). Every rule of the gate lives there; this file holds only the question payloads, a stored HTML skeleton and the spawn lines.
 
 ## The Preview Question
 

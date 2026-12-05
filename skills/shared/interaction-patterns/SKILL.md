@@ -318,7 +318,7 @@ With a flagged or untrusted row, `One by one` moves first and carries `(Recommen
 
 ## Layout Preview Gate
 
-Canonical pre-implementation gate, on every provider (ADR-0094). A layout-shaped task gets a visual preview offered before any code is written. Never offer it as a plain-text "want a preview first?" line. Question payloads and examples: `references/layout-preview.md`.
+Canonical pre-implementation gate, on every provider (ADR-0096). A layout-shaped task gets a visual preview offered before any code is written. Never offer it as a plain-text "want a preview first?" line. Question payloads and examples: `references/layout-preview.md`.
 
 **Layout-shaped** means a task that matches the Triggers column below and none of the exceptions. Every other skill and command says only "on a layout-shaped task, ask the Layout Preview Gate".
 
