@@ -51,6 +51,13 @@ SCRIPTS = {
     "PermissionRequest": "session-waiting.sh",
 }
 
+# Scripts that run beside the event's own one, in the same matcher group and listed first: Codex starts
+# every matching command hook of an event, and relays a `PermissionRequest` decision from whichever one
+# prints it. ADR-0089: `autopilot-permission.sh` prints a deny while an autopilot run is active and
+# nothing otherwise, so `session-waiting.sh` (which prints nothing, and raises nothing during a run)
+# keeps its place beside it. Both are idempotent and independent, so their start order does not matter.
+ALONGSIDE = {"PermissionRequest": ("autopilot-permission.sh",)}
+
 # PostToolUse is narrowed to `spawn_agent` (its response names the agent id a later wait settles),
 # `wait_agent` (the agents' final states, and a review agent's report) and `close_agent` (an agent
 # closed before it reported), `Bash` (an `exec_command` that finished: a PR/MR creation or merge is
@@ -58,7 +65,12 @@ SCRIPTS = {
 # branch-overlap hint, ADR-0052) and the pull-request MCP tools. Tool names checked against openai/codex
 # codex-rs/core/src/tools/hook_names.rs at commit 970111f: the shell tool is `Bash`, the edit tool
 # `apply_patch`. The tools the task board reads are the agent tools and the PR ones. Codex feeds the todo list from PreToolUse (`update_plan`).
-MATCHERS = {"PostToolUse": ".*(wait_agent|spawn_agent|close_agent|Bash|apply_patch|mcp__.*(create_pull_request|merge_pull_request))"}
+# `request_user_input` (and its `_async` variant) is the question tool: a chosen `Autopilot…` option arms
+# autopilot (ADR-0089).
+# The matcher is a regex (it has `.*` and parentheses). Codex matches it unanchored (`matcher.rs`), so
+# `request_user_input` also routes `request_user_input_async`. The leading `.*` is redundant but kept so
+# already-installed `hooks.json` files do not drift.
+MATCHERS = {"PostToolUse": ".*(wait_agent|spawn_agent|close_agent|Bash|apply_patch|request_user_input|mcp__.*(create_pull_request|merge_pull_request))"}
 
 # Codex runs a hook through the user's own shell (`$SHELL -lc`) in the session's working
 # directory, which is not the project root when Codex was started in a subdirectory: a relative
@@ -67,12 +79,17 @@ MATCHERS = {"PostToolUse": ".*(wait_agent|spawn_agent|close_agent|Bash|apply_pat
 # (ROOT_WALK), with the working directory as its fallback. `bash -c '…'` because that shell may
 # be zsh or fish; single quotes are literal in all of them, and `env -u BASH_ENV -u ENV` (the
 # prefix hooks.py puts on the Claude command) stops a WSL login shell sourcing bashrc into the
-# hook's output.
+# hook's output. A linked worktree is swapped for the main checkout when that has hooks too (see the
+# comment on `ROOT_WALK` in hooks.py).
 ROOT_WALK = (
     'for d in "$PWD" "$(pwd -P)"; do '
     'while [ -n "$d" ] && [ ! -d "$d/{hooks}" ] && [ ! -f "$d/{pointer}" ]; do p=${{d%/*}}; [ "$p" = "$d" ] && p=; d=$p; done; '
     '[ -n "$d" ] && break; done; '
-    'cd "${{d:-.}}" && {{ [ -d {hooks} ] || [ ! -f {pointer} ] || {{ c=$(cat {pointer}) && exec bash "$c/versions/$(cat "$c/current")/scripts/hooks/lib/self-heal.sh" {script}; }}; exec bash {hooks}/{script}; }}'
+    'e=${{d:-.}}; s=$e; if [ -f "$e/.git" ]; then m=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; '
+    'x=$(git -C "$e" rev-parse --git-common-dir 2>/dev/null) && cd -P "$e" && cd -P "$x" && c=$(pwd -P) && cd -P .. && m=$(pwd -P) '
+    '&& g=$(git -C "$m" rev-parse --absolute-git-dir 2>/dev/null) && g=$(cd -P "$g" && pwd -P) && [ "$g" = "$c" ] && echo "$m"); '
+    '[ -n "$m" ] && {{ [ -d "$m/{hooks}" ] || [ -f "$m/{pointer}" ]; }} && s=$m; fi; '
+    'cd "$e" && {{ [ -d "$s/{hooks}" ] || [ ! -f "$s/{pointer}" ] || {{ c=$(cat "$s/{pointer}") && exec bash "$c/versions/$(cat "$c/current")/scripts/hooks/lib/self-heal.sh" {script} "$s"; }}; exec bash "$s/{hooks}/{script}"; }}'
 )
 ENV_PREFIX = "env -u BASH_ENV -u ENV"
 
@@ -118,9 +135,10 @@ def managed_groups(hooks_dir, windows=None, bash_path=None):
                 "hooks": [
                     {
                         "type": "command",
-                        "command": command_for(hooks_dir, SCRIPTS[event], windows, bash_path),
+                        "command": command_for(hooks_dir, script, windows, bash_path),
                         "statusMessage": "dev-team-agents {} hook {}".format(event.lower(), MANAGED_MARKER),
                     }
+                    for script in ALONGSIDE.get(event, ()) + (SCRIPTS[event],)
                 ],
             }
         ]

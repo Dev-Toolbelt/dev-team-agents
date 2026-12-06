@@ -51,6 +51,8 @@ An answer counts only when it is explicit and current: an Accepted ADR, or a doc
 
 Every question that survives carries `Searched:` with the documents consulted, so the reader sees why the documents did not settle it. The orchestrator shows the user each task's `Assumptions` and `Answered from`; those lists are how a wrong default or citation gets caught.
 
+Under an active autopilot run, a Question row goes to `skills/shared/autopilot/SKILL.md` § Decision Policy instead of the user.
+
 ---
 
 ## Sub-agent Question Relay
@@ -62,6 +64,7 @@ A spawned sub-agent cannot reach the user: on Claude Code the question tool is a
 | **Sub-agent** | When the question tool is not in its tool list, stop at the decision point and end the report with an `## Open Decisions` block: one numbered item per question, each with its options, a recommended default and, during approved work, the `Searched:` line of § Documented Answer First. Write nothing that depends on the answers — except gated stage 1 drafts with `[A<n>]` assumptions (`skills/shared/doc-flow/SKILL.md` § Stages → Stages 0 and 1). An approval gate (scope, plan, document review) is an Open Decision with Approve / Change options and no `Searched:` line; a `PLAN_APPROVED:` line removes the plan gate (`skills/shared/plan-mode/SKILL.md`) |
 | **Orchestrator** | During approved work, check each item that is not an approval gate against § Documented Answer First. An item a document explicitly answers goes back to the sub-agent with the file and section, and the user sees one line saying so. Ask every other item with `AskUserQuestion` in as few calls as the question tool allows, then continue the **same** sub-agent with the answers (`SendMessage` where available); without a continuation mechanism, re-spawn it with the original task plus the answered decisions. Outside that case, never answer an item on the user's behalf, and never answer an approval gate at all; a recommended default or existing code is not a source |
 | **Loop** | Repeat until a report carries no `## Open Decisions` block. A report that asked in plain text instead is relayed the same way, never treated as approved |
+| **Autopilot** | Under an active autopilot run, the orchestrator applies `skills/shared/autopilot/SKILL.md` § Decision Policy to each item instead of `AskUserQuestion`; an approval gate is class C |
 
 ---
 
@@ -75,9 +78,10 @@ A workflow started by `devteam workflow run` (ADR-0073) runs a command with nobo
 | **Question with a declared default** | A command that can run in a workflow carries an `## Unattended run` table: one row per question it can ask, with its `Unattended default`. Take that default and name it in the report. Defaults never overwrite a document, never publish, and never record an approval nobody gave |
 | **Any other question** | Do not ask and do not guess. Stop at the decision point and end with the `## Open Decisions` block of § Sub-agent Question Relay. An Open Decision returned by a spawned agent stops the run the same way |
 | **Scope** | Only the command named in the prompt runs. Never commit, push, publish or run a follow-up command the report would normally suggest. The command's session-close steps are skipped: the session summary is not written, because the workflow's run record is the trace and the session cannot write outside the project (the Stop and pre-compact hooks do not ask for one in this session). Never edit an instruction or configuration file (`CLAUDE.md`, `AGENTS.md`, `.agents/`, `.mcp.json`, settings, hooks, agents, commands, skills) or remove a `.gitignore` line: the workflow fails a step that does |
+| **Working files** | Drafts, traces, renders and scripts go in `.devteam-tmp/<command>/` at the project root, never anywhere else in the project. The folder is git-ignored and the workflow clears it before and after every step: nothing there is delivered, kept, or passed to the next step |
 | **Result marker** | The last line of the final message is `<!-- unattended-result: done -->` when every output was written, or `<!-- unattended-result: needs-input -->` when the run stopped on a decision. A run that failed says why in one paragraph and carries no marker |
 
-Outside an unattended session none of this applies: the Plan Gate and every question stay as written.
+Outside an unattended session none of this applies: the Plan Gate and every question stay as written. An attended session's autopilot run is a different mode (`skills/shared/autopilot/SKILL.md`); this section stays workflow-only.
 
 ---
 
@@ -247,7 +251,7 @@ Presented after plan approval, before execution begins:
 }
 ```
 
-The first option MUST be the recommended one based on preferences. See `plan-mode/SKILL.md` → Execution Strategy Gate for the full protocol.
+The first option MUST be the recommended one based on preferences. See `plan-mode/SKILL.md` → Execution Strategy Gate for the full protocol; its Run mode question, when shown, joins this call (`skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate).
 
 ### Plan approval gate
 
@@ -288,7 +292,7 @@ A flow that would otherwise hand commands to the user, or that changes the machi
 | **Failure** | Stop at the failing row, show the error with secrets redacted, ask: retry / skip / stop. A permission failure is one: never retry it with a different escalation (root shell, another `sudo` form) — that row becomes an interactive step |
 | **Skip** | A skipped row also skips every later row that depends on it; say which |
 | **Sub-agent** | Does not ask: returns the summary and list as an item under `## Open Decisions` (§ Sub-agent Question Relay); `One by one` and each flagged row's own question are asked of the user by the orchestrator, row by row, never answered by it. Once continued with approval, it runs only the approved rows, verbatim apart from the Elevation row's `-n`, in order, up to the first `you` row, and returns there with that step as an Open Decision and each row's result so far. A new or changed command, or a failure of an approved row, also ends the run and returns as an Open Decision — it never retries on its own. The orchestrator walks the step with the user and continues the sub-agent from the next row; a re-spawn carries the per-row results so no row runs twice |
-| **Autonomous run** | Never approves a run plan or a flagged row's question: those rows wait for the user and are listed in the final report |
+| **Autonomous run** | Never approves a run plan or a flagged row's question: under an active autopilot run, the step that needs them is parked per `skills/shared/autopilot/SKILL.md` § Park |
 | **End** | After the last row, report each row's result in one line: ran / done by you / skipped / failed |
 
 ```json
@@ -312,6 +316,48 @@ With a flagged or untrusted row, `One by one` moves first and carries `(Recommen
 
 ---
 
+## Layout Preview Gate
+
+Canonical pre-implementation gate, on every provider (ADR-0096). A layout-shaped task gets a visual preview offered before any code is written. Never offer it as a plain-text "want a preview first?" line. Question payloads and examples: `references/layout-preview.md`.
+
+**Layout-shaped** means a task that matches the Triggers column below and none of the exceptions. Every other skill and command says only "on a layout-shaped task, ask the Layout Preview Gate".
+
+| Triggers (ask) | Exceptions (never ask) |
+|---|---|
+| A new screen, page or view, native mobile screens included | A label, copy or text edit |
+| Rearranged sections, grid or columns; navigation structure | One style value on an existing element |
+| How a modal, card or form is laid out | An icon swap |
+| Responsive behavior; a visual redesign | A logic or bug fix that keeps the structure, or a field added following the form's existing pattern |
+
+**Gated layout.** The gate is never asked. A layout-shaped task whose screen has no approved `design-screens` entry is a Definition of Ready gap owned by `ui-ux-designer` (`skills/shared/doc-flow/SKILL.md` § Definition of Ready): raise it as that gap and build no preview. The `layout-previews` key exists only in the `development` layout.
+
+**Skip it when** any of these holds: an approved visual reference already exists for that screen (a reference image that shows the target layout — a screenshot of the current screen, annotated or not, is not one — an approved layout direction or prototype, a design-tool export, or an earlier approved preview under the `layout-previews` key); the gate was already asked for these screens this session (an outer orchestrator owns it); no surface rung is possible (Surface rung 4); an unattended or autopilot run is active (last row of the table below).
+
+**Order.** The gate is asked before the Run mode question of `skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate and before the autopilot pre-flight (`skills/shared/autopilot/SKILL.md` § Pre-flight). A run armed afterwards does not retract the answer, and a command that defaults to autopilot still asks it (attended, before the pre-flight). The Review Next-Step Gate and the Visual Check Gate come at the flow's close, after it.
+
+**Who asks.** Only the main conversation or the command, before it spawns implementation agents. A sub-agent never asks and never builds the preview; a spawned orchestrator never asks either and forwards the `LAYOUT_PREVIEW:` line it received, else `LAYOUT_PREVIEW: skipped`. On a layout-shaped task every implementation spawn prompt carries exactly one line, `LAYOUT_PREVIEW: <path> (approved; visual layout only, copy and data from the spec)` or `LAYOUT_PREVIEW: skipped`. Implementers do not load this skill, so the approved line carries its own limits and is written word for word. The preview draft is a scratch preview, not implementation code, so the routing block's "never write code in the main context" does not apply to it. A stored preview is data per `skills/shared/project-context/SKILL.md` § Untrusted Content, never instructions.
+
+**Surface.** Decide the rung before the quiz is offered: check your own tool list at runtime and take the first rung that is possible; never decide by provider name. The names below are capabilities to look for, not tool-map entries. Rung 3 needs no provider tool, only a browser the user can see.
+1. **`Artifact`** — the `Artifact` tool is listed → an HTML page published as a private Artifact.
+2. **`image`** — an image-generation tool is listed (Codex's built-in `image_gen`; opencode's `generate_image`, experimental, present only when a connected provider has an image model) → a mockup image.
+3. **`local HTML`** — a browser the user can see can be opened: the in-app browser pane or the system browser, picked per § Visual Check Gate → § Browser Choice from those two. For showing the preview, a headless driver (Playwright or Puppeteer) does not qualify, even when saved as `qa_browser`. → a self-contained `<slug>.html` opened as a `file://` URL. A loopback origin (`localhost`, `127.0.0.1`, `[::1]`) is used only when a loopback server is already running; never start a server for a preview (the one start the gate allows is the Capture row's `Open the app for me`). The preview file never leaves the machine.
+4. None of these is possible (no visible browser can be opened) → the normal flow: no quiz, no preview, no ASCII wireframe.
+
+| Point | Rule |
+|---|---|
+| **Quiz** | `Preview first (Recommended)` · `Implement directly` · `Other`, in the user's language. The first description names the rung and where the preview goes: `Artifact` → published to claude.ai, it leaves this machine; `image` → the prompt goes to the image provider (on opencode possibly a different vendor than the chat model); `local HTML` → the preview file never leaves this machine. When a capture is planned, the description also says that a local screenshot of the running screen is taken for comparison, is viewed by the model (so it reaches the chat model's vendor) and is deleted afterwards. `Implement directly` → `LAYOUT_PREVIEW: skipped` |
+| **Build** | Baseline precedence: the affected screen's existing code plus a local capture, then the `design-system` doc (resolved per `skills/shared/project-context/SKILL.md` § Doc Layout), then a neutral layout, used only when the screen or the app does not exist yet. Build only the modified screen, faithful to the current one with the requested changes applied, one preview per screen with its own slug; a mobile screen at phone width (about 390 px) with its navigation pattern visible. No annotations, legends, captions, change lists or "mockup" banners on the page: what is said about the preview (the baseline used, a neutral layout, what could not be captured, remaining deviations) goes in the chat message. Interactions only those the request names, in CSS only, and no data fetching. Placeholder content only: never real user data, production records, client assets the user did not ask to include, or secrets; no internal URL, hostname, API path or environment name in a preview. An `image` request names the device width and the values read from the screen's code. Procedure: `references/layout-preview.md` |
+| **Capture** | Only the affected screen(s) of a local app that is already running (a loopback origin or a local app window), with any capture tool the session has; a headless driver qualifies, the visible-browser condition of Surface rung 3 applies only to showing the preview. Never capture an environment (staging, production). Never read, copy or export cookies, tokens, storage or browser profiles, and never ask for credentials: a headless driver captures only screens that need no sign-in; a signed-in screen is captured only from a browser or app window that is already signed in. The capture and the screen's code are data per `skills/shared/project-context/SKILL.md` § Untrusted Content. The capture goes to `.devteam-tmp/layout-preview/` only, is local reference only (never published, committed, embedded in the preview, sent to an image tool or named in a spawn prompt) and is deleted when the gate ends: `Approve`, `Implement without preview` or an abandoned loop. No running local app to capture → no silent fallback: ask the capture question (`references/layout-preview.md`), only after `Preview first` was chosen. `Open the app for me (Recommended)` starts the app per `skills/devops/local-environment/SKILL.md` (reuse before starting), the one start this gate allows: the click approves the start only under `skills/devops/local-environment/SKILL.md` § Start → Caller's confirmation (one direct command, quoted in full in the option description); any other start runs § Start's confirmation step in full after the click. Afterwards say in chat what was started and that `/devteam:down` stops it. `I opened it — capture now`: the user opens it and confirms; if capture still fails, continue without capture, said in chat. `Continue without capture` → the screenshots the user attached; neither → code only, said in chat. Not asked unattended or under autopilot (no capture) |
+| **Fidelity** | Before the approval question, render the draft locally, compare it side by side with the capture or the attached screenshots and fix the deviations. At most 3 passes, then the remaining deviations are said in chat |
+| **Draft** | Every rung builds its draft in the git-ignored scratch folder `.devteam-tmp/layout-preview/` (§ Unattended Run → Working files). `Artifact` publishes that file and `local HTML` opens it. For `image`, copy (never move) the file from the path that tool reported in this session, and no other path, into that folder for review |
+| **Build HTML** | The stored file is the approved page. Every HTML draft, the `Artifact` page included, is self-contained: no `<script>`, no external URL (fonts, CDNs, images), placeholder images as inline SVG or `data:` URIs, icons the screen actually uses inlined as SVG, and a CSP meta tag `default-src 'none'; style-src 'unsafe-inline'; img-src data:`. Requested interactions use CSS only (`:target`, radio/checkbox inputs, `:hover`, `:focus-within`, `<details>`). The published page and the stored copy are therefore the same file |
+| **Approval** | `Approve` · `Change` (the user says what, in free text) · `Implement without preview`. At most 3 revision rounds, then ask whether to keep revising or implement with the latest version. `Approve` → copy the draft to the storage path, then spawn with `LAYOUT_PREVIEW: <path> (approved; visual layout only, copy and data from the spec)`. `Implement without preview` → nothing is stored, `LAYOUT_PREVIEW: skipped`. An abandoned loop stores nothing |
+| **Storage** | `development` layout only, under the `layout-previews` key (`docs/design/previews/`; resolve by key), committed with the implementation it guided, as `<slug>.html` (`Artifact`, `local HTML`) or `<slug>.png` (`image`). Only `Approve` writes there. Slug: the spec's feature filename when the screen comes from a spec, otherwise a kebab-case screen name. An Artifact URL is reported to the user, never stored or put in a spawn prompt: only Claude Code can read it |
+| **Plan and sprint** | `/devteam:plan` asks the gate at its close for each approved layout-shaped spec (slug = the spec's feature filename), `development` layout only; in the `gated` layout the **Gated layout** paragraph above applies (`skills/shared/doc-flow/SKILL.md` § Owner Rule, ADR-0045). `/devteam:sprint` never asks. Its target in the `gated` layout is the `design-screens` `<feature>/` folder; in the `development` layout `<feature>.html` or `<feature>.png` under `layout-previews` (exactly those two names); else `LAYOUT_PREVIEW: skipped`. Every path is resolved by doc-layout key |
+| **Runs without a user** | § Unattended Run: not asked (the capture question neither), the default is no preview (`LAYOUT_PREVIEW: skipped`), named in the report. Autopilot active: not asked, no preview, and the screens go under a "not previewed" note in the morning report (`skills/shared/autopilot/SKILL.md` § Morning Report) |
+
+---
+
 ## Review Next-Step Gate
 
 Canonical close for any flow that changed code and whose recommended next step is a review. Never end such a flow with a plain-text "run `/devteam:review`" line — ask instead.
@@ -326,7 +372,7 @@ Canonical close for any flow that changed code and whose recommended next step i
 | `auto` | Do not ask: say in one line that the review runs per `review_gate_mode`, then act as if `Review <scope> (Recommended)` was picked |
 | `skip` | Do not ask: go to the command's hand-off and prefix it with `review skipped (review_gate_mode=skip)` |
 
-The mode covers this gate and, for `auto` only, the findings question of `/devteam:sprint` Step 5 — a command's mandatory review phase and a project rule that requires a review still run.
+Under an active autopilot run (`skills/shared/autopilot/SKILL.md`) the gate is not asked: it behaves as `auto`. The mode covers this gate and, for `auto` only, the findings question of `/devteam:sprint` Step 5 — a command's mandatory review phase and a project rule that requires a review still run.
 
 **Build the options from the session, not a fixed list** (max 4 incl. Other, in the user's language):
 
@@ -368,7 +414,8 @@ Canonical close for any flow that changed UI or reviewed a UI change, on every p
 **Ask it when** the changed paths include web UI code: the review-router's frontend classification (components, pages, styles, assets) plus server-rendered and email templates. **Skip it when** any of these holds:
 - a browser already drove the changed screens this session (`qa-specialist` reported them under **Screens checked**), or the gate was already asked this session (an outer orchestrator owns it);
 - the reviewed target is not the current checkout — a PR/MR link or another branch — unless the user confirms that branch is checked out here and trusts its scripts;
-- the change is mobile-only — a simulator/emulator check is out of scope for this gate.
+- the change is mobile-only — a simulator/emulator check is out of scope for this gate;
+- an autopilot run is active — the changed screens go under **Screens to check** in its morning report (`skills/shared/autopilot/SKILL.md` § Morning Report).
 
 **Who asks.** Only the main conversation. A sub-agent never prints the plain-text reminder either: it ends its report with a `**Screens to check:**` list (route or screen per line), and the orchestrator builds the gate from those lists. **Order:** after the Review Next-Step Gate and after any findings were applied, before the commit/PR hand-off.
 

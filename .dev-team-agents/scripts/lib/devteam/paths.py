@@ -259,6 +259,19 @@ def realpath_normalized(path):
     return Path(resolved)
 
 
+def is_inside(candidate, root):
+    """Whether ``candidate`` resolves to ``root`` or below it, by whole path components.
+
+    Both sides go through `realpath_normalized`, so a symlink on either side (macOS ``/var``) or a
+    Windows extended-length prefix cannot make an inside path look foreign or a sibling look inside.
+    """
+    try:
+        resolved = realpath_normalized(candidate)
+        resolved.relative_to(realpath_normalized(root))
+        return True
+    except (ValueError, OSError):
+        return False
+
 
 # ── links: symlinks and Windows junctions ─────────────────────────────────────
 # Windows without Developer Mode refuses `os.symlink`, but lets any user create an NTFS
@@ -559,6 +572,17 @@ def machine_project_dir(project_id, machine=None):
     return machine_projects_dir(machine) / project_id
 
 
+#: The folder one standalone tool run writes in lives under this name in the machine subtree
+#: (ADR-0092). It is not a ``MACHINE_LOCAL_RECORDS`` entry: that matcher works on a basename at any
+#: depth, where this is one folder at one place.
+TOOL_OUTPUTS_DIR = "tool-outputs"
+
+
+def tool_outputs_dir(machine=None):
+    """``<machine dir>/tool-outputs/``: a ``<tool>/<run>/`` folder per run with no project."""
+    return machine_dir(machine) / TOOL_OUTPUTS_DIR
+
+
 def locks_dir():
     """Lock files. Machine-local: a lock carries the pid that holds it."""
     return machine_dir() / "locks"
@@ -602,9 +626,19 @@ def locks_dir():
 #: `workflow-run.json` is the last workflow run of a project on this machine (ADR-0073): step
 #: states, timestamps, provider, repository and the input paths as copied into the project.
 #:
+#: `tool-runs/` holds one record per standalone tool run in the project (ADR-0092), `<tool>.json`,
+#: the schema of `workflow-run.json` with no repository: a live fact about this host.
+#:
 #: `qa-sessions/` holds the browser sessions `devteam qa auth` signed in for a release QA run
 #: (ADR-0054): one 0600 Playwright storageState file per credentials group, a credential
 #: that means nothing on another host.
+#:
+#: `autopilot-runs/` holds the runs of `devteam autopilot` (ADR-0089): a run record and a decisions
+#: log per run, plus the short-lived armings of the sessions that asked for one. A run names a
+#: session, a worktree and a deadline of this host, so none of it travels.
+#:
+#: `run-history.jsonl` indexes every workflow or tool run on this machine and `workflow-runs/` keeps one
+#: record per finished run (ADR-0094): folder paths, providers and project ids of this host.
 MACHINE_LOCAL_RECORDS = (
     "state.json",
     "bind-manifest.json",
@@ -653,11 +687,29 @@ MACHINE_LOCAL_RECORDS = (
     # when, with which provider and which copied input paths. No token, no file content; a run
     # in progress is a live fact about this host only.
     "workflow-run.json",
+    # The last run of each standalone tool (logo kit, SEO guide, design system) in THIS project on
+    # THIS machine (ADR-0092): `tool-runs/<tool>.json`, the schema of `workflow-run.json`. A
+    # directory, so everything under it is machine-local; it never replaces the project's own run.
+    "tool-runs",
     # Browser sessions `devteam qa auth` signed in for a release QA run (ADR-0054): one 0600
     # Playwright storageState file per credentials group. A directory, so everything under it
     # is machine-local. A cookie jar from this host's run means nothing, and is a credential,
     # elsewhere.
     "qa-sessions",
+    # The runs of `devteam autopilot` in THIS project on THIS machine (ADR-0089): one directory per
+    # run with its run record, its decisions log and, beside them, the armings of the sessions that
+    # asked for one. A directory, so everything under it is machine-local. A run is a live fact
+    # about this host (a session id, a worktree path, a deadline), and the log is written only by
+    # the CLI; no committed Markdown copy of it exists.
+    "autopilot-runs",
+    # The index of every workflow or tool run on THIS machine (ADR-0094): append-only JSON Lines at
+    # `data/machines/<machine-id>/run-history.jsonl`, one `start` and one `end` line per run. A run
+    # is a fact about this host (a folder path, a provider, a project id), so nothing here is portable.
+    "run-history.jsonl",
+    # The kept record of each finished run (ADR-0094): `workflow-runs/<run_id>.json` beside `workflow-run.json`
+    # and `tool-runs/`, the schema of the live record, never deleted or rotated. A directory, so
+    # everything under it is machine-local.
+    "workflow-runs",
 )
 
 #: Records that belong to the **project**, not to the user's personal memory:

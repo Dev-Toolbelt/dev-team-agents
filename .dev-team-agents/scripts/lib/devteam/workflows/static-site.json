@@ -1,6 +1,7 @@
 {
-  "_comment": "A workflow definition (ADR-0073). Step args are literals or exactly one placeholder per argument: {inputs:KEY} expands to every project-relative path copied for that input (one argument each), {inputs:KEY:first-image} to the first copied file of KEY with an image extension (png, jpg, jpeg, webp, svg), {inputs_dir} to the project-relative client-inputs directory, {doc:KEY} to the project-relative path of the document KEY in doc-layouts.json under the project's docs layout, {beside:KEY:PATH} to PATH inside the directory that holds the document KEY, {option:KEY} to the run's value of the intake option KEY and {answer:STEP} to the id the user chose at the approval step STEP (ADR-0086). An `artifacts` entry names a document key (with `ext`, the sibling of that document with that extension) or, as {beside, path, key}, a file or directory beside a document; each artifact's key is unique within its step, and `show: false` keeps an artifact out of what the app shows while the step must still have written it. `profile` names a headless-run.json profile for the step. `commit` = {message, paths, extensions?, max_file_bytes?} makes the CLI commit and push those paths when the step is done: `extensions` (plain, no dot) lists the only file types that may be committed, `max_file_bytes` is the largest single file, `html: \"meta-tags\"` commits an `.html` file only when every line is one og: or twitter: meta tag (https image URLs, no script, comment or other element), and a copy of any client input is never committed. A commit or push that fails leaves the step done and says so in its message. `options` lists intake options ({key, label, choices: [{value, label}], default}); the run records the resolved values and a resumed run keeps them. A step of `kind: \"approval\"` runs no command: `choices` ({beside, path}) names the JSON file an earlier step wrote with the options (schema 1, 2 to 4 `directions` of plain-text id, label and thesis, validated by the CLI), the run stops with `needs-input` until `devteam workflow answer` records the user's choice, and on resume the CLI writes the answer to `record` ({beside, path}) and the step is done; an optional `preview` ({step, key}) names the earlier artifact a client opens to choose. `html: \"prototype\"` commits HTML, JS and CSS only when they load and send nothing outside the project and each page carries the prototype CSP (project_step.file_problem).",
+  "_comment": "A workflow definition (ADR-0073). Step args are literals or exactly one placeholder per argument: {inputs:KEY} expands to every project-relative path copied for that input (one argument each), {inputs:KEY:first-image} to the first copied file of KEY with an image extension (png, jpg, jpeg, webp, svg), {inputs_dir} to the project-relative client-inputs directory, {doc:KEY} to the project-relative path of the document KEY in doc-layouts.json under the project's docs layout, {beside:KEY:PATH} to PATH inside the directory that holds the document KEY, {option:KEY} to the run's value of the intake option KEY and {answer:STEP} to the id the user chose at the approval step STEP (ADR-0086). An `artifacts` entry names a document key (with `ext`, the sibling of that document with that extension) or, as {beside, path, key}, a file or directory beside a document; each artifact's key is unique within its step, and `show: false` keeps an artifact out of what the app shows while the step must still have written it. `profile` names a headless-run.json profile for the step. `commit` = {message, paths, extensions?, max_file_bytes?} makes the CLI commit and push those paths when the step is done: `extensions` (plain, no dot) lists the only file types that may be committed, `max_file_bytes` is the largest single file, `html: \"meta-tags\"` commits an `.html` file only when every line is one og: or twitter: meta tag (https image URLs, no script, comment or other element), and a copy of any client input is never committed. A commit or push that fails leaves the step done and says so in its message. `options` lists intake options ({key, label, choices: [{value, label}], default}); the run records the resolved values and a resumed run keeps them. A step of `kind: \"approval\"` runs no command: `choices` ({beside, path}) names the JSON file an earlier step wrote with the options (schema 1, 2 to 4 `directions` of plain-text id, label and thesis, validated by the CLI), the run stops with `needs-input` until `devteam workflow answer` records the user's choice, and on resume the CLI writes the answer to `record` ({beside, path}) and the step is done; an optional `preview` ({step, key}) names the earlier artifact a client opens to choose. `html: \"prototype\"` commits HTML, JS and CSS only when they load and send nothing outside the project and each page carries the prototype CSP (project_step.file_problem). `setup.routing` holds the values of the `## dev-team-agents` routing template (skills/shared/auto-routing/SKILL.md), validated against the template's options and written by the project step's configure sub-step (ADR-0093).",
   "name": "static-site",
+  "setup": {"routing": {"PROJECT_TYPE": "new", "TESTS_REQUIRED": "no", "CICD_PLATFORM": "github-actions", "BACKLOG_LOCATION": "local", "CLOUD_PROVIDER": "none", "ISSUE_TRACKER": "none", "INACTIVE_AGENTS": "mobile-developer"}},
   "title": "Static site",
   "description": "A client site project: repository, briefing, SEO guide, content map, logo kit, design system, social share image, three high-fidelity layout proposals, the client's approval, the prototype of the approved direction and the implementation plan.",
   "inputs": [
@@ -128,6 +129,12 @@
           "path": "kit-logomarca/paleta-cores-marca.png",
           "key": "logo-kit-board",
           "show": false
+        },
+        {
+          "beside": "brand-guide",
+          "path": "kit-logomarca/icones/web/trecho-head.html",
+          "key": "logo-kit-icons",
+          "show": false
         }
       ],
       "commit": {
@@ -138,10 +145,13 @@
         "extensions": [
           "svg",
           "png",
-          "ico"
+          "ico",
+          "html",
+          "webmanifest"
         ],
+        "html": "icon-links",
         "max_file_bytes": 5242880,
-        "max_files": 40
+        "max_files": 130
       }
     },
     {

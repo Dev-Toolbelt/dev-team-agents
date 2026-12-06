@@ -8,6 +8,7 @@ cannot be broken by a stray ``print``.
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import math
 import os
@@ -19,7 +20,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -48,6 +49,25 @@ class _Parser(argparse.ArgumentParser):
 
 class _HelpRequested(Exception):
     """``--help`` printed its text; exit cleanly without an error payload."""
+
+
+_WINDOWS_MAX_PATH = 260
+_OS_ERROR_DEFAULT_HINT = "Check permissions and that every path involved is reachable."
+
+
+def _os_error_hint(exc, platform=os.name):
+    if platform == "nt":
+        for name in (exc.filename, exc.filename2):
+            if name is not None and len(str(name)) >= _WINDOWS_MAX_PATH:
+                return (
+                    "A path is {} characters long, over Windows' {}-character path limit "
+                    "(MAX_PATH). Enable long paths (set "
+                    "HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem\\LongPathsEnabled=1, "
+                    "which needs admin and a long-path-aware python build). If the path is "
+                    "under the temp directory, point TMPDIR, TEMP and TMP at a short "
+                    "directory such as C:\\t and retry."
+                ).format(len(str(name)), _WINDOWS_MAX_PATH)
+    return _OS_ERROR_DEFAULT_HINT
 
 
 def _short(project_id):
@@ -844,6 +864,16 @@ def _since_epoch(text):
     return value
 
 
+def _iso_date(text):
+    try:
+        parsed = datetime.date.fromisoformat(text)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError("expected a real YYYY-MM-DD date: {!r}".format(text))
+    if parsed.isoformat() != text:
+        raise argparse.ArgumentTypeError("expected YYYY-MM-DD: {!r}".format(text))
+    return text
+
+
 def cmd_notifications_watch(args, emitter):
     def emit(event):
         human = None
@@ -1109,7 +1139,12 @@ def cmd_backlog_prime(args, emitter):
 
 
 def cmd_insights_report(args, emitter):
-    result = insights.report(args.project or None, since=args.since, include_dismissed=args.all)
+    if (args.trend_from is None) != (args.trend_to is None):
+        raise UsageError("--trend-from and --trend-to must be used together")
+    if args.trend_from is not None and args.trend_from > args.trend_to:
+        raise UsageError("--trend-from must not be after --trend-to")
+    result = insights.report(args.project or None, since=args.since, include_dismissed=args.all,
+                             trend_from=args.trend_from, trend_to=args.trend_to)
     return result, "\n".join(_insights_lines(result))
 
 
@@ -1202,18 +1237,206 @@ def _workflow_options(pairs):
     return dict(pairs or []) or None
 
 
+# ── autopilot (ADR-0089) ────────────────────────────────────────────────────
+
+
+def _autopilot_root(args):
+    return project.resolve_root(getattr(args, "path", None))
+
+
+def _autopilot_scope(args):
+    """``run_id`` (``--run``) and ``where`` (``--path``, else the current directory) of an agent verb: what the
+    resolver picks the run from."""
+    return {"run_id": getattr(args, "run", None), "where": getattr(args, "path", None) or os.getcwd()}
+
+
+def _autopilot_hook_root(args):
+    given = getattr(args, "project_root", None) or getattr(args, "path", None)
+    try:
+        return project.resolve_root(given)
+    except DevteamError:
+        return Path(given) if given else Path.cwd()
+
+
+def _autopilot_fields(args):
+    return {
+        "klass": args.klass, "question": args.question, "options": args.option, "taken": args.taken,
+        "confidence": args.confidence, "reversibility": args.reversibility, "files": args.file,
+        "commits": args.commit, "revert": args.revert, "blocks": args.blocks, "step": args.step,
+        "agent": args.agent, "searched": args.searched, "context": args.context,
+    }
+
+
+def _run_line(run):
+    if run is None:
+        return "no autopilot run"
+    settled = sum(1 for s in run["steps"] if s["status"] in autopilot.SETTLED)
+    return "{} {} ({}/{} steps settled, {} decision(s))".format(
+        run["run_id"], run["status"], settled, len(run["steps"]), run["counters"].get("decisions", 0))
+
+
+def _entry_line(entry):
+    return "{} {} {}".format(entry["id"], entry.get("class") or "-", entry["question"])
+
+
+def cmd_autopilot_arm(args, emitter):
+    try:
+        result = autopilot.arm(_autopilot_hook_root(args), _hook_payload(), provider=args.provider)
+    except Exception:  # noqa: BLE001 - a hook never fails loudly
+        result = {"armed": False, "source": None}
+    return result, None
+
+
+def cmd_autopilot_pause(args, emitter):
+    try:
+        result = autopilot.pause(_autopilot_hook_root(args), _hook_payload(), provider=args.provider)
+    except Exception:  # noqa: BLE001
+        result = {"paused": False}
+    return result, "paused the run" if result.get("paused") else "nothing to pause"
+
+
+def cmd_autopilot_start(args, emitter):
+    branches, worktrees = args.branches or [], args.worktrees or []
+    if len(branches) != len(worktrees):
+        raise UsageError("--branch and --worktree come in pairs, one --worktree per --branch",
+                         hint="Pass `--branch <b> --worktree <path>` once per integration branch, the primary first.")
+    result = autopilot.start(
+        _autopilot_root(args), args.plan, args.command, until=args.until, hours=args.hours,
+        allow=args.allow or (), steps=args.step or (), branches=list(zip(branches, worktrees)))
+    return result, "started {}".format(_run_line(result["run"]))
+
+
+def cmd_autopilot_resume(args, emitter):
+    result = autopilot.resume(_autopilot_root(args), until=args.until, hours=args.hours, **_autopilot_scope(args))
+    return result, "resumed {}".format(_run_line(result["run"]))
+
+
+def cmd_autopilot_status(args, emitter):
+    result = autopilot.status(_autopilot_root(args), **_autopilot_scope(args))
+    lines = [_run_line(r) for r in result["runs"]]
+    return result, "\n".join(lines) if len(lines) > 1 else _run_line(result["run"])
+
+
+def cmd_autopilot_defer(args, emitter):
+    if args.from_hook:
+        try:
+            result = autopilot.defer_from_hook(_autopilot_hook_root(args), _hook_payload())
+        except Exception:  # noqa: BLE001
+            result = {"id": None}
+        return result, "logged as {}".format(result["id"]) if result.get("id") else "nothing logged"
+    if not args.kind:
+        raise UsageError("--kind is required", hint="One of: {}.".format(", ".join(autopilot.KINDS)))
+    result = autopilot.defer(_autopilot_root(args), args.kind, _autopilot_fields(args), **_autopilot_scope(args))
+    return result, _entry_line(result["entry"])
+
+
+def cmd_autopilot_note(args, emitter):
+    result = autopilot.note(_autopilot_root(args), args.entry, _autopilot_fields(args), **_autopilot_scope(args))
+    return result, _entry_line(result["entry"])
+
+
+def cmd_autopilot_step(args, emitter):
+    result = autopilot.set_step(_autopilot_root(args), args.step_id, args.status, commits=args.commit or (),
+                                **_autopilot_scope(args))
+    return result, _run_line(result["run"])
+
+
+def cmd_autopilot_park(args, emitter):
+    result = autopilot.park(_autopilot_root(args), args.step_id, args.entry, blocks=args.blocks or (),
+                            **_autopilot_scope(args))
+    return result, _run_line(result["run"])
+
+
+def cmd_autopilot_end(args, emitter):
+    result = autopilot.end(_autopilot_root(args), reason=args.reason, **_autopilot_scope(args))
+    return result, "ended {}: {}".format(_run_line(result["run"]), result["run"]["end_reason"])
+
+
+def cmd_autopilot_wait(args, emitter):
+    result = autopilot.request_wait(_autopilot_root(args), session=args.session, **_autopilot_scope(args))
+    return result, "waiting signal recorded for {}".format(result["run"]["run_id"])
+
+
+def cmd_autopilot_stop_check(args, emitter):
+    try:
+        result = autopilot.stop_check(_autopilot_hook_root(args), _hook_payload())
+    except Exception:  # noqa: BLE001
+        result = {"block": False, "reason": ""}
+    return result, result["reason"] if result.get("block") else "no active run to continue"
+
+
+def cmd_autopilot_prime(args, emitter):
+    try:
+        result = autopilot.prime(_autopilot_hook_root(args), _hook_payload())
+    except Exception:  # noqa: BLE001
+        result = {"active": False, "lines": [], "run_id": None}
+    return result, "\n".join(result.get("lines") or []) or "no active run"
+
+
+def cmd_autopilot_push(args, emitter):
+    result = autopilot.push(_autopilot_root(args), branch=args.branch, **_autopilot_scope(args))
+    return result, "pushed {} to {}".format(result["pushed"]["refspec"], result["pushed"]["remote"])
+
+
+def cmd_autopilot_merge(args, emitter):
+    result = autopilot.merge(_autopilot_root(args), args.source, branch=args.branch, **_autopilot_scope(args))
+    return result, "merged {} into {}".format(result["merged"]["source"], result["merged"]["into"])
+
+
+def cmd_autopilot_draft_pr(args, emitter):
+    result = autopilot.draft_pr(_autopilot_root(args), title=args.title, body=args.body, branch=args.branch,
+                                **_autopilot_scope(args))
+    return result, "opened a draft PR {}".format(result["pr"]["url"]).rstrip()
+
+
+def cmd_autopilot_report(args, emitter):
+    scope = _autopilot_scope(args)
+    result = autopilot.report(_autopilot_root(args), args.run_id or scope["run_id"], where=scope["where"])
+    body = {"run": result["run"], "summary": result["summary"]}
+    return body, lambda: autopilot.render_report(result)
+
+
+def cmd_autopilot_list(args, emitter):
+    result = autopilot.list_runs(_autopilot_root(args))
+    human = "\n".join("{} {} {}".format(r["run_id"], r["command"], r["status"]) for r in result["runs"])
+    return result, human or "no autopilot runs"
+
+
+def cmd_autopilot_show(args, emitter):
+    result = autopilot.show(_autopilot_root(args), args.run_id)
+    return result, "\n".join([_run_line(result["run"])] + ["  " + _entry_line(e) for e in result["decisions"]])
+
+
+def cmd_autopilot_resolve(args, emitter):
+    result = autopilot.resolve(_autopilot_root(args), args.run_id, args.entry, args.status, args.resolution)
+    return result, "{} {}".format(result["entry"]["id"], result["entry"]["status"])
+
+
 def cmd_workflow_list(args, emitter):
-    items = workflow.list_workflows()
+    items = workflow.list_workflows(args.kind)
     human = "\n".join(
         "{:<14} {}  ({})".format(w["name"], w["title"], ", ".join(s["id"] for s in w["steps"])) for w in items
     )
-    return {"workflows": items}, human or "no workflows"
+    return {"workflows": items, "features": list(run_history.FEATURES)}, human or "no workflows"
+
+
+def _workflow_destination(args):
+    """``(root, standalone)`` of a preflight or run: exactly one of ``--path`` and ``--standalone``."""
+    standalone = bool(getattr(args, "standalone", False))
+    if standalone == bool(args.path):
+        raise UsageError(
+            "give --standalone or --path, not both" if standalone else "give --path <project> or --standalone",
+            hint="--standalone runs a tool with no project; --path runs it in a project.",
+        )
+    return (None if standalone else Path(args.path).resolve()), standalone
 
 
 def cmd_workflow_preflight(args, emitter):
+    root, standalone = _workflow_destination(args)
     report = workflow.preflight(
-        Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
+        root, args.name, args.provider, args.repo, args.visibility,
         _workflow_inputs(args.input), mode=args.mode, options=_workflow_options(args.option),
+        standalone=standalone,
     )
     human = "\n".join(
         "{} {}{}".format("ok  " if c["ok"] else "FAIL", c["message"], "" if c["ok"] or not c["fix"] else " -> " + c["fix"])
@@ -1249,10 +1472,15 @@ def cmd_workflow_run(args, emitter):
     def emit(event):
         emitter.stream(event, _workflow_line(event))
 
+    if args.label is not None:
+        run_history.clean_label(args.label)  # before any check runs or any folder is made
+    root, standalone = _workflow_destination(args)
     result = workflow.run(
-        Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
+        root, args.name, args.provider, args.repo, args.visibility,
         _workflow_inputs(args.input), resume=args.resume, emit=emit, mode=args.mode,
-        options=_workflow_options(args.option),
+        options=_workflow_options(args.option), standalone=standalone, label=args.label,
+        env_label=os.environ.get("DEVTEAM_RUN_LABEL"),
+        origin="app" if os.environ.get("DEVTEAM_RUN_ORIGIN", "").strip() == "app" else "cli",
     )
     return {"reason": result["reason"], "failed_step": result["failed_step"]}, None
 
@@ -1274,6 +1502,8 @@ def cmd_workflow_status(args, emitter):
     if args.all:
         if args.path:
             raise UsageError("--all and --path cannot be combined", hint="devteam workflow status --all")
+        if args.workflow:
+            raise UsageError("--all and --workflow cannot be combined", hint="devteam workflow status --all")
         result = workflow.status_all(registry.entries())
         if not result["runs"]:
             return result, "no workflow run recorded in a registered project"
@@ -1283,7 +1513,7 @@ def cmd_workflow_status(args, emitter):
                                                  "  resumable" if row["resumable"] else "")
             for row in result["runs"]
         )
-    result = workflow.status(project.resolve_root(args.path))
+    result = workflow.status(project.resolve_root(args.path), args.workflow, args.run)
     run = result["run"]
     if run is None:
         return result, "no workflow run recorded"
@@ -1294,13 +1524,42 @@ def cmd_workflow_status(args, emitter):
 
 
 def cmd_workflow_artifact(args, emitter):
-    result = workflow.artifact(project.resolve_root(args.path), args.step)
+    result = workflow.artifact(project.resolve_root(args.path), args.step, args.workflow, args.run)
     return result, "\n".join("{} ({})".format(a["path"], a["kind"]) for a in result["artifacts"]) or "no documents yet"
 
 
+def cmd_workflow_history(args, emitter):
+    result = run_history.history(
+        path=args.path, workflows=args.workflow, kind=args.kind, projects=args.project,
+        no_project=args.no_project, statuses=args.status, since=args.since, until=args.until,
+        query=args.query, limit=args.limit, cursor=args.cursor)
+    rows = ["{:<12} {:<14} {}".format(r["status"], r["workflow"] or "?", r["label"] or r["run_id"])
+            for r in result["runs"]]
+    return result, "\n".join(rows) or "no runs recorded"
+
+
+def cmd_workflow_outputs(args, emitter):
+    result = run_history.outputs(project.resolve_root(args.path))
+    return result, "\n".join("{}: {}".format(g["workflow"], i["path"]) for g in result["groups"]
+                             for i in g["items"]) or "no outputs yet"
+
+
 def cmd_workflow_export(args, emitter):
+    if args.written:
+        if args.step or args.key or args.file:
+            raise UsageError("--written exports the whole run; it takes no step, --key or --file")
+        if args.to_dir and args.overwrite:
+            raise UsageError("--overwrite does not apply to --to-dir",
+                             hint="A folder is created new and never replaced.")
+        result = workflow.export_written(project.resolve_root(args.path), to=args.to, to_dir=args.to_dir,
+                                         overwrite=args.overwrite, workflow_name=args.workflow)
+        return result, "wrote {} file(s) to {}".format(result["files"], result["to"])
+    if args.to_dir:
+        raise UsageError("--to-dir belongs to --written")
+    if not args.step or not args.to:
+        raise UsageError("give a step and --to, or --written with --to or --to-dir")
     result = workflow.export(project.resolve_root(args.path), args.step, args.to, key=args.key,
-                             file=args.file, overwrite=args.overwrite)
+                             file=args.file, overwrite=args.overwrite, workflow_name=args.workflow)
     return result, "wrote {} ({} file{})".format(result["to"], result["files"], "" if result["files"] == 1 else "s")
 
 
@@ -2369,14 +2628,24 @@ def build_parser():
     workflow_parser = leaf(
         sub, "workflow", help="project workflows: list, preflight, run unattended with a JSON Lines stream, answer an approval, status, artifact, export"
     ).add_subparsers(dest="workflow_cmd")
-    leaf(workflow_parser, "list", help="every workflow with its steps and inputs").set_defaults(func=cmd_workflow_list)
+    workflow_list = leaf(workflow_parser, "list", help="every workflow with its steps and inputs")
+    workflow_list.add_argument("--kind", choices=workflow.KINDS,
+                               help="project (default) or tool: a standalone activity run in a bound project")
+    workflow_list.set_defaults(func=cmd_workflow_list)
 
-    def workflow_run_args(parser, require_path):
+    def workflow_selector(parser):
+        parser.add_argument("--workflow", metavar="NAME",
+                            help="read the record of this workflow or tool (default: the project's own run)")
+
+    def workflow_run_args(parser):
         parser.add_argument("name", help="the workflow name (see `workflow list`)")
-        parser.add_argument("--path", required=require_path, help="the project folder (created when absent)")
+        parser.add_argument("--path", required=False, help="the project folder (created when absent); with "
+                            "--resume, the run folder of a run with no project")
+        parser.add_argument("--standalone", action="store_true",
+                            help="a tool, with no project: a new run folder devteam creates on this machine")
         parser.add_argument("--provider", help="the provider that runs the commands")
         parser.add_argument("--repo", metavar="OWNER/NAME", help="the GitHub repository")
-        parser.add_argument("--visibility", choices=("private", "public"), default="private")
+        parser.add_argument("--visibility", choices=("private", "public"), help="private unless given; not for a tool")
         parser.add_argument("--mode", choices=bind_module.MODES,
                             help="how the project is bound (default: auto; a resumed run keeps its own)")
         parser.add_argument("--input", action="append", type=_input_pair, metavar="KEY=PATH",
@@ -2385,13 +2654,15 @@ def build_parser():
                             help="an intake option of the workflow (repeatable; a resumed run keeps its own)")
 
     workflow_pre = leaf(workflow_parser, "preflight", help="whether a run can start; writes nothing")
-    workflow_run_args(workflow_pre, True)
+    workflow_run_args(workflow_pre)
     workflow_pre.set_defaults(func=cmd_workflow_preflight)
     workflow_run_cmd = leaf(
         workflow_parser, "run", help="run a workflow; JSON Lines with --json, stops when stdin closes"
     )
-    workflow_run_args(workflow_run_cmd, True)
+    workflow_run_args(workflow_run_cmd)
     workflow_run_cmd.add_argument("--resume", action="store_true", help="continue at the first step that is not done")
+    workflow_run_cmd.add_argument("--label", metavar="TEXT",
+                                  help="the run's name in a list (1-80 characters; DEVTEAM_RUN_LABEL when absent)")
     workflow_run_cmd.set_defaults(func=cmd_workflow_run)
     workflow_answer = leaf(workflow_parser, "answer",
                            help="answer an approval step a run stopped at; resume the run afterwards")
@@ -2404,18 +2675,47 @@ def build_parser():
     workflow_status.add_argument("--path", help="the project (default: the current directory)")
     workflow_status.add_argument("--all", action="store_true",
                                  help="one row per registered project that holds a run record")
+    workflow_selector(workflow_status)
+    workflow_status.add_argument("--run", metavar="RUN_ID", help="the kept record of this finished run")
     workflow_status.set_defaults(func=cmd_workflow_status)
     workflow_artifact = leaf(workflow_parser, "artifact", help="the documents a finished step produced")
     workflow_artifact.add_argument("step", help="a step id")
     workflow_artifact.add_argument("--path", help="the project (default: the current directory)")
+    workflow_selector(workflow_artifact)
+    workflow_artifact.add_argument("--run", metavar="RUN_ID", help="the documents of this finished run")
     workflow_artifact.set_defaults(func=cmd_workflow_artifact)
+    workflow_history = leaf(workflow_parser, "history",
+                            help="every workflow or tool run on this machine, newest first, filtered and paged")
+    workflow_history.add_argument("--path", metavar="DIR", help="only the runs in this folder")
+    workflow_history.add_argument("--workflow", action="append", metavar="NAME",
+                                  help="only this workflow or tool (repeatable)")
+    workflow_history.add_argument("--kind", choices=workflow.KINDS, help="only project workflows or only tools")
+    workflow_history.add_argument("--project", action="append", metavar="ID",
+                                  help="only runs of this project id (repeatable)")
+    workflow_history.add_argument("--no-project", action="store_true", help="also (or only) runs with no project")
+    workflow_history.add_argument("--status", action="append", metavar="STATUS",
+                                  help="only this status: {} (repeatable)".format(", ".join(run_history.STATUSES)))
+    workflow_history.add_argument("--since", metavar="EPOCH", help="started at or after this epoch time")
+    workflow_history.add_argument("--until", metavar="EPOCH", help="started before this epoch time")
+    workflow_history.add_argument("--query", metavar="TEXT", help="the label contains this text")
+    workflow_history.add_argument("--limit", metavar="N", help="1-200 (default 50)")
+    workflow_history.add_argument("--cursor", metavar="TOKEN", help="the next_cursor of the previous page")
+    workflow_history.set_defaults(func=cmd_workflow_history)
+    workflow_outputs = leaf(workflow_parser, "outputs", help="what the runs of a project left in it")
+    workflow_outputs.add_argument("--path", help="the project (default: the current directory)")
+    workflow_outputs.set_defaults(func=cmd_workflow_outputs)
     workflow_export = leaf(workflow_parser, "export", help="write a step's folder as a zip, or one file of it, to --to")
-    workflow_export.add_argument("step", help="a step id")
-    workflow_export.add_argument("--to", required=True, help="the absolute path of the file to write")
+    workflow_export.add_argument("step", nargs="?", help="a step id")
+    workflow_export.add_argument("--to", help="the absolute path of the file to write")
+    workflow_export.add_argument("--written", action="store_true",
+                                 help="export the files a tool run wrote (the record's list) instead of a step")
+    workflow_export.add_argument("--to-dir", metavar="DIR",
+                                 help="with --written: an existing folder; a new <tool>-<run> folder is made inside it")
     workflow_export.add_argument("--key", help="the folder artifact (needed when the step has more than one)")
     workflow_export.add_argument("--file", help="export only this file of the folder, not a zip")
     workflow_export.add_argument("--overwrite", action="store_true", help="replace an existing --to")
     workflow_export.add_argument("--path", help="the project (default: the current directory)")
+    workflow_selector(workflow_export)
     workflow_export.set_defaults(func=cmd_workflow_export)
     tasks_parser = leaf(
         sub, "tasks", help="the cross-project task board the hooks feed and the app shows"
@@ -2487,6 +2787,155 @@ def build_parser():
         "--interval", type=_watch_interval, default=1.0, help="seconds between checks (>= 0.01)"
     )
     tasks_watch.set_defaults(func=cmd_tasks_watch)
+    # allow_abbrev=False on the group and every leaf: `--from-h` must not parse as `--from-hook`, and the
+    # always-on guard matches the literal flag and subcommand text (ADR-0089).
+    autopilot_parser = leaf(
+        sub, "autopilot", allow_abbrev=False, help="unattended in-session runs with a decisions log (ADR-0089)"
+    ).add_subparsers(dest="autopilot_cmd")
+
+    def ap_leaf(name, **kwargs):
+        return leaf(autopilot_parser, name, allow_abbrev=False, **kwargs)
+
+    def autopilot_path(parser, hook=False):
+        parser.add_argument("--path", help="the project (default: the current directory)")
+        if hook:
+            parser.add_argument("--project-root", metavar="DIR", help="the project, as the hooks pass it")
+
+    def autopilot_run(parser):
+        parser.add_argument("--run", metavar="RUN", help="the run to act on (default: the run of the worktree at "
+                                                         "--path, else the only live run; several live: refused)")
+
+    def autopilot_fields(parser):
+        parser.add_argument("--class", dest="klass", choices=autopilot.CLASSES, help="decision class A, B or C")
+        parser.add_argument("--option", action="append", help="an option the question offered (repeatable)")
+        parser.add_argument("--taken", help="what the agent did instead of asking")
+        parser.add_argument("--confidence", choices=autopilot.CONFIDENCES)
+        parser.add_argument("--reversibility", choices=autopilot.REVERSIBILITIES)
+        parser.add_argument("--file", action="append", help="a file the choice touched (repeatable)")
+        parser.add_argument("--commit", action="append", help="a commit that carries the choice (repeatable)")
+        parser.add_argument("--revert", help="how to undo the choice")
+        parser.add_argument("--blocks", action="append", metavar="STEP", help="a step this entry blocks (repeatable)")
+        parser.add_argument("--step", help="the step the entry came up in")
+        parser.add_argument("--agent", help="the agent that raised it")
+        parser.add_argument("--searched", help="the documents searched first (Documented Answer First)")
+        parser.add_argument("--context", help="the situation, in a few sentences")
+
+    ap_arm = ap_leaf("arm", help="hook-only: arm the session from the user's typed command or chosen option")
+    autopilot_path(ap_arm, hook=True)
+    ap_arm.add_argument("--provider", default="auto", choices=("auto",) + autopilot.PROVIDERS)
+    ap_arm.set_defaults(func=cmd_autopilot_arm)
+    ap_pause = ap_leaf("pause", help="hook-only: the user typed, so the session's run pauses")
+    autopilot_path(ap_pause, hook=True)
+    ap_pause.add_argument("--provider", default="auto", choices=("auto",) + autopilot.PROVIDERS)
+    ap_pause.set_defaults(func=cmd_autopilot_pause)
+    ap_start = ap_leaf("start", help="start the run for the armed session (after the attended pre-flight)")
+    autopilot_path(ap_start)
+    ap_start.add_argument("--plan", required=True, metavar="FILE", help="the approved plan or sprint file")
+    ap_start.add_argument("--command", required=True, choices=autopilot.COMMANDS)
+    ap_start.add_argument("--until", metavar="HH:MM", help="stop at this local time (default: 12 h from now)")
+    ap_start.add_argument("--for", dest="hours", type=float, metavar="HOURS", help="budget in hours (default 12, at most 24)")
+    ap_start.add_argument("--allow", action="append", choices=autopilot.ALLOWED,
+                          help="confirm an authorization the user's chosen option granted (repeatable); one it did not grant is refused")
+    ap_start.add_argument("--step", action="append", metavar="TITLE", help="a plan step, in order (repeatable)")
+    ap_start.add_argument("--branch", dest="branches", action="append", metavar="BRANCH",
+                          help="a run (integration) branch, paired in order with --worktree; the first is the primary "
+                               "(repeatable; default: the branch checked out at --path)")
+    ap_start.add_argument("--worktree", dest="worktrees", action="append", metavar="PATH",
+                          help="the worktree that has the --branch of the same position checked out (repeatable)")
+    ap_start.set_defaults(func=cmd_autopilot_start)
+    ap_resume = ap_leaf("resume", help="resume the run the user paused (needs a fresh arming from the user)")
+    autopilot_path(ap_resume)
+    autopilot_run(ap_resume)
+    ap_resume.add_argument("--until", metavar="HH:MM", help="stop at this local time (default: keep the run's deadline)")
+    ap_resume.add_argument("--for", dest="hours", type=float, metavar="HOURS", help="a new budget in hours from now (within the 24 h hard maximum of the run)")
+    ap_resume.set_defaults(func=cmd_autopilot_resume)
+    ap_status = ap_leaf("status", help="the active or paused run, else null")
+    autopilot_path(ap_status)
+    autopilot_run(ap_status)
+    ap_status.set_defaults(func=cmd_autopilot_status)
+    ap_defer = ap_leaf("defer", help="log a would-be interruption (agent form, or hook-only with --from-hook)")
+    autopilot_path(ap_defer, hook=True)
+    autopilot_run(ap_defer)
+    ap_defer.add_argument("--from-hook", action="store_true", help="hook-only: read a question or permission payload from stdin")
+    ap_defer.add_argument("--kind", choices=autopilot.KINDS)
+    ap_defer.add_argument("--question", help="what would have been asked")
+    autopilot_fields(ap_defer)
+    ap_defer.set_defaults(func=cmd_autopilot_defer)
+    ap_note = ap_leaf("note", help="enrich an entry of the current run")
+    autopilot_path(ap_note)
+    autopilot_run(ap_note)
+    ap_note.add_argument("entry", metavar="D-ID")
+    ap_note.add_argument("--question", help="replace the entry's question text")
+    autopilot_fields(ap_note)
+    ap_note.set_defaults(func=cmd_autopilot_note)
+    ap_step = ap_leaf("step", help="set a step's status and record its commits")
+    autopilot_path(ap_step)
+    autopilot_run(ap_step)
+    ap_step.add_argument("step_id", metavar="STEP")
+    ap_step.add_argument("--status", required=True, choices=autopilot.STEP_STATUSES)
+    ap_step.add_argument("--commit", action="append", help="a commit of the step (repeatable)")
+    ap_step.set_defaults(func=cmd_autopilot_step)
+    ap_park = ap_leaf("park", help="park a step and its dependents on a logged entry")
+    autopilot_path(ap_park)
+    autopilot_run(ap_park)
+    ap_park.add_argument("step_id", metavar="STEP")
+    ap_park.add_argument("--entry", required=True, metavar="D-ID")
+    ap_park.add_argument("--blocks", action="append", metavar="STEP", help="a dependent step to park too (repeatable)")
+    ap_park.set_defaults(func=cmd_autopilot_park)
+    ap_end = ap_leaf("end", help="end the run and queue the finished notification")
+    autopilot_path(ap_end)
+    autopilot_run(ap_end)
+    ap_end.add_argument("--reason", default="done", choices=autopilot.END_REASONS)
+    ap_end.set_defaults(func=cmd_autopilot_end)
+    ap_wait = ap_leaf("wait", help="signal that this turn ends because it waits on a background agent or a wakeup")
+    autopilot_path(ap_wait)
+    autopilot_run(ap_wait)
+    ap_wait.add_argument("--session", metavar="ID", help="refuse unless this is the run's session id")
+    ap_wait.set_defaults(func=cmd_autopilot_wait)
+    ap_stop = ap_leaf("stop-check", help="hook-only: whether a Stop becomes continue")
+    autopilot_path(ap_stop, hook=True)
+    ap_stop.set_defaults(func=cmd_autopilot_stop_check)
+    ap_prime = ap_leaf("prime", help="hook-facing: lines that re-prime a session after compaction or resume")
+    autopilot_path(ap_prime, hook=True)
+    ap_prime.set_defaults(func=cmd_autopilot_prime)
+    ap_push = ap_leaf("push", help="push the run branch, and only it, to its remote (needs the push authorization)")
+    autopilot_path(ap_push)
+    autopilot_run(ap_push)
+    ap_push.add_argument("--branch", metavar="BRANCH", help="the run branch to push (default: the primary one)")
+    ap_push.set_defaults(func=cmd_autopilot_push)
+    ap_merge = ap_leaf("merge", help="merge a branch into the run branch checked out at --path; never the base")
+    autopilot_path(ap_merge)
+    autopilot_run(ap_merge)
+    ap_merge.add_argument("source", metavar="BRANCH", help="the branch to merge into the run branch")
+    ap_merge.add_argument("--branch", metavar="BRANCH",
+                          help="the run branch to merge into (default: the one checked out at --path, else the primary one)")
+    ap_merge.set_defaults(func=cmd_autopilot_merge)
+    ap_draft = ap_leaf("draft-pr", help="open a draft PR of the run branch against its base (needs the draft-pr authorization)")
+    autopilot_path(ap_draft)
+    autopilot_run(ap_draft)
+    ap_draft.add_argument("--title", help="the PR title (default: gh --fill from the commits)")
+    ap_draft.add_argument("--body", help="the PR body, with --title")
+    ap_draft.add_argument("--branch", metavar="BRANCH", help="the run branch to open the PR of (default: the primary one)")
+    ap_draft.set_defaults(func=cmd_autopilot_draft_pr)
+    ap_report = ap_leaf("report", help="the morning report of a run (Markdown, or the JSON summary)")
+    autopilot_path(ap_report)
+    autopilot_run(ap_report)
+    ap_report.add_argument("run_id", nargs="?", metavar="RUN")
+    ap_report.set_defaults(func=cmd_autopilot_report)
+    ap_list = ap_leaf("list", help="the project's runs, newest first")
+    autopilot_path(ap_list)
+    ap_list.set_defaults(func=cmd_autopilot_list)
+    ap_show = ap_leaf("show", help="one run and its decisions")
+    autopilot_path(ap_show)
+    ap_show.add_argument("run_id", metavar="RUN")
+    ap_show.set_defaults(func=cmd_autopilot_show)
+    ap_resolve = ap_leaf("resolve", help="record the review verdict on one decision")
+    autopilot_path(ap_resolve)
+    ap_resolve.add_argument("run_id", metavar="RUN")
+    ap_resolve.add_argument("entry", metavar="D-ID")
+    ap_resolve.add_argument("--status", required=True, choices=autopilot.RESOLUTIONS)
+    ap_resolve.add_argument("--resolution", help="what the reviewer decided or did")
+    ap_resolve.set_defaults(func=cmd_autopilot_resolve)
     backlog_parser = leaf(
         sub, "backlog", help="the sprint backlog as a graph: ready work, computed waves, lint, claims"
     ).add_subparsers(dest="backlog_cmd")
@@ -2521,6 +2970,8 @@ def build_parser():
     insights_report = leaf(insights_parser, "report", help="metrics and evidence-backed suggestions for bound projects")
     insights_report.add_argument("--project", action="append", metavar="PROJECT_ID")
     insights_report.add_argument("--since", type=int, metavar="EPOCH", help="only traces updated since this")
+    insights_report.add_argument("--trend-from", type=_iso_date, metavar="YYYY-MM-DD", help="UTC start date for the project-metrics trend")
+    insights_report.add_argument("--trend-to", type=_iso_date, metavar="YYYY-MM-DD", help="UTC end date for the project-metrics trend")
     insights_report.add_argument("--all", action="store_true", help="include dismissed suggestions, flagged")
     insights_report.set_defaults(func=cmd_insights_report)
     insights_dismiss = leaf(insights_parser, "dismiss", help="hide a suggestion until its sample doubles")
@@ -3256,6 +3707,8 @@ def main(argv=None, stdout=None, stderr=None):
             return emitter.fail(UsageError("notifications needs a subcommand: list, ack, watch"))
         if getattr(args, "command", None) == "tasks":
             return emitter.fail(UsageError("tasks needs a subcommand: record, mark, retitle, waiting, review-open, review-result, trace-record, trace, list, watch"))
+        if getattr(args, "command", None) == "autopilot":
+            return emitter.fail(UsageError("autopilot needs a subcommand: arm, pause, start, status, defer, note, step, park, end, stop-check, prime, report, list, show, resolve"))
         if getattr(args, "command", None) == "skills":
             return emitter.fail(UsageError("skills needs a subcommand: list, show, install, remove"))
         if getattr(args, "command", None) == "tools":
@@ -3284,7 +3737,7 @@ def main(argv=None, stdout=None, stderr=None):
         return emitter.fail(
             EnvError(
                 "{}: {}".format(type(exc).__name__, exc),
-                hint="Check permissions and that every path involved is reachable.",
+                hint=_os_error_hint(exc),
             )
         )
     except Exception as exc:  # noqa: BLE001 - the contract outranks a clean traceback

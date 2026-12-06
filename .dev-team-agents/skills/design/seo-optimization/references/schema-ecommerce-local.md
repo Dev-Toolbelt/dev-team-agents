@@ -52,6 +52,7 @@ Source: [ecommerce site structure](https://developers.google.com/search/docs/spe
 | Specific subtype | `Dentist`, `LegalService`, `Restaurant`… — not bare `LocalBusiness` when a subtype fits. `Attorney` is deprecated in favour of `LegalService` ([schema.org](https://schema.org/Attorney)) (as last verified 2026-11-04) |
 | Storefront vs service area | A business customers visit gets `address`; a service-area business (comes to the customer) uses `areaServed` and omits the street address it hides from its Business Profile |
 | NAP consistency | Name, address and phone are identical across visible HTML, JSON-LD and the Google Business Profile |
+| One name per language field | The Business Profile name field holds a single name. Repeating it in two languages or scripts ("Repeated Bilingual Names / Script Transliterations") is not allowed, even when the storefront sign shows both: "Burger King バーガーキング" is not allowed, "Burger King" is ([Business Profile guidelines](https://support.google.com/business/answer/3038177)) (as last verified 2026-12-04). Gate rule: NAP consistency means that single name in the HTML and JSON-LD |
 | `geo` | Latitude/longitude with at least 5 decimal places |
 | One location, one page | Each location has its own URL and a stable `@id`; a multi-location brand links them from the `Organization` with `department` or `subOrganization` |
 | `openingHoursSpecification` | Matches the hours shown on the page, special hours included |

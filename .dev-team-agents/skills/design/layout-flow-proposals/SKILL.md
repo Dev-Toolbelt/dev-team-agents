@@ -15,7 +15,7 @@ Owner: `ui-ux-designer`, in Design Mode. Load `skills/design/site-prototype/SKIL
 | `layouts/` folder | Beside the doc; structure per `site-prototype` § Folder Structure | Yes, except `assets/client/` |
 | `layout-directions.json` | Beside the doc | Yes |
 
-The doc structure, the viewer and the directions file format live in `references/layout-proposals-structure.md` — load it before writing. A new run archives the previous set as `-v<N>`; the command owns that rule.
+The doc structure, the viewer and the directions file format live in `references/layout-proposals-structure.md` — load it before writing. A new run archives the previous set as `-v<N>` per `skills/shared/docs-sync/SKILL.md` § Archived Versions; the command names the set.
 
 ## Inputs
 

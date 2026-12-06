@@ -5,11 +5,11 @@ description: Faithful logo reconstruction and brand kit — SVG master, variants
 
 # Logo Kit
 
-Rebuilds a client's existing logo from one reference, with a professional flat finish, and delivers a kit: a vector master, the layout and contrast variants derived from it, the site's favicon set, and a color board. It reconstructs; it never redesigns.
+Rebuilds a client's existing logo from one reference, with a professional flat finish, and delivers a kit: a vector master, the layout and contrast variants derived from it, the icon kit (about 90 icon files), and a color board. It reconstructs; it never redesigns.
 
 Owner: `ui-ux-designer`. `/devteam:logo-kit` is the entry point. The board's layout lives in `references/color-board.md` — load it before composing the board.
 
-The kit holds images only. The written color documentation belongs to the design system doc, the one owner of every value: `design-system` when `/devteam:brand` writes it, `design-system-full` when `/devteam:design-system` does. Both read the board beside the master and write its colors down (`skills/design/brand-design-system/SKILL.md` § Inputs). "Record" in this skill means the final report of § Completion.
+The kit holds images only, plus the two integration files of the icon kit, `site.webmanifest` and `trecho-head.html`; it carries no written guide. The written color documentation belongs to the design system doc, the one owner of every value: `design-system` when `/devteam:brand` writes it, `design-system-full` when `/devteam:design-system` does. Both read the board beside the master and write its colors down (`skills/design/brand-design-system/SKILL.md` § Inputs). When the kit has `icones/`, which icon goes where is written in `brand-guide` (`/devteam:brand`) or `design-system-full` (`/devteam:design-system`); the capped `design-system` holds values only. "Record" in this skill means the final report of § Completion.
 
 ## Inputs
 
@@ -33,9 +33,9 @@ The kit is the client's own brand material, so it is **committed**; the referenc
 | Item | Where |
 |---|---|
 | Kit directory | `kit-logomarca/` beside the `brand-guide` doc: the directory of `bash .dev-team-agents/scripts/doc-path.sh brand-guide`. Never a literal path |
-| Existing kit | Never overwritten. Move the current directory to `kit-logomarca-v<N>/`, N being the next free number, then write the new one |
+| Existing kit | Archived as `kit-logomarca-v<N>/` per `skills/shared/docs-sync/SKILL.md` § Archived Versions, then the new one is written |
 | Zip, on request | `kit-logomarca.zip` beside the directory, holding exactly the directory's files. It duplicates them, so it is git-ignored through the check of `client-briefing` § Inputs |
-| Working files | Traces, crops, scripts and drafts live in a temporary directory outside the kit and are never delivered |
+| Working files | Traces, crops, scripts and drafts live in a temporary directory outside the kit and are never delivered. In a workflow run it is the one `interaction-patterns` § Unattended Run names |
 
 File names are a fixed standard and are not translated — the Portuguese words are identifiers:
 
@@ -53,7 +53,7 @@ File names are a fixed standard and are not translated — the Portuguese words 
 | Negative | `logo-principal-dark-negativa.png` | Always |
 | Transparent copies | `logo-principal-transparente.png`, `logo-horizontal-transparente.png`, `logo-vertical-transparente.png`, `logo-simbolo-transparente.png` | One per applicable composition |
 | Color board | `paleta-cores-marca.png` | Always |
-| Favicon set | `favicon/favicon.svg`, `favicon/favicon.ico`, `favicon/favicon-48.png`, `favicon/favicon-192.png`, `favicon/favicon-512.png`, `favicon/apple-touch-icon.png` | Always; the ICO only when a tool can write it (§ Favicon Set) |
+| Icon kit | `icones/` with `vetores/`, `png/`, `favicon/`, `web/` and `prancha-icones.png`; every file name and size is in `references/icon-set.md` | Always; the ICOs only when a tool can write them (§ Icon Set) |
 
 Each logo stays in its own file: never a grid in place of the files. A version that does not apply is **omitted and justified** in the report — no empty file, no misleading copy, no invented symbol. A `light` file that needs a darker neutral background to keep the mark readable keeps its name; the report records the exception and the HEX.
 
@@ -153,19 +153,9 @@ SVG is a format requirement, never a wrapper around a PNG.
 | Board PNG | 3000 × 2000 px or more, 3:2; taller when legibility needs it |
 | Limits | State the effective resolution when a tool caps it. A dpi tag is neither resolution nor vector |
 
-## Favicon Set
+## Icon Set
 
-The site's tab and home-screen icons, in `favicon/` inside the kit directory. They derive from the master like every other version.
-
-| Rule | Detail |
-|---|---|
-| Source | The master's geometry: the independent symbol when one exists, otherwise the whole master. Never a new monogram, initial or cropped word made up to fit the square. Record which source was used |
-| Square canvas | Every file is square; the mark is centered, never stretched, with a margin that keeps it whole. A mark that is unreadable at 32 px stays as it is and the report says so |
-| `favicon.svg` | Follows § SVG Requirements, with a square `viewBox` and a transparent background |
-| `favicon.ico` | One ICO holding 16, 32 and 48 px images rendered from the SVG. No tool on the machine can write ICO → omit the file and report the exact step as missing (§ Completion); never install a tool and never rename a PNG to `.ico` |
-| `favicon-48.png`, `favicon-192.png`, `favicon-512.png` | Exactly 48, 192 and 512 px, rendered from the SVG, transparent background |
-| `apple-touch-icon.png` | Exactly 180 px, rendered from the SVG on a solid background (the master's presentation background, or the neutral it records), since the system fills transparency with black |
-| Colors | The base color table; at 16 and 32 px a contrast adaptation of § Variants is allowed and recorded |
+The site's icons, in `icones/` inside the kit directory, derived from the master's vectors like every other version. Load `references/icon-set.md` before building them: it owns the source rule, fills, families, file names, sizes, ICO handling, manifest, head snippet and icon board.
 
 ## Workflow
 
@@ -174,10 +164,10 @@ The site's tab and home-screen icons, in `favicon/` inside the kit directory. Th
 3. Build the vector master and the single color table (§ Master and Colors).
 4. Derive every applicable variant from the master (§ Variants); list the ones that do not apply, each with its reason.
 5. Write the SVGs (§ SVG Requirements) and render every PNG from them (§ Export).
-6. Build the favicon set from the master (§ Favicon Set).
+6. Load `references/icon-set.md` and build the icon kit from the master (§ Icon Set).
 7. Load `references/color-board.md` and compose the board.
 8. Run § Verification. Fix what fails, then verify again.
-9. Move the finished files into the kit directory; build the zip when it was asked for and test that it extracts.
+9. Archive an existing kit directory (§ Output), then move the finished files into the kit directory; build the zip when it was asked for and test that it extracts.
 10. Report per § Completion.
 
 ## Verification
@@ -189,8 +179,8 @@ The site's tab and home-screen icons, in `favicon/` inside the kit directory. Th
 - [ ] Every PNG was opened: dimensions, transparency, margins, colors, backgrounds
 - [ ] Fills, HEX and RGB agree with the board
 - [ ] The board reads at viewing size: no overlap, no clipped text
-- [ ] Every favicon file was opened at its real size: square, exact dimensions, mark whole and centered; the ICO holds the 16, 32 and 48 px images, or its absence is reported with the step
-- [ ] The directory holds exactly the applicable files, images only; every omission is justified in the report
+- [ ] The icon kit passes the checks of `references/icon-set.md` § Verification: exact dimensions, ICO frames, maskable safe zone, manifest and head snippet format; the ICOs' absence is reported with the step
+- [ ] The directory holds exactly the applicable files, images plus the two integration files (`icones/web/site.webmanifest`, `icones/web/trecho-head.html`); every omission is justified in the report
 - [ ] No intermediate, draft or temporary file is in the kit
 - [ ] A requested zip passes its integrity test and its extracted files open
 

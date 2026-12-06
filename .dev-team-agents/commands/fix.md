@@ -17,6 +17,8 @@ Every Task spawn prompt below MUST end with, verbatim: "Before your last paragra
 
 **Test gate:** resolve `TESTS_REQUIRED` per `skills/shared/auto-routing/SKILL.md` § Test Gate.
 
+**Layout preview.** On a layout-shaped task, ask the **Layout Preview Gate** from the interaction-patterns skill loaded above before the first spawn.
+
 **If `TESTS_REQUIRED=no`:** Phase 1 — spawn based on where the bug lives (in parallel if both apply):
 - `backend-developer` — fix backend issues (spawn if the bug is in server-side code)
 - `frontend-developer` — fix frontend issues (spawn if the bug is in client-side code)

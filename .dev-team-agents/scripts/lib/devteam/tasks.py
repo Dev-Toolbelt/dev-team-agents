@@ -2457,7 +2457,7 @@ def last_assistant_text(payload):
 
     Codex and the opencode plugin hand it over as ``last_assistant_message``; Claude Code's
     ``Stop`` gives a ``transcript_path`` (JSONL) whose last text-bearing assistant entry, after
-    the last real user prompt, is the final text.
+    the last real user prompt, is the final text. Sub-agent (``isSidechain``) entries are skipped.
     """
     direct = payload.get("last_assistant_message")
     if isinstance(direct, str) and direct:
@@ -2477,7 +2477,7 @@ def last_assistant_text(payload):
             entry = json.loads(line)
         except ValueError:
             continue
-        if not isinstance(entry, dict):
+        if not isinstance(entry, dict) or entry.get("isSidechain"):
             continue
         message = entry.get("message") if isinstance(entry.get("message"), dict) else {}
         role = message.get("role") or entry.get("type")

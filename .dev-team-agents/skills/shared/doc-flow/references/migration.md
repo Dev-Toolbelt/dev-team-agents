@@ -13,6 +13,7 @@ procedure around it; never re-implement a step by hand.
 | Nothing is overwritten | A target that already exists is a **conflict**: the source is moved to `<write-root>/legacy/migration-<YYYY-MM-DD>/` and the target is left untouched |
 | Paths come from the map | Every move is a key whose `development` and `gated` paths differ in `.dev-team-agents/scripts/lib/doc-layouts.json` — no path is typed here |
 | Reversible until committed | It starts from a clean tree, rewrites only files git tracks, and commits nothing; `git status` / `git diff -M` show every change |
+| Design previews stay | `docs/design/previews/` is kept as historical reference; the Definition of Ready still requires `design-screens` (ADR-0096) |
 | Never leaves the checkout | A tracked symlink in the docs write root, `CLAUDE.md` or `AGENTS.md` refuses the run; no symlink is followed and no path outside the project root is read or written |
 
 ## Step 1 — Preconditions

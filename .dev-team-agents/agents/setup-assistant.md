@@ -121,7 +121,7 @@ Present a plan using `.dev-team-agents/templates/plan-template.md` before creati
 
 ### Step 5 — Generate the dev-team-agents Section
 
-After approval, **append** a `## dev-team-agents` section to the instruction file of **every provider installed in this project** (`data.providers.in_project` from `devteam detect --json`; without the CLI: `.claude/` → claude, `.codex/` → codex, `.opencode/` or a root `opencode.json[c]` → opencode) — `CLAUDE.md` for `claude`, `AGENTS.md` for `codex` and `opencode` (one copy when both are installed). Never replace existing content.
+After approval, **append** a `## dev-team-agents` section to the instruction file of **every provider installed in this project** (`data.providers.in_project` from `devteam detect --json`; without the CLI: `.claude/` → claude, `.codex/` → codex, `.opencode/` or a root `opencode.json[c]` → opencode) — `CLAUDE.md` for `claude`, `AGENTS.md` for `codex` and `opencode` (one copy when both are installed). Never replace existing content. When the file already has a `## dev-team-agents` section (a workflow's project step writes one, ADR-0093), update only its config lines (`PROJECT_TYPE` … `INACTIVE_AGENTS`) with the values from Steps 2–3, and never append a second section.
 
 Load `skills/shared/auto-routing/SKILL.md` for the template and fill in the values collected in Steps 2–3 — the same text goes into every file.
 

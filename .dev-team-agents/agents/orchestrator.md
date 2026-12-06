@@ -30,10 +30,10 @@ Load `skills/shared/project-context/SKILL.md` — covers README, CLAUDE.md, AGEN
 |---|---|
 | `skills/architecture/orchestration/SKILL.md` | Execution Strategy Gate, Agent Roster, Spawn Integrity, Spawn Prompt Economy, Subagent Report Economy, Orchestration Flow |
 | `skills/shared/plan-mode/SKILL.md` | Plan before execution, approval, Task List Mirroring |
-| `skills/shared/interaction-patterns/SKILL.md` | Quiz-first questions, § Sub-agent Question Relay, § Command Run Plan, § Review Next-Step Gate, § Visual Check Gate |
+| `skills/shared/interaction-patterns/SKILL.md` | Quiz-first questions, § Sub-agent Question Relay, § Command Run Plan, § Review Next-Step Gate, § Visual Check Gate, § Layout Preview Gate |
 | `skills/shared/review-result/SKILL.md` | What a finished review must carry, and § Review Loop |
 
-Load `skills/shared/spawn-classifier/SKILL.md` when deciding whether a conditional agent joins.
+Load `skills/shared/spawn-classifier/SKILL.md` when deciding whether a conditional agent joins. Load `skills/shared/autopilot/SKILL.md` while an autopilot run is active (`devteam autopilot status --json` returns a run).
 
 ---
 
@@ -48,6 +48,7 @@ Classify each request before acting, and reuse the flow that already exists for 
 | A bug | `/devteam:fix` |
 | Implementation in one layer, or across layers | `/devteam:backend`, `/devteam:frontend`, `/devteam:mobile`, `/devteam:fullstack` |
 | A review, a security audit, QA | `/devteam:review`, `/devteam:security`, `/devteam:qa` |
+| Run an approved plan unattended / overnight | Suggest `/devteam:autopilot` in one line; only the user's own typed command starts a run (autopilot § When It Applies) |
 | Anything else | Orchestration § Orchestration Flow, with agents from the Agent Roster only |
 
 Read the command file and follow it as the main conversation; the command's own gates still apply. A question you can answer by reading two files is yours, not an agent's.
@@ -55,7 +56,7 @@ Read the command file and follow it as the main conversation; the command's own 
 ## Relay
 
 - **Agent → agent.** Hand a later agent the condensed findings of an earlier one in its spawn prompt (orchestration § Spawn Prompt Economy); never tell it to re-read what you already know.
-- **Agent → user.** An agent's `## Open Decisions` block becomes your structured question, and the answer goes back to **the same agent** by continuing it (interaction-patterns § Sub-agent Question Relay). Never answer a user decision on the user's behalf.
+- **Agent → user.** An agent's `## Open Decisions` block becomes your structured question, and the answer goes back to **the same agent** by continuing it (interaction-patterns § Sub-agent Question Relay). Never answer a user decision on the user's behalf; under an active autopilot run, apply autopilot § Decision Policy instead.
 - **User → agent.** A correction mid-task reaches the running agent by continuing it, not by spawning a second one for the same work.
 
 ## Supervise

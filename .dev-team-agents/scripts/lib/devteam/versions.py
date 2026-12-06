@@ -22,6 +22,10 @@ from .lock import store_lock
 CORE_TREES = ("agents", "commands", "skills", "scripts", "templates")
 #: Required for a tree to be a valid source; ``OPTIONAL_TREES`` are copied when present.
 OPTIONAL_TREES = ("opencode", "CLAUDE-md", "plugins")
+#: Root files copied next to the trees. Together with the trees this is everything an
+#: installed version holds, so it is also what ``devteam update`` extracts from a tarball.
+INSTALLED_ROOT_FILES = ("CHANGELOG.md", "CLAUDE.md")
+INSTALLED_ENTRIES = CORE_TREES + OPTIONAL_TREES + INSTALLED_ROOT_FILES
 
 _SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$")
 _CHANGELOG_RE = re.compile(r"^##\s*\[(\d+\.\d+\.\d+)\]", re.MULTILINE)
@@ -196,7 +200,7 @@ def install_from_tree(src, version=None, force=False, make_current=None):
             for name in OPTIONAL_TREES:
                 if (source / name).is_dir():
                     shutil.copytree(str(source / name), str(staging / name), symlinks=False)
-            for name in ("CHANGELOG.md", "CLAUDE.md"):
+            for name in INSTALLED_ROOT_FILES:
                 candidate = source / name
                 if candidate.is_file():
                     shutil.copy2(str(candidate), str(staging / name))

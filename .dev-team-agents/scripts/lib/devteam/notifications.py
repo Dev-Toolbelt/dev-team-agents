@@ -55,6 +55,10 @@ RECORD_KEYS = (
     "expires_at",
 )
 
+#: Keys a writer may add to a record (autopilot's finished notice names its run and branch). Kept in the read
+#: output when present and a string, absent otherwise: additive, so a consumer must tolerate their absence.
+OPTIONAL_KEYS = ("run_id", "branch")
+
 #: A seen mark older than this, whose record the writer has already trimmed away, is
 #: dropped on the next ack — the seen file stays as small as the queue.
 SEEN_RETENTION_SECONDS = 7 * 24 * 3600
@@ -115,7 +119,9 @@ def read_queue(path):
             except ValueError:
                 continue
             if _valid(record):
-                records.append({key: record[key] for key in RECORD_KEYS})
+                kept = {key: record[key] for key in RECORD_KEYS}
+                kept.update({key: record[key] for key in OPTIONAL_KEYS if isinstance(record.get(key), str)})
+                records.append(kept)
     return records
 
 

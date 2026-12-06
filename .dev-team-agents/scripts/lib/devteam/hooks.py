@@ -65,6 +65,9 @@ EVENTS = (
     # ADR-0080: an approval prompt left unanswered raises `session.waiting`. A single script, not a
     # dispatcher; questions reach it through PreToolUse (`pre-tool-use/06-session-waiting.sh`).
     ("Notification", "session-waiting.sh"),
+    # ADR-0089: while an autopilot run is active an approval prompt is logged and denied; with no run the
+    # script prints nothing and the prompt proceeds. No matcher: it reads the payload itself.
+    ("PermissionRequest", "autopilot-permission.sh"),
 )
 
 #: Matchers for the events that filter by tool name. `PreToolUse` sees every tool
@@ -72,14 +75,15 @@ EVENTS = (
 #: tools and the subagent tool (`Agent`, `Task` in older builds — where a review agent's
 #: report comes back), `Bash` (a PR/MR creation or merge is confirmed; the repair ledger reads the
 #: result) and the edit tools (`Edit`, `MultiEdit`, `Write`, `NotebookEdit`: the branch-overlap
-#: hint, ADR-0052) and the pull-request MCP tools — every sub-script gates in bash before forking
+#: hint, ADR-0052), the pull-request MCP tools and the question tool (`AskUserQuestion`: a chosen `Autopilot…`
+#: option arms autopilot, ADR-0089) — every sub-script gates in bash before forking
 #: anything — so no other tool call
 #: forks the dispatcher at all; `PostToolUseFailure` is
 #: narrowed to the subagent tool, `Bash` and the create tool (`gh pr create` exits non-zero when the PR
 #: already exists, and its output then arrives on this event) for the same reason.
 MATCHERS = {
     "PreToolUse": ".*",
-    "PostToolUse": "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request",
+    "PostToolUse": "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion",
     "PostToolUseFailure": "Agent|Task|Bash|mcp__.*create_pull_request",
     # Only the approval prompt: auth, idle and MCP elicitation notices are not ours to relay.
     "Notification": "permission_prompt",
@@ -93,6 +97,7 @@ PREVIOUS_MATCHERS = {
         "TodoWrite|TaskCreate|TaskUpdate",
         "TodoWrite|TaskCreate|TaskUpdate|Agent|Task",
         "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|mcp__.*create_pull_request|mcp__.*merge_pull_request",
+        "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request",
     ),
     "PostToolUseFailure": ("Agent|Task",),
 }
@@ -111,11 +116,25 @@ PREVIOUS_MATCHERS = {
 #: `BASH_ENV` either. `exec bash <script>`, like Codex's command, so a copy that lost its mode
 #: bits still runs. Still relative: settings.json is committed. The walk is the same text as
 #: `install-codex.sh` `cmd()`; `scripts/install.sh` `_hook_cmd` writes this exact command.
+#: After the walk (and the nested guard) accepted a directory, a LINKED worktree (its `.git` is a
+#: file) is swapped for the main checkout when that one has hooks too: a vendored bind commits a
+#: copy of `.dev-team-agents/` into every worktree, and that copy can be older than the main one's
+#: (missing newer hooks), while machine-local state already resolves to the main checkout. Only
+#: the SCRIPT is loaded from there: the working directory stays the walked one, so a hook that reads
+#: git state (staged index, branch, diff) still sees the worktree. The swap needs the main checkout's
+#: own git dir to be the common dir (a bare or `--separate-git-dir` layout is not swapped); any git
+#: failure keeps the walked directory. The main checkout is the parent of the git common dir.
+#: When the swap target holds only the `core-dir` pointer, self-heal gets it as its second argument:
+#: `devteam sync` binds that checkout, never the worktree the hook happens to run in.
 ROOT_WALK = (
     'for d in "$PWD" "$(pwd -P)"; do '
     'while [ -n "$d" ] && [ ! -d "$d/{hooks}" ] && [ ! -f "$d/{pointer}" ]; do p=${{d%/*}}; [ "$p" = "$d" ] && p=; d=$p; done; '
     '[ -n "$d" ] && break; done; {guard}'
-    'cd "${{d:-{fallback}}}" && {{ [ -d {hooks} ] || [ ! -f {pointer} ] || {{ c=$(cat {pointer}) && exec bash "$c/versions/$(cat "$c/current")/scripts/hooks/lib/self-heal.sh" {script}; }}; exec bash {hooks}/{script}; }}'
+    'e=${{d:-{fallback}}}; s=$e; if [ -f "$e/.git" ]; then m=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; '
+    'x=$(git -C "$e" rev-parse --git-common-dir 2>/dev/null) && cd -P "$e" && cd -P "$x" && c=$(pwd -P) && cd -P .. && m=$(pwd -P) '
+    '&& g=$(git -C "$m" rev-parse --absolute-git-dir 2>/dev/null) && g=$(cd -P "$g" && pwd -P) && [ "$g" = "$c" ] && echo "$m"); '
+    '[ -n "$m" ] && {{ [ -d "$m/{hooks}" ] || [ -f "$m/{pointer}" ]; }} && s=$m; fi; '
+    'cd "$e" && {{ [ -d "$s/{hooks}" ] || [ ! -f "$s/{pointer}" ] || {{ c=$(cat "$s/{pointer}") && exec bash "$c/versions/$(cat "$c/current")/scripts/hooks/lib/self-heal.sh" {script} "$s"; }}; exec bash "$s/{hooks}/{script}"; }}'
 )
 
 #: The walk can land BELOW the opened project, in a directory the agent `cd`-ed into — and the
@@ -166,6 +185,21 @@ def _is_devteam_entry(entry, script):
         isinstance(hook, dict) and _is_our_command(hook.get("command") or "", script)
         for hook in entry.get("hooks", []) or []
     )
+
+
+def matcher_kind(event, has, wanted):
+    """How an entry's matcher relates to the one this release ships: ``same``, ``previous`` or ``custom``.
+
+    ``previous`` is one an earlier release wrote (``wire`` rewrites it); ``custom`` is anything else
+    (``wire`` keeps it and warns). The one rule, shared by ``wire`` and ``stale_matchers``.
+    """
+    if has == wanted:
+        return "same"
+    return "previous" if isinstance(has, str) and has in PREVIOUS_MATCHERS.get(event, ()) else "custom"
+
+
+#: Matchers that route every tool call to the dispatcher: a custom one of these loses nothing.
+ROUTES_EVERYTHING = (None, "", "*", ".*")
 
 
 def _warn(emitter, message):
@@ -223,8 +257,9 @@ def wire(project_root, emitter=None):
                     hook["command"] = command_for(script)
                     hook.setdefault("type", "command")
             has, wanted = current.get("matcher"), desired.get("matcher")
-            if has != wanted:
-                if has in PREVIOUS_MATCHERS.get(event, ()):
+            kind = matcher_kind(event, has, wanted)
+            if kind != "same":
+                if kind == "previous":
                     merged["matcher"] = wanted
                 else:
                     _warn(
@@ -308,11 +343,60 @@ def registered_events(project_root):
     return found
 
 
+def post_tool_use_matchers(project_root):
+    """The matchers of our PostToolUse entries in the settings file (``[]``: none, or unreadable).
+
+    Read only to explain a ``not_armed`` refusal of the autopilot ``start`` (ADR-0089); never written from.
+    """
+    try:
+        data = jsonio.read_json(Path(project_root) / SETTINGS_FILE, default=None)
+    except (EnvError, ValueError, RecursionError):
+        return []
+    section = data.get("hooks") if isinstance(data, dict) else None
+    entries = section.get("PostToolUse") if isinstance(section, dict) else None
+    if not isinstance(entries, list):
+        return []
+    return [e.get("matcher") for e in entries
+            if isinstance(e, dict) and isinstance(e.get("hooks"), list) and _is_devteam_entry(e, "post-tool-use.sh")]
+
+
+def stale_matchers(project_root):
+    """Our entry per event whose matcher differs from the one this release ships (``[]``: none, or unreadable).
+
+    Only the first entry of ours per event is looked at: the one ``wire`` rewrites. ``kind`` is
+    ``"previous"`` (``sync`` rewrites it) or ``"custom"`` (``wire`` keeps it and warns); a custom
+    matcher that routes every tool call is not reported. Read only, for ``doctor``.
+    """
+    try:
+        data = jsonio.read_json(Path(project_root) / SETTINGS_FILE, default=None)
+    except (EnvError, ValueError, RecursionError, OSError):
+        return []
+    section = data.get("hooks") if isinstance(data, dict) else None
+    if not isinstance(section, dict):
+        return []
+    found = []
+    for event, script in EVENTS:
+        expected = MATCHERS.get(event)
+        entries = section.get(event)
+        if expected is None or not isinstance(entries, list):
+            continue
+        entry = next((e for e in entries if isinstance(e, dict) and isinstance(e.get("hooks"), list)
+                      and _is_devteam_entry(e, script)), None)
+        if entry is None:
+            continue
+        matcher = entry.get("matcher")
+        kind = matcher_kind(event, matcher, expected)
+        if kind == "same" or (kind == "custom" and matcher in ROUTES_EVERYTHING):
+            continue
+        found.append({"event": event, "matcher": matcher, "expected": expected, "kind": kind})
+    return found
+
+
 def missing_ask_rules(project_root):
     """Our ``permissions.ask`` rules absent from the settings file, for ``doctor``."""
     settings_path = Path(project_root) / SETTINGS_FILE
     try:
         data = jsonio.read_json(settings_path, default=None)
-    except EnvError:
+    except (EnvError, ValueError, RecursionError):
         return list(permissions.CLAUDE_ASK_RULES)
     return permissions.claude_rules_present(data if isinstance(data, dict) else {})

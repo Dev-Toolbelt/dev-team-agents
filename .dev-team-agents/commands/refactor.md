@@ -31,6 +31,8 @@ Read `.dev-team-agents/.worktree-session` before asking:
 - If the file exists and contains a decision (`worktree=no` or `worktree=yes branch=<b>`), follow it silently.
 - If absent, ask once with `AskUserQuestion` (single-select, in the user's language): **Isolated worktree** — a dedicated git worktree for this refactor — or **New branch** — a new branch in the current checkout. Write the answer to `.dev-team-agents/.worktree-session`, then act.
 
+**Run mode (broad scope only).** When the Scope Guard answer was **Module by module** or **All at once**, add the Run mode question of `skills/architecture/orchestration/SKILL.md` § Execution Strategy Gate as a second question in this same call (asked alone when the session file already decided). On `Autopilot…`, Phases 1–2 stay attended; once the Refactoring Plan is approved, run `skills/shared/autopilot/SKILL.md` § Pre-flight and § Start with `--command refactor`, and Phases 3–4 run under it, closing with its § Morning Report instead of Session close step 3.
+
 **If worktree is selected:** load `skills/shared/worktree/SKILL.md` and enforce the project's branch naming pattern before creating anything. Read the last 20 branch names from `git branch -a` to detect the convention in use (e.g. `refactor/`, `feat/`, kebab-case, ticket prefix). Suggest a name that matches and ask the user to confirm before creating.
 
 ---

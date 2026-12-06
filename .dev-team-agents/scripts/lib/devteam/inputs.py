@@ -449,7 +449,11 @@ def intake(root, definition, inputs, emit):
     root = Path(os.path.realpath(str(root)))
     base = inputs_dir(root)
     _mkdir_within(base, root)
-    _ensure_ignored(root, base, emit)
+    from . import workflow
+
+    if not workflow.is_workspace(root):
+        # A run folder is never a repository: there is no `.gitignore` to protect and nothing to warn about.
+        _ensure_ignored(root, base, emit)
     result = {}
     for spec in definition.get("inputs") or []:
         key = spec["key"]

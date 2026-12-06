@@ -36,7 +36,7 @@ $ARGUMENTS carries, in this order: the **client-briefing** doc path, optionally 
 1. Output path: `bash .dev-team-agents/scripts/doc-path.sh content-map`.
 2. Briefing: the input is the briefing document, never the client's own files. A path inside the client-inputs directory (`skills/shared/client-briefing/SKILL.md` § Inputs) is refused, and the answer is to run `/devteam:brief` first, because the map is committed and the form holds personal data the briefing leaves out.
 3. SEO guide: the second path, or the `seo-guide` doc from `doc-path.sh seo-guide`. An empty output, or a path with no file, means it is absent → ask with `AskUserQuestion`: **continue without it** (the page list is marked as a hypothesis), **run `/devteam:seo-guide` first** (stop and say so) or **cancel**.
-4. Existing map: note whether the `content-map` doc already exists. It is archived in Step 3, right before the new one is written, so a run that stops earlier leaves it where it was.
+4. Existing map: note whether the `content-map` doc already exists; the agent archives it in Step 3.
 
 ## Step 2 — Missing briefing
 
@@ -44,9 +44,9 @@ Name the missing doc and where it goes, then ask with `AskUserQuestion`: **the b
 
 ## Step 3 — Map (product-analyst)
 
-**Versions, never a question.** When the `content-map` doc already exists, first move it to `content-map-v<N>.md` beside it, N being the next free number. Nothing is overwritten or deleted, and a doc path that is a symbolic link is reported, never moved or edited. Mark the archived doc with the historical banner of `skills/shared/docs-sync/SKILL.md` § Document Lifecycle, pointing at the current doc.
+**Versions, never a question.** The agent archives an existing `content-map` doc as `content-map-v<N>.md` beside it, per `skills/shared/docs-sync/SKILL.md` § Archived Versions, and uses that archived doc as the previous version.
 
-Spawn `product-analyst` with: the briefing path, the guide path (or `none`), the CMS option, the output path, the archived version's path when one was made, and the output language (the `language` of `.dev-team-agents/resolved/preferences.json`). The spawn prompt names that language and says the document's prose is written in it, while identifiers stay as the skill defines them: running this command is the explicit request for a document in the user's language that the project-context skill's § Language Policy allows as its exception. Instruct it to load `skills/shared/content-map/SKILL.md`, follow it exactly, write the doc, and return its Open Items and the page and field counts. It must not edit the briefing or the guide.
+Spawn `product-analyst` with: the briefing path, the guide path (or `none`), the CMS option, the output path, and the output language (the `language` of `.dev-team-agents/resolved/preferences.json`). The spawn prompt names that language and says the document's prose is written in it, while identifiers stay as the skill defines them: running this command is the explicit request for a document in the user's language that the project-context skill's § Language Policy allows as its exception. Instruct it to load `skills/shared/content-map/SKILL.md`, follow it exactly, archive an existing doc as the Versions line above says, write the doc, and return its Open Items, the page and field counts and the archived path when one was made. It must not edit the briefing or the guide.
 
 Spawn integrity follows `skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran.
 
@@ -57,7 +57,7 @@ Report the generated path, the CMS option, the page and field counts, the Open I
 ## Session close (mandatory)
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): a `### product-analyst` sub-heading with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
-2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` to commit the generated doc, then `/devteam:logo-kit` for the logo kit and favicon set, and `/devteam:design-system` for the design system and its `tokens.css`.
+2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` to commit the generated doc, then `/devteam:logo-kit` for the logo kit and icon kit, and `/devteam:design-system` for the design system and its `tokens.css`.
 
 ## Unattended run
 

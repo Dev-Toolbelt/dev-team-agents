@@ -673,11 +673,11 @@ fi
 # directory, which a Bash `cd` moves, and a relative path from a subdirectory names nothing. It
 # walks up to the nearest directory holding the hooks (or the `core-dir` pointer, when the
 # scripts link is gone: then it runs `self-heal.sh` from the store), then falls back to
-# $CLAUDE_PROJECT_DIR.
+# $CLAUDE_PROJECT_DIR. A linked worktree is swapped for the main checkout when that has hooks too.
 # `_HOOK_TEMPLATE` is that command with `@SCRIPT@` for the script name.
 # Same command as `scripts/lib/devteam/hooks.py:command_for` — keep the two equal.
 # shellcheck disable=SC2016 # the $ are literal here: the hook's own bash -c expands them
-_HOOK_TEMPLATE='env -u BASH_ENV -u ENV bash -c '"'"'for d in "$PWD" "$(pwd -P)"; do while [ -n "$d" ] && [ ! -d "$d/.dev-team-agents/scripts/hooks" ] && [ ! -f "$d/.dev-team-agents/core-dir" ]; do p=${d%/*}; [ "$p" = "$d" ] && p=; d=$p; done; [ -n "$d" ] && break; done; r=${CLAUDE_PROJECT_DIR:-}; if [ -n "$d" ] && [ -n "$r" ]; then v=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; dp=$(cd "$d" && pwd -P) && rp=$(cd "$r" && pwd -P) || exit; case "$rp/" in ("$dp"/*) echo ok; exit;; esac; case "$dp" in ("$rp"/*) ;; (*) exit;; esac; a=$(cd "$d" && x=$(git rev-parse --absolute-git-dir 2>/dev/null) && cd "$x" && pwd -P) || exit; t=$(cd "$d" && git rev-parse --show-toplevel 2>/dev/null) || exit; g=$(cd "$r" && x=$(git rev-parse --absolute-git-dir 2>/dev/null) && cd "$x" && pwd -P) || exit; c=$(cd "$r" && x=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$x" && pwd -P) || exit; if [ "$a" = "$g" ]; then w=$(cd "$r" && git rev-parse --show-toplevel 2>/dev/null) || exit; else case "$a" in ("$c"/worktrees/*) b=$(cat "$a/gitdir") && w=$(cd "${b%/.git}" && pwd -P) || exit;; (*) exit;; esac; fi; [ -n "$w" ] && [ "$t" = "$w" ] || exit; [ "$dp" = "$w" ] || ! git -C "$w" check-ignore -q "$dp" || exit; echo ok); [ "$v" = ok ] || { echo "dev-team-agents: ignored the hooks in $d (not part of this project); running the project ones" >&2; d=; }; fi; cd "${d:-${CLAUDE_PROJECT_DIR:-.}}" && { [ -d .dev-team-agents/scripts/hooks ] || [ ! -f .dev-team-agents/core-dir ] || { c=$(cat .dev-team-agents/core-dir) && exec bash "$c/versions/$(cat "$c/current")/scripts/hooks/lib/self-heal.sh" @SCRIPT@; }; exec bash .dev-team-agents/scripts/hooks/@SCRIPT@; }'"'"''
+_HOOK_TEMPLATE='env -u BASH_ENV -u ENV bash -c '"'"'for d in "$PWD" "$(pwd -P)"; do while [ -n "$d" ] && [ ! -d "$d/.dev-team-agents/scripts/hooks" ] && [ ! -f "$d/.dev-team-agents/core-dir" ]; do p=${d%/*}; [ "$p" = "$d" ] && p=; d=$p; done; [ -n "$d" ] && break; done; r=${CLAUDE_PROJECT_DIR:-}; if [ -n "$d" ] && [ -n "$r" ]; then v=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; dp=$(cd "$d" && pwd -P) && rp=$(cd "$r" && pwd -P) || exit; case "$rp/" in ("$dp"/*) echo ok; exit;; esac; case "$dp" in ("$rp"/*) ;; (*) exit;; esac; a=$(cd "$d" && x=$(git rev-parse --absolute-git-dir 2>/dev/null) && cd "$x" && pwd -P) || exit; t=$(cd "$d" && git rev-parse --show-toplevel 2>/dev/null) || exit; g=$(cd "$r" && x=$(git rev-parse --absolute-git-dir 2>/dev/null) && cd "$x" && pwd -P) || exit; c=$(cd "$r" && x=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$x" && pwd -P) || exit; if [ "$a" = "$g" ]; then w=$(cd "$r" && git rev-parse --show-toplevel 2>/dev/null) || exit; else case "$a" in ("$c"/worktrees/*) b=$(cat "$a/gitdir") && w=$(cd "${b%/.git}" && pwd -P) || exit;; (*) exit;; esac; fi; [ -n "$w" ] && [ "$t" = "$w" ] || exit; [ "$dp" = "$w" ] || ! git -C "$w" check-ignore -q "$dp" || exit; echo ok); [ "$v" = ok ] || { echo "dev-team-agents: ignored the hooks in $d (not part of this project); running the project ones" >&2; d=; }; fi; e=${d:-${CLAUDE_PROJECT_DIR:-.}}; s=$e; if [ -f "$e/.git" ]; then m=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; x=$(git -C "$e" rev-parse --git-common-dir 2>/dev/null) && cd -P "$e" && cd -P "$x" && c=$(pwd -P) && cd -P .. && m=$(pwd -P) && g=$(git -C "$m" rev-parse --absolute-git-dir 2>/dev/null) && g=$(cd -P "$g" && pwd -P) && [ "$g" = "$c" ] && echo "$m"); [ -n "$m" ] && { [ -d "$m/.dev-team-agents/scripts/hooks" ] || [ -f "$m/.dev-team-agents/core-dir" ]; } && s=$m; fi; cd "$e" && { [ -d "$s/.dev-team-agents/scripts/hooks" ] || [ ! -f "$s/.dev-team-agents/core-dir" ] || { c=$(cat "$s/.dev-team-agents/core-dir") && exec bash "$c/versions/$(cat "$c/current")/scripts/hooks/lib/self-heal.sh" @SCRIPT@ "$s"; }; exec bash "$s/.dev-team-agents/scripts/hooks/@SCRIPT@"; }'"'"''
 _hook_cmd() {
     printf '%s' "${_HOOK_TEMPLATE//@SCRIPT@/$1}"
 }
@@ -743,7 +743,7 @@ if [ ! -f "$SETTINGS_FILE" ]; then
     ],
     "PostToolUse": [
       {
-        "matcher": "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request",
+        "matcher": "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion",
         "hooks": [
           {
             "type": "command",
@@ -826,8 +826,8 @@ import sys, json
 settings_file, check_str = sys.argv[1], sys.argv[2]
 with open(settings_file, 'r') as f:
     data = json.load(f)
-wanted = "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request"
-previous = ("TodoWrite|TaskCreate|TaskUpdate", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|mcp__.*create_pull_request|mcp__.*merge_pull_request")
+wanted = "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion"
+previous = ("TodoWrite|TaskCreate|TaskUpdate", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|mcp__.*create_pull_request|mcp__.*merge_pull_request", "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request")
 changed = False
 for entry in data.get('hooks', {}).get('PostToolUse', []):
     if not isinstance(entry, dict):
@@ -866,7 +866,7 @@ new_entry = {"hooks": [{"type": "command", "command": hook_cmd}]}
 if hook_type == "PreToolUse":
     new_entry["matcher"] = ".*"
 elif hook_type == "PostToolUse":
-    new_entry["matcher"] = "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request"
+    new_entry["matcher"] = "TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request|AskUserQuestion"
 elif hook_type == "Notification":
     new_entry["matcher"] = "permission_prompt"
 
@@ -954,7 +954,7 @@ for entries in (data.get('hooks') or {}).values():
                 # A root-walk command an earlier release wrote (before the nested-checkout guard,
                 # ADR-0043) is ours too: same opening, same closing `exec` of this script.
                 walk = command.startswith("env -u BASH_ENV -u ENV bash -c 'for d in \"$PWD\"") and \
-                    command.endswith("exec bash " + path + "; }'")
+                    (command.endswith("exec bash " + path + "; }'") or command.endswith('exec bash "$s/' + path + '"; }\''))
                 if command != current and (command in (path, "env -u BASH_ENV -u ENV " + path) or walk):
                     hook['command'] = current
                     changed = True
@@ -1156,6 +1156,8 @@ _add_gitignore ".dev-team-agents/.learn-last-run"
 # Where install-opencode.sh / install-codex.sh --adopt move the files they replace.
 _add_gitignore ".dev-team-agents/quarantine/"
 _add_gitignore ".worktrees/"
+# A workflow command's working files, removed by the engine after each step.
+_add_gitignore "/.devteam-tmp/"
 
 echo "→ .gitignore updated (user-data dir pattern + credentials + worktree-session + learn-last-run + worktrees dir)"
 

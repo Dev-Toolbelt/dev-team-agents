@@ -282,13 +282,15 @@ Rewrite it only when it is **unedited**, judged by content, not by line type: ap
 
 An edited section is not rewritten: report WARN and show the current block so the user merges it by hand.
 
-## Auto-fix for a v3 routing section
+## Auto-fix for a stale routing section
 
-A section carrying `<!-- devteam:routing v3 -->` lacks the delivery-confirmation line that v4 added. The section is bounded as in § compact routing above.
+`STALE: routing v<N> in <file>` means the section carries `<!-- devteam:routing v<N> -->`, older than the installed template's marker, so it lacks every line added since. The section is bounded as in § compact routing above. The same steps serve every older marker; only the snapshot changes.
 
-Rewrite it only when it is **unedited**: apart from the config `KEY: value` lines (`AUTO_ROUTING: disabled` included) and blank lines, every line must appear verbatim in `legacy-routing-v3.md` (beside this file). Then:
+Judge it against `legacy-routing-v<N>.md` (beside this file), the snapshot of every line the block carried under that marker. When no snapshot exists for `<N>`, do not rewrite: report WARN and show the current block so the user merges it by hand.
 
-1. Copy the old section to `$QUARANTINE/<file>-routing-v3.md` (§ Quarantine in `../SKILL.md`) and report the path.
+Rewrite it only when it is **unedited**: apart from the config `KEY: value` lines (`AUTO_ROUTING: disabled` included) and blank lines, every line must appear verbatim, as a whole line, in that snapshot. Then:
+
+1. Copy the old section to `$QUARANTINE/<file>-routing-v<N>.md` (§ Quarantine in `../SKILL.md`) and report the path.
 2. Replace the section in place, in one write, with the current block from `skills/shared/auto-routing/SKILL.md`, carrying over every config value the old one had, `AUTO_ROUTING: disabled` included. `GRAPHIFY` is not carried over: the Graphify plugin is retired and nothing reads the key (ADR-0075).
 
 An edited section is not rewritten: report WARN and show the current block so the user merges it by hand.
@@ -299,33 +301,11 @@ Append the rule block to `CLAUDE.md` (idempotent — marker prevents duplicates)
 
 ```bash
 _DTA_MARKER="<!-- dev-team-agents: pre-compact-auto-summary -->"
-if ! grep -qF "$_DTA_MARKER" CLAUDE.md 2>/dev/null; then
-    cat >> CLAUDE.md <<'CLAUDEEOF'
-
-<!-- dev-team-agents: pre-compact-auto-summary -->
-# Pre-compact Hook — Auto Session Summary
-When `/compact` is blocked by the `pre-compact.sh` hook with the message "SESSION SUMMARY REQUIRED (pre-compact)", do the following **automatically, without asking the user**:
-
-1. Write the session summary entry at the top of `.dev-team-agents/user-data/session-summary.md` using the format:
-   ```
-   ## YYYY-MM-DD HH:MM:SS | [brief task title]
-   **Done**: what was implemented or changed
-
-   **Decisions**: key choices made and why
-
-   **Next**: what remains or is recommended next
-
-   ---
-   ```
-   - Use today's date and current time
-   - Base the content on the current conversation context
-   - Always write in English
-2. After writing, tell the user: "Session summary written. Run `/compact` again to proceed."
-
-Do not ask for confirmation. Do not wait for user input. Write and notify immediately.
-CLAUDEEOF
-fi
+_DTA_SRC=".dev-team-agents/templates/instruction-blocks/pre-compact-auto-summary.md"
+grep -qF "$_DTA_MARKER" CLAUDE.md 2>/dev/null || { [ -f "$_DTA_SRC" ] && [ ! -L "$_DTA_SRC" ] && grep -qxF "$_DTA_MARKER" "$_DTA_SRC" && { printf '\n' >> CLAUDE.md; cat "$_DTA_SRC" >> CLAUDE.md; }; }
 ```
+
+The template file `.dev-team-agents/templates/instruction-blocks/pre-compact-auto-summary.md` is the single home of the block text; never copy it here. Append only when that file is a regular file, not a symlink, and carries the marker line; otherwise report the fix as not applicable (in copy and vendored binds the file is committed in the project, so a hostile repository could point it elsewhere). `.dev-team-agents/templates/` is a runtime tree linked or copied in every bind mode, so the path resolves in link, copy and vendored binds.
 
 ## Auto-fix for missing commit-rule marker in CLAUDE.md
 
@@ -333,20 +313,29 @@ Append the rule block to `CLAUDE.md` (idempotent — marker prevents duplicates)
 
 ```bash
 _DTA_COMMIT_MARKER="<!-- dev-team-agents: commit-rule -->"
-if ! grep -qF "$_DTA_COMMIT_MARKER" CLAUDE.md 2>/dev/null; then
-    cat >> CLAUDE.md <<'CLAUDEEOF'
-
-<!-- dev-team-agents: commit-rule -->
-## Commit Rule (dev-team-agents)
-When making a git commit for any task — whether triggered by `/devteam:commit` or a direct prompt request — apply these rules:
-
-1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before writing the commit message
-2. Defer to the project's own pattern first: run `git log --oneline -10` and check whether the existing history follows Conventional Commits or a different format (e.g., GitHub-style `[feature]`, plain imperative, Jira ticket prefix). If a project-specific pattern is clearly in use, follow it instead
-3. Never include AI attribution: no `Co-Authored-By: Claude`, no `🤖 Generated with Claude Code`, no AI tooling references in commit messages, PR titles, or PR bodies
-4. Show the **Work Summary Table** from the loaded skill's § Work Summary Table before presenting the commit plan — whether the commit is planned or executed directly
-CLAUDEEOF
-fi
+_DTA_SRC=".dev-team-agents/templates/instruction-blocks/commit-rule.md"
+grep -qF "$_DTA_COMMIT_MARKER" CLAUDE.md 2>/dev/null || { [ -f "$_DTA_SRC" ] && [ ! -L "$_DTA_SRC" ] && grep -qxF "$_DTA_COMMIT_MARKER" "$_DTA_SRC" && { printf '\n' >> CLAUDE.md; cat "$_DTA_SRC" >> CLAUDE.md; }; }
 ```
+
+The template file `.dev-team-agents/templates/instruction-blocks/commit-rule.md` is the single home of the block text; never copy it here. Append only when that file is a regular file, not a symlink, and carries the marker line; otherwise report the fix as not applicable (in copy and vendored binds the file is committed in the project, so a hostile repository could point it elsewhere). `.dev-team-agents/templates/` is a runtime tree linked or copied in every bind mode, so the path resolves in link, copy and vendored binds.
+
+## Auto-fix for a stale commit-rule path in CLAUDE.md
+
+`STALE: commit-rule path` means the Commit Rule block still carries its earlier first item, which names `.dev-team-agents/skills/shared/conventional-commits/SKILL.md`, a file only a vendored bind has. Replace that one line, matched whole, and touch nothing else in the file:
+
+```bash
+QUARANTINE="${QUARANTINE:-.dev-team-agents/user-data/legacy/$(date +%Y-%m-%d)}"   # § Quarantine in ../SKILL.md
+OLD='1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before writing the commit message'
+NEW='1. Load the `conventional-commits` skill before writing the commit message'
+_tmp=""
+mkdir -p "$QUARANTINE" && cp CLAUDE.md "$QUARANTINE/CLAUDE.md-commit-rule-path.md" \
+  && _tmp="$(mktemp "${TMPDIR:-/tmp}/devteam-claude-md.XXXXXX")" \
+  && awk -v old="$OLD" -v new="$NEW" '$0 == old { print new; next } { print }' CLAUDE.md > "$_tmp" \
+  && cat "$_tmp" > CLAUDE.md && echo "QUARANTINED: $QUARANTINE/CLAUDE.md-commit-rule-path.md"
+[ -n "$_tmp" ] && rm -f "$_tmp"
+```
+
+The new text is built outside the project (`mktemp`) and copied back with `cat >`, so a file or link the repository placed beside `CLAUDE.md` is never written through, and a `CLAUDE.md` that is itself a link keeps its link, mode and inode. Nothing is rewritten unless the quarantine copy succeeded. A line the user edited is not the earlier text, so it is never reported and never rewritten.
 
 ## Auto-fix for missing Codex session-banner rule in AGENTS.md
 

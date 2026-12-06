@@ -56,6 +56,7 @@ _devteam_doc_rel() {
         sprints) printf '%s' "backlog/sprints/" ;;
         project) printf '%s' "project.md" ;;
         wiki) printf '%s' "wiki/" ;;
+        layout-previews) printf '%s' "design/previews/" ;;
         infrastructure) printf '%s' "devops/infrastructure.md" ;;
         source|prd|glossary|nfr|trd|threat-model|design-tokens|design-prototypes) ;;
         design-screens|design-flows|evals|process) ;;

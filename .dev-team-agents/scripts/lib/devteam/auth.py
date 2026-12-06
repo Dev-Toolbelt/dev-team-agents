@@ -29,6 +29,7 @@ from __future__ import annotations
 import sys
 import time
 
+from . import auth_avatar as avatar
 from . import auth_gotrue as gotrue
 from . import auth_oauth as oauth
 from . import auth_session as session
@@ -203,6 +204,7 @@ def _complete_login(emitter, identity, client, sess, provider, method, warnings=
     except DevteamError as exc:
         notes.append("could not fetch the license now: {}".format(exc.message))
         result = entitlement.check(identity, meta["account_id"])
+    avatar.refresh(sess["user"], _signup_method(sess["user"], None, meta), meta["account_id"])
     view = _state_view(identity, meta, result, {"attempted": True, "ok": result.usable}, notes)
     view["method"] = method
     return view, _state_human(view, "signed in")
@@ -359,6 +361,15 @@ def _resolve(identity, offline):
     online = {"attempted": False, "ok": None}
     if offline or not identity.configured or not session.should_refresh(result, meta):
         return meta, result, online
+    if result.usable:
+        claim = session.claim_refresh_attempt(result)
+        if claim == session.SIGNED_OUT:
+            signed_out = entitlement.EntitlementResult(
+                status=entitlement.STATUS_SIGNED_OUT, reason="session_expired"
+            )
+            return None, signed_out, online
+        if claim != session.CLAIMED:
+            return meta, result, online
     online["attempted"] = True
     client = gotrue.Client(identity)
     try:
@@ -525,6 +536,25 @@ def _identities(user):
     return out
 
 
+def _signup_method(user, profile, meta):
+    """How the account was created, resolved the same way for every avatar choice: the profile
+    table's ``signup_method`` when it was read, else the user's ``app_metadata.provider`` (the
+    value that table is filled from), else the session record's provider. Never the provider
+    used for this sign-in, so the choice cannot flip between a login and ``profile show``."""
+    value = profile.get("signup_method") if isinstance(profile, dict) else None
+    if isinstance(value, str) and value:
+        return value
+    app = user.get("app_metadata") if isinstance(user, dict) else None
+    value = app.get("provider") if isinstance(app, dict) else None
+    if isinstance(value, str) and value:
+        return value
+    return meta.get("provider") if meta else None
+
+
+def _is_offline(exc):
+    return exc.details.get("reason") in (gotrue.REASON_UNREACHABLE, gotrue.REASON_RATE_LIMITED)
+
+
 def _profile_view(client, access, meta):
     user = client.get_user(access)
     try:
@@ -541,11 +571,13 @@ def _profile_view(client, access, meta):
             fields["display_name"] = name
         if fields:
             session.update_meta(**fields)
+    signup_method = _signup_method(user, profile, meta)
     return {
         "id": user["id"],
         "email": user.get("email"),
         "display_name": name,
-        "signup_method": profile.get("signup_method") or meta.get("provider"),
+        "signup_method": signup_method,
+        "avatar": avatar.public_view(avatar.refresh(user, signup_method)),
         "created_at": profile.get("created_at") or user.get("created_at"),
         "identities": _identities(user),
         "pending_email": user.get("new_email") if isinstance(user.get("new_email"), str) else None,
@@ -556,6 +588,9 @@ def _profile_human(account):
     lines = ["account {}".format(account["id"]), "  email         {}".format(account["email"])]
     lines.append("  display name  {}".format(account["display_name"] or "(not set)"))
     lines.append("  sign-up       {}".format(account["signup_method"]))
+    lines.append("  avatar        {}".format(account["avatar"]["source"]))
+    if account.get("offline"):
+        lines.append("  (offline: partial)")
     if account["pending_email"]:
         lines.append("  pending email {}".format(account["pending_email"]))
     lines.append("  identities")
@@ -571,10 +606,57 @@ def _signed_in_client(emitter):
     return identity, meta, client, session.access_token(client)
 
 
+def _offline_profile(meta):
+    """What the session record and the avatar cache can say when the account server cannot be
+    reached; ``offline`` marks the view as partial."""
+    return {
+        "id": meta["account_id"],
+        "email": meta.get("email"),
+        "display_name": meta.get("display_name"),
+        "signup_method": meta.get("provider"),
+        "created_at": None,
+        "identities": [],
+        "pending_email": None,
+        "avatar": avatar.public_view(avatar.cached(meta["account_id"])),
+        "offline": True,
+    }
+
+
 def cmd_profile_show(args, emitter):
-    _identity_, meta, client, access = _signed_in_client(emitter)
-    account = _profile_view(client, access, meta)
+    identity = _identity(emitter)
+    meta = _require_session()
+    client = gotrue.Client(identity)
+    try:
+        account = _profile_view(client, session.access_token(client), meta)
+    except (EnvError, gotrue.RateLimited) as exc:
+        if not _is_offline(exc):
+            raise
+        account = _offline_profile(meta)
     return {"account": account}, _profile_human(account)
+
+
+def cmd_profile_avatar_show(args, emitter):
+    identity = _identity(emitter)
+    meta = _require_session()
+    client = gotrue.Client(identity)
+    try:
+        access = session.access_token(client)
+        user = client.get_user(access)
+    except (EnvError, gotrue.RateLimited) as exc:
+        if not _is_offline(exc):
+            raise
+        view = avatar.cached(meta["account_id"])
+        offline = True
+    else:
+        offline = False
+        try:
+            profile = client.profile_get(access, user["id"])
+        except DevteamError:
+            profile = {}
+        view = avatar.refresh(user, _signup_method(user, profile, meta))
+    view = dict(view, root=avatar.cache_root())
+    human = view["path"] or "no provider image (initials)"
+    return view, human + ("\n(offline)" if offline else "")
 
 
 def cmd_profile_update(args, emitter):
@@ -632,14 +714,17 @@ def cmd_profile_link(args, emitter):
     if sess["user"]["id"] != meta["account_id"]:
         raise Rejected(gotrue.REASON_REJECTED)
     session.save_session(sess, meta.get("provider") or provider)
-    items = _identities(client.get_user(sess["access_token"]))
+    user = client.get_user(sess["access_token"])
+    avatar.refresh(user, _signup_method(user, None, meta))
+    items = _identities(user)
     return {"linked": provider, "identities": items}, "{} linked".format(provider)
 
 
 def cmd_profile_unlink(args, emitter):
     _identity_, meta, client, access = _signed_in_client(emitter)
     provider = _provider_arg(args)
-    items = _identities(client.get_user(access))
+    user = client.get_user(access)
+    items = _identities(user)
     match = next((item for item in items if item["provider"] == provider), None)
     if match is None:
         raise UsageError("{} is not linked to this account".format(provider))
@@ -650,6 +735,12 @@ def cmd_profile_unlink(args, emitter):
             hint="Link another sign-in method first.",
         )
     client.unlink_identity(access, match["id"])
+    remaining = [
+        item
+        for item in user.get("identities") or []
+        if not (isinstance(item, dict) and (item.get("identity_id") or item.get("id")) == match["id"])
+    ]
+    avatar.refresh(dict(user, identities=remaining), _signup_method(user, None, meta))
     return {"unlinked": provider}, "{} unlinked".format(provider)
 
 
@@ -785,6 +876,12 @@ def register(sub, leaf):
     update.set_defaults(func=cmd_profile_update)
     leaf(profile_sub, "identities", help="list the linked sign-in methods").set_defaults(
         func=cmd_profile_identities
+    )
+    avatar_node = leaf(profile_sub, "avatar", help="the sign-in provider's profile image, cached on this machine")
+    avatar_sub = avatar_node.add_subparsers(dest="auth_avatar_cmd")
+    avatar_node.set_defaults(func=cmd_profile_avatar_show)
+    leaf(avatar_sub, "show", help="the cached image's path and source, refreshed when older than 7 days").set_defaults(
+        func=cmd_profile_avatar_show
     )
     email = leaf(profile_sub, "email", help="change the email address (needs a confirmation code)")
     email.add_argument("--new", required=True, metavar="ADDRESS")

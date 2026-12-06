@@ -1,0 +1,44 @@
+{
+  "_comment": "A standalone tool (ADR-0092): runs in a bound project, commits nothing and keeps its own run record. The placeholders, artifacts and profile are described in the _comment of static-site.json.",
+  "name": "design-system",
+  "kind": "tool",
+  "title": "Design system",
+  "description": "A self-contained design system document from a brand image.",
+  "inputs": [
+    {
+      "key": "brand-image",
+      "label": "Brand image",
+      "min": 1,
+      "extensions": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp",
+        "svg"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "design-system",
+      "title": "Design system",
+      "approx_minutes": 3,
+      "kind": "command",
+      "command": "design-system",
+      "args": [
+        "{inputs:brand-image:first-image}"
+      ],
+      "artifacts": [
+        {
+          "doc": "design-system-full"
+        },
+        {
+          "beside": "design-system-full",
+          "path": "tokens.css",
+          "key": "tokens-css",
+          "show": false
+        }
+      ]
+    }
+  ]
+}

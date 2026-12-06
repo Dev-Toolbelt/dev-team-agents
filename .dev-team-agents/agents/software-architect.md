@@ -62,8 +62,8 @@ Apply `skills/shared/token-efficiency/SKILL.md` — prefer `grep`/`head` over fu
 ## Execution Strategy Gate (Mandatory)
 
 After the user approves the plan and **before executing any step**, present the Execution Strategy
-Gate — the worktree / branch / current-branch quiz (skip it when the command already ran its own strategy gate or passed `WORKTREE_PATH`/`BRANCH`; as a sub-agent without the question tool, return it as an Open Decision per `interaction-patterns` § Sub-agent Question Relay). When the user signals fully autonomous
-execution ("do it all without asking", "autonomous sprint", equivalents in any language), skip the quiz and follow the Autonomous Sprint Protocol instead.
+Gate — the worktree / branch / current-branch quiz and its Run mode question (skip it when the command already ran its own strategy gate or passed `WORKTREE_PATH`/`BRANCH`; as a sub-agent without the question tool, return it as an Open Decision per `interaction-patterns` § Sub-agent Question Relay). Under an active autopilot run, skip the quiz
+and follow the Autonomous Sprint Protocol instead; a natural-language request for autonomous or overnight work starts nothing — suggest `/devteam:autopilot`.
 
 Both procedures — preference reading, quiz options, session-file write, and the autonomous review
 cycle — are defined in `skills/architecture/orchestration/SKILL.md`. Load it before the gate.

@@ -189,20 +189,22 @@ def _shrink_timeout(response, remaining):
             pass
 
 
-def _read_capped(response, deadline):
-    """The body, read in chunks so a drip-fed answer cannot outlive ``deadline``."""
+def _read_capped(response, deadline, limit=MAX_RESPONSE_BYTES):
+    """The body, read in chunks so a drip-fed answer cannot outlive ``deadline``.
+
+    Stops one byte past ``limit`` so the caller can tell a capped body from an exact one."""
     chunks, total = [], 0
     while True:
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise FetchError("unreachable", "The server did not answer in time")
         _shrink_timeout(response, remaining)
-        chunk = response.read(min(CHUNK, MAX_RESPONSE_BYTES + 1 - total))
+        chunk = response.read(min(CHUNK, limit + 1 - total))
         if not chunk:
             break
         chunks.append(chunk)
         total += len(chunk)
-        if total > MAX_RESPONSE_BYTES:
+        if total > limit:
             break
     return b"".join(chunks)
 
@@ -301,3 +303,91 @@ def post_json(base_url, path, headers, body, allow_loopback_http=False):
     return request_json(
         "POST", base_url, path, headers, body=body, allow_loopback_http=allow_loopback_http
     )
+
+
+IMAGE_MAX_BYTES = 1024 * 1024
+#: Content type -> the magic bytes a body of that type must start with. SVG, HTML and every
+#: other type are absent on purpose: only a raster format that cannot carry script is accepted.
+_IMAGE_TYPES = {
+    "image/png": (b"\x89PNG\r\n\x1a\n",),
+    "image/jpeg": (b"\xff\xd8\xff",),
+}
+
+
+def _image_kind(content_type, payload):
+    """``png``/``jpeg`` when the header and the bytes agree, else ``None``."""
+    magics = _IMAGE_TYPES.get(content_type)
+    if magics is None or not payload.startswith(magics):
+        return None
+    return content_type.split("/", 1)[1]
+
+
+def validate_asset_url(url, allowed_hosts, allow_loopback_http=False):
+    """The URL when it is an https URL on exactly one of ``allowed_hosts`` (port 443, no
+    userinfo), else ``None``. ``allow_loopback_http`` admits a loopback ``http`` URL on any
+    port, for a test server only."""
+    if not isinstance(url, str) or not url or url != url.strip() or len(url) > 2048:
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        return None
+    if not host or host not in allowed_hosts:
+        return None
+    if parsed.scheme == "https":
+        if port not in (None, 443):
+            return None
+    elif not (parsed.scheme == "http" and allow_loopback_http and host in LOOPBACK_HOSTS):
+        return None
+    return url
+
+
+def get_image(
+    url, allowed_hosts, allow_loopback_http=False, max_bytes=IMAGE_MAX_BYTES, timeout=TIMEOUT, total_deadline=TOTAL_DEADLINE
+):
+    """``GET url`` for an image; returns ``(bytes, kind)``.
+
+    Sends no credential. The URL must pass :func:`validate_asset_url`; a redirect is followed
+    only to the same origin; the socket timeout and total deadline default to the JSON helpers'
+    10 s / 20 s and a caller may only shorten them; the body is capped at ``max_bytes`` and must
+    be a PNG or JPEG whose content type and magic bytes agree.
+    Every failure is a :class:`FetchError` built here, so the URL never reaches a message.
+    """
+    if validate_asset_url(url, allowed_hosts, allow_loopback_http) is None:
+        raise FetchError("unreachable", "Refused an image address outside the allowed hosts")
+    request = urllib.request.Request(
+        url, headers={"Accept": "image/png,image/jpeg", "User-Agent": USER_AGENT}, method="GET"
+    )
+    timeout = min(timeout, TIMEOUT)
+    deadline = time.monotonic() + min(total_deadline, TOTAL_DEADLINE)
+    try:
+        with _opener(origin(url)).open(request, timeout=timeout) as response:
+            content_type = response.headers.get_content_type()
+            payload = _read_capped(response, deadline, max_bytes)
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise FetchError("unreachable", "The server answered HTTP {}".format(exc.code), exc.code) from None
+    except FetchError:
+        raise
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, socket.timeout):
+            raise FetchError("unreachable", "The server did not answer in time") from None
+        raise FetchError("unreachable", "Cannot reach the server") from None
+    except (socket.timeout, TimeoutError):
+        raise FetchError("unreachable", "The server did not answer in time") from None
+    except ssl.SSLError:
+        raise FetchError("unreachable", "TLS error talking to the server") from None
+    except (OSError, ValueError, http.client.HTTPException):
+        raise FetchError("unreachable", "Cannot reach the server") from None
+    if len(payload) > max_bytes:
+        raise FetchError("unreachable", "The image is larger than the size cap", reason="too_large")
+    kind = _image_kind(content_type, payload)
+    if kind is None:
+        raise FetchError(
+            "unreachable", "The server did not answer with a PNG or JPEG image", reason="not_image"
+        )
+    return payload, kind

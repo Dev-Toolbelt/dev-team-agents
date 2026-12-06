@@ -25,6 +25,7 @@ credentials.local.json
 .claude/settings.local.json
 devteam-data-*.tar.gz
 .codegraph/
+/.devteam-tmp/
 # <<< dev-team-agents (managed)
 
 # Supabase: local stack from infra/supabase/dev-local.sh (secrets, database copy) and

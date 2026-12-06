@@ -143,7 +143,7 @@ image: one self-contained document (values, reasoning, AI image layer) for a pro
 `design-system` yet. When those docs exist it is a **derived snapshot**: it opens with a dated banner naming them as the
 owners (`design-tokens` in `gated`), and a value changes there first. It is a hand-off document for designers and image tools: never the always-read design doc, and implementers do not read it, so building the UI needs `/devteam:brand`. When split mode later writes `design-system` and this doc exists, ask with `AskUserQuestion`: add the snapshot banner to it, or leave it as it is.
 
-**`layout-proposals`** — `docs/design/layout-proposals.md`, written by `/devteam:layout`: the record of the high-fidelity layout directions (source map, directions, assumptions, approval). The pages sit beside it in `layouts/`, with `layout-directions.json`; each new run archives the previous set as `-v<N>`. The doc never holds markup or CSS.
+**`layout-proposals`** — `docs/design/layout-proposals.md`, written by `/devteam:layout`: the record of the high-fidelity layout directions (source map, directions, assumptions, approval). The pages sit beside it in `layouts/`, with `layout-directions.json`; each new run archives the previous set as `-v<N>` (§ Archived Versions). The doc never holds markup or CSS.
 
 **`site-prototype`** — written by `/devteam:prototype`: the record of the full prototype built from the approved direction (pages, field index, deviations, port notes). The pages sit beside it in `prototype/`; structure and port target per `skills/design/site-prototype/SKILL.md`.
 
@@ -168,6 +168,21 @@ in parallel with the commit — it is part of finishing the task, not a follow-u
 | Point-in-time snapshot (audit, gap report, incident, proposal) | `> 🗂️ Historical snapshot (YYYY-MM-DD). For current behavior see [<current source>](<link>).` |
 
 `Implemented` needs evidence that it shipped; a plan whose state cannot be established says `Unknown — <why>` rather than guessing. `scripts/index-lint.sh` warns on a `plan-*.md` without a status line.
+
+### Archived Versions (`-v<N>`)
+
+A command that regenerates a document set keeps the earlier set beside the new one as `-v<N>`. The command names only its set — its members, and which of them are optional — and points here; everything else is this rule.
+
+| Point | Rule |
+|-------|------|
+| Never a question | An existing set is archived — never overwritten, deleted, or made the subject of an overwrite question, attended or unattended. No `## Unattended run` default overwrites it |
+| Set | The members the command lists. The set is archived when any member exists; a member that does not exist is skipped. Every member takes the same N |
+| N | One more than the highest `-v<N>`, by numeric value, that any member of the set already carries in its directory; `1` when none does. N is therefore free for every member, and a number left by a removed version is never reused |
+| Name | `-v<N>` goes before a file's extension (`seo-guide-v2.md`, `layout-directions-v2.json`) and at the end of a directory's name (`layouts-v2/`), in the original's directory |
+| When | Right before the first write to a member's path, after every check the command runs before that write has passed, plan approval included — a run that stops earlier leaves the set where it was. When a spawned agent writes the set, the command's spawn prompt tells that agent to archive it at that point and to return the archived paths; otherwise the command places its pointer there |
+| Content | Moved unchanged. The one edit, on each archived Markdown doc, is the marker of the *Superseded plan or reference document* row of the table above, directly under its H1 (under its status line when it has one), linking the current doc by a path relative to the archived file. Directories and non-Markdown files get no marker. An archived doc keeps every other section, approval records included |
+| Symbolic link | Checked before whether a member exists, so a dangling link counts. A member that is a symbolic link is never moved, edited or written through, because a write through it changes a file outside the set: nothing is archived or written, and the run stops and names the link — attended, the user resolves it; unattended, an Open Decision with no default. Links inside a directory member move with it unchanged |
+| Report | The command's report names each archived path |
 
 ## When to Update What
 

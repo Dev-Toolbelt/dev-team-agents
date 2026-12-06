@@ -29,7 +29,7 @@ import os
 import threading
 import time
 
-from . import creds, entitlement, jsonio, paths
+from . import auth_avatar, creds, entitlement, jsonio, paths
 from . import secrets as secrets_module
 from .auth_gotrue import REASON_SESSION_EXPIRED, Rejected
 from .errors import ConflictError, EnvError
@@ -44,6 +44,12 @@ ISOLATED_META_SCHEMA = 2
 _META_SCHEMAS = (META_SCHEMA, ISOLATED_META_SCHEMA)
 LOCK_NAME = "auth-session"
 LOCK_TIMEOUT = 45.0
+#: No one holds the lock during a network call; a busy lock only means another writer is
+#: touching the record right now, so a routine refresh waits this long and then stands down.
+CLAIM_LOCK_TIMEOUT = 2.0
+CLAIMED = "claimed"
+NOT_CLAIMED = "not_claimed"
+SIGNED_OUT = "signed_out"
 #: An access token this close to its expiry is treated as expired.
 ACCESS_SKEW_SECONDS = 60
 #: A token fetched this long ago is stale; a usable one is then refreshed when online.
@@ -214,6 +220,7 @@ def save_session(session, provider, now=None):
         jsonio.write_json_atomic(meta_path(), meta)
         if previous and not same_account:
             entitlement.clear_cache()
+            auth_avatar.forget(previous["account_id"])
     _remember(session["access_token"], session["expires_in"], user["id"])
     return meta
 
@@ -327,6 +334,27 @@ def should_refresh(result, meta, now=None):
     return not isinstance(last, int) or now < last or now - last >= window
 
 
+def claim_refresh_attempt(result):
+    """Stamp ``last_online_attempt`` before going online, so only one caller wins a due refresh.
+
+    Returns :data:`CLAIMED`, :data:`SIGNED_OUT` when the session vanished meanwhile, or
+    :data:`NOT_CLAIMED` when the lock is busy, the stamp could not be written, or another
+    process already claimed or finished the refresh.
+    """
+    try:
+        with store_lock(LOCK_NAME, timeout=CLAIM_LOCK_TIMEOUT):
+            meta = read_meta()
+            if meta is None:
+                return SIGNED_OUT
+            if not should_refresh(result, meta):
+                return NOT_CLAIMED
+            meta["last_online_attempt"] = int(time.time())
+            jsonio.write_json_atomic(meta_path(), meta)
+            return CLAIMED
+    except (ConflictError, OSError):
+        return NOT_CLAIMED
+
+
 def note_failed_attempt():
     update_meta(last_online_attempt=int(time.time()))
 
@@ -385,4 +413,6 @@ def _clear_steps(meta_file):
         pass
     except OSError:
         report["session_record_removed"] = False
+    # After the record is gone: a fetch still in flight checks the record before it writes.
+    auth_avatar.forget_all()
     return report

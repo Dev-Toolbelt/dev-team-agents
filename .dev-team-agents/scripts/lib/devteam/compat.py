@@ -476,8 +476,14 @@ MUTATING = {
 READ_ONLY = {
     ("workflow", "list"): "reads the workflow definitions",
     ("workflow", "preflight"): "checks whether a run could start; writes nothing",
-    ("workflow", "status"): "reads the stored run record (with --all, every registered project's)",
-    ("workflow", "artifact"): "reads the documents a step produced",
+    ("workflow", "status"): "reads the stored run record (with --all, every registered project's; with --run, a finished run's kept record)",
+    ("workflow", "artifact"): "reads the documents a step produced (with --run, of a finished run)",
+    ("workflow", "history"): "reads the machine-local run history; writes nothing",
+    ("workflow", "outputs"): "reads what the runs of a project left in it; writes nothing",
+    **{
+        ("autopilot", leaf): "reads the machine-local `autopilot-runs/` record of the project; writes nothing"
+        for leaf in ("status", "report", "list", "show", "prime")
+    },
     ("path",): "resolves store locations; creates nothing",
     ("version",): "reports installed versions and the compat block",
     ("compat",): "the question itself — gating it would leave an incompatible client no "
@@ -565,6 +571,17 @@ STORE_NEUTRAL = {
     ("backlog", "claim"): "writes the machine-local claims record (ADR-0044), which is not a declared "
     "store shape; the sprint files themselves are never written",
     ("backlog", "release"): "marks claims released in the machine-local claims record (ADR-0044)",
+    **{
+        ("autopilot", leaf): "writes the run record, the decisions log or the arming under the machine-local "
+        "`autopilot-runs/` directory (ADR-0089); no declared store shape"
+        for leaf in ("arm", "pause", "start", "resume", "defer", "note", "step", "park", "end", "stop-check", "resolve", "wait")
+    },
+    **{
+        ("autopilot", leaf): "pushes the run branch, merges into it or opens a draft PR of it, as the user's chosen "
+        "option authorized, and logs the action in the machine-local `autopilot-runs/` log (ADR-0089); no declared "
+        "store shape"
+        for leaf in ("push", "merge", "draft-pr")
+    },
     ("docker", "stop"): "brings a bound checkout's compose stack down on the local engine; "
     "it writes no declared store shape and never removes volumes (ADR-0081)",
     ("docker", "clean"): "removes orphan worktree stacks from the local engine with --apply "
@@ -596,8 +613,14 @@ STORE_NEUTRAL = {
     "writes only the machine-local session records",
     ("auth", "password", "change"): "changes the password on the account server; writes only "
     "the machine-local session records",
-    ("auth", "profile"): "reads the account profile from the account server",
-    ("auth", "profile", "show"): "reads the account profile from the account server",
+    ("auth", "profile"): "reads the account profile from the account server; may refresh the "
+    "machine-local avatar cache",
+    ("auth", "profile", "show"): "reads the account profile from the account server; may refresh "
+    "the machine-local avatar cache",
+    ("auth", "profile", "avatar"): "reads the account and refreshes the provider image in the "
+    "machine-local avatar cache",
+    ("auth", "profile", "avatar", "show"): "reads the account and refreshes the provider image in "
+    "the machine-local avatar cache",
     ("auth", "profile", "update"): "writes the display name on the account server",
     ("auth", "profile", "identities"): "lists the linked sign-in methods",
     ("auth", "profile", "email"): "starts or confirms an email change on the account server",

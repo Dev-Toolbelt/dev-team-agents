@@ -160,6 +160,15 @@ SLUG=$(echo "$TITLE" \
     | tr '[:upper:]' '[:lower:]' \
     | tr -cs 'a-z0-9' '-' \
     | sed 's/^-//;s/-$//')
+# Only the filename is capped; the full title stays inside the document. Long
+# repository paths overflow Windows' MAX_PATH once checked out under a deep prefix.
+if [ "${#SLUG}" -gt 80 ]; then
+    CUT="${SLUG:0:80}"
+    if [ "${SLUG:80:1}" != "-" ] && [ "${CUT#*-}" != "$CUT" ]; then
+        CUT="${CUT%-*}"
+    fi
+    SLUG="${CUT%-}"
+fi
 if [ -z "$SLUG" ]; then
     echo "Error: the title must contain at least one ASCII letter or digit." >&2
     exit 1

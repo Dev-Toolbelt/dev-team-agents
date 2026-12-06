@@ -27,6 +27,8 @@ Name the missing form and the directory it goes in (§ Inputs), then ask with `A
 
 ## Step 3 — Briefing (product-analyst)
 
+**Versions, never a question.** An existing `client-briefing` doc is archived as `client-briefing-v<N>.md` beside it, per `skills/shared/docs-sync/SKILL.md` § Archived Versions, which also covers the timing, the superseded marker and a symbolic-link doc.
+
 Spawn `product-analyst` with: every briefing file path, the `client-briefing` output path, and any extra context from $ARGUMENTS (for example a domain-availability result, passed as informational). Instruct it to load the `client-briefing` skill, follow it exactly, write the doc, and return the Open Items checklist. It must not edit an input file.
 
 Spawn integrity follows `skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran — no banner, no report.

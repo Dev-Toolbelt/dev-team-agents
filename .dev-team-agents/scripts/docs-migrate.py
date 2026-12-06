@@ -338,7 +338,7 @@ def merged_index(plan, today):
         out += ["<!-- TODO: product-analyst to complete — the shared DoD of the backlog-template skill "
                 "plus the doc-flow Definition of Done Additions -->", ""]
     out += ["## Definition of Ready",
-            "A task enters a wave only when every item of `.dev-team-agents/skills/shared/doc-flow/SKILL.md` "
+            "A task enters a wave only when every item of the `doc-flow` skill "
             "§ Definition of Ready holds — the list lives there, never copied here.", "",
             "### Project additions", "- none", ""]
     out += ["## Sprints", ""]

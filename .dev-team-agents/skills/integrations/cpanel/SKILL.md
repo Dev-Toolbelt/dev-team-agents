@@ -40,7 +40,7 @@ If the task is server-wide (create cPanel accounts, packages, server config), sa
 5. **Check `status`** on every response ([responses-and-errors.md](references/responses-and-errors.md)) and **verify** writes with a read-back.
 
 ```bash
-grep -i "autossl" .dev-team-agents/skills/integrations/cpanel/references/function-index.md
+grep -i "autossl" "<directory of this SKILL.md>/references/function-index.md"
 ```
 
 ## References
