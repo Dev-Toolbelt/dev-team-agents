@@ -37,7 +37,7 @@
       {
         "hooks": [
           {
-            "command": "scripts/hooks/pre-compact.sh",
+            "command": "env -u BASH_ENV -u ENV bash -c 'for d in \"$PWD\" \"$(pwd -P)\"; do while [ -n \"$d\" ] && { [ ! -f \"$d/scripts/hooks/pre-compact.sh\" ] || [ ! -d \"$d/scripts/lib/devteam\" ]; }; do p=${d%/*}; [ \"$p\" = \"$d\" ] && p=; d=$p; done; [ -n \"$d\" ] && break; done; r=${CLAUDE_PROJECT_DIR:-}; if [ -n \"$d\" ] && [ -n \"$r\" ]; then v=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; dp=$(cd -P \"$d\" && pwd -P) && rp=$(cd -P \"$r\" && pwd -P) || exit; [ \"$dp\" = \"$rp\" ] && { echo ok; exit; }; [ -f \"$dp/.git\" ] || exit; a=$(cd -P \"$dp\" && x=$(git rev-parse --absolute-git-dir 2>/dev/null) && cd -P \"$x\" && pwd -P) || exit; c=$(cd -P \"$rp\" && x=$(git rev-parse --git-common-dir 2>/dev/null) && cd -P \"$x\" && pwd -P) || exit; case \"$a\" in (\"$c\"/worktrees/*) l=$(cat \"$a/gitdir\") && l=$(cd -P \"${l%/.git}\" && pwd -P) || exit;; (*) exit;; esac; [ \"$l\" = \"$dp\" ] && echo ok); [ \"$v\" = ok ] || d=; fi; cd \"${d:-${CLAUDE_PROJECT_DIR:-.}}\" && exec bash scripts/hooks/pre-compact.sh'",
             "type": "command"
           }
         ]
@@ -55,7 +55,7 @@
       {
         "hooks": [
           {
-            "command": "scripts/hooks/pre-tool-use.sh",
+            "command": "env -u BASH_ENV -u ENV bash -c 'for d in \"$PWD\" \"$(pwd -P)\"; do while [ -n \"$d\" ] && { [ ! -f \"$d/scripts/hooks/pre-tool-use.sh\" ] || [ ! -d \"$d/scripts/lib/devteam\" ]; }; do p=${d%/*}; [ \"$p\" = \"$d\" ] && p=; d=$p; done; [ -n \"$d\" ] && break; done; r=${CLAUDE_PROJECT_DIR:-}; if [ -n \"$d\" ] && [ -n \"$r\" ]; then v=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; dp=$(cd -P \"$d\" && pwd -P) && rp=$(cd -P \"$r\" && pwd -P) || exit; [ \"$dp\" = \"$rp\" ] && { echo ok; exit; }; [ -f \"$dp/.git\" ] || exit; a=$(cd -P \"$dp\" && x=$(git rev-parse --absolute-git-dir 2>/dev/null) && cd -P \"$x\" && pwd -P) || exit; c=$(cd -P \"$rp\" && x=$(git rev-parse --git-common-dir 2>/dev/null) && cd -P \"$x\" && pwd -P) || exit; case \"$a\" in (\"$c\"/worktrees/*) l=$(cat \"$a/gitdir\") && l=$(cd -P \"${l%/.git}\" && pwd -P) || exit;; (*) exit;; esac; [ \"$l\" = \"$dp\" ] && echo ok); [ \"$v\" = ok ] || d=; fi; cd \"${d:-${CLAUDE_PROJECT_DIR:-.}}\" && exec bash scripts/hooks/pre-tool-use.sh'",
             "type": "command"
           }
         ],
@@ -85,7 +85,7 @@
       {
         "hooks": [
           {
-            "command": "scripts/hooks/session-start.sh",
+            "command": "env -u BASH_ENV -u ENV bash -c 'for d in \"$PWD\" \"$(pwd -P)\"; do while [ -n \"$d\" ] && { [ ! -f \"$d/scripts/hooks/session-start.sh\" ] || [ ! -d \"$d/scripts/lib/devteam\" ]; }; do p=${d%/*}; [ \"$p\" = \"$d\" ] && p=; d=$p; done; [ -n \"$d\" ] && break; done; r=${CLAUDE_PROJECT_DIR:-}; if [ -n \"$d\" ] && [ -n \"$r\" ]; then v=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; dp=$(cd -P \"$d\" && pwd -P) && rp=$(cd -P \"$r\" && pwd -P) || exit; [ \"$dp\" = \"$rp\" ] && { echo ok; exit; }; [ -f \"$dp/.git\" ] || exit; a=$(cd -P \"$dp\" && x=$(git rev-parse --absolute-git-dir 2>/dev/null) && cd -P \"$x\" && pwd -P) || exit; c=$(cd -P \"$rp\" && x=$(git rev-parse --git-common-dir 2>/dev/null) && cd -P \"$x\" && pwd -P) || exit; case \"$a\" in (\"$c\"/worktrees/*) l=$(cat \"$a/gitdir\") && l=$(cd -P \"${l%/.git}\" && pwd -P) || exit;; (*) exit;; esac; [ \"$l\" = \"$dp\" ] && echo ok); [ \"$v\" = ok ] || d=; fi; cd \"${d:-${CLAUDE_PROJECT_DIR:-.}}\" && exec bash scripts/hooks/session-start.sh'",
             "type": "command"
           }
         ]
@@ -103,7 +103,7 @@
       {
         "hooks": [
           {
-            "command": "scripts/hooks/stop.sh",
+            "command": "env -u BASH_ENV -u ENV bash -c 'for d in \"$PWD\" \"$(pwd -P)\"; do while [ -n \"$d\" ] && { [ ! -f \"$d/scripts/hooks/stop.sh\" ] || [ ! -d \"$d/scripts/lib/devteam\" ]; }; do p=${d%/*}; [ \"$p\" = \"$d\" ] && p=; d=$p; done; [ -n \"$d\" ] && break; done; r=${CLAUDE_PROJECT_DIR:-}; if [ -n \"$d\" ] && [ -n \"$r\" ]; then v=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; dp=$(cd -P \"$d\" && pwd -P) && rp=$(cd -P \"$r\" && pwd -P) || exit; [ \"$dp\" = \"$rp\" ] && { echo ok; exit; }; [ -f \"$dp/.git\" ] || exit; a=$(cd -P \"$dp\" && x=$(git rev-parse --absolute-git-dir 2>/dev/null) && cd -P \"$x\" && pwd -P) || exit; c=$(cd -P \"$rp\" && x=$(git rev-parse --git-common-dir 2>/dev/null) && cd -P \"$x\" && pwd -P) || exit; case \"$a\" in (\"$c\"/worktrees/*) l=$(cat \"$a/gitdir\") && l=$(cd -P \"${l%/.git}\" && pwd -P) || exit;; (*) exit;; esac; [ \"$l\" = \"$dp\" ] && echo ok); [ \"$v\" = ok ] || d=; fi; cd \"${d:-${CLAUDE_PROJECT_DIR:-.}}\" && exec bash scripts/hooks/stop.sh'",
             "type": "command"
           }
         ]
