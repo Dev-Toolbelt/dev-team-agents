@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { CircleAlert, Lock, ShieldAlert } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Slot } from './git/Slot.js';
 import { useAppLanguage, useT } from './i18n/LanguageProvider.js';
 import { Hint } from '@/components/ui/tooltip';
+import { Toaster } from '@/components/ui/sonner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Board } from './screens/Board.js';
 import { Integrations } from './screens/Integrations.js';
@@ -451,21 +452,35 @@ export function App() {
     // about, and the "no CLI" screen stays reachable.
     <AccountProvider enabled={cliFound}>
       <ShellInfoProvider build={build} resolution={resolution}>
-        <RunsProvider tab={tab} onNavigate={setTab} onOpenProject={openProjectFromRuns}>
         <CloseProfileWhenLocked onLocked={closeProfile} />
         <AccountGate enabled={cliFound}>
-          <RecheckOnEntitled refused={listRefused} recheck={recheckProjects} />
-          {frame}
-          {profileShown ? (
-            <ProfilePage backTo={tabLabel(t, tab)} onBack={closeProfile} group={profileGroup} />
-          ) : null}
+          {/* Inside the gate and behind a found CLI: nothing of the run center mounts, or asks the CLI anything, before the account is let through. */}
+          <RunsGate enabled={cliFound} tab={tab} onNavigate={setTab} onOpenProject={openProjectFromRuns}>
+            <RecheckOnEntitled refused={listRefused} recheck={recheckProjects} />
+            {frame}
+            {profileShown ? (
+              <ProfilePage backTo={tabLabel(t, tab)} onBack={closeProfile} group={profileGroup} />
+            ) : null}
+            {/* Write results land here, outside every layout — see `toasts.tsx`. */}
+            <RunsToaster />
+          </RunsGate>
         </AccountGate>
-        {/* Write results land here, outside every layout — see `toasts.tsx`. */}
-        <RunsToaster />
-        </RunsProvider>
+        {/* The sign-in and blocked screens have no run center, so they get the plain toaster. */}
+        <GateToaster cliFound={cliFound} />
       </ShellInfoProvider>
     </AccountProvider>
   );
+}
+
+/** The run center exists only once there is a CLI to ask; without one its consumers take their inert fallback. */
+function RunsGate({ enabled, children, ...props }: { enabled: boolean; children: ReactNode } & ComponentProps<typeof RunsProvider>) {
+  return enabled ? <RunsProvider {...props}>{children}</RunsProvider> : <>{children}</>;
+}
+
+/** The toaster for the screens the gate shows instead of the app; the entitled app has `RunsToaster`. */
+function GateToaster({ cliFound }: { cliFound: boolean }) {
+  const { view } = useAccount();
+  return !cliFound || view.kind === 'entitled' ? null : <Toaster position="bottom-right" richColors />;
 }
 
 /** Children only for an entitled account: notification text and the account button never show before that. */
