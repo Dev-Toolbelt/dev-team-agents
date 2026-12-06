@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { streamDevteam } from '../src/cli/stream.js';
+import { WORKFLOW_SHAPES } from '../src/cli/workflowCommands.js';
 import { ALLOWED_COMMANDS, GATED_COMMANDS, READ_ONLY_COMMANDS, argvProblem } from '../src/cli/operations.js';
 import {
   invocationProblem,
@@ -190,6 +191,7 @@ describe('the documents', () => {
       workflows: [
         {
           name: 'static-site',
+          kind: 'project',
           title: 'static-site',
           description: null,
           steps: [
@@ -204,7 +206,31 @@ describe('the documents', () => {
           options: [],
         },
       ],
+      features: [],
     });
+  });
+
+  it('fills the kind: tool when the CLI says so, project when it is absent or unknown', () => {
+    const entry = list.workflows[0]!;
+    const kinds = parseWorkflowList({ workflows: [{ ...entry, kind: 'tool' }, entry, { ...entry, kind: 'other' }] });
+    if (typeof kinds === 'string') throw new Error(kinds);
+    expect(kinds.workflows.map((workflow) => workflow.kind)).toEqual(['tool', 'project', 'project']);
+  });
+
+  it('reads the written list of a tool end line, and none from a project one', () => {
+    expect(parseWorkflowEvent({ event: 'end', reason: 'completed', failed_step: null, written: ['docs/a.md', 3, ''] })).toEqual({
+      event: 'end',
+      reason: 'completed',
+      failed_step: null,
+      written: ['docs/a.md'],
+    });
+    expect(parseWorkflowEvent({ event: 'end', reason: 'completed', failed_step: null })).toEqual({ event: 'end', reason: 'completed', failed_step: null });
+  });
+
+  it('allows --kind on list and --workflow on the reads of a record, never on preflight or run', () => {
+    expect(WORKFLOW_SHAPES['workflow list']?.flags).toHaveProperty('--kind');
+    for (const command of ['workflow status', 'workflow artifact', 'workflow export']) expect(WORKFLOW_SHAPES[command]?.flags).toHaveProperty('--workflow');
+    for (const command of ['workflow preflight', 'workflow run']) expect(WORKFLOW_SHAPES[command]?.flags).not.toHaveProperty('--workflow');
   });
 
   it('refuses a malformed `workflow list`', () => {
@@ -456,6 +482,7 @@ describe('the kit files and the export', () => {
     expect(flat(READ_ONLY_COMMANDS)).toContain('workflow export');
     expect(argvProblem(['workflow', 'export', 'logo', '--key', 'kit', '--file', 'a.png', '--to', '/x/a.png', '--overwrite', '--path', '/p'])).toBeNull();
     expect(argvProblem(['workflow', 'export', 'logo', '--force'])).not.toBeNull();
+    expect(argvProblem(['workflow', 'export', '--written', '--to-dir', '/x', '--path', '/p'])).not.toBeNull();
   });
 });
 

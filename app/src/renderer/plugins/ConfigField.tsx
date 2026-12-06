@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils';
 import type { PluginConfigField, ProjectId } from '../../shared/api.js';
 import { isEditable } from '../../shared/pluginRules.js';
 import { SELECT_CLASS } from '../formStyles.js';
+import { Slot } from '../git/Slot.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import type { FieldDraftState } from './drafts.js';
 import { ListEditor } from './ListEditor.js';
 import { PathPicker } from './PathPicker.js';
@@ -34,6 +36,7 @@ export function ConfigField({
   onDraft: (value: unknown) => void;
   onUndo: () => void;
 }) {
+  const t = useT();
   const id = `${idPrefix}-${field.key}`;
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
@@ -45,13 +48,13 @@ export function ConfigField({
     <div className="grid gap-3 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] md:gap-6" data-changed={state.changed || undefined}>
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
-          {state.changed ? <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" title="Changed" /> : null}
+          {state.changed ? <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" title={t('integrations.common.changed')} /> : null}
           <Label htmlFor={id} className="text-sm font-medium">
             {field.label}
           </Label>
           {field.required ? (
             <Badge variant="outline" className="font-normal text-muted-foreground">
-              required
+              {t('integrations.common.required')}
             </Badge>
           ) : null}
         </div>
@@ -63,7 +66,7 @@ export function ConfigField({
         {state.changed ? (
           <Button variant="link" size="sm" className="h-auto p-0 text-xs" disabled={disabled} onClick={onUndo}>
             <Undo2 aria-hidden="true" />
-            Undo<span className="sr-only"> {field.label}</span>
+            {t('integrations.common.undo')}<span className="sr-only"> {field.label}</span>
           </Button>
         ) : null}
       </div>
@@ -108,6 +111,7 @@ function Control({
   describedBy: string | undefined;
   onDraft: (value: unknown) => void;
 }) {
+  const t = useT();
   if (!isEditable(field)) {
     return (
       <div className="space-y-1">
@@ -115,7 +119,10 @@ function Control({
           {JSON.stringify(shown)}
         </span>
         <p className="text-xs text-muted-foreground">
-          This app cannot edit a {field.type} setting. Use <code className="font-mono">devteam plugin config set</code>.
+          <Slot
+            text={t('integrations.config.cannotEdit', { type: field.type, command: '{command}' })}
+            slots={{ command: <code className="font-mono">devteam plugin config set</code> }}
+          />
         </p>
       </div>
     );
@@ -132,7 +139,7 @@ function Control({
           onCheckedChange={(next) => onDraft(next)}
         />
         <span className="text-sm text-muted-foreground" aria-hidden="true">
-          {shown === true ? 'On' : 'Off'}
+          {shown === true ? t('integrations.config.on') : t('integrations.config.off')}
         </span>
       </div>
     );
@@ -168,7 +175,7 @@ function Control({
         className={SELECT_CLASS}
         onChange={(event) => onDraft(event.target.value)}
       >
-        {!listed ? <option value="">Select…</option> : null}
+        {!listed ? <option value="">{t('integrations.common.select')}</option> : null}
         {field.options.map((option) => (
           <option key={option.value} value={option.value}>
             {option.label}
@@ -182,11 +189,11 @@ function Control({
     const text = typeof shown === 'string' ? shown : typeof shown === 'number' ? String(shown) : '';
     const bounds =
       field.min !== null && field.max !== null
-        ? `Between ${field.min} and ${field.max}.`
+        ? t('integrations.config.between', { min: field.min, max: field.max })
         : field.min !== null
-          ? `At least ${field.min}.`
+          ? t('integrations.config.atLeast', { min: field.min })
           : field.max !== null
-            ? `At most ${field.max}.`
+            ? t('integrations.config.atMost', { max: field.max })
             : null;
     return (
       <div className="space-y-1">

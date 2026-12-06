@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { FileWarning, KeyRound, RefreshCw, ShieldCheck } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -18,6 +18,8 @@ import {
   type OperationResult,
   type ProjectRecord,
 } from '../../shared/api.js';
+import { createTranslator, type MessageKey, type Translate } from '../../shared/i18n/index.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Loading, Problem } from '../Problem.js';
 import { SaveBar } from '../SaveBar.js';
 import { toastFailure, toastPartialFailure, toastResult } from '../toasts.js';
@@ -48,40 +50,20 @@ export function isHashConflict(failure: Failure): boolean {
   return failure.kind === 'conflict' && failure.reason === CREDENTIALS_HASH_CONFLICT;
 }
 
-const REFUSALS: Readonly<Record<string, { title: string; body: string }>> = {
-  [CREDENTIALS_PLAINTEXT_IN_PRODUCTION]: {
-    title: 'Production secrets cannot be plain text',
-    body: 'A group marked Production does not accept a secret written in the file. Enter the value with Set or Replace so it is stored securely, or use a password manager reference.',
-  },
-  [CREDENTIALS_INSECURE_IN_PRODUCTION]: {
-    title: 'No secure store on this machine',
-    body: 'This machine has no keychain to hold production secrets, and the unencrypted fallback is refused for them. Use a password manager reference (op:// or bw://) instead, or save the secret from a machine with a keychain.',
-  },
-  'tracked-file': {
-    title: 'The credentials file is tracked by git',
-    body: 'References are not resolved while credentials.local.json is tracked by git, so a value could leak into the repository. Stop tracking the file (git rm --cached) and try again.',
-  },
-  'tracked-file-unknown': {
-    title: 'Git could not say whether the file is tracked',
-    body: 'References are not resolved until git can confirm credentials.local.json is not tracked. Check that this folder is a working git repository and try again.',
-  },
-  'invalid-ref': {
-    title: 'A reference is malformed',
-    body: 'Use op://vault/item/field for 1Password or bw://item-uuid/field for Bitwarden.',
-  },
-  'value-too-large': {
-    title: 'A secret is too large',
-    body: 'A secret holds at most 3072 bytes. Shorten it, or keep it in a password manager and use a reference.',
-  },
-  'invalid-secret-value': {
-    title: 'A secret value is not valid',
-    body: 'A secret cannot contain a line break or NUL. Enter it again without them.',
-  },
+const REFUSAL_KEYS: Readonly<Record<string, { title: MessageKey; body: MessageKey }>> = {
+  [CREDENTIALS_PLAINTEXT_IN_PRODUCTION]: { title: 'integrations.cred.refusal.plaintext.title', body: 'integrations.cred.refusal.plaintext.body' },
+  [CREDENTIALS_INSECURE_IN_PRODUCTION]: { title: 'integrations.cred.refusal.insecure.title', body: 'integrations.cred.refusal.insecure.body' },
+  'tracked-file': { title: 'integrations.cred.refusal.tracked.title', body: 'integrations.cred.refusal.tracked.body' },
+  'tracked-file-unknown': { title: 'integrations.cred.refusal.trackedUnknown.title', body: 'integrations.cred.refusal.trackedUnknown.body' },
+  'invalid-ref': { title: 'integrations.cred.refusal.invalidRef.title', body: 'integrations.cred.refusal.invalidRef.body' },
+  'value-too-large': { title: 'integrations.cred.refusal.tooLarge.title', body: 'integrations.cred.refusal.tooLarge.body' },
+  'invalid-secret-value': { title: 'integrations.cred.refusal.invalidValue.title', body: 'integrations.cred.refusal.invalidValue.body' },
 };
 
 /** The words for a refusal that has its own reason (ADR-0053), or `null`. */
-export function productionRefusal(failure: Failure): { title: string; body: string } | null {
-  return failure.reason !== undefined ? (REFUSALS[failure.reason] ?? null) : null;
+export function productionRefusal(failure: Failure, t: Translate = createTranslator('en')): { title: string; body: string } | null {
+  const keys = failure.reason !== undefined ? REFUSAL_KEYS[failure.reason] : undefined;
+  return keys !== undefined ? { title: t(keys.title), body: t(keys.body) } : null;
 }
 
 /** A confirmation the user must give before plaintext secrets move out of the file. */
@@ -110,6 +92,12 @@ export function ProjectCredentials({
   /** Whether this tab is the one showing; the file is re-read each time it becomes so. */
   active?: boolean;
 }) {
+  const t = useT();
+  // Async paths (toasts after a write) read the translator current when they finish, not when they began.
+  const latestT = useRef(t);
+  useLayoutEffect(() => {
+    latestT.current = t;
+  }, [t]);
   const projectId = project.project_id;
   const [view, setView] = useState<CredentialsLocalView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -126,7 +114,7 @@ export function ProjectCredentials({
   const [confirmReload, setConfirmReload] = useState(false);
   const [secureRequest, setSecureRequest] = useState<SecureRequest | null>(null);
   const [securing, setSecuring] = useState(false);
-  const [secureNote, setSecureNote] = useState<string | null>(null);
+  const [secureNote, setSecureNote] = useState<number | null>(null);
   const [secureFailure, setSecureFailure] = useState<Failure | null>(null);
   const request = useRef(0);
   const changesNow = useRef(0);
@@ -226,7 +214,7 @@ export function ProjectCredentials({
     if (result.ok) {
       setView(result.data);
       setLoadFailure(null);
-      toastResult(result, 'Created the credentials file', 'credentials-create');
+      toastResult(result, latestT.current('integrations.cred.toastCreated'), 'credentials-create');
     } else if (result.kind === 'conflict' && result.reason === CREDENTIALS_ALREADY_EXISTS) {
       await load();
     } else {
@@ -244,11 +232,11 @@ export function ProjectCredentials({
     if (result.ok) {
       setView(result.data);
       clearEdits();
-      toastResult(result, 'Saved the credentials file', 'credentials-save');
+      toastResult(result, latestT.current('integrations.cred.toastSaved'), 'credentials-save');
     } else if (result.kind === 'contract-breach' && result.reason === CREDENTIALS_SAVED_UNREADABLE) {
       // The write went through; only the answer was lost. Re-read rather than show a failed save.
       clearEdits();
-      toastPartialFailure('Saved the credentials file, but the response was unreadable', 'The file was reloaded to show what it holds now.');
+      toastPartialFailure(latestT.current('integrations.cred.toastSavedUnreadable'), latestT.current('integrations.cred.toastReloaded'));
       await load();
     } else {
       if (isHashConflict(result)) setStale(true);
@@ -273,16 +261,16 @@ export function ProjectCredentials({
         copying.current = false;
       });
     if (result.ok) {
-      toastResult(result, `Copied. The clipboard is cleared in ${result.data.clearsInSeconds} s`, 'credentials-copy');
+      toastResult(result, latestT.current('integrations.cred.toastCopied', { seconds: result.data.clearsInSeconds }), 'credentials-copy');
       return true;
     }
     if (isHashConflict(result)) setStale(true);
-    const refusal = productionRefusal(result);
+    const refusal = productionRefusal(result, latestT.current);
     toastFailure(refusal !== null ? { ...result, message: `${refusal.title}. ${refusal.body}` } : result, 'credentials-copy');
     return false;
   }
   const copyBlocked =
-    stale ? 'The file changed on disk: reload to copy' : report.changes > 0 ? 'Save or discard your edits to copy a value' : null;
+    stale ? t('integrations.cred.copyStale') : report.changes > 0 ? t('integrations.cred.copyDirty') : null;
 
   /** List what would move (the CLI is the judge of what looks secret), then ask. Nothing moves yet. */
   async function reviewPlaintext(): Promise<void> {
@@ -297,13 +285,11 @@ export function ProjectCredentials({
       return;
     }
     if (result.data.secrets.length === 0) {
-      toastResult(result, 'No plain text secrets in the file', 'credentials-secure');
+      toastResult(result, latestT.current('integrations.cred.toastNoPlaintext'), 'credentials-secure');
       return;
     }
     if (result.data.secrets.length > CREDENTIALS_MAX_SECURE_POINTERS) {
-      setSecureNote(
-        `${result.data.secrets.length} secrets are in plain text. Secure at most ${CREDENTIALS_MAX_SECURE_POINTERS} at a time: use Secure now on some of them first.`,
-      );
+      setSecureNote(result.data.secrets.length);
       return;
     }
     setSecureRequest({ found: result.data.secrets });
@@ -334,7 +320,7 @@ export function ProjectCredentials({
     if (result.ok) {
       setSecureRequest(null);
       setSecureNote(null);
-      toastResult(result, 'Moved the secrets out of the file', 'credentials-secure');
+      toastResult(result, latestT.current('integrations.cred.toastMoved'), 'credentials-secure');
       await load();
     } else {
       setSecureFailure(result);
@@ -342,42 +328,42 @@ export function ProjectCredentials({
   }
 
   const gate = environment === null
-    ? { withheld: true as const, reason: 'the app has not finished checking its own preconditions' }
+    ? { withheld: true as const, reason: t('integrations.common.gateNotChecked') }
     : isWithheld(environment.withheld, CREDENTIALS_COMMANDS.patch);
   const plaintext = useMemo(() => (doc !== null ? plaintextSecrets(doc) : []), [doc]);
   const secureGate = environment === null
-    ? { withheld: true as const, reason: 'the app has not finished checking its own preconditions' }
+    ? { withheld: true as const, reason: t('integrations.common.gateNotChecked') }
     : isWithheld(environment.withheld, CREDENTIALS_COMMANDS.secure);
   const secureBlocked = secureGate.withheld
-    ? `Securing is unavailable: ${secureGate.reason}`
+    ? t('integrations.cred.secureUnavailable', { reason: secureGate.reason })
     : stale
-      ? 'The file changed on disk: reload first'
+      ? t('integrations.cred.secureStale')
       : report.changes > 0
-        ? 'Save or discard your edits first'
+        ? t('integrations.cred.secureDirty')
         : null;
   const pendingSecrets = useMemo(() => pendingSecretPointers(ops), [ops]);
   const onForget = useCallback((pointer: string) => setOps((previous) => forgetSecretWrite(previous, pointer)), []);
-  const saveRefusal = saveFailure !== null ? productionRefusal(saveFailure) : null;
-  const secureRefusal = secureFailure !== null ? productionRefusal(secureFailure) : null;
+  const saveRefusal = saveFailure !== null ? productionRefusal(saveFailure, t) : null;
+  const secureRefusal = secureFailure !== null ? productionRefusal(secureFailure, t) : null;
   const hasProblems = Object.keys(report.problems).length > 0;
   const busy = saving || creating;
   const reloading = loading && view !== null;
   const status = hasProblems
-    ? `${Object.keys(report.problems).length} value needs fixing before you can save`
+    ? t(Object.keys(report.problems).length === 1 ? 'integrations.common.statusInvalidOne' : 'integrations.common.statusInvalidMany', {
+        count: Object.keys(report.problems).length,
+      })
     : report.changes > MAX_OPS
-      ? `${report.changes} changes: save at most ${MAX_OPS} at a time`
-      : `${report.changes} change${report.changes === 1 ? '' : 's'} not saved yet`;
+      ? t('integrations.cred.tooManyChanges', { count: report.changes, max: MAX_OPS })
+      : t(report.changes === 1 ? 'integrations.cred.changesOne' : 'integrations.cred.changesMany', { count: report.changes });
 
   const header = (
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 space-y-1">
         <h3 className="flex items-center gap-2 text-base font-semibold">
           <KeyRound className="size-4" aria-hidden="true" />
-          Local credentials
+          {t('integrations.cred.headerTitle')}
         </h3>
-        <p className="text-sm text-muted-foreground">
-          Settings, tokens and secrets the agents use, organised any way you like. Values marked secret are write-only.
-        </p>
+        <p className="text-sm text-muted-foreground">{t('integrations.cred.headerBody')}</p>
         {view !== null ? <p className="break-all font-mono text-xs text-muted-foreground">{pathUnderRoot(view.path, project.path, '.dev-team-agents/credentials.local.json')}</p> : null}
       </div>
       <Button
@@ -387,7 +373,7 @@ export function ProjectCredentials({
         onClick={requestReload}
       >
         <RefreshCw className={loading ? 'animate-spin motion-reduce:animate-none' : undefined} aria-hidden="true" />
-        Reload
+        {t('integrations.common.reload')}
       </Button>
     </div>
   );
@@ -408,23 +394,27 @@ export function ProjectCredentials({
 
       {!view.exists ? (
         <div className="space-y-3 rounded-xl border border-dashed p-6">
-          <p className="text-sm font-medium">There is no credentials file yet.</p>
-          <p className="text-sm text-muted-foreground">
-            The agents read their staging and production logins from this file. Create it with the standard layout, then fill it in here.
-          </p>
+          <p className="text-sm font-medium">{t('integrations.cred.noFile')}</p>
+          <p className="text-sm text-muted-foreground">{t('integrations.cred.noFileBody')}</p>
           <WriteButton command={CREDENTIALS_COMMANDS.init} environment={environment} disabled={busy} onClick={() => void create()}>
-            {creating ? 'Creating…' : 'Create file'}
+            {creating ? t('integrations.cred.creating') : t('integrations.cred.create')}
           </WriteButton>
         </div>
       ) : !view.valid ? (
         <Alert variant="destructive">
           <FileWarning />
-          <AlertTitle>The credentials file is not valid JSON</AlertTitle>
+          <AlertTitle>{t('integrations.cred.invalidJson')}</AlertTitle>
           <AlertDescription>
             <p>
-              {view.error?.message ?? 'The file could not be parsed.'}
-              {view.error?.line != null ? ` (line ${view.error.line}${view.error.column != null ? `, column ${view.error.column}` : ''})` : ''}
-              . Fix it in the file, then reload.
+              {view.error?.message ?? t('integrations.cred.parseFallback')}
+              {view.error?.line != null
+                ? ` ${
+                    view.error.column != null
+                      ? t('integrations.cred.parseLineColumn', { line: view.error.line, column: view.error.column })
+                      : t('integrations.cred.parseLine', { line: view.error.line })
+                  }`
+                : ''}
+              . {t('integrations.cred.parseFix')}
             </p>
           </AlertDescription>
         </Alert>
@@ -434,17 +424,13 @@ export function ProjectCredentials({
             {report.changes > 0 ? status : ''}
           </p>
           {plaintext.length > 0 ? (
-            <Alert role="group" aria-label="Plain text secrets" variant={plaintext.some((entry) => entry.production) ? 'destructive' : 'default'}>
+            <Alert role="group" aria-label={t('integrations.cred.plaintextGroup')} variant={plaintext.some((entry) => entry.production) ? 'destructive' : 'default'}>
               <ShieldCheck />
               <AlertTitle>
-                {plaintext.length} secret{plaintext.length === 1 ? ' is' : 's are'} stored as plain text in this file
+                {t(plaintext.length === 1 ? 'integrations.cred.plaintextTitleOne' : 'integrations.cred.plaintextTitleMany', { count: plaintext.length })}
               </AlertTitle>
               <AlertDescription>
-                <p>
-                  Anyone or anything that can read the file can read them
-                  {plaintext.some((entry) => entry.production) ? ', and some belong to a Production group' : ''}. Move them out of the file; the
-                  file keeps a reference in their place.
-                </p>
+                <p>{t(plaintext.some((entry) => entry.production) ? 'integrations.cred.plaintextBodyProd' : 'integrations.cred.plaintextBody')}</p>
                 <Button
                   variant="outline"
                   size="sm"
@@ -453,7 +439,7 @@ export function ProjectCredentials({
                   aria-describedby={secureBlocked !== null ? 'credentials-secure-why' : undefined}
                   onClick={() => void reviewPlaintext()}
                 >
-                  {securing ? 'Checking…' : 'Secure plaintext secrets'}
+                  {securing ? t('integrations.cred.checking') : t('integrations.cred.securePlaintext')}
                 </Button>
                 {secureBlocked !== null ? (
                   <p id="credentials-secure-why" className="mt-1 text-xs text-muted-foreground">
@@ -466,9 +452,9 @@ export function ProjectCredentials({
           {secureNote !== null ? (
             <Alert variant="destructive">
               <FileWarning />
-              <AlertTitle>Too many to move at once</AlertTitle>
+              <AlertTitle>{t('integrations.cred.tooManyTitle')}</AlertTitle>
               <AlertDescription>
-                <p>{secureNote}</p>
+                <p>{t('integrations.cred.secureTooMany', { count: secureNote, max: CREDENTIALS_MAX_SECURE_POINTERS })}</p>
               </AlertDescription>
             </Alert>
           ) : null}
@@ -496,20 +482,20 @@ export function ProjectCredentials({
         isHashConflict(saveFailure) ? (
           <Alert variant="destructive">
             <FileWarning />
-            <AlertTitle>The file changed on disk</AlertTitle>
+            <AlertTitle>{t('integrations.cred.changedTitle')}</AlertTitle>
             <AlertDescription>
-              <p>It changed since it was loaded. Reload to see the latest version; unsaved edits are discarded.</p>
+              <p>{t('integrations.cred.changedBody')}</p>
               <Button variant="outline" size="sm" className="mt-2" disabled={loading} onClick={requestReload}>
-                Reload
+                {t('integrations.common.reload')}
               </Button>
             </AlertDescription>
           </Alert>
         ) : saveFailure.kind === 'conflict' && saveFailure.reason === undefined ? (
           <Alert variant="destructive">
             <FileWarning />
-            <AlertTitle>The credentials file is busy</AlertTitle>
+            <AlertTitle>{t('integrations.cred.busyTitle')}</AlertTitle>
             <AlertDescription>
-              <p>Another process is using it right now. Your edits are kept: try saving again in a moment.</p>
+              <p>{t('integrations.cred.busyBody')}</p>
             </AlertDescription>
           </Alert>
         ) : saveRefusal !== null ? (
@@ -517,7 +503,7 @@ export function ProjectCredentials({
             <FileWarning />
             <AlertTitle>{saveRefusal.title}</AlertTitle>
             <AlertDescription>
-              <p>{saveRefusal.body} Your edits are kept.</p>
+              <p>{saveRefusal.body} {t('integrations.cred.editsKept')}</p>
             </AlertDescription>
           </Alert>
         ) : (
@@ -532,9 +518,9 @@ export function ProjectCredentials({
           status={status}
           saving={saving}
           canSave={!saving && !reloading && !stale && report.ops.length > 0 && report.ops.length <= MAX_OPS && !hasProblems && !gate.withheld}
-          withheld={gate.withheld ? gate.reason : stale ? 'the file changed on disk; reload it first' : null}
+          withheld={gate.withheld ? gate.reason : stale ? t('integrations.cred.staleWithheld') : null}
           shortcut={false}
-          label="Unsaved credential changes"
+          label={t('integrations.cred.unsavedLabel')}
           onDiscard={() => {
             clearEdits();
             if (!stale) setSaveFailure(null);
@@ -546,10 +532,13 @@ export function ProjectCredentials({
       <Dialog open={secureRequest !== null} onOpenChange={(open) => (open || securing ? undefined : closeSecure())}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Move {secureRequest?.found.length ?? 0} secret{secureRequest?.found.length === 1 ? '' : 's'} out of the file?</DialogTitle>
+            <DialogTitle>
+              {t(secureRequest?.found.length === 1 ? 'integrations.cred.moveOutTitleOne' : 'integrations.cred.moveOutTitleMany', {
+                count: secureRequest?.found.length ?? 0,
+              })}
+            </DialogTitle>
             <DialogDescription>
-              Each value is stored outside the file and the file keeps a reference in its place. Nothing else in
-              the file changes, and the values are not shown.
+              {t('integrations.cred.moveOutBody')}
             </DialogDescription>
           </DialogHeader>
 
@@ -558,7 +547,7 @@ export function ProjectCredentials({
               {secureRequest?.found.map((entry) => (
                 <li key={entry.pointer} className="flex items-center justify-between gap-2">
                   <span className="break-all font-mono">{entry.pointer}</span>
-                  {entry.production ? <span className="text-xs text-destructive">Production</span> : null}
+                  {entry.production ? <span className="text-xs text-destructive">{t('integrations.cred.production')}</span> : null}
                 </li>
               ))}
             </ul>
@@ -568,7 +557,7 @@ export function ProjectCredentials({
                   <FileWarning />
                   <AlertTitle>{secureRefusal.title}</AlertTitle>
                   <AlertDescription>
-                    <p>{secureRefusal.body} The file was not changed.</p>
+                    <p>{secureRefusal.body} {t('integrations.cred.fileUnchanged')}</p>
                   </AlertDescription>
                 </Alert>
               ) : (
@@ -579,10 +568,10 @@ export function ProjectCredentials({
 
           <DialogFooter>
             <Button variant="outline" disabled={securing} onClick={closeSecure}>
-              Cancel
+              {t('integrations.cred.cancel')}
             </Button>
             <Button disabled={securing || secureGate.withheld} onClick={() => void applySecure()}>
-              {securing ? 'Moving…' : 'Move out of the file'}
+              {securing ? t('integrations.cred.moving') : t('integrations.cred.moveOut')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -591,14 +580,14 @@ export function ProjectCredentials({
       <Dialog open={confirmReload} onOpenChange={setConfirmReload}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Discard unsaved changes and reload?</DialogTitle>
+            <DialogTitle>{t('integrations.cred.discardReloadTitle')}</DialogTitle>
             <DialogDescription>
-              {report.changes} change{report.changes === 1 ? '' : 's'} not saved yet will be lost when the file is read again.
+              {t(report.changes === 1 ? 'integrations.cred.discardReloadOne' : 'integrations.cred.discardReloadMany', { count: report.changes })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmReload(false)}>
-              Keep editing
+              {t('integrations.common.keepEditing')}
             </Button>
             <Button
               variant="destructive"
@@ -608,7 +597,7 @@ export function ProjectCredentials({
                 void load(true);
               }}
             >
-              Discard and reload
+              {t('integrations.cred.discardReload')}
             </Button>
           </DialogFooter>
         </DialogContent>

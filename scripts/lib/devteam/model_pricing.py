@@ -119,6 +119,8 @@ def segments(provider, model, value, supplied=None, capture=False):
             continue
         item_provider = item.get("provider") if isinstance(item.get("provider"), str) else provider
         item_model = item.get("model") if "model" in item else model
+        if not isinstance(item_model, str):
+            item_model = None
         item_usage = _tokens(item.get("usage") if isinstance(item.get("usage"), dict) else item)
         entry = {"provider": item_provider, "model": item_model, "usage": item_usage}
         if item.get("incomplete") is True or _has_invalid_tokens(item.get("usage") if isinstance(item.get("usage"), dict) else item):
@@ -211,3 +213,40 @@ def combine(costs):
         state = "partial"
     return {"known_usd": _string(amount) if known else None, "state": state, "priced_tokens": priced, "total_tokens": total,
             "basis": "snapshot" if known and all(item.get("basis") == "snapshot" for item in known) else ("legacy_current_catalog" if known else "unavailable")}
+
+def _agreed(parts, key):
+    """The group's shared value for ``key``; when segments disagree, the first non-null one."""
+    values = [part.get(key) for part in parts if part.get(key) is not None]
+    return values[0] if values else None
+
+def group_model_costs(costs):
+    """Merge per-segment ``model_costs`` into one entry per ``(provider, model)``, first-seen order.
+
+    Sums are exact (Decimal for USD, ``safe_sum`` for tokens); ``state``/``basis`` follow ``combine``.
+    ``source``/``as_of`` keep the shared value, or the first non-null when segments disagree.
+    ``calls`` is the number of segments merged. ``cost()`` itself stays per-segment.
+    Segments with no usable model (the unpriceable remainder) group under ``(provider, None)``;
+    the desktop app's parser drops that entry on purpose, so it never reaches the model table.
+    """
+    groups = {}
+    for part in costs if isinstance(costs, list) else []:
+        if isinstance(part, dict):
+            provider, model = part.get("provider"), part.get("model")
+            key = (provider if isinstance(provider, str) else None, model if isinstance(model, str) else None)
+            groups.setdefault(key, []).append(part)
+    out = []
+    for (provider, model), parts in groups.items():
+        merged = combine(parts)
+        entry = {"provider": provider, "model": model,
+                 "tokens": token_usage.safe_sum(p.get("tokens", 0) for p in parts),
+                 "total_tokens": merged["total_tokens"],
+                 "cache_read_tokens": token_usage.safe_sum(p.get("cache_read_tokens", 0) for p in parts),
+                 "priced_tokens": merged["priced_tokens"],
+                 "known_usd": merged["known_usd"], "state": merged["state"], "basis": merged["basis"],
+                 "source": _agreed(parts, "source"), "as_of": _agreed(parts, "as_of")}
+        savings = [Decimal(p["cache_savings_usd"]) for p in parts if p.get("cache_savings_usd") is not None]
+        if savings:
+            entry["cache_savings_usd"] = _string(sum(savings, Decimal(0)))
+        entry["calls"] = len(parts)
+        out.append(entry)
+    return out

@@ -3,11 +3,13 @@ import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import type { GitCommitDetail, OperationResult } from '../../shared/api.js';
+import type { MessageKey } from '../../shared/i18n/index.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import { unreachable } from '../useOperation.js';
 import type { DiffCache } from './DiffView.js';
 import { FileRow } from './FileRow.js';
-import { formatDateTime, shortSha, totalsLine } from './format.js';
+import { counted, formatDateTime, shortSha, totalsLine } from './format.js';
 
 /** What the Commits panel keeps for the life of the tab. Main keeps 200 file lists, so this stays under it. */
 export interface GitCache {
@@ -33,10 +35,10 @@ function remember(cache: GitCache, detail: GitCommitDetail): void {
 
 type Load = { readonly phase: 'loading' } | { readonly phase: 'done'; readonly result: OperationResult<GitCommitDetail> };
 
-const COMPARED: Readonly<Record<GitCommitDetail['compared_to'], string>> = {
-  parent: 'its parent',
-  first_parent: 'its first parent',
-  root: 'an empty tree',
+const COMPARED: Readonly<Record<GitCommitDetail['compared_to'], MessageKey>> = {
+  parent: 'git.commit.base.parent',
+  first_parent: 'git.commit.base.first_parent',
+  root: 'git.commit.base.root',
 };
 
 /**
@@ -44,6 +46,7 @@ const COMPARED: Readonly<Record<GitCommitDetail['compared_to'], string>> = {
  * `gitCommit` before any diff, which is what lets main accept that commit's file paths.
  */
 export function CommitFiles({ projectId, worktree, sha, cache }: { projectId: string; worktree: string; sha: string; cache: GitCache }) {
+  const t = useT();
   const [load, setLoad] = useState<Load>(() => {
     const hit = cache.commits.get(sha);
     return hit !== undefined ? { phase: 'done', result: { ok: true, outcome: 'success', data: hit, command: 'devteam git commit', durationMs: 0 } } : { phase: 'loading' };
@@ -74,7 +77,7 @@ export function CommitFiles({ projectId, worktree, sha, cache }: { projectId: st
     return (
       <p role="status" className="flex items-center gap-2 py-3 text-sm text-muted-foreground">
         <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-        Reading commit {shortSha(sha)}…
+        {t('git.commit.reading', { short: shortSha(sha) })}
       </p>
     );
   }
@@ -83,7 +86,7 @@ export function CommitFiles({ projectId, worktree, sha, cache }: { projectId: st
       <div className="space-y-2 py-2">
         <Problem problem={load.result} />
         <Button variant="outline" size="sm" onClick={() => setNonce((n) => n + 1)}>
-          Try again
+          {t('git.tryAgain')}
         </Button>
       </div>
     );
@@ -94,17 +97,17 @@ export function CommitFiles({ projectId, worktree, sha, cache }: { projectId: st
       <pre className="whitespace-pre-wrap font-sans text-sm">{commit.message}</pre>
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
         <span>
-          Author {commit.author_name}, {formatDateTime(commit.authored_at)}
+          {t('git.commit.author', { name: commit.author_name, when: formatDateTime(commit.authored_at) })}
         </span>
-        {commit.committer_name !== commit.author_name ? <span>Committer {commit.committer_name}</span> : null}
+        {commit.committer_name !== commit.author_name ? <span>{t('git.commit.committer', { name: commit.committer_name })}</span> : null}
         <span>
-          {commit.parents.length === 0 ? 'No parent (root commit)' : `Parent${commit.parents.length === 1 ? '' : 's'} ${commit.parents.map(shortSha).join(', ')}`}
+          {commit.parents.length === 0 ? t('git.commit.noParent') : counted(t, 'git.commit.parentOne', 'git.commit.parentMany', commit.parents.length, { list: commit.parents.map(shortSha).join(', ') })}
         </span>
-        <span>{totalsLine(commit.files)}</span>
+        <span>{totalsLine(commit.files, t)}</span>
       </p>
       {commit.files.length > 0 ? (
         <>
-          <ul aria-label={`Files changed in ${commit.short}`} className="overflow-hidden rounded-md border bg-card">
+          <ul aria-label={t('git.commit.filesLabel', { short: commit.short })} className="overflow-hidden rounded-md border bg-card">
             {commit.files.map((file) => (
               <FileRow
                 key={`${file.orig_path ?? ''}>${file.path}`}
@@ -112,15 +115,15 @@ export function CommitFiles({ projectId, worktree, sha, cache }: { projectId: st
                 worktree={worktree}
                 file={file}
                 target={{ kind: 'commit', sha: commit.sha }}
-                caption={`${commit.short} vs ${COMPARED[commit.compared_to]}`}
+                caption={t('git.commit.caption', { short: commit.short, base: t(COMPARED[commit.compared_to]) })}
                 cache={cache.diffs}
               />
             ))}
           </ul>
-          {commit.truncated ? <p className="text-xs text-muted-foreground">Only the first 1,000 files are listed.</p> : null}
+          {commit.truncated ? <p className="text-xs text-muted-foreground">{t('git.commit.cut')}</p> : null}
         </>
       ) : (
-        <p className="text-sm text-muted-foreground">This commit changes no files.</p>
+        <p className="text-sm text-muted-foreground">{t('git.commit.noFiles')}</p>
       )}
     </div>
   );

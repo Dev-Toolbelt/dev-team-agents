@@ -1,0 +1,60 @@
+{
+  "_comment": "A standalone tool (ADR-0092): runs in a bound project, commits nothing and keeps its own run record. The placeholders, artifacts and profile are described in the _comment of static-site.json.",
+  "name": "logo-kit",
+  "kind": "tool",
+  "title": "Logo Kit",
+  "description": "A faithful logo reconstruction and brand kit from the client's logo references.",
+  "inputs": [
+    {
+      "key": "logo-reference",
+      "label": "Logo references",
+      "min": 1,
+      "extensions": [
+        "png",
+        "jpg",
+        "jpeg",
+        "webp",
+        "svg",
+        "pdf"
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "logo-kit",
+      "title": "Logo kit",
+      "approx_minutes": 15,
+      "kind": "command",
+      "command": "logo-kit",
+      "args": [
+        "{inputs:logo-reference}"
+      ],
+      "profile": "max",
+      "artifacts": [
+        {
+          "beside": "brand-guide",
+          "path": "kit-logomarca",
+          "key": "logo-kit"
+        },
+        {
+          "beside": "brand-guide",
+          "path": "kit-logomarca/logo-principal.svg",
+          "key": "logo-kit-master",
+          "show": false
+        },
+        {
+          "beside": "brand-guide",
+          "path": "kit-logomarca/paleta-cores-marca.png",
+          "key": "logo-kit-board",
+          "show": false
+        },
+        {
+          "beside": "brand-guide",
+          "path": "kit-logomarca/icones/web/trecho-head.html",
+          "key": "logo-kit-icons",
+          "show": false
+        }
+      ]
+    }
+  ]
+}

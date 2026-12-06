@@ -41,9 +41,12 @@ import { registerWorkflowIpc } from './workflowIpc.js';
 import { openFilePreview } from './filePreview.js';
 import { openWorkflowPreview } from './workflowPreview.js';
 import { createWorkflowThumbnail } from './workflowThumbnail.js';
+import { quitDialogSpec, type WorkflowQueue } from './workflowQueue.js';
 import { WorkflowSupervisor } from './workflowSupervisor.js';
 import { StoreGcScheduler, readStoreGcLastRun, writeStoreGcLastRun } from './storeGc.js';
 import { loginItemOptions, loginItemState, shouldHideOnClose, trayTitle, trayTooltip } from './background.js';
+import { currentMainTranslator, mainTranslator } from './mainTranslator.js';
+import { applicationMenuTemplate, trayMenuTemplate } from './menuTemplates.js';
 import { readSettings, writeBoardSettings, writeOpenAtLogin } from './settings.js';
 import { CHANNELS, CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, type AppIntent, type BackgroundSettings, type CliResolution, type NotificationFeed, type ProjectId } from '../shared/api.js';
 import { ABOUT_CHANNELS, type AboutFactsView, type AboutLinkKind } from '../shared/about.js';
@@ -142,35 +145,29 @@ function developmentIcon(): Electron.NativeImage | null {
 }
 
 /**
- * The application menu. macOS keeps Electron's default — its app menu already carries
- * "About Dev Team Agents", labelled from `app.setName`. Windows' default has no About at
- * all, so a Help menu is appended to the default roles rather than the menu rebuilt.
+ * The application menu, built from the catalog (`menuTemplates.ts`) and rebuilt when the app
+ * language changes. The OS-supplied items stay roles; see the template for what is added.
  */
 function installMenu(): void {
-  const about = () => aboutWindow?.open();
-  if (process.platform === 'darwin') {
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate([
-        {
-          label: DISPLAY_NAME,
-          submenu: [{ label: `About ${DISPLAY_NAME}`, click: about }, { type: 'separator' }, { role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { role: 'quit' }],
-        },
-        { role: 'editMenu' },
-        { role: 'viewMenu' },
-        { role: 'windowMenu' },
-      ]),
-    );
-    return;
-  }
   Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      { role: 'fileMenu' },
-      { role: 'editMenu' },
-      { role: 'viewMenu' },
-      { role: 'windowMenu' },
-      { label: 'Help', submenu: [{ label: `About ${DISPLAY_NAME}`, click: about }] },
-    ]),
+    Menu.buildFromTemplate(
+      applicationMenuTemplate(currentMainTranslator(), {
+        platform: process.platform,
+        appName: DISPLAY_NAME,
+        onAbout: () => aboutWindow?.open(),
+      }),
+    ),
   );
+}
+
+/** Rebuilds what the app language shows natively; a failure is logged and never reaches the language change. */
+function rebuildNativeMenus(): void {
+  try {
+    installMenu();
+    refreshTray(lastTrayFeed ?? center?.snapshot() ?? EMPTY_FEED);
+  } catch (error) {
+    process.stderr.write(`dev-team-agents: native menus were not rebuilt: ${String(error)}\n`);
+  }
 }
 
 // ── background mode (phase 2) ─────────────────────────────────────────────────
@@ -183,6 +180,12 @@ let center: NotificationCenter | null = null;
 let board: TaskBoard | null = null;
 let graphs: TaskGraphRunner | null = null;
 let workflows: WorkflowSupervisor | null = null;
+/** The run queue (ADR-0094): dropped on quit, read by the quit confirmation. */
+let workflowQueue: WorkflowQueue | null = null;
+/** Set once the user confirmed the quit that lists their runs; the next `before-quit` passes straight through. */
+let quitConfirmed = false;
+/** A quit confirmation is on screen: a second quit request does not stack another. */
+let quitPrompting = false;
 /** Removes unused core versions in the background (ADR-0076). */
 let storeGc: StoreGcScheduler | null = null;
 let aboutWindow: AboutWindow | null = null;
@@ -280,6 +283,26 @@ function quitForReal(): void {
   app.quit();
 }
 
+/**
+ * The quit confirmation (spec S26). Asked only when a run is running, waiting on an approval or queued; confirming stops
+ * the running ones (the CLI is told `app-quit`) and drops the queue, and the other button keeps everything as it was.
+ */
+async function confirmQuit(): Promise<boolean> {
+  const live = workflows?.liveRuns() ?? [];
+  const queued = workflowQueue?.list() ?? [];
+  const spec = quitDialogSpec(live, queued, await mainTranslator());
+  const parent = BrowserWindow.getFocusedWindow() ?? mainWindow;
+  const options = { ...spec, buttons: [...spec.buttons] };
+  const { response } = parent !== null && !parent.isDestroyed() && parent.isVisible()
+    ? await dialog.showMessageBox(parent, options)
+    : await dialog.showMessageBox(options);
+  return response === 0;
+}
+
+function hasRunsToLose(): boolean {
+  return (workflows?.liveRuns().length ?? 0) > 0 || (workflowQueue?.size() ?? 0) > 0;
+}
+
 function disposeForQuit(): void {
   center?.dispose();
   board?.dispose();
@@ -298,35 +321,26 @@ function aboutLink(kind: AboutLinkKind): string | null {
   return parsed.pathname === base || /^\/Dev-Toolbelt\/dev-team-agents\/releases\/tag\/app-v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(parsed.pathname) ? parsed.toString() : null;
 }
 
+const EMPTY_FEED: NotificationFeed = { status: 'starting', detail: null, items: [], unread: 0, paused: false };
+/** The feed the tray last showed, so a language change can redraw it without waiting for a new one. */
+let lastTrayFeed: NotificationFeed | null = null;
+
 function refreshTray(feed: NotificationFeed): void {
+  lastTrayFeed = feed;
   if (tray === null) return;
-  tray.setToolTip(trayTooltip(DISPLAY_NAME, feed.unread, feed.paused));
+  const t = currentMainTranslator();
+  tray.setToolTip(trayTooltip(DISPLAY_NAME, feed.unread, feed.paused, t));
   if (process.platform === 'darwin') tray.setTitle(trayTitle(feed.unread));
-  const recent = feed.items.slice(0, 5);
   tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: `Open ${DISPLAY_NAME}`, click: () => showWindow() },
-      { type: 'separator' },
-      {
-        label: 'Recent notifications',
-        enabled: recent.length > 0,
-        submenu:
-          recent.length > 0
-            ? recent.map((item) => ({
-                label: `${item.projectName}: ${item.message}`.slice(0, 80),
-                click: () => showWindow(item.projectId),
-              }))
-            : [{ label: 'None yet', enabled: false }],
-      },
-      {
-        label: 'Pause notifications',
-        type: 'checkbox',
-        checked: feed.paused,
-        click: (menuItem) => center?.setPaused(menuItem.checked),
-      },
-      { type: 'separator' },
-      { label: `Quit ${DISPLAY_NAME}`, click: quitForReal },
-    ]),
+    Menu.buildFromTemplate(
+      trayMenuTemplate(t, feed, {
+        appName: DISPLAY_NAME,
+        onOpen: () => showWindow(),
+        onOpenProject: (projectId) => showWindow(projectId),
+        onPause: (paused) => center?.setPaused(paused),
+        onQuit: quitForReal,
+      }),
+    ),
   );
 }
 
@@ -341,7 +355,7 @@ function createTray(): void {
     // macOS opens the menu on click by convention; Windows shows the app.
     if (process.platform !== 'darwin') showWindow();
   });
-  refreshTray(center?.snapshot() ?? { status: 'starting', detail: null, items: [], unread: 0, paused: false });
+  refreshTray(center?.snapshot() ?? EMPTY_FEED);
 }
 
 function showNative(notice: NativeNotice): void {
@@ -364,7 +378,7 @@ function showNative(notice: NativeNotice): void {
 async function currentBackgroundSettings(): Promise<BackgroundSettings> {
   const chosen = (await readSettings(app.getPath('userData'))).openAtLogin;
   const os = app.getLoginItemSettings(loginItemOptions(process.platform));
-  return loginItemState(chosen, os, process.platform, app.isPackaged);
+  return loginItemState(chosen, os, process.platform, app.isPackaged, await mainTranslator());
 }
 
 async function setOpenAtLogin(enabled: boolean): Promise<BackgroundSettings> {
@@ -487,12 +501,39 @@ if (!primaryInstance) {
     if (app.isReady()) showWindow();
   });
   app.on('before-quit', (event) => {
+    // A quit that would end runs or drop the queue is asked about first. An update the user chose to install is not: it
+    // is its own decision and stops the runs itself below. The prompt resolves into a second quit with the answer kept.
+    if (!quitConfirmed && !updateInstallRequested && hasRunsToLose()) {
+      event.preventDefault();
+      if (quitPrompting) return;
+      quitPrompting = true;
+      void confirmQuit()
+        .then((confirmed) => {
+          if (confirmed) {
+            quitConfirmed = true;
+            quitForReal();
+            return;
+          }
+          quitting = false;
+          showWindow();
+        })
+        .catch(() => {
+          quitting = false;
+        })
+        .finally(() => {
+          quitPrompting = false;
+        });
+      return;
+    }
     quitting = true;
     if (updateInstallRequested) {
       updateInstallRequested = false;
       event.preventDefault();
       void installAfterSafeShutdown({
-        stopWorkflows: () => workflows?.stopAll(),
+        stopWorkflows: () => {
+          workflows?.stopAll();
+          workflowQueue?.dropAll();
+        },
         terminateCancellable: terminateInFlight,
         hasPendingWrites,
         settleWrites: () => settleInFlight(WRITE_SETTLE_MS),
@@ -508,8 +549,10 @@ if (!primaryInstance) {
       return;
     }
     disposeForQuit();
-    // Closes each run's stdin; the CLI ends the provider child and the run as `stdin-closed`.
+    // Writes `app-quit` and closes each run's stdin; the CLI ends the provider child and the run as `stdin-closed`.
     workflows?.stopAll();
+    // Nothing waiting survives the quit (ADR-0094 section 16): a restored run would start against a project that may have changed.
+    workflowQueue?.dropAll();
     storeGc?.stop();
     // Only cancellable plugin runs are ended; a write (bind, upgrade, prefs, skills...) is
     // never killed mid-write. Quit is held for up to WRITE_SETTLE_MS while writes finish,
@@ -580,6 +623,7 @@ function onReady(): void {
     indexUrl: DEV_SERVER === null ? ABOUT_TARGET.indexUrl : new URL('/about.html', DEV_SERVER).toString(),
     packaged: app.isPackaged,
     check: () => appUpdater!.check(),
+    translate: currentMainTranslator,
   });
   appUpdater.subscribe((state) => {
     aboutWindow?.send(state);
@@ -638,6 +682,7 @@ function onReady(): void {
   });
 
   center = new NotificationCenter({
+    translate: currentMainTranslator,
     startStream: async (handlers) => {
       const ctx = await ipc.context();
       return ctx === null ? null : watchNotifications(ctx, handlers);
@@ -681,7 +726,7 @@ function onReady(): void {
         return {
           ok: false,
           kind: 'unavailable',
-          message: 'No devteam CLI was found.',
+          message: (await mainTranslator())('dialog.board.graphNoCli'),
           exitCode: null,
           command: 'devteam tasks list',
           durationMs: 0,
@@ -723,12 +768,12 @@ function onReady(): void {
     trustedHandler(RENDERER_TARGET, async (_event, raw: unknown) => {
       const request = parseProjectMetricsRequest(raw);
       if (request === 'project') {
-        return { ok: false, kind: 'usage', message: 'That project id is not valid.', exitCode: null, command: 'devteam insights report', durationMs: 0 };
+        return { ok: false, kind: 'usage', message: (await mainTranslator())('dialog.board.projectIdInvalid'), exitCode: null, command: 'devteam insights report', durationMs: 0 };
       }
-      if (request === 'range') return { ok: false, kind: 'usage', message: 'The trend dates are not valid.', exitCode: null, command: 'devteam insights report', durationMs: 0 };
+      if (request === 'range') return { ok: false, kind: 'usage', message: (await mainTranslator())('dialog.insights.rangeInvalid'), exitCode: null, command: 'devteam insights report', durationMs: 0 };
       const ctx = await ipc.context();
       return ctx === null
-        ? { ok: false, kind: 'unavailable', message: 'No devteam CLI was found.', exitCode: null, command: 'devteam insights report', durationMs: 0 }
+        ? { ok: false, kind: 'unavailable', message: (await mainTranslator())('dialog.board.graphNoCli'), exitCode: null, command: 'devteam insights report', durationMs: 0 }
         : projectMetrics(ctx, request.projectId, request.range);
     }),
   );
@@ -764,6 +809,8 @@ function onReady(): void {
     },
     notify: showNative,
     showWindow: () => showWindow(),
+    // The next queued run of that project starts from here (the queue is built just below, with the workflow IPC).
+    onEnded: (projectPath) => workflowQueue?.kick(projectPath),
     log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
   });
   workflows = supervisor;
@@ -776,11 +823,16 @@ function onReady(): void {
     log,
   });
   storeGc.start();
-  registerWorkflowIpc({
+  const workflowHandlers = registerWorkflowIpc({
     trustedRenderer: RENDERER_TARGET,
     context: () => ipc.context(),
     gatedContext: (command) => ipc.gatedContext(command),
     supervisor,
+    emitQueue: (entries) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send(CHANNELS.workflowQueue, entries);
+      }
+    },
     showOpenDialog: (options) => {
       const parent = BrowserWindow.getFocusedWindow();
       const request = {
@@ -807,8 +859,24 @@ function onReady(): void {
     writeClipboard: (text) => clipboard.writeText(text),
     log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
   });
+  workflowQueue = workflowHandlers.queue;
 
-  registerAppLanguageIpc({ trustedRenderer: RENDERER_TARGET, trustedAboutRenderer: ABOUT_TARGET, userDataDir: app.getPath('userData') });
+  registerAppLanguageIpc({
+    trustedRenderer: RENDERER_TARGET,
+    trustedAboutRenderer: ABOUT_TARGET,
+    userDataDir: app.getPath('userData'),
+    onLanguageChanged: () => {
+      center?.refreshLanguage();
+      rebuildNativeMenus();
+      aboutWindow?.retitle();
+    },
+  });
+  // The menus above were built before the saved language was read; draw them again once it is known.
+  mainTranslator()
+    .then(rebuildNativeMenus)
+    .catch((error: unknown) => {
+      process.stderr.write(`dev-team-agents: the main-process language was not read at start: ${String(error)}\n`);
+    });
 
   registerNotificationIpc({
     trustedRenderer: RENDERER_TARGET,

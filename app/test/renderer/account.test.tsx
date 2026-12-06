@@ -20,7 +20,7 @@ import { AccountGate } from '../../src/renderer/account/AccountGate.js';
 import { Profile } from '../../src/renderer/account/Profile.js';
 import { SignIn } from '../../src/renderer/account/SignIn.js';
 import { authProfile, authState, blockedState, cliResolutionNotFound, deferred, fail, fakeBridge, installBridge, ok, signedOutState } from './support.js';
-import type { AuthState, DevteamBridge } from '../../src/shared/api.js';
+import type { AuthState, DevteamBridge, WorkflowQueueEntry } from '../../src/shared/api.js';
 
 afterEach(() => {
   cleanup();
@@ -28,6 +28,7 @@ afterEach(() => {
 });
 
 const GOOD_CODE = '12345678';
+const TOAST_HOST = 'section[aria-label*="Notifications"]';
 
 function mountGate(bridge: DevteamBridge) {
   installBridge(bridge);
@@ -42,6 +43,12 @@ function mountGate(bridge: DevteamBridge) {
 
 const checkReturning = (state: AuthState) =>
   vi.fn(() => Promise.resolve(ok(state, { outcome: state.entitled ? 'success' : 'findings' })));
+
+/**
+ * The Account page is drawn after the tabs, which stay mounted (the Board among them, hidden by CSS
+ * that jsdom does not apply) and carry their own way back: the page's is the last one in the tree.
+ */
+const accountBack = () => screen.getAllByRole('button', { name: /back to projects/i }).at(-1)!;
 
 describe('the gate', () => {
   it('shows nothing of the app until the first answer', async () => {
@@ -1057,8 +1064,8 @@ describe('the shell', () => {
     await user.click(avatar);
     expect(await screen.findByRole('heading', { level: 2, name: 'Ana Souza' })).toBeInTheDocument();
     expect(screen.queryByRole('tab', { name: 'Account' })).not.toBeInTheDocument();
-    expect(screen.getByRole('navigation', { name: 'Back' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /back to projects/i }));
+    expect(screen.getAllByRole('navigation', { name: 'Back' }).at(-1)).toBeInTheDocument();
+    await user.click(accountBack());
     expect(screen.queryByRole('heading', { level: 2, name: 'Ana Souza' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Projects' })).toBeInTheDocument();
   });
@@ -1067,10 +1074,13 @@ describe('the shell', () => {
     installBridge(fakeBridge());
     const user = userEvent.setup();
     render(<App />);
-    await user.click(await screen.findByRole('tab', { name: 'Board' }));
+    await screen.findByRole('tab', { name: 'Projects' });
+    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Board' }));
     await user.click(await screen.findByRole('button', { name: /account: ana souza/i }));
     await user.click(await screen.findByRole('button', { name: /back to board/i }));
-    expect(screen.getByRole('tab', { name: 'Board', selected: true })).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Menu' }));
+    expect(await screen.findByRole('menuitem', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
   });
 
   it('opening the Account page focuses its heading, and Back focuses the avatar', async () => {
@@ -1081,8 +1091,108 @@ describe('the shell', () => {
     await user.click(avatar);
     const heading = await screen.findByRole('heading', { level: 2, name: 'Ana Souza' });
     await waitFor(() => expect(heading).toHaveFocus());
-    await user.click(screen.getByRole('button', { name: /back to projects/i }));
+    await user.click(accountBack());
     await waitFor(() => expect(screen.getByRole('button', { name: /account: ana souza/i })).toHaveFocus());
+  });
+
+  it.each([
+    ['signed out', fakeBridge({ authCheck: checkReturning(signedOutState({ gate_mode: 'enforce' })) })],
+    ['blocked', fakeBridge({ authCheck: checkReturning(blockedState('trial_expired', { gate_mode: 'enforce' })) })],
+    ['still resolving the CLI', fakeBridge({ resolveCli: vi.fn(() => new Promise<never>(() => undefined)) })],
+    ['with no CLI found', fakeBridge({ resolveCli: vi.fn(() => Promise.resolve(cliResolutionNotFound())) })],
+  ] as const)('the run center asks the CLI for nothing while the app is %s', async (_name, bridge) => {
+    installBridge(bridge);
+    render(<App />);
+    await waitFor(() => expect(document.querySelector(TOAST_HOST)).not.toBeNull());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByRole('tab', { name: 'Projects' })).not.toBeInTheDocument();
+    expect(bridge.workflowList).not.toHaveBeenCalled();
+    expect(bridge.workflowQueueList).not.toHaveBeenCalled();
+    expect(bridge.workflowHistory).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the CLI is resolving', () => fakeBridge({ resolveCli: vi.fn(() => new Promise<never>(() => undefined)) })],
+    ['no CLI is found', () => fakeBridge({ resolveCli: vi.fn(() => Promise.resolve(cliResolutionNotFound())) })],
+    ['the account is signed out', () => fakeBridge({ authCheck: checkReturning(signedOutState({ gate_mode: 'enforce' })) })],
+    ['the account is blocked', () => fakeBridge({ authCheck: checkReturning(blockedState('banned', { gate_mode: 'enforce' })) })],
+    ['the account is entitled', () => fakeBridge()],
+  ] as const)('shows exactly one toaster host while %s', async (_name, make) => {
+    installBridge(make());
+    render(<App />);
+    await waitFor(() => expect(document.querySelectorAll(TOAST_HOST).length).toBeGreaterThan(0));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(document.querySelectorAll(TOAST_HOST)).toHaveLength(1);
+  });
+
+  it('a failed background re-check keeps the entitled view, so the run center keeps its runs', async () => {
+    let pushQueue: (entries: readonly WorkflowQueueEntry[]) => void = () => undefined;
+    const authCheck = vi
+      .fn()
+      .mockResolvedValueOnce(ok(authState(), { outcome: 'success' }))
+      .mockResolvedValue(fail('boom', { reason: 'not_configured' }));
+    installBridge(
+      fakeBridge({
+        authCheck,
+        onWorkflowQueue: vi.fn((listener: (entries: readonly WorkflowQueueEntry[]) => void) => {
+          pushQueue = listener;
+          return () => undefined;
+        }),
+      }),
+    );
+    render(<App />);
+    await screen.findByRole('tab', { name: 'Projects' });
+    act(() =>
+      pushQueue([
+        {
+          id: 'q1',
+          workflow: 'logo-kit',
+          projectPath: '/work/acme',
+          projectId: 'p1',
+          label: 'Logo Kit · a.png',
+          provider: 'claude',
+          enqueuedAt: Date.now(),
+          position: 1,
+          state: 'queued',
+          blocker: { label: 'Design System · a.png', external: false },
+          problem: null,
+        },
+      ]),
+    );
+    expect(await screen.findByRole('button', { name: /^Runs:/ })).toBeInTheDocument();
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + FOCUS_RECHECK_MS + 1);
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(authCheck).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('heading', { name: /could not be checked/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Runs:/ })).toBeInTheDocument();
+  });
+
+  it('the run center mounts and asks the CLI once the account is let through', async () => {
+    const authCheck = vi
+      .fn()
+      .mockResolvedValueOnce(ok(signedOutState({ gate_mode: 'enforce' }), { outcome: 'findings' }))
+      .mockResolvedValue(ok(authState({ gate_mode: 'enforce' })));
+    const bridge = fakeBridge({
+      authCheck,
+      authOtpStart: vi.fn(() => Promise.resolve(ok({ sent: true }))),
+      authOtpVerify: vi.fn(() => Promise.resolve(ok(authState({ gate_mode: 'enforce' })))),
+    });
+    installBridge(bridge);
+    const user = userEvent.setup();
+    render(<App />);
+    await user.type(await screen.findByLabelText(/email address/i), 'ana@example.com');
+    await user.click(screen.getByRole('button', { name: /send me a code/i }));
+    expect(bridge.workflowList).not.toHaveBeenCalled();
+    await user.type(await screen.findByLabelText(/^code/i), GOOD_CODE);
+    await user.click(screen.getByRole('button', { name: /^sign in$/i }));
+    expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
+    await waitFor(() => expect(bridge.workflowList).toHaveBeenCalled());
+    await waitFor(() => expect(bridge.workflowQueueList).toHaveBeenCalled());
   });
 
   it('the Account page does not survive a sign-out: signing in again lands on the tabs', async () => {
@@ -1108,7 +1218,8 @@ describe('the shell', () => {
     await user.type(await screen.findByLabelText(/^code/i), GOOD_CODE);
     await user.click(screen.getByRole('button', { name: /^sign in$/i }));
     expect(await screen.findByRole('tab', { name: 'Projects' })).toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'Back' })).not.toBeInTheDocument();
+    // The Account page is gone; its heading is what names it (the Board's own way back stays mounted).
+    expect(screen.queryByRole('heading', { level: 2, name: 'Ana Souza' })).not.toBeInTheDocument();
   });
 
   it('shows no notification bell and no account button before the account is entitled', async () => {
@@ -1134,7 +1245,7 @@ describe('the shell', () => {
     expect(await screen.findByText('Name saved.')).toBeInTheDocument();
     await waitFor(() => expect(authCheck).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('heading', { name: /could not be checked/i })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /back to projects/i }));
+    await user.click(accountBack());
     expect(screen.getByRole('tab', { name: 'Projects' })).toBeInTheDocument();
   });
 

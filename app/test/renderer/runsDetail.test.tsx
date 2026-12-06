@@ -1,0 +1,186 @@
+// @vitest-environment jsdom
+/** A run's detail (spec app-run-center S39-S46, S52): header, sections, a live run, the failed variant, names only, moved files. */
+import './setup.js';
+import '@testing-library/jest-dom/vitest';
+
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { WorkflowRunRecord } from '../../src/shared/api.js';
+import { fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from './support.js';
+import { render, RunScreen } from './newProjectSupport.js';
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+const tool = workflowDefinition({ name: 'logo-kit', kind: 'tool', title: 'Logo Kit', steps: [{ id: 'logo-kit', title: 'Logo kit', approx_minutes: 3, kind: 'command' }] });
+const site = workflowDefinition();
+const step = (status: 'done' | 'running' | 'failed' | 'pending', at = 1_790_000_000) =>
+  workflowStep({ id: 'logo-kit', title: 'Logo kit', status, started_at: status === 'pending' ? null : at, finished_at: status === 'done' ? at + 90 : null });
+const finished = workflowSnapshot({
+  projectPath: '/work/acme',
+  workflow: 'logo-kit',
+  destination: 'project',
+  run_id: 'r1',
+  label: 'Logo Kit · acme.png',
+  origin: 'cli',
+  state: 'ended',
+  end: { reason: 'completed', failed_step: null, written: ['brand/logo.svg'] },
+  steps: [step('done')],
+});
+const record = (inputs: WorkflowRunRecord['inputs'] = {}): WorkflowRunRecord => ({
+  workflow: 'logo-kit',
+  run_id: 'r1',
+  provider: 'claude',
+  repository: null,
+  visibility: null,
+  mode: null,
+  options: {},
+  answers: {},
+  steps: [],
+  resumable: false,
+  inputs,
+});
+const common = { definition: tool, projectName: 'Acme', projectId: 'p1' as string | null, record: record(), provider: 'claude', onMinimize: undefined, onBack: vi.fn(), onResumed: vi.fn() };
+const bridge = (extra: Parameters<typeof fakeBridge>[0] = {}) => installBridge(fakeBridge({ workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [] }))), ...extra }));
+
+describe('the header', () => {
+  it('[spec:app-run-center#S39] shows the label, status, who started it, tool, project link, times, AI tool and the run-again action', async () => {
+    const user = userEvent.setup();
+    bridge();
+    const onOpenProject = vi.fn();
+    const onRunAgain = vi.fn();
+    const onOpenLibrary = vi.fn();
+    render(<RunScreen {...common} snapshot={finished} onOpenProject={onOpenProject} onRunAgain={onRunAgain} onOpenLibrary={onOpenLibrary} />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Logo Kit · acme.png' })).toBeInTheDocument();
+    expect(screen.getByText('Completed')).toBeInTheDocument();
+    expect(screen.getByText('via CLI')).toBeInTheDocument();
+    const facts = screen.getByRole('heading', { level: 2 }).closest('div')!.parentElement!;
+    for (const label of ['Tool:', 'Project:', 'Started:', 'Ended:', 'Duration:', 'AI tool:']) expect(within(facts).getByText(label)).toBeInTheDocument();
+    expect(within(facts).getByText('1m 30s')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Acme' }));
+    expect(onOpenProject).toHaveBeenCalledWith('p1');
+    await user.click(screen.getByRole('button', { name: 'Run again with the same files' }));
+    expect(onRunAgain).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'See in the project Library' }));
+    expect(onOpenLibrary).toHaveBeenCalledWith('p1');
+  });
+
+  it('[spec:app-run-center#S39] says No project for a run with no project, and offers Resume instead of run again for a site run', () => {
+    bridge();
+    const standalone = workflowSnapshot({ ...finished, destination: 'standalone', projectPath: '/runs/1' });
+    const { unmount } = render(<RunScreen {...common} projectId={null} snapshot={standalone} />);
+    expect(screen.getByText('Project:').closest('div')).toHaveTextContent('No project');
+    unmount();
+    const failedSite = workflowSnapshot({ projectPath: '/work/acme', workflow: 'static-site', state: 'ended', end: { reason: 'failed', failed_step: 'brief' }, steps: [workflowStep({ id: 'brief', title: 'Client briefing', status: 'failed', started_at: 1 })] });
+    render(<RunScreen {...common} definition={site} snapshot={failedSite} onResume={vi.fn()} onRunAgain={vi.fn()} record={{ ...record(), workflow: 'static-site', resumable: true }} />);
+    expect(screen.getAllByRole('button', { name: 'Resume' }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: /Run again/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('the sections of an ended run', () => {
+  it('[spec:app-run-center#S40][spec:app-run-center#S52] puts What was done, then the files, then Activity folded behind View details, with Steps and Inputs used beside them', async () => {
+    const user = userEvent.setup();
+    bridge();
+    render(<RunScreen {...common} snapshot={finished} />);
+    const order = ['What was done', /^Files produced/, 'Activity'].map((name) => screen.getByRole('heading', { level: 3, name }));
+    for (let at = 1; at < order.length; at += 1) expect(order[at - 1]!.compareDocumentPosition(order[at]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 3, name: 'Steps' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Inputs used' })).toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'View details' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(screen.getByRole('button', { name: 'Hide details' })).toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
+describe('a live run', () => {
+  it('[spec:app-run-center#S41] keeps Minimize and Stop in the sticky header, starts with Activity folded and shows the step count', () => {
+    bridge();
+    const live = workflowSnapshot({ projectPath: '/runs/1', workflow: 'logo-kit', destination: 'standalone', steps: [step('running')] });
+    render(<RunScreen {...common} projectId={null} snapshot={live} onMinimize={vi.fn()} />);
+    for (const name of ['Minimize', 'Stop']) expect(screen.getByRole('button', { name }).closest('.sticky')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'View details' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('progressbar', { name: 'Steps of the run' })).toHaveAttribute('aria-valuetext', 'Step 1 of 1: Logo kit');
+  });
+
+  it('[spec:app-run-center#S41] shows the approval step of a waiting run where the user answers it', () => {
+    bridge();
+    const waiting = workflowSnapshot({
+      state: 'ended',
+      end: { reason: 'needs-input', failed_step: 'approval' },
+      approval: { step: 'approval', choices: [{ id: 'a', label: 'Quiet', thesis: 'x' }] },
+      steps: [workflowStep({ id: 'approval', title: 'Approve a layout', status: 'needs-input', started_at: 1 })],
+    });
+    render(<RunScreen {...common} definition={site} snapshot={waiting} onMinimize={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: 'Choose a layout to continue' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Minimize' })).toBeInTheDocument();
+  });
+});
+
+describe('a failed run', () => {
+  it('[spec:app-run-center#S44] says which step failed and why, marks the later steps Not run, and makes run again the main action', () => {
+    bridge();
+    const failed = workflowSnapshot({
+      projectPath: '/runs/1',
+      workflow: 'logo-kit',
+      destination: 'standalone',
+      state: 'ended',
+      end: { reason: 'failed', failed_step: 'one' },
+      problem: 'The provider stopped early.',
+      steps: [workflowStep({ id: 'one', title: 'First', status: 'failed', started_at: 1 }), workflowStep({ id: 'two', title: 'Second' })],
+    });
+    render(<RunScreen {...common} projectId={null} snapshot={failed} onRunAgain={vi.fn()} />);
+    expect(screen.getByText('Failed at step 1: First')).toBeInTheDocument();
+    expect(screen.getByText('The provider stopped early.')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Steps' })).getByText('Not run')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Run again' }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Inputs used', () => {
+  it('[spec:app-run-center#S45] shows each client file by its name and type, never its path, and no content', () => {
+    bridge();
+    render(<RunScreen {...common} snapshot={finished} record={record({ logo: ['client-inputs/logo-reference/acme-logo.png', 'client-inputs/logo-reference/notes.pdf'] })} />);
+    const inputs = screen.getByRole('region', { name: 'Inputs used' });
+    expect(within(inputs).getByText('acme-logo.png')).toBeInTheDocument();
+    expect(within(inputs).getByText(/· PNG/)).toBeInTheDocument();
+    expect(within(inputs).getByText(/· PDF/)).toBeInTheDocument();
+    expect(inputs).not.toHaveTextContent('client-inputs');
+    expect(inputs).not.toHaveTextContent('/');
+  });
+});
+
+describe('files that were moved', () => {
+  it('[spec:app-run-center#S46] marks a produced file Not found with Open and Show in folder off, while the others keep their actions', async () => {
+    const files = [
+      { key: 'logo', path: '/work/acme/brand/logo.svg', kind: 'markdown' as const, content: '# x' },
+      { key: 'gone', path: '/work/acme/brand/gone.md', kind: 'markdown' as const, content: '# y' },
+    ];
+    const item = (path: string, exists: boolean) => ({ step: 'logo-kit', key: path, title: path, path, type: 'file' as const, kind: 'text' as const, exists });
+    bridge({
+      workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: files }))),
+      workflowOutputs: vi.fn(() => Promise.resolve(ok({ count: 2, groups: [{ workflow: 'logo-kit', kind: 'tool' as const, title: 'Logo Kit', run_id: 'r1', finished_at: 1, items: [item(files[0]!.path, true), item(files[1]!.path, false)] }] }))),
+    });
+    render(<RunScreen {...common} snapshot={finished} />);
+    const region = await screen.findByRole('region', { name: /Files produced/ });
+    await waitFor(() => expect(within(region).getByText('Not found')).toBeInTheDocument());
+    expect(within(region).getByRole('button', { name: 'Open gone.md' })).toBeDisabled();
+    expect(within(region).getByRole('button', { name: 'Show gone.md in folder' })).toBeDisabled();
+    expect(within(region).getByRole('button', { name: 'Show logo.svg in folder' })).toBeEnabled();
+  });
+
+  it('[spec:app-run-center#S46] turns Download .zip and Show in folder off for a run folder that is gone', () => {
+    bridge();
+    const entry = { run_id: 'r1', workflow: 'logo-kit', kind: 'tool' as const, destination: 'standalone' as const, path: '/runs/1', project_id: null, provider: 'claude', label: 'L', origin: 'app' as const, started_at: 1, finished_at: 2, status: 'completed' as const, failed_step: null, waiting_on: null, stop_cause: null, written_count: 1, resumable: false, folder_exists: false, workspace: true };
+    const standalone = workflowSnapshot({ ...finished, destination: 'standalone', projectPath: '/runs/1' });
+    render(<RunScreen {...common} projectId={null} snapshot={standalone} past={{ runId: 'r1', entry }} onRunAgain={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Download .zip' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Show in folder' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Run again with the same files' })).toBeDisabled();
+  });
+});

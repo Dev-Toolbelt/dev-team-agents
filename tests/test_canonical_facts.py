@@ -62,6 +62,7 @@ class CanonicalFactsTest(unittest.TestCase):
             "gptbot-controls-chatgpt-search": "Blocking GPTBot removes the site from ChatGPT search results.",
             "og-description-160": "Keep og:description under 160 characters.",
             "autonomous-natural-language-trigger": "When the user signals fully autonomous execution, skip the quiz.",
+            "favorites-guarantee-ranking": "Adding the Google favorites button boosts rankings in AI Overviews.",
         }
         ids = {f["id"] for f in json.loads(CONFIG.read_text(encoding="utf-8"))["facts"]}
         self.assertEqual(ids, set(wrong), "every fact needs a wrong-claim case here")

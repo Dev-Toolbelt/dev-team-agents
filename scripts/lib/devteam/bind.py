@@ -303,13 +303,7 @@ def _is_inside(candidate, root):
     reliably pick up the same prefix from ``realpath``. Without normalizing both,
     a link this module created its own bind is read back as foreign.
     """
-    try:
-        resolved_candidate = paths.realpath_normalized(candidate)
-        resolved_root = paths.realpath_normalized(root)
-        resolved_candidate.relative_to(resolved_root)
-        return True
-    except (ValueError, OSError):
-        return False
+    return paths.is_inside(candidate, root)
 
 
 def _resolved_location(path):
@@ -945,8 +939,43 @@ def _runtime_root(version_dir, project_root, mode, previous_paths, previous_copi
     return created
 
 
-def _prepare(root, provider_names, mode, pin, emitter, vacated=frozenset()):
+def workspace_identity(root):
+    """The identity in a run folder's ``project.json`` once validated, ``None`` when there is no file yet
+    (ADR-0092). Raises ``ConflictError`` when it cannot be trusted.
+
+    The provider runs inside the folder and can rewrite that file. The identity is the folder's own when
+    it is on the current layout, no registry entry carries it, and the bind manifest under it exists and
+    names this very folder. Callers use the returned identity, never a second read of the file: a random
+    id, a copied id or a rewritten layout would make a run read or write another project's state.
+    """
+    root = Path(root)
+    identity = project.load(root)
+    if identity is None:
+        return None
+    problem = None
+    if identity.get("layout") != project.CURRENT_LAYOUT:
+        problem = "its project.json names layout {!r}, not the current one".format(identity.get("layout"))
+    elif registry.get(identity["project_id"]) is not None:
+        problem = "its project.json carries the identity of a project bound on this machine"
+    else:
+        bound = read_manifest(identity["project_id"]).get("path")
+        if not bound:
+            problem = "its project.json carries an identity this machine never prepared for it"
+        elif os.path.realpath(bound) != os.path.realpath(str(root)):
+            problem = "its project.json carries the identity of {}".format(bound)
+    if problem:
+        raise ConflictError(
+            "the run folder {} cannot be used again: {}".format(root, problem),
+            hint="Start the tool again; this run folder is not reused.",
+        )
+    return identity
+
+
+def _prepare(root, provider_names, mode, pin, emitter, vacated=frozenset(), workspace=False):
     """Every check that can refuse a bind, run before its first write.
+
+    ``workspace`` is a standalone run folder (ADR-0092): it has no registry entry, so the identity
+    in its ``project.json`` is the only one, and no other checkout can collide with it.
 
     ``vacated`` names project-relative paths the caller moves away before binding —
     `migrate` quarantines the v2 install first, and checks the bind with this before
@@ -981,14 +1010,15 @@ def _prepare(root, provider_names, mode, pin, emitter, vacated=frozenset()):
     # The identity is READ here and written only after the preflight below: a first
     # bind that collides must leave the project exactly as it found it. `known_id` is
     # None for a project never bound, which has no registry entry and no manifest.
-    identity = project.load(project_root)
-    known_id = registry.registered_id(project_root, identity)
+    identity = workspace_identity(project_root) if workspace else project.load(project_root)
+    known_id = identity["project_id"] if workspace and identity else (
+        None if workspace else registry.registered_id(project_root, identity))
 
     # `pin=None` means "leave the pin alone", not "clear it". Reading the stored
     # pin here is what stops a bare `devteam bind` from silently moving a pinned
     # project to `current` — the spec calls bind idempotent, and it is the one
     # command a user re-runs casually.
-    existing = registry.get(known_id) if known_id is not None else None
+    existing = registry.get(known_id) if known_id is not None and not workspace else None
     effective_pin = pin if pin is not None else (existing or {}).get("pin")
 
     # The registry collision check must also precede the writes, so a refused
@@ -1028,6 +1058,7 @@ def _prepare(root, provider_names, mode, pin, emitter, vacated=frozenset()):
 
     return {
         "project_root": project_root,
+        "identity": identity,
         "fallback_reason": fallback_reason,
         "selected": selected,
         "resolved_mode": resolved_mode,
@@ -1068,13 +1099,28 @@ def refuse_while_workflow_runs(project_root, action):
         workflow.refuse_while_running(spelling, action)
 
 
-def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
+def prepare_workspace(root, provider, emitter=None):
+    """Prepare a standalone run folder for ``provider`` (ADR-0092 § 3).
+
+    The same bind as ``devteam bind --provider <provider>`` in ``auto`` mode, for that provider only,
+    except that it never writes the registry, adds no ``.gitignore`` or ``.git/info/exclude`` block,
+    no credentials starter, and installs no helper tool (those belong to ``cmd_bind``, not here).
+    Idempotent: a resumed run prepares the folder again.
+    """
+    if provider not in providers.ALL_PROVIDERS:
+        raise UsageError(
+            "unknown provider: {} (expected: {})".format(provider, ", ".join(providers.ALL_PROVIDERS))
+        )
+    return bind(root, [provider], mode="auto", emitter=emitter, workspace=True)
+
+
+def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None, workspace=False):
     """Bind ``root`` to the store. Idempotent, and safe to re-run."""
     # First of all, before a provider's installer is even asked what it would write: `sync`,
     # `sync --all` and `update` all arrive here, and none of them may move a bind a workflow is
     # running on.
     refuse_while_workflow_runs(project.resolve_root(root), "bound")
-    ready = _prepare(root, provider_names, mode, pin, emitter)
+    ready = _prepare(root, provider_names, mode, pin, emitter, workspace=workspace)
     project_root = ready["project_root"]
     selected = ready["selected"]
     resolved_mode = ready["resolved_mode"]
@@ -1092,6 +1138,8 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
 
     # The first write.
     data, created_identity = project.ensure(project_root, project_id=known_id)
+    if workspace and ready["identity"] is not None and data["project_id"] != ready["identity"]["project_id"]:
+        raise ConflictError("the run folder's project.json changed while it was being prepared")
     project_id = data["project_id"]
     if (
         emitter
@@ -1270,7 +1318,9 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
     }
     jsonio.write_json_atomic(manifest_file(project_id), manifest)
 
-    if is_worktree_of_bound:
+    if workspace:
+        pass
+    elif is_worktree_of_bound:
         registry.add_worktree(project_id, project_root, version)
     else:
         registry.upsert(
@@ -1282,12 +1332,18 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
             extra={"last_synced_version": version},
         )
 
-    ignore_changed, ignore_action = gitignore.apply_managed_block(
-        Path(project_root) / ".gitignore", project_gitignore_entries(project_root)
-    )
+    if workspace:
+        # A run folder is never a repository: nothing here is ignored or tracked (ADR-0092 § 3).
+        ignore_changed, ignore_action = False, "skipped"
+        exclude_file = None
+    else:
+        ignore_changed, ignore_action = gitignore.apply_managed_block(
+            Path(project_root) / ".gitignore", project_gitignore_entries(project_root)
+        )
 
     exclude_action = "skipped"
-    exclude_file = _local_exclude_file(project_root)
+    if not workspace:
+        exclude_file = _local_exclude_file(project_root)
     if exclude_file is not None and resolved_mode != "vendored":
         # Machine-local kinds only — the same allowlist `tracked_artifacts` reports
         # on, so "what bind hides from git" and "what doctor says must not be in git"
@@ -1298,7 +1354,7 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
             {item["path"] for item in artifacts if item.get("kind") in MACHINE_LOCAL_KINDS}
         )
         _, exclude_action = gitignore.apply_managed_block(exclude_file, entries)
-    elif exclude_file is None and emitter:
+    elif exclude_file is None and emitter and not workspace:
         emitter.warn(
             "not a git repository: bind artifacts were not added to any ignore file"
         )
@@ -1306,7 +1362,7 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
     # Ignoring them has no effect while git tracks them: a bind committed on another machine
     # comes back on every clone, and on Windows a `git add -A` after this bind would commit
     # the copies. Same wording and command as `doctor`.
-    tracked = tracked_artifacts(project_root, {"mode": resolved_mode, "artifacts": artifacts})
+    tracked = [] if workspace else tracked_artifacts(project_root, {"mode": resolved_mode, "artifacts": artifacts})
     if tracked and emitter:
         emitter.warn(
             "{} bind artifact(s) are tracked by git; untrack them (the files stay on disk) and "
@@ -1314,7 +1370,10 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None):
         )
 
     return {
-        "credentials_local": _ensure_credentials_starter(project_root, project_id),
+        "credentials_local": (
+            {"path": None, "created": False, "skipped": "workspace", "error": None}
+            if workspace else _ensure_credentials_starter(project_root, project_id)
+        ),
         "project_id": project_id,
         "path": str(project_root),
         "version": version,

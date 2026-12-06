@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { Bot, ChevronDown, ChevronRight, CircleHelp, Search, UserRound } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Bot, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleHelp, Search, UserRound } from 'lucide-react';
 
-import { filterOutlineTree, ROLE_FAMILY_LABEL, statusTone, type OutlineItem } from '../canvasModel.js';
+import { Button } from '@/components/ui/button';
+import { Hint } from '@/components/ui/tooltip';
+import { filterOutlineTree, ROLE_FAMILY_KEY, statusTone, type OutlineItem } from '../canvasModel.js';
+import { useT } from '../i18n/LanguageProvider.js';
+import type { MessageKey } from '../../shared/i18n/index.js';
 import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
 import { SESSION_STATUS } from './CanvasGroup.js';
 import { ROLE_BG_CLASS, STATUS_ICON, STATUS_TEXT_CLASS } from './CanvasNode.js';
@@ -14,19 +18,38 @@ interface Row {
   readonly position: number;
 }
 
-function flatten(items: readonly OutlineItem[], closed: ReadonlySet<string>): Row[] {
+/** Open state of one item: the default, flipped by a per-item exception, or forced by a selected descendant. */
+type IsOpen = (id: string) => boolean;
+
+function flatten(items: readonly OutlineItem[], isOpen: IsOpen): Row[] {
   const rows: Row[] = [];
   const walk = (list: readonly OutlineItem[], level: number, parent: string | null) => {
     list.forEach((item, index) => {
       rows.push({ item, level, parent, setSize: list.length, position: index + 1 });
-      if (item.children.length > 0 && !closed.has(item.id)) walk(item.children, level + 1, item.id);
+      if (item.children.length > 0 && isOpen(item.id)) walk(item.children, level + 1, item.id);
     });
   };
   walk(items, 1, null);
   return rows;
 }
 
-const KIND_WORD: Readonly<Record<OutlineItem['kind'], string>> = { session: 'Session', turn: 'Turn', node: '' };
+/** Ids of every ancestor of `id`; empty when nothing is selected or it is not in the tree. */
+function ancestorIds(items: readonly OutlineItem[], id: string | null): ReadonlySet<string> {
+  if (id === null) return new Set();
+  const path: string[] = [];
+  const find = (list: readonly OutlineItem[]): boolean => {
+    for (const item of list) {
+      if (item.id === id) return true;
+      path.push(item.id);
+      if (find(item.children)) return true;
+      path.pop();
+    }
+    return false;
+  };
+  return find(items) ? new Set(path) : new Set();
+}
+
+const KIND_WORD: Readonly<Record<OutlineItem['kind'], MessageKey | null>> = { session: 'board.outline.session', turn: 'board.outline.turn', node: null };
 
 /**
  * The canvas as an accessible tree (WAI-ARIA tree pattern, flat markup with `aria-level`): the
@@ -42,12 +65,22 @@ export function CanvasOutline({
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
-  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  const t = useT();
+  // Collapsed by default. Expand/Collapse all set the default and clear the exceptions; a row
+  // toggle flips one item against it, so items that arrive in a live update follow the default.
+  const [defaultOpen, setDefaultOpen] = useState(false);
+  const [exceptions, setExceptions] = useState<ReadonlySet<string>>(() => new Set());
   const [query, setQuery] = useState('');
   const filtering = query.trim() !== '';
   const filteredItems = useMemo(() => filterOutlineTree(items, query), [items, query]);
+  // The selected node's ancestors render open (derived, never stored), so it is always visible.
+  const selectedAncestors = useMemo(() => ancestorIds(items, selectedId), [items, selectedId]);
+  const isOpen = useCallback<IsOpen>(
+    (id) => filtering || selectedAncestors.has(id) || (exceptions.has(id) ? !defaultOpen : defaultOpen),
+    [filtering, selectedAncestors, exceptions, defaultOpen],
+  );
   // Search reveals matching descendants without overwriting the user's saved collapse choices.
-  const rows = useMemo(() => flatten(filteredItems, filtering ? new Set() : closed), [filteredItems, closed, filtering]);
+  const rows = useMemo(() => flatten(filteredItems, isOpen), [filteredItems, isOpen]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const refs = useRef(new Map<string, HTMLLIElement>());
   const moved = useRef(false);
@@ -65,20 +98,25 @@ export function CanvasOutline({
     moved.current = true;
     setFocusedId(id);
   };
-  const setOpen = (id: string, open: boolean) =>
-    setClosed((was) => {
-      if (filtering) return was;
+  const setOpen = (id: string, open: boolean) => {
+    if (filtering || isOpen(id) === open) return;
+    setExceptions((was) => {
       const next = new Set(was);
-      if (open) next.delete(id);
+      if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
+  };
+  const setAll = (open: boolean) => {
+    setDefaultOpen(open);
+    setExceptions(new Set());
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     if (current === undefined) return;
     const at = rows.indexOf(current);
     const hasChildren = current.item.children.length > 0;
-    const open = hasChildren && (filtering || !closed.has(current.item.id));
+    const open = hasChildren && isOpen(current.item.id);
     let handled = true;
     switch (event.key) {
       case 'ArrowDown':
@@ -116,24 +154,37 @@ export function CanvasOutline({
 
   return (
     <div className="flex min-h-0 flex-col">
-      <label className="relative m-2 block shrink-0">
-        <span className="sr-only">Search canvas hierarchy</span>
-        <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search sessions and tasks"
-          className="h-8 w-full rounded-md border bg-background pr-2 pl-7 text-xs outline-hidden placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
-          aria-label="Search canvas hierarchy"
-        />
-      </label>
-      {rows.length === 0 ? <p className="p-3 text-sm text-muted-foreground">No matching sessions or tasks.</p> : <ul role="tree" aria-label="Canvas outline" className="space-y-px px-2 pb-2 text-sm" onKeyDown={onKeyDown}>
+      <div className="m-2 flex shrink-0 items-center gap-1">
+        <label className="relative block min-w-0 flex-1">
+          <span className="sr-only">{t('board.outline.search')}</span>
+          <Search className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t('board.outline.placeholder')}
+            className="h-8 w-full rounded-md border bg-background pr-2 pl-7 text-xs outline-hidden placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            aria-label={t('board.outline.search')}
+          />
+        </label>
+        <Hint content={t('board.outline.expandAll')}>
+          <Button variant="outline" size="icon-sm" aria-label={t('board.outline.expandAll')} onClick={() => setAll(true)}>
+            <ChevronsUpDown aria-hidden="true" />
+          </Button>
+        </Hint>
+        <Hint content={t('board.outline.collapseAll')}>
+          <Button variant="outline" size="icon-sm" aria-label={t('board.outline.collapseAll')} onClick={() => setAll(false)}>
+            <ChevronsDownUp aria-hidden="true" />
+          </Button>
+        </Hint>
+      </div>
+      {rows.length === 0 ? <p className="p-3 text-sm text-muted-foreground">{t('board.outline.none')}</p> : <ul role="tree" aria-label={t('board.outline.tree')} className="space-y-px px-2 pb-2 text-sm" onKeyDown={onKeyDown}>
       {rows.map((row) => {
         const { item } = row;
         const hasChildren = item.children.length > 0;
-        const open = hasChildren && (filtering || !closed.has(item.id));
+        const open = hasChildren && isOpen(item.id);
         const selected = item.id === selectedId;
-        const word = KIND_WORD[item.kind];
+        const wordKey = KIND_WORD[item.kind];
+        const word = wordKey === null ? '' : t(wordKey);
         return (
           <li
             key={item.id}
@@ -187,6 +238,7 @@ export function CanvasOutline({
 }
 
 function OutlineIdentity({ item }: { item: OutlineItem }) {
+  const t = useT();
   if (item.kind === 'session') {
     const status = item.status === null ? null : SESSION_STATUS[item.status as keyof typeof SESSION_STATUS];
     const StatusIcon = status?.icon;
@@ -194,22 +246,23 @@ function OutlineIdentity({ item }: { item: OutlineItem }) {
       <>
         {item.provider !== null ? <ProviderIcon provider={item.provider} decorative /> : null}
         {item.provider !== null ? <span className="sr-only">{providerLabel(item.provider)}</span> : null}
-        {StatusIcon !== undefined && status !== null ? <StatusIcon className={`size-3.5 shrink-0 ${status.text}`} aria-label={status.label} /> : null}
+        {StatusIcon !== undefined && status !== null ? <StatusIcon className={`size-3.5 shrink-0 ${status.text}`} aria-label={t(status.label)} /> : null}
       </>
     );
   }
   if (item.kind === 'turn') {
     const OriginIcon = item.promptOrigin === 'user' ? UserRound : item.promptOrigin === 'model' ? Bot : CircleHelp;
-    const label = item.promptOrigin === 'user' ? 'User prompt' : item.promptOrigin === 'model' ? 'Model prompt' : 'Prompt origin unknown';
+    const label =
+      item.promptOrigin === 'user' ? t('board.group.userPrompt') : item.promptOrigin === 'model' ? t('board.group.modelPrompt') : t('board.group.originUnknown');
     return <OriginIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label={label} />;
   }
-  const tone = statusTone(item.status as Parameters<typeof statusTone>[0]);
+  const tone = statusTone(item.status as Parameters<typeof statusTone>[0], t);
   const StatusIcon = STATUS_ICON[tone.tone];
   const family = item.role ?? 'builtin';
   return (
     <>
       <StatusIcon className={`size-3.5 shrink-0 ${STATUS_TEXT_CLASS[tone.tone]}`} aria-label={tone.label} />
-      <Bot className={`size-3 shrink-0 rounded-sm ${ROLE_BG_CLASS[family]}`} aria-label={ROLE_FAMILY_LABEL[family]} />
+      <Bot className={`size-3 shrink-0 rounded-sm ${ROLE_BG_CLASS[family]}`} aria-label={t(ROLE_FAMILY_KEY[family])} />
     </>
   );
 }

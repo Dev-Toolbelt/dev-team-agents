@@ -6,7 +6,7 @@ import { InstallCliButton } from '../InstallCliButton.js';
 import { useFocusOnMount } from './CopyButton.js';
 import { MachineStep } from './MachineStep.js';
 import { ConfirmStep, DoneStep, FolderStep, StartStep, type Project, type Started } from './ProjectSteps.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import { defaultChoices, type Choices, type StepId } from './model.js';
 import { STEP_ORDER, currentStep, type Facts } from './steps.js';
 
@@ -31,6 +31,7 @@ export function Onboarding({
   onRetry: () => void;
   onFinished: () => void;
 }) {
+  const COPY = useCopy();
   const [machineReady, setMachineReady] = useState(false);
   const [project, setProject] = useState<Project | null>(null);
   const [confirmed, setConfirmed] = useState(false);
@@ -92,6 +93,7 @@ export function Onboarding({
 
 /** Where the person is: an ordered list, the current step marked for assistive technology. */
 function Progress({ current }: { current: StepId | null }) {
+  const COPY = useCopy();
   const at = current === null ? STEP_ORDER.length : STEP_ORDER.indexOf(current);
   return (
     <ol aria-label={COPY.progressLabel} className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -115,6 +117,7 @@ function Progress({ current }: { current: StepId | null }) {
 }
 
 function CliPanel({ onRetry }: { onRetry: () => void }) {
+  const COPY = useCopy();
   const heading = useFocusOnMount<HTMLHeadingElement>();
   return (
     <section aria-labelledby="cli-heading" className="flex flex-col gap-4">

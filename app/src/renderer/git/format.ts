@@ -8,6 +8,19 @@ import type {
   GitWorktree,
 } from '../../shared/api.js';
 import { formatMoment, regionalLocale } from '../i18n/format.js';
+import { getAppLanguageState } from '../i18n/languageStore.js';
+import { createTranslator, type MessageKey, type Translate, type UiLanguage } from '../../shared/i18n/index.js';
+
+/**
+ * A helper that words something takes the translator as its last argument. The default is English, so a caller
+ * that has none (a model test) still gets text; every production caller passes the translator it got from `useT()`.
+ */
+const ENGLISH: Translate = createTranslator('en');
+
+/** `1 file` or `3 files`: a count and its noun live in one pair of keys, never in a pluralised English word. */
+export function counted(t: Translate, one: MessageKey, many: MessageKey, count: number, vars: Readonly<Record<string, string | number>> = {}): string {
+  return t(count === 1 ? one : many, { count, ...vars });
+}
 
 /**
  * Pure presentation rules of the Git tab (docs/development/git-integration-app-tab.md), kept apart from the
@@ -38,19 +51,19 @@ export function sameJson(a: unknown, b: unknown): boolean {
 
 // ── change letters ───────────────────────────────────────────────────────────────
 
-const CHANGE_WORDS: Readonly<Record<string, string>> = {
-  A: 'Added',
-  M: 'Modified',
-  D: 'Deleted',
-  R: 'Renamed',
-  C: 'Copied',
-  T: 'Type changed',
-  U: 'Conflicted',
-  '?': 'Untracked',
+const CHANGE_WORDS: Readonly<Record<string, MessageKey>> = {
+  A: 'git.change.A',
+  M: 'git.change.M',
+  D: 'git.change.D',
+  R: 'git.change.R',
+  C: 'git.change.C',
+  T: 'git.change.T',
+  U: 'git.change.U',
+  '?': 'git.change.untracked',
 };
 
-export function changeWord(letter: string): string {
-  return CHANGE_WORDS[letter] ?? 'Changed';
+export function changeWord(letter: string, t: Translate = ENGLISH): string {
+  return t(CHANGE_WORDS[letter] ?? 'git.change.other');
 }
 
 /** `+a` and `−d` for a file, or `null` when git gave no count (binary, untracked, conflicted). */
@@ -60,10 +73,10 @@ export function formatStat(file: Pick<GitFileChange, 'additions' | 'deletions'>)
 }
 
 /** `4 files · +113 −21` for a commit's file list; the counts skip files git gave none for. */
-export function totalsLine(files: readonly GitFileChange[]): string {
+export function totalsLine(files: readonly GitFileChange[], t: Translate = ENGLISH): string {
   const additions = files.reduce((sum, file) => sum + (file.additions ?? 0), 0);
   const deletions = files.reduce((sum, file) => sum + (file.deletions ?? 0), 0);
-  return `${files.length} file${files.length === 1 ? '' : 's'} · +${additions} ${MINUS}${deletions}`;
+  return counted(t, 'git.totalsOne', 'git.totalsMany', files.length, { additions, deletions });
 }
 
 /** The directory part (with its trailing slash) and the file name, so the name can carry the weight. */
@@ -79,6 +92,11 @@ export function fileLabel(file: Pick<GitFileChange, 'path' | 'orig_path'>): stri
 
 // ── time ─────────────────────────────────────────────────────────────────────────
 
+/** The interface language for a caller that is not a component; a component passes the language it renders in. */
+function storeLanguage(): UiLanguage {
+  return getAppLanguageState()?.resolved ?? 'en';
+}
+
 const RELATIVE_UNITS: readonly (readonly [Intl.RelativeTimeFormatUnit, number])[] = [
   ['year', 31_536_000],
   ['month', 2_592_000],
@@ -88,16 +106,16 @@ const RELATIVE_UNITS: readonly (readonly [Intl.RelativeTimeFormatUnit, number])[
 ];
 
 /** `2 hr. ago`, `yesterday`, `just now`; `—` for a value that is not a date. */
-export function relativeTime(iso: string | null | undefined, now: number = Date.now()): string {
+export function relativeTime(iso: string | null | undefined, now: number = Date.now(), language: UiLanguage = storeLanguage()): string {
   if (iso === null || iso === undefined) return '—';
   const at = Date.parse(iso);
   if (!Number.isFinite(at)) return '—';
   const seconds = Math.round((at - now) / 1000);
   const magnitude = Math.abs(seconds);
-  if (magnitude < 60) return 'just now';
+  if (magnitude < 60) return createTranslator(language)('git.time.now');
   const [unit, size] = RELATIVE_UNITS.find(([, span]) => magnitude >= span) ?? RELATIVE_UNITS[RELATIVE_UNITS.length - 1]!;
-  // Relative time is language, not region: it stays here for the interface-text sprint.
-  return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto', style: 'short' }).format(Math.round(seconds / size), unit);
+  // Relative time is language, not region: it follows the interface language, not the regional format.
+  return new Intl.RelativeTimeFormat(language, { numeric: 'auto', style: 'short' }).format(Math.round(seconds / size), unit);
 }
 
 /** `12:18:04`, the time of a last good read. */
@@ -120,14 +138,14 @@ export function displayPath(path: string, projectName: string): string {
   return path === '.' ? projectName : path;
 }
 
-export function worktreeLabel(worktree: Pick<GitWorktree, 'display_path' | 'main'>, projectName: string): string {
+export function worktreeLabel(worktree: Pick<GitWorktree, 'display_path' | 'main'>, projectName: string, t: Translate = ENGLISH): string {
   const name = displayPath(worktree.display_path, projectName);
-  return worktree.main ? `${name} (main checkout)` : name;
+  return worktree.main ? t('git.worktreeMainLabel', { name }) : name;
 }
 
 /** What the live region says after the viewed worktree changes. */
-export function viewingLabel(worktree: Pick<GitWorktree, 'display_path'>, projectName: string): string {
-  return `Viewing ${displayPath(worktree.display_path, projectName)}`;
+export function viewingLabel(worktree: Pick<GitWorktree, 'display_path'>, projectName: string, t: Translate = ENGLISH): string {
+  return t('git.viewing', { name: displayPath(worktree.display_path, projectName) });
 }
 
 /** `↑2 ↓0`, or `null` when there is no upstream to compare with. */
@@ -154,13 +172,13 @@ export interface ChangeSection {
 }
 
 /** Conflicted first when present, then staged, unstaged and untracked; empty sections are left out. */
-export function changeSections(status: Pick<GitStatus, 'conflicted' | 'staged' | 'unstaged' | 'untracked'>): readonly ChangeSection[] {
-  const count = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
+export function changeSections(status: Pick<GitStatus, 'conflicted' | 'staged' | 'unstaged' | 'untracked'>, t: Translate = ENGLISH): readonly ChangeSection[] {
+  const count = (n: number) => counted(t, 'git.fileCountOne', 'git.fileCountMany', n);
   const all: readonly ChangeSection[] = [
-    { id: 'conflicted', title: 'Conflicted', note: 'resolve these before the merge or rebase can continue', files: status.conflicted },
-    { id: 'staged', title: 'Staged', note: 'in the index', files: status.staged },
-    { id: 'unstaged', title: 'Unstaged', note: 'changed but not staged', files: status.unstaged },
-    { id: 'untracked', title: 'Untracked', note: 'not known to git', files: status.untracked },
+    { id: 'conflicted', title: t('git.section.conflicted'), note: t('git.section.conflictedNote'), files: status.conflicted },
+    { id: 'staged', title: t('git.section.staged'), note: t('git.section.stagedNote'), files: status.staged },
+    { id: 'unstaged', title: t('git.section.unstaged'), note: t('git.section.unstagedNote'), files: status.unstaged },
+    { id: 'untracked', title: t('git.section.untracked'), note: t('git.section.untrackedNote'), files: status.untracked },
   ];
   return all.filter((section) => section.files.length > 0).map((section) => ({ ...section, note: `${count(section.files.length)}, ${section.note}` }));
 }
@@ -177,8 +195,8 @@ export function statusDiffKind(section: ChangeSectionId): 'staged' | 'unstaged' 
   return section === 'staged' ? 'staged' : 'unstaged';
 }
 
-export function operationText(operation: GitOperation): string {
-  return `A ${operation} is in progress in this worktree`;
+export function operationText(operation: GitOperation, t: Translate = ENGLISH): string {
+  return t('git.operationInProgress', { operation });
 }
 
 // ── notices ──────────────────────────────────────────────────────────────────────
@@ -188,42 +206,37 @@ export interface Notice {
   readonly body: string;
 }
 
-const UNAVAILABLE: Readonly<Record<string, Notice>> = {
-  git_missing: { title: 'Git is not installed', body: 'devteam could not find git on this computer. Install git 2.24 or newer, then press Refresh.' },
-  git_too_old: { title: 'Git is too old', body: 'devteam needs git 2.24 or newer to read this repository. Update git, then press Refresh.' },
-  timeout: { title: 'Git did not answer in time', body: 'The repository took too long to read. Press Refresh to try again.' },
-  git_failed: { title: 'Git could not read this repository', body: 'git reported an error reading this repository. Press Refresh to try again.' },
-};
-
-const UNAVAILABLE_FALLBACK: Notice = { title: 'Git is not available', body: 'devteam could not read this repository. Press Refresh to try again.' };
+const UNAVAILABLE_REASONS: ReadonlySet<string> = new Set(['git_missing', 'git_too_old', 'timeout', 'git_failed']);
 
 /** The Alert for an `available: false` body that is not "not a repository" (that one is an empty state). */
-export function unavailableNotice(reason: string | null): Notice {
-  return (reason !== null ? UNAVAILABLE[reason] : undefined) ?? UNAVAILABLE_FALLBACK;
+export function unavailableNotice(reason: string | null, t: Translate = ENGLISH): Notice {
+  const known = reason !== null && UNAVAILABLE_REASONS.has(reason) ? reason : 'fallback';
+  return { title: t(`git.notice.${known}.title` as MessageKey), body: t(`git.notice.${known}.body` as MessageKey) };
 }
 
 export const NOT_A_REPOSITORY = 'not_a_repository';
 
-const PR_NOTICES: Readonly<Record<string, string>> = {
-  no_remote: 'This repository has no origin remote.',
-  no_source: 'Connect the GitHub integration in Integrations, or install and sign in to the GitHub CLI (gh auth login), then press Refresh.',
-  gh_unauthenticated: 'The GitHub CLI is not signed in. Run gh auth login, then press Refresh.',
+const PR_NOTICES: Readonly<Record<string, MessageKey>> = {
+  no_remote: 'git.prNotice.no_remote',
+  no_source: 'git.prNotice.no_source',
+  gh_unauthenticated: 'git.prNotice.gh_unauthenticated',
 };
 
 /** Reasons that mean GitHub itself did not answer; they carry Try again rather than a setup instruction. */
 const PR_RETRY_REASONS: ReadonlySet<string> = new Set(['unreachable', 'rate_limited', 'timeout']);
 
-export function prNotice(reason: string | null, host: string | null = null): { text: string; retry: boolean } {
+export function prNotice(reason: string | null, host: string | null = null, t: Translate = ENGLISH): { text: string; retry: boolean } {
   if (reason === 'not_github') {
-    return { text: `Pull requests are shown for GitHub remotes. origin ${host !== null && host !== '' ? `points at ${host}` : 'does not point at GitHub'}.`, retry: false };
+    return { text: host !== null && host !== '' ? t('git.prNotice.notGithubHost', { host }) : t('git.prNotice.notGithub'), retry: false };
   }
-  if (reason !== null && PR_RETRY_REASONS.has(reason)) return { text: `GitHub did not answer (${reason.replace('_', ' ')}). Try again later.`, retry: true };
-  return { text: (reason !== null ? PR_NOTICES[reason] : undefined) ?? 'Pull requests could not be read for this repository.', retry: false };
+  // The reason code is the CLI's: it is shown as received, with its underscore read as a space.
+  if (reason !== null && PR_RETRY_REASONS.has(reason)) return { text: t('git.prNotice.retry', { reason: reason.replace('_', ' ') }), retry: true };
+  return { text: t((reason !== null ? PR_NOTICES[reason] : undefined) ?? 'git.prNotice.fallback'), retry: false };
 }
 
-export function prSourceLine(source: 'integration' | 'gh' | null, repository: string | null): string {
-  const via = source === 'integration' ? 'via the GitHub integration' : source === 'gh' ? 'via the GitHub CLI' : '';
-  return [repository !== null ? `${repository} on GitHub` : 'GitHub', via].filter((part) => part !== '').join(', ');
+export function prSourceLine(source: 'integration' | 'gh' | null, repository: string | null, t: Translate = ENGLISH): string {
+  const via = source === 'integration' ? t('git.pr.viaIntegration') : source === 'gh' ? t('git.pr.viaCli') : '';
+  return [repository !== null ? t('git.pr.sourceRepo', { repository }) : t('git.pr.sourceGeneric'), via].filter((part) => part !== '').join(', ');
 }
 
 export type PrBadge = 'open' | 'draft' | 'merged' | 'closed';
@@ -239,14 +252,14 @@ export function prBadge(pr: Pick<GitPr, 'state' | 'draft'>): PrBadge {
 export interface RefOption {
   readonly value: string;
   readonly label: string;
-  readonly group: 'Local' | 'Remote';
+  readonly group: 'local' | 'remote';
 }
 
 /** Every ref a log may start from: local names as listed, remote branches as `<remote>/<name>`. */
-export function refOptions(branches: Pick<GitBranches, 'local' | 'remote' | 'current'>): readonly RefOption[] {
+export function refOptions(branches: Pick<GitBranches, 'local' | 'remote' | 'current'>, t: Translate = ENGLISH): readonly RefOption[] {
   return [
-    ...branches.local.map((branch): RefOption => ({ value: branch.name, label: branch.name === branches.current ? `${branch.name} (current)` : branch.name, group: 'Local' })),
-    ...branches.remote.map((branch): RefOption => ({ value: `${branch.remote}/${branch.name}`, label: `${branch.remote}/${branch.name}`, group: 'Remote' })),
+    ...branches.local.map((branch): RefOption => ({ value: branch.name, label: branch.name === branches.current ? t('git.refCurrent', { name: branch.name }) : branch.name, group: 'local' })),
+    ...branches.remote.map((branch): RefOption => ({ value: `${branch.remote}/${branch.name}`, label: `${branch.remote}/${branch.name}`, group: 'remote' })),
   ];
 }
 
@@ -330,40 +343,22 @@ export function normalizeWorktreePath(path: string): string {
   return slashed.length > 1 ? slashed.replace(/\/+$/, '') : slashed;
 }
 
-export function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
+const CLEANUP_REASONS: ReadonlySet<string> = new Set([
+  'merged', 'pr_merged', 'prunable', 'stale', 'no_integration', 'prs_unavailable', 'integration_unavailable', 'pr_list_truncated',
+  'open_pr_base', 'recent_activity', 'filters_present', 'unsafe_name', 'activity_unknown', 'open_prs_unavailable', 'not_absolute',
+  'git_failed', 'timeout',
+]);
 
-const CLEANUP_REASONS: Readonly<Record<string, string>> = {
-  merged: 'merged into the default branch',
-  pr_merged: 'its pull request was merged',
-  prunable: 'its folder is gone',
-  stale: 'merged and idle',
-  no_integration: 'connect GitHub in Integrations to delete remote branches',
-  prs_unavailable: 'pull requests could not be read, so remote branches are not offered',
-  integration_unavailable: 'the GitHub connection could not be used',
-  pr_list_truncated: 'there are too many pull requests to check every remote branch',
-  open_pr_base: 'an open pull request targets it',
-  recent_activity: 'it has recent activity',
-  filters_present: 'its worktree has a partial-clone or sparse-checkout filter',
-  unsafe_name: 'its name is not safe to delete from here',
-  activity_unknown: 'its recent activity could not be read',
-  open_prs_unavailable: 'open pull requests could not be read, so it is kept',
-  not_absolute: 'the worktree path is not absolute',
-  git_failed: 'git could not complete the check',
-  timeout: 'the check timed out',
-};
-
-/** The reason the CLI gave, in words; an unknown code is shown as it came. */
-export function cleanupReasonText(reason: string | null): string {
-  return reason === null ? '' : (CLEANUP_REASONS[reason] ?? reason.replace(/_/g, ' '));
+/** The reason the CLI gave, in words; a code the app has no words for is shown as the CLI sent it. */
+export function cleanupReasonText(reason: string | null, t: Translate = ENGLISH): string {
+  if (reason === null) return '';
+  return CLEANUP_REASONS.has(reason) ? t(`git.cleanup.reason.${reason}` as MessageKey) : reason.replace(/_/g, ' ');
 }
 
 /** `3 branches can be cleaned up`, or `null` when there is nothing to offer. */
-export function cleanupBannerText(kind: 'branches' | 'worktrees', count: number): string | null {
+export function cleanupBannerText(kind: 'branches' | 'worktrees', count: number, t: Translate = ENGLISH): string | null {
   if (count === 0) return null;
-  const noun = kind === 'branches' ? plural(count, 'branch', 'branches') : plural(count, 'worktree', 'worktrees');
-  return `${noun} can be cleaned up`;
+  return kind === 'branches' ? counted(t, 'git.cleanup.bannerBranchOne', 'git.cleanup.bannerBranchMany', count) : counted(t, 'git.cleanup.bannerWorktreeOne', 'git.cleanup.bannerWorktreeMany', count);
 }
 
 /** What the Worktrees table draws for one linked worktree that cannot be cleaned up; `tooltip` is the CLI's detail or the raw reason. */
@@ -372,33 +367,33 @@ export interface WorktreeCleanupBadge {
   readonly tooltip: string | null;
 }
 
-const BLOCKED_LABELS: Readonly<Record<string, string>> = {
-  dirty: 'Uncommitted changes',
-  docker_stack_running: 'Docker stack running',
-  docker_unchecked: 'Docker not checked',
-  locked: 'Locked',
-  no_branch: 'Detached',
+const BLOCKED_LABELS: Readonly<Record<string, MessageKey>> = {
+  dirty: 'git.cleanup.blocked.dirty',
+  docker_stack_running: 'git.cleanup.blocked.docker_stack_running',
+  docker_unchecked: 'git.cleanup.blocked.docker_unchecked',
+  locked: 'git.cleanup.blocked.locked',
+  no_branch: 'git.cleanup.blocked.no_branch',
 };
 
 /**
  * The badge naming why a worktree is kept, or `null` when nothing blocks it (eligible) and for the worktree the
  * CLI runs from (`current`, which is never removed).
  */
-export function worktreeCleanupBadge(status: Pick<GitCleanupWorktreeStatus, 'eligible' | 'reason' | 'detail'>, idleDays: number): WorktreeCleanupBadge | null {
+export function worktreeCleanupBadge(status: Pick<GitCleanupWorktreeStatus, 'eligible' | 'reason' | 'detail'>, idleDays: number, t: Translate = ENGLISH): WorktreeCleanupBadge | null {
   if (status.eligible) return null;
   const reason = status.reason;
   if (reason === 'current') return null;
-  if (reason === 'recent_activity') return { label: `Active in the last ${plural(idleDays, 'day', 'days')}`, tooltip: status.detail };
+  if (reason === 'recent_activity') return { label: counted(t, 'git.cleanup.activeOne', 'git.cleanup.activeMany', idleDays), tooltip: status.detail };
   const known = reason === null ? undefined : BLOCKED_LABELS[reason];
-  if (known !== undefined) return { label: known, tooltip: status.detail };
+  if (known !== undefined) return { label: t(known), tooltip: status.detail };
   const raw = reason === null ? null : reason.replace(/_/g, ' ');
-  return { label: 'Not eligible', tooltip: status.detail !== null && raw !== null ? `${raw}: ${status.detail}` : (status.detail ?? raw) };
+  return { label: t('git.cleanup.notEligible'), tooltip: status.detail !== null && raw !== null ? `${raw}: ${status.detail}` : (status.detail ?? raw) };
 }
 
 /** `Merged`, or `Merged · #123` when the pull request that merged it is known. */
-export function mergedLabel(status: Pick<GitCleanupWorktreeStatus, 'merged' | 'pr'>): string | null {
+export function mergedLabel(status: Pick<GitCleanupWorktreeStatus, 'merged' | 'pr'>, t: Translate = ENGLISH): string | null {
   if (status.merged === null) return null;
-  return status.merged === 'pr_merged' && status.pr !== null ? `Merged · #${status.pr}` : 'Merged';
+  return status.merged === 'pr_merged' && status.pr !== null ? t('git.cleanup.mergedWithPr', { pr: status.pr }) : t('git.cleanup.merged');
 }
 
 /** The cleanup status of each worktree by normalized path; empty for an older CLI. */

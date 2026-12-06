@@ -1,16 +1,16 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { AppLanguageState } from '../../shared/api.js';
-import { createTranslator, type Translate } from '../../shared/i18n/index.js';
+import { APP_LANGUAGE_ENABLED, createTranslator, type Translate } from '../../shared/i18n/index.js';
 import { setAppLanguageState } from './languageStore.js';
 
-/** What a view sees when no provider is mounted: English, with the launch lock on. */
+/** What a view sees when no provider is mounted: English, with the launch lock as shipped. */
 const DEFAULT_STATE: AppLanguageState = {
   choice: 'auto',
   resolved: 'en',
   systemLanguage: '',
   regionalLocale: '',
-  enabled: false,
+  enabled: APP_LANGUAGE_ENABLED,
 };
 
 const LanguageContext = createContext<AppLanguageState | null>(null);

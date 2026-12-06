@@ -66,9 +66,12 @@ and the shapes are written out here in full.
 - A context provider holds the state; `useT(): Translate` and `useAppLanguage(): AppLanguageState` read it
 - `account/strings.ts`'s `currentTranslator()` / `currentLocale()` read `legacyAreaLanguage(state)` instead of `navigator.language`; the agent catalog picks the `agents.json` entry the same way
 
-**Preferences screen** — covers S1, S11, S12
-- The "App" group and its "App language" control render only when `enabled` is `true`
-- The control writes through `setAppLanguage`, never through `devteam prefs`; it is not a row of `FIELDS` in `app/src/renderer/preferences/schema.ts`, and the `language` field there is not changed
+**Settings screen (app-level)** — covers S1, S11, S12 — amended 2026-12-04 (D-020)
+- A navigation item "Settings" is added to `MENU_ITEMS` in `app/src/renderer/App.tsx`, beside Catalog and Global Skills, and opens an app-level Settings screen. Both are reachable with no project open
+- The item, the screen and its "App language" control render only when `enabled` is `true`; while it is `false` the menu is exactly as before (S12)
+- The control is a select of the three `AppLanguageChoice` values. It saves on change through `setAppLanguage` (IPC unchanged); there is no save bar. An `ok: false` answer shows its `message` beside the control and puts the select back to `state.choice`
+- The control is not a row of `FIELDS` in `app/src/renderer/preferences/schema.ts` and never writes through `devteam prefs`. It leaves the project Preferences tab: `app/src/renderer/screens/ProjectSettings.tsx` no longer renders `app/src/renderer/preferences/AppLanguageGroup.tsx`, and that component moves to the Settings screen or is replaced by it
+- Help text, since the two controls are on different screens (S11): the App language help names Conversation language and says it is set in each project's Preferences; the Conversation language help (the `language` field in `schema.ts`) names App language and says it is set in Settings. Only that help text changes; the `language` field's key, values and storage do not
 
 ### Schema
 
@@ -96,7 +99,7 @@ for the user and never carries a file path.
 2. `settings.ts` field, main-process state owner, the two IPC channels and the change event
 3. Preload surface and renderer provider / `useT()`; Account and agent catalog switched to `legacyAreaLanguage`
 4. Then, in any order: `app-native-surfaces-translation`, `app-interface-translation` areas, `app-regional-formats` (reads `regionalLocale`)
-5. `app-translation-completeness` checks; last, S13 flips `APP_LANGUAGE_ENABLED` to `true`
+5. `app-translation-completeness` checks, and the app-level Settings screen (TASK-022, sprint 4); last, S13 flips `APP_LANGUAGE_ENABLED` to `true`
 
 Steps 1–3 ship with the constant `false`, so nothing a user sees changes (S12).
 
@@ -104,3 +107,4 @@ Steps 1–3 ship with the constant `false`, so nothing a user sees changes (S12)
 - none
 
 ### Amendment Log
+- 2026-12-04 | software-architect | § Interfaces: "Preferences screen" replaced by "Settings screen (app-level)": the App language select moves from the project Preferences tab to a new Settings screen opened from `MENU_ITEMS`, reachable with no project open, saving on change through the unchanged `setAppLanguage`; both language controls' help text names the other; § Dependency Order names TASK-022 before S13 | D-020: a machine-wide setting must be reachable without opening a project, and a project tab suggested it was per project

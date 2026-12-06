@@ -1,8 +1,9 @@
-import { Component, createRef, lazy, type ComponentType, type ErrorInfo, type ReactNode } from 'react';
+import { Component, createRef, lazy, type ComponentType, type ErrorInfo, type ReactNode, type RefObject } from 'react';
 import { AlertTriangle } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { useT } from './i18n/LanguageProvider.js';
 
 /**
  * Keeps a render-time throw from blanking the window.
@@ -43,7 +44,7 @@ export function lazyScreen<P extends object>(load: () => Promise<ComponentType<P
 
 interface Props {
   readonly children: ReactNode;
-  /** Names what failed, in the fallback: "The Skills screen" reads better than "Something". */
+  /** Names what failed, in the fallback: "The Skills screen" reads better than "Something". Already in the language the app shows. */
   readonly label?: string;
   readonly resetKey?: unknown;
 }
@@ -90,22 +91,38 @@ export class ErrorBoundary extends Component<Props, State> {
   override render() {
     const { error } = this.state;
     if (error === null) return this.props.children;
-    return (
-      <Alert ref={this.fallback} tabIndex={-1} variant="destructive" className="m-4 w-auto outline-hidden">
-        <AlertTriangle />
-        <AlertTitle>{this.props.label ?? 'This part of the app'} hit an unexpected error</AlertTitle>
-        <AlertDescription>
-          <p>{error.message}</p>
-          <div className="flex gap-2 pt-1">
-            <Button variant="outline" size="sm" onClick={() => this.setState({ error: null })}>
-              Try again
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>
-              Reload the window
-            </Button>
-          </div>
-        </AlertDescription>
-      </Alert>
-    );
+    return <Fallback fallbackRef={this.fallback} label={this.props.label} error={error} onRetry={() => this.setState({ error: null })} />;
   }
+}
+
+/** The failure message, in a function component because a class cannot call the translator hook. */
+function Fallback({
+  fallbackRef,
+  label,
+  error,
+  onRetry,
+}: {
+  fallbackRef: RefObject<HTMLDivElement | null>;
+  label: string | undefined;
+  error: Error;
+  onRetry: () => void;
+}) {
+  const t = useT();
+  return (
+    <Alert ref={fallbackRef} tabIndex={-1} variant="destructive" className="m-4 w-auto outline-hidden">
+      <AlertTriangle />
+      <AlertTitle>{t('shell.errorBoundary.title', { label: label ?? t('shell.errorBoundary.defaultLabel') })}</AlertTitle>
+      <AlertDescription>
+        <p>{error.message}</p>
+        <div className="flex gap-2 pt-1">
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            {t('shell.common.tryAgain')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => window.location.reload()}>
+            {t('shell.errorBoundary.reload')}
+          </Button>
+        </div>
+      </AlertDescription>
+    </Alert>
+  );
 }

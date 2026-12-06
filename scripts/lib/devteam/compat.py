@@ -476,8 +476,10 @@ MUTATING = {
 READ_ONLY = {
     ("workflow", "list"): "reads the workflow definitions",
     ("workflow", "preflight"): "checks whether a run could start; writes nothing",
-    ("workflow", "status"): "reads the stored run record (with --all, every registered project's)",
-    ("workflow", "artifact"): "reads the documents a step produced",
+    ("workflow", "status"): "reads the stored run record (with --all, every registered project's; with --run, a finished run's kept record)",
+    ("workflow", "artifact"): "reads the documents a step produced (with --run, of a finished run)",
+    ("workflow", "history"): "reads the machine-local run history; writes nothing",
+    ("workflow", "outputs"): "reads what the runs of a project left in it; writes nothing",
     **{
         ("autopilot", leaf): "reads the machine-local `autopilot-runs/` record of the project; writes nothing"
         for leaf in ("status", "report", "list", "show", "prime")

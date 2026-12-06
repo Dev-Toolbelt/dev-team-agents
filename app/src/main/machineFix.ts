@@ -13,6 +13,7 @@
 import { spawn } from 'node:child_process';
 
 import type { MachineFixAnswer } from '../shared/api.js';
+import { mainTranslator } from './mainTranslator.js';
 
 /** Anything a shell would act on. A fix that needs one of these is not a plain command. */
 const SHELL_SYNTAX = /[|&;<>$`\\"'(){}*?!~#\n\r\0]/;
@@ -49,20 +50,24 @@ export interface FixDeps {
 }
 
 export async function runMachineFix(deps: FixDeps, fix: string): Promise<MachineFixAnswer> {
+  const t = await mainTranslator();
   const words = parseFixCommand(fix);
   if (words === null) {
-    return { ran: false, message: 'This fix is not a simple command, so it was not run. Copy it and run it yourself.' };
+    return { ran: false, message: t('dialog.fix.notSimple') };
   }
   const [name, ...args] = words as [string, ...string[]];
   // `devteam …` means the CLI this app resolved, not whichever `devteam` the minimal PATH finds.
   const command = name === 'devteam' && deps.cliPath !== null ? deps.cliPath : name;
   const result = await (deps.run ?? runProcess)(command, args, fixEnvironment(deps.env, deps.platform));
-  if (result.code === 0) return { ran: true, succeeded: true, message: 'Done.' };
+  if (result.code === 0) return { ran: true, succeeded: true, message: t('dialog.fix.done') };
   const tail = result.output.trim().slice(-OUTPUT_TAIL);
   return {
     ran: true,
     succeeded: false,
-    message: tail === '' ? `The fix did not finish (exit ${String(result.code)}).` : `The fix did not finish (exit ${String(result.code)}): ${tail}`,
+    message:
+      tail === ''
+        ? t('dialog.fix.failed', { code: String(result.code) })
+        : t('dialog.fix.failedTail', { code: String(result.code), tail }),
   };
 }
 

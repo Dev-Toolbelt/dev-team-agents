@@ -508,7 +508,7 @@ describe("the GitHub repository", () => {
 });
 
 describe("opening a chosen file", () => {
-  it("gives a document the icon of its kind, a thumbnail to an image only, and opens each from its card", async () => {
+  it("[spec:app-run-center#S51] gives a document the icon of its kind, a thumbnail to an image only, and opens each from its card", async () => {
     const user = userEvent.setup();
     const preview = vi.fn<(id: string) => Promise<{ ok: true; dataUrl: string }>>(() => Promise.resolve({ ok: true, dataUrl: PNG }));
     const bridge = cardsBridge(preview);

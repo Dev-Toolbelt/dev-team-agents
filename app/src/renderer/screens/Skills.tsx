@@ -20,6 +20,9 @@ import { useAction, useOperation } from '../useOperation.js';
 import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
 import { PROVIDERS } from '../../shared/providers.js';
+import { Slot } from '../git/Slot.js';
+import { useT } from '../i18n/LanguageProvider.js';
+import type { Translate } from '../../shared/i18n/index.js';
 import type {
   EnvironmentReport,
   SkillInstallReport,
@@ -33,10 +36,9 @@ const PROVIDER_CHOICES: readonly { readonly value: SkillProvider; readonly label
   (value) => ({ value, label: providerLabel(value) }),
 );
 
-const FILTERS: readonly { readonly value: SkillProviderFilter; readonly label: string }[] = [
-  { value: 'all', label: 'All providers' },
-  ...PROVIDER_CHOICES,
-];
+function providerFilters(t: Translate): readonly { readonly value: SkillProviderFilter; readonly label: string }[] {
+  return [{ value: 'all', label: t('catalog.skills.allProviders') }, ...PROVIDER_CHOICES];
+}
 
 /** Fixed locale, so the order is the same on every machine and in CI. */
 const collator = new Intl.Collator('en');
@@ -52,6 +54,7 @@ const rowKey = (skill: SkillRecord) => `${skill.root}:${skill.name}`;
  * by the name and root id of a record the CLI just listed.
  */
 export function Skills({ environment }: { environment: EnvironmentReport | null }) {
+  const t = useT();
   const [provider, setProvider] = useState<SkillProviderFilter>('all');
   const [selected, setSelected] = useState<SkillRecord | null>(null);
   const [removing, setRemoving] = useState<SkillRecord | null>(null);
@@ -63,36 +66,34 @@ export function Skills({ environment }: { environment: EnvironmentReport | null 
       <header className="flex flex-wrap items-baseline justify-between gap-4">
         <div>
           <h2 id="skills-heading" className="text-base font-semibold">
-            Global Skills
+            {t('catalog.skills.title')}
           </h2>
-          <p className="text-sm text-muted-foreground">
-            The skills installed for your user account in each provider&apos;s own directory, not in a project.
-          </p>
+          <p className="text-sm text-muted-foreground">{t('catalog.skills.description')}</p>
         </div>
         <div className="flex items-center gap-2">
           <select
             value={provider}
             onChange={(event) => setProvider(event.target.value as SkillProviderFilter)}
-            aria-label="Filter skills by provider"
+            aria-label={t('catalog.skills.providerFilter')}
             className="h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30"
           >
-            {FILTERS.map((each) => (
+            {providerFilters(t).map((each) => (
               <option key={each.value} value={each.value}>
                 {each.label}
               </option>
             ))}
           </select>
           <Button variant="outline" size="sm" onClick={reload} disabled={refreshing}>
-            Refresh
+            {t('catalog.refresh')}
           </Button>
           <WriteButton
             command="skills install"
             environment={environment}
             size="sm"
-            tooltip="Install a skill from a folder or an archive"
+            tooltip={t('catalog.skills.installTooltip')}
             onClick={() => setInstalling(true)}
           >
-            Install skill
+            {t('catalog.skills.installButton')}
           </WriteButton>
         </div>
       </header>
@@ -143,16 +144,17 @@ export function Skills({ environment }: { environment: EnvironmentReport | null 
 }
 
 function Roots({ roots }: { roots: readonly SkillRoot[] }) {
+  const t = useT();
   if (roots.length === 0) return null;
   return (
     <div className="space-y-1">
-      <h3 className="text-sm font-semibold">Directories</h3>
+      <h3 className="text-sm font-semibold">{t('catalog.skills.directories')}</h3>
       <ul className="space-y-1 text-xs">
         {roots.map((root) => (
           <li key={root.id} className="flex flex-wrap items-center gap-2">
             <span className="font-mono text-muted-foreground">{root.path}</span>
-            {root.exists ? null : <Badge variant="secondary">absent</Badge>}
-            <span className="text-muted-foreground">read by</span>
+            {root.exists ? null : <Badge variant="secondary">{t('catalog.skills.absent')}</Badge>}
+            <span className="text-muted-foreground">{t('catalog.skills.readBy')}</span>
             {root.providers.length > 0 ? (
               root.providers.map((provider) => (
                 <Badge key={provider} variant="outline">
@@ -160,7 +162,7 @@ function Roots({ roots }: { roots: readonly SkillRoot[] }) {
                 </Badge>
               ))
             ) : (
-              <span className="text-muted-foreground">no provider</span>
+              <span className="text-muted-foreground">{t('catalog.skills.noProvider')}</span>
             )}
           </li>
         ))}
@@ -180,20 +182,21 @@ function SkillTable({
   onOpen: (skill: SkillRecord) => void;
   onRemove: (skill: SkillRecord) => void;
 }) {
-  if (skills.length === 0) return <Empty>No global skills for this provider.</Empty>;
+  const t = useT();
+  if (skills.length === 0) return <Empty>{t('catalog.skills.empty')}</Empty>;
   const sorted = [...skills].sort((a, b) => collator.compare(a.name, b.name) || collator.compare(a.root, b.root));
 
   return (
     <Table>
       <TableHeader>
         <TableRow>
-          <TableHead scope="col">Name</TableHead>
-          <TableHead scope="col">Description</TableHead>
-          <TableHead scope="col">Root</TableHead>
-          <TableHead scope="col">Providers</TableHead>
-          <TableHead scope="col">Flags</TableHead>
+          <TableHead scope="col">{t('catalog.skills.col.name')}</TableHead>
+          <TableHead scope="col">{t('catalog.skills.col.description')}</TableHead>
+          <TableHead scope="col">{t('catalog.skills.col.root')}</TableHead>
+          <TableHead scope="col">{t('catalog.skills.col.providers')}</TableHead>
+          <TableHead scope="col">{t('catalog.skills.col.flags')}</TableHead>
           <TableHead scope="col">
-            <span className="sr-only">Actions</span>
+            <span className="sr-only">{t('catalog.skills.col.actions')}</span>
           </TableHead>
         </TableRow>
       </TableHeader>
@@ -228,18 +231,24 @@ function SkillTable({
             <TableCell>
               <div className="flex flex-wrap gap-1">
                 {skill.is_symlink ? (
-                  <Hint content={skill.link_target !== null ? `Symlink to ${skill.link_target}` : 'A symlink'}>
-                    <Badge variant="secondary">link</Badge>
+                  <Hint
+                    content={
+                      skill.link_target !== null
+                        ? t('catalog.skills.flag.linkTo', { target: skill.link_target })
+                        : t('catalog.skills.flag.linkPlain')
+                    }
+                  >
+                    <Badge variant="secondary">{t('catalog.skills.flag.link')}</Badge>
                   </Hint>
                 ) : null}
                 {skill.managed ? (
-                  <Hint content="Managed by dev-team-agents; it is not removed or replaced from here.">
-                    <Badge variant="secondary">managed</Badge>
+                  <Hint content={t('catalog.skills.flag.managedHint')}>
+                    <Badge variant="secondary">{t('catalog.skills.flag.managed')}</Badge>
                   </Hint>
                 ) : null}
                 {skill.status === 'malformed' ? (
-                  <Hint content={skill.error ?? 'The CLI could not read this skill and gave no reason.'}>
-                    <Badge variant="destructive">malformed</Badge>
+                  <Hint content={skill.error ?? t('catalog.skills.flag.malformedHint')}>
+                    <Badge variant="destructive">{t('catalog.badge.malformed')}</Badge>
                   </Hint>
                 ) : null}
               </div>
@@ -253,13 +262,13 @@ function SkillTable({
                   environment={environment}
                   variant="outline"
                   size="sm"
-                  aria-label={`Remove ${skill.name} from ${skill.root}`}
+                  aria-label={t('catalog.skills.removeLabel', { name: skill.name, root: skill.root })}
                   onClick={(event) => {
                     event.stopPropagation();
                     onRemove(skill);
                   }}
                 >
-                  Remove
+                  {t('catalog.skills.remove')}
                 </WriteButton>
               )}
             </TableCell>
@@ -279,6 +288,7 @@ function DetailsDialog({
   skill: SkillRecord;
   onOpenChange: (open: boolean) => void;
 }) {
+  const t = useT();
   const { state } = useOperation(() => window.devteam.showSkill(skill.name, skill.root), [skill.name, skill.root]);
 
   return (
@@ -286,7 +296,7 @@ function DetailsDialog({
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="font-mono">{skill.name}</DialogTitle>
-          <DialogDescription>{skill.description ?? 'This skill has no description.'}</DialogDescription>
+          <DialogDescription>{skill.description ?? t('catalog.skills.details.noDescription')}</DialogDescription>
         </DialogHeader>
 
         <DialogBody className="space-y-4">
@@ -295,11 +305,11 @@ function DetailsDialog({
           {state.phase === 'done' && state.result.ok ? (
             <div className="space-y-4 text-sm">
               <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
-                <dt className="text-muted-foreground">Root</dt>
+                <dt className="text-muted-foreground">{t('catalog.skills.details.root')}</dt>
                 <dd className="font-mono text-xs">{state.result.data.root}</dd>
-                <dt className="text-muted-foreground">Path</dt>
+                <dt className="text-muted-foreground">{t('catalog.skills.details.path')}</dt>
                 <dd className="break-all font-mono text-xs">{state.result.data.path}</dd>
-                <dt className="text-muted-foreground">Providers</dt>
+                <dt className="text-muted-foreground">{t('catalog.skills.details.providers')}</dt>
                 <dd className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   {state.result.data.providers.length > 0
                     ? state.result.data.providers.map((each) => <ProviderIcon key={each} provider={each} withLabel />)
@@ -307,24 +317,28 @@ function DetailsDialog({
                 </dd>
                 {state.result.data.is_symlink ? (
                   <>
-                    <dt className="text-muted-foreground">Symlink to</dt>
-                    <dd className="break-all font-mono text-xs">{state.result.data.link_target ?? 'unknown'}</dd>
+                    <dt className="text-muted-foreground">{t('catalog.skills.details.symlinkTo')}</dt>
+                    <dd className="break-all font-mono text-xs">{state.result.data.link_target ?? t('catalog.skills.details.unknown')}</dd>
                   </>
                 ) : null}
-                <dt className="text-muted-foreground">Managed</dt>
-                <dd>{state.result.data.managed ? 'yes, by dev-team-agents' : 'no'}</dd>
+                <dt className="text-muted-foreground">{t('catalog.skills.details.managed')}</dt>
+                <dd>
+                  {state.result.data.managed ? t('catalog.skills.details.managedYes') : t('catalog.skills.details.managedNo')}
+                </dd>
                 {state.result.data.status === 'malformed' ? (
                   <>
-                    <dt className="text-muted-foreground">Problem</dt>
-                    <dd className="text-destructive">{state.result.data.error ?? 'unreadable'}</dd>
+                    <dt className="text-muted-foreground">{t('catalog.skills.details.problem')}</dt>
+                    <dd className="text-destructive">
+                      {state.result.data.error ?? t('catalog.skills.details.unreadable')}
+                    </dd>
                   </>
                 ) : null}
               </dl>
 
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold">Files</h3>
+                <h3 className="text-sm font-semibold">{t('catalog.skills.details.files')}</h3>
                 {state.result.data.files.length === 0 ? (
-                  <p className="text-muted-foreground">No files listed.</p>
+                  <p className="text-muted-foreground">{t('catalog.skills.details.noFiles')}</p>
                 ) : (
                   <ul className="font-mono text-xs">
                     {state.result.data.files.map((file) => (
@@ -333,7 +347,7 @@ function DetailsDialog({
                   </ul>
                 )}
                 {state.result.data.files_truncated ? (
-                  <p className="text-xs text-muted-foreground">The list was cut short by the CLI.</p>
+                  <p className="text-xs text-muted-foreground">{t('catalog.skills.details.truncated')}</p>
                 ) : null}
               </div>
 
@@ -341,7 +355,7 @@ function DetailsDialog({
                 <h3 className="text-sm font-semibold">SKILL.md</h3>
                 {/* Text, never markup: a skill's body is another party's content. */}
                 <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 font-mono text-xs">
-                  {state.result.data.body ?? '(no body)'}
+                  {state.result.data.body ?? t('catalog.skills.details.noBody')}
                 </pre>
               </div>
             </div>
@@ -350,7 +364,7 @@ function DetailsDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Close
+            {t('catalog.skills.close')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -369,6 +383,7 @@ function RemoveDialog({
   onRemoved: () => void;
   onOpenChange: (open: boolean) => void;
 }) {
+  const t = useT();
   const remove = useAction(() => window.devteam.removeSkill({ name: skill.name, root: skill.root }));
   const done = remove.state.phase === 'done' ? remove.state.result : null;
   const removed = done !== null && done.ok ? done.data : null;
@@ -382,19 +397,12 @@ function RemoveDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Remove {skill.name}?</DialogTitle>
+          <DialogTitle>{t('catalog.skills.removeTitle', { name: skill.name })}</DialogTitle>
           <DialogDescription>
-            {skill.is_symlink ? (
-              <>
-                <span className="font-mono">{skill.path}</span> is a symlink. Only the link is removed; the folder it
-                points to is left untouched.
-              </>
-            ) : (
-              <>
-                <span className="font-mono">{skill.path}</span> is a folder. It is moved to the store&apos;s
-                quarantine, not deleted, so it can be put back by hand.
-              </>
-            )}
+            <Slot
+              text={t(skill.is_symlink ? 'catalog.skills.removeSymlink' : 'catalog.skills.removeFolder', { path: '{path}' })}
+              slots={{ path: <span className="font-mono">{skill.path}</span> }}
+            />
           </DialogDescription>
         </DialogHeader>
 
@@ -403,15 +411,27 @@ function RemoveDialog({
           {removed !== null ? (
             <p className="text-sm" role="status">
               {removed.action === 'quarantined' ? (
-                <>
-                  Moved to quarantine: <span className="break-all font-mono text-xs">{removed.quarantined_to ?? '(no path reported)'}</span>
-                </>
+                <Slot
+                  text={t('catalog.skills.removedQuarantine', { path: '{path}' })}
+                  slots={{
+                    path: (
+                      <span className="break-all font-mono text-xs">
+                        {removed.quarantined_to ?? t('catalog.skills.noPath')}
+                      </span>
+                    ),
+                  }}
+                />
               ) : (
-                <>
-                  The symlink was removed. Nothing else was touched. It pointed at{' '}
-                  <span className="break-all font-mono text-xs">{removed.link_target ?? '(no target reported)'}</span>
-                  {' '}— recreate it there to undo.
-                </>
+                <Slot
+                  text={t('catalog.skills.removedLink', { target: '{target}' })}
+                  slots={{
+                    target: (
+                      <span className="break-all font-mono text-xs">
+                        {removed.link_target ?? t('catalog.skills.noTarget')}
+                      </span>
+                    ),
+                  }}
+                />
               )}
             </p>
           ) : null}
@@ -420,14 +440,14 @@ function RemoveDialog({
 
         <DialogFooter>
           {removed !== null ? (
-            <Button onClick={() => onOpenChange(false)}>Done</Button>
+            <Button onClick={() => onOpenChange(false)}>{t('catalog.skills.done')}</Button>
           ) : (
             <>
               <Button variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
+                {t('catalog.skills.cancel')}
               </Button>
               <Button variant="destructive" disabled={remove.state.phase === 'pending'} onClick={() => void confirm()}>
-                {remove.state.phase === 'pending' ? 'Removing…' : 'Remove'}
+                {remove.state.phase === 'pending' ? t('catalog.skills.removing') : t('catalog.skills.remove')}
               </Button>
             </>
           )}
@@ -446,6 +466,7 @@ function InstallDialog({
   onInstalled: () => void;
   onOpenChange: (open: boolean) => void;
 }) {
+  const t = useT();
   const [providers, setProviders] = useState<readonly SkillProvider[]>(['claude']);
   const [replace, setReplace] = useState(false);
   const [link, setLink] = useState(false);
@@ -472,17 +493,22 @@ function InstallDialog({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Install a skill</DialogTitle>
+          <DialogTitle>{t('catalog.skills.installTitle')}</DialogTitle>
           <DialogDescription>
-            Choose where it goes, then select the skill&apos;s folder, its{' '}
-            <span className="font-mono">SKILL.md</span>, or a <span className="font-mono">.zip</span> /{' '}
-            <span className="font-mono">.skill</span> archive. The file picker opens outside this window.
+            <Slot
+              text={t('catalog.skills.installDescription', { file: '{file}', zip: '{zip}', skill: '{skill}' })}
+              slots={{
+                file: <span className="font-mono">SKILL.md</span>,
+                zip: <span className="font-mono">.zip</span>,
+                skill: <span className="font-mono">.skill</span>,
+              }}
+            />
           </DialogDescription>
         </DialogHeader>
 
         <DialogBody className="space-y-4">
           <fieldset className="space-y-2" disabled={pending}>
-            <legend className="text-sm font-medium">Install for</legend>
+            <legend className="text-sm font-medium">{t('catalog.skills.installFor')}</legend>
             {PROVIDER_CHOICES.map((choice) => (
               <div key={choice.value} className="flex items-center gap-2">
                 <Checkbox
@@ -507,7 +533,7 @@ function InstallDialog({
                 onCheckedChange={(checked) => setReplace(checked === true)}
               />
               <Label htmlFor="skill-replace" className="leading-snug">
-                Replace an existing skill of the same name (the old one is moved to quarantine)
+                {t('catalog.skills.replaceOption')}
               </Label>
             </div>
             <div className="flex items-start gap-2">
@@ -518,7 +544,7 @@ function InstallDialog({
                 onCheckedChange={(checked) => setLink(checked === true)}
               />
               <Label htmlFor="skill-link" className="leading-snug">
-                Link instead of copy (folders only, not archives; edits to the source show up in the installed skill)
+                {t('catalog.skills.linkOption')}
               </Label>
             </div>
           </div>
@@ -528,22 +554,28 @@ function InstallDialog({
               <Problem problem={answer.result} />
               {conflict && !replace ? (
                 <Button variant="outline" size="sm" disabled={pending} onClick={() => void start('previous', true)}>
-                  Replace the existing skill and retry
+                  {t('catalog.skills.replaceRetry')}
                 </Button>
               ) : null}
             </div>
           ) : null}
           {answer !== null && answer.source !== '' ? (
             <p className="break-all text-xs text-muted-foreground">
-              Source: <span className="font-mono">{answer.source}</span>
+              <Slot
+                text={t('catalog.skills.source', { path: '{path}' })}
+                slots={{ path: <span className="font-mono">{answer.source}</span> }}
+              />
             </p>
           ) : null}
           {installed !== null ? (
             <div className="space-y-1 text-sm" role="status">
               <p>
-                Installed <span className="font-mono">{installed.name}</span>
-                {installed.linked ? ' as a link' : ''}
-                {installed.source_kind === 'file' ? ' from that one file (nothing beside it was copied)' : ''}:
+                <Slot
+                  text={t('catalog.skills.installedHead', { name: '{name}' })}
+                  slots={{ name: <span className="font-mono">{installed.name}</span> }}
+                />
+                {installed.linked ? t('catalog.skills.installedAsLink') : ''}
+                {installed.source_kind === 'file' ? t('catalog.skills.installedFromFile') : ''}:
               </p>
               <ul className="text-xs">
                 {installed.installed.map((target) => (
@@ -552,7 +584,10 @@ function InstallDialog({
                     {target.replaced && target.quarantined_to !== null ? (
                       <span className="text-muted-foreground">
                         {' '}
-                        — the previous copy went to <span className="font-mono">{target.quarantined_to}</span>
+                        <Slot
+                          text={t('catalog.skills.previousCopy', { path: '{path}' })}
+                          slots={{ path: <span className="font-mono">{target.quarantined_to}</span> }}
+                        />
                       </span>
                     ) : null}
                   </li>
@@ -560,13 +595,13 @@ function InstallDialog({
               </ul>
               {installed.also_present.length > 0 ? (
                 <p className="text-xs text-amber-600 dark:text-amber-400">
-                  A skill with this name also exists in{' '}
+                  {t('catalog.skills.alsoPresentLead')}{' '}
                   {installed.also_present.map((other) => (
                     <span key={other.path} className="break-all font-mono">
                       {other.path}{' '}
                     </span>
                   ))}
-                  — a provider that reads both will see two copies.
+                  {t('catalog.skills.alsoPresentTrail')}
                 </p>
               ) : null}
             </div>
@@ -576,14 +611,14 @@ function InstallDialog({
 
         <DialogFooter>
           {installed !== null ? (
-            <Button onClick={() => onOpenChange(false)}>Done</Button>
+            <Button onClick={() => onOpenChange(false)}>{t('catalog.skills.done')}</Button>
           ) : (
             <>
               <Button variant="outline" onClick={() => onOpenChange(false)}>
-                Cancel
+                {t('catalog.skills.cancel')}
               </Button>
               <Button disabled={pending || providers.length === 0} onClick={() => void start('pick', replace)}>
-                {pending ? 'Installing…' : 'Select file…'}
+                {pending ? t('catalog.skills.installing') : t('catalog.skills.selectFile')}
               </Button>
             </>
           )}

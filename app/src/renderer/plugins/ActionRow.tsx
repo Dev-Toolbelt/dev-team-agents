@@ -8,10 +8,30 @@ import type { PluginAction, PluginRunResult, ProjectRecord } from '../../shared/
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
 import { formatNumber, regionalLocale } from '../i18n/format.js';
+import { useT } from '../i18n/LanguageProvider.js';
+import type { Translate } from '../../shared/i18n/index.js';
 
 export function formatDuration(ms: number): string {
   return ms < 1000 ? `${Math.round(ms)} ms` : `${formatNumber(ms / 1000, regionalLocale(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false })} s`;
 }
+
+/** What a `config` action's answer did to the form, kept as a fact so it reads in the language shown now. */
+export interface ProposalNotice {
+  readonly filled: boolean;
+  readonly skipped: readonly string[];
+}
+
+export function proposalText(notice: ProposalNotice, t: Translate): string {
+  const base = t(notice.filled ? 'integrations.plugin.proposalFilled' : 'integrations.plugin.proposalSame');
+  if (notice.skipped.length === 0) return base;
+  const skipped = t(notice.skipped.length === 1 ? 'integrations.plugin.proposalSkippedOne' : 'integrations.plugin.proposalSkippedMany', {
+    count: notice.skipped.length,
+    keys: notice.skipped.join(', '),
+  });
+  return `${base} ${skipped}`;
+}
+
+type Notice = { readonly kind: 'nothing' } | { readonly kind: 'proposal'; readonly proposal: ProposalNotice };
 
 /**
  * One button per manifest action, and its result.
@@ -35,15 +55,16 @@ export function ActionRow({
   action: PluginAction;
   /** Why the button cannot be used right now, or `null`. */
   disabledReason: string | null;
-  /** Fill the form with a `config` action's answer; returns the sentence to show. */
-  onProposal: (output: Readonly<Record<string, unknown>>) => string;
+  /** Fill the form with a `config` action's answer; returns what it did, for the sentence to show. */
+  onProposal: (output: Readonly<Record<string, unknown>>) => ProposalNotice;
   /** The action may have changed what the card shows (status, built files); reload it. */
   onRan: () => void;
   /** Reports whether this action is running, so leaving the screen can warn. */
   onRunningChange: (actionId: string, running: boolean) => void;
 }) {
+  const t = useT();
   const runner = useAction(() => window.devteam.runPluginAction(projectId, pluginName, action.id));
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const pending = runner.state.phase === 'pending';
   const result = runner.state.phase === 'done' ? runner.state.result : null;
   const idle = disabledReason === null && !pending;
@@ -58,7 +79,11 @@ export function ActionRow({
     const answer = await runner.run();
     if (!answer.ok) return;
     if (action.output === 'config' && answer.data.ok) {
-      setNotice(answer.data.output === null || isEmptyProposal(answer.data.output) ? 'The action found nothing to propose.' : onProposal(answer.data.output));
+      setNotice(
+        answer.data.output === null || isEmptyProposal(answer.data.output)
+          ? { kind: 'nothing' }
+          : { kind: 'proposal', proposal: onProposal(answer.data.output) },
+      );
     }
     if (action.output !== 'config' || action.writes) onRan();
   }
@@ -66,7 +91,7 @@ export function ActionRow({
   const button = (
     <Button type="button" variant="outline" size="sm" disabled={!idle} aria-describedby={`${pluginName}-${action.id}-help`} onClick={() => void click()}>
       {pending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-      {pending ? 'Running…' : action.label}
+      {pending ? t('integrations.action.running') : action.label}
     </Button>
   );
 
@@ -90,9 +115,9 @@ export function ActionRow({
 
       <p aria-live="polite" className="sr-only">
         {pending
-          ? `Running ${action.label}…`
+          ? t('integrations.action.runningLabel', { label: action.label })
           : result !== null && result.ok
-            ? `${action.label} ${result.data.ok ? 'finished' : 'failed'}.`
+            ? t(result.data.ok ? 'integrations.action.finished' : 'integrations.action.failed', { label: action.label })
             : ''}
       </p>
 
@@ -101,7 +126,7 @@ export function ActionRow({
       {notice !== null ? (
         <div role="status" className="flex items-start gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          {notice}
+          {notice.kind === 'nothing' ? t('integrations.plugin.proposalNothing') : proposalText(notice.proposal, t)}
         </div>
       ) : null}
     </div>
@@ -116,21 +141,22 @@ function isEmptyProposal(output: Readonly<Record<string, unknown>>): boolean {
 }
 
 function Outcome({ action, run }: { action: PluginAction; run: PluginRunResult }) {
+  const t = useT();
   const json = action.output === 'json' && run.output !== null ? JSON.stringify(run.output, null, 2) : null;
   const text = json ?? run.log_tail;
-  const summary = json !== null ? 'Result' : 'Output';
+  const summary = json !== null ? t('integrations.action.result') : t('integrations.action.output');
   return (
     <div className="space-y-1.5 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         {run.ok ? (
           <Badge variant="outline" className="gap-1 border-green-600 text-green-800 dark:text-green-300">
             <CheckCircle2 className="size-3.5" aria-hidden="true" />
-            Succeeded
+            {t('integrations.action.succeeded')}
           </Badge>
         ) : (
           <Badge variant="destructive" className="gap-1">
             <XCircle className="size-3.5" aria-hidden="true" />
-            Failed (exit {run.exit_code})
+            {t('integrations.action.failedExit', { code: run.exit_code })}
           </Badge>
         )}
         <span className="text-xs text-muted-foreground">{formatDuration(run.duration_ms)}</span>

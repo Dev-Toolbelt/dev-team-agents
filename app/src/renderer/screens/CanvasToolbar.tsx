@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
-import { ArchiveX, Crosshair, Flame, Layers, ListTree, Maximize2, Minimize2, RotateCcw, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArchiveX, Crosshair, Flame, Layers, ListTree, Maximize2, Minimize2, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Hint } from '@/components/ui/tooltip';
 import { COLLAPSE_LEVELS, type CollapseLevel } from '../canvasModel.js';
+import { useT } from '../i18n/LanguageProvider.js';
 
 // `nodrag nopan` keeps a press on the toolbar from reaching React Flow's pan handler.
 const BUTTON_CLASS = 'nodrag nopan text-muted-foreground hover:text-foreground';
@@ -41,8 +42,6 @@ export interface CanvasToolbarProps {
   readonly onOutline: () => void;
   readonly fullScreen: boolean;
   readonly onFullScreen: () => void;
-  readonly canReset: boolean;
-  readonly onReset: () => void;
 }
 
 /** Where Tab lands in the toolbar, and how its arrow keys reach every button (WAI-ARIA toolbar). */
@@ -122,7 +121,9 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 
 /** The canvas controls: a vertical strip of icon buttons in the canvas's top-left corner. */
 export function CanvasToolbar(props: CanvasToolbarProps) {
-  const levelLabel = COLLAPSE_LEVELS.find((each) => each.value === props.level)?.label ?? props.level;
+  const t = useT();
+  const levelKey = COLLAPSE_LEVELS.find((each) => each.value === props.level)?.label;
+  const levelLabel = levelKey === undefined ? props.level : t(levelKey);
   const [active, setActive] = useState('fit');
   const roving: Roving = { active, onFocus: setActive };
 
@@ -136,24 +137,24 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
   return (
     <div
       role="toolbar"
-      aria-label="Canvas controls"
+      aria-label={t('board.toolbar.controls')}
       aria-orientation="vertical"
       onKeyDown={moveFocus}
       className="nodrag nopan flex flex-col gap-1 rounded-lg border bg-card/95 p-1 shadow-sm backdrop-blur-sm"
     >
-      <ToolButton id="fit" roving={roving} label="Fit view" onClick={props.onFitView}>
+      <ToolButton id="fit" roving={roving} label={t('board.toolbar.fit')} onClick={props.onFitView}>
         <Scan aria-hidden="true" />
       </ToolButton>
-      <ToolButton id="zoom-in" roving={roving} label="Zoom in" onClick={props.onZoomIn}>
+      <ToolButton id="zoom-in" roving={roving} label={t('board.toolbar.zoomIn')} onClick={props.onZoomIn}>
         <ZoomIn aria-hidden="true" />
       </ToolButton>
-      <ToolButton id="zoom-out" roving={roving} label="Zoom out" onClick={props.onZoomOut}>
+      <ToolButton id="zoom-out" roving={roving} label={t('board.toolbar.zoomOut')} onClick={props.onZoomOut}>
         <ZoomOut aria-hidden="true" />
       </ToolButton>
       <Divider />
       <DropdownMenu>
         <Hint
-          content={`Show: ${levelLabel}`}
+          content={t('board.toolbar.showLevel', { level: levelLabel })}
           side="right"
           open={showHint}
           onOpenChange={(open) => {
@@ -168,7 +169,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
               data-tool="show"
               tabIndex={active === 'show' ? 0 : -1}
               onFocus={() => setActive('show')}
-              aria-label={`Show: ${levelLabel}`}
+              aria-label={t('board.toolbar.showLevel', { level: levelLabel })}
               className={BUTTON_CLASS}
             >
               <Layers aria-hidden="true" />
@@ -197,11 +198,11 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
             interactedOutside.current = false;
           }}
         >
-          <DropdownMenuLabel>Show</DropdownMenuLabel>
+          <DropdownMenuLabel>{t('board.toolbar.show')}</DropdownMenuLabel>
           <DropdownMenuRadioGroup value={props.level} onValueChange={(value) => props.onLevel(value as CollapseLevel)}>
             {COLLAPSE_LEVELS.map((each) => (
               <DropdownMenuRadioItem key={each.value} value={each.value}>
-                {each.label}
+                {t(each.label)}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
@@ -210,8 +211,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       <ToolButton
         id="focus"
         roving={roving}
-        label="Focus"
-        hint={props.focusDisabled ? 'Focus: select an agent to focus on it' : 'Focus: dim everything outside the selected agent’s line'}
+        label={t('board.toolbar.focus')}
+        hint={props.focusDisabled ? t('board.toolbar.focusNone') : t('board.toolbar.focusHint')}
         pressed={props.focusOn}
         disabled={props.focusDisabled}
         onClick={props.onFocus}
@@ -221,8 +222,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       <ToolButton
         id="heat"
         roving={roving}
-        label="Token heatmap"
-        hint="Token heatmap: shade agents by the tokens of their subtree"
+        label={t('board.toolbar.heat')}
+        hint={t('board.toolbar.heatHint')}
         pressed={props.heatOn}
         onClick={props.onHeat}
       >
@@ -231,11 +232,13 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       <ToolButton
         id="hide-old"
         roving={roving}
-        label={`Hide finished older than ${props.retentionLabel}`}
+        label={t('board.toolbar.hideOld', { age: props.retentionLabel })}
         hint={
           props.hideOldOn
-            ? `Hiding ended sessions and finished turns older than ${props.retentionLabel}${props.hiddenCount > 0 ? ` (${props.hiddenCount} hidden)` : ''}`
-            : `Hide ended sessions and finished turns older than ${props.retentionLabel}`
+            ? props.hiddenCount > 0
+              ? t('board.toolbar.hidingOldCount', { age: props.retentionLabel, count: props.hiddenCount })
+              : t('board.toolbar.hidingOld', { age: props.retentionLabel })
+            : t('board.toolbar.hideOldHint', { age: props.retentionLabel })
         }
         pressed={props.hideOldOn}
         onClick={props.onHideOld}
@@ -246,26 +249,15 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       <ToolButton
         id="outline"
         roving={roving}
-        label="Outline"
-        hint="Outline: the canvas as a keyboard-navigable list"
+        label={t('board.toolbar.outline')}
+        hint={t('board.toolbar.outlineHint')}
         pressed={props.outlineOn}
         onClick={props.onOutline}
       >
         <ListTree aria-hidden="true" />
       </ToolButton>
-      <ToolButton id="full-screen" roving={roving} label={props.fullScreen ? 'Exit full screen' : 'Full screen'} onClick={props.onFullScreen}>
+      <ToolButton id="full-screen" roving={roving} label={props.fullScreen ? t('board.toolbar.exitFullScreen') : t('board.toolbar.fullScreen')} onClick={props.onFullScreen}>
         {props.fullScreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-      </ToolButton>
-      <Divider />
-      <ToolButton
-        id="reset"
-        roving={roving}
-        label="Reset layout"
-        hint="Reset layout: put every moved node back"
-        disabled={!props.canReset}
-        onClick={props.onReset}
-      >
-        <RotateCcw aria-hidden="true" />
       </ToolButton>
     </div>
   );

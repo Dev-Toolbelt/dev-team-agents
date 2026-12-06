@@ -1,6 +1,7 @@
 import { ExternalLink } from 'lucide-react';
 
 import { Hint } from '@/components/ui/tooltip';
+import { useT } from '../i18n/LanguageProvider.js';
 import { destinationOf, openTaskLink } from '../taskLinks.js';
 import type { BoardTaskPr, OpenTaskLinkRequest } from '../../shared/api.js';
 
@@ -9,11 +10,12 @@ export const LINK_BUTTON_CLASS =
 
 /** `#45` for a pull request, `!45` for a merge request. The accessible name says what pressing it does. */
 export function PrBadge({ pr, request, className }: { pr: BoardTaskPr; request: OpenTaskLinkRequest; className?: string }) {
-  const label = pr.kind === 'pr' ? `#${pr.number}` : `!${pr.number}`;
-  const name = `Open ${pr.kind === 'pr' ? 'pull' : 'merge'} request ${label} in browser`;
+  const t = useT();
+  const label = (pr.kind === 'pr' ? '#' : '!') + String(pr.number);
+  const name = t(pr.kind === 'pr' ? 'board.pr.openPull' : 'board.pr.openMerge', { label });
   const destination = destinationOf(pr.url);
   return (
-    <Hint content={destination === '' ? name : `${name} (${destination})`}>
+    <Hint content={destination === '' ? name : name + ' (' + destination + ')'}>
       <button
         type="button"
         aria-label={name}

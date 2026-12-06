@@ -2,6 +2,7 @@ import { Brush } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { useT } from '../i18n/LanguageProvider.js';
 
 /** What a panel needs from the cleanup preview to draw its banner; `undefined` means no control at all. */
 export interface CleanupOffer {
@@ -13,6 +14,7 @@ export interface CleanupOffer {
 }
 
 export function CleanupBanner({ offer }: { offer: CleanupOffer }) {
+  const t = useT();
   return (
     <Alert role="status" className="flex items-start justify-between gap-3">
       <Brush />
@@ -27,7 +29,7 @@ export function CleanupBanner({ offer }: { offer: CleanupOffer }) {
         ) : null}
       </div>
       <Button variant="outline" size="sm" onClick={offer.onOpen}>
-        Clean up…
+        {t('git.cleanup.open')}
       </Button>
     </Alert>
   );

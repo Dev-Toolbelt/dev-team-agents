@@ -4,6 +4,8 @@ import { CircleAlert, Puzzle } from 'lucide-react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import type { EnvironmentReport, PluginList, ProjectRecord } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
+import { Slot } from '../git/Slot.js';
 import { PluginCard } from '../plugins/PluginCard.js';
 import { Empty, Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
@@ -28,6 +30,7 @@ export function ProjectPlugins({
   /** How many actions are running across all cards, so leaving can warn about them. */
   onRunningChange: (count: number) => void;
 }) {
+  const t = useT();
   const projectId = project.project_id;
   const { state, refreshing, reload } = useOperation(() => window.devteam.projectPlugins(projectId), [projectId]);
   const [openCards, setOpenCards] = useState<Readonly<Record<string, boolean>>>({});
@@ -88,7 +91,7 @@ export function ProjectPlugins({
         <div className="space-y-4">
           <Problem problem={state.result} />
           <Button variant="outline" size="sm" onClick={reload}>
-            Try again
+            {t('integrations.list.tryAgain')}
           </Button>
         </div>
       );
@@ -104,7 +107,7 @@ export function ProjectPlugins({
         <div className="space-y-2">
           <Problem problem={reloadProblem} />
           <Button variant="outline" size="sm" onClick={reload}>
-            Try again
+            {t('integrations.list.tryAgain')}
           </Button>
         </div>
       ) : null}
@@ -112,10 +115,10 @@ export function ProjectPlugins({
         <Alert variant="destructive" role="status">
           <CircleAlert />
           <AlertTitle>
-            {list.invalid.length === 1 ? 'A plugin was skipped' : `${list.invalid.length} plugins were skipped`}
+            {list.invalid.length === 1 ? t('integrations.plugin.skippedOne') : t('integrations.plugin.skippedMany', { count: list.invalid.length })}
           </AlertTitle>
           <AlertDescription>
-            <p>This plugin&apos;s manifest is invalid and it was skipped.</p>
+            <p>{t('integrations.plugin.skippedBody')}</p>
             <ul className="mt-1 list-disc pl-5">
               {list.invalid.map((item) => (
                 <li key={item.name_or_dir}>
@@ -147,7 +150,11 @@ export function ProjectPlugins({
             open={openCards[plugin.name] ?? false}
             onOpenChange={setCardOpen}
             lockedReason={
-              (dirty[plugin.name] ?? 0) > 0 ? 'Save or discard changes first' : (running[plugin.name] ?? 0) > 0 ? 'An action is running' : null
+              (dirty[plugin.name] ?? 0) > 0
+                ? t('integrations.plugin.lockedDirty')
+                : (running[plugin.name] ?? 0) > 0
+                  ? t('integrations.plugin.lockedRunning')
+                  : null
             }
           />
         ))
@@ -163,29 +170,33 @@ export function ProjectPlugins({
  * it, is what lets the person act; "no plugins" alone reads as a broken screen.
  */
 function NoPlugins({ project }: { project: ProjectRecord }) {
+  const t = useT();
   const version = project.resolves_to;
   const code = 'rounded bg-muted px-1 py-0.5 font-mono text-xs text-foreground';
   return (
     <Empty>
       {version === null ? (
-        <>No plugins are available: the dev-team-agents version this project uses could not be resolved.</>
+        <>{t('integrations.plugin.noneUnresolved')}</>
       ) : (
-        <>
-          This project uses dev-team-agents <span className="font-medium text-foreground">{version}</span>, which
-          ships no plugins.
-        </>
+        <Slot
+          text={t('integrations.plugin.noneShips', { version: '{version}' })}
+          slots={{ version: <span className="font-medium text-foreground">{version}</span> }}
+        />
       )}
       <span className="mt-2 block">
         {project.pin !== null ? (
-          <>
-            It is pinned to {project.pin}. Release the pin with <code className={code}>devteam pin --release</code>, then
-            run <code className={code}>devteam sync</code> in the project.
-          </>
+          <Slot
+            text={t('integrations.plugin.nonePinned', { pin: project.pin, release: '{release}', sync: '{sync}' })}
+            slots={{
+              release: <code className={code}>devteam pin --release</code>,
+              sync: <code className={code}>devteam sync</code>,
+            }}
+          />
         ) : (
-          <>
-            Update with <code className={code}>devteam update</code>, which syncs every unpinned project, then reopen this
-            tab.
-          </>
+          <Slot
+            text={t('integrations.plugin.noneUnpinned', { update: '{update}' })}
+            slots={{ update: <code className={code}>devteam update</code> }}
+          />
         )}
       </span>
     </Empty>

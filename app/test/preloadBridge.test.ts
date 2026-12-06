@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { credentialsOpsProblem } from '../src/cli/operations.js';
 import { boardSettingsProblem } from '../src/main/settings.js';
-import { parseWorkflowRequest } from '../src/main/workflowIpc.js';
+import { parseToolRequest, parseWorkflowRequest } from '../src/main/workflowIpc.js';
 import { CHANNELS, type DevteamBridge, type WorkflowRequest } from '../src/shared/api.js';
 
 const invoke = vi.fn(() => Promise.resolve(undefined));
@@ -107,5 +107,60 @@ describe('preload bridge — workflow request', () => {
       const call = (invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS[method])!;
       expect(parseWorkflowRequest(call[1])).toEqual(request(mode));
     }
+  });
+});
+
+describe('preload bridge — tools (ADR-0092)', () => {
+  const tool = {
+    workflow: 'logo-kit',
+    destination: 'project',
+    path: '/tmp/acme-site',
+    provider: 'claude',
+    inputs: { 'logo-reference': ['id-1'] },
+    options: { profile: 'max' },
+  } as const;
+
+  it.each(['toolPreflight', 'toolStart'] as const)('%s sends the tool shape only, on its own channel', async (method) => {
+    invoke.mockClear();
+    await exposed![method]({ ...tool, repository: 'acme/x', visibility: 'public', mode: 'link' } as never);
+    const call = (invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS[method])!;
+    expect(call[1]).toEqual(tool);
+    expect(parseToolRequest(call[1])).toEqual(tool);
+  });
+
+  it('sends a standalone tool with no path, and main reads none', async () => {
+    invoke.mockClear();
+    await exposed!.toolStart({ ...tool, destination: 'standalone', path: '/tmp/ignored' } as never);
+    const call = (invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS.toolStart)!;
+    expect(parseToolRequest(call[1])).toEqual({ workflow: 'logo-kit', destination: 'standalone', provider: 'claude', inputs: tool.inputs, options: tool.options });
+  });
+
+  it('sends the results save and the folder reveal on their own channels', async () => {
+    invoke.mockClear();
+    await exposed!.saveToolResults('/run/1', 'logo-kit');
+    await exposed!.revealToolFolder('/run/1');
+    expect(invoke.mock.calls as unknown[][]).toEqual([
+      [CHANNELS.saveToolResults, '/run/1', 'logo-kit'],
+      [CHANNELS.revealToolFolder, '/run/1'],
+    ]);
+  });
+
+  it('asks for the tool list on request, and sends the trailing workflow name as given or null', async () => {
+    invoke.mockClear();
+    await exposed!.workflowList('tool');
+    await exposed!.workflowList();
+    await exposed!.workflowStatus('/tmp/acme-site', 'logo-kit');
+    await exposed!.workflowStatus('/tmp/acme-site');
+    await exposed!.workflowArtifact('/tmp/acme-site', 'logo-kit', 'logo-kit');
+    const calls = invoke.mock.calls as unknown[][];
+    expect(calls.filter((args) => args[0] === CHANNELS.workflowList)).toEqual([
+      [CHANNELS.workflowList, 'tool'],
+      [CHANNELS.workflowList, null],
+    ]);
+    expect(calls.filter((args) => args[0] === CHANNELS.workflowStatus)).toEqual([
+      [CHANNELS.workflowStatus, '/tmp/acme-site', 'logo-kit', null],
+      [CHANNELS.workflowStatus, '/tmp/acme-site', null, null],
+    ]);
+    expect(calls.find((args) => args[0] === CHANNELS.workflowArtifact)).toEqual([CHANNELS.workflowArtifact, '/tmp/acme-site', 'logo-kit', 'logo-kit', null]);
   });
 });

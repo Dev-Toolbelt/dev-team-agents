@@ -20,7 +20,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
@@ -1413,17 +1413,30 @@ def cmd_autopilot_resolve(args, emitter):
 
 
 def cmd_workflow_list(args, emitter):
-    items = workflow.list_workflows()
+    items = workflow.list_workflows(args.kind)
     human = "\n".join(
         "{:<14} {}  ({})".format(w["name"], w["title"], ", ".join(s["id"] for s in w["steps"])) for w in items
     )
-    return {"workflows": items}, human or "no workflows"
+    return {"workflows": items, "features": list(run_history.FEATURES)}, human or "no workflows"
+
+
+def _workflow_destination(args):
+    """``(root, standalone)`` of a preflight or run: exactly one of ``--path`` and ``--standalone``."""
+    standalone = bool(getattr(args, "standalone", False))
+    if standalone == bool(args.path):
+        raise UsageError(
+            "give --standalone or --path, not both" if standalone else "give --path <project> or --standalone",
+            hint="--standalone runs a tool with no project; --path runs it in a project.",
+        )
+    return (None if standalone else Path(args.path).resolve()), standalone
 
 
 def cmd_workflow_preflight(args, emitter):
+    root, standalone = _workflow_destination(args)
     report = workflow.preflight(
-        Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
+        root, args.name, args.provider, args.repo, args.visibility,
         _workflow_inputs(args.input), mode=args.mode, options=_workflow_options(args.option),
+        standalone=standalone,
     )
     human = "\n".join(
         "{} {}{}".format("ok  " if c["ok"] else "FAIL", c["message"], "" if c["ok"] or not c["fix"] else " -> " + c["fix"])
@@ -1459,10 +1472,15 @@ def cmd_workflow_run(args, emitter):
     def emit(event):
         emitter.stream(event, _workflow_line(event))
 
+    if args.label is not None:
+        run_history.clean_label(args.label)  # before any check runs or any folder is made
+    root, standalone = _workflow_destination(args)
     result = workflow.run(
-        Path(args.path).resolve(), args.name, args.provider, args.repo, args.visibility,
+        root, args.name, args.provider, args.repo, args.visibility,
         _workflow_inputs(args.input), resume=args.resume, emit=emit, mode=args.mode,
-        options=_workflow_options(args.option),
+        options=_workflow_options(args.option), standalone=standalone, label=args.label,
+        env_label=os.environ.get("DEVTEAM_RUN_LABEL"),
+        origin="app" if os.environ.get("DEVTEAM_RUN_ORIGIN", "").strip() == "app" else "cli",
     )
     return {"reason": result["reason"], "failed_step": result["failed_step"]}, None
 
@@ -1484,6 +1502,8 @@ def cmd_workflow_status(args, emitter):
     if args.all:
         if args.path:
             raise UsageError("--all and --path cannot be combined", hint="devteam workflow status --all")
+        if args.workflow:
+            raise UsageError("--all and --workflow cannot be combined", hint="devteam workflow status --all")
         result = workflow.status_all(registry.entries())
         if not result["runs"]:
             return result, "no workflow run recorded in a registered project"
@@ -1493,7 +1513,7 @@ def cmd_workflow_status(args, emitter):
                                                  "  resumable" if row["resumable"] else "")
             for row in result["runs"]
         )
-    result = workflow.status(project.resolve_root(args.path))
+    result = workflow.status(project.resolve_root(args.path), args.workflow, args.run)
     run = result["run"]
     if run is None:
         return result, "no workflow run recorded"
@@ -1504,13 +1524,42 @@ def cmd_workflow_status(args, emitter):
 
 
 def cmd_workflow_artifact(args, emitter):
-    result = workflow.artifact(project.resolve_root(args.path), args.step)
+    result = workflow.artifact(project.resolve_root(args.path), args.step, args.workflow, args.run)
     return result, "\n".join("{} ({})".format(a["path"], a["kind"]) for a in result["artifacts"]) or "no documents yet"
 
 
+def cmd_workflow_history(args, emitter):
+    result = run_history.history(
+        path=args.path, workflows=args.workflow, kind=args.kind, projects=args.project,
+        no_project=args.no_project, statuses=args.status, since=args.since, until=args.until,
+        query=args.query, limit=args.limit, cursor=args.cursor)
+    rows = ["{:<12} {:<14} {}".format(r["status"], r["workflow"] or "?", r["label"] or r["run_id"])
+            for r in result["runs"]]
+    return result, "\n".join(rows) or "no runs recorded"
+
+
+def cmd_workflow_outputs(args, emitter):
+    result = run_history.outputs(project.resolve_root(args.path))
+    return result, "\n".join("{}: {}".format(g["workflow"], i["path"]) for g in result["groups"]
+                             for i in g["items"]) or "no outputs yet"
+
+
 def cmd_workflow_export(args, emitter):
+    if args.written:
+        if args.step or args.key or args.file:
+            raise UsageError("--written exports the whole run; it takes no step, --key or --file")
+        if args.to_dir and args.overwrite:
+            raise UsageError("--overwrite does not apply to --to-dir",
+                             hint="A folder is created new and never replaced.")
+        result = workflow.export_written(project.resolve_root(args.path), to=args.to, to_dir=args.to_dir,
+                                         overwrite=args.overwrite, workflow_name=args.workflow)
+        return result, "wrote {} file(s) to {}".format(result["files"], result["to"])
+    if args.to_dir:
+        raise UsageError("--to-dir belongs to --written")
+    if not args.step or not args.to:
+        raise UsageError("give a step and --to, or --written with --to or --to-dir")
     result = workflow.export(project.resolve_root(args.path), args.step, args.to, key=args.key,
-                             file=args.file, overwrite=args.overwrite)
+                             file=args.file, overwrite=args.overwrite, workflow_name=args.workflow)
     return result, "wrote {} ({} file{})".format(result["to"], result["files"], "" if result["files"] == 1 else "s")
 
 
@@ -2579,14 +2628,24 @@ def build_parser():
     workflow_parser = leaf(
         sub, "workflow", help="project workflows: list, preflight, run unattended with a JSON Lines stream, answer an approval, status, artifact, export"
     ).add_subparsers(dest="workflow_cmd")
-    leaf(workflow_parser, "list", help="every workflow with its steps and inputs").set_defaults(func=cmd_workflow_list)
+    workflow_list = leaf(workflow_parser, "list", help="every workflow with its steps and inputs")
+    workflow_list.add_argument("--kind", choices=workflow.KINDS,
+                               help="project (default) or tool: a standalone activity run in a bound project")
+    workflow_list.set_defaults(func=cmd_workflow_list)
 
-    def workflow_run_args(parser, require_path):
+    def workflow_selector(parser):
+        parser.add_argument("--workflow", metavar="NAME",
+                            help="read the record of this workflow or tool (default: the project's own run)")
+
+    def workflow_run_args(parser):
         parser.add_argument("name", help="the workflow name (see `workflow list`)")
-        parser.add_argument("--path", required=require_path, help="the project folder (created when absent)")
+        parser.add_argument("--path", required=False, help="the project folder (created when absent); with "
+                            "--resume, the run folder of a run with no project")
+        parser.add_argument("--standalone", action="store_true",
+                            help="a tool, with no project: a new run folder devteam creates on this machine")
         parser.add_argument("--provider", help="the provider that runs the commands")
         parser.add_argument("--repo", metavar="OWNER/NAME", help="the GitHub repository")
-        parser.add_argument("--visibility", choices=("private", "public"), default="private")
+        parser.add_argument("--visibility", choices=("private", "public"), help="private unless given; not for a tool")
         parser.add_argument("--mode", choices=bind_module.MODES,
                             help="how the project is bound (default: auto; a resumed run keeps its own)")
         parser.add_argument("--input", action="append", type=_input_pair, metavar="KEY=PATH",
@@ -2595,13 +2654,15 @@ def build_parser():
                             help="an intake option of the workflow (repeatable; a resumed run keeps its own)")
 
     workflow_pre = leaf(workflow_parser, "preflight", help="whether a run can start; writes nothing")
-    workflow_run_args(workflow_pre, True)
+    workflow_run_args(workflow_pre)
     workflow_pre.set_defaults(func=cmd_workflow_preflight)
     workflow_run_cmd = leaf(
         workflow_parser, "run", help="run a workflow; JSON Lines with --json, stops when stdin closes"
     )
-    workflow_run_args(workflow_run_cmd, True)
+    workflow_run_args(workflow_run_cmd)
     workflow_run_cmd.add_argument("--resume", action="store_true", help="continue at the first step that is not done")
+    workflow_run_cmd.add_argument("--label", metavar="TEXT",
+                                  help="the run's name in a list (1-80 characters; DEVTEAM_RUN_LABEL when absent)")
     workflow_run_cmd.set_defaults(func=cmd_workflow_run)
     workflow_answer = leaf(workflow_parser, "answer",
                            help="answer an approval step a run stopped at; resume the run afterwards")
@@ -2614,18 +2675,47 @@ def build_parser():
     workflow_status.add_argument("--path", help="the project (default: the current directory)")
     workflow_status.add_argument("--all", action="store_true",
                                  help="one row per registered project that holds a run record")
+    workflow_selector(workflow_status)
+    workflow_status.add_argument("--run", metavar="RUN_ID", help="the kept record of this finished run")
     workflow_status.set_defaults(func=cmd_workflow_status)
     workflow_artifact = leaf(workflow_parser, "artifact", help="the documents a finished step produced")
     workflow_artifact.add_argument("step", help="a step id")
     workflow_artifact.add_argument("--path", help="the project (default: the current directory)")
+    workflow_selector(workflow_artifact)
+    workflow_artifact.add_argument("--run", metavar="RUN_ID", help="the documents of this finished run")
     workflow_artifact.set_defaults(func=cmd_workflow_artifact)
+    workflow_history = leaf(workflow_parser, "history",
+                            help="every workflow or tool run on this machine, newest first, filtered and paged")
+    workflow_history.add_argument("--path", metavar="DIR", help="only the runs in this folder")
+    workflow_history.add_argument("--workflow", action="append", metavar="NAME",
+                                  help="only this workflow or tool (repeatable)")
+    workflow_history.add_argument("--kind", choices=workflow.KINDS, help="only project workflows or only tools")
+    workflow_history.add_argument("--project", action="append", metavar="ID",
+                                  help="only runs of this project id (repeatable)")
+    workflow_history.add_argument("--no-project", action="store_true", help="also (or only) runs with no project")
+    workflow_history.add_argument("--status", action="append", metavar="STATUS",
+                                  help="only this status: {} (repeatable)".format(", ".join(run_history.STATUSES)))
+    workflow_history.add_argument("--since", metavar="EPOCH", help="started at or after this epoch time")
+    workflow_history.add_argument("--until", metavar="EPOCH", help="started before this epoch time")
+    workflow_history.add_argument("--query", metavar="TEXT", help="the label contains this text")
+    workflow_history.add_argument("--limit", metavar="N", help="1-200 (default 50)")
+    workflow_history.add_argument("--cursor", metavar="TOKEN", help="the next_cursor of the previous page")
+    workflow_history.set_defaults(func=cmd_workflow_history)
+    workflow_outputs = leaf(workflow_parser, "outputs", help="what the runs of a project left in it")
+    workflow_outputs.add_argument("--path", help="the project (default: the current directory)")
+    workflow_outputs.set_defaults(func=cmd_workflow_outputs)
     workflow_export = leaf(workflow_parser, "export", help="write a step's folder as a zip, or one file of it, to --to")
-    workflow_export.add_argument("step", help="a step id")
-    workflow_export.add_argument("--to", required=True, help="the absolute path of the file to write")
+    workflow_export.add_argument("step", nargs="?", help="a step id")
+    workflow_export.add_argument("--to", help="the absolute path of the file to write")
+    workflow_export.add_argument("--written", action="store_true",
+                                 help="export the files a tool run wrote (the record's list) instead of a step")
+    workflow_export.add_argument("--to-dir", metavar="DIR",
+                                 help="with --written: an existing folder; a new <tool>-<run> folder is made inside it")
     workflow_export.add_argument("--key", help="the folder artifact (needed when the step has more than one)")
     workflow_export.add_argument("--file", help="export only this file of the folder, not a zip")
     workflow_export.add_argument("--overwrite", action="store_true", help="replace an existing --to")
     workflow_export.add_argument("--path", help="the project (default: the current directory)")
+    workflow_selector(workflow_export)
     workflow_export.set_defaults(func=cmd_workflow_export)
     tasks_parser = leaf(
         sub, "tasks", help="the cross-project task board the hooks feed and the app shows"

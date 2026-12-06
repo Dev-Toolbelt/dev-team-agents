@@ -3,6 +3,7 @@ import { Plug } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import type { EnvironmentReport, IntegrationView, ProjectId } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Empty, Loading, Problem } from '../Problem.js';
 import { IntegrationCard, type IntegrationMode } from './IntegrationCard.js';
 import { IntegrationGrid } from './IntegrationGrid.js';
@@ -36,6 +37,7 @@ export function IntegrationCards({
   /** Account mode: a write or test succeeded, so every project's list is stale. */
   onAccountChanged?: (() => void) | undefined;
 }) {
+  const t = useT();
   const hook = useIntegrationList(projectId, onDirtyChange, onRunningChange, active, refreshNonce);
   const { replace } = hook;
   const onView = useCallback(
@@ -54,7 +56,7 @@ export function IntegrationCards({
         <div className="space-y-4">
           <Problem problem={state.result} />
           <Button variant="outline" size="sm" onClick={reload}>
-            Try again
+            {t('integrations.list.tryAgain')}
           </Button>
         </div>
       );
@@ -68,17 +70,17 @@ export function IntegrationCards({
         <div className="space-y-2">
           <Problem problem={reloadProblem} />
           <Button variant="outline" size="sm" onClick={reload}>
-            Try again
+            {t('integrations.list.tryAgain')}
           </Button>
         </div>
       ) : null}
       {views.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
           <Plug className="size-6 text-muted-foreground" aria-hidden="true" />
-          <Empty>No integrations are available in this version of dev-team-agents.</Empty>
+          <Empty>{t('integrations.list.empty')}</Empty>
         </div>
       ) : (
-        <IntegrationGrid label="Integrations">
+        <IntegrationGrid label={t('integrations.title')}>
           {views.map((view) => (
           <IntegrationCard
             key={view.name}

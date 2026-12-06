@@ -187,6 +187,21 @@ def _is_devteam_entry(entry, script):
     )
 
 
+def matcher_kind(event, has, wanted):
+    """How an entry's matcher relates to the one this release ships: ``same``, ``previous`` or ``custom``.
+
+    ``previous`` is one an earlier release wrote (``wire`` rewrites it); ``custom`` is anything else
+    (``wire`` keeps it and warns). The one rule, shared by ``wire`` and ``stale_matchers``.
+    """
+    if has == wanted:
+        return "same"
+    return "previous" if isinstance(has, str) and has in PREVIOUS_MATCHERS.get(event, ()) else "custom"
+
+
+#: Matchers that route every tool call to the dispatcher: a custom one of these loses nothing.
+ROUTES_EVERYTHING = (None, "", "*", ".*")
+
+
 def _warn(emitter, message):
     if emitter is not None:
         emitter.warn(message)
@@ -242,8 +257,9 @@ def wire(project_root, emitter=None):
                     hook["command"] = command_for(script)
                     hook.setdefault("type", "command")
             has, wanted = current.get("matcher"), desired.get("matcher")
-            if has != wanted:
-                if has in PREVIOUS_MATCHERS.get(event, ()):
+            kind = matcher_kind(event, has, wanted)
+            if kind != "same":
+                if kind == "previous":
                     merged["matcher"] = wanted
                 else:
                     _warn(
@@ -327,11 +343,60 @@ def registered_events(project_root):
     return found
 
 
+def post_tool_use_matchers(project_root):
+    """The matchers of our PostToolUse entries in the settings file (``[]``: none, or unreadable).
+
+    Read only to explain a ``not_armed`` refusal of the autopilot ``start`` (ADR-0089); never written from.
+    """
+    try:
+        data = jsonio.read_json(Path(project_root) / SETTINGS_FILE, default=None)
+    except (EnvError, ValueError, RecursionError):
+        return []
+    section = data.get("hooks") if isinstance(data, dict) else None
+    entries = section.get("PostToolUse") if isinstance(section, dict) else None
+    if not isinstance(entries, list):
+        return []
+    return [e.get("matcher") for e in entries
+            if isinstance(e, dict) and isinstance(e.get("hooks"), list) and _is_devteam_entry(e, "post-tool-use.sh")]
+
+
+def stale_matchers(project_root):
+    """Our entry per event whose matcher differs from the one this release ships (``[]``: none, or unreadable).
+
+    Only the first entry of ours per event is looked at: the one ``wire`` rewrites. ``kind`` is
+    ``"previous"`` (``sync`` rewrites it) or ``"custom"`` (``wire`` keeps it and warns); a custom
+    matcher that routes every tool call is not reported. Read only, for ``doctor``.
+    """
+    try:
+        data = jsonio.read_json(Path(project_root) / SETTINGS_FILE, default=None)
+    except (EnvError, ValueError, RecursionError, OSError):
+        return []
+    section = data.get("hooks") if isinstance(data, dict) else None
+    if not isinstance(section, dict):
+        return []
+    found = []
+    for event, script in EVENTS:
+        expected = MATCHERS.get(event)
+        entries = section.get(event)
+        if expected is None or not isinstance(entries, list):
+            continue
+        entry = next((e for e in entries if isinstance(e, dict) and isinstance(e.get("hooks"), list)
+                      and _is_devteam_entry(e, script)), None)
+        if entry is None:
+            continue
+        matcher = entry.get("matcher")
+        kind = matcher_kind(event, matcher, expected)
+        if kind == "same" or (kind == "custom" and matcher in ROUTES_EVERYTHING):
+            continue
+        found.append({"event": event, "matcher": matcher, "expected": expected, "kind": kind})
+    return found
+
+
 def missing_ask_rules(project_root):
     """Our ``permissions.ask`` rules absent from the settings file, for ``doctor``."""
     settings_path = Path(project_root) / SETTINGS_FILE
     try:
         data = jsonio.read_json(settings_path, default=None)
-    except EnvError:
+    except (EnvError, ValueError, RecursionError):
         return list(permissions.CLAUDE_ASK_RULES)
     return permissions.claude_rules_present(data if isinstance(data, dict) else {})

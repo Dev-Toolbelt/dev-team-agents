@@ -7,7 +7,7 @@ import type { DoctorReport, OperationResult } from '../../shared/api.js';
 import { Problem } from '../Problem.js';
 import { unreachable } from '../useOperation.js';
 import { Busy, CommandBox, useFocusOnMount } from './CopyButton.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import { needsAttention } from './model.js';
 
 type State =
@@ -24,6 +24,7 @@ type State =
  * it has something to say.
  */
 export function MachineStep({ onReady }: { onReady: () => void }) {
+  const COPY = useCopy();
   const heading = useFocusOnMount<HTMLHeadingElement>();
   const [state, setState] = useState<State>({ phase: 'checking' });
   const [fixing, setFixing] = useState<number | null>(null);

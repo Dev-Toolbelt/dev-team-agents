@@ -41,6 +41,9 @@ export interface AboutBridge {
 
 export type AboutLinkKind = 'release' | 'acknowledgments' | 'privacy';
 
+/** What the user sees in every menu, title and About panel. Not the package or bundle id. */
+export const DISPLAY_NAME = 'Dev Team Agents';
+
 export const ABOUT_CHANNELS = {
   facts: 'devteam:about-facts',
   updateState: 'devteam:about-update-state',

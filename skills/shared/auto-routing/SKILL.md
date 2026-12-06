@@ -7,11 +7,11 @@ description: The devteam section in CLAUDE.md/AGENTS.md — routing triggers, op
 
 Append this block to every installed provider's instruction file — `CLAUDE.md` for Claude Code, `AGENTS.md` for Codex and opencode — with the values from the setup Q&A. The text is identical in both files: agents are named, never addressed by a provider path.
 
-The block is loaded on **every turn** of every session, so it carries only what the main conversation needs to route, plus the few conventions every reply follows: config keys commands read (`TESTS_REQUIRED`, …), the opt-out, and one trigger line per agent. Each agent's own `description` carries its full scope. Keep it at 50 lines or fewer, fences included — `tests/test_planning_routing.py` enforces the budget. A change installed projects must receive bumps the `devteam:routing` marker (ADR-0065).
+The block is loaded on **every turn** of every session, so it carries only what the main conversation needs to route, plus the few conventions every reply follows: config keys commands read (`TESTS_REQUIRED`, …), the opt-out, and one trigger line per agent. Each agent's own `description` carries its full scope. Keep it at 50 lines or fewer, fences included — `tests/test_planning_routing.py` enforces the budget. A change installed projects must receive bumps the `devteam:routing` marker (ADR-0065). The CLI renders this fenced block for a workflow's project step (ADR-0093): keep it the first ```markdown fence of this section, and keep each config line in the `KEY: [a|b|c]` form, whose options the CLI enforces.
 
 ```markdown
 ## dev-team-agents
-<!-- devteam:routing v5 -->
+<!-- devteam:routing v6 -->
 
 PROJECT_TYPE: [new|inherited|maintenance]
 TESTS_REQUIRED: [yes|no]
@@ -31,7 +31,7 @@ INACTIVE_AGENTS: [none|comma-separated agent names]
 
 ### Auto-Routing: Execution
 
-**MANDATORY** (unless opted out, and skipping `INACTIVE_AGENTS`): spawn the agent whose scope matches for every implementation task — never write code in the main context. Independent scopes run in parallel. Each agent's description holds its full scope; the triggers below are the short form.
+**MANDATORY** (unless opted out, and skipping `INACTIVE_AGENTS`): spawn the agent whose scope matches for every implementation task — never write code in the main context. Independent scopes run in parallel. Each agent's description holds its full scope; the triggers below are the short form. On a layout-shaped task, ask the `interaction-patterns` skill § Layout Preview Gate first.
 
 | Agent | Route when the task is about |
 |---|---|

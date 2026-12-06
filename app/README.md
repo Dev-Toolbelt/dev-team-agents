@@ -56,7 +56,7 @@ When the app opens for the first time, or when no projects are bound yet, it wal
 
 After sign-in that is three clicks: folder, confirm, start. Finishing writes `onboardingCompleted` to the app settings.
 
-After the first task completes, **Advanced settings** appears: bind mode, worktree preference, notifications, and language.
+After the first task completes, **Advanced settings** appears: bind mode, worktree preference, notifications, and Conversation language, the language the agents reply in. It is not the app's language; that is set in Settings.
 
 ## New project (ADR-0073)
 
@@ -121,9 +121,12 @@ Finding a file named `devteam` is not enough: the app runs `devteam version --js
 each candidate and rejects anything that answers without a `compat` block, so another
 program with the same name cannot be mistaken for the CLI.
 
-The status bar at the bottom of every screen shows the app's own version (`app 0.1.0`, from
-`app/package.json`) beside the harness's (`harness 2.49.0-dev.1`, the store version the CLI
-reports). Both are semantic versions on separate lines; the app's is bumped
+The ☰ menu shows the app's own version (`app 0.1.0`, from `app/package.json`) and the
+harness's (`harness 2.49.0-dev.1`, the store version the CLI reports) at its bottom, on every
+screen. The status bar at the bottom of the other tabs shows the same two versions. The Board
+tab hides the status bar, because the task board and its Canvas use a layout with only the
+fixed header, so the body gets the full height. Both are semantic versions on separate lines;
+the app's is bumped
 with the app change it describes (`CLAUDE-md/versioning.md`). While the app version is a pre-release — `0.x`, or any version
 with a suffix such as `-beta.1` — a **beta** badge sits next to it; the first stable
 version the release step stamps drops it with no other change (`src/shared/appVersion.ts`).
@@ -209,8 +212,9 @@ the unconfirmed account. Fields are validated on submit with the CLI's own rules
 (`src/shared/accountRules.ts`); failures are generic sentences chosen from the CLI's
 `details.reason`, never its text (which carries the address), and never say whether an address is
 registered. A browser sign-in or link, a sign-up and a deletion never run twice at once (a double
-click or a second window is refused). The screens are in English and Brazilian Portuguese, chosen from the OS language
-(`src/renderer/account/strings.ts`).
+click or a second window is refused). The Account screens are in English and Brazilian Portuguese and follow the App language setting in
+Settings, under the App group: Auto follows the operating system's language, and English or Português (Brasil)
+forces one. A text without a translation shows in English (`src/renderer/account/strings.ts`).
 
 ## The app's own data
 

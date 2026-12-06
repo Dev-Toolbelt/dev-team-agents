@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { WORKFLOW_NOTES_MAX, type WorkflowApproval, type WorkflowSnapshot } from '../../shared/api.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { toastAnswer } from '../toasts.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 
 type Phase = 'idle' | 'saving' | 'saved' | 'resuming';
 
@@ -26,6 +26,7 @@ export function ApprovalPanel({
   approval: WorkflowApproval;
   onResumed: (snapshot: WorkflowSnapshot) => void;
 }) {
+  const COPY = useCopy();
   const [choice, setChoice] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [phase, setPhase] = useState<Phase>('idle');
@@ -53,7 +54,7 @@ export function ApprovalPanel({
     try {
       const answer = await window.devteam.workflowResume(projectPath);
       if (answer.started) onResumed(answer.snapshot);
-      else {
+      else if (answer.queued !== true) {
         setProblem(answer.message);
         setPhase('saved');
       }

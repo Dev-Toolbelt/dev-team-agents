@@ -29,7 +29,25 @@ The first task only reads your code: audit a module, or review your latest chang
 
 In a project's settings, integrations open from cards in a grid. The Git tab can clean up merged branches and stale worktrees, but it first shows a preview of what will be deleted and removes nothing until you confirm. The Docker tab shows which compose files the project uses and lets you change them; a mapping, for example to files in `infra/`, takes precedence over a compose file at the project root. While Up or Down runs, Compose's output appears below the stack.
 
-**New project > Static site** starts a client site from one screen: pick the folder, the GitHub repository, the client's briefing files and logo references, and whether the site uses NuviCMS. The app sets the project up, creates the repository and runs the briefing, the SEO guide, the content map, the logo kit (with the favicon set), the design system, the social share image and three high-fidelity layout proposals, showing each step as it goes. It then stops for the client's choice of direction; once you record it, the run builds the prototype of that direction, every page, and the implementation plan, whose first sprint sets up the Astro project (ADR-0086).
+**New project > Static site** starts a client site from one screen: pick the folder, the GitHub repository, the client's briefing files and logo references, and whether the site uses NuviCMS. The app sets the project up, configures dev-team-agents in it (the routing section and rule blocks in CLAUDE.md / AGENTS.md, so a later health check finds nothing missing), creates the repository and runs the briefing, the SEO guide, the content map, the logo kit (the icon kit: app icons, favicons and web manifest), the design system, the social share image and three high-fidelity layout proposals, showing each step as it goes. It then stops for the client's choice of direction; once you record it, the run builds the prototype of that direction, every page, and the implementation plan, whose first sprint sets up the Astro project (ADR-0086).
+
+**Tools** (the button beside **New project**) runs the Logo Kit, the SEO guide and the Design system on their own, without a new project. Pick a tool and a destination: a new folder on this computer, where you save the results as a `.zip` or to a folder of your choice, or a project already bound here, where the files are written but not committed.
+
+**Runs** keep going in the background. A tool run or a Static site run can be minimized with **Minimize** while it continues, and several runs can go at once, including two of the same tool; a repeated label gets a " (2)" suffix. The status bar's **Runs** segment (`Cmd+J` on macOS, `Ctrl+J` elsewhere) opens a panel at the bottom right with the live runs, and on the Board tab it appears as a floating pill. A run for a project that is already busy joins that project's queue and starts by itself when the project is free; the queue is cleared when the app quits. The **Runs** screen lists the runs in progress and a history of every run on this computer, including runs started from the CLI, marked "via CLI". A project's **Library** tab lists the files its tool and Static site runs produced, and it appears only when there are such files.
+
+### App language
+
+Open **Settings** from the navigation menu, next to Catalog and Global Skills. The screen needs no project. Its **App** group holds **App language**, which is saved as soon as you choose it:
+
+- **Auto** (default): follows the operating system's language. A computer set to Portuguese uses Português (Brasil); any other language uses English.
+- **English**
+- **Português (Brasil)**
+
+The setting applies to this computer's operating system user account. It covers every screen, the native menus, the tray, the About window, the app dialogs and the system notifications the app can translate. A text without a translation appears in English. Content the command-line tool supplies, such as catalog entries, CLI messages, errors and hints, is shown as received. So are notifications the app cannot translate, which may appear in the agents' language.
+
+App language is separate from **Conversation language**, the `language` preference that sets the language the agents reply in. Changing one does not change the other.
+
+Dates and numbers follow the operating system's regional format. Money is always shown in US dollars.
 
 ### CLI only
 
@@ -249,7 +267,7 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:prototype` | The approved layout direction as a portable prototype of every page of the content map, with each copy tagged by its field id and port notes for the Astro project (frontend-developer) |
 | `/devteam:content-map` | Every page, section and field of a client site, with stable field ids and where each value will live, from the briefing and the SEO guide (product-analyst) |
 | `/devteam:site-plan` | Specs and sprints for a client site from its content map and approved prototype; the first sprint sets up the project and, with NuviCMS, installs and wires its SDK (software-architect + product-analyst) |
-| `/devteam:logo-kit` | Faithful reconstruction of the client's existing logo from one reference, with a flat finish: vector master, layout and contrast variants and a color board, written to a committed `kit-logomarca/` directory; shown as a private Artifact on Claude Code unless `--local` is passed |
+| `/devteam:logo-kit` | Faithful reconstruction of the client's existing logo from one reference, with a flat finish: vector master, layout and contrast variants and a color board, written to a committed `kit-logomarca/` directory. The icon kit in `icones/` holds the symbol, app icons, badges, favicons, the web app manifest and the head tags for the site; shown as a private Artifact on Claude Code unless `--local` is passed |
 | `/devteam:og-image` | The client's default social share image, sized per the share-preview rules, with the headline and CTA line from the briefing, the logo master and the brand colours, written to `og-image/` beside the brand guide, with an editable SVG and `og-tags.html` (the image's Open Graph and Twitter tags); overwritten on every run, but uncommitted changes in that directory are never overwritten; shown as a private Artifact on Claude Code unless `--local` is passed (ui-ux-designer) |
 | `/devteam:design-system` | One self-contained design system document from the client's logo and, optionally, a briefing; from a logo kit it also reads the kit's color board and is where its colors are written down (ui-ux-designer) |
 | `/devteam:design` | UI/UX design — ui-ux-designer |
@@ -285,6 +303,8 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 | `/devteam:insights` | Optimization loop — cost, reliability and review metrics per agent, command and harness version, from the execution traces of every bound project; asks about each evidence-backed suggestion (plan it, dismiss it, later) and never changes the harness on its own |
 | `/devteam:status` | Git status snapshot — branch/worktree, unstaged and staged changes, last 5 commits, and totals as formatted markdown tables; one bash call, no agent spawn, minimum token cost. `/devteam:status <branch-name>` inspects that branch instead of the current one |
 | `/devteam:up` · `/devteam:down` | Local environment — `/devteam:up` starts it exactly as the project documents it (Docker, native, per service), reusing what already runs for this checkout and confirming the commands first; `/devteam:down` stops it without removing volumes or data. `/devteam:down orphans` previews the isolated worktree stacks whose checkout is gone and removes them only after confirmation. `/devteam:up docker` or `/devteam:up local` picks a mode when several are documented |
+
+**Layout previews.** A request that adds or reshapes a screen's layout is offered a visual preview before any code is written. The preview uses the first surface the model offers: a private Artifact page on Claude Code, otherwise a mockup image when the model has an image tool, otherwise a local HTML preview opened in a browser the user can see, which never leaves the machine. Simple label or text edits never trigger it. Drafts stay in the git-ignored `.devteam-tmp/layout-preview/`; only an approved preview is committed under `docs/design/previews/`, in the development docs layout (the gated layout uses its approved design screens instead). See [docs/providers.md](docs/providers.md#visual-preview-capability).
 
 **Usage examples:**
 

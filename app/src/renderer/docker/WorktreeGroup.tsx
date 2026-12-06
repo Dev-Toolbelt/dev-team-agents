@@ -2,6 +2,8 @@ import { forwardRef } from 'react';
 
 import { cn } from '@/lib/utils';
 import { GitBranchIcon } from '../git/octicons.js';
+import { Slot } from '../git/Slot.js';
+import { useT } from '../i18n/LanguageProvider.js';
 
 /**
  * The stacks of one isolated worktree, under a heading that names it relative to the project root.
@@ -11,6 +13,7 @@ export const WorktreeGroup = forwardRef<HTMLElement, { path: string; label: stri
   { path, label, highlighted, children },
   ref,
 ) {
+  const t = useT();
   const headingId = `docker-worktree-${path.replace(/[^A-Za-z0-9_-]/g, '-')}`;
   return (
     <section
@@ -23,7 +26,7 @@ export const WorktreeGroup = forwardRef<HTMLElement, { path: string; label: stri
       <h4 id={headingId} tabIndex={-1} className="flex min-w-0 items-center gap-2 text-sm font-semibold outline-none">
         <GitBranchIcon className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 break-all">
-          Isolated worktree · <span className="font-mono">{label}</span>
+          <Slot text={t('git.docker.group.title')} slots={{ label: <span className="font-mono">{label}</span> }} />
         </span>
       </h4>
       {children}

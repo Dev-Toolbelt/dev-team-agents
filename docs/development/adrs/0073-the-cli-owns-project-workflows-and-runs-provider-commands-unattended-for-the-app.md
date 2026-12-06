@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-28  
 **Status:** Accepted  
-**Amended by:** [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md)  
+**Amended by:** [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md), [ADR-0092](0092-standalone-tools-are-workflow-definitions-of-kind-tool-run-on-a-bound-project.md), [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) (kept run records `workflow-runs/<run_id>.json`, the machine-wide run history, `--run` on `status` and `artifact`, `label`/`origin`/`stop_cause` on the record)  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0011](0011-two-distribution-channels-and-the-desktop-app-as-a-cli-client.md), [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md), [ADR-0023](0023-integrations-are-account-level-connections-whose-network-calls-live-in-the-cli.md), [ADR-0030](0030-first-run-onboarding-detects-instead-of-asking-and-starts-with-a-read-only-task.md), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md)  
 **Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `commands/og-image.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
@@ -193,7 +193,17 @@ The app stops a run by closing the CLI's stdin. Stdin is watched only when that 
 pipe or socket somebody holds, or a terminal. With no stdin, `/dev/null` or a file, the run goes to
 its end, because such a stdin is already at end of input when the run starts.
 
+**Amended 2026-12-05 (ADR-0092).** `workflow-run.json` is no longer the only record. A standalone
+tool (a definition of `kind: tool`) keeps its own, `tool-runs/<tool>.json` beside it, same schema,
+with `repository`, `visibility` and `mode` null; `--workflow <name>` on `status`, `artifact` and
+`export` picks it. A tool's `run` line gains `kind`, `destination` and `path`, and its `end` line and
+record gain `written`. `export` gains a second form, `export --written`, which writes a tool run's
+`written` list as a zip or into a new folder. A tool run in a project holds this section's run lock;
+a standalone run holds the lock of its own run folder.
+
 ### 4. Step 1 is built in and uses no provider
+
+> Amended by ADR-0093: the project step also writes the framework instruction blocks (`configure` sub-step). The files that sub-step writes ride in the bootstrap commit too, so it holds what the bind, the `configure` sub-step and the health check wrote.
 
 `project` runs, in order: folder, `git init` (when no repository exists), bind in the mode the run was given (`--mode`, one of `devteam bind`'s modes, `auto` when omitted) and otherwise with the defaults
 `start` uses, `doctor` with its repairs (each finding streamed), GitHub repository, bootstrap commit,
@@ -320,6 +330,8 @@ residual risk is a session that reads a file outside the project and writes its 
 document; what limits it is that nothing leaves the machine except through the kit commit below. Each
 entry records in `_unverified` what was not confirmed against a live session.
 
+A protected path that is a link is recorded as `link:<target>|<suffix>`, the suffix being one token after the last `|`: `sha256:<hex>`, `unreadable`, `dir`, `missing`, `too-large`, `special` (a FIFO, socket or device, never opened), or `outside:<realpath>`. A link resolving inside the project is hashed by its target's content, and a linked directory is walked under the path as the project sees it, so an edit through `CLAUDE.md -> AGENTS.md` or `.claude/rules -> docs/rules` is drift. A walk past 5,000 files or 256 MiB, a link target counting at its own size, records `too-large`, which always counts as drift. A link resolving outside the project (the core store) records its resolved path and is never followed. A snapshot carries `_snapshot_version` ("2"); a baseline without it keeps the old comparison, `link:X` matching only a new value for the same target `X`. A v2 baseline resumed by an older engine lists `_snapshot_version` as drift: a downgrade only.
+
 **Amended 2026-12-01.** The secrets denial fails closed. The core store's rules may be left out when
 its path holds a character the rule syntax gives a meaning to, because a missing allow rule only keeps
 a read refused. A missing deny rule opens the directory, so the secrets denial is written once per
@@ -438,6 +450,7 @@ project.
   section 6 and the caps are what limit that. The logo kit is the one such step
   today: the kit is committed brand material (ADR-0067 decision 10). Every other generated document is
   left uncommitted, as the commands already leave it.
+  **Amended 2026-12-04.** The logo-kit step (`static-site`) takes up to 130 files (it was 40) and accepts `html` and `webmanifest` as well as the image types. The `html` mode is `icon-links`, and it applies to every `.html` file in the kit commit, not only `icones/web/trecho-head.html`: each file is at most 2048 ASCII bytes and 10 lines, and each line is one icon `<link>` (a `rel`, an `href` under `/icones/` whose extension matches the `rel`, and a `type` that matches the extension) or the `theme-color` meta tag. The `webmanifest` extension has its own check: at most 8 KB, no BOM, exactly the five keys, and each icon exactly four keys with a local `.png` name. A `.png` must start with the PNG signature and a `.ico` with the ICO signature. The `meta-tags` check that guards the social share image was hardened the same way: exact reassembly, no blank or padded lines, no control or format characters, and a BOM is refused. The same checks run again at `workflow export`, so a zip sent on to a client gets the test the commit got. The step declares a hidden artifact, `logo-kit-icons` (`kit-logomarca/icones/web/trecho-head.html`), so a run without the icon kit fails the step. A file that fails any check is left out of the commit like any other failed file. The sentence below that says the kit holds images only is superseded for this kit by ADR-0067 decision 10 as amended on 2026-12-04.
 - Approving a layout direction stays a later, attended action; the unattended default is `Pending`.
 - The app shows a directory of generated images as cards and downloads them through `workflow export`,
   with the destination chosen in a system dialog the main process opens. The logo kit step declares the

@@ -21,6 +21,18 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as InvokeModule from '../src/cli/invoke.js';
+
+const invokeOverride = vi.hoisted(() => ({ fn: null as null | ((options: unknown) => Promise<unknown>) }));
+vi.mock('../src/cli/invoke.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof InvokeModule>();
+  return {
+    ...actual,
+    invokeDevteam: (options: Parameters<typeof actual.invokeDevteam>[0]) =>
+      invokeOverride.fn === null ? actual.invokeDevteam(options) : invokeOverride.fn(options),
+  };
+});
+
 import {
   asAuthState,
   authAvatarShow,
@@ -63,6 +75,7 @@ beforeEach(async () => {
   logPath = join(dir, 'log.jsonl');
 });
 afterEach(async () => {
+  invokeOverride.fn = null;
   await rm(dir, { recursive: true, force: true });
 });
 
@@ -146,6 +159,63 @@ describe.skipIf(skipOnWindows)('reads', () => {
   it('maps the profile with its identities', async () => {
     const result = await authProfileGet(context());
     expect(result.ok && result.data.identities).toEqual([{ id: 'i-1', provider: 'email', email: 'ana@example.com' }]);
+  });
+});
+
+describe('authCheck timeout retry', () => {
+  const command = { display: 'devteam auth check --json', binary: 'devteam', args: ['auth', 'check', '--json'] };
+  const timeout = { outcome: 'timeout', timeoutMs: 30_000, signal: 'SIGTERM', stdout: '', stderr: '', command, durationMs: 30_000 };
+  const unavailable = { outcome: 'unavailable', reason: 'not-found', detail: 'ENOENT', command, durationMs: 1 };
+  const answered = {
+    outcome: 'success',
+    exitCode: 0,
+    document: { kind: 'success', body: { signed_in: false, entitled: false, entitlement: { status: 'signed_out' } } },
+    stdout: '',
+    stderr: '',
+    command,
+    durationMs: 5,
+  };
+  const script = (...results: unknown[]): { calls: number; options: Record<string, unknown>[] } => {
+    const seen = { calls: 0, options: [] as Record<string, unknown>[] };
+    invokeOverride.fn = (options) => {
+      seen.options.push(options as Record<string, unknown>);
+      return Promise.resolve(results[Math.min(seen.calls++, results.length - 1)]);
+    };
+    return seen;
+  };
+  const killedByQuit = { outcome: 'contract-breach', reason: 'undocumented-exit-code', detail: 'SIGTERM', exitCode: null, stdout: '', stderr: '', command, durationMs: 2 };
+  const ctx: CliContext = { binary: 'devteam', cwd: '.', env: {} };
+
+  it('retries once after a timeout and returns the second result', async () => {
+    const seen = script(timeout, answered);
+    const result = await authCheck(ctx);
+    expect(seen.calls).toBe(2);
+    expect(seen.options.map((o) => o['timeoutMs'])).toEqual([30_000, 30_000]);
+    expect(seen.options.map((o) => o['cancelOnQuit'])).toEqual([true, true]);
+    expect(result.ok).toBe(true);
+  });
+
+  it('gives up after a second timeout', async () => {
+    const seen = script(timeout, timeout);
+    const result = await authCheck(ctx);
+    expect(seen.calls).toBe(2);
+    expect(result.ok).toBe(false);
+    if (result.ok) throw new Error('unreachable');
+    expect(result.kind).toBe('timeout');
+  });
+
+  it('does not retry an attempt killed by an app quit', async () => {
+    const seen = script(killedByQuit, answered);
+    const result = await authCheck(ctx);
+    expect(seen.calls).toBe(1);
+    expect(result.ok).toBe(false);
+  });
+
+  it('does not retry a non-timeout failure', async () => {
+    const seen = script(unavailable);
+    const result = await authCheck(ctx);
+    expect(seen.calls).toBe(1);
+    expect(result.ok).toBe(false);
   });
 });
 

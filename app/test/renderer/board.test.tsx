@@ -274,10 +274,10 @@ describe('Project kanban', () => {
         ],
       }),
     );
-    await user.click(screen.getByRole('button', { name: /time per step, under review/i }));
-    const steps = screen.getByText('In Review (now)').closest('ul')!;
+    await user.click(screen.getByRole('button', { name: 'Under review' }));
+    const steps = within(await screen.findByRole('dialog')).getByRole('table');
     expect(within(steps).getByText('In progress')).toBeInTheDocument();
-    expect(within(steps).getByText('2m').closest('li')).toHaveTextContent('In Review (now)');
+    expect(within(steps).getByText('2m').closest('tr')).toHaveTextContent('In Review (now)');
   });
 
   it('filters to tasks with findings', async () => {
@@ -319,23 +319,21 @@ describe('Project kanban', () => {
     expect(item).toHaveTextContent('2m');
     expect(item).not.toHaveTextContent('2m 5s');
     expect(item).toHaveAccessibleName('Ship it');
-    // A disclosure, not a hover tooltip: closed until asked, opened by a real button.
-    const toggle = within(item).getByRole('button', { name: /time per step/i });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!;
-    expect(panel).not.toBeVisible();
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(panel).toBeVisible();
-    expect(panel).toHaveTextContent('To do');
-    expect(panel).toHaveTextContent('2m');
-    expect(panel).toHaveTextContent('In progress');
-    expect(panel).toHaveTextContent('1h 5m');
-    // Escape closes it and hands focus back to the button.
+    // The step times live in the task details, opened from the card's title.
+    expect(within(item).queryByRole('button', { name: /time per step/i })).not.toBeInTheDocument();
+    const opener = within(item).getByRole('button', { name: 'Ship it' });
+    expect(opener).toHaveAttribute('aria-haspopup', 'dialog');
+    await user.click(opener);
+    const dialog = await screen.findByRole('dialog');
+    const steps = within(dialog).getByRole('table');
+    expect(steps).toHaveTextContent('To do');
+    expect(steps).toHaveTextContent('2m');
+    expect(steps).toHaveTextContent('In progress');
+    expect(steps).toHaveTextContent('1h 5m');
+    // Escape closes it and hands focus back to the card's title.
     await user.keyboard('{Escape}');
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(panel).not.toBeVisible();
-    expect(toggle).toHaveFocus();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
   });
 
   it('has one tab stop per card, no tabindex on a plain list item, and a name on every card', async () => {
@@ -375,28 +373,32 @@ describe('Project kanban', () => {
     expect(item).toHaveTextContent('6m');
   });
 
-  it('names a session by its title in the strip and the selector, and by its short id without one', async () => {
+  it('names a session by its title in the strip, and by its branch without one', async () => {
     const long = 'Refactor the checkout flow and its payment retries end to end';
     const titled = boardSession({ session_id: 'titled-session', title: long, branch: 'feat/checkout' });
     const plain = boardSession({ session_id: 'plain1234-session', title: null, branch: 'fix/cart', provider: 'codex' });
     await openKanban(boardProject({ sessions: [titled, plain] }));
+    // The first chip is `All sessions`.
     const rows = within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem');
-    const shown = within(rows[0]!).getByText(long);
+    const shown = within(rows[1]!).getByText(long);
     expect(shown).toHaveAttribute('title', long);
     expect(shown).toHaveClass('truncate');
-    expect(rows[1]).not.toHaveTextContent('plain1234');
-    const options = within(screen.getByLabelText('Session')).getAllByRole('option').map((o) => o.textContent);
-    expect(options).toContain('Refactor the checkout flow and its payme… · Claude Code · feat/checkout');
-    expect(options).toContain('Codex · fix/cart · plain123');
+    expect(rows[2]).not.toHaveTextContent('plain1234');
+    expect(rows[2]).toHaveTextContent('fix/cart');
+    expect(screen.queryByLabelText('Session')).not.toBeInTheDocument();
   });
 
   it('filters to one session', async () => {
     const { user } = await openKanban();
-    await user.selectOptions(screen.getByLabelText('Session'), 'a3');
+    const strip = screen.getByRole('list', { name: 'Sessions' });
+    await user.click(within(strip).getAllByRole('button', { pressed: false })[2]!);
     const todo = screen.getByRole('region', { name: /^To do/ });
     expect(within(todo).getAllByRole('article')).toHaveLength(1);
     expect(within(todo).getByText('a3- task 1')).toBeInTheDocument();
-    expect(screen.getAllByRole('listitem').filter((li) => li.closest('[aria-label="Sessions"]'))).toHaveLength(1);
+    // Every session keeps its chip; the selected one is the pressed one.
+    expect(within(strip).getAllByRole('listitem').length).toBeGreaterThan(2);
+    expect(within(strip).getAllByRole('button', { pressed: true })).toHaveLength(1);
+    expect(within(strip).getByRole('button', { name: 'All sessions' })).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('hides done tasks older than the retention, and says so; unticking shows them', async () => {
@@ -410,6 +412,27 @@ describe('Project kanban', () => {
     expect(screen.getByText('Ancient chore')).toBeInTheDocument();
   });
 
+  it('[spec:task-board#28] falls back to All sessions when the selected session is retired by Hide done', async () => {
+    const live = boardSession({ session_id: 'live', tasks: [boardTask({ key: 'l', content: 'Live chore' })], last_activity_at: NOW - 60 });
+    const gone = boardSession({
+      session_id: 'gone', status: 'ended', ended_at: NOW - 2 * 86_400, last_activity_at: NOW - 2 * 86_400,
+      tasks: [boardTask({ key: 'g', content: 'Gone chore' })],
+    });
+    const { user } = await openKanban(boardProject({ sessions: [live, gone] }));
+    const hide = screen.getByRole('checkbox', { name: /hide done older than 1 day/i });
+    await user.click(hide);
+    const strip = screen.getByRole('list', { name: 'Sessions' });
+    await user.click(within(within(strip).getAllByRole('listitem')[2]!).getAllByRole('button')[0]!);
+    expect(screen.queryByText('Live chore')).not.toBeInTheDocument();
+
+    await user.click(hide);
+
+    const all = within(strip).getByRole('button', { name: 'All sessions' });
+    expect(all).toHaveAttribute('aria-pressed', 'true');
+    expect(within(strip).getAllByRole('button', { pressed: true })).toHaveLength(1);
+    expect(screen.getByText('Live chore')).toBeInTheDocument();
+  });
+
   it('hides a session that ended more than a day ago, from the cards and the session filter; unticking shows it', async () => {
     const live = boardSession({ session_id: 'live', tasks: [boardTask({ key: 'l', content: 'Live chore' })], last_activity_at: NOW - 60 });
     const gone = boardSession({
@@ -420,11 +443,11 @@ describe('Project kanban', () => {
     expect(screen.getByText('Live chore')).toBeInTheDocument();
     expect(screen.queryByText('Gone chore')).not.toBeInTheDocument();
     expect(screen.getByText('1 ended session is hidden')).toBeInTheDocument();
-    const options = () => within(screen.getByLabelText('Session')).getAllByRole('option').map((each) => (each as HTMLOptionElement).value);
-    expect(options()).toEqual(['all', 'live']);
+    const chipsShown = () => within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem').length;
+    expect(chipsShown()).toBe(2);
     await user.click(screen.getByRole('checkbox', { name: /hide done older than 1 day/i }));
     expect(screen.getByText('Gone chore')).toBeInTheDocument();
-    expect(options()).toEqual(['all', 'live', 'gone']);
+    expect(chipsShown()).toBe(3);
   });
 
   it('marks stale and abandoned tasks in words on the card', async () => {
@@ -447,21 +470,22 @@ describe('Project kanban', () => {
   it('shows each session with its status in words, provider and counts', async () => {
     await openKanban();
     const sessions = within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem');
-    expect(sessions).toHaveLength(3);
-    expect(sessions[0]).toHaveTextContent('Claude Code');
-    expect(sessions[0]).toHaveTextContent('Active');
-    expect(sessions[1]).toHaveTextContent('Codex');
-    expect(sessions[1]).toHaveTextContent('fix/cart');
-    expect(sessions[1]).toHaveTextContent('Idle');
-    expect(sessions[2]).toHaveTextContent('Ended');
-    expect(sessions[1]).toHaveTextContent('1 to do · 1 in progress · 3 done');
+    // The first chip is `All sessions`.
+    expect(sessions).toHaveLength(4);
+    expect(sessions[1]).toHaveTextContent('Claude Code');
+    expect(sessions[1]).toHaveTextContent('Active');
+    expect(sessions[2]).toHaveTextContent('Codex');
+    expect(sessions[2]).toHaveTextContent('fix/cart');
+    expect(sessions[2]).toHaveTextContent('Idle');
+    expect(sessions[3]).toHaveTextContent('Ended');
+    expect(sessions[2]).toHaveTextContent('1 to do · 1 in progress · 3 done');
   });
 
   it('lays the sessions out as compact chips, the counts in each chip’s tooltip', async () => {
     await openKanban();
     const list = screen.getByRole('list', { name: 'Sessions' });
     expect(list).toHaveClass('flex', 'flex-wrap');
-    const codex = within(list).getAllByRole('listitem')[1]!;
+    const codex = within(list).getAllByRole('listitem')[2]!;
     expect(codex).toHaveAttribute('title', expect.stringContaining('1 to do · 1 in progress · 3 done'));
     // The counts are not drawn on screen: they are text for a screen reader only.
     expect(within(codex).getByText('1 to do · 1 in progress · 3 done')).toHaveClass('sr-only');
@@ -474,7 +498,9 @@ describe('Project kanban', () => {
 
   it('shows the project name without its path', async () => {
     await openKanban();
-    expect(screen.getByRole('heading', { level: 3, name: 'storefront' })).toBeInTheDocument();
+    // The project name is the last crumb of the page heading; there is no heading of its own.
+    expect(screen.getByRole('heading', { level: 2, name: /^Task board\s*storefront$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 3, name: 'storefront' })).not.toBeInTheDocument();
     expect(screen.queryByText('/repo/storefront')).not.toBeInTheDocument();
   });
 
@@ -530,20 +556,23 @@ describe('Board tabs', () => {
     await user.click(await card('storefront'));
     expect(order()).toEqual(['Overview', 'storefront', 'billing']);
     expect(screen.getByRole('tab', { name: 'storefront' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('heading', { name: 'storefront' })).toBeVisible();
-    expect(screen.queryByRole('heading', { name: 'billing' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^Task board\s*storefront$/ })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: /billing/ })).not.toBeInTheDocument();
   });
 
   it('keeps a kanban filter when switching tabs and back', async () => {
     const { user } = await openBoth();
     await user.click(screen.getByRole('tab', { name: 'storefront' }));
     const panel = screen.getByRole('tabpanel', { name: 'storefront' });
-    const select = within(panel).getByLabelText('Session');
-    await user.selectOptions(select, within(select).getAllByRole('option')[1]!);
-    const chosen = (select as HTMLSelectElement).value;
+    const pressedIn = (scope: HTMLElement) =>
+      within(within(scope).getByRole('list', { name: 'Sessions' })).getAllByRole('button', { pressed: true })[0]!.textContent;
+    const first = within(within(panel).getByRole('list', { name: 'Sessions' })).getAllByRole('button')[1]!;
+    await user.click(first);
+    const chosen = pressedIn(panel);
+    expect(chosen).not.toBe('All sessions');
     await user.click(screen.getByRole('tab', { name: 'billing' }));
     await user.click(screen.getByRole('tab', { name: 'storefront' }));
-    expect(within(screen.getByRole('tabpanel', { name: 'storefront' })).getByLabelText('Session')).toHaveValue(chosen);
+    expect(pressedIn(screen.getByRole('tabpanel', { name: 'storefront' }))).toBe(chosen);
   });
 
   it('reorders project tabs by drag and drop', async () => {
@@ -727,14 +756,18 @@ describe('Board — timers and time in column', () => {
     fireEvent.click(await card('storefront'));
     const item = (await screen.findByText('Abandoned work')).closest('article')!;
     expect(item).toHaveTextContent('15m'); // 900 s: NOW-100 minus NOW-1000
-    fireEvent.click(within(item).getByRole('button', { name: /time per step/i }));
-    expect(item).toHaveTextContent('In progress (now)15m');
+    fireEvent.click(within(item).getByRole('button', { name: 'Abandoned work' }));
+    const dialog = await screen.findByRole('dialog');
+    const stepRow = () => within(dialog).getByText(/In progress \(now\)/).closest('tr')!;
+    expect(stepRow()).toHaveTextContent('In progress (now)15m');
     ms += 60 * 60_000;
     act(() => {
       vi.advanceTimersByTime(1_000);
     });
     expect(item).toHaveTextContent('15m');
     expect(item).not.toHaveTextContent('1h');
+    expect(stepRow()).toHaveTextContent('15m');
+    expect(stepRow()).not.toHaveTextContent('1h');
   });
 });
 

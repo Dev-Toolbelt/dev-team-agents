@@ -5,9 +5,11 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type { GitCleanup, GitCleanupWorktree, OperationResult } from '../../shared/api.js';
+import { useAppLanguage, useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
-import { cleanupReasonText, normalizeWorktreePath, plural, relativeTime } from './format.js';
+import { cleanupReasonText, counted, normalizeWorktreePath, relativeTime } from './format.js';
+import { Slot } from './Slot.js';
 
 type Applied = OperationResult<GitCleanup>;
 
@@ -39,22 +41,31 @@ export function linkedBranchNames(cleanup: GitCleanup, worktree: string): string
 
 /** What `git cleanup` deletes along with a worktree besides its tracked files: ignored files and nested repositories. */
 function IgnoredFiles({ worktree }: { worktree: GitCleanupWorktree }) {
+  const t = useT();
   const files = worktree.ignored_files ?? [];
   const nested = worktree.ignored_nested_repos ?? [];
   const count = worktree.ignored_count ?? 0;
   const more = Math.max(count - files.length, 0);
   let ignored: ReactNode = null;
   if (files.length > 0) {
+    const tail = more > 0 ? t('git.cleanup.ignoredMore', { more }) : worktree.ignored_truncated === true ? t('git.cleanup.ignoredAndMore') : '';
     ignored = (
-      <>
-        Ignored files that will be deleted: <span className="break-all font-mono">{files.join(', ')}</span>
-        {more > 0 ? ` (+${more} more)` : worktree.ignored_truncated === true ? ' (and more)' : ''}
-      </>
+      <Slot
+        text={t('git.cleanup.ignoredLead')}
+        slots={{
+          files: (
+            <>
+              <span className="break-all font-mono">{files.join(', ')}</span>
+              {tail !== '' ? ` ${tail}` : ''}
+            </>
+          ),
+        }}
+      />
     );
   } else if (worktree.ignored_truncated === true) {
-    ignored = 'Ignored files could not be listed; any present will be deleted.';
+    ignored = t('git.cleanup.ignoredUnlisted');
   } else if (count > 0) {
-    ignored = `${plural(count, 'ignored file', 'ignored files')} will be deleted.`;
+    ignored = counted(t, 'git.cleanup.ignoredCountOne', 'git.cleanup.ignoredCountMany', count);
   }
   if (ignored === null && nested.length === 0) return null;
   return (
@@ -62,7 +73,7 @@ function IgnoredFiles({ worktree }: { worktree: GitCleanupWorktree }) {
       {ignored}
       {nested.length > 0 ? (
         <span className="block">
-          Nested git repositories that will be deleted: <span className="break-all font-mono">{nested.join(', ')}</span>
+          <Slot text={t('git.cleanup.nestedLead')} slots={{ repos: <span className="break-all font-mono">{nested.join(', ')}</span> }} />
         </span>
       ) : null}
     </span>
@@ -70,19 +81,20 @@ function IgnoredFiles({ worktree }: { worktree: GitCleanupWorktree }) {
 }
 
 function Results({ applied }: { applied: GitCleanup }) {
+  const t = useT();
   return (
-    <section aria-label="Cleanup results" className="space-y-2">
+    <section aria-label={t('git.cleanup.resultsLabel')} className="space-y-2">
       <p role="status" className="text-sm font-medium">
-        {applied.counts.done} done, {applied.counts.skipped} skipped, {applied.counts.failed} failed
+        {t('git.cleanup.resultsCount', { done: applied.counts.done, skipped: applied.counts.skipped, failed: applied.counts.failed })}
       </p>
       <ul className="space-y-1 text-sm">
         {applied.results.map((result) => (
           <li key={`${result.kind}:${result.name}`} className="flex flex-wrap gap-x-2">
-            <span className="font-medium">{result.status === 'done' ? 'Deleted' : result.status === 'skipped' ? 'Skipped' : 'Failed'}</span>
+            <span className="font-medium">{t(result.status === 'done' ? 'git.cleanup.result.done' : result.status === 'skipped' ? 'git.cleanup.result.skipped' : 'git.cleanup.result.failed')}</span>
             <span className="text-muted-foreground">{result.kind}</span>
             <span className="break-all font-mono">{result.name}</span>
             {result.status !== 'done' && (result.reason !== null || result.detail !== null) ? (
-              <span className="text-xs text-muted-foreground">{result.detail ?? cleanupReasonText(result.reason)}</span>
+              <span className="text-xs text-muted-foreground">{result.detail ?? cleanupReasonText(result.reason, t)}</span>
             ) : null}
           </li>
         ))}
@@ -92,20 +104,23 @@ function Results({ applied }: { applied: GitCleanup }) {
 }
 
 function Done({ applied, onClose }: { applied: Applied; onClose: () => void }) {
+  const t = useT();
   return (
     <>
       <DialogBody className="space-y-3">
         {applied.ok ? <Results applied={applied.data} /> : <Problem problem={applied} />}
-        <p className="text-xs text-muted-foreground">The lists were read again.</p>
+        <p className="text-xs text-muted-foreground">{t('git.cleanup.listsReread')}</p>
       </DialogBody>
       <DialogFooter>
-        <Button onClick={onClose}>Close</Button>
+        <Button onClick={onClose}>{t('git.close')}</Button>
       </DialogFooter>
     </>
   );
 }
 
 function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: GitCleanup; projectId: string; onApplied: (result: Applied) => void; onClose: () => void; onBusy: (busy: boolean) => void }) {
+  const t = useT();
+  const language = useAppLanguage().resolved;
   const prunable = cleanup.worktrees.filter((worktree) => worktree.reason === 'prunable');
   const stale = cleanup.worktrees.filter((worktree) => worktree.reason === 'stale');
   const deletable = cleanup.remote.integration ? cleanup.remote.branches.filter((branch) => branch.deletable) : [];
@@ -141,14 +156,14 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
     onApplied(result);
   }
 
-  const remoteNote = cleanup.remote.integration ? null : cleanupReasonText(cleanup.remote.reason);
+  const remoteNote = cleanup.remote.integration ? null : cleanupReasonText(cleanup.remote.reason, t);
   return (
     <>
       <DialogBody className="space-y-4">
         {cleanup.branches.length > 0 ? (
           <section aria-labelledby="cleanup-branches" className="space-y-2">
             <h3 id="cleanup-branches" className="text-sm font-semibold">
-              Local branches ({plural(branches.size, 'selected', 'selected')})
+              {t('git.cleanup.localSelected', { count: branches.size })}
             </h3>
             <ul className="space-y-2">
               {cleanup.branches.map((branch) => (
@@ -159,7 +174,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
                   onChange={(on) => setBranches((current) => toggled(current, branch.name, on))}
                   label={branch.name}
                   disabled={branch.worktree != null && ![...worktrees].some((path) => normalizeWorktreePath(path) === normalizeWorktreePath(branch.worktree ?? ''))}
-                  detail={`${cleanupReasonText(branch.reason)}${branch.pr !== null ? ` (#${branch.pr})` : ''} · last commit ${relativeTime(branch.committed_at)}${branch.worktree != null ? ' · checked out in a worktree: select that worktree to delete the branch with it' : ''}`}
+                  detail={`${t('git.cleanup.branchDetail', { reason: cleanupReasonText(branch.reason, t), pr: branch.pr !== null ? ` (#${branch.pr})` : '', when: relativeTime(branch.committed_at, Date.now(), language) })}${branch.worktree != null ? ` · ${t('git.cleanup.checkedOut')}` : ''}`}
                 />
               ))}
             </ul>
@@ -169,7 +184,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
         {cleanup.worktrees.length > 0 ? (
           <section aria-labelledby="cleanup-worktrees" className="space-y-2">
             <h3 id="cleanup-worktrees" className="text-sm font-semibold">
-              Worktrees
+              {t('git.cleanup.worktrees')}
             </h3>
             <ul className="space-y-2">
               {prunable.length > 0 ? (
@@ -177,8 +192,8 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
                   id="cleanup-w-prune"
                   checked={pruneAll}
                   onChange={setPruneAll}
-                  label={`${plural(prunable.length, 'worktree record', 'worktree records')} whose folder is gone`}
-                  detail={`Removed together with git worktree prune: ${prunable.map((worktree) => worktree.display_path).join(', ')}`}
+                  label={counted(t, 'git.cleanup.pruneOne', 'git.cleanup.pruneMany', prunable.length)}
+                  detail={t('git.cleanup.pruneDetail', { paths: prunable.map((worktree) => worktree.display_path).join(', ') })}
                 />
               ) : null}
               {stale.map((worktree) => (
@@ -188,7 +203,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
                   checked={worktrees.has(worktree.path)}
                   onChange={(on) => selectWorktree(worktree.path, on)}
                   label={worktree.display_path}
-                  detail={`${worktree.branch ?? 'detached'} · ${worktree.keeps_branch ? `clean and idle for ${cleanup.idle_days} days or more · branch has unmerged work and is kept; removing the worktree also drops its own reflog` : `clean, merged and idle for ${cleanup.idle_days} days or more · its branch is deleted with it`}`}
+                  detail={`${worktree.branch ?? t('git.detached')} · ${t(worktree.keeps_branch ? 'git.cleanup.staleKeeps' : 'git.cleanup.staleMerged', { days: cleanup.idle_days })}`}
                   extra={<IgnoredFiles worktree={worktree} />}
                 />
               ))}
@@ -198,7 +213,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
 
         <section aria-labelledby="cleanup-remote" className="space-y-2">
           <h3 id="cleanup-remote" className="text-sm font-semibold">
-            Remote branches
+            {t('git.branches.remote')}
           </h3>
           {deletable.length > 0 ? (
             <ul className="space-y-2">
@@ -209,30 +224,30 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
                   checked={remote.has(branch.name)}
                   onChange={(on) => setRemote((current) => toggled(current, branch.name, on))}
                   label={`origin/${branch.name}`}
-                  detail={`Deleted on GitHub through your connection${branch.pr !== null ? `; pull request #${branch.pr} is merged` : ''}`}
+                  detail={branch.pr !== null ? t('git.cleanup.remoteDetailPr', { pr: branch.pr }) : t('git.cleanup.remoteDetail')}
                 />
               ))}
             </ul>
           ) : (
-            <p className="text-xs text-muted-foreground">{remoteNote !== null && remoteNote !== '' ? `Read-only: ${remoteNote}.` : 'No remote branch can be deleted.'}</p>
+            <p className="text-xs text-muted-foreground">{remoteNote !== null && remoteNote !== '' ? t('git.cleanup.remoteReadOnly', { reason: remoteNote }) : t('git.cleanup.remoteNone')}</p>
           )}
         </section>
 
         {cleanup.skipped.length > 0 || cleanup.unmerged_old > 0 ? (
           <section aria-labelledby="cleanup-skipped" className="space-y-1">
             <h3 id="cleanup-skipped" className="text-sm font-semibold">
-              Left alone
+              {t('git.cleanup.leftAlone')}
             </h3>
             <ul className="space-y-0.5 text-xs text-muted-foreground">
               {cleanup.skipped.map((item) => (
                 <li key={`${item.kind}:${item.name}`}>
-                  <span className="break-all font-mono">{item.name}</span>: {cleanupReasonText(item.reason)}
+                  <span className="break-all font-mono">{item.name}</span>: {cleanupReasonText(item.reason, t)}
                   {item.detail !== null ? <> {item.detail}</> : null}
                 </li>
               ))}
               {cleanup.unmerged_old > 0 ? (
                 <li>
-                  {plural(cleanup.unmerged_old, 'branch', 'branches')} older than {cleanup.old_days} days still hold unmerged work and are never offered.
+                  {counted(t, 'git.cleanup.oldUnmergedOne', 'git.cleanup.oldUnmergedMany', cleanup.unmerged_old, { days: cleanup.old_days })}
                 </li>
               ) : null}
             </ul>
@@ -242,15 +257,15 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
       <DialogFooter className="items-center sm:justify-between">
         <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={confirmed} onCheckedChange={(next) => setConfirmed(next === true)} />
-          I understand that {total === 1 ? 'this item' : `these ${total} items`} will be deleted
+          {total === 1 ? t('git.cleanup.confirmOne') : t('git.cleanup.confirmMany', { count: total })}
         </label>
         <div className="flex gap-2">
           <Button variant="outline" onClick={onClose} disabled={pending}>
-            Cancel
+            {t('git.cancel')}
           </Button>
           <Button variant="destructive" disabled={!confirmed || total === 0 || pending} onClick={() => void run()}>
             {pending ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Trash2 aria-hidden="true" />}
-            {pending ? 'Deleting…' : `Delete ${total}`}
+            {pending ? t('git.cleanup.deleting') : t('git.cleanup.delete', { count: total })}
           </Button>
         </div>
       </DialogFooter>
@@ -263,6 +278,7 @@ function Body({ cleanup, projectId, onApplied, onClose, onBusy }: { cleanup: Git
  * button disabled until the confirmation box is ticked, and shows each item's result before the lists are read again.
  */
 export function CleanupDialog({ open, cleanup, projectId, onApplied, onClose }: { open: boolean; cleanup: GitCleanup | null; projectId: string; onApplied: () => void; onClose: () => void }) {
+  const t = useT();
   const [applied, setApplied] = useState<Applied | null>(null);
   const [busy, setBusy] = useState(false);
   const close = () => {
@@ -273,8 +289,8 @@ export function CleanupDialog({ open, cleanup, projectId, onApplied, onClose }: 
     <Dialog open={open} onOpenChange={(next) => (next || busy ? undefined : close())}>
       <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Clean up branches and worktrees</DialogTitle>
-          <DialogDescription>Only work that is merged is offered. Nothing is deleted until you confirm here and in the system dialog that follows.</DialogDescription>
+          <DialogTitle>{t('git.cleanup.title')}</DialogTitle>
+          <DialogDescription>{t('git.cleanup.description')}</DialogDescription>
         </DialogHeader>
         {applied !== null ? (
           <Done applied={applied} onClose={close} />

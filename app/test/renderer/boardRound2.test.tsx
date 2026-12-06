@@ -20,13 +20,13 @@ import { boardFeed, fakeBridge, installBridge } from './support.js';
 
 vi.mock('../../src/renderer/boardModel.js', async (importOriginal) => {
   const original = await importOriginal<typeof BoardModel>();
-  return { ...original, stepDurations: vi.fn(original.stepDurations) };
+  return { ...original, timeInColumn: vi.fn(original.timeInColumn) };
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
-  vi.mocked(boardModel.stepDurations).mockClear();
+  vi.mocked(boardModel.timeInColumn).mockClear();
 });
 
 const clock = () => NOW * 1000;
@@ -57,6 +57,10 @@ async function openKanban(project: BoardProject, overrides: Parameters<typeof fa
 
 const overviewCard = async (name: string) => (await screen.findByText(name)).closest('button')!;
 
+// The strip's first chip is `All sessions`; session `n` (0-based) is chip `n + 1`.
+const stripChips = () => within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem');
+const chipOf = (index: number) => within(stripChips()[index]!).getAllByRole('button')[0]!;
+
 describe('Board kanban — the one-second tick', () => {
   it('re-renders running cards only; done and ended cards are not recomputed', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
@@ -78,7 +82,7 @@ describe('Board kanban — the one-second tick', () => {
       ],
     });
     await openKanban(project, {}, () => ms);
-    const calls = (key: string) => vi.mocked(boardModel.stepDurations).mock.calls.filter(([task]) => task.key === key).length;
+    const calls = (key: string) => vi.mocked(boardModel.timeInColumn).mock.calls.filter(([, task]) => task.key === key).length;
     const before = { run: calls('run'), fin: calls('fin'), abn: calls('abn') };
     expect(before.run).toBeGreaterThan(0);
 
@@ -153,7 +157,7 @@ describe('Board kanban — In Review and the findings filter', () => {
     expect(box()).toBeChecked();
 
     // Nothing in this session has findings, but the checked box is neither unchecked nor disabled.
-    await user.selectOptions(screen.getByLabelText('Session'), 'recent');
+    await user.click(chipOf(1));
     expect(box()).toBeChecked();
     expect(box()).toBeEnabled();
     expect(box()).not.toHaveAccessibleDescription();
@@ -161,13 +165,13 @@ describe('Board kanban — In Review and the findings filter', () => {
     expect(screen.queryByText('Recent todo')).not.toBeInTheDocument();
 
     // Findings coming back into view are filtered to without any further click.
-    await user.selectOptions(screen.getByLabelText('Session'), 'all');
+    await user.click(chipOf(0));
     expect(box()).toBeChecked();
     expect(screen.getByText('Task f')).toBeInTheDocument();
     expect(screen.queryByText('Recent todo')).not.toBeInTheDocument();
 
     // And the user, not the data, decides when it goes off.
-    await user.selectOptions(screen.getByLabelText('Session'), 'recent');
+    await user.click(chipOf(1));
     await user.click(box());
     expect(box()).not.toBeChecked();
     expect(box()).toBeDisabled();
@@ -223,7 +227,7 @@ describe('Board kanban — In Review and the findings filter', () => {
 });
 
 describe('Board kanban — period narrows the session filters too', () => {
-  it('lists only in-period sessions in the dropdown and the strip, and resets a selection that fell out', async () => {
+  it('lists only in-period sessions in the strip, and resets a selection that fell out', async () => {
     const project = boardProject({
       sessions: [
         boardSession({ session_id: 'recent-1', branch: 'recent-branch' }),
@@ -231,18 +235,17 @@ describe('Board kanban — period narrows the session filters too', () => {
       ],
     });
     const { user } = await openKanban(project);
-    const select = screen.getByLabelText('Session');
-    expect(within(select).queryByRole('option', { name: /old-branch/ })).not.toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Sessions' })).queryByText('old-branch')).not.toBeInTheDocument();
+    expect(stripChips()).toHaveLength(2);
 
     await user.selectOptions(screen.getByLabelText('Period'), '30d');
-    expect(within(select).getByRole('option', { name: /old-branch/ })).toBeInTheDocument();
-    await user.selectOptions(select, within(select).getByRole('option', { name: /old-branch/ }));
-    expect(select).toHaveValue('old-0001');
+    expect(stripChips()).toHaveLength(3);
+    await user.click(chipOf(2));
+    expect(chipOf(2)).toHaveAttribute('aria-pressed', 'true');
 
     await user.selectOptions(screen.getByLabelText('Period'), '7d');
-    expect(select).toHaveValue('all');
-    expect(within(select).queryByRole('option', { name: /old-branch/ })).not.toBeInTheDocument();
+    expect(chipOf(0)).toHaveAttribute('aria-pressed', 'true');
+    expect(stripChips()).toHaveLength(2);
   });
 });
 
@@ -340,36 +343,22 @@ describe('Board — accessibility and overflow', () => {
     expect(screen.getByRole('group', { name: 'Kanban columns' })).not.toHaveAttribute('tabindex');
   });
 
-  it('caps a column at the visible height so its heading stays on screen and its cards scroll', async () => {
+  it('does not cap a column: its cards grow it and the page scrolls', async () => {
     await openKanban(boardProject({ sessions: [boardSession({ tasks: [boardTask({ key: 'a' })] })] }));
     const row = screen.getByRole('group', { name: 'Kanban columns' });
-    // No scrolling ancestor and no stylesheet here: the window's height.
-    expect(row.style.getPropertyValue('--kanban-column-max')).toBe(`${window.innerHeight}px`);
+    // Deliberately removed: the --kanban-column-max cap and the measuring of the scroller.
+    expect(row.style.getPropertyValue('--kanban-column-max')).toBe('');
     const todo = within(row).getByRole('region', { name: /^To do/ });
+    expect(todo.className).not.toContain('kanban-column-max');
+    expect(todo.className).not.toMatch(/(^|\s)max-h-/);
     const list = within(todo).getByRole('list');
     expect(list).not.toContainElement(todo.querySelector('h4'));
     expect(list).toHaveClass('relative');
+    expect(list.className).not.toContain('overflow-y');
   });
 
-  it('caps a column at the scroller it sits in, less that scroller\'s padding and the row\'s', async () => {
-    // The app's <main>: the nearest ancestor that scrolls vertically.
-    document.body.style.overflowY = 'auto';
-    document.body.style.paddingTop = '20px';
-    document.body.style.paddingBottom = '20px';
-    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this === document.body ? 700 : 0;
-    });
-    try {
-      await openKanban(boardProject({ sessions: [boardSession({ tasks: [boardTask({ key: 'a' })] })] }));
-      const row = screen.getByRole('group', { name: 'Kanban columns' });
-      expect(row.style.getPropertyValue('--kanban-column-max')).toBe('660px');
-    } finally {
-      height.mockRestore();
-      document.body.removeAttribute('style');
-    }
-  });
-
-  it('makes a column\'s card list a named tab stop only while its cards overflow it', async () => {
+  it('keeps a column\'s card list out of the tab order even when the cards are tall', async () => {
+    // Deliberately removed: the in-column scroll and its conditional tab stop.
     const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
       return this.tagName === 'UL' ? 900 : 0;
     });
@@ -378,14 +367,11 @@ describe('Board — accessibility and overflow', () => {
     });
     try {
       await openKanban(boardProject({ sessions: [boardSession({ tasks: [boardTask({ key: 'a' })] })] }));
-      expect(screen.getByRole('list', { name: 'To do tasks' })).toHaveAttribute('tabindex', '0');
+      expect(screen.getByRole('list', { name: 'To do tasks' })).not.toHaveAttribute('tabindex');
     } finally {
       tall.mockRestore();
       capped.mockRestore();
     }
-    cleanup();
-    await openKanban(boardProject({ sessions: [boardSession({ tasks: [boardTask({ key: 'a' })] })] }));
-    expect(screen.getByRole('list', { name: 'To do tasks' })).not.toHaveAttribute('tabindex');
   });
 
   it('shows no column row when the findings filter leaves nothing', async () => {
@@ -404,16 +390,15 @@ describe('Board — accessibility and overflow', () => {
     push(boardFeed({ projects: [boardProject({ sessions: [boardSession({ tasks: [plain] })] })] }));
     expect(await screen.findByText('No tasks with findings')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Kanban columns' })).not.toBeInTheDocument();
-    // New findings bring the row back, measured again on its new mount.
+    // New findings bring the row back.
     push(boardFeed({ projects: [boardProject({ sessions: [boardSession({ tasks: [withFindings, plain] })] })] }));
-    const row = await screen.findByRole('group', { name: 'Kanban columns' });
-    expect(row.style.getPropertyValue('--kanban-column-max')).toBe(`${window.innerHeight}px`);
+    expect(await screen.findByRole('group', { name: 'Kanban columns' })).toBeInTheDocument();
   });
 
   it('lets an unbroken task text wrap instead of overflowing the column', async () => {
     const content = 'x'.repeat(300);
     await openKanban(boardProject({ sessions: [boardSession({ tasks: [boardTask({ content })] })] }));
-    expect(screen.getByText(content)).toHaveClass('break-words');
+    expect(screen.getByText(content).closest('p')).toHaveClass('break-words');
   });
 
   it('submits the settings with Enter and ignores a second submit while saving', async () => {
@@ -458,9 +443,10 @@ describe('Board kanban — live figures from the CLI snapshot', () => {
     const { user } = await openKanban({ ...boardProject({ sessions: [boardSession({ tasks: [task] })] }), as_of: NOW - 30 });
     const article = screen.getByText('Live one').closest('article')!;
     expect(within(article).getByText(/Time in this column/).parentElement).toHaveTextContent('2m 10s');
-    await user.click(within(article).getByRole('button', { name: /time per step/i }));
-    expect(row(article, /In progress \(now\)/)).toHaveTextContent('2m 10s');
-    expect(row(article, /To do/)).toHaveTextContent('1m');
+    await user.click(within(article).getByRole('button', { name: 'Live one' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(row(dialog, /In progress \(now\)/)).toHaveTextContent('2m 10s');
+    expect(row(dialog, /To do/)).toHaveTextContent('1m');
   });
 
   it('shows an in-review task inside an ended session as abandoned and reviewed, frozen at the CLI figure', async () => {
@@ -547,7 +533,7 @@ describe('Board kanban — tasks the parser could not place', () => {
     const lossy = { ...two, counts: { ...two.counts, todo: 2, total: 2 } };
     const { user } = await openKanban(boardProject({ sessions: [one, lossy] }));
     expect(screen.getByText('1 task not shown')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Session'), 'one');
+    await user.click(chipOf(1));
     expect(screen.queryByText(/not shown/)).not.toBeInTheDocument();
   });
 
@@ -555,7 +541,7 @@ describe('Board kanban — tasks the parser could not place', () => {
     const one = boardSession({ session_id: 'one', tasks: [boardTask({ key: 'a' })] });
     const { user } = await openKanban({ ...boardProject({ sessions: [one] }), droppedTasks: 4 });
     expect(screen.getByText('4 tasks not shown')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Session'), 'one');
+    await user.click(chipOf(1));
     expect(screen.queryByText(/not shown/)).not.toBeInTheDocument();
   });
 });
@@ -585,8 +571,8 @@ describe('Board kanban — durations on the minute clock', () => {
     expect(inColumn('Done card')).toHaveTextContent('1m');
     expect(inColumn('Short todo')).toHaveTextContent('45s');
 
-    await user.click(within(article('Review card')).getByRole('button', { name: /time per step/i }));
-    const steps = within(article('Review card')).getByText('In Review (now)').closest('ul')!;
+    await user.click(within(article('Review card')).getByRole('button', { name: 'Review card' }));
+    const steps = within(await screen.findByRole('dialog')).getByText('In Review (now)').closest('table')!;
     expect(steps).toHaveTextContent('1m');
     expect(steps).not.toHaveTextContent(/\d+s/);
     expect(steps).toHaveTextContent('2h 5m');
@@ -684,17 +670,14 @@ describe('Board kanban — the worktree mark', () => {
     const tasks = [boardTask({ key: 'w', content: 'In the worktree', worktree: { path: '/abs/wt', branch: null } })];
     const { user } = await openKanban(boardProject({ sessions: [boardSession({ tasks })] }));
     const mark = within(card('In the worktree')).getByRole('button', { name: 'Worktree: /abs/wt' });
-    const steps = within(card('In the worktree')).getByRole('button', { name: /^Time per step/ });
-    // Reached before the step times in tab order.
-    expect(mark.compareDocumentPosition(steps) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     for (let step = 0; step < 50 && document.activeElement !== mark; step += 1) await user.tab();
     expect(mark).toHaveFocus();
     expect((await screen.findByRole('tooltip')).textContent).toContain('Worktree: /abs/wt');
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
-    // Pressing it changes nothing on the card.
+    // Pressing it opens nothing: it sits above the card's own click target.
     await user.click(mark);
-    expect(steps).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 
@@ -746,17 +729,19 @@ describe('Board kanban — when a task was created and finished', () => {
       completed_at: NOW - 60, status_since: NOW - 60, durations: { in_progress: 300, completed: 60 },
     });
     const { user } = await openKanban(boardProject({ sessions: [boardSession({ tasks: [done] })] }));
-    await user.click(within(card('Finished one')).getByRole('button', { name: /^Time per step/ }));
-    const steps = within(card('Finished one')).getByText('Finished at').closest('ul')!;
+    await user.click(within(card('Finished one')).getByRole('button', { name: 'Finished one' }));
+    const dialog = await screen.findByRole('dialog');
+    const steps = within(dialog).getByRole('table');
     expect(within(steps).queryByText(/^Done/)).not.toBeInTheDocument();
     expect(within(steps).getByText('In progress')).toBeInTheDocument();
-    expect(within(steps).getByText('Finished at').closest('li')).toHaveTextContent(boardModel.formatDateTime(NOW - 60));
+    expect(within(dialog).getByText('Finished at').parentElement).toHaveTextContent(boardModel.formatDateTime(NOW - 60));
   });
 
   it('shows no finish time on a task still open', async () => {
     const { user } = await openKanban(boardProject({ sessions: [boardSession({ tasks: [boardTask({ key: 'o', content: 'Open one' })] })] }));
-    await user.click(within(card('Open one')).getByRole('button', { name: /^Time per step/ }));
-    expect(within(card('Open one')).queryByText('Finished at')).not.toBeInTheDocument();
+    await user.click(within(card('Open one')).getByRole('button', { name: 'Open one' }));
+    const finished = within(await screen.findByRole('dialog')).getByText('Finished at').parentElement!;
+    expect(finished).toHaveTextContent('None');
   });
 });
 
@@ -767,9 +752,9 @@ describe('Board kanban — a direct card carries the session title', () => {
         sessions: [boardSession({ title: 'Desafio 7D capa e link', tasks: [directTask(), boardTask({ key: 'p', content: 'Plain step' })] })],
       }),
     );
-    const card = screen.getByText('Desafio 7D capa e link', { selector: 'article p' }).closest('article')!;
+    const card = screen.getByText('Desafio 7D capa e link', { selector: 'article p button' }).closest('article')!;
     expect(within(card).getByText('Direct')).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: 'Time per step, Desafio 7D capa e link' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'Desafio 7D capa e link' })).toBeInTheDocument();
     expect(screen.queryByText('Direct work')).not.toBeInTheDocument();
     expect(screen.getByText('Plain step')).toBeInTheDocument();
   });

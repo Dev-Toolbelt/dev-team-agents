@@ -65,14 +65,14 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - When the user turns the toolbar's Token heatmap button on
 - Then node emphasis scales with each node's subtree tokens, nodes with unknown usage are shown as unknown rather than lowest, and turning it off restores the status styling
 
-**Scenario S10: Drag, persist and reset layout**
+**Scenario S10: Locked layout**
 - Given the canvas in its automatic layout
-- When the user drags a node, closes the app and opens the canvas again
-- Then the node is where the user left it, other nodes keep their automatic positions, and "Reset layout" returns every node of that scope to the automatic layout
+- When the user tries to drag a node or a session frame
+- Then nothing moves, there is no "Reset layout" control, and reopening the canvas shows the same automatic layout
 
 **Scenario S11: Same input, same picture**
 - Given the same project data
-- When the canvas is opened twice with no user overrides
+- When the canvas is opened twice with the same data
 - Then every node is laid out in the same position both times
 
 **Scenario S12: Outline keyboard navigation**
@@ -93,7 +93,7 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 **Scenario S15: Live updates while open**
 - Given the canvas is open and an agent in that project starts or finishes
 - When the board record changes
-- Then the canvas reflects the change within a few seconds without the user reloading, and the user's dragged positions and current view are kept
+- Then the canvas reflects the change within a few seconds without the user reloading, and the user's current view (zoom, pan, selection, outline state) is kept
 
 **Scenario S16: Full screen**
 - Given the canvas is open
@@ -144,6 +144,23 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - Then the command (when present), a bounded redacted prompt excerpt and a user/model origin icon identify it
 - And an old trace or a source with no evidence uses origin `unknown` and retains a safe `Prompt` fallback
 
+**Scenario S25: Outline starts collapsed, with expand all and collapse all**
+- Given the canvas outline with sessions, turns and agents
+- When the canvas opens
+- Then every outline item with children starts collapsed
+- And two icon-only buttons with tooltips ("Expand all", "Collapse all") open or close every item
+- And a single item still opens and closes on its own
+- And items arriving in a live update follow the last expand-all or collapse-all choice
+- And selecting a node on the canvas shows its outline row with its ancestors open, while search still reveals matches
+
+**Scenario S26: Models as a table**
+- Given an agent whose usage spans one or more models
+- When the user opens its details panel
+- Then the models show as a table with one row per provider and model, and the columns Model, Calls, Tokens and List-rate
+- And the rows are sorted by list-rate, with unknown prices last and no total row
+- And unknown or partial prices read as such, never as $0
+- And a CLI that predates grouping shows one row per usage segment
+
 ### Out of Scope
 - Node actions (stop, re-run, open terminal, open worktree) — only the empty extension point ships
 - Editing the board or trace from the canvas
@@ -164,3 +181,4 @@ The task board (`task-board.md`, ADR-0018) lists a session's tasks flat; the exe
 - 2026-11-06 | main conversation (24-hour retention) | Added S20: ended sessions and finished turns older than the board's done retention are hidden, behind a toolbar toggle | User asked for finished tasks and sessions to be hidden after 24 hours on the board and the canvas
 - 2026-12-02 | software-architect (Canvas readability) | Added S21-S24: searchable status-aware outline, single-line timing, structured finding dispositions and prompt identity | Approved Canvas readability plan
 - 2026-12-02 | software-architect (project cost metrics) | Nodes, turns and sessions may carry additive list-price estimates, coverage and per-model detail; missing or legacy pricing remains distinct from zero | Approved `project-cost-metrics.md` S1-S3, S9-S11 and ADR-0087
+- 2026-12-05 | software-architect (board and canvas UX polish) | S10 becomes a locked layout (no drag, no Reset layout, stored positions ignored); S11 and S15 drop dragged positions; added S25 (outline collapsed by default, expand/collapse all) and S26 (per-model table; the CLI groups model_costs and adds calls) | Approved plan-board-canvas-ux-polish.md (D2) and ADR-0063 amendment 2026-12-05

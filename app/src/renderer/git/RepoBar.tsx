@@ -3,7 +3,8 @@ import { Folder, GitBranch, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { GitStatus, GitWorktree } from '../../shared/api.js';
 import { SELECT_CLASS } from '../formStyles.js';
-import { changedFileCount, formatClock, shortSha, trackText, worktreeLabel } from './format.js';
+import { useT } from '../i18n/LanguageProvider.js';
+import { changedFileCount, counted, formatClock, shortSha, trackText, worktreeLabel } from './format.js';
 
 /** Refresh, the time of the last good read, and the announcement a manual refresh makes. */
 export function RefreshControls({
@@ -17,12 +18,13 @@ export function RefreshControls({
   announce: string;
   onRefresh: () => void;
 }) {
+  const t = useT();
   return (
     <div className="flex items-center gap-3">
-      {updatedAt !== null ? <span className="text-xs tabular-nums text-muted-foreground">Updated {formatClock(updatedAt)}</span> : null}
+      {updatedAt !== null ? <span className="text-xs tabular-nums text-muted-foreground">{t('git.updatedAt', { time: formatClock(updatedAt) })}</span> : null}
       <Button variant="outline" size="sm" aria-busy={busy} onClick={onRefresh}>
         <RefreshCw className={busy ? 'animate-spin' : undefined} aria-hidden="true" />
-        Refresh
+        {t('git.refresh')}
       </Button>
       <span role="status" className="sr-only">
         {announce}
@@ -46,14 +48,15 @@ export function WorktreePicker({
   projectName: string;
   onView: (worktree: GitWorktree) => void;
 }) {
+  const t = useT();
   const choices = worktrees.filter((worktree) => !worktree.prunable);
   return (
     <label className="inline-flex min-w-0 max-w-full items-center gap-2 text-muted-foreground">
       <Folder className="size-4 shrink-0" aria-hidden="true" />
-      <span className="text-xs">Worktree</span>
+      <span className="text-xs">{t('git.repo.worktree')}</span>
       <select
         className={`${SELECT_CLASS} h-8 w-auto min-w-0 max-w-full font-mono text-[13px]`}
-        aria-label="Worktree"
+        aria-label={t('git.repo.worktree')}
         value={viewedPath}
         disabled={choices.length <= 1}
         onChange={(event) => {
@@ -63,7 +66,7 @@ export function WorktreePicker({
       >
         {choices.map((worktree) => (
           <option key={worktree.path} value={worktree.path}>
-            {worktreeLabel(worktree, projectName)}
+            {worktreeLabel(worktree, projectName, t)}
           </option>
         ))}
       </select>
@@ -87,6 +90,7 @@ export function RepoBar({
   onView: (worktree: GitWorktree) => void;
   controls: React.ReactNode;
 }) {
+  const t = useT();
   const upstream = status === null ? null : status.upstream;
   const track = upstream !== null ? trackText(upstream.ahead, upstream.behind) : null;
   const changed = status !== null ? changedFileCount(status) : null;
@@ -104,18 +108,18 @@ export function RepoBar({
             {sep}
             <span className="inline-flex items-center gap-1.5 font-mono">
               <GitBranch className="size-4 text-muted-foreground" aria-hidden="true" />
-              {status.head.detached || status.head.branch === null ? `detached at ${shortSha(status.head.sha)}` : status.head.branch}
+              {status.head.detached || status.head.branch === null ? t('git.detachedAt', { sha: shortSha(status.head.sha) }) : status.head.branch}
             </span>
             {upstream !== null ? (
               <>
                 {sep}
                 <span className="text-xs tabular-nums">
-                  {track} <span className="text-muted-foreground">vs</span> <span className="font-mono">{upstream.name}</span>
+                  {track} <span className="text-muted-foreground">{t('git.repo.vs')}</span> <span className="font-mono">{upstream.name}</span>
                 </span>
               </>
             ) : null}
             {sep}
-            <span>{changed === 0 ? 'Working tree clean' : `${changed} changed file${changed === 1 ? '' : 's'}`}</span>
+            <span>{changed === 0 ? t('git.repo.clean') : counted(t, 'git.repo.changedOne', 'git.repo.changedMany', changed ?? 0)}</span>
           </>
         ) : null}
       </div>

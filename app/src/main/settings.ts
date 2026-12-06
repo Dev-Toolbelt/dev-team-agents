@@ -21,7 +21,7 @@ import { join } from 'node:path';
 
 import { replaceFile } from '../cli/replaceFile.js';
 import { BOARD_SETTING_BOUNDS, type BoardSettings } from '../shared/api.js';
-import { APP_LANGUAGE_CHOICES, type AppLanguageChoice } from '../shared/i18n/index.js';
+import { APP_LANGUAGE_CHOICES, createTranslator, type AppLanguageChoice, type Translate } from '../shared/i18n/index.js';
 import { isEmptyFolders, normalizeProjectFolders, NO_FOLDERS, type ProjectFolders } from '../shared/projectFolders.js';
 
 export const SETTINGS_FILE_NAME = 'settings.json';
@@ -91,18 +91,19 @@ export function readBoardSettings(record: Record<string, unknown>): BoardSetting
  * Write-side check: a value outside the bounds is refused with a sentence, not clamped —
  * the user typed it, and silently storing a different number would be a lie.
  */
-export function boardSettingsProblem(value: unknown): string | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return 'the board settings are not an object';
+export function boardSettingsProblem(value: unknown, t: Translate = createTranslator('en')): string | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return t('dialog.board.settings.notObject');
   const record = value as Record<string, unknown>;
   const checks = [
-    ['staleAfterMinutes', 'the stale threshold (minutes)', BOARD_SETTING_BOUNDS.staleAfterMinutes],
-    ['doneRetentionHours', 'the done retention (hours)', BOARD_SETTING_BOUNDS.doneRetentionHours],
-    ['directTodoTtlHours', 'the direct work to-do lifetime (hours)', BOARD_SETTING_BOUNDS.directTodoTtlHours],
+    ['staleAfterMinutes', 'dialog.board.settings.staleLabel', BOARD_SETTING_BOUNDS.staleAfterMinutes],
+    ['doneRetentionHours', 'dialog.board.settings.doneLabel', BOARD_SETTING_BOUNDS.doneRetentionHours],
+    ['directTodoTtlHours', 'dialog.board.settings.todoLabel', BOARD_SETTING_BOUNDS.directTodoTtlHours],
   ] as const;
-  for (const [key, label, bounds] of checks) {
+  for (const [key, labelKey, bounds] of checks) {
     const n = record[key];
-    if (typeof n !== 'number' || !Number.isInteger(n)) return `${label} must be a whole number`;
-    if (n < bounds.min || n > bounds.max) return `${label} must be between ${bounds.min} and ${bounds.max}`;
+    const label = t(labelKey);
+    if (typeof n !== 'number' || !Number.isInteger(n)) return t('dialog.board.settings.wholeNumber', { label });
+    if (n < bounds.min || n > bounds.max) return t('dialog.board.settings.between', { label, min: bounds.min, max: bounds.max });
   }
   return null;
 }

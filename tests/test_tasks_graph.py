@@ -191,6 +191,14 @@ class TraceShapesTest(GraphCase):
         self.assertEqual(spans["span:s1:b1"]["kind"], "builtin")
         self.assertIsNone(spans["span:s1:r1"]["task_key"])
 
+    def test_a_span_node_groups_two_segments_of_one_model_into_one_model_cost(self):
+        snap = {"currency": "USD", "per_million": {"input": "1000000", "output": "0"}, "source": "test", "as_of": "2026-01-01"}
+        segment = {"provider": "claude", "model": "m1", "usage": {"input": 1, "output": 0, "cache_read": 0, "cache_write": 0}, "price_snapshot": snap}
+        self.write_trace("s1", [self.span("a", model="m1", usage={"input": 2, "output": 0, "cache_read": 0, "cache_write": 0},
+                                          usage_segments=[dict(segment), dict(segment)])])
+        [entry] = self.nodes(self.graph())["span:s1:a"]["model_costs"]
+        self.assertEqual((entry["model"], entry["calls"], entry["known_usd"], entry["tokens"]), ("m1", 2, "2", 2))
+
     def test_a_cancelled_span_shows_interrupted(self):
         self.write_trace("s1", [self.span("a", status="cancelled")])
         self.assertEqual(self.nodes(self.graph())["span:s1:a"]["status"], "interrupted")

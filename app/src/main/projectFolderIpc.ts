@@ -13,6 +13,8 @@ import { extname, join } from 'node:path';
 
 import { shell } from 'electron';
 
+import { mainTranslator } from './mainTranslator.js';
+
 import { CHANNELS, type OperationResult, type WorkflowActionAnswer } from '../shared/api.js';
 
 export interface ProjectFolderDeps {
@@ -35,22 +37,23 @@ const refused = (message: string): WorkflowActionAnswer => ({ ok: false, message
 
 export function createProjectFolderHandler(deps: ProjectFolderDeps): (projectId: unknown) => Promise<WorkflowActionAnswer> {
   return async (projectId) => {
+    const t = await mainTranslator();
     if (typeof projectId !== 'string' || projectId === '' || projectId.length > 128) {
-      return refused('That is not a project this app can open.');
+      return refused(t('dialog.folder.notProject'));
     }
     try {
       const resolved = await deps.resolveProject(projectId);
-      if (!('path' in resolved)) return refused(resolved.ok ? 'That is not a project this app can open.' : resolved.message);
+      if (!('path' in resolved)) return refused(resolved.ok ? t('dialog.folder.notProject') : resolved.message);
       const real = await realpath(resolved.path).catch(() => null);
-      if (real === null) return refused('This project folder could not be found on disk.');
+      if (real === null) return refused(t('dialog.folder.notOnDisk'));
       const info = await stat(real).catch(() => null);
-      if (info === null || !info.isDirectory()) return refused('This project path is not a folder.');
+      if (info === null || !info.isDirectory()) return refused(t('dialog.folder.notFolder'));
       if (deps.platform === 'darwin' && (await isPackage(real))) {
         deps.showItemInFolder(real);
         return { ok: true };
       }
       const failure = await deps.openPath(real);
-      return failure === '' ? { ok: true } : refused(`The folder could not be opened: ${failure}`);
+      return failure === '' ? { ok: true } : refused(t('dialog.folder.openFailed', { reason: failure }));
     } catch (error) {
       return refused(error instanceof Error ? error.message : String(error));
     }

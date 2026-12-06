@@ -16,6 +16,7 @@ import * as notification from './notification.js';
 import * as onboarding from './onboarding.js';
 import * as preferences from './preferences.js';
 import * as projects from './projects.js';
+import * as runs from './runs.js';
 import * as shell from './shell.js';
 import * as tray from './tray.js';
 
@@ -24,13 +25,13 @@ export const APP_LANGUAGE_CHOICES: readonly AppLanguageChoice[] = ['auto', 'en',
 export type UiLanguage = 'en' | 'pt-BR';
 
 /** Build-time launch lock: while false the interface stays English whatever the choice. */
-export const APP_LANGUAGE_ENABLED = false;
+export const APP_LANGUAGE_ENABLED = true;
 
 type EnglishTables =
   & typeof about.en & typeof account.en & typeof board.en & typeof catalog.en
   & typeof dialog.en & typeof git.en & typeof integrations.en & typeof menu.en
   & typeof notification.en & typeof onboarding.en & typeof preferences.en
-  & typeof projects.en & typeof shell.en & typeof tray.en;
+  & typeof projects.en & typeof runs.en & typeof shell.en & typeof tray.en;
 
 /**
  * The language of the areas that were translated before the setting existed (Account, agent
@@ -44,7 +45,10 @@ export function legacyAreaLanguage(state: {
   return state.enabled ? state.resolved : resolveUiLanguage('auto', [state.systemLanguage], true);
 }
 
-export type MessageKey = keyof EnglishTables;
+/** `a.b.one` and `a.b.other` are the forms of one plural text, asked for as `a.b` with a numeric `count`. */
+type PluralBase<K> = K extends `${infer Base}.one` | `${infer Base}.other` ? Base : never;
+
+export type MessageKey = keyof EnglishTables | PluralBase<keyof EnglishTables>;
 
 export type Translate = (key: MessageKey, vars?: Readonly<Record<string, string | number>>) => string;
 
@@ -65,7 +69,7 @@ interface AreaTables {
 
 const AREAS: readonly AreaTables[] = [
   about, account, board, catalog, dialog, git, integrations, menu,
-  notification, onboarding, preferences, projects, shell, tray,
+  notification, onboarding, preferences, projects, runs, shell, tray,
 ];
 
 /** Key to the area that owns it. A key in two areas is a mistake, caught when the module loads. */
@@ -81,7 +85,7 @@ const OWNERS: ReadonlyMap<string, AreaTables> = (() => {
 })();
 
 /** Shown for a key no area defines: visible, English, and neither blank nor a raw key (S9). */
-const MISSING_TEXT = '[missing text]';
+export const MISSING_TEXT = '[missing text]';
 
 export function createTranslator(language: UiLanguage): Translate {
   return (key, vars) => {

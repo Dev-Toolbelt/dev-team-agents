@@ -15,7 +15,7 @@ import type { ProjectFolders, ProjectFoldersAnswer } from './projectFolders.js';
 import type { Provider } from './providers.js';
 import type { FileOpenMode } from './fileKinds.js';
 import type { AuthGateMode, AuthProvider } from './accountRules.js';
-import type { AppLanguageChoice, UiLanguage } from './i18n/index.js';
+import { createTranslator, type AppLanguageChoice, type Translate, type UiLanguage } from './i18n/index.js';
 
 export type { ProjectFolders, ProjectFoldersAnswer, AuthGateMode, AuthProvider };
 
@@ -361,12 +361,12 @@ export const PROJECT_NAME_MAX_LENGTH = 120;
  * Why `name` cannot be a project's name, or `null` when it can. Shared so the renderer
  * disables Save on exactly the condition the main process would refuse.
  */
-export function projectNameProblem(name: string): string | null {
+export function projectNameProblem(name: string, t: Translate = createTranslator('en')): string | null {
   const trimmed = name.trim();
-  if (trimmed === '') return 'A project needs a name.';
-  if (trimmed.length > PROJECT_NAME_MAX_LENGTH) return `A name is at most ${PROJECT_NAME_MAX_LENGTH} characters.`;
+  if (trimmed === '') return t('projects.name.empty');
+  if (trimmed.length > PROJECT_NAME_MAX_LENGTH) return t('projects.name.tooLong', { max: PROJECT_NAME_MAX_LENGTH });
   // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f-\u009f]/.test(trimmed)) return 'A name cannot contain control characters.';
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(trimmed)) return t('projects.name.controlCharacters');
   return null;
 }
 
@@ -2200,7 +2200,7 @@ export interface DevteamBridge {
   // renderer never names a path: a folder, and each client file, is chosen in a main-process
   // dialog and referred to afterwards by the path or id main handed back.
   /** `workflow list`: every workflow with its steps and the inputs it asks for. */
-  readonly workflowList: () => Promise<OperationResult<WorkflowList>>;
+  readonly workflowList: (kind?: WorkflowKind) => Promise<OperationResult<WorkflowList>>;
   /** Opens the native folder picker, which may create a folder. Spawns nothing. */
   readonly chooseWorkflowFolder: () => Promise<DirectoryChoice>;
   /** Opens a multi-select file dialog filtered to the input's extensions. Spawns nothing. */
@@ -2212,44 +2212,99 @@ export interface DevteamBridge {
    * image, an audio file or a PDF), `system` with the operating system's default program.
    */
   readonly openWorkflowInput: (id: string, mode: FileOpenMode) => Promise<WorkflowActionAnswer>;
-  /** `detect` for a folder `chooseWorkflowFolder` returned: the AI tools found on this machine. */
-  readonly workflowDetect: (projectPath: string) => Promise<OperationResult<DetectReport>>;
+  /**
+   * Makes a project this app lists as bound usable by the tool flow (ADR-0092): main looks the id up
+   * in the CLI's project list and accepts that folder, so the renderer names an id and never a path.
+   * The answer carries the folder main accepted.
+   */
+  readonly offerWorkflowProject: (projectId: string) => Promise<OperationResult<{ readonly path: string }>>;
+  /**
+   * `detect` for a folder `chooseWorkflowFolder` returned: the AI tools found on this machine. `null`
+   * asks for the tools alone, for a standalone tool run that has no folder yet (ADR-0092).
+   */
+  readonly workflowDetect: (projectPath: string | null) => Promise<OperationResult<DetectReport>>;
   /** `workflow preflight`: what stops Start from being enabled, with the fix for each. May be asked before the form is complete. */
   readonly workflowPreflight: (request: WorkflowPreflightRequest) => Promise<OperationResult<WorkflowPreflight>>;
   /** Starts the run and returns its first snapshot; refused while that folder already has a run. */
   readonly workflowStart: (request: WorkflowRequest) => Promise<WorkflowStartAnswer>;
+  /** `workflow preflight` for a standalone tool (ADR-0092): no repository, visibility or mode. */
+  readonly toolPreflight: (request: ToolPreflightRequest) => Promise<OperationResult<WorkflowPreflight>>;
+  /**
+   * Starts a tool's run; `request.workflow` must be a name `workflowList('tool')` returned. A
+   * `standalone` start answers once the CLI has created the run folder: the snapshot's `projectPath`
+   * is that folder, which every later call on the run names.
+   */
+  readonly toolStart: (request: ToolRequest) => Promise<WorkflowStartAnswer>;
+  /**
+   * Saves a finished standalone run's results (ADR-0092): always a zip, chosen in a save
+   * dialog that starts in the Downloads folder, named `<tool>-<run>.zip`.
+   * `projectPath` must be a run folder `toolStart` answered with; the chosen path never comes back.
+   */
+  readonly saveToolResults: (projectPath: string, workflow: string) => Promise<WorkflowSaveAnswer>;
+  /** Reveals a run folder `toolStart` answered with in the file manager. */
+  readonly revealToolFolder: (projectPath: string) => Promise<WorkflowActionAnswer>;
   /** Continues the folder's last run at the first step that is not done. */
-  readonly workflowResume: (projectPath: string) => Promise<WorkflowStartAnswer>;
-  /** Closes the run's stream; the CLI ends it as `stdin-closed`. A no-op without a live run. */
+  readonly workflowResume: (projectPath: string, workflow?: string) => Promise<WorkflowStartAnswer>;
+  /**
+   * Closes the run's stream after writing `cancel`; the CLI ends it as `stdin-closed`. On a run paused on an approval it
+   * releases the project instead, so the next queued run starts. A no-op otherwise.
+   */
   readonly workflowStop: (projectPath: string) => Promise<WorkflowActionAnswer>;
   /** `workflow answer`: records the choice at an approval step. The caller then resumes the run with `workflowResume`. */
   readonly workflowAnswer: (projectPath: string, step: string, choice: string, notes: string) => Promise<WorkflowActionAnswer>;
   /** The latest state of the folder's run in this session, or `null` when none ran. */
   readonly workflowSnapshot: (projectPath: string) => Promise<WorkflowSnapshot | null>;
-  /** `workflow status`: the stored record of the folder's last run, across app launches. */
-  readonly workflowStatus: (projectPath: string) => Promise<OperationResult<WorkflowStatus>>;
+  /** `workflow status`: the stored record of the folder's last run, across app launches. With `runId`, that run's kept record (`--run`). */
+  readonly workflowStatus: (projectPath: string, workflow?: string, runId?: string) => Promise<OperationResult<WorkflowStatus>>;
+  /** `workflow history`: the machine's runs, filtered and paged by the CLI. Each entry's folder becomes one the calls on a past run accept. */
+  readonly workflowHistory: (query: WorkflowHistoryQuery) => Promise<OperationResult<WorkflowHistory>>;
+  /** `workflow outputs`: what a listed project's runs left, grouped by workflow. */
+  readonly workflowOutputs: (projectPath: string) => Promise<OperationResult<WorkflowOutputs>>;
+  /**
+   * Registers a file `workflowOutputs` listed for this project (its `path`, relative to the project) under an id for
+   * `openWorkflowOutput`. Refused unless the file's real path is a regular file inside the project folder.
+   */
+  readonly workflowOutputFile: (projectPath: string, path: string) => Promise<WorkflowOutputFileAnswer>;
+  /** Opens a file `workflowOutputFile` returned, like every other file card: `preview` in the app's window, `system` for other kinds. */
+  readonly openWorkflowOutput: (id: string, mode: FileOpenMode) => Promise<WorkflowActionAnswer>;
+  /** A thumbnail of an image output of the project, by its listed `path`. Spawns nothing visible; `{ ok: false }` for anything else. */
+  readonly workflowOutputPreview: (projectPath: string, path: string) => Promise<WorkflowInputPreview>;
+  /** Shows a listed output, file or folder (a `step: null` item included), in the file manager. */
+  readonly revealWorkflowOutput: (projectPath: string, path: string) => Promise<WorkflowActionAnswer>;
+  /** What holds a listed project: a run this app supervises, or one it does not. */
+  readonly workflowBusy: (projectPath: string) => Promise<WorkflowBusy>;
+  /** The inputs, options and AI tool of a past tool run, the files registered under new ids for the intake to prefill. Never starts anything. */
+  readonly workflowRunAgainInputs: (ref: WorkflowRunRef) => Promise<WorkflowRunAgainAnswer>;
+  /** The queue as it is now; later changes arrive on `onWorkflowQueue`. */
+  readonly workflowQueueList: () => Promise<readonly WorkflowQueueEntry[]>;
+  /** Removes a `queued` or `not-started` entry. An unknown id answers `{ ok: false }`. */
+  readonly workflowQueueRemove: (id: string) => Promise<WorkflowActionAnswer>;
+  /** Runs the checks again for a `not-started` entry: starts it, queues it again at the end of its project's line, or keeps it with the new reason. */
+  readonly workflowQueueRetry: (id: string) => Promise<WorkflowActionAnswer>;
+  /** The whole queue, after every change. */
+  readonly onWorkflowQueue: (listener: (entries: readonly WorkflowQueueEntry[]) => void) => () => void;
   /** `workflow status --all`: the registered projects that hold a run, each folder offered for the workflow calls. */
   readonly workflowRuns: () => Promise<OperationResult<WorkflowRunRows>>;
   /** `workflow artifact`: the documents a step produced. */
-  readonly workflowArtifact: (projectPath: string, step: string) => Promise<OperationResult<WorkflowArtifacts>>;
+  readonly workflowArtifact: (projectPath: string, step: string, workflow?: string, runId?: string) => Promise<OperationResult<WorkflowArtifacts>>;
   /** Shows one artifact in the OS file manager. */
-  readonly revealWorkflowArtifact: (projectPath: string, step: string, key: string) => Promise<WorkflowActionAnswer>;
+  readonly revealWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string, runId?: string) => Promise<WorkflowActionAnswer>;
   /**
    * Previews one `.html` artifact in a sandboxed window of this app with no network (label it
    * "Preview", not "Open in browser"). A Markdown artifact is refused; it is shown, copied or revealed instead.
    */
-  readonly openWorkflowArtifact: (projectPath: string, step: string, key: string) => Promise<WorkflowActionAnswer>;
+  readonly openWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string, runId?: string) => Promise<WorkflowActionAnswer>;
   /** Puts one artifact's text on the clipboard. */
-  readonly copyWorkflowArtifact: (projectPath: string, step: string, key: string) => Promise<WorkflowActionAnswer>;
+  readonly copyWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string) => Promise<WorkflowActionAnswer>;
   /**
    * A thumbnail of one image in a directory artifact (a logo kit), rendered by the main process from
    * a path the CLI named for that step. `{ ok: false }` for anything it will not render. Never a path.
    */
-  readonly workflowArtifactPreview: (projectPath: string, step: string, key: string, file: string) => Promise<WorkflowInputPreview>;
+  readonly workflowArtifactPreview: (projectPath: string, step: string, key: string, file: string, workflow?: string, runId?: string) => Promise<WorkflowInputPreview>;
   /** Saves one file of a directory artifact where the user chooses in a system save dialog; the chosen path never comes back. */
-  readonly saveWorkflowArtifactFile: (projectPath: string, step: string, key: string, file: string) => Promise<WorkflowSaveAnswer>;
+  readonly saveWorkflowArtifactFile: (projectPath: string, step: string, key: string, file: string, workflow?: string) => Promise<WorkflowSaveAnswer>;
   /** Saves a directory artifact as one .zip where the user chooses in a system save dialog; the chosen path never comes back. */
-  readonly saveWorkflowArtifactZip: (projectPath: string, step: string, key: string) => Promise<WorkflowSaveAnswer>;
+  readonly saveWorkflowArtifactZip: (projectPath: string, step: string, key: string, workflow?: string) => Promise<WorkflowSaveAnswer>;
   /** Called with every event of every run, in order, until unsubscribed. */
   readonly onWorkflowEvent: (listener: (message: WorkflowEventMessage) => void) => () => void;
 
@@ -2623,7 +2678,12 @@ export interface CostEstimate {
   readonly source: string | null;
   readonly as_of: string | null;
 }
-export interface ModelCost extends CostEstimate { readonly provider: string; readonly model: string; }
+export interface ModelCost extends CostEstimate {
+  readonly provider: string;
+  readonly model: string;
+  /** How many usage segments were merged into this entry; absent from older CLIs. */
+  readonly calls?: number | undefined;
+}
 export interface ProjectMetricCoverage { readonly priced: number; readonly total: number; readonly percent: number | null; }
 export interface ProjectMetricTrend extends CostEstimate { readonly label: string; readonly tokens: number | null; readonly activities: number; }
 export interface ProjectMetricTrendPeriod { readonly from: string; readonly to: string; readonly granularity: 'day' | 'month' | 'year'; readonly timezone: 'UTC'; }
@@ -2885,8 +2945,13 @@ export interface WorkflowOptionDefinition {
   readonly choices: readonly WorkflowOptionChoice[];
 }
 
+/** Whether a workflow creates a project (`project`) or runs standalone in a bound folder (`tool`, ADR-0092). */
+export type WorkflowKind = 'project' | 'tool';
+
 export interface WorkflowDefinition {
   readonly name: string;
+  /** Absent from a CLI that predates ADR-0092; the parser fills it, so a reader may rely on it. */
+  readonly kind?: WorkflowKind;
   readonly title: string;
   readonly description: string | null;
   readonly steps: readonly WorkflowStepDefinition[];
@@ -2897,6 +2962,11 @@ export interface WorkflowDefinition {
 
 export interface WorkflowList {
   readonly workflows: readonly WorkflowDefinition[];
+  /**
+   * What the CLI can do beyond the first workflow contract (`history`, `outputs`, `run-ref`, `label`, `origin`,
+   * `stop-cause`). A CLI that predates the key reads as `[]`; an unknown value is ignored by readers (ADR-0094).
+   */
+  readonly features?: readonly string[];
 }
 
 export interface WorkflowCheck {
@@ -2935,6 +3005,8 @@ export interface WorkflowRequest {
   readonly inputs: Readonly<Record<string, readonly string[]>>;
   /** Option key to the chosen value, one entry per option the definition lists. */
   readonly options: Readonly<Record<string, string>>;
+  /** The run's label with the repeated-label suffix already applied: 1 to 80 characters, no control characters. Absent: the CLI's default. */
+  readonly label?: string;
 }
 
 /**
@@ -2944,6 +3016,33 @@ export interface WorkflowRequest {
 export type WorkflowPreflightRequest = Omit<WorkflowRequest, 'provider' | 'repository'> & {
   readonly provider: Provider | null;
   readonly repository: string;
+};
+
+/** Where a tool's results are written: a project folder, or a run folder the CLI creates (ADR-0092). */
+export type ToolDestination = 'project' | 'standalone';
+
+/**
+ * What the tool intake sends to preflight and to start (ADR-0092). For `project`, `path` is a
+ * folder `chooseWorkflowFolder` or `offerWorkflowProject` handed back; for `standalone` it is
+ * never read, the CLI creates the run folder. Each id in `inputs` is one `chooseWorkflowInputs`
+ * returned. A tool has no repository, visibility or bind mode.
+ */
+export interface ToolRequest {
+  readonly workflow: string;
+  readonly destination: ToolDestination;
+  readonly path?: string;
+  readonly provider: Provider;
+  readonly inputs: Readonly<Record<string, readonly string[]>>;
+  readonly options: Readonly<Record<string, string>>;
+  /** The run's label with the repeated-label suffix already applied: 1 to 80 characters, no control characters. Absent: the CLI's default. */
+  readonly label?: string;
+  /** In a project only: when the project is busy and nothing else stops the run, queue it instead of refusing (ADR-0094). */
+  readonly queueIfBusy?: boolean;
+}
+
+/** A tool preflight may come before the provider is chosen, which is `null`. */
+export type ToolPreflightRequest = Omit<ToolRequest, 'provider'> & {
+  readonly provider: Provider | null;
 };
 
 /** One client file the user chose. The path stays in the main process. */
@@ -2987,6 +3086,10 @@ export type WorkflowActivityLevel = 'info' | 'warn' | 'error';
  * writing `end` is reported as `failed`, with `problem` saying why.
  */
 export type WorkflowEndReason = 'completed' | 'failed' | 'needs-input' | 'stdin-closed';
+/** Who started a run: this app, or the CLI (ADR-0094). */
+export type WorkflowOrigin = 'app' | 'cli';
+/** The line main wrote on the child's stdin before closing it: the user stopped the run, or the app is quitting. */
+export type WorkflowStopCause = 'cancel' | 'app-quit';
 
 /** One layout the person may approve (ADR-0086). Label and thesis are plain text, never HTML or Markdown. */
 export interface WorkflowApprovalChoice {
@@ -3035,6 +3138,12 @@ export type WorkflowEvent =
       readonly workflow: string;
       readonly run_id: string;
       readonly steps: readonly WorkflowStepSummary[];
+      /** A tool run (ADR-0092): where it writes, and the real path of that folder. Absent from a project run. */
+      readonly destination?: ToolDestination;
+      readonly path?: string;
+      /** The run's label and who started it (ADR-0094); absent from a CLI that predates them. */
+      readonly label?: string;
+      readonly origin?: WorkflowOrigin;
     }
   | {
       readonly event: 'step';
@@ -3074,8 +3183,12 @@ export type WorkflowEvent =
       readonly event: 'end';
       readonly reason: WorkflowEndReason;
       readonly failed_step: string | null;
+      /** A tool run only: the paths it wrote, relative to the project (uncommitted) or, for a standalone run, to its run folder. */
+      readonly written?: readonly string[];
       /** Only on an `end` main composed because the child died without writing one. */
       readonly problem?: string;
+      /** Which stop line the CLI read on stdin, when one stopped the run (ADR-0094). Absent from a CLI that predates it. */
+      readonly stop_cause?: WorkflowStopCause | null;
     };
 
 /** One event of one folder's run, as pushed to the renderer. */
@@ -3119,13 +3232,25 @@ export interface WorkflowSnapshot {
   /** `null` until the stream's first line arrives. */
   readonly workflow: string | null;
   readonly run_id: string | null;
+  /** A tool run only (ADR-0092), from the `run` line; absent for a project workflow. */
+  readonly destination?: ToolDestination;
+  /** The run's label and origin: the app's own at start, then the `run` line's (ADR-0094). */
+  readonly label?: string;
+  readonly origin?: WorkflowOrigin;
   /** `starting` is the time before the first `run` line. */
   readonly state: 'starting' | 'running' | 'ended';
   readonly steps: readonly WorkflowStepState[];
   /** The newest entries only; older ones are dropped past a cap. */
   readonly activity: readonly WorkflowActivityEntry[];
   /** `null` while running. */
-  readonly end: { readonly reason: WorkflowEndReason; readonly failed_step: string | null } | null;
+  readonly end: {
+    readonly reason: WorkflowEndReason;
+    readonly failed_step: string | null;
+    /** A tool run only: the paths it wrote, relative to the project (uncommitted) or, for a standalone run, to its run folder. */
+    readonly written?: readonly string[];
+    /** The stop line behind a `stdin-closed` end: from the CLI, else what main itself wrote. */
+    readonly stop_cause?: WorkflowStopCause | null;
+  } | null;
   /** The decision the run stopped at, or absent / `null` when it waits for none. */
   readonly approval?: WorkflowApproval | null;
   /** Why the run ended without the CLI saying so (it could not start, or died); otherwise `null`. */
@@ -3134,7 +3259,9 @@ export interface WorkflowSnapshot {
 
 export type WorkflowStartAnswer =
   | { readonly started: true; readonly snapshot: WorkflowSnapshot }
-  | { readonly started: false; readonly message: string };
+  /** The project was busy and the request asked to wait: nothing ran, the entry is in the queue (ADR-0094). */
+  | { readonly started: false; readonly queued: true; readonly entry: WorkflowQueueEntry }
+  | { readonly started: false; readonly queued?: undefined; readonly message: string };
 
 export type WorkflowActionAnswer = { readonly ok: true } | { readonly ok: false; readonly message: string };
 
@@ -3168,6 +3295,16 @@ export interface WorkflowRunRecord {
   readonly steps: readonly WorkflowRecordStep[];
   /** Whether `workflow run --resume` continues this run: not finished, or recorded by an older version of the workflow. */
   readonly resumable: boolean;
+  /** ADR-0094. `label` and `origin` are `null` / absent from a record written before them. */
+  readonly label?: string | null;
+  readonly origin?: WorkflowOrigin;
+  readonly stop_cause?: WorkflowStopCause | null;
+  /** `status --run` only: input key to the copies intake made, relative to the folder. */
+  readonly inputs?: Readonly<Record<string, readonly string[]>>;
+  /** `status --run` only: the directory of those copies, relative to the folder. Absent from a CLI that predates it: the inputs are then unavailable. */
+  readonly inputs_dir?: string;
+  /** A tool run: the paths it wrote. */
+  readonly written?: readonly string[];
 }
 
 /** One registered project that holds a run record (`workflow status --all`). */
@@ -3233,6 +3370,152 @@ export type WorkflowSaveAnswer =
 
 export interface WorkflowArtifacts {
   readonly artifacts: readonly WorkflowArtifact[];
+}
+
+// ── run center: history, queue, outputs (ADR-0094) ───────────────────────────
+
+/** What the CLI's history folds a run into. The app maps `needs-input` and the rest to its own words. */
+export type WorkflowHistoryStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted' | 'needs-input';
+
+/** The filters of `workflow history`, validated in main against the CLI's limits. A cursor is the previous page's `next_cursor`. */
+export interface WorkflowHistoryQuery {
+  readonly workflows?: readonly string[];
+  readonly kind?: WorkflowKind;
+  readonly projectIds?: readonly string[];
+  /** Also keep the runs that belong to no project (a standalone run folder). */
+  readonly noProject?: boolean;
+  readonly statuses?: readonly WorkflowHistoryStatus[];
+  /** Epoch seconds: `started_at` in `[since, until)`. */
+  readonly since?: number;
+  readonly until?: number;
+  /** 1 to 80 characters, matched against the label. */
+  readonly query?: string;
+  /** 1 to 200; the CLI's default is 50. */
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
+/** Limits `workflowHistory` enforces; shared so a screen can say them. */
+export const WORKFLOW_HISTORY_LIMITS = { queryMax: 80, limitMax: 200, cursorMax: 200 } as const;
+
+/** One run of `workflow history`. */
+export interface WorkflowHistoryEntry {
+  readonly run_id: string;
+  readonly workflow: string;
+  readonly kind: WorkflowKind;
+  /** `null` for a project workflow. */
+  readonly destination: ToolDestination | null;
+  readonly path: string;
+  /** `null` for a run folder. */
+  readonly project_id: string | null;
+  readonly provider: string | null;
+  readonly label: string | null;
+  readonly origin: WorkflowOrigin;
+  readonly started_at: number;
+  readonly finished_at: number | null;
+  readonly status: WorkflowHistoryStatus;
+  readonly failed_step: string | null;
+  readonly waiting_on: 'approval' | 'decision' | null;
+  readonly stop_cause: WorkflowStopCause | null;
+  readonly written_count: number;
+  readonly resumable: boolean;
+  readonly folder_exists: boolean;
+  readonly workspace: boolean;
+}
+
+/** `workflow history`: one page, the total behind the filters and the unfiltered facets. */
+export interface WorkflowHistory {
+  readonly runs: readonly WorkflowHistoryEntry[];
+  readonly next_cursor: string | null;
+  readonly total: number;
+  readonly facets: {
+    readonly projects: readonly { readonly project_id: string; readonly path: string }[];
+    readonly standalone: boolean;
+  };
+}
+
+/** A past run named for the calls that read it. `path` is a listed project, a run folder of this session or a history path. */
+export interface WorkflowRunRef {
+  readonly path: string;
+  readonly workflow: string;
+  readonly runId: string;
+}
+
+/** One client file of a run, as the run-again intake prefills it. `id` is `null` when the file is gone. */
+export interface WorkflowRunAgainFile {
+  readonly key: string;
+  readonly name: string;
+  readonly id: string | null;
+  readonly missing: boolean;
+}
+
+export type WorkflowRunAgainAnswer =
+  | {
+      readonly ok: true;
+      readonly workflow: string;
+      readonly destination: ToolDestination;
+      readonly projectId: string | null;
+      readonly provider: Provider | null;
+      readonly options: Readonly<Record<string, string>>;
+      readonly files: readonly WorkflowRunAgainFile[];
+    }
+  | { readonly ok: false; readonly message: string };
+
+/** What holds a project: the label of the run the app supervises, or `external` for a run it does not. */
+export type WorkflowBusy = { readonly busy: false } | { readonly busy: true; readonly label: string | null; readonly external: boolean };
+
+/** A run waiting for its project (ADR-0094). It never reached the CLI. */
+export interface WorkflowQueueEntry {
+  /** Random and opaque. */
+  readonly id: string;
+  readonly workflow: string;
+  readonly projectPath: string;
+  readonly projectId: string;
+  readonly label: string;
+  readonly provider: Provider;
+  /** Milliseconds since the epoch. */
+  readonly enqueuedAt: number;
+  /** 1-based among the project's `queued` entries; `0` for a `not-started` one. */
+  readonly position: number;
+  readonly state: 'queued' | 'not-started';
+  /** What the entry waits for; `null` for a `not-started` entry. */
+  readonly blocker: { readonly label: string | null; readonly external: boolean } | null;
+  /** Why a `not-started` entry did not start: the failing check and its message. */
+  readonly problem: { readonly check: string; readonly message: string } | null;
+}
+
+/** One document or folder a project's runs left, as the project library lists it. */
+export interface WorkflowOutputItem {
+  /** `null` for a tool file no artifact of the definition names. */
+  readonly step: string | null;
+  readonly key: string;
+  readonly title: string;
+  /** Relative to the project folder. */
+  readonly path: string;
+  readonly type: 'file' | 'folder';
+  readonly kind: 'image' | 'html' | 'text' | 'pdf' | 'other';
+  readonly exists: boolean;
+}
+
+export interface WorkflowOutputGroup {
+  readonly workflow: string;
+  readonly kind: WorkflowKind;
+  readonly title: string;
+  readonly run_id: string | null;
+  readonly finished_at: number | null;
+  readonly items: readonly WorkflowOutputItem[];
+}
+
+/** A file of the project library, registered under an id the file opener takes (`openWorkflowOutput`). */
+export type WorkflowOutputFileAnswer =
+  | { readonly ok: true; readonly id: string; readonly name: string }
+  | { readonly ok: false; readonly message: string };
+
+/** `workflow outputs` for a bound project. */
+export interface WorkflowOutputs {
+  readonly groups: readonly WorkflowOutputGroup[];
+  /** Items counted, the missing ones included. */
+  readonly count: number;
 }
 
 /** The app language as the main process holds it (app-language-setting contract). */
@@ -3366,18 +3649,36 @@ export const CHANNELS = {
   taskGraphChanged: 'devteam:task-graph-changed',
   workflowList: 'devteam:workflow-list',
   chooseWorkflowFolder: 'devteam:choose-workflow-folder',
+  offerWorkflowProject: 'devteam:offer-workflow-project',
   chooseWorkflowInputs: 'devteam:choose-workflow-inputs',
   workflowInputPreview: 'devteam:workflow-input-preview',
   openWorkflowInput: 'devteam:workflow-input-open',
   workflowDetect: 'devteam:workflow-detect',
   workflowPreflight: 'devteam:workflow-preflight',
   workflowStart: 'devteam:workflow-start',
+  toolPreflight: 'devteam:tool-preflight',
+  toolStart: 'devteam:tool-start',
+  saveToolResults: 'devteam:save-tool-results',
+  revealToolFolder: 'devteam:reveal-tool-folder',
   workflowResume: 'devteam:workflow-resume',
   workflowStop: 'devteam:workflow-stop',
   workflowAnswer: 'devteam:workflow-answer',
   workflowSnapshot: 'devteam:workflow-snapshot',
   workflowStatus: 'devteam:workflow-status',
   workflowRuns: 'devteam:workflow-runs',
+  workflowHistory: 'devteam:workflow-history',
+  workflowOutputs: 'devteam:workflow-outputs',
+  workflowBusy: 'devteam:workflow-busy',
+  workflowOutputFile: 'devteam:workflow-output-file',
+  openWorkflowOutput: 'devteam:workflow-output-open',
+  workflowOutputPreview: 'devteam:workflow-output-preview',
+  revealWorkflowOutput: 'devteam:workflow-output-reveal',
+  workflowRunAgainInputs: 'devteam:workflow-run-again-inputs',
+  workflowQueueList: 'devteam:workflow-queue-list',
+  workflowQueueRemove: 'devteam:workflow-queue-remove',
+  workflowQueueRetry: 'devteam:workflow-queue-retry',
+  /** Main to renderer push of the whole run queue. */
+  workflowQueue: 'devteam:workflow-queue',
   workflowArtifact: 'devteam:workflow-artifact',
   revealWorkflowArtifact: 'devteam:reveal-workflow-artifact',
   openWorkflowArtifact: 'devteam:open-workflow-artifact',

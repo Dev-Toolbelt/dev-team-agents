@@ -122,45 +122,4 @@ Example: 15 days, 15s scrape, 10 000 series ≈ 2.6 GB. Allocate ≥ 20 GB and m
 
 ## Loki (log aggregation companion)
 
-Loki + Promtail is the low-cost companion for logging. Use when already running Prometheus + Grafana.
-
-### docker-compose.yml additions
-
-```yaml
-  loki:
-    image: grafana/loki:2.9.0
-    volumes:
-      - ./loki.yml:/etc/loki/config.yml:ro
-      - loki_data:/loki
-    command: -config.file=/etc/loki/config.yml
-    restart: unless-stopped
-
-  promtail:
-    image: grafana/promtail:2.9.0
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - /var/lib/docker/containers:/var/lib/docker/containers:ro
-      - ./promtail.yml:/etc/promtail/config.yml:ro
-    command: -config.file=/etc/promtail/config.yml
-    restart: unless-stopped
-
-volumes:
-  loki_data:
-```
-
-### Label strategy
-
-Labels in Loki are indexed — high-cardinality values cause index bloat.
-
-- Use at most 5 static labels: `service`, `environment`, `container`, `level`, `region`
-- Never use as labels: `request_id`, `user_id`, `trace_id`, `session_id`, `ip_address`
-- Put high-cardinality values inside the log line (JSON), then filter with `| json | field = "value"`
-
-### Grafana Loki datasource
-
-```yaml
-  - name: Loki
-    type: loki
-    url: http://loki:3100
-    editable: false
-```
+Loki + Promtail setup, config files, Grafana datasource and label rules: see `loki-config.md`.

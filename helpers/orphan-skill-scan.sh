@@ -8,6 +8,9 @@
 # directory basename (the moved-skill case); anything else is reported, never
 # deleted. This script runs unattended from the Stop hook.
 # Orphaned skills produce an ACTION REQUIRED block for Claude to act on.
+# Unreferenced — a *.md under a skill's references/ or sections/ that no skill
+# points to (by filename mention in its skill, full path, or a version placeholder
+# such as <N> in a filename pattern); reported only.
 #
 # Usage:
 #   bash helpers/orphan-skill-scan.sh                # full scan + auto-fix
@@ -199,11 +202,165 @@ for consumer_file in "${CONSUMER_FILES[@]}"; do
     )
 done
 
+# ── Phase 4: Reference files no skill points to ─────────────────────────────
+# Every *.md under a references/ or sections/ directory of a non-vendored skill
+# must be reachable by one of:
+#   1. a filename mention in any other .md of the owning skill (with a boundary,
+#      so config.md is not satisfied by loki-config.md; when several files of the
+#      skill share a basename the relative path is required),
+#   2. a full repo-relative path mention from agents/, commands/, skills/,
+#      templates/ or CLAUDE.md,
+#   3. a version placeholder such as <N> in a filename pattern of the owning skill
+#      (legacy-routing-v<N>.md); the pattern must keep at least 3 literal
+#      characters besides .md, so a bare <feature>.md never counts.
+# Rule 3 patterns come from repository content, so they are converted to an
+# anchored ERE and matched with grep -E, never with bash's own matcher
+# (docs/wiki/bash/matching-untrusted-globs.md). The corpora are built once.
+# Report only — never delete or auto-fix.
+UNREF_MSGS=()
+
+# Rule 2 corpus: every skills/.../x.md path a consumer file other than the file
+# itself mentions, once, newline-delimited.
+MENTIONS=$(cd "$REPO_ROOT" && grep -rHoE --include='*.md' --exclude-dir=third-party \
+    '(^|[^A-Za-z0-9_./-])skills/[A-Za-z0-9_./-]+\.md' agents commands skills templates CLAUDE.md 2>/dev/null \
+    | sed -E 's/^([^:]+):[^A-Za-z0-9_./-]skills\//\1:skills\//' \
+    | awk -F: '$1 != $2 { print $2 }' | sort -u || true)
+MENTIONS=$'\n'"$MENTIONS"$'\n'
+
+# Rule 1 matcher: literal search (no regex built from file names). $1/$2 are the
+# accepted names, $self the file under test. With dirs=1 a name may be preceded by
+# directory segments (a unique basename); otherwise it needs a clean left boundary.
+# shellcheck disable=SC2016
+RULE1_AWK='
+function leftok(s, pos,   p, c) {
+    p = pos - 1
+    while (1) {
+        if (p < 1) return 1
+        c = substr(s, p, 1)
+        if (c == "/" && dirs) {
+            p--
+            while (p >= 1 && substr(s, p, 1) ~ /[A-Za-z0-9_.-]/) p--
+            continue
+        }
+        return (c !~ /[A-Za-z0-9_.\/-]/)
+    }
+}
+function mentions(s, name,   from, i, rest, end) {
+    from = 1
+    while ((i = index(substr(s, from), name)) > 0) {
+        i += from - 1
+        end = substr(s, i + length(name), 1)
+        if (leftok(s, i) && end !~ /[A-Za-z0-9_-]/) return 1
+        from = i + 1
+    }
+    return 0
+}
+BEGIN { FS = "\t" }
+{
+    f = $1; line = substr($0, length($1) + 2)
+    if (f == self) next
+    if (mentions(line, n1) || (n2 != "" && mentions(line, n2))) { found = 1 }
+}
+END { exit !found }'
+
+# Rule 3 matcher: token patterns from repository content, matched in awk (ERE, no
+# bash matcher). A version placeholder <N> becomes ".*"; the rest is escaped and
+# the pattern must keep at least 3 literal characters besides .md.
+# shellcheck disable=SC2016
+RULE3_AWK='
+{
+    t = $0
+    if (length(t) > 200) next
+    lit = t
+    gsub(/<[A-Za-z]+>/, "", lit)
+    sub(/\.md$/, "", lit)
+    if (length(lit) < 3) next
+    gsub(/<[A-Za-z]+>/, "\001", t)
+    gsub(/[][.^$\\+(){}|*?]/, "\\\\&", t)
+    gsub(/\001/, ".*", t)
+    if (base ~ ("^" t "$")) { found = 1 }
+}
+END { exit !found }'
+
+cur_owner=""
+OWNER_CORPUS=""
+OWNER_TOKENS=""
+OWNER_REFS=""
+
+while IFS= read -r ref_file; do
+    rel_ref="${ref_file#"$REPO_ROOT"/}"
+    ref_base="${ref_file##*/}"
+
+    owner_a="${rel_ref%%/references/*}"
+    owner_b="${rel_ref%%/sections/*}"
+    owner_rel="$owner_a"
+    [ "${#owner_b}" -lt "${#owner_rel}" ] && owner_rel="$owner_b"
+    owner_dir="$REPO_ROOT/$owner_rel"
+
+    if [ ! -f "$owner_dir/SKILL.md" ]; then
+        UNREF_MSGS+=("  · $rel_ref (no SKILL.md in $owner_rel)")
+        continue
+    fi
+
+    if [ "$owner_rel" != "$cur_owner" ]; then
+        cur_owner="$owner_rel"
+        # shellcheck disable=SC2016
+        OWNER_CORPUS=$(find "$owner_dir" -type f -name '*.md' -print0 2>/dev/null \
+            | xargs -0 awk -v OFS='\t' '{ print FILENAME, $0 }' 2>/dev/null || true)
+        OWNER_TOKENS=$(printf '%s\n' "$OWNER_CORPUS" | awk -F'\t' '{
+            line = substr($0, length($1) + 2)
+            while (match(line, /[A-Za-z0-9_.-]*<[A-Za-z]+>[A-Za-z0-9_.<>-]*\.md/)) {
+                print substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+            }
+        }' | sort -u || true)
+        OWNER_REFS=$(find "$owner_dir" -type f -name '*.md' \( -path '*/references/*' -o -path '*/sections/*' \) 2>/dev/null)
+    fi
+
+    found=false
+    rel_in_skill="${ref_file#"$owner_dir"/}"
+
+    # Rule 2: a consumer file names its full repo-relative path (literal compare)
+    [[ "$MENTIONS" == *$'\n'"$rel_ref"$'\n'* ]] && found=true
+
+    # Rule 1: another .md in the owning skill names it (boundary-checked); when the
+    # basename is shared inside the skill, its relative path is required
+    if [ "$found" = false ]; then
+        shared=0
+        while IFS= read -r other; do
+            [ "${other##*/}" = "$ref_base" ] && shared=$((shared + 1))
+        done <<EOF_REFS
+$OWNER_REFS
+EOF_REFS
+        if [ "$shared" -gt 1 ]; then
+            n1="$rel_in_skill"
+            n2="${rel_in_skill#references/}"
+            n2="${n2#sections/}"
+            { [ "$n2" = "$rel_in_skill" ] || [[ "$n2" != */* ]]; } && n2=""
+            dirs=0
+        else
+            n1="$ref_base"; n2=""; dirs=1
+        fi
+        if printf '%s\n' "$OWNER_CORPUS" | awk -v self="$ref_file" -v n1="$n1" -v n2="$n2" -v dirs="$dirs" "$RULE1_AWK"; then
+            found=true
+        fi
+    fi
+
+    # Rule 3: a version-placeholder filename pattern of the owning skill matches it
+    if [ "$found" = false ] && [ -n "$OWNER_TOKENS" ]; then
+        if printf '%s\n' "$OWNER_TOKENS" | awk -v base="$ref_base" "$RULE3_AWK"; then
+            found=true
+        fi
+    fi
+
+    [ "$found" = false ] && UNREF_MSGS+=("  · $rel_ref")
+done < <(find "$SKILLS_DIR" -type f -name '*.md' \( -path '*/references/*' -o -path '*/sections/*' \) \
+           -not -path "$SKILLS_DIR/third-party/*" 2>/dev/null | sort)
+
 # ── Output ────────────────────────────────────────────────────────────────────
 EFFECTIVE_DUPLICATE_COUNT=0
 [ "$ERRORS_ONLY" = false ] && EFFECTIVE_DUPLICATE_COUNT=${#DUPLICATE_MSGS[@]}
 
-if [ ${#FIXED_MSGS[@]} -eq 0 ] && [ ${#ORPHAN_MSGS[@]} -eq 0 ] && [ ${#UNRESOLVED_MSGS[@]} -eq 0 ] && [ "$EFFECTIVE_DUPLICATE_COUNT" -eq 0 ]; then
+if [ ${#FIXED_MSGS[@]} -eq 0 ] && [ ${#ORPHAN_MSGS[@]} -eq 0 ] && [ ${#UNRESOLVED_MSGS[@]} -eq 0 ] && [ ${#UNREF_MSGS[@]} -eq 0 ] && [ "$EFFECTIVE_DUPLICATE_COUNT" -eq 0 ]; then
     [[ "${1:-}" != "--quiet" && "${1:-}" != "--errors-only" ]] && echo "orphan-skill-scan: clean ✓"
     exit 0
 fi
@@ -242,6 +399,16 @@ if [ ${#ORPHAN_MSGS[@]} -gt 0 ]; then
     echo " Fix: add a reference in the suggested agent file."
     echo " Use the full path form or name form already present"
     echo " in that agent's skill-loading section."
+fi
+
+if [ ${#UNREF_MSGS[@]} -gt 0 ]; then
+    echo ""
+    echo " ACTION REQUIRED — Reference files no skill points to:"
+    for msg in "${UNREF_MSGS[@]}"; do
+        echo "$msg"
+    done
+    echo "   → Add a pointer to it from the owning SKILL.md routing table or a sibling reference,"
+    echo "     or fold it into the file that covers the same topic."
 fi
 
 if [ ${#DUPLICATE_MSGS[@]} -gt 0 ] && [ "$ERRORS_ONLY" = false ]; then

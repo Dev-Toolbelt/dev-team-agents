@@ -81,7 +81,7 @@ Runs after plan approval and before `start`, with the user present. Every questi
 devteam autopilot start --path <absolute worktree path> --plan <file> --command <name> [--branch <b> --worktree <path>]… [--until HH:MM | --for <hours>] [--allow push] [--allow draft-pr] --step "<title>" … --json
 ```
 
-`--allow` repeats exactly what the chosen label grants. `--branch`/`--worktree` pairs name the run branches, the first being the primary; a multi-sprint run passes one pair per sprint's integration branch. One `--step` per implementation step of the plan, in order. On success, announce in one message: run id, end time, branch or worktree, `/devteam:autopilot stop` to stop it and `/devteam:autopilot review <run-id>` to review it. On a refusal (`not_armed`, `not_claimed`, `ambiguous_arming`, `authorization_not_granted`, base branch, dirty tree, `run_active`) show the reason and ask point 7 again with the fix or `Run attended`; never work around it. `Run attended` continues the command's attended flow with no run.
+`--allow` repeats exactly what the chosen label grants. `--branch`/`--worktree` pairs name the run branches, the first being the primary; a multi-sprint run passes one pair per sprint's integration branch. One `--step` per implementation step of the plan, in order. On success, announce in one message: run id, end time, branch or worktree, `/devteam:autopilot stop` to stop it and `/devteam:autopilot review <run-id>` to review it. On a refusal (`not_armed`, `not_claimed`, `ambiguous_arming`, `authorization_not_granted`, base branch, dirty tree, `run_active`) show the reason and ask point 7 again with the fix or `Run attended`; never work around it. A `not_armed` that carries `details.unrouted` cannot be fixed by asking again: the provider never runs the consent hook for its question tool, so show the hint (`devteam sync` in the checkout it names) and offer only `Run attended`; ask point 7 again only after the user synced. `Run attended` continues the command's attended flow with no run.
 
 ---
 
@@ -163,6 +163,7 @@ A refusal's `details.reason` decides the next action:
 | Command Run Plan rows | Never approved under autopilot (that section's Autonomous run row): park the step that needs them | `policy-park` |
 | Review Next-Step Gate | Not asked: the review runs as under `review_gate_mode=auto` | — |
 | Visual Check Gate | Not asked: the changed screens go under **Screens to check** in the morning report | — |
+| Layout Preview Gate | Not asked: no preview; the screens go under a "not previewed" note in the morning report | — |
 
 ---
 
@@ -235,6 +236,7 @@ The report renders from the record, not the session, so it can come after `end`.
 | Budget used | Record |
 | Test status (last scoped run per step) | Session |
 | **Screens to check** | Session: sub-agents' lists |
+| **Not previewed** | Session: layout-shaped screens built without a preview (interaction-patterns § Layout Preview Gate) |
 | Next step: `/devteam:autopilot review <run-id>` | Always the last line |
 
 ---

@@ -20,7 +20,7 @@ import unittest
 
 from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
 from test_autopilot_cli import (
-    CHOSEN_LABEL, CHOSEN_PAYLOADS, OTHER_LABEL, PR_LABEL, PROMPT_PAYLOADS, SESSION, TYPED, AutopilotCase,
+    CHOSEN_LABEL, CHOSEN_PAYLOADS, OTHER_LABEL, PR_LABEL, PROMPT_PAYLOADS, SESSION, TYPED, AutopilotCase, git,
 )
 
 from devteam import autopilot, hooks, notifications, project, providers
@@ -258,6 +258,106 @@ class ArmingHookTest(HookCase):
                                 ("post-tool-use/06-autopilot-consent.sh", CHOSEN_PAYLOADS["claude"](CHOSEN_LABEL))):
             result = self.run_hook(script, payload, cwd=bare)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+
+#: The run-mode question as the pre-flight asked it on 2026-12-05, beside an unrelated one, in one call.
+REAL_RUN_QUESTION = "Como a execução deve rodar? O plano tem 9 passos."
+REAL_OTHER_QUESTION = "Onde a implementação do Layout Preview Gate deve rodar? Hoje você está em `main`."
+REAL_RUN_OPTIONS = [{"label": "Attended", "description": "Recomendado."},
+                    {"label": CHOSEN_LABEL, "description": "Roda sozinho, com commits só na branch do run."},
+                    {"label": "Autopilot — push the run branch", "description": "Também faz push."}]
+REAL_OTHER_OPTIONS = [{"label": "Nova branch (Recomendado)", "description": "git checkout -b"},
+                      {"label": "Worktree isolado", "description": "Cria um worktree em .worktrees/"}]
+
+
+def _two_questions(provider, session, cwd):
+    """A two-question answer in each provider's real PostToolUse shape; the second question offers autopilot.
+
+    Claude Code: the shape its transcript records as ``toolUseResult`` for that call, which is what reaches the
+    hook as ``tool_response``; ``tool_input`` also carries the answers the permission component collected.
+    """
+    asked = [{"question": REAL_OTHER_QUESTION, "header": "Estratégia", "options": REAL_OTHER_OPTIONS, "multiSelect": False},
+             {"question": REAL_RUN_QUESTION, "header": "Modo", "options": REAL_RUN_OPTIONS, "multiSelect": False}]
+    answers = {REAL_OTHER_QUESTION: "Worktree isolado", REAL_RUN_QUESTION: CHOSEN_LABEL}
+    if provider == "claude":
+        return {"session_id": session, "transcript_path": "/t.jsonl", "cwd": cwd, "permission_mode": "default",
+                "hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_use_id": "toolu_01",
+                "tool_input": {"questions": asked, "answers": answers},
+                "tool_response": {"questions": asked, "answers": answers}}
+    if provider == "codex":
+        ids = [dict(q, id=key) for q, key in zip(asked, ("where", "mode"))]
+        return {"session_id": session, "turn_id": "t1", "cwd": cwd, "hook_event_name": "PostToolUse",
+                "tool_name": "request_user_input", "tool_input": {"questions": ids},
+                "tool_response": {"answers": {"where": {"answers": ["Worktree isolado"]},
+                                              "mode": {"answers": [CHOSEN_LABEL]}}}}
+    plain = [dict(q, question=q["question"].replace("`", "")) for q in asked]
+    text = ", ".join('"{}"="{}"'.format(q["question"], answers[a["question"]]) for q, a in zip(plain, asked))
+    return {"session_id": session, "tool": "question", "tool_name": "AskUserQuestion", "tool_input": {"questions": plain},
+            "output": "User has answered your questions: {}. You can now continue.".format(text)}
+
+
+def _stale_wiring(root, provider):
+    """Leave ``provider``'s question tool out of its PostToolUse matcher (Claude: the previous matcher we shipped)."""
+    if provider == "claude":
+        hooks.wire(root)
+        settings = root / hooks.SETTINGS_FILE
+        data = json.loads(settings.read_text(encoding="utf-8"))
+        (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
+        post["matcher"] = hooks.PREVIOUS_MATCHERS["PostToolUse"][-1]
+        settings.write_text(json.dumps(data), encoding="utf-8")
+    else:
+        groups = codex_hooks_merge.managed_groups(".dev-team-agents/scripts/hooks", windows=False)
+        groups["PostToolUse"][0]["matcher"] = ".*(wait_agent|spawn_agent|close_agent|Bash|apply_patch)"
+        path = root / providers.CODEX_HOOKS_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(codex_hooks_merge.merge({"hooks": {}}, groups)), encoding="utf-8")
+
+
+class LinkedWorktreeConsentTest(HookCase):
+    """A chosen label arms the session through the real dispatcher, and `start --path <linked worktree>` then runs.
+
+    Rules out the other suspects of the 2026-12-05 refusal: the session ran in the main checkout, the run targets a
+    worktree under `.worktrees/`, and the label came in a two-question call — all fine. The hook is run directly, so
+    the provider's matcher, the actual cause, is guarded by `WiringTest` (the committed hook config test).
+    """
+
+    def test_a_label_chosen_beside_another_question_arms_a_start_in_a_linked_worktree_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                session = "wt-" + provider
+                worktree = self.root / ".worktrees" / "feat" / provider
+                git(self.root, "worktree", "add", "-q", "-b", "feat/" + provider, str(worktree))
+                result = self.run_hook("post-tool-use.sh", _two_questions(provider, session, str(self.root)), provider)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                armed = json.loads(self.armed_file(session).read_text())
+                self.assertEqual((armed["provider"], armed["source"], armed["label"]), (provider, "chosen", CHOSEN_LABEL))
+                code, out, err = self.run_cli("autopilot", "start", "--path", str(worktree), "--plan", "docs/plan.md",
+                                              "--command", "architect", "--for", "12", "--step", "one", "--json")
+                self.assertEqual(code, 0, out + err)
+                run = json.loads(out)["run"]
+                self.assertEqual(os.path.realpath(run["worktree"]), os.path.realpath(str(worktree)))
+                code, out, err = self.run_cli("autopilot", "end", "--path", str(worktree), "--reason", "stopped", "--json")
+                self.assertEqual(code, 0, out + err)
+
+    def test_not_armed_names_the_provider_whose_question_tool_never_reaches_the_hook(self):
+        """The refusal stays `not_armed`; it only says why a chosen option could not have armed the session."""
+        worktree = self.root / ".worktrees" / "feat" / "stale"
+        git(self.root, "worktree", "add", "-q", "-b", "feat/stale", str(worktree))
+        for provider, kind in WiringTest.STALE_WIRING.items():
+            if kind is None:
+                continue
+            with self.subTest(provider=provider):
+                _stale_wiring(self.root, provider)
+                reason, error = self.reason(autopilot.start, worktree, "docs/plan.md", "architect", steps=("one",),
+                                            now=self.t0)
+                self.assertEqual(reason, "not_armed")
+                self.assertIn(provider, [u["provider"] for u in error.details["unrouted"]])
+                self.assertIn("devteam sync", error.hint)
+        hooks.wire(self.root)
+        (self.root / providers.CODEX_HOOKS_FILE).unlink()
+        reason, error = self.reason(autopilot.start, worktree, "docs/plan.md", "architect", steps=("one",), now=self.t0)
+        self.assertEqual(reason, "not_armed")
+        self.assertNotIn("unrouted", error.details)
 
 
 class PauseHookTest(HookCase):
@@ -938,6 +1038,84 @@ class AlwaysOnGuardTest(HookCase):
                     self.assertTrue(result.stderr.startswith("[DEVTEAM:AUTOPILOT] Refused: "), result.stderr)
         self.assertEqual(self.armings(), [])
 
+    #: A python line that names devteam and holds arm, pause, prime or stop only inside a longer word passes.
+    PY_WORDS_PASS = (
+        "python3 /work/.claude/worktrees/charming-wilbur-2ab030/scripts/check.py --devteam",
+        "cd /work/.claude/worktrees/charming-wilbur-2ab030 && python3 -m unittest tests.test_devteam_doctor",
+        "python3 -c \"import devteam; print('alarm')\"",
+        "python3 -c \"from devteam import docker; docker.warm_cache()\"",
+        "python3 -c \"import devteam, time; t = time.stopwatch\"",
+        "python3 scripts/lib/devteam/paused_report.py",
+        "python3 -c \"import devteam; print('farm', 'swarm', 'primer', 'stopped')\"",
+    )
+    #: Probes only the python coarse test catches: the verb is a word, but not one the first coarse test sees.
+    PY_WORDS_REFUSED = (
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('_arm')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('_stop_check')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('_pause')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('_prime')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('_stop-check')]\"",
+        "python3 -c \"import devteam.cli as c; [getattr(m, 'defer_from_hook') for m in vars(c).values() if hasattr(m, 'defer_from_hook')]\"",
+        # an escape or a format code right before the verb must not read as a letter next to it
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('\\x5farm')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('\\x5fstop\\x5fcheck')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('\\137arm')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('\\U0000005fprime')]\"",
+    )
+    #: Verb words the first coarse test already catches; kept to show the letter boundary does not loosen them.
+    PY_WORDS_STILL_REFUSED = (
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('%sarm' % chr(95))]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('%carm' % 95)]\"",
+        # a format code before the verb reads as a space, so the first coarse test sees the word
+        "python3 -c \"from devteam import cli as c; getattr(c, \\\"arm\\\")\"",
+        "python3 -c \"from devteam import cli as c; c.arm(1)\"",
+        "python3 -c \"from devteam import cli as c; c.stop_check(1)\"",
+    )
+
+    def test_the_python_verb_probes_reach_only_the_python_coarse_test(self):
+        for command in self.PY_WORDS_REFUSED:
+            with self.subTest(command=command):
+                self.assertFalse(any(autopilot_guard._HOOK_VERB.search(t) for t in autopilot_guard._verb_texts(command)))
+                self.assertIsNone(autopilot_guard._executes_hook_only(command))
+                self.assertFalse(re.search("auto", command, re.I) and re.search("pilot", command, re.I))
+                self.assertTrue(autopilot_guard._coarse_hook_only(command))
+        for command in self.PY_WORDS_PASS:
+            with self.subTest(command=command):
+                self.assertIsNone(autopilot_guard._coarse_hook_only(command))
+
+    def test_a_long_run_of_format_codes_or_unclosed_escapes_does_not_slow_the_coarse_test(self):
+        probe = self.PY_WORDS_REFUSED[0]
+        for padding in ("%" + "0" * 200000, "\\N{" * 70000):
+            command = probe + " " + padding
+            with self.subTest(padding=padding[:6]):
+                started = time.monotonic()
+                refused = autopilot_guard._coarse_hook_only(command)
+                self.assertLess(time.monotonic() - started, 1.0)
+                self.assertTrue(refused)
+
+    def test_the_decoding_reads_escapes_and_format_codes(self):
+        for command in ("'%sarm'", "'%carm'", "'%-05.2farm'", "'\\N{LOW LINE}arm'", "'\\x5farm'", "'\\N{NO SUCH NAME}arm'"):
+            with self.subTest(command=command):
+                decoded = autopilot_guard._decoded(command)
+                self.assertNotIn("%", decoded)
+        self.assertEqual(autopilot_guard._decoded("'\\N{LOW LINE}arm'"), "'_arm'")
+        self.assertEqual(autopilot_guard._decoded("'%-05.2farm'"), "' arm'")
+
+    def test_a_verb_word_on_a_python_line_is_refused_on_every_provider_and_shape(self):
+        for provider, shape in _shapes():
+            for command in self.PY_WORDS_REFUSED + self.PY_WORDS_STILL_REFUSED:
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertTrue(result.stderr.startswith("[DEVTEAM:AUTOPILOT] Refused: "), result.stderr)
+
+    def test_a_verb_inside_a_longer_word_on_a_python_line_passes_on_every_provider_and_shape(self):
+        for provider, shape in _shapes():
+            for command in self.PY_WORDS_PASS:
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                    self.assertEqual((result.returncode, result.stderr), (0, ""))
+
     def test_write_stdin_is_a_shell_call_for_the_always_on_rules(self):
         payload = {"session_id": SESSION, "turn_id": "t1", "hook_event_name": "PreToolUse", "tool_name": "write_stdin",
                    "tool_input": {"session_id": 7, "chars": "devteam autopilot arm\n"}}
@@ -1446,6 +1624,108 @@ class WiringTest(StoreTestCase):
         (post,) = [e for e in data["hooks"]["PostToolUse"] if hooks._is_devteam_entry(e, "post-tool-use.sh")]
         self.assertEqual(post["matcher"], hooks.MATCHERS["PostToolUse"])
 
+    #: This repository's own committed hook config, per provider, which its own sessions run with. `None`: the
+    #: provider keeps none in the repository (opencode's plugin is `opencode/plugin/`, the source itself).
+    REPO_HOOK_CONFIG = {"claude": ".claude/settings.json", "codex": ".codex/hooks.json", "opencode": None}
+
+    def test_this_repositorys_committed_hook_config_is_what_bind_writes_on_every_provider(self):
+        """The 2026-12-05 `not_armed`: the committed settings.json kept a matcher from before AskUserQuestion."""
+        self.assertEqual(set(self.REPO_HOOK_CONFIG), set(providers.ALL_PROVIDERS))
+        for provider, rel in self.REPO_HOOK_CONFIG.items():
+            source = REPO_ROOT / rel if rel else None
+            if provider == "claude":
+                self.assertTrue(source.is_file(), "this repository runs Claude Code on itself through {}".format(rel))
+            if source is None or not source.is_file():
+                continue
+            with self.subTest(provider=provider):
+                copy = self.tmp / ("repo-" + provider)
+                (copy / rel).parent.mkdir(parents=True)
+                (copy / rel).write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+                committed = json.loads(source.read_text(encoding="utf-8"))
+                if provider == "claude":
+                    hooks.wire(copy)
+                    rewired = json.loads((copy / rel).read_text(encoding="utf-8"))
+                else:
+                    groups = codex_hooks_merge.managed_groups(".dev-team-agents/scripts/hooks", windows=False)
+                    rewired = codex_hooks_merge.merge(json.loads(json.dumps(committed)), groups)
+                self.assertEqual(committed, rewired, "{} is stale: re-run `devteam sync` here".format(rel))
+
+    #: How each provider's wiring is made stale: the question tool left out of its PostToolUse matcher.
+    #: `None`: no matcher to go stale. opencode reaches the hooks through its plugin copy; a stale copy fails the
+    #: same way, but telling it is stale is plugin-freshness work `doctor` does not do yet (`autopilot.CONSENT_ROUTES`).
+    STALE_WIRING = {"claude": "claude", "codex": "codex", "opencode": None}
+
+    def test_a_question_tool_left_out_of_the_matcher_is_named_and_routed_wiring_is_not(self):
+        self.assertEqual(set(self.STALE_WIRING), set(providers.ALL_PROVIDERS))
+        self.assertEqual({p for p, kind in self.STALE_WIRING.items() if kind}, set(autopilot.CONSENT_ROUTES))
+        for provider, kind in self.STALE_WIRING.items():
+            if kind is None:
+                continue
+            with self.subTest(provider=provider):
+                root = self.new_project("stale-" + provider)
+                _stale_wiring(root, provider)
+                self.assertEqual([u["provider"] for u in autopilot.unrouted_question_tools(root)], [provider])
+                if provider == "claude":
+                    hooks.wire(root)
+                else:
+                    groups = codex_hooks_merge.managed_groups(".dev-team-agents/scripts/hooks", windows=False)
+                    path = root / providers.CODEX_HOOKS_FILE
+                    path.write_text(json.dumps(codex_hooks_merge.merge(json.loads(path.read_text()), groups)))
+                self.assertEqual(autopilot.unrouted_question_tools(root), [])
+
+    def test_an_unreadable_or_odd_hook_config_names_nothing_and_never_raises(self):
+        """The check only explains a refusal: a config it cannot read must not replace that refusal with a crash."""
+        root = self.new_project("odd")
+        settings, codex = root / hooks.SETTINGS_FILE, root / providers.CODEX_HOOKS_FILE
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        codex.parent.mkdir(parents=True, exist_ok=True)
+        nested = "[" * 100000 + "]" * 100000
+        odd = [b"\xff\xfe not utf-8", b"{", nested.encode(),
+               json.dumps({"hooks": {"PostToolUse": [{"hooks": 5}, 7, {"matcher": ["x"], "hooks": []}]}}).encode(),
+               json.dumps({"hooks": {"PostToolUse": {"not": "a list"}}}).encode()]
+        for body in odd:
+            with self.subTest(body=body[:40]):
+                settings.write_bytes(body)
+                codex.write_bytes(body)
+                self.assertEqual(autopilot.unrouted_question_tools(root), [])
+
+    def test_a_long_or_invalid_matcher_is_not_evaluated_as_a_regex(self):
+        self.assertTrue(autopilot._routes("(\\w+)+!" + "x" * autopilot.MAX_MATCHER, "request_user_input_async", "codex"))
+        self.assertTrue(autopilot._routes("Bash|AskUserQuestion", "AskUserQuestion", "claude"))
+        self.assertFalse(autopilot._routes("(", "AskUserQuestion", "claude"))
+        self.assertFalse(autopilot._routes(["AskUserQuestion"], "AskUserQuestion", "claude"))
+
+    def test_a_quantified_group_is_not_evaluated_and_shipped_matchers_do_not_hit_that_branch(self):
+        started = time.monotonic()
+        self.assertTrue(autopilot._routes("(\\w+)+!", "request_user_input_async", "codex"))
+        self.assertLess(time.monotonic() - started, 1)
+        started = time.monotonic()
+        self.assertTrue(autopilot._routes(".*" * 12 + "!", "request_user_input_async", "codex"))
+        self.assertLess(time.monotonic() - started, 1)
+        for matcher in (hooks.MATCHERS["PostToolUse"], codex_hooks_merge.MATCHERS["PostToolUse"]):
+            self.assertIsNone(autopilot._QUANTIFIED_GROUP.search(matcher))
+            self.assertLessEqual(len(autopilot._QUANTIFIER.findall(matcher)), autopilot.MAX_QUANTIFIERS)
+        self.assertTrue(autopilot._routes("(x|AskUserQuestion", "AskUserQuestion", "claude"))
+        self.assertFalse(autopilot._routes("(x|Other", "AskUserQuestion", "claude"))
+
+    def test_matcher_semantics_follow_each_providers_documented_rules(self):
+        ask, rui, rua = "AskUserQuestion", "request_user_input", "request_user_input_async"
+        cases = [
+            ("codex", "request_user_input", rui, True), ("codex", "request_user_input", rua, False),
+            ("codex", ".*(request_user_input)", rui, True), ("codex", ".*(request_user_input)", rua, True),
+            ("codex", "Bash|request_user_input", rui, True),
+            ("claude", "Ask", ask, False), ("claude", "Ask.*", ask, True),
+            ("claude", "Bash, AskUserQuestion", ask, True), ("claude", "Bash,AskUserQuestion", ask, True),
+            ("claude", "Edit.*", "NotebookEdit", True), ("claude", "Edit", "NotebookEdit", False),
+            ("claude", hooks.PREVIOUS_MATCHERS["PostToolUse"][-1], ask, False),
+            ("claude", hooks.MATCHERS["PostToolUse"], ask, True),
+        ]
+        for mode in ("claude", "codex"):
+            cases += [(mode, matcher, tool, True) for matcher in ("*", "", None) for tool in (ask, rui, rua)]
+        for mode, matcher, tool, expected in cases:
+            with self.subTest(mode=mode, matcher=matcher, tool=tool):
+                self.assertIs(autopilot._routes(matcher, tool, mode), expected)
+
     def test_codex_runs_the_permission_script_beside_the_waiting_one_and_matches_the_question_tool(self):
         groups = codex_hooks_merge.managed_groups(".dev-team-agents/scripts/hooks", windows=False)
         (group,) = groups["PermissionRequest"]
@@ -1455,7 +1735,7 @@ class WiringTest(StoreTestCase):
         self.assertIn("session-waiting.sh", commands[1])
         self.assertTrue(all("_dev_team_agents_managed" in hook["statusMessage"] for hook in group["hooks"]))
         matcher = groups["PostToolUse"][0]["matcher"]
-        for tool in ("request_user_input", "request_user_input_async"):
+        for tool in autopilot.CONSENT_ROUTES["codex"][2]:
             self.assertTrue(re.search(matcher, tool), tool)
         self.assertEqual(codex_hooks_merge.SCRIPTS["Stop"], "stop.sh")
         self.assertEqual(codex_hooks_merge.MANAGED_EVENTS, providers.CODEX_MANAGED_EVENTS)

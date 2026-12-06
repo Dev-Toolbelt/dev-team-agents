@@ -81,6 +81,7 @@ on every layout; a `graphify.json` left by the retired Graphify plugin is report
 |----------|--------------------|
 | 1 Symlinks, 2 Scripts | Run `devteam doctor` and report its findings instead of the v2 fixes — each writes through a link into the store (`fix-patterns.md` § A v3-bound project) |
 | 3 User Data | `IN_STORE: yes` → skip the directory and `mkdir` checks. Either way, look for legacy markers in `STATE_DIR` and migrate them with `state_migrate_legacy "$STATE_DIR"`; a marker left in `user-data/` after an upgrade is reported, not migrated. Report `.claude/` leftovers with `devteam doctor` as the next step |
+| 4 settings.json / Provider Config | Run `devteam doctor` and report its `hooks` findings: dispatchers missing, a matcher that differs from the one the resolved version writes (Claude, Codex) and an opencode plugin copy that differs from that version's. Each sync-fixable one → `devteam sync`; a Claude matcher `sync` keeps is reported, never rewritten here. The checks below still apply |
 | 5 CodeGraph | Unchanged — the CLI resolves the settings file, and the index (`.codegraph/`) lives in the project on every layout |
 | 7 .gitignore | `bind`/`sync` write this block from the project's recorded layout. `IN_STORE: no` → the `user-data/` directory line and the `graphify.json` negation are **required** — `user-data/` is gitignored and holds `session-summary.md` and other runtime state; check them as written. `IN_STORE: yes` → do not add them back (`upgrade` retired them); `credentials.local.json` at the project root is managed on both layouts. A missing managed line is fixed by `devteam sync`, not by appending |
 | 8 User Preferences | Read `PREFS_FILE` only. A missing field is a stale projection → `devteam sync`, never inject it. Step 3's legacy `.auto-update` flag is looked for in `STATE_DIR`; if present, `devteam prefs set auto_update true --scope project` and rename the flag to `.auto-update.pre-migration.bak` |
@@ -88,7 +89,7 @@ on every layout; a `graphify.json` left by the retired Graphify plugin is report
 | 10 Credentials | Run `devteam doctor` and report its `credentials_local` findings. Check `.dev-team-agents/credentials.local.json`; `devteam doctor` creates it from the template only when absent and git-ignored (ADR-0077), never overwrites it. A legacy copy in `user-data/` or in the store is relocated byte-for-byte by `devteam doctor` / `devteam sync`; a conflict between two non-blank copies is reported for the user to merge by hand |
 | 11 Memory Artifacts | Check `session-summary.md` in `MEMORY_DIR`; the missing-file fix creates it there |
 
-Categories 4, 6, 12, 13 and 14 are unchanged.
+Categories 6, 12, 13 and 14 are unchanged.
 
 ## Category 1 — Symlinks
 
@@ -246,7 +247,7 @@ done
 |-------|----------|------------|
 | `.opencode/agents/*.md` have `model:` and `variant:` in frontmatter | Every agent file has both fields | Re-run `bash .dev-team-agents/scripts/install-opencode.sh` |
 | `.opencode/opencode.json` `command` entries have `model:` | Each `devteam:*` command entry has `model` key | Re-run `bash .dev-team-agents/scripts/install-opencode.sh` |
-| Plugin exists | `.opencode/plugins/dev-team-agents.ts` | Re-run `bash .dev-team-agents/scripts/install-opencode.sh` |
+| Plugin exists | `.opencode/plugins/dev-team-agents.ts` (in a bound project, `devteam doctor` also reports a copy that differs from the resolved version) | Re-run `bash .dev-team-agents/scripts/install-opencode.sh` |
 
 ### For Codex provider
 
@@ -478,10 +479,10 @@ finding. A missing one is:
 
 ```bash
 [ -d .claude ] && { grep -l "dev-team-agents" CLAUDE.md 2>/dev/null || echo "MISSING SECTION"; }
-grep -qF "<!-- dev-team-agents: pre-compact-auto-summary -->" CLAUDE.md 2>/dev/null && echo "OK: pre-compact-rule" || echo "MISSING: pre-compact-rule"
-grep -qF "<!-- dev-team-agents: commit-rule -->" CLAUDE.md 2>/dev/null && echo "OK: commit-rule" || echo "MISSING: commit-rule"
+[ -d .claude ] && { grep -qF "<!-- dev-team-agents: pre-compact-auto-summary -->" CLAUDE.md 2>/dev/null && echo "OK: pre-compact-rule" || echo "MISSING: pre-compact-rule"; }
+[ -d .claude ] && { grep -qF "<!-- dev-team-agents: commit-rule -->" CLAUDE.md 2>/dev/null && echo "OK: commit-rule" || echo "MISSING: commit-rule"; }
 # an earlier Commit Rule block names a vendored-only path; link and copy binds have no .dev-team-agents/skills
-[ ! -d .dev-team-agents/skills ] && grep -qxF '1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before writing the commit message' CLAUDE.md 2>/dev/null && echo "STALE: commit-rule path"
+[ -d .claude ] && [ ! -d .dev-team-agents/skills ] && grep -qxF '1. Load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md` before writing the commit message' CLAUDE.md 2>/dev/null && echo "STALE: commit-rule path"
 grep -lF "spawn these three agents **in parallel" CLAUDE.md AGENTS.md 2>/dev/null | sed "s/^/STALE: planning-routing in /"
 for f in CLAUDE.md AGENTS.md; do grep -qF '#### `backend-developer`' "$f" 2>/dev/null && ! grep -qE 'devteam:routing v[0-9]+' "$f" && echo "STALE: verbose routing in $f"; done
 # routing block older than the installed template → STALE: routing v<N> (any older marker, one check).
@@ -498,9 +499,9 @@ for f in CLAUDE.md AGENTS.md; do v=$(grep -oE '^[[:space:]]*<!-- devteam:routing
 |-------|----------|
 | `## dev-team-agents` section present in `CLAUDE.md` when Claude Code is in the project (`.claude/`) | WARN — re-run setup (Step 5) to append the section |
 | `## dev-team-agents` section present in `AGENTS.md` when Codex or opencode is installed (`MISSING SECTION: AGENTS.md`) | WARN — re-run setup (Step 5); Codex never reads `CLAUDE.md`, so without it plain-language requests are not routed there |
-| `<!-- dev-team-agents: pre-compact-auto-summary -->` marker present | Auto-fix: append the pre-compact auto-summary rule block (see fix-patterns.md) |
-| `<!-- dev-team-agents: commit-rule -->` marker present | Auto-fix: append the Commit Rule block (see fix-patterns.md) — without it, direct-prompt commits never load `conventional-commits` or show the Work Summary Table, since only `/devteam:commit` wires that in directly |
-| No `STALE: commit-rule path` — the Commit Rule block still tells Claude to load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md`, a file only a vendored bind has | Auto-fix: replace that one line (see fix-patterns.md § stale commit-rule path); a line the user edited does not match and is left alone |
+| `<!-- dev-team-agents: pre-compact-auto-summary -->` marker present when Claude Code is in the project (`.claude/`) | Auto-fix: append the pre-compact auto-summary rule block (see fix-patterns.md) |
+| `<!-- dev-team-agents: commit-rule -->` marker present when Claude Code is in the project (`.claude/`) | Auto-fix: append the Commit Rule block (see fix-patterns.md) — without it, direct-prompt commits never load `conventional-commits` or show the Work Summary Table, since only `/devteam:commit` wires that in directly |
+| No `STALE: commit-rule path` when Claude Code is in the project (`.claude/`) — the Commit Rule block still tells Claude to load `.dev-team-agents/skills/shared/conventional-commits/SKILL.md`, a file only a vendored bind has | Auto-fix: replace that one line (see fix-patterns.md § stale commit-rule path); a line the user edited does not match and is left alone |
 | No `STALE: planning-routing in <file>` (`CLAUDE.md` or `AGENTS.md`) — the v1 `### Auto-Routing: Planning` section that spawns three planning agents in parallel | Auto-fix when the section is unedited, else WARN with the merge (see fix-patterns.md) — left alone, a plain-language planning request skips the `/devteam:plan` sequence |
 | No `STALE: verbose routing in <file>` — a pre-v3 section with per-agent `####` keyword/file lists (~100 lines loaded on every turn) instead of the compact v3 tables | Auto-fix when unedited, else WARN with the merge (see fix-patterns.md § compact routing). Run after the planning-routing fix, so a v1 section is first brought to v2 |
 | No `STALE: routing v<N> in <file>` — a section whose `devteam:routing` marker is older than the installed template's, so it lacks every line added since (v4 added the delivery-confirmation line, v5 the autonomous-request line) | Auto-fix when unedited, else WARN with the merge (see fix-patterns.md § stale routing) |

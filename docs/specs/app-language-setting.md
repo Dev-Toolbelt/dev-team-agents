@@ -1,6 +1,6 @@
 ---
-status: approved
-touches: [backend, frontend] # backend = the app's main process, which saves the app's own settings; frontend = the Preferences screen and every renderer view
+status: implemented
+touches: [backend, frontend] # backend = the app's main process, which saves the app's own settings; frontend = the app-level Settings screen and every renderer view
 depends_on: []
 ai: false
 ---
@@ -20,10 +20,10 @@ Foundation of the scope in `docs/backlog/overview-app-i18n.md` (decisions R2–R
 
 ### Acceptance Criteria
 
-**Scenario S1: Selector in Preferences**
-- Given Portuguese has been enabled for the app
-- When the user opens the Preferences screen
-- Then an "App" group shows an "App language" setting with exactly three choices, Auto, English and Português (Brasil), and help text that says it changes the app's screens, not the agents' replies
+**Scenario S1: Selector in the app's Settings screen**
+- Given Portuguese has been enabled for the app, with or without any project added
+- When the user opens "Settings" from the navigation menu, next to Catalog and Global Skills
+- Then an "App" group shows an "App language" setting with exactly three choices, Auto, English and Português (Brasil), saved as soon as it is chosen, with help text that says it changes the app's screens, not the agents' replies; the setting no longer appears in a project's Preferences tab
 
 **Scenario S2: First run defaults to Auto**
 - Given the user has never chosen an app language on this computer
@@ -67,18 +67,18 @@ Foundation of the scope in `docs/backlog/overview-app-i18n.md` (decisions R2–R
 
 **Scenario S10: Already-translated areas follow the setting**
 - Given Portuguese has been enabled and App language resolves to a language different from the computer's language
-- When the user opens the Account area or the agent catalog
-- Then both appear in the App language, not in the computer's language
+- When the user opens the Account area
+- Then it appears in the App language, not in the computer's language
 
 **Scenario S11: Independent of Conversation language**
 - Given a project's Conversation language is set
 - When the user changes App language, or changes Conversation language
-- Then the other setting keeps its value, and the Preferences screen labels the two so they are told apart
+- Then the other setting keeps its value, and the help text of each one names the other, so the two are told apart although they are on different screens
 
 **Scenario S12: Hidden until Portuguese is enabled**
 - Given the release that enables Portuguese has not shipped
 - When any user opens the app, whatever the computer's language
-- Then the App language setting is not shown and every screen looks exactly as before this scope, the Account area and the agent catalog included
+- Then neither the Settings menu item nor the App language setting is shown, and every screen looks exactly as before this scope, the Account area included
 
 **Scenario S13: Enabling Portuguese**
 - Given every scenario of `app-interface-translation` and `app-native-surfaces-translation` is delivered and the completeness check of `app-translation-completeness` passes
@@ -89,6 +89,7 @@ Foundation of the scope in `docs/backlog/overview-app-i18n.md` (decisions R2–R
 - Translating individual screens (`app-interface-translation`) and native menus, tray, notifications and About window (`app-native-surfaces-translation`)
 - Date, number and currency formats (`app-regional-formats`)
 - Any change to the agents' Conversation language or to how it is stored
+- The agent catalog: its names and descriptions come from the command-line tool and stay as received (overview D5)
 - Languages other than English and Portuguese (Brasil)
 
 ### Dependencies
@@ -96,3 +97,5 @@ Foundation of the scope in `docs/backlog/overview-app-i18n.md` (decisions R2–R
 - **Blocks**: `app-interface-translation`, `app-native-surfaces-translation`, `app-translation-completeness`
 
 ### Amendment Log
+- 2026-12-04 | product-analyst | S1: the App language setting moves to an app-level Settings screen opened from the navigation menu, reachable with no project, saved immediately, and leaves the project Preferences tab; S11: each setting's help text names the other; S12: the Settings item is also hidden while locked | User decision D-020: a machine-wide setting inside a project tab is unreachable without a project
+- 2026-12-04 | product-analyst | S10, S12 and Out of Scope: the agent catalog is dropped; only the Account area follows the setting | User decision D-021: no screen shows the app's own agent names, and the Catalog screen shows command-line tool content (D5)

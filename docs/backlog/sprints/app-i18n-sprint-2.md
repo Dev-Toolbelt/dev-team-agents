@@ -1,10 +1,11 @@
 # Sprint 2 — Interface areas
 
 **Goal**: Every screen area of the main window has Portuguese text and is enforced by the completeness check, still behind the launch lock.
-**Started**: —
-**Finished**: —
-**Time spent**: —
+**Started**: 2026-12-04 12:32
+**Finished**: 2026-12-04 15:19
+**Time spent**: 0d 2h 47m
 **Runs with**: `app-i18n-sprint-3`
+**Portuguese review**: approved by the maintainer on 2026-12-04 in one batch (2062 strings, no changes requested; overview A2)
 **Agents**: `frontend-developer`
 
 ## Parallel Execution Plan
@@ -32,13 +33,13 @@
 **Covers**: S1, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [ ] Pending
-**Started**: —
-**Finished**: —
-**Time spent**: —
+**Status**: [x] Done
+**Started**: 2026-12-04 12:32
+**Finished**: 2026-12-04 12:52
+**Time spent**: 0d 0h 20m
 
 **Description**:
-Move every interface text of this area (`onboarding/`, `newProject/`, mode choice) into the area's catalog module and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the area's entry from the completeness baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording before the task is Done.
+Move every interface text of this area into its catalog module. The task's scope is exactly the paths listed under the `onboarding` entry of `app/i18n-baseline.json`, including text held in data objects that the completeness lint reports, and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the `onboarding` entry from the baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording in one batch per sprint, before the sprint branch is merged.
 
 ---
 
@@ -52,13 +53,13 @@ Move every interface text of this area (`onboarding/`, `newProject/`, mode choic
 **Covers**: S2, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [ ] Pending
-**Started**: —
-**Finished**: —
-**Time spent**: —
+**Status**: [x] Done
+**Started**: 2026-12-04 12:52
+**Finished**: 2026-12-04 13:19
+**Time spent**: 0d 0h 27m
 
 **Description**:
-Move every interface text of this area (project list, row, dialogs, title, path, folders, settings, health check, metrics, `files/`) into the area's catalog module and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the area's entry from the completeness baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording before the task is Done.
+Move every interface text of this area into its catalog module. The task's scope is exactly the paths listed under the `projects` entry of `app/i18n-baseline.json`, including text held in data objects that the completeness lint reports, and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the `projects` entry from the baseline so the check now enforces it. English stays identical (S11). Leave the App language control in the project settings alone: sprint 4's TASK-022 moves it out. The maintainer reviews the Portuguese wording in one batch per sprint, before the sprint branch is merged.
 
 ---
 
@@ -72,13 +73,13 @@ Move every interface text of this area (project list, row, dialogs, title, path,
 **Covers**: S3, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [ ] Pending
-**Started**: —
-**Finished**: —
-**Time spent**: —
+**Status**: [x] Done
+**Started**: 2026-12-04 13:19
+**Finished**: 2026-12-04 13:47
+**Time spent**: 0d 0h 28m
 
 **Description**:
-Move every interface text of this area (board and tabs, canvas with toolbar, outline, group and node, `cards/`) into the area's catalog module and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the area's entry from the completeness baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording before the task is Done.
+Move every interface text of this area into its catalog module. The task's scope is exactly the paths listed under the `board` entry of `app/i18n-baseline.json`, including text held in data objects that the completeness lint reports, and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the `board` entry from the baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording in one batch per sprint, before the sprint branch is merged.
 
 ---
 
@@ -92,13 +93,13 @@ Move every interface text of this area (board and tabs, canvas with toolbar, out
 **Covers**: S4, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [ ] Pending
-**Started**: —
-**Finished**: —
-**Time spent**: —
+**Status**: [x] Done
+**Started**: 2026-12-04 13:47
+**Finished**: 2026-12-04 14:07
+**Time spent**: 0d 0h 20m
 
 **Description**:
-Move every interface text of this area (`git/`, `docker/`, project Git and Docker environment pages) into the area's catalog module and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the area's entry from the completeness baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording before the task is Done.
+Move every interface text of this area into its catalog module. The task's scope is exactly the paths listed under the `git` entry of `app/i18n-baseline.json`, including text held in data objects that the completeness lint reports, and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the `git` entry from the baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording in one batch per sprint, before the sprint branch is merged.
 
 ---
 
@@ -112,13 +113,13 @@ Move every interface text of this area (`git/`, `docker/`, project Git and Docke
 **Covers**: S5, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [ ] Pending
-**Started**: —
-**Finished**: —
-**Time spent**: —
+**Status**: [x] Done
+**Started**: 2026-12-04 14:07
+**Finished**: 2026-12-04 14:24
+**Time spent**: 0d 0h 17m
 
 **Description**:
-Move every interface text of this area (`integrations/`, `credentials/`, `plugins/`, `providers/` and their project pages) into the area's catalog module and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the area's entry from the completeness baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording before the task is Done.
+Move every interface text of this area into its catalog module. The task's scope is exactly the paths listed under the `integrations` entry of `app/i18n-baseline.json`, including text held in data objects that the completeness lint reports, and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the `integrations` entry from the baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording in one batch per sprint, before the sprint branch is merged.
 
 ---
 
@@ -132,13 +133,13 @@ Move every interface text of this area (`integrations/`, `credentials/`, `plugin
 **Covers**: S6, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [ ] Pending
-**Started**: —
-**Finished**: —
-**Time spent**: —
+**Status**: [x] Done
+**Started**: 2026-12-04 14:24
+**Finished**: 2026-12-04 14:38
+**Time spent**: 0d 0h 14m
 
 **Description**:
-Move every interface text of this area (`preferences/` labels, groups, help text and choices (values and keys untouched)) into the area's catalog module and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the area's entry from the completeness baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording before the task is Done.
+Move every interface text of this area into its catalog module. The task's scope is exactly the paths listed under the `preferences` entry of `app/i18n-baseline.json`, including text held in data objects that the completeness lint reports, and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the `preferences` entry from the baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording in one batch per sprint, before the sprint branch is merged.
 
 ---
 
@@ -152,13 +153,13 @@ Move every interface text of this area (`preferences/` labels, groups, help text
 **Covers**: S7, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [ ] Pending
-**Started**: —
-**Finished**: —
-**Time spent**: —
+**Status**: [x] Done
+**Started**: 2026-12-04 14:38
+**Finished**: 2026-12-04 14:52
+**Time spent**: 0d 0h 14m
 
 **Description**:
-Move every interface text of this area (catalog listing and skills pages) into the area's catalog module and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the area's entry from the completeness baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording before the task is Done.
+Move every interface text of this area into its catalog module. The task's scope is exactly the paths listed under the `catalog` entry of `app/i18n-baseline.json`, including text held in data objects that the completeness lint reports, and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the `catalog` entry from the baseline so the check now enforces it. English stays identical (S11). Names and descriptions of agents, skills and commands come from the command-line tool and stay as received (S7, amended for D-021); do not wire `agents.json`. The maintainer reviews the Portuguese wording in one batch per sprint, before the sprint branch is merged.
 
 ---
 
@@ -172,13 +173,13 @@ Move every interface text of this area (catalog listing and skills pages) into t
 **Covers**: S8, S9, S10, S11
 **Refs**: `docs/development/adrs/0090-the-desktop-app-translates-its-interface-through-a-typed-in-repo-catalog-and-an.md` · glossary from TASK-004
 **Depends on**: TASK-003, TASK-004, TASK-005
-**Status**: [ ] Pending
-**Started**: —
-**Finished**: —
-**Time spent**: —
+**Status**: [x] Done
+**Started**: 2026-12-04 14:52
+**Finished**: 2026-12-04 15:19
+**Time spent**: 0d 0h 27m
 
 **Description**:
-Move every interface text of this area (navigation menu, back navigation, toasts, update banner, save bar, CLI install button, problem and error screens; the notification bell is done in sprint 3 (TASK-020)) into the area's catalog module and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove the area's entry from the completeness baseline so the check now enforces it. English stays identical (S11). The maintainer reviews the Portuguese wording before the task is Done.
+Move every interface text of this area into its catalog module. The task's scope is exactly the paths listed under the `shell` entry of `app/i18n-baseline.json`, including text held in data objects that the completeness lint reports, and write its Portuguese, following the glossary; content listed in S9 stays as received. Remove every path of the `shell` entry from the baseline except `src/renderer/NotificationBell.tsx`, which stays listed until sprint 3's TASK-020 migrates it; do not edit that file here. English stays identical (S11). The maintainer reviews the Portuguese wording in one batch per sprint, before the sprint branch is merged.
 
 ---
 

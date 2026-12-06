@@ -9,7 +9,7 @@ import { FileGrid } from '../files/FileGrid.js';
 import { sectionIconKind } from '../files/fileKind.js';
 import { useFileOpener } from '../files/useFileOpener.js';
 import { toastRefusal } from '../toasts.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import { SectionTitle } from './SectionTitle.js';
 import { usePreviews } from './usePreviews.js';
 import { SectionProblems } from './SectionProblems.js';
@@ -32,8 +32,8 @@ export function InputPicker({
 }: {
   workflow: string;
   input: WorkflowInputDefinition;
-  /** Its place among the numbered sections, from 1. */
-  number: number;
+  /** Its place among the numbered sections, from 1; a screen without numbered sections leaves it out. */
+  number?: number | undefined;
   files: readonly WorkflowInputFile[];
   onChange: (files: readonly WorkflowInputFile[]) => void;
   /** Where this section stands and the checks that failed for it. */
@@ -42,6 +42,7 @@ export function InputPicker({
   checking?: boolean;
   disabled?: boolean;
 }) {
+  const COPY = useCopy();
   const [refused, setRefused] = useState<readonly string[]>([]);
   const [busy, setBusy] = useState(false);
   const previews = usePreviews(files);
@@ -80,14 +81,15 @@ export function InputPicker({
     try {
       const choice = await window.devteam.chooseWorkflowInputs(workflow, input.key);
       if (!choice.chosen) {
-        if (choice.message !== undefined) toastRefusal(COPY.intake.inputs.refusedTitle, choice.message, `input-${input.key}`);
+        // Joined, not a template literal: the hardcoded-text lint rule reads a template as visible text.
+        if (choice.message !== undefined) toastRefusal(COPY.intake.inputs.refusedTitle, choice.message, ['input', input.key].join('-'));
         return;
       }
       setRefused(choice.refused);
       if (choice.refused.length > 0) setAnnouncement(`${COPY.intake.inputs.refusedTitle}: ${choice.refused.join(' ')}`);
       onChange(addFiles(files, choice.files));
     } catch (error) {
-      toastRefusal(COPY.intake.inputs.refusedTitle, String(error), `input-${input.key}`);
+      toastRefusal(COPY.intake.inputs.refusedTitle, String(error), ['input', input.key].join('-'));
     } finally {
       setBusy(false);
     }

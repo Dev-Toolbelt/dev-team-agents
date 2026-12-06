@@ -133,6 +133,7 @@ class VendoredSkillPathsTest(unittest.TestCase):
         (tmp / "CLAUDE.md").write_text(
             "# Project\n\n<!-- dev-team-agents: commit-rule -->\n## Commit Rule (dev-team-agents)\n\n"
             + first_item + "\n2. Defer to the project's own pattern first\n", encoding="utf-8")
+        (tmp / ".claude").mkdir()  # the check is gated on Claude Code being in the project
         if vendored:
             (tmp / ".dev-team-agents/skills").mkdir(parents=True)
 
@@ -212,7 +213,8 @@ class VendoredSkillPathsTest(unittest.TestCase):
                 self.assertEqual(check.stdout, "")
 
     def test_new_commit_rule_blocks_use_the_new_line(self):
-        self.assertIn(NEW_COMMIT_LINE, FIXES.read_text(encoding="utf-8").splitlines())
+        template = REPO_ROOT / "templates/instruction-blocks/commit-rule.md"
+        self.assertIn(NEW_COMMIT_LINE, template.read_text(encoding="utf-8").splitlines())
 
     def test_every_delegated_provider_loads_skills_from_its_own_tree(self):
         tool_map = json.loads((REPO_ROOT / "scripts/lib/tool-map.json").read_text(encoding="utf-8"))

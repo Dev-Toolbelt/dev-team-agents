@@ -4,7 +4,7 @@ import tempfile
 import time
 import unittest
 
-from devteam import model_pricing
+from devteam import model_pricing, providers
 
 
 class ModelPricingTests(unittest.TestCase):
@@ -131,3 +131,94 @@ class ModelPricingTests(unittest.TestCase):
                 "tiers": [{}] * (model_pricing.MAX_PRICE_TIERS + 1)}}}}, handle)
         os.utime(path, (time.time() + 2, time.time() + 2))
         self.assertIsNone(model_pricing.snapshot("codex", "gpt-test", 1000))
+
+
+def _part(provider, model, usd, state="known", tokens=100, priced=None, **extra):
+    known = usd is not None
+    part = {"provider": provider, "model": model, "tokens": tokens, "total_tokens": tokens, "cache_read_tokens": 0,
+            "priced_tokens": (tokens if known else 0) if priced is None else priced, "known_usd": usd,
+            "state": state if known else "unknown", "basis": "snapshot" if known else "unavailable",
+            "source": "models.dev_cache" if known else None, "as_of": "2026-01-01" if known else None}
+    part.update(extra)
+    return part
+
+
+class GroupModelCostsTests(unittest.TestCase):
+    def test_repeated_segments_of_one_model_become_one_exact_entry_with_a_call_count(self):
+        parts = [_part("claude", "m1", "0.1"), _part("claude", "m1", "0.2"), _part("claude", "m1", "0.3")]
+        [entry] = model_pricing.group_model_costs(parts)
+        self.assertEqual((entry["known_usd"], entry["state"], entry["calls"]), ("0.6", "known", 3))
+        self.assertEqual((entry["tokens"], entry["total_tokens"], entry["priced_tokens"]), (300, 300, 300))
+
+    def test_two_models_keep_first_seen_order(self):
+        parts = [_part("claude", "b", "1"), _part("claude", "a", "1"), _part("claude", "b", "1")]
+        grouped = model_pricing.group_model_costs(parts)
+        self.assertEqual([(g["model"], g["calls"]) for g in grouped], [("b", 2), ("a", 1)])
+
+    def test_known_and_unknown_segments_make_a_partial_entry(self):
+        [entry] = model_pricing.group_model_costs([_part("claude", "m", "1"), _part("claude", "m", None)])
+        self.assertEqual((entry["state"], entry["known_usd"], entry["calls"]), ("partial", "1", 2))
+        self.assertEqual((entry["tokens"], entry["priced_tokens"]), (200, 100))
+
+    def test_an_all_unknown_group_has_no_usd_and_never_zero(self):
+        [entry] = model_pricing.group_model_costs([_part("claude", "m", None), _part("claude", "m", None)])
+        self.assertIsNone(entry["known_usd"])
+        self.assertEqual((entry["state"], entry["basis"], entry["calls"]), ("unknown", "unavailable", 2))
+        self.assertIsNone(entry["source"])
+
+    def test_extra_keys_are_preserved_and_summed(self):
+        parts = [_part("claude", "m", "1", cache_read_tokens=10, cache_savings_usd="0.5"),
+                 _part("claude", "m", "1", cache_read_tokens=5, cache_savings_usd="0.25"),
+                 _part("claude", "m", "1", cache_read_tokens=0)]
+        [entry] = model_pricing.group_model_costs(parts)
+        self.assertEqual((entry["cache_read_tokens"], entry["cache_savings_usd"]), (15, "0.75"))
+        [plain] = model_pricing.group_model_costs([_part("claude", "m", "1")])
+        self.assertNotIn("cache_savings_usd", plain)
+        self.assertEqual(set(entry) - {"cache_savings_usd", "calls"}, set(_part("claude", "m", "1")))
+
+    def test_source_and_as_of_keep_the_first_non_null_when_segments_disagree(self):
+        parts = [_part("claude", "m", None), _part("claude", "m", "1", as_of="2026-02-01"), _part("claude", "m", "1", as_of="2026-03-01")]
+        [entry] = model_pricing.group_model_costs(parts)
+        self.assertEqual((entry["source"], entry["as_of"]), ("models.dev_cache", "2026-02-01"))
+
+    def test_the_same_model_name_under_different_providers_stays_separate_on_every_provider(self):
+        parts = [_part(p, "shared-model", "1") for p in providers.ALL_PROVIDERS for _ in range(2)]
+        grouped = model_pricing.group_model_costs(parts)
+        self.assertEqual([g["provider"] for g in grouped], list(providers.ALL_PROVIDERS))
+        self.assertTrue(all(g["calls"] == 2 and g["known_usd"] == "2" for g in grouped))
+
+    def test_bad_input_is_ignored_and_the_input_is_not_mutated(self):
+        self.assertEqual(model_pricing.group_model_costs(None), [])
+        parts = [_part("claude", "m", "1"), "junk"]
+        before = json.dumps(parts)
+        self.assertEqual(len(model_pricing.group_model_costs(parts)), 1)
+        self.assertEqual(json.dumps(parts), before)
+
+    def test_a_non_string_model_or_provider_groups_as_none_without_raising(self):
+        parts = [_part("claude", ["x"], "1"), _part("claude", {"a": 1}, "1"), _part({"p": 1}, None, "1")]
+        grouped = model_pricing.group_model_costs(parts)
+        self.assertEqual([(g["provider"], g["model"], g["calls"]) for g in grouped], [("claude", None, 2), (None, None, 1)])
+
+    def test_segments_drop_a_non_string_model(self):
+        for bad in (["x"], {"a": 1}, 7):
+            [entry] = model_pricing.segments("claude", "m", {"input": 1}, [{"provider": "claude", "model": bad, "usage": {"input": 1}}])
+            self.assertIsNone(entry["model"])
+
+    def test_token_sums_past_the_cap_become_none(self):
+        parts = [_part("claude", "m", "1", tokens=model_pricing.MAX_TOKENS, cache_read_tokens=model_pricing.MAX_TOKENS),
+                 _part("claude", "m", "1", tokens=1, cache_read_tokens=1)]
+        [entry] = model_pricing.group_model_costs(parts)
+        self.assertIsNone(entry["tokens"])
+        self.assertIsNone(entry["cache_read_tokens"])
+
+    def test_unpriceable_remainder_segments_group_into_one_provider_none_entry(self):
+        parts = [_part("claude", None, None), _part("claude", None, None), _part("claude", "m", "1")]
+        grouped = model_pricing.group_model_costs(parts)
+        self.assertEqual([(g["provider"], g["model"], g["calls"]) for g in grouped], [("claude", None, 2), ("claude", "m", 1)])
+
+    def test_mixed_basis_and_state_follow_combine(self):
+        legacy = _part("claude", "m", "1", basis="legacy_current_catalog")
+        [entry] = model_pricing.group_model_costs([_part("claude", "m", "1"), legacy])
+        self.assertEqual(entry["basis"], "legacy_current_catalog")
+        [entry] = model_pricing.group_model_costs([_part("claude", "m", "1"), _part("claude", "m", "1", state="partial")])
+        self.assertEqual(entry["state"], "partial")

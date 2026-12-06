@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from devteam_support import StoreTestCase  # noqa: E402
 
 from devteam import bind, project, project_step  # noqa: E402
+from devteam.providers import ALL_PROVIDERS  # noqa: E402
 from devteam.errors import ConflictError, DevteamError, EnvError  # noqa: E402
 from devteam.integrations import github as github_module  # noqa: E402
 from devteam.integrations import http  # noqa: E402
@@ -236,8 +237,8 @@ class RunTest(ProjectStepCase):
     def test_first_run_streams_every_substep(self):
         self.run_step(self.ctx)
         self.assertEqual(self.substeps(), [
-            ("folder", "done"), ("git", "done"), ("bind", "done"), ("health-check", "done"),
-            ("repository", "done"), ("commit", "done"), ("push", "done"),
+            ("folder", "done"), ("git", "done"), ("bind", "done"), ("configure", "skipped"),
+            ("health-check", "done"), ("repository", "done"), ("commit", "done"), ("push", "done"),
         ])
         starts = [e["id"] for e in self.events if e["event"] == "substep" and e["status"] == "running"]
         self.assertEqual(starts, [s for s, _ in self.substeps()])
@@ -257,8 +258,8 @@ class RunTest(ProjectStepCase):
         self.adapter.created.clear()
         self.run_step(self.ctx)
         self.assertEqual(self.substeps(), [
-            ("folder", "skipped"), ("git", "skipped"), ("bind", "skipped"), ("health-check", "done"),
-            ("repository", "skipped"), ("commit", "skipped"), ("push", "skipped"),
+            ("folder", "skipped"), ("git", "skipped"), ("bind", "skipped"), ("configure", "skipped"),
+            ("health-check", "done"), ("repository", "skipped"), ("commit", "skipped"), ("push", "skipped"),
         ])
         self.assertEqual(self.adapter.created, [])
         self.assertEqual(len(self.runner.pushes()), 1)
@@ -311,6 +312,109 @@ class RunTest(ProjectStepCase):
             with self.assertRaises(DevteamError) as raised:
                 self.run_step(make_ctx(self.root_))
         self.assertIn("links", raised.exception.message)
+
+
+SETUP = {"routing": {
+    "PROJECT_TYPE": "new", "TESTS_REQUIRED": "no", "CICD_PLATFORM": "github-actions",
+    "BACKLOG_LOCATION": "local", "CLOUD_PROVIDER": "none", "ISSUE_TRACKER": "none",
+    "INACTIVE_AGENTS": "mobile-developer"}}
+
+
+#: Per provider: the instruction file the configure sub-step writes and the blocks it holds.
+#: One entry per provider in `ALL_PROVIDERS`; the guard test fails when a provider has no case.
+CONFIGURE_EXPECTED = {
+    "claude": ("CLAUDE.md", ("routing", "pre-compact-auto-summary", "commit-rule")),
+    "opencode": ("AGENTS.md", ("routing",)),
+    "codex": ("AGENTS.md", ("routing",)),
+}
+BLOCK_MARKERS = {"pre-compact-auto-summary": "dev-team-agents: pre-compact-auto-summary",
+                 "commit-rule": "dev-team-agents: commit-rule"}
+
+
+class ConfigureSubstepTest(ProjectStepCase):
+    def setUp(self):
+        super().setUp()
+        self.root = self.tmp / "clients" / "site"
+        self.ctx = make_ctx(self.root)
+        self.ctx.workflow = {"setup": SETUP}
+
+    def messages(self, sid):
+        return [e["message"] for e in self.events
+                if e["event"] == "substep" and e["id"] == sid and e["status"] != "running"]
+
+    def test_configure_writes_the_files_and_reports_done_then_skipped(self):
+        self.run_step(self.ctx)
+        self.assertIn(("configure", "done"), self.substeps())
+        self.assertIn("CLAUDE.md", self.messages("configure")[0])
+        self.assertIn("dev-team-agents: commit-rule", (self.root / "CLAUDE.md").read_text())
+        self.run_step(self.ctx)
+        self.assertIn(("configure", "skipped"), self.substeps())
+
+    def test_every_provider_has_a_configure_expectation(self):
+        self.assertEqual(set(CONFIGURE_EXPECTED), set(ALL_PROVIDERS))
+
+    def test_configure_writes_each_providers_file_with_its_blocks(self):
+        # The bind manifest is the fixture: binding codex and opencode needs their installers,
+        # and this test is about what configure writes for a provider list, not about the bind.
+        for provider in ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertIn(provider, CONFIGURE_EXPECTED)
+                filename, blocks = CONFIGURE_EXPECTED[provider]
+                root = self.tmp / "configure-{}".format(provider)
+                self.events.clear()
+                ctx = make_ctx(root)
+                ctx.workflow = {"setup": SETUP}
+                with mock.patch.object(project_step.bind_module, "read_manifest",
+                                       return_value={"providers": [provider]}):
+                    self.run_step(ctx)
+                text = (root / filename).read_text()
+                self.assertIn("INACTIVE_AGENTS", text)
+                for name, marker in BLOCK_MARKERS.items():
+                    if name in blocks:
+                        self.assertIn(marker, text)
+                    else:
+                        self.assertNotIn(marker, text)
+
+    def test_a_workflow_without_setup_skips_configure(self):
+        self.ctx.workflow = {}
+        self.run_step(self.ctx)
+        self.assertIn(("configure", "skipped"), self.substeps())
+        self.assertFalse((self.root / "CLAUDE.md").exists())
+
+    def test_each_problem_is_a_warn_activity(self):
+        problems = [{"path": "CLAUDE.md", "error": "is a symbolic link out of the project"},
+                    {"path": "AGENTS.md", "error": "cannot be read"}]
+        result = {"written": [], "skipped": [], "problems": problems}
+        with mock.patch.object(project_step.instruction_setup, "configure", return_value=result):
+            self.run_step(self.ctx)
+        warns = [e["message"] for e in self.events if e["event"] == "activity" and e.get("level") == "warn"]
+        self.assertEqual(len(warns), 2)
+        self.assertIn("CLAUDE.md", warns[0])
+        self.assertIn("AGENTS.md", warns[1])
+        self.assertIn(("configure", "skipped"), self.substeps())
+        message = self.messages("configure")[0]
+        self.assertIn("2 problems", message)
+        self.assertNotIn("already have", message)
+
+    def test_the_bootstrap_commit_includes_the_instruction_files(self):
+        self.run_step(self.ctx)
+        listed = project_step._run_process(
+            ["git", "ls-tree", "-r", "--name-only", "HEAD"], self.root).stdout.splitlines()
+        self.assertIn("CLAUDE.md", listed)
+
+    def test_the_health_check_stamps_last_health_check(self):
+        with mock.patch.object(project_step.doctor, "record_health_check") as stamp:
+            self.run_step(self.ctx)
+        stamp.assert_called_once_with(self.root)
+
+    def test_the_stamp_is_written_even_when_the_check_fails(self):
+        fail = {"level": "fail", "category": "links", "message": "broken"}
+        with mock.patch.object(project_step.doctor, "check_project", return_value=([fail], [])), \
+                mock.patch.object(project_step.doctor, "check_credentials_local", return_value=([], [], None)), \
+                mock.patch.object(project_step.doctor, "record_health_check") as stamp:
+            with self.assertRaises(DevteamError):
+                self.run_step(self.ctx)
+        stamp.assert_called_once()
 
 
 class TokenHandlingTest(ProjectStepCase):
@@ -427,7 +531,7 @@ class CommitPathsTest(ProjectStepCase):
         self.assertNotIn(str(self.root), json.dumps(events))
 
     def test_allow_extensions(self):
-        (self.root / "a.png").write_bytes(b"png")
+        (self.root / "a.png").write_bytes(b"\x89PNG\r\n\x1a\npng")
         (self.root / "b.exe").write_bytes(b"exe")
         (self.root / "c").write_bytes(b"none")
         result, _ = self.commit(["a.png", "b.exe", "c"], allow_extensions=["png", "svg"])
@@ -630,6 +734,159 @@ class CommitPathsTest(ProjectStepCase):
         result, _ = self.commit(sorted(hostile) + ["good.html"], allow_extensions=["html"], html="meta-tags")
         self.assertEqual(sorted(result["skipped"]), sorted(hostile))
         self.assertEqual(self.committed_files(), ["good.html"])
+
+    ICON_LINKS = (
+        '<link rel="icon" href="/icones/favicon/favicon.ico" sizes="16x16 24x24 32x32 48x48 64x64 128x128 256x256">\n'
+        '<link rel="icon" href="/icones/favicon/favicon.svg" type="image/svg+xml" sizes="any">\n'
+        '<link rel="icon" href="/icones/favicon/favicon-32.png" type="image/png" sizes="32x32">\n'
+        '<link rel="apple-touch-icon" href="/icones/web/apple-touch-icon.png" sizes="180x180">\n'
+        '<link rel="manifest" href="/icones/web/site.webmanifest">\n'
+        '<meta name="theme-color" content="#0C3B25">\n'
+    )
+    MANIFEST = (
+        '{"name": "Brand", "short_name": "Brand", "theme_color": "#0C3B25", "background_color": "#0C3B25", '
+        '"icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}, '
+        '{"src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}]}'
+    )
+
+    def test_icon_links_accepts_the_canonical_snippet_and_refuses_anything_else(self):
+        self.assertIsNone(project_step.html_problem(self.ICON_LINKS.encode(), "icon-links"))
+        self.assertIsNone(project_step.html_problem(self.ICON_LINKS.rstrip("\n").encode(), "icon-links"))
+        self.assertIsNone(project_step.html_problem(self.ICON_LINKS.replace("\n", "\r\n").encode(), "icon-links"))
+        line = '<link rel="icon" href="/icones/a.png">\n'
+        bad = [
+            self.ICON_LINKS + "<!-- x -->\n",
+            self.ICON_LINKS + "<script>alert(1)</script>\n",
+            '<link rel="icon" href="https://acme.test/a.png">\n',
+            '<link rel="icon" href="/icones/../x.png">\n',
+            '<link rel="icon" href="/icones//x.png">\n',
+            '<link rel="icon" href="javascript:alert(1)">\n',
+            '<link rel="icon" href="/icones/a.png" onload="x()">\n',
+            '<link rel="stylesheet" href="/icones/a.css">\n',
+            '<meta name="theme-color" content="red">\n',
+            line * 11,
+            "\n",
+            '<link rel="manifest" href="/icones/a.png">\n',
+            '<link rel="icon" href="/icones/a.png" type="image/svg+xml">\n',
+            '<link rel="icon" href="/icones/a.svg" type="image/png">\n',
+            '<link rel="icon" href="/icones/a.ico" type="image/vnd.microsoft.icon">\n',
+            '<link rel="apple-touch-icon" href="/icones/a.svg">\n',
+            '<link rel="icon" href="/icones/a.webmanifest">\n',
+            '<link rel="icon" href="/icones/a.png" sizes="1x1" data-x="..">\n',
+        ]
+        for text in bad:
+            with self.subTest(text=text[:50]):
+                self.assertIsNotNone(project_step.html_problem(text.encode(), "icon-links"))
+        self.assertIsNotNone(project_step.html_problem(self.ICON_LINKS.encode("utf-16"), "icon-links"))
+
+    def test_icon_links_and_meta_tags_are_read_as_written(self):
+        link = '<link rel="icon" href="/icones/a.png">'
+        meta = '<meta property="og:title" content="Acme">'
+        cases = {
+            "blank": link + "\n\n" + link + "\n",
+            "trailing blank": link + "\n\n",
+            "empty": "",
+            "leading space": " " + link + "\n",
+            "trailing space": link + " \n",
+            "tab": "\t" + link + "\n",
+            "nbsp": "\u00a0" + link + "\n",
+            "vt": link + "\x0b\n",
+            "ff": link + "\x0c\n",
+            "fs": "\x1c" + link + "\n",
+            "nel": link + "\x85\n",
+            "ls": link + "\u2028" + link + "\n",
+            "ps": link + "\u2029" + link + "\n",
+            "lone cr": link + "\r" + link + "\n",
+            "bom": "\ufeff" + link + "\n",
+            "zwsp": link + "\u200b\n",
+        }
+        for name, text in cases.items():
+            with self.subTest(name=name, mode="icon-links"):
+                self.assertIsNotNone(project_step.html_problem(text.encode("utf-8"), "icon-links"))
+        too_big = ('<link rel="icon" href="/icones/' + "a" * 100 + '.png" sizes="' + " ".join(["1234x1234"] * 10) + '">\n') * 10
+        self.assertGreater(len(too_big), 2048)
+        self.assertIsNotNone(project_step.html_problem(too_big.encode(), "icon-links"))
+        meta_cases = {name: text.replace(link, meta) for name, text in cases.items() if name != "empty"}
+        meta_cases["empty"] = ""
+        for name, text in meta_cases.items():
+            with self.subTest(name=name, mode="meta-tags"):
+                self.assertIsNotNone(project_step.html_problem(text.encode("utf-8"), "meta-tags"))
+        self.assertIsNotNone(project_step.html_problem(((meta + "\n") * 21).encode(), "meta-tags"))
+        self.assertIsNone(project_step.html_problem((meta + "\r\n" + meta).encode(), "meta-tags"))
+        self.assertIsNone(project_step.html_problem('<meta property="og:title" content="Caf\u00e9 \u2014 Acme">\n'.encode(), "meta-tags"))
+
+    def test_meta_tags_values_may_hold_zwj_zwnj_and_soft_hyphens_only_there(self):
+        def tag(value, key="og:title"):
+            return '<meta property="{}" content="{}">\n'.format(key, value).encode()
+        for value in ("Family \U0001F468\u200d\U0001F469\u200d\U0001F467", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "inter\u00adnational"):
+            with self.subTest(value=value):
+                self.assertIsNone(project_step.html_problem(tag(value), "meta-tags"))
+        for name, data in {
+            "bidi in value": tag("a\u202eb"),
+            "zwj outside value": '<meta property="og:title"\u200d content="a">\n'.encode(),
+            "zwj in key": tag("a", "og:ti\u200dtle"),
+            "zwj after value": '<meta property="og:title" content="a">\u200d\n'.encode(),
+            "zwj with bidi": tag("a\u200d\u202e"),
+        }.items():
+            with self.subTest(name=name):
+                self.assertIsNotNone(project_step.html_problem(data, "meta-tags"))
+        self.assertIsNotNone(project_step.html_problem(b'<link rel="icon" href="/icones/a.png">\n' + "\u200d".encode(), "icon-links"))
+        self.assertIsNotNone(project_step.webmanifest_problem(self.MANIFEST.replace("Brand", "Br\u200dand", 1).encode()))
+
+    def test_webmanifest_accepts_the_canonical_manifest_and_refuses_anything_else(self):
+        self.assertIsNone(project_step.webmanifest_problem(self.MANIFEST.encode()))
+        icon = '{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}'
+        bad = [
+            self.MANIFEST.replace('"name"', '"start_url": "/", "name"'),
+            self.MANIFEST.replace("icon-192.png", "web/icon-192.png"),
+            self.MANIFEST.replace("icon-192.png", "https://x.test/a.png"),
+            self.MANIFEST.replace('"any"', '"monochrome"'),
+            self.MANIFEST.replace('"#0C3B25", "background', '"green", "background'),
+            self.MANIFEST.replace("Brand", "<b>", 1),
+            self.MANIFEST.replace("Brand", "Br\u202eand", 1),
+            self.MANIFEST.replace("Brand", "Br\u200band", 1),
+            self.MANIFEST.replace(', "short_name": "Brand"', ""),
+            self.MANIFEST.replace(', "background_color": "#0C3B25"', ""),
+            self.MANIFEST.replace(', "purpose": "any"', "", 1),
+            self.MANIFEST.replace(', "type": "image/png"', "", 1),
+            '{"name": "A", "name": "B", "icons": [%s]}' % icon,
+            '{"name": "A"}',
+            '{"name": "A", "icons": []}',
+            "[]",
+            "{not json",
+        ]
+        for text in bad:
+            with self.subTest(text=text[:60]):
+                self.assertIsNotNone(project_step.webmanifest_problem(text.encode()))
+        self.assertIsNotNone(project_step.webmanifest_problem(self.MANIFEST.encode("utf-16")))
+        self.assertIsNotNone(project_step.webmanifest_problem(b"\xef\xbb\xbf" + self.MANIFEST.encode()))
+        self.assertIsNotNone(project_step.webmanifest_problem(self.MANIFEST.replace("Brand", "B" * 9000, 1).encode()))
+
+    def test_png_and_ico_files_must_carry_their_signature(self):
+        png, ico = b"\x89PNG\r\n\x1a\nrest", b"\x00\x00\x01\x00rest"
+        self.assertIsNone(project_step.image_problem("png", png))
+        self.assertIsNone(project_step.image_problem("ico", ico))
+        self.assertIsNone(project_step.image_problem("svg", b"anything"))
+        self.assertIn("not a PNG", project_step.image_problem("png", b"\x89PNG"))
+        self.assertIn("not an ICO", project_step.image_problem("ico", png))
+        (self.root / "good.png").write_bytes(png)
+        (self.root / "fake.png").write_bytes(b"<html>")
+        (self.root / "good.ico").write_bytes(ico)
+        (self.root / "fake.ico").write_bytes(png)
+        result, _ = self.commit(["good.png", "fake.png", "good.ico", "fake.ico"], allow_extensions=["png", "ico"])
+        self.assertEqual(sorted(result["skipped"]), ["fake.ico", "fake.png"])
+        self.assertEqual(self.committed_files(), ["good.ico", "good.png"])
+
+    def test_icon_links_commit_skips_a_bad_head_file_and_a_bad_manifest(self):
+        (self.root / "kit" / "web").mkdir(parents=True)
+        (self.root / "kit" / "web" / "trecho-head.html").write_text(self.ICON_LINKS)
+        (self.root / "kit" / "web" / "site.webmanifest").write_text(self.MANIFEST)
+        (self.root / "kit" / "bad").mkdir()
+        (self.root / "kit" / "bad" / "trecho-head.html").write_text(self.ICON_LINKS + "<script>x</script>\n")
+        (self.root / "kit" / "bad" / "site.webmanifest").write_text('{"name": "A", "icons": [], "x": 1}')
+        result, _ = self.commit(["kit"], allow_extensions=["html", "webmanifest"], html="icon-links")
+        self.assertEqual(sorted(result["skipped"]), ["kit/bad/site.webmanifest", "kit/bad/trecho-head.html"])
+        self.assertEqual(self.committed_files(), ["kit/web/site.webmanifest", "kit/web/trecho-head.html"])
 
     def test_html_is_not_checked_without_the_option(self):
         (self.root / "page.html").write_text("<script>alert(1)</script>\n")

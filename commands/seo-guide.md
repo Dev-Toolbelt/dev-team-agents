@@ -22,7 +22,7 @@ This command writes one `seo-guide` doc: the search guidance a site is laid out,
 1. Output path: `bash .dev-team-agents/scripts/doc-path.sh seo-guide`.
 2. Briefing: the path in $ARGUMENTS, or the `client-briefing` doc from `bash .dev-team-agents/scripts/doc-path.sh client-briefing`. No file there → Step 2. The input is the briefing document, never the client's own files: a path inside the client-inputs directory (`skills/shared/client-briefing/SKILL.md` § Inputs) is refused, and the answer is to run `/devteam:brief` first, because the guide is committed and the form holds personal data the briefing leaves out.
 3. Supporting context: resolve `prd` and `glossary` with `doc-path.sh` and pass the ones that exist. An empty output, or a path with no file, means the doc is absent.
-4. Existing guide: note whether the `seo-guide` doc already exists. It is archived in Step 3, right before the new one is written, so a run that stops earlier leaves it where it was.
+4. Existing guide: note whether the `seo-guide` doc already exists; the agent archives it in Step 3.
 
 ## Step 2 — Missing briefing
 
@@ -30,9 +30,9 @@ Name the missing doc and where it goes, then ask with `AskUserQuestion`: **the b
 
 ## Step 3 — Guide (seo-specialist)
 
-**Versions, never a question.** When the `seo-guide` doc already exists, first move it to `seo-guide-v<N>.md` beside it, N being the next free number. Nothing is overwritten or deleted, and a doc path that is a symbolic link is reported, never moved or edited. Mark the archived doc with the historical banner of `skills/shared/docs-sync/SKILL.md` § Document Lifecycle, pointing at the current doc.
+**Versions, never a question.** The agent archives an existing `seo-guide` doc as `seo-guide-v<N>.md` beside it, per `skills/shared/docs-sync/SKILL.md` § Archived Versions.
 
-Spawn `seo-specialist` with: the briefing path, the supporting docs that exist, the output path, and the output language (the `language` of `.dev-team-agents/resolved/preferences.json`). The spawn prompt names that language and says the whole document is written in it — title, headings, tables and prose — because the client reads it: running this command is the explicit request for a document in the user's language that the project-context skill's § Language Policy allows as its exception. Instruct it to load `skills/design/seo-optimization/SKILL.md` and its `references/seo-guide-structure.md`, follow that reference exactly, write the doc, and return its Open Items and the hypotheses it marked. This is a planning document, not a Quality Gate run: no gate block, no verdict, no `review-result` marker. It must not edit the briefing.
+Spawn `seo-specialist` with: the briefing path, the supporting docs that exist, the output path, and the output language (the `language` of `.dev-team-agents/resolved/preferences.json`). The spawn prompt names that language and says the whole document is written in it — title, headings, tables and prose — because the client reads it: running this command is the explicit request for a document in the user's language that the project-context skill's § Language Policy allows as its exception. Instruct it to load `skills/design/seo-optimization/SKILL.md` and its `references/seo-guide-structure.md`, follow that reference exactly, archive an existing doc as the Versions line above says, write the doc, and return its Open Items, the hypotheses it marked and the archived path when one was made. This is a planning document, not a Quality Gate run: no gate block, no verdict, no `review-result` marker. It must not edit the briefing.
 
 Spawn integrity follows `skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned run banner is the only proof the agent ran.
 

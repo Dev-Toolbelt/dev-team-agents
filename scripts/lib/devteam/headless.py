@@ -89,6 +89,8 @@ _CLOUD_ENV = (
 )
 #: Set in the child of every provider: the Unattended Run rule needs this and the marker.
 UNATTENDED_ENV = "DEVTEAM_UNATTENDED_RUN"
+#: Read by `devteam workflow run` and removed from the provider child's environment.
+RUN_ENV = ("DEVTEAM_RUN_LABEL", "DEVTEAM_RUN_ORIGIN")
 
 
 def _load():
@@ -336,6 +338,13 @@ def build_argv(provider, command, args, profile=None, table=None, cwd=None):
     return argv, notes
 
 
+def _git_ceiling(cwd):
+    """``GIT_CEILING_DIRECTORIES`` for a standalone run folder (ADR-0092), else ``None``."""
+    from . import workflow
+
+    return workflow.git_ceiling(cwd)
+
+
 def child_env(entry=None):
     prefixes = list(_ENV_PREFIXES)
     for flag, extra in _CLOUD_ENV:
@@ -346,6 +355,9 @@ def child_env(entry=None):
         if name.upper() in _ENV_NAMES or name.startswith(tuple(prefixes)):
             env[name] = value
     env.update((entry or {}).get("env") or {})
+    # The run's own label and origin are the CLI's input, never the provider's (ADR-0094).
+    for name in RUN_ENV:
+        env.pop(name, None)
     env[UNATTENDED_ENV] = "1"
     return env
 
@@ -955,7 +967,11 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
     run.activity("Running %s on %s" % (command, provider))
 
     try:
-        proc = (spawn or _spawn_process)(argv, cwd, child_env(entry))
+        env = child_env(entry)
+        ceiling = _git_ceiling(cwd)
+        if ceiling:
+            env["GIT_CEILING_DIRECTORIES"] = ceiling
+        proc = (spawn or _spawn_process)(argv, cwd, env)
     except OSError:
         return {"status": "failed", "message": "The step failed: the tool could not be started."}
 

@@ -11,6 +11,7 @@ const previews: Record<string, AboutUpdateState> = {
   ready: { kind: 'ready', version: '0.8.0' },
   restarting: { kind: 'restarting', version: '0.8.0' },
   unsigned: { kind: 'unsupported', reason: 'unsigned', releaseUrl: 'preview' },
+  // eslint-disable-next-line i18n/no-untranslated-text -- an updater error arrives as received
   error: { kind: 'error', message: 'Could not reach the release service. Try again.' },
 };
 

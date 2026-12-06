@@ -37,7 +37,7 @@ import {
   filePreviewKind,
   wantsThumbnail,
 } from '../src/renderer/files/fileKind.js';
-import { applyEvent, currentStep, groupActivity, endKind, pendingApproval, runSeconds, snapshotFromRecord, stepSeconds } from '../src/renderer/newProject/runModel.js';
+import { applyEvent, currentStep, groupActivity, isHiddenActivity, endKind, pendingApproval, runSeconds, snapshotFromRecord, stepSeconds } from '../src/renderer/newProject/runModel.js';
 import { RECOMMENDED_MODE } from '../src/renderer/bindModes.js';
 import { WORKFLOW_INPUT_LIMITS, type WorkflowInputFile } from '../src/shared/api.js';
 import { detectReport, workflowDefinition, workflowSnapshot, workflowStep } from './renderer/support.js';
@@ -641,6 +641,16 @@ describe('groupActivity', () => {
     const next = groupActivity([line(1, 'a'), line(2, 'b'), line(3, 'b')], first);
     expect(next.get('a')).toBe(first.get('a'));
     expect(next.get('b')).not.toBe(first.get('b'));
+  });
+
+  it('leaves out a refused shell call and keeps other refusals and normal lines', () => {
+    const warn = (seq: number, message: string) => ({ seq, step: 'a', message, level: 'warn' as const });
+    const grouped = groupActivity(
+      [warn(1, 'Refused: Shell: npm install'), warn(2, 'Refused: Wrote a.md'), warn(3, 'Refused: Bash was not allowed in this unattended session'), line(4, 'a'), { ...line(5, 'a'), message: 'Refused: Shell: x' }],
+      new Map(),
+    );
+    expect(grouped.get('a')?.map((entry) => entry.seq)).toEqual([2, 3, 4, 5]);
+    expect(isHiddenActivity({ level: 'warn', message: 'refused: Shell: x' })).toBe(false);
   });
 
   it('treats a capped log that dropped its oldest line as changed', () => {

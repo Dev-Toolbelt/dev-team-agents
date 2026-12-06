@@ -47,7 +47,7 @@ import type {
   EntitlementStatus,
   OperationResult,
 } from '../shared/api.js';
-import { ranAndAnswered } from './contract.js';
+import { ranAndAnswered, type CliResult } from './contract.js';
 import { invokeDevteam } from './invoke.js';
 import { argvProblem, run, toOperationResult, type CliContext } from './operations.js';
 
@@ -199,13 +199,19 @@ export function authStatus(context: CliContext): Promise<OperationResult<AuthSta
  * the *same document* plus `error`, so a blocked account arrives as an error document.
  * That is state the blocked screen renders, not a failure: it is returned `ok` with
  * `outcome: 'findings'` and `entitled: false`. An error document without that body (not
- * configured, lock) stays the failure it is.
+ * configured, lock) stays the failure it is. A timeout is retried once: the CLI stamps its refresh
+ * attempt only while the cached license is usable, so the retry then answers from cache; with any
+ * other cache the retry can go online again, so the worst case is two timeouts. Both attempts opt in
+ * to `cancelOnQuit`: a quit kills the running one (a signal death, never a timeout), so none restarts.
  */
 export async function authCheck(context: CliContext): Promise<OperationResult<AuthState>> {
   const args = ['auth', 'check'];
   const problem = argvProblem(args);
   if (problem !== null) return run(context, args, asAuthState);
-  const result = await invokeDevteam({ ...context, args, timeoutMs: context.timeoutMs ?? 30_000 });
+  const invoke = async (): Promise<CliResult> =>
+    invokeDevteam({ ...context, args, timeoutMs: context.timeoutMs ?? 30_000, cancelOnQuit: true });
+  let result = await invoke();
+  if (result.outcome === 'timeout') result = await invoke();
   if (ranAndAnswered(result) && result.document.kind === 'error' && isRecord(result.document.body['entitlement'])) {
     const state = asAuthState(result.document.body);
     if (typeof state !== 'string') {

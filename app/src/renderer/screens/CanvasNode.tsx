@@ -6,11 +6,12 @@ import { Hint } from '@/components/ui/tooltip';
 import { formatDuration } from '../boardModel.js';
 import { canvasActions } from '../canvasActions.js';
 import {
-  ROLE_FAMILY_LABEL,
+  ROLE_FAMILY_KEY,
   agentLabel,
   costLabel,
   elapsedSeconds,
   nodeDescription,
+  displayedCost,
   nodeTokensLabel,
   roleFamily,
   statusTone,
@@ -18,8 +19,10 @@ import {
   type RoleFamily,
   type StatusTone,
 } from '../canvasModel.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { PrBadge } from './PrBadge.js';
 import type { GraphNode } from '../../shared/api.js';
+import type { MessageKey } from '../../shared/i18n/index.js';
 
 export type CanvasNodeData = {
   readonly node: GraphNode;
@@ -88,13 +91,13 @@ const HEAT_BG_CLASS: Readonly<Record<Exclude<HeatLevel, 'unknown'>, string>> = {
   4: 'bg-primary/50',
 };
 
-const HEAT_LABEL: Readonly<Record<HeatLevel, string>> = {
-  0: 'no tokens',
-  1: 'low token use',
-  2: 'moderate token use',
-  3: 'high token use',
-  4: 'highest token use',
-  unknown: 'token use unknown',
+const HEAT_LABEL: Readonly<Record<HeatLevel, MessageKey>> = {
+  0: 'board.heat.0',
+  1: 'board.heat.1',
+  2: 'board.heat.2',
+  3: 'board.heat.3',
+  4: 'board.heat.4',
+  unknown: 'board.heat.unknown',
 };
 
 function backgroundClass(family: RoleFamily, heat: HeatLevel | null): string {
@@ -109,17 +112,22 @@ function backgroundClass(family: RoleFamily, heat: HeatLevel | null): string {
  * strings are rendered, never parsed as HTML.
  */
 function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
+  const t = useT();
   const { node, heat, dimmed, hiddenBelow, collapsible, collapsed, spawned, onToggle, projectId, sessionId } = data;
-  const status = statusTone(node.status);
+  const status = statusTone(node.status, t);
   const StatusIcon = STATUS_ICON[status.tone];
   const family = roleFamily(node.agent, node.kind);
-  const agent = agentLabel(node);
+  const agent = agentLabel(node, t);
   // Re-read when a provider registers or leaves, not only when this node's data changes.
   useSyncExternalStore(canvasActions.subscribe, canvasActions.version);
   const actions = canvasActions.actionsFor(node);
   const description =
-    node.kind === 'main' ? (spawned > 0 ? `Coordinating ${spawned} ${spawned === 1 ? 'agent' : 'agents'}` : 'No agents spawned') : nodeDescription(node);
-  const displayedCost = node.kind === 'main' ? node.subtree_cost ?? node.cost : node.cost;
+    node.kind === 'main'
+      ? spawned > 0
+        ? t(spawned === 1 ? 'board.node.coordinatingOne' : 'board.node.coordinatingMany', { count: spawned })
+        : t('board.node.noAgents')
+      : nodeDescription(node);
+  const shownCost = displayedCost(node);
   return (
     <div
       data-status={status.tone}
@@ -160,7 +168,7 @@ function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
           <button
             type="button"
             aria-expanded={!collapsed}
-            aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${agent}`}
+            aria-label={t(collapsed ? 'board.group.expand' : 'board.group.collapse', { name: agent })}
             onClick={(event) => {
               event.stopPropagation();
               onToggle(node.id, collapsed);
@@ -175,36 +183,36 @@ function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
         {description !== null && description !== '' ? (
           <p className="line-clamp-2 text-xs break-words [overflow-wrap:anywhere]">{description}</p>
         ) : (
-          <p className="text-xs text-muted-foreground">No description</p>
+          <p className="text-xs text-muted-foreground">{t('board.node.noDescription')}</p>
         )}
         {node.last_output !== null && node.last_output !== '' ? (
           <p className="truncate font-mono text-[11px] text-muted-foreground" title={node.last_output}>
-            <span className="sr-only">Last output: </span>
+            <span className="sr-only">{t('board.node.lastOutput')}</span>
             {node.last_output}
           </p>
         ) : null}
       </div>
       <div className="flex min-w-0 shrink-0 items-center gap-2 overflow-hidden border-t border-border/70 bg-card/60 px-2.5 py-1 text-[11px] text-muted-foreground">
         {node.model !== null ? (
-          <span className="min-w-0 max-w-24 truncate rounded-sm border px-1 font-medium text-foreground" title={`Model: ${node.model}`}>
-            <span className="sr-only">Model </span>
+          <span className="min-w-0 max-w-24 truncate rounded-sm border px-1 font-medium text-foreground" title={t('board.node.modelTitle', { model: node.model })}>
+            <span className="sr-only">{t('board.node.modelSr')}</span>
             {node.model}
           </span>
         ) : null}
-        <span className="sr-only">{ROLE_FAMILY_LABEL[family]}</span>
-        {node.background ? <span className="min-w-0 truncate rounded-sm border border-dashed px-1" title="Background">Background</span> : null}
-        <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap tabular-nums" title="Tokens">
+        <span className="sr-only">{t(ROLE_FAMILY_KEY[family])}</span>
+        {node.background ? <span className="min-w-0 truncate rounded-sm border border-dashed px-1" title={t('board.node.background')}>{t('board.node.background')}</span> : null}
+        <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap tabular-nums" title={t('board.node.tokens')}>
           <Coins className="size-3" aria-hidden="true" />
-          <span className="sr-only">Tokens: </span>
-          {nodeTokensLabel(node)}
+          <span className="sr-only">{t('board.node.tokensSr')}</span>
+          {nodeTokensLabel(node, t)}
         </span>
-        <span className="shrink-0 whitespace-nowrap tabular-nums" title="Published list-rate estimate">{costLabel(displayedCost)}</span>
-        {heat !== null ? <span className="sr-only">{`, ${HEAT_LABEL[heat]}`}</span> : null}
+        <span className="shrink-0 whitespace-nowrap tabular-nums" title={t('board.node.listRate')}>{costLabel(shownCost, t)}</span>
+        {heat !== null ? <span className="sr-only">{', ' + t(HEAT_LABEL[heat])}</span> : null}
         {status.tone === 'running' ? <RunningElapsed node={node} /> : <Elapsed node={node} now={0} />}
         {node.findings !== null && node.findings > 0 ? (
           <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-destructive">
             <TriangleAlert className="size-3" aria-hidden="true" />
-            {node.findings} {node.findings === 1 ? 'finding' : 'findings'}
+            {t(node.findings === 1 ? 'board.node.findingOne' : 'board.node.findingMany', { count: node.findings })}
           </span>
         ) : null}
         <span className="ml-auto flex items-center gap-1.5">
@@ -224,7 +232,7 @@ function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
             </span>
           ) : null}
           {hiddenBelow > 0 ? (
-            <span className="rounded-full bg-muted px-1.5 font-medium text-foreground tabular-nums">+{hiddenBelow} hidden</span>
+            <span className="rounded-full bg-muted px-1.5 font-medium text-foreground tabular-nums">{t('board.group.hidden', { count: hiddenBelow })}</span>
           ) : null}
         </span>
       </div>
@@ -234,13 +242,14 @@ function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
 }
 
 function Elapsed({ node, now }: { node: GraphNode; now: number }) {
+  const t = useT();
   const elapsed = elapsedSeconds(node, now);
   if (elapsed === null) return null;
   const running = node.status === 'running';
   return (
-    <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap tabular-nums" title={running ? 'Running for' : 'Took'}>
+    <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap tabular-nums" title={running ? t('board.node.runningFor') : t('board.node.took')}>
       <Clock className="size-3" aria-hidden="true" />
-      <span className="sr-only">{running ? 'Running for ' : 'Took '}</span>
+      <span className="sr-only">{(running ? t('board.node.runningFor') : t('board.node.took')) + ' '}</span>
       {formatDuration(elapsed)}
     </span>
   );
@@ -252,7 +261,8 @@ function RunningElapsed({ node }: { node: GraphNode }) {
 }
 
 export function WorktreeChip({ path, branch }: { path: string; branch: string | null }) {
-  const text = `Worktree: ${path}${branch !== null ? ` (branch ${branch})` : ''}`;
+  const t = useT();
+  const text = branch !== null ? t('board.badge.worktreeBranch', { path, branch }) : t('board.badge.worktree', { path });
   return (
     <Hint content={text}>
       {/* Not a button: it does nothing on press. The name is on the image; the path is in the details panel. */}

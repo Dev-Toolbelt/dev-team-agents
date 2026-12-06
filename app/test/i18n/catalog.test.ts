@@ -19,8 +19,8 @@ afterEach(() => {
 });
 
 describe('launch lock [spec:app-language-setting#S12]', () => {
-  it('ships disabled', () => {
-    expect(APP_LANGUAGE_ENABLED).toBe(false);
+  it('ships enabled once Portuguese launches [spec:app-language-setting#S13]', () => {
+    expect(APP_LANGUAGE_ENABLED).toBe(true);
   });
 
   it.each([
@@ -63,20 +63,28 @@ describe('createTranslator', () => {
     expect(createTranslator('en')('account.tab')).toBe('Account');
   });
 
-  it('shows English for a text with no Portuguese translation, never blank or a key [spec:app-language-setting#S9]', () => {
-    // Arrange: native areas ship with `ptBR` empty at this point, so their texts are untranslated
-    const english: Record<string, string> = { ...menu.en, ...tray.en };
-    const portuguese: Record<string, string> = { ...menu.ptBR, ...tray.ptBR };
-    const untranslated = Object.keys(english).filter((k) => (portuguese[k] ?? '') === '');
-    expect(untranslated.length).toBeGreaterThan(0);
-    const t = createTranslator('pt-BR');
-    for (const key of untranslated) {
-      // Act
-      const text = t(key as never);
-      // Assert
-      expect(text).not.toBe('');
-      expect(text).not.toBe(key);
-      expect(text).toBe(english[key]);
+  it.each([
+    ['menu', menu],
+    ['tray', tray],
+  ] as const)('shows English for a %s text with no Portuguese translation, never blank or a key [spec:app-language-setting#S9]', async (area, real) => {
+    // Arrange: the area loses its Portuguese, so its texts are untranslated
+    const path = '../../src/shared/i18n/' + area + '.js';
+    try {
+      vi.resetModules();
+      vi.doMock(path, () => ({ ...real, ptBR: Object.fromEntries(Object.keys(real.ptBR).map((k) => [k, ''])) }));
+      const { createTranslator: create } = await import('../../src/shared/i18n/index.js');
+      const t = create('pt-BR');
+      const english: Record<string, string> = { ...real.en };
+      for (const key of Object.keys(english)) {
+        // Act
+        const text = t(key as never, { app: 'X', count: 1 });
+        // Assert
+        expect(text).not.toBe('');
+        expect(text).not.toBe(key);
+        expect(text).toBe(english[key]!.replace('{app}', 'X').replace('{count}', '1'));
+      }
+    } finally {
+      vi.doUnmock(path);
     }
   });
 

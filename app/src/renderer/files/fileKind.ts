@@ -1,7 +1,7 @@
 import { File, FileAudio, FileCode, FileImage, FileText, FileType, ScrollText, type LucideIcon } from 'lucide-react';
 
 import { fileKind, type FileKind } from '../../shared/fileKinds.js';
-import { FILES_COPY } from './copy.js';
+import { createTranslator, type MessageKey, type Translate } from '../../shared/i18n/index.js';
 
 export { extensionOf, fileKind, filePreviewKind, kindOfName, wantsThumbnail, type FileKind, type FilePreviewKind } from '../../shared/fileKinds.js';
 
@@ -17,9 +17,19 @@ export const KIND_ICONS: Readonly<Record<FileKind, LucideIcon>> = {
 };
 
 /** The short type label under the icon: "PDF", "Word", "Image"…, or the extension for anything else. */
-export function kindLabel(kind: FileKind, extension: string): string {
-  return kind === 'file' ? (extension === '' ? FILES_COPY.kind.file : extension.toUpperCase()) : FILES_COPY.kind[kind];
+export function kindLabel(kind: FileKind, extension: string, t: Translate = createTranslator('en')): string {
+  return kind === 'file' && extension !== '' ? extension.toUpperCase() : t(KIND_KEYS[kind]);
 }
+
+const KIND_KEYS: Readonly<Record<FileKind, MessageKey>> = {
+  pdf: 'projects.files.kind.pdf',
+  word: 'projects.files.kind.word',
+  text: 'projects.files.kind.text',
+  markdown: 'projects.files.kind.markdown',
+  image: 'projects.files.kind.image',
+  audio: 'projects.files.kind.audio',
+  file: 'projects.files.kind.file',
+};
 
 /** The icon family of a group of files, from what it accepts and not from its name. */
 export function sectionIconKind(extensions: readonly string[]): 'image' | 'document' {

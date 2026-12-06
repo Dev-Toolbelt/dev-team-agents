@@ -7,8 +7,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatTokens } from "../canvasModel.js";
 import { formatMoment, formatNumber, formatUsd, regionalLocale } from "../i18n/format.js";
+import { useT } from "../i18n/LanguageProvider.js";
 import { Loading, Problem } from "../Problem.js";
 import { unreachable } from "../useOperation.js";
+import { createTranslator, type Translate } from "../../shared/i18n/index.js";
 import type {
   CostEstimate,
   OperationResult,
@@ -26,23 +28,23 @@ type LoadedMetrics = {
   readonly result: OperationResult<ProjectMetrics>;
 };
 
-function money(value: string | null): string {
-  if (value === null) return "n/a";
+function money(t: Translate, value: string | null): string {
+  if (value === null) return t("projects.metrics.na");
   const amount = Number(value);
   return Number.isFinite(amount)
     ? formatUsd(amount, regionalLocale(), { maximumFractionDigits: 4 })
-    : "n/a";
+    : t("projects.metrics.na");
 }
 function averageTokens(value: number | null): string {
   return value !== null && value < 1000
     ? formatNumber(value, regionalLocale(), { maximumFractionDigits: 2 })
     : formatTokens(value);
 }
-function cost(value: CostEstimate): string {
-  if (value.state === "unknown" || value.known_usd === null) return "n/a";
+function cost(t: Translate, value: CostEstimate): string {
+  if (value.state === "unknown" || value.known_usd === null) return t("projects.metrics.na");
   return value.state === "partial"
-    ? `${money(value.known_usd)} (partial)`
-    : money(value.known_usd);
+    ? t("projects.metrics.partial", { value: money(t, value.known_usd) })
+    : money(t, value.known_usd);
 }
 function utcDate(value: Date): string {
   return value.toISOString().slice(0, 10);
@@ -79,11 +81,11 @@ function sortByTokens(
 function coverageProgress(value: ProjectMetricCoverage): number {
   return value.percent === null ? 0 : Math.max(0, Math.min(100, value.percent));
 }
-function formatDate(value: string | null): string {
-  if (value === null) return "n/a";
+function formatDate(t: Translate, value: string | null): string {
+  if (value === null) return t("projects.metrics.na");
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime())
-    ? "n/a"
+    ? t("projects.metrics.na")
     : formatMoment(parsed, regionalLocale(), {
         year: "numeric",
         month: "short",
@@ -98,6 +100,7 @@ function calendarDate(year: number, month: number, day: number): Date {
 
 export function elapsedHistory(
   value: string | null,
+  t: Translate = createTranslator("en"),
 ): { readonly calendar: string; readonly days: number } | null {
   if (value === null) return null;
   const recorded = new Date(value);
@@ -147,7 +150,11 @@ export function elapsedHistory(
   }
   const days = Math.floor((end.getTime() - monthCursor.getTime()) / 86_400_000);
   return {
-    calendar: [years ? `${years}y` : "", months ? `${months}m` : "", `${days}d`]
+    calendar: [
+      years ? t("projects.metrics.unitYear", { count: years }) : "",
+      months ? t("projects.metrics.unitMonth", { count: months }) : "",
+      t("projects.metrics.unitDay", { count: days }),
+    ]
       .filter(Boolean)
       .join(" "),
     days: Math.floor((end.getTime() - start.getTime()) / 86_400_000),
@@ -227,6 +234,7 @@ function CostTable({
   rows: readonly ProjectMetricCostRow[];
   compact?: boolean;
 }) {
+  const t = useT();
   return (
     <section className="rounded-xl border bg-card p-4 shadow-sm">
       <h3 className="mb-3 font-semibold">{title}</h3>
@@ -234,10 +242,10 @@ function CostTable({
         <table className="w-full text-sm">
           <thead className="border-b text-left text-muted-foreground">
             <tr>
-              <th className="pb-2 font-medium">Activity</th>
-              <th className="pb-2 font-medium">Tokens</th>
+              <th className="pb-2 font-medium">{t("projects.metrics.colActivity")}</th>
+              <th className="pb-2 font-medium">{t("projects.metrics.colTokens")}</th>
               <th className="pb-2 text-right font-medium">
-                List-rate estimate
+                {t("projects.metrics.colListRate")}
               </th>
             </tr>
           </thead>
@@ -245,7 +253,7 @@ function CostTable({
             {rows.length === 0 ? (
               <tr>
                 <td colSpan={3} className="py-4 text-muted-foreground">
-                  No activities available.
+                  {t("projects.metrics.noActivities")}
                 </td>
               </tr>
             ) : null}
@@ -259,8 +267,8 @@ function CostTable({
                     </span>
                   )}
                 </td>
-                <td className="py-2">{formatTokens(row.tokens)}</td>
-                <td className="py-2 text-right tabular-nums">{cost(row)}</td>
+                <td className="py-2">{formatTokens(row.tokens, t)}</td>
+                <td className="py-2 text-right tabular-nums">{cost(t, row)}</td>
               </tr>
             ))}
           </tbody>
@@ -279,6 +287,7 @@ function DistributionTable({
   rows: readonly ProjectMetricDistribution[];
   agents?: boolean;
 }) {
+  const t = useT();
   return (
     <section className="rounded-xl border bg-card p-4 shadow-sm">
       <h3 className="mb-3 font-semibold">{title}</h3>
@@ -286,11 +295,11 @@ function DistributionTable({
         <table className="w-full text-sm">
           <thead className="border-b text-left text-muted-foreground">
             <tr>
-              <th className="pb-2 font-medium">Name</th>
-              <th className="pb-2 font-medium">Activities</th>
-              {agents ? <th className="pb-2 font-medium">Sessions</th> : null}
-              <th className="pb-2 font-medium">Tokens</th>
-              <th className="pb-2 text-right font-medium">Estimate</th>
+              <th className="pb-2 font-medium">{t("projects.metrics.colName")}</th>
+              <th className="pb-2 font-medium">{t("projects.metrics.colActivities")}</th>
+              {agents ? <th className="pb-2 font-medium">{t("projects.metrics.colSessions")}</th> : null}
+              <th className="pb-2 font-medium">{t("projects.metrics.colTokens")}</th>
+              <th className="pb-2 text-right font-medium">{t("projects.metrics.colEstimate")}</th>
             </tr>
           </thead>
           <tbody>
@@ -300,7 +309,7 @@ function DistributionTable({
                   colSpan={agents ? 5 : 4}
                   className="py-4 text-muted-foreground"
                 >
-                  No data available.
+                  {t("projects.metrics.noData")}
                 </td>
               </tr>
             ) : null}
@@ -310,18 +319,18 @@ function DistributionTable({
                   {row.name}
                   {agents ? (
                     <span className="block text-xs font-normal text-muted-foreground">
-                      Completed average:{" "}
+                      {t("projects.metrics.completedAverage")}{" "}
                       {row.average_tokens_completed === null
-                        ? "n/a"
+                        ? t("projects.metrics.na")
                         : averageTokens(row.average_tokens_completed)}{" "}
-                      · {cost(row.average_cost_completed)}
+                      · {cost(t, row.average_cost_completed)}
                     </span>
                   ) : null}
                 </td>
                 <td className="py-2">{row.activities}</td>
                 {agents ? <td className="py-2">{row.sessions}</td> : null}
-                <td className="py-2">{formatTokens(row.tokens)}</td>
-                <td className="py-2 text-right tabular-nums">{cost(row)}</td>
+                <td className="py-2">{formatTokens(row.tokens, t)}</td>
+                <td className="py-2 text-right tabular-nums">{cost(t, row)}</td>
               </tr>
             ))}
           </tbody>
@@ -332,22 +341,23 @@ function DistributionTable({
 }
 
 function CoveragePanel({ metrics }: { metrics: ProjectMetrics }) {
+  const t = useT();
   const summary = metrics.summary;
   const coverageRows = [
-    ["Token records", metrics.coverage.usage],
-    ["Fully priced records", metrics.coverage.pricing],
+    [t("projects.metrics.tokenRecords"), metrics.coverage.usage],
+    [t("projects.metrics.pricedRecords"), metrics.coverage.pricing],
   ] as const;
   return (
     <section className="rounded-xl border bg-card p-5 shadow-sm">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h3 className="font-semibold">Coverage and completed population</h3>
+          <h3 className="font-semibold">{t("projects.metrics.coverageTitle")}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            What the local history can support without filling gaps.
+            {t("projects.metrics.coverageBody")}
           </p>
         </div>
         <p className="text-sm text-muted-foreground">
-          {summary.completed_activities}/{summary.all_activities} completed
+          {t("projects.metrics.completedCount", { done: summary.completed_activities, all: summary.all_activities })}
         </p>
       </div>
       <div className="mt-5 grid gap-5 lg:grid-cols-2">
@@ -365,7 +375,7 @@ function CoveragePanel({ metrics }: { metrics: ProjectMetrics }) {
               </div>
               <div
                 {...(value.percent === null
-                  ? { role: "status", "aria-label": `${label}: unavailable` }
+                  ? { role: "status", "aria-label": t("projects.metrics.unavailable", { label }) }
                   : {
                       role: "progressbar",
                       "aria-label": label,
@@ -377,7 +387,7 @@ function CoveragePanel({ metrics }: { metrics: ProjectMetrics }) {
               >
                 {value.percent === null ? (
                   <span className="block px-2 text-[10px] leading-5 text-muted-foreground">
-                    n/a
+                    {t("projects.metrics.na")}
                   </span>
                 ) : (
                   <div
@@ -391,38 +401,44 @@ function CoveragePanel({ metrics }: { metrics: ProjectMetrics }) {
         </div>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-l-0 lg:border-l lg:pl-6">
           <div>
-            <dt className="text-xs text-muted-foreground">Completed samples</dt>
+            <dt className="text-xs text-muted-foreground">{t("projects.metrics.samples")}</dt>
             <dd className="mt-1 font-medium tabular-nums">
-              tokens {summary.average_token_denominator} · cost{" "}
-              {summary.average_cost_denominator}
+              {t("projects.metrics.samplesValue", {
+                tokens: summary.average_token_denominator,
+                cost: summary.average_cost_denominator,
+              })}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Percentiles</dt>
+            <dt className="text-xs text-muted-foreground">{t("projects.metrics.percentiles")}</dt>
             <dd className="mt-1 font-medium tabular-nums">
-              p50{" "}
-              {metrics.percentiles.p50_tokens === null
-                ? "n/a"
-                : formatTokens(metrics.percentiles.p50_tokens)}{" "}
-              · p90{" "}
-              {metrics.percentiles.p90_tokens === null
-                ? "n/a"
-                : formatTokens(metrics.percentiles.p90_tokens)}
+              {t("projects.metrics.percentileLine", {
+                p50:
+                  metrics.percentiles.p50_tokens === null
+                    ? t("projects.metrics.na")
+                    : formatTokens(metrics.percentiles.p50_tokens),
+                p90:
+                  metrics.percentiles.p90_tokens === null
+                    ? t("projects.metrics.na")
+                    : formatTokens(metrics.percentiles.p90_tokens),
+              })}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Cost percentiles</dt>
+            <dt className="text-xs text-muted-foreground">{t("projects.metrics.costPercentiles")}</dt>
             <dd className="mt-1 font-medium tabular-nums">
-              p50 {cost(metrics.percentiles.p50_cost)} · p90{" "}
-              {cost(metrics.percentiles.p90_cost)}
+              {t("projects.metrics.percentileLine", {
+                p50: cost(t, metrics.percentiles.p50_cost),
+                p90: cost(t, metrics.percentiles.p90_cost),
+              })}
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Cache savings</dt>
+            <dt className="text-xs text-muted-foreground">{t("projects.metrics.cacheSavings")}</dt>
             <dd className="mt-1 font-medium tabular-nums">
               {metrics.cache_savings.saved_usd === null
-                ? "n/a"
-                : cost(metrics.cache_savings)}
+                ? t("projects.metrics.na")
+                : cost(t, metrics.cache_savings)}
               {(metrics.cache_savings.cached_tokens ?? 0) > 0
                 ? ` · ${formatTokens(metrics.cache_savings.cached_tokens)}`
                 : ""}
@@ -451,6 +467,7 @@ function Trend({
   onCurrentMonth: () => void;
   loading: boolean;
 }) {
+  const t = useT();
   const [detail, setDetail] = useState<ProjectMetrics["trend"][number] | null>(
     null,
   );
@@ -472,10 +489,9 @@ function Trend({
     <section className="rounded-xl border bg-card p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h3 className="font-semibold">Usage trend</h3>
+          <h3 className="font-semibold">{t("projects.metrics.trendTitle")}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            Token volume by UTC calendar period. The project totals above stay
-            unchanged.
+            {t("projects.metrics.trendBody")}
           </p>
         </div>
         <form
@@ -487,7 +503,7 @@ function Trend({
         >
           <div className="grid gap-1">
             <Label htmlFor="trend-from" className="text-xs">
-              From (UTC)
+              {t("projects.metrics.from")}
             </Label>
             <Input
               id="trend-from"
@@ -500,7 +516,7 @@ function Trend({
           </div>
           <div className="grid gap-1">
             <Label htmlFor="trend-to" className="text-xs">
-              To (UTC)
+              {t("projects.metrics.to")}
             </Label>
             <Input
               id="trend-to"
@@ -512,7 +528,7 @@ function Trend({
             />
           </div>
           <Button type="submit" size="sm" disabled={invalid || loading}>
-            Apply
+            {t("projects.common.apply")}
           </Button>
           <Button
             type="button"
@@ -521,40 +537,40 @@ function Trend({
             disabled={loading}
             onClick={onCurrentMonth}
           >
-            Current month
+            {t("projects.metrics.currentMonth")}
           </Button>
         </form>
       </div>
       {invalid ? (
         <p role="alert" className="mt-3 text-sm text-destructive">
-          Choose valid dates with the start on or before the end.
+          {t("projects.metrics.invalidDates")}
         </p>
       ) : null}
       <div className="mt-4 rounded-lg border bg-muted/20 p-4">
         <div className="flex flex-wrap justify-between gap-2 text-sm">
           <span className="font-medium">
-            {range.from} to {range.to} · UTC
+            {t("projects.metrics.rangeLine", { from: range.from, to: range.to })}
           </span>
           <span className="text-muted-foreground">
-            {metrics.trend_period?.granularity ?? "adaptive"} buckets
+            {t("projects.metrics.buckets", { granularity: metrics.trend_period?.granularity ?? t("projects.metrics.adaptive") })}
           </span>
         </div>
         {loading || !matchingPeriod ? (
           <div className="flex h-60 items-center justify-center text-sm text-muted-foreground">
             {metrics.trend_period === null && !loading
-              ? "Update the CLI to filter this chart by date."
-              : "Updating the selected period…"}
+              ? t("projects.metrics.updateCli")
+              : t("projects.metrics.updating")}
           </div>
         ) : metrics.trend.length === 0 ||
           metrics.trend.every((item) => item.activities === 0) ? (
           <div className="flex h-60 items-center justify-center text-sm text-muted-foreground">
-            No activities in selected period.
+            {t("projects.metrics.noPeriod")}
           </div>
         ) : (
           <>
             <div
               className="relative mt-4 h-60 border-b border-border"
-              aria-label="Usage trend chart"
+              aria-label={t("projects.metrics.chart")}
             >
               <span
                 className="absolute -left-1 -top-5 text-[10px] text-muted-foreground"
@@ -583,7 +599,9 @@ function Trend({
                     : item.tokens === 0
                       ? 0
                       : Math.max(3, ((item.tokens ?? 0) / maximum) * 100);
-                  const label = `${item.label}: ${unknown ? "token usage unavailable" : `${formatTokens(item.tokens)} tokens`}, ${item.activities} activities, ${cost(item)}`;
+                  const label = unknown
+                    ? t("projects.metrics.barUnknown", { label: item.label, activities: item.activities, cost: cost(t, item) })
+                    : t("projects.metrics.bar", { label: item.label, tokens: formatTokens(item.tokens), activities: item.activities, cost: cost(t, item) });
                   return (
                     <button
                       key={item.label}
@@ -616,8 +634,8 @@ function Trend({
             </div>
             <div className="mt-2 text-center text-xs text-muted-foreground">
               {selected === null
-                ? "n/a"
-                : `${selected.label} · ${selected.tokens === null ? "n/a" : formatTokens(selected.tokens)} · ${cost(selected)}`}
+                ? t("projects.metrics.na")
+                : selected.label + " · " + (selected.tokens === null ? t("projects.metrics.na") : formatTokens(selected.tokens)) + " · " + cost(t, selected)}
             </div>
           </>
         )}
@@ -637,30 +655,31 @@ function Dashboard({
   setRange: (value: DateRange) => void;
   refreshing: boolean;
 }) {
+  const t = useT();
   const [draft, setDraft] = useState(range);
-  const history = elapsedHistory(metrics.history_started_at);
+  const history = elapsedHistory(metrics.history_started_at, t);
   const summary = metrics.summary;
   const kpis = [
     [
-      "Average tokens / completed activity",
+      t("projects.metrics.kpiAvgTokens"),
       summary.average_tokens_completed === null
-        ? "n/a"
+        ? t("projects.metrics.na")
         : averageTokens(summary.average_tokens_completed),
       undefined,
     ],
     [
-      "Average cost / completed activity",
-      cost(summary.average_cost_completed),
+      t("projects.metrics.kpiAvgCost"),
+      cost(t, summary.average_cost_completed),
       undefined,
     ],
-    ["Total tokens", formatTokens(summary.total_tokens), undefined],
-    ["Total estimated cost", cost(summary.total_cost), undefined],
+    [t("projects.metrics.kpiTotalTokens"), formatTokens(summary.total_tokens, t), undefined],
+    [t("projects.metrics.kpiTotalCost"), cost(t, summary.total_cost), undefined],
     [
-      "Records since",
-      formatDate(metrics.history_started_at),
+      t("projects.metrics.kpiSince"),
+      formatDate(t, metrics.history_started_at),
       history === null
         ? undefined
-        : `${history.calendar} · ${formatNumber(history.days, regionalLocale())} total days`,
+        : t("projects.metrics.sinceDetail", { calendar: history.calendar, days: formatNumber(history.days, regionalLocale()) }),
     ],
   ] as const;
   const failed = metrics.status_costs.filter((row) =>
@@ -678,23 +697,19 @@ function Dashboard({
     <div className="space-y-5">
       <Alert>
         <BarChart3 className="size-4" />
-        <AlertTitle>List-rate estimates, not your invoice</AlertTitle>
+        <AlertTitle>{t("projects.metrics.pricingTitle")}</AlertTitle>
         <AlertDescription>
-          Costs use the provider/model price catalogue captured by the CLI.
-          Subscription billing, discounts and taxes are not included
-          {metrics.pricing.source ? `. Source: ${metrics.pricing.source}` : ""}
-          {metrics.pricing.as_of ? ` (as of ${metrics.pricing.as_of})` : ""}.
-          {metrics.pricing.basis === "legacy_current_catalog"
-            ? " Legacy records use the current catalogue, not a historical price snapshot."
-            : ""}
+          {t("projects.metrics.pricingBody")}
+          {metrics.pricing.source ? t("projects.metrics.pricingSource", { source: metrics.pricing.source }) : ""}
+          {metrics.pricing.as_of ? t("projects.metrics.pricingAsOf", { date: metrics.pricing.as_of }) : ""}.
+          {metrics.pricing.basis === "legacy_current_catalog" ? t("projects.metrics.pricingLegacy") : ""}
         </AlertDescription>
       </Alert>
       {metrics.trace_coverage.excluded > 0 ? (
         <Alert>
-          <AlertTitle>Some traces were excluded</AlertTitle>
+          <AlertTitle>{t("projects.metrics.tracesTitle")}</AlertTitle>
           <AlertDescription>
-            {metrics.trace_coverage.excluded} traces exceeded the report size or
-            activity limit, so their token and cost data are not included.
+            {t(metrics.trace_coverage.excluded === 1 ? "projects.metrics.tracesOne" : "projects.metrics.tracesMany", { count: metrics.trace_coverage.excluded })}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -714,23 +729,22 @@ function Dashboard({
       />
       <CoveragePanel metrics={metrics} />
       <CostTable
-        title="Top 5 completed activities by cost"
+        title={t("projects.metrics.topTitle")}
         rows={metrics.top_completed}
         compact
       />
       {metrics.top_completed_excluded > 0 ? (
         <p className="-mt-3 text-xs text-muted-foreground">
-          {metrics.top_completed_excluded} completed activities excluded because
-          their pricing was incomplete or unavailable.
+          {t(metrics.top_completed_excluded === 1 ? "projects.metrics.excludedOne" : "projects.metrics.excludedMany", { count: metrics.top_completed_excluded })}
         </p>
       ) : null}
       <div className="grid gap-4 xl:grid-cols-2">
         <CostTable
-          title="Failed, interrupted or cancelled cost"
+          title={t("projects.metrics.failedTitle")}
           rows={failed}
         />
         <DistributionTable
-          title="Agents used"
+          title={t("projects.metrics.agentsTitle")}
           rows={
             metrics.devteam_agents === null
               ? []
@@ -739,18 +753,17 @@ function Dashboard({
           agents
         />
         <DistributionTable
-          title="Provider distribution"
+          title={t("projects.metrics.providerTitle")}
           rows={sortByTokens(metrics.providers)}
         />
         <DistributionTable
-          title="Model distribution"
+          title={t("projects.metrics.modelTitle")}
           rows={sortByTokens(metrics.models)}
         />
       </div>
       {metrics.devteam_agents === null ? (
         <p role="status" className="text-sm text-muted-foreground">
-          Update the Dev Team Agents CLI to list canonical agents separately
-          from provider built-ins.
+          {t("projects.metrics.updateAgentsCli")}
         </p>
       ) : null}
     </div>
@@ -764,6 +777,7 @@ export function ProjectMetrics({
   projectId: string;
   active: boolean;
 }) {
+  const t = useT();
   const { range, setRange, visible, refreshing, reload } =
     useProjectMetrics(projectId);
   return (
@@ -771,10 +785,10 @@ export function ProjectMetrics({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id="project-metrics-heading" className="text-lg font-semibold">
-            Project metrics
+            {t("projects.metrics.title")}
           </h2>
           <p className="text-sm text-muted-foreground">
-            Token usage and cost estimates across all activity states.
+            {t("projects.metrics.subtitle")}
           </p>
         </div>
         <Button
@@ -784,7 +798,7 @@ export function ProjectMetrics({
           disabled={refreshing || !active}
         >
           <RefreshCw className="mr-2 size-4" aria-hidden="true" />
-          Refresh
+          {t("projects.common.refresh")}
         </Button>
       </div>
       {visible === null ? <Loading what="devteam insights report" /> : null}

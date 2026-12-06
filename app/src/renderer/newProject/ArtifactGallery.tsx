@@ -7,9 +7,10 @@ import type {
   WorkflowSaveAnswer,
 } from "../../shared/api.js";
 import { toastAnswer, toastRefusal } from "../toasts.js";
-import { COPY } from "./copy.js";
+import { useCopy } from "./copy.js";
 import { KIND_ICONS } from "../files/fileKind.js";
 import { ThumbCard } from "../files/ThumbCard.js";
+import { useRunRef, workflowTail } from "./toolWorkflow.js";
 import { usePreviewQueue, type PreviewState } from "../files/usePreviewQueue.js";
 
 type Saving =
@@ -29,6 +30,7 @@ const ImageCard = memo(function ImageCard({
   disabled: boolean;
   onDownload: (name: string) => void;
 }) {
+  const COPY = useCopy();
   // A preview not asked for yet reads as loading, so the card does not flash the icon for a paint.
   const showing =
     preview?.phase === "ready"
@@ -79,6 +81,7 @@ export const ArtifactGallery = memo(function ArtifactGallery({
   artifactKey,
   files,
   truncated,
+  workflow,
   onReveal,
 }: {
   projectPath: string;
@@ -86,9 +89,13 @@ export const ArtifactGallery = memo(function ArtifactGallery({
   artifactKey: string;
   files: readonly WorkflowArtifactFile[];
   truncated: boolean;
+  /** The standalone tool the step belongs to; absent for a project workflow. */
+  workflow?: string | undefined;
   /** Stable across renders, so the gallery is not drawn again for a change that is not its own. */
   onReveal: (key: string) => void;
 }) {
+  const COPY = useCopy();
+  const runId = useRunRef();
   const [saving, setSaving] = useState<Saving | null>(null);
   const inFlight = useRef(false);
   const images = files.filter((file) => file.kind === "image");
@@ -102,8 +109,9 @@ export const ArtifactGallery = memo(function ArtifactGallery({
           stepId,
           artifactKey,
           name,
+          ...workflowTail(workflow, runId),
         ),
-      [projectPath, stepId, artifactKey],
+      [projectPath, stepId, artifactKey, workflow, runId],
     ),
   );
 
@@ -122,12 +130,14 @@ export const ArtifactGallery = memo(function ArtifactGallery({
                   projectPath,
                   stepId,
                   artifactKey,
+                  ...workflowTail(workflow),
                 )
               : await window.devteam.saveWorkflowArtifactFile(
                   projectPath,
                   stepId,
                   artifactKey,
                   target.name,
+                  ...workflowTail(workflow),
                 );
         } catch (error) {
           answer = { saved: false, cancelled: false, message: String(error) };
@@ -152,7 +162,7 @@ export const ArtifactGallery = memo(function ArtifactGallery({
         setSaving(null);
       }
     },
-    [projectPath, stepId, artifactKey],
+    [projectPath, stepId, artifactKey, workflow],
   );
   const downloadFile = useCallback(
     (name: string) => void save({ kind: "file", name }),

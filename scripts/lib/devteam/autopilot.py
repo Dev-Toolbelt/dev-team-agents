@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import calendar
 import datetime
+import functools
 import hashlib
 import json
 import math
@@ -55,7 +56,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import detect, jsonio, lock, notifications, project, tasks
+from . import detect, hooks, jsonio, lock, notifications, project, providers, tasks
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 
 SCHEMA = 1
@@ -1086,6 +1087,130 @@ def _pairs(root, branches, base):
     return found
 
 
+#: Per provider whose hook config has a matcher: where its PostToolUse matchers are read, the question tools that
+#: matcher has to take so a chosen option reaches `post-tool-use/06-autopilot-consent.sh`, and which matcher
+#: semantics the provider applies (`_routes`). Both are confirmed upstream: Claude Code from the matcher table of
+#: https://code.claude.com/docs/en/hooks, Codex from `codex-rs/hooks/src/engine/matcher.rs` in openai/codex (same
+#: content at tag rust-v0.170.0). opencode has no row: it has no matcher. Its question tool reaches the hooks through
+#: the plugin copy in the project, and a copy from before ADR-0089 fails the same way; `devteam doctor` reports a
+#: plugin copy that differs from the resolved version's.
+CONSENT_ROUTES = {
+    "claude": (lambda root: hooks.post_tool_use_matchers(root), ".claude/settings.json", ("AskUserQuestion",), "claude"),
+    "codex": (lambda root: providers.codex_hook_matchers(root, "PostToolUse"), providers.CODEX_HOOKS_FILE,
+              ("request_user_input", "request_user_input_async"), "codex"),
+}
+#: Matchers are read from the repository and Python's backtracking regex engine could stall on a hostile one. Three
+#: guards, each taking the matcher as routing the tool (advisory: never reported unrouted), and each covering a
+#: different shape: a matcher longer than `MAX_MATCHER` is not evaluated (length alone); neither is one with a
+#: quantified group (`_QUANTIFIED_GROUP`: nested repetition such as `(\\w+)+!`); nor one with more than
+#: `MAX_QUANTIFIERS` unescaped quantifier characters (`_QUANTIFIER`: side-by-side repetition such as `.*` twelve
+#: times, which is short and has no group). Length does not bound either of the other two.
+MAX_MATCHER = 512
+MAX_QUANTIFIERS = 4
+_QUANTIFIED_GROUP = re.compile(r"\)[*+?{]")
+_QUANTIFIER = re.compile(r"(?<!\\)[*+?{]")
+#: A matcher made only of these characters is a list of exact tool names, not a regex; the second pattern splits it.
+_EXACT_MATCHER = {"claude": (re.compile(r"[A-Za-z0-9_\- ,|]+"), re.compile(r"[|,]")),
+                  "codex": (re.compile(r"[A-Za-z0-9_|]+"), re.compile(r"\|"))}
+
+
+def _routes(matcher, tool, mode):
+    """Whether ``matcher`` takes ``tool`` under the ``mode`` provider's semantics. Advisory: it only explains a
+    refusal, never arms or wires anything.
+
+    Both providers: ``*``, an empty or a missing matcher takes everything; a matcher of plain name characters is a
+    list of exact names, each compared to the whole tool name; anything else is a regex searched **unanchored**
+    (Claude's ``Edit.*`` matches ``NotebookEdit``). Python's ``re.search`` stands in for Claude's JavaScript regex
+    and Codex's ``regex`` crate; a syntax difference at the edges only changes a hint.
+    """
+    if matcher in (None, "", "*"):
+        return True
+    if not isinstance(matcher, str):
+        return False
+    if len(matcher) > MAX_MATCHER:
+        return True
+    plain, split = _EXACT_MATCHER[mode]
+    if plain.fullmatch(matcher):
+        return tool in [name.strip() for name in split.split(matcher)]
+    if _QUANTIFIED_GROUP.search(matcher) or len(_QUANTIFIER.findall(matcher)) > MAX_QUANTIFIERS:
+        return True
+    try:
+        return bool(re.search(matcher, tool))
+    except re.error:
+        # Python rejects it; the provider's engine may not: fall back to the literal alternatives.
+        return tool in [name.strip() for name in matcher.split("|")]
+
+
+def unrouted_question_tools(checkout):
+    """Providers whose hook config at ``checkout`` carries our PostToolUse entry but leaves a question tool out of
+    its matcher — written before ADR-0089 and never synced since — as ``[{"provider", "file", "tool"}]``.
+
+    A provider with no entry of ours there is not listed (``doctor`` reports a missing hook). Only the config bind
+    writes is read, not ``settings.local.json`` or the user's own settings.
+    """
+    found = []
+    for provider, (read, rel, tools, mode) in CONSENT_ROUTES.items():
+        try:
+            matchers = read(checkout)
+        except Exception:  # noqa: BLE001 — advisory read of repository content: unreadable means "no finding"
+            continue
+        if not matchers:
+            continue
+        missing = [tool for tool in tools if not any(_routes(m, tool, mode) for m in matchers)]
+        if missing:
+            found.append({"provider": provider, "file": rel, "tool": missing[0]})
+    return found
+
+
+def _unrouted_question_tools(root):
+    """``unrouted_question_tools`` for the checkout targeted and the main one, where the session may run.
+
+    Read only to explain a ``not_armed`` refusal; it never arms anything, and a config it cannot read is skipped.
+    """
+    checkouts = []
+    try:
+        checkouts.append(Path(root).resolve())
+        main = Path(project.main_checkout(root)).resolve()
+        if main not in checkouts:
+            checkouts.append(main)
+    except Exception:  # noqa: BLE001 — the refusal is already in flight; never replace it with a crash
+        pass
+    found = []
+    for checkout in checkouts:
+        try:
+            found.extend(dict(item, checkout=str(checkout)) for item in unrouted_question_tools(checkout))
+        except Exception:  # noqa: BLE001 — same: an advisory read
+            continue
+    return found
+
+
+def _explain_not_armed(call):
+    """Wrap ``start`` / ``resume``: a ``not_armed`` refusal gains ``details.unrouted`` and a ``devteam sync`` hint
+    when a hook config leaves the question tool out of its matcher, so a chosen option never reached the consent hook.
+
+    Runs after the call returned, so the project lock is already released while repository matchers are evaluated.
+    The refusal itself is unchanged.
+    """
+    @functools.wraps(call)
+    def wrapper(root, *args, **kwargs):
+        try:
+            return call(root, *args, **kwargs)
+        except EnvError as exc:
+            if exc.details.get("reason") == "not_armed":
+                unrouted = _unrouted_question_tools(root)
+                if unrouted:
+                    exc.details["unrouted"] = unrouted
+                    where = ", ".join(sorted({"{} in {} ({})".format(u["file"], u["checkout"], u["provider"])
+                                              for u in unrouted}))
+                    exc.hint = ("A chosen `Autopilot…` option cannot arm this session: the consent hook's matcher "
+                                "in {} does not take the question tool. Run `devteam sync` in that checkout first "
+                                "(start a new session if the provider does not pick the change up). {}"
+                                ).format(where, exc.hint or "").strip()
+            raise
+    return wrapper
+
+
+@_explain_not_armed
 def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branches=(), now=None):
     """Create the run; the agent calls it after the attended pre-flight. Returns ``{"run": …}``.
 
@@ -1271,6 +1396,7 @@ def claim_start(root, payload, path, now=None):
     return result
 
 
+@_explain_not_armed
 def resume(root, until=None, hours=None, now=None, run_id=None, where=None):
     """A ``paused-by-user`` run becomes ``active`` again, on a fresh arming from the user. Returns ``{"run": …}``.
 

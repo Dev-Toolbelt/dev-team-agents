@@ -6,14 +6,14 @@ import { cn } from '@/lib/utils';
 import type { WorkflowActivityEntry, WorkflowStepState, WorkflowSubstepState } from '../../shared/api.js';
 import { ActivityLog } from './ActivityLog.js';
 import { ArtifactPanel } from './ArtifactPanel.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 import { Elapsed } from './Elapsed.js';
 import { StepStatus } from './stepStatus.js';
 import type { ArtifactsState } from './useStepArtifacts.js';
 
 /** How each part of a step is marked: a different shape per state, so the colour is never the only cue. */
 const SUBSTEP_MARKS: Readonly<Record<WorkflowSubstepState['status'], { readonly icon: LucideIcon; readonly className: string }>> = {
-  done: { icon: CheckCircle2, className: 'text-emerald-600 dark:text-emerald-400' },
+  done: { icon: CheckCircle2, className: 'text-emerald-700 dark:text-emerald-400' },
   skipped: { icon: CircleSlash, className: 'text-muted-foreground' },
   failed: { icon: XCircle, className: 'text-destructive' },
   running: { icon: Loader2, className: 'text-muted-foreground motion-safe:animate-spin' },
@@ -31,6 +31,7 @@ export const StepCard = memo(function StepCard({
   runsAgent,
   isApproval,
   onRetryDocuments,
+  workflow,
 }: {
   projectPath: string;
   step: WorkflowStepState;
@@ -45,7 +46,10 @@ export const StepCard = memo(function StepCard({
   /** A step that waits for the person's decision: no agent, no estimate, no clock. */
   isApproval: boolean;
   onRetryDocuments: (stepId: string) => void;
+  /** The standalone tool the run belongs to; absent for a project workflow. */
+  workflow?: string | undefined;
 }) {
+  const COPY = useCopy();
   const bodyId = `step-body-${step.id}`;
   // A step that has not started is locked: there is nothing in it to open yet. It reads as a
   // dashed, flat card with a lock in place of the chevron and a muted title, and it is not a
@@ -163,7 +167,7 @@ export const StepCard = memo(function StepCard({
                   </Button>
                 </div>
               ) : (
-                <ArtifactPanel projectPath={projectPath} stepId={step.id} stepTitle={step.title} artifacts={artifacts.artifacts} />
+                <ArtifactPanel projectPath={projectPath} stepId={step.id} stepTitle={step.title} artifacts={artifacts.artifacts} workflow={workflow} />
               )}
             </div>
           ) : null}

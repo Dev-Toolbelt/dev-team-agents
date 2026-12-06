@@ -6,10 +6,10 @@ import { cleanup, configure, fireEvent, screen, waitFor, within } from "@testing
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { IntakeScreen } from "../../src/renderer/newProject/IntakeScreen.js";
-import { RunScreen } from "../../src/renderer/newProject/RunScreen.js";
+
 import type { WorkflowDefinition, WorkflowSnapshot } from "../../src/shared/api.js";
 import { fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from "./support.js";
-import { fillIntake, intakeBridge, ready, render } from "./newProjectSupport.js";
+import { fillIntake, intakeBridge, ready, render, RunScreen, showDetails } from "./newProjectSupport.js";
 
 configure({ asyncUtilTimeout: 4000 });
 
@@ -83,24 +83,28 @@ describe("the approval panel", () => {
       end: { reason: "completed", failed_step: null },
     });
     render(<RunScreen {...props} snapshot={completed} />);
-    const notice = (await screen.findByText("The workflow is complete")).closest('[role="status"]') as HTMLElement;
-    expect(notice).toHaveTextContent("Total time 28m 57s"); // 1200 + 537 seconds
-    expect(within(screen.getByRole("heading", { name: /Layouts/ })).getByText("20m")).toBeInTheDocument();
-    expect(within(screen.getByRole("heading", { name: /Prototype/ })).getByText("8m 57s")).toBeInTheDocument();
-    expect(within(screen.getByRole("heading", { name: /Approve a layout/ })).queryByText(/^\d+[smhd]\b/)).toBeNull();
+    // The times sit in the Steps list beside the run; the total is its last row.
+    const steps = await screen.findByRole("region", { name: "Steps" });
+    expect(within(steps).getByText("Total").closest("p")).toHaveTextContent("Total28m 57s"); // 1200 + 537 seconds
+    const row = (title: RegExp) => within(steps).getByText(title).closest("li") as HTMLElement;
+    expect(within(row(/Layouts/)).getByText("20m")).toBeInTheDocument();
+    expect(within(row(/Prototype/)).getByText("8m 57s")).toBeInTheDocument();
+    expect(within(row(/Approve a layout/)).queryByText(/^\d+[smhd]\b/)).toBeNull();
   });
 
   it("shows no total while the run has not completed", async () => {
     installBridge(approvalBridge());
-    render(<RunScreen {...props} snapshot={waiting()} />);
-    expect(await screen.findByText("Waiting for your choice")).toBeInTheDocument();
-    expect(screen.queryByText("Total time")).not.toBeInTheDocument();
+    render(<RunScreen {...props} snapshot={{ ...waiting(), state: "running", end: null, approval: null }} />);
+    const steps = await screen.findByRole("region", { name: "Steps" });
+    expect(within(steps).getByText("Waiting for your choice")).toBeInTheDocument();
+    expect(within(steps).queryByText("Total")).not.toBeInTheDocument();
   });
 
   it("shows the approval step as waiting for the person, with no estimate", async () => {
     installBridge(approvalBridge());
     render(<RunScreen {...props} snapshot={waiting()} />);
-    expect(await screen.findByText("Waiting for your choice")).toBeInTheDocument();
+    expect(within(await screen.findByRole("region", { name: "Steps" })).getByText("Waiting for your choice")).toBeInTheDocument();
+    showDetails();
     expect(screen.getAllByText(/about \d+ min$/)).toHaveLength(2); // the other two steps keep theirs
     const card = screen.getByRole("heading", { name: /Approve a layout/ });
     expect(card).not.toHaveTextContent(/min/);
@@ -211,7 +215,7 @@ describe("the approval panel", () => {
     installBridge(approvalBridge());
     const failed = { ...waiting(), end: { reason: "failed" as const, failed_step: "approval" } };
     render(<RunScreen {...props} snapshot={failed} />);
-    await screen.findByText("A step failed");
+    await screen.findByText("Failed at step 2: Approve a layout");
     expect(screen.queryByRole("heading", { name: "Choose a layout to continue" })).not.toBeInTheDocument();
   });
 });
@@ -265,6 +269,20 @@ describe("the intake options", () => {
     vi.mocked(bridge.workflowStart).mockResolvedValue({ started: true, snapshot: workflowSnapshot() });
     await user.click(start);
     expect(bridge.workflowStart).toHaveBeenCalledWith(expect.objectContaining({ options: { cms: "nuvicms" } }));
+  });
+
+  it("[spec:app-run-center#S20] never queues a Static site run: a busy folder keeps Start off with the check, and no queue button appears", async () => {
+    const user = userEvent.setup();
+    installBridge(intakeBridge({ ready: false, checks: [{ id: "idle", ok: false, message: "A run is in progress in this project.", fix: "Wait for it to end." }] }));
+    render(<IntakeScreen {...intakeProps} />);
+    await user.click(await screen.findByRole("button", { name: "Choose folder…" }));
+    await screen.findByText("/work/site");
+    await user.type(await screen.findByLabelText("GitHub repository"), "acme/site");
+    const briefing = screen.getByRole("region", { name: "4. Client briefing files" });
+    await user.click(within(briefing).getByRole("button", { name: "Add files…" }));
+    expect(await screen.findByText("A run is in progress in this project.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /queue/i })).not.toBeInTheDocument();
   });
 
   it("shows no Options section for a workflow without options", async () => {

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Hint } from '@/components/ui/tooltip';
 import type { OperationResult, WorkflowList } from '../../shared/api.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 
 /**
  * "New project": one item per workflow the CLI lists, then "Resume a workflow…". While the list
@@ -21,6 +21,7 @@ export function NewProjectMenu({
   onPick: (workflow: string) => void;
   onResume: () => void;
 }) {
+  const COPY = useCopy();
   const reason =
     list === null ? COPY.menu.loadingTooltip : !list.ok ? COPY.menu.listFailedTooltip : list.data.workflows.length === 0 ? COPY.menu.emptyTooltip : null;
   if (list === null || !list.ok || reason !== null) {
@@ -30,6 +31,7 @@ export function NewProjectMenu({
       <Hint content={reason}>
         <Button
           size="sm"
+          variant="outline"
           aria-disabled="true"
           aria-label={`${COPY.menu.button}: ${reason ?? ''}`}
           data-new-project-trigger=""
@@ -47,7 +49,7 @@ export function NewProjectMenu({
     <DropdownMenu>
       <Hint content={COPY.menu.tooltip}>
         <DropdownMenuTrigger asChild>
-          <Button size="sm" data-new-project-trigger="">
+          <Button size="sm" variant="outline" data-new-project-trigger="">
             <Plus aria-hidden="true" />
             {COPY.menu.button}
             <ChevronDown aria-hidden="true" />

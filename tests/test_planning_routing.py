@@ -102,7 +102,7 @@ def _template_block():
 class CompactRoutingTest(unittest.TestCase):
     """The section is loaded on every turn, by every provider: it stays small and neutral."""
 
-    V5_MARKER = "<!-- devteam:routing v5 -->"
+    ROUTING_MARKER = "<!-- devteam:routing v6 -->"
     VERBOSE_NEEDLE = "#### `backend-developer`"
 
     ROUTED = {
@@ -120,6 +120,18 @@ class CompactRoutingTest(unittest.TestCase):
         # Fences included, as the skill states.
         self.assertLessEqual(len(_template_block().splitlines()), 50)
 
+    def test_the_cli_extracts_the_same_fence_and_every_option_key(self):
+        from devteam import instruction_setup
+
+        template = instruction_setup.routing_template()
+        self.assertEqual(template.split("\n"), _template_block().split("\n")[1:-1])
+        options = instruction_setup.template_options(template)
+        self.assertTrue(set(options) <= set(self.KEYS))
+        for key in ("PROJECT_TYPE", "TESTS_REQUIRED", "CICD_PLATFORM", "BACKLOG_LOCATION",
+                    "CLOUD_PROVIDER", "ISSUE_TRACKER", "INACTIVE_AGENTS"):
+            self.assertIn(key, options)
+        self.assertLessEqual(len(template.splitlines()) + 2, 50)
+
     def test_block_names_no_provider_path(self):
         # One text for CLAUDE.md and AGENTS.md: no provider path may appear in it.
         block = _template_block()
@@ -128,7 +140,7 @@ class CompactRoutingTest(unittest.TestCase):
 
     def test_block_keeps_what_commands_and_checks_read(self):
         block = _template_block()
-        for needle in (self.V5_MARKER, V2_MARKER, "AUTO_ROUTING: disabled") + tuple(k + ":" for k in self.KEYS):
+        for needle in (self.ROUTING_MARKER, V2_MARKER, "AUTO_ROUTING: disabled") + tuple(k + ":" for k in self.KEYS):
             self.assertIn(needle, block)
 
     def test_every_routed_agent_exists(self):
@@ -197,6 +209,7 @@ class CompactRoutingTest(unittest.TestCase):
     ADDED_IN = {
         4: lambda line: line.startswith("The final reply reporting"),
         5: lambda line: line.startswith(CompactRoutingTest.AUTONOMOUS_LINE_START),
+        6: lambda line: "spawn the agent whose scope matches" in line,
     }
 
     def _template_version(self):

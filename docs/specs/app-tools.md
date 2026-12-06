@@ -1,0 +1,150 @@
+---
+status: approved
+touches: [backend, frontend]
+depends_on: []
+ai: false
+---
+
+## Spec — App Tools menu: logo kit, SEO guide and design system on their own
+
+### User Story
+As an agency user of the desktop app, I want to run the logo kit, the SEO guide or the design system on its own, either to get the files and download them or into a project I already have, without creating a new site project, so that a client who needs only one of these gets it in minutes.
+
+### Context
+The three activities exist today only as steps of the Static site workflow. This spec offers each one alone from a **Tools** button left of **New project**, reusing the workflow screens. A tool runs in one of two destinations: **No project** (the default), where devteam makes a run folder on this machine and the user downloads or saves the results, or **In a project**, where the results land in a project already bound on this machine, in the same places a Static site run would put them. Decision record: ADR-0092. Interface: `docs/specs/app-tools-contract.md`.
+
+### Links
+- **PRD rules**: none — no PRD
+- **Contract**: `docs/specs/app-tools-contract.md`
+- **Flow**: none — the screens reuse the New project flow's intake and run screens
+
+### Acceptance Criteria
+
+**Scenario S1: Tools button and its items**
+- Given the Projects screen with a CLI that offers the three tools
+- When the user opens the **Tools** button, placed immediately left of **New project**
+- Then it lists **Logo Kit**, **SEO guide** and **Design system**, each with its own icon, and no tool appears in the **New project** menu
+
+**Scenario S2: Tools button when no tool is available**
+- Given the tool list is loading, failed to load, or is empty (an older CLI)
+- When the user hovers or focuses the **Tools** button
+- Then the button does nothing and says why, the way **New project** does in the same states
+
+**Scenario S3: Choosing where the results go**
+- Given the user picked a tool
+- When the tool screen opens
+- Then the client files come first, with no step numbers, then the privacy note, then one folded section, **More settings**, holding the destination, the AI tool and the tool's options, none of them numbered; the folded trigger summarizes the choices (**No project** or the project's name, and the AI tool's name), and the section opens by itself when one of its parts blocks Start (no AI tool found, **In a project** with no project, a failed check). The destination offers **No project, just download**, selected by default, and **In a project**; choosing **In a project** asks for one of the projects this app has bound (the project selected in the list, if any, comes preselected) or a folder the user chooses, and a folder that is not a bound project is refused with how to bind it
+
+**Scenario S4: Choosing the AI tool**
+- Given a destination is chosen
+- When the user picks the AI tool that runs the activity
+- Then a tool that cannot run unattended or is not signed in is shown as a problem with its fix, and Start stays disabled; **In a project**, a tool not set up in that project is shown the same way
+
+**Scenario S5: Client files per tool**
+- Given the tool screen
+- When the user adds the client files
+- Then Logo Kit asks for one or more logo references (image, PDF or vector), SEO guide asks for the client's briefing files, and Design system asks for one brand image; Start stays disabled until the minimum is met
+
+**Scenario S6: Running and following progress**
+- Given every check passes
+- When the user presses Start
+- Then the run screen shows each step's state, elapsed time and activity as the Static site run does, and the user may stop it or minimize it with **Minimize** (it has no **Back** link); a minimized run keeps running and is followed from the run surfaces of `app-run-center` (S1–S9)
+
+**Scenario S7: Results in a project**
+- Given a tool run **In a project** finished
+- When the user opens its step
+- Then the files it produced are shown with the same preview, copy, reveal, open and save actions as the Static site run, they are in the same locations a Static site run would put them in that project, and the run's end lists them as written and not committed
+
+**Scenario S8: The project's site run is untouched**
+- Given a project that holds a Static site run, finished or stopped
+- When a tool runs **In a project** there
+- Then the Static site run can still be resumed, and its results are still shown, as before the tool ran
+
+**Scenario S9: One run at a time per project, the next one queued**
+- Given a workflow or a tool is running in a project, or waiting there on an approval
+- When the user starts a tool **In a project** on the same project and every other check passes
+- Then the run is not refused: the intake says the project is busy and offers **Add to queue** instead of Start, and the queued run starts on its own when the project is free, as `app-run-center` S16–S26 define; the two runs never run in the project at the same time
+
+**Scenario S10: A second run of the same tool in a project**
+- Given the project already has the output of that tool
+- When the tool runs again **In a project** there
+- Then the earlier output is kept as a numbered earlier version and the new one takes its place; nothing is deleted
+
+**Scenario S11: The SEO guide needs a briefing**
+- Given the SEO guide tool, in either destination
+- When it runs with the client's briefing files
+- Then it first writes the client briefing and then the SEO guide, and both are shown as results
+
+**Scenario S12: Every supported AI tool**
+- Given each AI tool the app supports for workflows
+- When it is chosen for any of the three tools, in either destination
+- Then the run behaves as in S6 and S7 (or S15), or the checks of S4 say why it cannot
+
+**Scenario S13: Interface language**
+- Given the app language is Portuguese
+- When the user opens the Tools button, a tool screen, and the results of a run with no project
+- Then every new text is in Portuguese
+
+**Scenario S14: Running with no project**
+- Given **No project, just download** is chosen and every check passes
+- When the user presses Start
+- Then the run starts without the user choosing any folder, in a new folder devteam creates on this machine for that run alone, the AI tool is prepared there by devteam, no git repository is created and nothing is committed, and progress shows as in S6
+
+**Scenario S15: Results of a run with no project**
+- Given a run with no project finished
+- When the run screen shows its end
+- Then it lists the files the run generated, each step's results can be previewed as in S7, and the screen offers **Download .zip** and **Reveal**; it offers no save-to-folder
+
+**Scenario S16: Download .zip**
+- Given the results of a run with no project
+- When the user chooses **Download .zip** and confirms the save dialog, which opens in the Downloads folder with a name made of the tool and the run
+- Then the zip holds exactly the listed files, under their paths in the run folder, and neither the client's files nor the AI tool's setup files
+
+**Scenario S17: Save to folder (CLI only)**
+- Given the results of a run with no project, and a CLI user running `devteam workflow export --written --to-dir <folder>`
+- When the folder is an existing one
+- Then the app offers no save-to-folder; the CLI creates a new folder named after the run inside it, holding exactly the listed files; when a folder of that name already exists, nothing is written and the user is told so; a folder inside devteam's own data is refused
+
+**Scenario S18: A run with no project is not a project**
+- Given one or more runs with no project, finished or not
+- When the user looks at the Projects list, the **In a project** picker, or the projects devteam lists on this machine
+- Then none of the run folders appears in any of them, and no project's bind, settings or run history changes
+
+**Scenario S19: Two runs with no project at once**
+- Given a run with no project is in progress
+- When the user starts another tool, or the same tool again, with no project
+- Then the second run starts in its own new folder and both runs proceed
+
+**Scenario S20: A failed run with no project**
+- Given a run with no project stopped or failed at a step
+- When the user chooses **Run again** on its run screen
+- Then the tool's intake opens, and starting it makes a new run in a new folder; the earlier folder and what its finished steps wrote stay (S21)
+
+**Scenario S21: The run folder is kept**
+- Given a run with no project ended, in any state
+- When the app is closed, devteam is updated, or another run starts
+- Then the run folder and its files stay where they are until the user deletes them; the app offers **Reveal** and no delete action
+
+### Out of Scope
+- Other steps of the Static site workflow as tools (social share image, content map, layouts, prototype)
+- Committing or pushing what a tool writes, in either destination
+- Listing earlier tool runs, in a project or with no project, after the app restarts: owned by `app-run-center` (the Execuções screen and its Histórico), not by this spec
+- Deleting a run folder from the app or the CLI
+- Running a tool **In a project** on a folder that is not bound on this machine (the **No project** destination covers a client with no project)
+
+### Dependencies
+- **Depends on**: none
+- **Blocks**: none
+
+### Amendment Log
+- 2026-12-04 | software-architect | drafted from the user's request; S10, S11 and the commit rule follow the recommended options and change if the user chooses otherwise | open decisions pending
+- 2026-12-05 | software-architect | the project is optional: S3 offers **No project** (default) and **In a project**; S4, S7–S12 and S13 qualified by destination; S14–S21 added for the run with no project (run folder, results, download, save, not a project, parallel runs, resume, retention) | the user approved the prototype's design change
+- 2026-12-05 | software-architect | approved with the implementation; S20 states the two cases where a run with no project cannot be resumed (a devteam update since it stopped, an app restart) | the user approved the prototype with the optional-project design
+- 2026-12-05 | frontend-developer | S3 describes the tool intake layout: files first and unnumbered, then the privacy note, then a folded **More settings** (destination, AI tool, options) with a summary and auto-open when a part blocks Start; the destination label is **No project, just download** | user approved the plan and prototype
+- 2026-12-05 | frontend-developer | S15 lists only **Download .zip** and **Reveal**; S17 keeps its ID and is CLI only (`devteam workflow export --written --to-dir`, same rules); the app offers no save-to-folder | user request to drop Save to folder from the app
+- 2026-12-05 | software-architect | S20 rewritten: the app does not resume a run with no project; **Run again** opens the intake and starts a new run in a new folder (resume stays a CLI-only `--path <run folder> --resume`) | scoped review [SPEC-DRIFT]: the app's run-folder resume could not survive a restart or a core update
+- 2026-12-05 | product-analyst | S6: the run screen's **Back** link becomes **Minimize**, and a minimized run is followed from the `app-run-center` run surfaces | approved plan `plan-app-run-center.md` (D3)
+- 2026-12-05 | product-analyst | S9 rewritten: a tool started **In a project** on a busy project is queued and starts on its own instead of being refused; Out of Scope's line on listing earlier runs now points at `app-run-center` | approved plan `plan-app-run-center.md` (D4, D5) and ADR-0094
+
+---
+Review the criteria above — tell me if anything needs to change before this becomes a sprint task.

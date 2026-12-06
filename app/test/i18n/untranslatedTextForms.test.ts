@@ -53,6 +53,10 @@ describe('text in JSX expressions [spec:app-translation-completeness#S2]', () =>
     expect(found.map((m) => m.message).join('\n')).toContain(text);
   });
 
+  it('still reports a dot followed by prose, which is not a file extension', async () => {
+    expect(await lint(`export const A = () => <p>{'.Done saving'}</p>;\n`, RENDERER)).toHaveLength(1);
+  });
+
   it('reports each branch of a ternary', async () => {
     const found = await lint(`export const A = (p: { ok: boolean }) => <p>{p.ok ? 'Saved' : 'Failed'}</p>;\n`, RENDERER);
     expect(found).toHaveLength(2);
@@ -66,6 +70,8 @@ describe('text in JSX expressions [spec:app-translation-completeness#S2]', () =>
     `export const A = (p: { x: string }) => <p>{p.x}</p>;`,
     `export const A = (p: { x: string }) => <p>{p.x ? p.x : p.x}</p>;`,
     `export const A = () => <code>{'git status'}</code>;`,
+    `export const A = () => <span>.zip</span>;`,
+    `export const A = () => <span>{'.skill'}</span>;`,
   ])('does not report letterless text, paths, identifiers or expressions: %s', async (code) => {
     expect(await lint(`${code}\n`, RENDERER)).toHaveLength(0);
   });

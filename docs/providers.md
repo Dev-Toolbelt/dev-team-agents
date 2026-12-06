@@ -75,6 +75,23 @@ There is also a silent-fallback case: if the org restricts models via an `availa
 
 ---
 
+## Visual preview capability
+
+The layout preview gate ([ADR-0096](development/adrs/0096-layout-changes-are-previewed-before-implementation-through-a-runtime-capability.md)) picks its preview surface at run time from the tools the model has. The table lists what each provider offers.
+
+| Provider | Preview surface | Present when | Source |
+|---|---|---|---|
+| claude | `Artifact` tool, private Artifact page | the account exposes the Artifact tool | Claude Code tool list |
+| codex | built-in `image_gen`, mockup image | the bundled `imagegen` skill's default mode, no API key | [skills.sh/openai/codex/imagegen](https://skills.sh/openai/codex/imagegen); [third-party write-up](https://codex.danielvaughan.com/2026/04/27/codex-cli-image-generation-gpt-image-2-visual-development-workflows/) (not an official OpenAI changelog) |
+| opencode | `generate_image` (experimental), mockup image | only when a connected provider has an image model | [opencode.ai/docs/tools](https://opencode.ai/docs/tools) |
+| all | local HTML preview: a self-contained file (no scripts, no external URLs) drafted in `.devteam-tmp/layout-preview/` and copied to `docs/design/previews/<slug>.html` only on approval (development layout), opened in a local browser | a browser the user can see can be opened on this machine (a headless driver does not count); nothing leaves the machine | ADR-0096; [`interaction-patterns`](../skills/shared/interaction-patterns/SKILL.md) § Layout Preview Gate |
+
+The surfaces are tried in this order: the `Artifact` tool, then an image tool, then the local HTML preview. The normal flow runs only when none of them is possible, for example when no browser can be opened. The harness's default opencode tier models are text models, so on opencode the local HTML preview is the usual result.
+
+Checked 2026-12-05. The gate reads the live tool list on each run, so a stale row changes only which surface is picked. The rule and its surfaces live in [`skills/shared/interaction-patterns/SKILL.md`](../skills/shared/interaction-patterns/SKILL.md) § Layout Preview Gate.
+
+---
+
 ## How the port works — single source, plural adapters
 
 ```
@@ -121,7 +138,7 @@ There is also a silent-fallback case: if the org restricts models via an `availa
 
 | Provider | Hook point | Tool | Replace or incremental | Ownership |
 | --- | --- | --- | --- | --- |
-| **Claude Code** | `PostToolUse` (matcher: `TodoWrite|TaskCreate|TaskUpdate|Agent|Task|Bash|Edit|MultiEdit|Write|NotebookEdit|mcp__.*create_pull_request|mcp__.*merge_pull_request`) | `TaskCreate` / `TaskUpdate` (default) | Incremental; each task tracked by id | `TaskUpdate.tool_input.taskId`; parsed from output for `TaskCreate` |
+| **Claude Code** | `PostToolUse` (matcher: `hooks.MATCHERS["PostToolUse"]` in `scripts/lib/devteam/hooks.py`, a regex matched unanchored; it includes the todo tools) | `TaskCreate` / `TaskUpdate` (default) | Incremental; each task tracked by id | `TaskUpdate.tool_input.taskId`; parsed from output for `TaskCreate` |
 | **Claude Code** | `PostToolUse` (same matcher) | `TodoWrite` (legacy, disabled by default) | Replace — full list each call | Matched by normalized content |
 | **Claude Code** | `SessionEnd` | — | Marks session ended | Raises `tasks.session_abandoned` if tasks remain |
 | **Codex** | `SessionEnd` (`codex-rs/hooks/src/events/session_end.rs`: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `reason`) | — | Marks session ended | Raises `tasks.session_abandoned` if tasks remain |

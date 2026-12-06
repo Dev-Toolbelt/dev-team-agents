@@ -3,7 +3,7 @@
  * built from. The model and every rule live in `shared/projectFolders.ts`; this file only
  * renders them and saves through the bridge.
  */
-import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import {
   Check,
   ChevronRight,
@@ -40,8 +40,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { TableCell, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
+import { useT } from '../i18n/LanguageProvider.js';
 import { WriteButton } from '../WriteButton.js';
 import type { EnvironmentReport } from '../../shared/api.js';
+import type { Translate } from '../../shared/i18n/index.js';
 import {
   canNestIn,
   flattenFolderTree,
@@ -56,8 +58,8 @@ import {
 /** The drop-target key for "no folder". Never a valid folder id (ids have no underscore). */
 export const NO_FOLDER_KEY = '__none__';
 
-export function projectCount(count: number): string {
-  return `${count} project${count === 1 ? '' : 's'}`;
+export function projectCount(t: Translate, count: number): string {
+  return t(count === 1 ? 'projects.count.one' : 'projects.count.many', { count });
 }
 
 /**
@@ -73,6 +75,12 @@ export function projectCount(count: number): string {
  * grouping over the real one. `ready` stays false, the screen says so and offers a retry.
  */
 export function useProjectFolders(boundIds: ReadonlySet<string> | null) {
+  const t = useT();
+  // The latest translator: a save outlives the render that queued it.
+  const tRef = useRef(t);
+  useLayoutEffect(() => {
+    tRef.current = t;
+  });
   const [folders, setFolders] = useState<ProjectFolders>(NO_FOLDERS);
   const [phase, setPhase] = useState<'loading' | 'ready' | 'unavailable'>('loading');
   const [readNonce, setReadNonce] = useState(0);
@@ -108,7 +116,7 @@ export function useProjectFolders(boundIds: ReadonlySet<string> | null) {
   /** A silent change that fails is undone silently too: the user never asked for it. */
   function rollBack(message: string, silent: boolean): void {
     generation.current += 1;
-    failure.current = { message: silent ? 'The folders could not be saved.' : message, dropped: 0 };
+    failure.current = { message: silent ? tRef.current('projects.folders.saveFailedShort') : message, dropped: 0 };
     latest.current = confirmed.current;
     setFolders(confirmed.current);
     if (silent) return;
@@ -136,7 +144,7 @@ export function useProjectFolders(boundIds: ReadonlySet<string> | null) {
       if (started !== generation.current) {
         failure.current.dropped += 1;
         const { message, dropped } = failure.current;
-        setError(`${message} ${dropped} later change${dropped === 1 ? ' was' : 's were'} undone with it.`);
+        setError(tRef.current(dropped === 1 ? 'projects.folders.undoneOne' : 'projects.folders.undoneMany', { message, count: dropped }));
         return;
       }
       try {
@@ -144,7 +152,7 @@ export function useProjectFolders(boundIds: ReadonlySet<string> | null) {
         if (answer.ok) confirmed.current = answer.folders;
         else rollBack(answer.message, silent);
       } catch (reason) {
-        rollBack(`The folders could not be saved: ${String(reason)}`, silent);
+        rollBack(tRef.current('projects.folders.saveFailed', { reason: String(reason) }), silent);
       }
     };
     // The terminal `catch` keeps one unexpected throw from poisoning every later save.
@@ -199,6 +207,7 @@ export function FolderNameDialog({
   problemFor: (name: string) => string | null;
   onSubmit: (name: string) => void;
 }) {
+  const t = useT();
   const [name, setName] = useState(initialName);
   const [touched, setTouched] = useState(false);
   useEffect(() => {
@@ -230,12 +239,12 @@ export function FolderNameDialog({
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
           <div className="grid gap-2">
-            <Label htmlFor="folder-name">Name</Label>
+            <Label htmlFor="folder-name">{t('projects.folders.name')}</Label>
             <Input
               id="folder-name"
               autoFocus
               value={name}
-              placeholder="e.g. Sites, Online stores, Apps"
+              placeholder={t('projects.folders.namePlaceholder')}
               aria-invalid={touched && problem !== null && !unchanged}
               aria-describedby="folder-name-problem"
               onChange={(event) => {
@@ -249,7 +258,7 @@ export function FolderNameDialog({
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              {t('projects.common.cancel')}
             </Button>
             <Button type="submit" disabled={problem !== null && !unchanged}>
               {submitLabel}
@@ -272,23 +281,26 @@ export function DeleteFolderDialog({
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
 }) {
+  const t = useT();
   // The last folder shown, so the title does not go blank during the close animation.
   const shown = useLastDefined(folder);
   return (
     <Dialog open={folder !== null} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Delete the folder “{shown?.name}”?</DialogTitle>
+          <DialogTitle>{t('projects.folders.deleteTitle', { name: shown?.name ?? '' })}</DialogTitle>
           <DialogDescription>
             {memberCount === 0
-              ? 'The folder is empty.'
-              : `Its ${projectCount(memberCount)} will move out of it, to the top level.`}{' '}
-            No project is unbound, and nothing in any project changes.
+              ? t('projects.folders.deleteEmpty')
+              : memberCount === 1
+                ? t('projects.folders.deleteBodyOne', { count: 1 })
+                : t('projects.folders.deleteBodyMany', { count: memberCount })}{' '}
+            {t('projects.folders.deleteTail')}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t('projects.common.cancel')}
           </Button>
           <Button
             variant="destructive"
@@ -297,7 +309,7 @@ export function DeleteFolderDialog({
               onOpenChange(false);
             }}
           >
-            Delete folder
+            {t('projects.folders.deleteConfirm')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -309,10 +321,11 @@ export function DeleteFolderDialog({
 
 /** Visible as a check, read as words: an icon's own label is not reliably exposed. */
 function CurrentMark() {
+  const t = useT();
   return (
     <>
       <Check className="ml-auto" aria-hidden="true" />
-      <span className="sr-only">(current folder)</span>
+      <span className="sr-only">{t('projects.folders.current')}</span>
     </>
   );
 }
@@ -337,13 +350,14 @@ export function MoveToMenu({
   onNewFolder: () => void;
   trigger: ReactNode;
 }) {
+  const t = useT();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={disabled}>
         {trigger}
       </DropdownMenuTrigger>
       <DropdownMenuContent className="w-56">
-        <DropdownMenuLabel>Move to</DropdownMenuLabel>
+        <DropdownMenuLabel>{t('projects.folders.moveTo')}</DropdownMenuLabel>
         {flattenFolderTree(tree).map((node) => (
           <DropdownMenuItem
             key={node.folder.id}
@@ -358,13 +372,13 @@ export function MoveToMenu({
         ))}
         <DropdownMenuItem disabled={current === null} onSelect={() => onMove(null)}>
           <FolderMinus />
-          No folder
+          {t('projects.folders.noFolder')}
           {current === null ? <CurrentMark /> : null}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={onNewFolder}>
           <FolderPlus />
-          New folder…
+          {t('projects.folders.newFolder')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -405,6 +419,7 @@ export function FolderHeaderRow({
   onNewSubfolder: () => void;
   columns: number;
 }) {
+  const t = useT();
   const { folder, depth } = node;
   const Icon = expanded ? FolderOpen : Folder;
   return (
@@ -414,7 +429,7 @@ export function FolderHeaderRow({
           checked={selection}
           disabled={count === 0}
           onCheckedChange={(checked) => onToggleSelection(checked === true)}
-          aria-label={`Select every project in ${folder.name}`}
+          aria-label={t('projects.folders.selectAll', { name: folder.name })}
         />
       </TableCell>
       <TableCell colSpan={columns - 2}>
@@ -427,7 +442,7 @@ export function FolderHeaderRow({
           // folder would vanish from keyboard navigation for as long as a filter is typed.
           aria-disabled={forcedOpen}
           aria-expanded={expanded}
-          title={forcedOpen ? 'Open while the filter shows its matches' : undefined}
+          title={forcedOpen ? t('projects.folders.forcedOpen') : undefined}
           className="group inline-flex items-center gap-2 rounded-sm font-semibold outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-disabled:cursor-default"
           style={{ paddingLeft: `${(depth - 1) * 1.25}rem` }}
         >
@@ -445,25 +460,25 @@ export function FolderHeaderRow({
       <TableCell className="text-right">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-xs" disabled={!editable} aria-label={`Folder actions for ${folder.name}`}>
+            <Button variant="ghost" size="icon-xs" disabled={!editable} aria-label={t('projects.folders.actionsFor', { name: folder.name })}>
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent>
             <DropdownMenuItem onSelect={onRename}>
               <Pencil />
-              Rename…
+              {t('projects.folders.rename')}
             </DropdownMenuItem>
             {canNestIn(folders, folder.id) ? (
               <DropdownMenuItem onSelect={onNewSubfolder}>
                 <FolderPlus />
-                New subfolder…
+                {t('projects.folders.newSubfolder')}
               </DropdownMenuItem>
             ) : null}
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={onDelete}>
               <Trash2 />
-              Delete folder…
+              {t('projects.folders.deleteItem')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -522,17 +537,18 @@ export function BulkActionBar({
   onSync: () => void;
   onClear: () => void;
 }) {
+  const t = useT();
   const running = bulkSync.phase === 'running';
   return (
     // A labelled region, not `role="toolbar"`: a toolbar promises arrow-key navigation
     // between its controls, which these plain buttons do not implement.
     <div
       role="region"
-      aria-label="Actions for the selected projects"
+      aria-label={t('projects.bulk.region')}
       className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 shadow-sm backdrop-blur"
     >
       <span className="text-sm font-medium" aria-live="polite">
-        {count} selected
+        {t(count === 1 ? 'projects.bulk.selectedOne' : 'projects.bulk.selected', { count })}
       </span>
       <span className="mx-1 h-4 w-px bg-border" aria-hidden="true" />
       <MoveToMenu
@@ -544,13 +560,13 @@ export function BulkActionBar({
         trigger={
           <Button variant="outline" size="xs" disabled={!editable}>
             <FolderInput />
-            Move to…
+            {t('projects.bulk.moveTo')}
           </Button>
         }
       />
       <Button variant="outline" size="xs" disabled={!editable || !anyInFolder} onClick={() => onMove(null)}>
         <FolderMinus />
-        Remove from folder
+        {t('projects.bulk.removeFromFolder')}
       </Button>
       <WriteButton
         command="sync"
@@ -558,23 +574,21 @@ export function BulkActionBar({
         variant="outline"
         size="xs"
         tooltip={
-          syncBlocked
-            ? 'Another sync is running; this waits for it to finish'
-            : 'Re-apply the harness version to each selected project, one after another'
+          syncBlocked ? t('projects.bulk.syncBlocked') : t('projects.bulk.syncTip')
         }
         disabled={running || syncBlocked}
         onClick={onSync}
       >
-        {running ? `Syncing ${Math.min(bulkSync.done + 1, bulkSync.total)} of ${bulkSync.total}…` : 'Sync selected'}
+        {running ? t('projects.bulk.syncing', { current: Math.min(bulkSync.done + 1, bulkSync.total), total: bulkSync.total }) : t('projects.bulk.sync')}
       </WriteButton>
       {running ? (
         <Button variant="outline" size="xs" onClick={onCancelSync}>
-          Stop after this one
+          {t('projects.bulk.stop')}
         </Button>
       ) : null}
       <Button variant="ghost" size="xs" className="ml-auto" onClick={onClear} disabled={running}>
         <X />
-        Clear selection
+        {t('projects.bulk.clear')}
       </Button>
     </div>
   );

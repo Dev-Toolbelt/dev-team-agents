@@ -181,6 +181,13 @@
       "gated": "design/screens/",
       "readonly": false
     },
+    "layout-previews": {
+      "owns": "Approved layout previews from the Layout Preview Gate, development layout only — one <slug>.html or <slug>.png per screen or spec feature; the gated layout uses design-screens",
+      "owner": "ui-ux-designer",
+      "development": "design/previews/",
+      "gated": null,
+      "readonly": false
+    },
     "design-flows": {
       "owns": "Per-feature screen flows — route, states, elements, navigation",
       "owner": "ui-ux-designer",

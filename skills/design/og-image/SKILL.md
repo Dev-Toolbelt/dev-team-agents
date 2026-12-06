@@ -61,6 +61,8 @@ Dimensions, colors, contrast, text density, safe area, font weights and dark-bac
 
 `og-tags.html` carries these tags, attribute values quoted and HTML-escaped:
 
+The file is one tag per line, at most 20 lines, LF or CRLF, with at most one final line break. It has no BOM, no blank line and no leading or trailing whitespace on any line.
+
 | Tag | Value |
 |---|---|
 | `og:image`, `og:image:secure_url` | Absolute `https://` URL of `og-image.png` on the production domain from the briefing |
@@ -90,7 +92,7 @@ Dimensions, colors, contrast, text density, safe area, font weights and dark-bac
 - [ ] The PNG viewed at the smallest preview width the catalog names (§ Image Technical, LinkedIn thumbnail row; § Adopted Values) still reads: headline and CTA legible
 - [ ] Safe area respected, per the catalog
 - [ ] `og-tags.html` width, height and type match the real file
-- [ ] Every non-empty line of `og-tags.html` is one `<meta property|name="og:…|twitter:…" content="…">` with escaped values: no other element, no comment, no `javascript:` or `data:`, image URLs start with `https://`. The CLI checks this at commit, and a file that fails it is left out of the workflow commit
+- [ ] Every line of `og-tags.html` is one `<meta property|name="og:…|twitter:…" content="…">` with escaped values and no indentation, blank line, BOM or control character (zero-width joiners and soft hyphens are allowed inside a `content` value): no other element, no comment, no `javascript:` or `data:`, image URLs start with `https://`. The CLI checks this at commit, and a file that fails it is left out of the workflow commit
 - [ ] The CTA is plain text, with no fake button
 - [ ] The logo is the master, unaltered
 - [ ] The three files are present and current; foreign files are untouched

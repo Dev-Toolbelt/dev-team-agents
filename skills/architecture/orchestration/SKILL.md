@@ -17,6 +17,8 @@ While an autopilot run is active (`devteam autopilot status --json` returns a ru
 
 ## Execution Strategy Gate
 
+On a layout-shaped task the Layout Preview Gate (`skills/shared/interaction-patterns/SKILL.md` → Order, Who asks) is asked before this gate's Run mode question.
+
 **Mandatory step between plan approval and execution.** Present it before executing any step.
 
 Load `skills/shared/interaction-patterns/SKILL.md` for the quiz structure.

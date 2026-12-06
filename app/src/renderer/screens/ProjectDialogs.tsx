@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
 import { Notice } from '../WriteButton.js';
@@ -39,6 +40,7 @@ export function PinDialog({
   currentPin: string | null;
   onChanged: () => void;
 }) {
+  const t = useT();
   const [version, setVersion] = useState('');
   const pin = useAction((v: string | null) => window.devteam.setPin(projectId, v));
 
@@ -58,29 +60,29 @@ export function PinDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Pin {name}</DialogTitle>
+          <DialogTitle>{t('projects.pin.title', { name })}</DialogTitle>
           <DialogDescription>
             {currentPin !== null
-              ? `Currently pinned to ${currentPin}. Set a different version, or release the pin to track the store's current version again.`
-              : 'Not pinned — this project tracks the store’s current version. Set a version to pin it.'}
+              ? t('projects.pin.pinned', { version: currentPin })
+              : t('projects.pin.notPinned')}
           </DialogDescription>
         </DialogHeader>
 
         <DialogBody className="space-y-4">
           <div className="grid gap-2">
-            <Label htmlFor="pin-version">Version</Label>
+            <Label htmlFor="pin-version">{t('projects.pin.version')}</Label>
             <Input
               id="pin-version"
               value={version}
               onChange={(event) => setVersion(event.target.value)}
-              placeholder="e.g. 2.48.0"
+              placeholder={t('projects.pin.placeholder')}
             />
           </div>
 
           {pin.state.phase === 'done' && !pin.state.result.ok ? <Problem problem={pin.state.result} /> : null}
           {pin.state.phase === 'done' && pin.state.result.ok ? (
             <p className="text-sm text-muted-foreground">
-              {pin.state.result.data.pin !== null ? `Pinned to ${pin.state.result.data.pin}.` : 'Pin released.'}
+              {pin.state.result.data.pin !== null ? t('projects.pin.pinnedTo', { version: pin.state.result.data.pin }) : t('projects.pin.released')}
             </p>
           ) : null}
           {pin.state.phase === 'done' ? <Notice result={pin.state.result} /> : null}
@@ -97,7 +99,7 @@ export function PinDialog({
                 });
               }}
             >
-              Release pin
+              {t('projects.pin.release')}
             </Button>
           ) : null}
           <Button
@@ -108,7 +110,7 @@ export function PinDialog({
               });
             }}
           >
-            {pin.state.phase === 'pending' ? 'Setting…' : 'Set pin'}
+            {pin.state.phase === 'pending' ? t('projects.pin.setting') : t('projects.pin.set')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -134,6 +136,7 @@ export function UnbindDialog({
   name: string;
   onUnbound: () => void;
 }) {
+  const t = useT();
   const unbind = useAction(() => window.devteam.unbindProject(project.project_id));
   const [understood, setUnderstood] = useState(false);
   const pending = unbind.state.phase === 'pending';
@@ -155,9 +158,9 @@ export function UnbindDialog({
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Unbind {name}?</DialogTitle>
+          <DialogTitle>{t('projects.unbind.title', { name })}</DialogTitle>
           <DialogDescription>
-            This removes the store&apos;s link to <span className="font-mono">{project.path}</span>.
+            {t('projects.unbind.removesLink')} <span className="font-mono">{project.path}</span>.
           </DialogDescription>
         </DialogHeader>
 
@@ -165,12 +168,12 @@ export function UnbindDialog({
           {unbound ? null : (
             <div className="space-y-3 text-sm">
               <ul className="list-inside list-disc space-y-1 text-muted-foreground">
-                <li>Files this store manages in the project are quarantined, not deleted.</li>
+                <li>{t('projects.unbind.quarantined')}</li>
                 <li>
-                  <span className="font-mono">project.json</span>, the project&apos;s memory (user-data) and its own
-                  files are kept.
+                  <span className="font-mono">project.json</span>
+                  {t('projects.unbind.keptAfter')}
                 </li>
-                <li>You can bind the project again at any time.</li>
+                <li>{t('projects.unbind.bindAgain')}</li>
               </ul>
               <div className="flex items-start gap-2">
                 <Checkbox
@@ -180,7 +183,7 @@ export function UnbindDialog({
                   onCheckedChange={(checked) => setUnderstood(checked === true)}
                 />
                 <Label htmlFor="unbind-confirm" className="font-normal leading-snug">
-                  I understand — unbind {name} from the store.
+                  {t('projects.unbind.confirm', { name })}
                 </Label>
               </div>
             </div>
@@ -195,17 +198,17 @@ export function UnbindDialog({
 
         <DialogFooter>
           <Button variant="outline" disabled={pending} onClick={close}>
-            Cancel
+            {t('projects.common.cancel')}
           </Button>
           {unbound ? (
-            <Button onClick={close}>Done</Button>
+            <Button onClick={close}>{t('projects.common.done')}</Button>
           ) : (
             <Button
               variant="destructive"
               disabled={pending || !understood}
               onClick={() => void unbind.run()}
             >
-              {unbind.state.phase === 'pending' ? 'Unbinding…' : 'Unbind'}
+              {unbind.state.phase === 'pending' ? t('projects.unbind.unbinding') : t('projects.unbind.button')}
             </Button>
           )}
         </DialogFooter>
@@ -220,21 +223,30 @@ export function UnbindDialog({
  */
 
 function UnbindResultSummary({ report }: { report: UnbindReport }) {
+  const t = useT();
   return (
     <div className="space-y-1 text-sm">
-      <p>{report.unlinked.length} link{report.unlinked.length === 1 ? '' : 's'} removed.</p>
+      <p>
+        {report.unlinked.length === 1
+          ? t('projects.unbind.linksOne', { count: 1 })
+          : t('projects.unbind.linksMany', { count: report.unlinked.length })}
+      </p>
       {report.quarantined.length > 0 ? (
         <div>
-          <p className="font-medium">Quarantined to:</p>
+          <p className="font-medium">{t('projects.unbind.quarantinedTo')}</p>
           <ul className="list-inside list-disc font-mono text-xs text-muted-foreground">
             {report.quarantined.map((entry, index) => (
-              <li key={index}>{entry.to ?? '(no destination reported)'}</li>
+              <li key={index}>{entry.to ?? t('projects.unbind.noDestination')}</li>
             ))}
           </ul>
         </div>
       ) : null}
       {report.problems.length > 0 ? (
-        <p className="text-destructive">{report.problems.length} problem{report.problems.length === 1 ? '' : 's'} reported.</p>
+        <p className="text-destructive">
+          {report.problems.length === 1
+            ? t('projects.unbind.problemsOne', { count: 1 })
+            : t('projects.unbind.problemsMany', { count: report.problems.length })}
+        </p>
       ) : null}
     </div>
   );

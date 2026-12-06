@@ -43,12 +43,18 @@ WORKFLOW_RUNS = [
     "devteam workflow run static-site --json --path /tmp/x",
     "devteam workflow run",
 ]
+WORKFLOW_READ_ARGS = {
+    "list": "--json",
+    "preflight": "static-site",
+    "status": "abc",
+    "artifact": "abc brief",
+    "export": "abc --to /tmp/kit.zip",
+    "history": "--limit 5 --json",
+    "outputs": "--json",
+}
 WORKFLOW_READS = [
-    "devteam workflow list --json",
-    "devteam workflow preflight static-site",
-    "devteam workflow status abc",
-    "devteam workflow artifact abc brief",
-    "devteam workflow export abc --to /tmp/kit.zip",
+    "devteam workflow {} {}".format(leaf, WORKFLOW_READ_ARGS.get(leaf, "abc"))
+    for leaf in permissions.UNPROMPTED_WORKFLOW
 ]
 
 DOCKER_WRITES = [
@@ -259,6 +265,17 @@ class RuleTextTest(unittest.TestCase):
         for command in WORKFLOW_READS:
             with self.subTest(command=command):
                 self.assertFalse(any(glob_matches(p, command) for p in permissions.command_patterns()))
+
+    def test_every_unprompted_workflow_leaf_has_an_argument_shape(self):
+        self.assertTrue(permissions.UNPROMPTED_WORKFLOW)
+        self.assertEqual(set(permissions.UNPROMPTED_WORKFLOW), set(WORKFLOW_READ_ARGS))
+
+    def test_every_provider_rule_matches_no_workflow_read(self):
+        self.assertEqual(set(WORKFLOW_RULE_MATCHERS), set(providers.ALL_PROVIDERS))
+        for provider in providers.ALL_PROVIDERS:
+            for command in WORKFLOW_READS:
+                with self.subTest(provider=provider, command=command):
+                    self.assertFalse(WORKFLOW_RULE_MATCHERS[provider](command))
 
     def test_codex_workflow_run_rule_is_a_prefix_prompt_and_leaves_reads_out(self):
         text = permissions.codex_rules([])

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import sys
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -12,6 +15,7 @@ from auth_support import EMAIL, PASSWORD, AuthTestCase  # noqa: E402
 
 from devteam import auth_session as session  # noqa: E402
 from devteam import entitlement  # noqa: E402
+from devteam.errors import ConflictError  # noqa: E402
 
 
 class RefreshBackoffTest(unittest.TestCase):
@@ -61,6 +65,114 @@ class ServerRefusalKeepsTheSessionTest(AuthTestCase):
         code, body, _ = self.run_json("auth", "status")
         self.assertEqual(code, 0, body)
         self.assertFalse(body["signed_in"])
+
+
+class RoutineRefreshClaimTest(AuthTestCase):
+    """A killed routine refresh must not be retried on every command (desktop 30 s kill)."""
+
+    ACTIVE = mock.Mock(status=entitlement.STATUS_ACTIVE)
+
+    def _stale(self):
+        session.update_meta(last_online_check=1, last_online_attempt=1)
+
+    def test_a_routine_refresh_stamps_the_attempt_before_the_network_call(self):
+        self.sign_in()
+        self._stale()
+        seen = {}
+        original = session.sync_entitlement
+        started = int(time.time())
+
+        def spy(client, identity):
+            seen["attempt"] = session.read_meta()["last_online_attempt"]
+            return original(client, identity)
+
+        with mock.patch.object(session, "sync_entitlement", spy):
+            code, out, _ = self.run_inproc(["auth", "check", "--json"])
+        self.assertEqual(code, 0, out)
+        self.assertGreaterEqual(seen["attempt"], started)
+        self.assertFalse(session.should_refresh(self.ACTIVE, session.read_meta()))
+
+    def test_a_killed_refresh_starts_the_backoff(self):
+        self.sign_in()
+        self._stale()
+
+        def killed(client, identity):
+            raise KeyboardInterrupt
+
+        with mock.patch.object(session, "sync_entitlement", killed):
+            code, _, _ = self.run_inproc(["auth", "check", "--json"])
+        self.assertNotEqual(code, 0)
+        meta = session.read_meta()
+        self.assertFalse(session.should_refresh(self.ACTIVE, meta))
+        later = meta["last_online_attempt"] + session.RETRY_AFTER_FAILURE_SECONDS
+        self.assertTrue(session.should_refresh(self.ACTIVE, meta, now=later))
+        before = self.idp.entitlement_calls
+        code, out, _ = self.run_inproc(["auth", "check", "--json"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.idp.entitlement_calls, before)
+
+    def test_two_consecutive_claims_have_a_single_winner(self):
+        self.sign_in()
+        self._stale()
+        self.assertEqual(session.claim_refresh_attempt(self.ACTIVE), session.CLAIMED)
+        self.assertEqual(session.claim_refresh_attempt(self.ACTIVE), session.NOT_CLAIMED)
+
+    def test_a_claim_when_signed_out_reports_it(self):
+        self.assertEqual(session.claim_refresh_attempt(self.ACTIVE), session.SIGNED_OUT)
+
+    def test_a_concurrent_sign_out_resolves_to_signed_out(self):
+        self.sign_in()
+        self._stale()
+        before = self.idp.entitlement_calls
+        with mock.patch.object(session, "claim_refresh_attempt", return_value=session.SIGNED_OUT):
+            code, out, _ = self.run_inproc(["auth", "status", "--json"])
+        body = json.loads(out)
+        self.assertFalse(body["signed_in"], body)
+        self.assertEqual(self.idp.entitlement_calls, before)
+
+    def test_a_busy_lock_with_a_usable_cache_skips_the_network(self):
+        self.sign_in()
+        self._stale()
+        before = self.idp.entitlement_calls
+
+        def busy(name, timeout=None):
+            raise ConflictError("busy")
+
+        with mock.patch.object(session, "store_lock", busy):
+            code, out, _ = self.run_inproc(["auth", "check", "--json"])
+        self.assertEqual(code, 0, out)
+        body = json.loads(out)
+        self.assertFalse(body["online"]["attempted"])
+        self.assertTrue(body["entitled"])
+        self.assertEqual(self.idp.entitlement_calls, before)
+
+    def test_a_failed_stamp_write_serves_the_cache(self):
+        self.sign_in()
+        self._stale()
+        before = self.idp.entitlement_calls
+        with mock.patch.object(session.jsonio, "write_json_atomic", side_effect=OSError("disk")):
+            code, out, _ = self.run_inproc(["auth", "check", "--json"])
+        self.assertEqual(code, 0, out)
+        body = json.loads(out)
+        self.assertFalse(body["online"]["attempted"])
+        self.assertTrue(body["entitled"])
+        self.assertEqual(self.idp.entitlement_calls, before)
+
+    def test_an_unusable_cache_still_goes_online(self):
+        self.sign_in()
+        for status in (
+            entitlement.STATUS_NEEDS_ONLINE_CHECK,
+            entitlement.STATUS_INVALID,
+            entitlement.STATUS_TRIAL_EXPIRED,
+            entitlement.STATUS_BANNED,
+        ):
+            with self.subTest(status=status):
+                self._stale()
+                before = self.idp.entitlement_calls
+                cached = entitlement.EntitlementResult(status=status)
+                with mock.patch.object(entitlement, "check", return_value=cached):
+                    self.run_inproc(["auth", "check", "--json"])
+                self.assertEqual(self.idp.entitlement_calls, before + 1)
 
 
 class SignUpAndResetEdgesTest(AuthTestCase):

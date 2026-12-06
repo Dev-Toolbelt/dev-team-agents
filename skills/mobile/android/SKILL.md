@@ -23,6 +23,13 @@ The **design** half lives in `skills/mobile/material-design/SKILL.md` (color sys
 - Handle `shouldShowRequestPermissionRationale()` — show an explanation before re-requesting
 - Before any Play submission, run `skills/mobile/store-submission-compliance/SKILL.md` — it owns the store-review rules (target API, Data safety, sensitive permissions, billing)
 
+## Device Networking
+
+- On a physical Android device `localhost` is the device itself
+- Reach a dev server on the host with `adb reverse tcp:<port> tcp:<port>` (USB), or the host's LAN IP with the dev API listening on the LAN interface only in development and on a trusted network
+- Cleartext HTTP to a LAN IP needs a debug-only network security config
+- Applies to Flutter and React Native Android targets too (Flutter projects load this skill through their `android/` directory)
+
 ## Code Signing & Release
 
 - The upload keystore must be stored securely (EAS Credentials, 1Password, or CI secret store) — **never commit it to the repository**

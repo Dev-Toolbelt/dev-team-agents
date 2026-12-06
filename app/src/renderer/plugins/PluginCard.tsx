@@ -11,6 +11,9 @@ import type {
   PluginView,
   ProjectRecord,
 } from '../../shared/api.js';
+import { createTranslator, type Translate } from '../../shared/i18n/index.js';
+import { Slot } from '../git/Slot.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import { SaveBar } from '../SaveBar.js';
 import { useAction } from '../useOperation.js';
@@ -18,18 +21,18 @@ import { PLUGIN_COMMANDS } from '../writeActionGating.js';
 import { CardShell, type Standing } from '../cards/CardShell.js';
 import { gateFor } from '../cards/gate.js';
 import { StatusFacts } from '../cards/StatusFacts.js';
-import { ActionRow } from './ActionRow.js';
+import { ActionRow, type ProposalNotice } from './ActionRow.js';
 import { ConfigField } from './ConfigField.js';
 import { draftBatch, fieldDraftState, proposalToDrafts, type Drafts } from './drafts.js';
 
 /** The one badge a card leads with. Missing requirements outrank everything: nothing else can be acted on. */
-export function standingOf(plugin: PluginView): Standing {
-  if (!plugin.ready) return { label: 'Missing requirements', variant: 'destructive' };
-  if (!plugin.enabled) return { label: 'Disabled', variant: 'secondary' };
+export function standingOf(plugin: PluginView, t: Translate = createTranslator('en')): Standing {
+  if (!plugin.ready) return { label: t('integrations.plugin.standingMissing'), variant: 'destructive' };
+  if (!plugin.enabled) return { label: t('integrations.plugin.standingDisabled'), variant: 'secondary' };
   if (!plugin.configured) {
-    return { label: 'Needs setup', variant: 'outline', className: 'border-amber-500/60 text-amber-800 dark:text-amber-300' };
+    return { label: t('integrations.plugin.standingNeedsSetup'), variant: 'outline', className: 'border-amber-500/60 text-amber-800 dark:text-amber-300' };
   }
-  return { label: 'Enabled', variant: 'outline', className: 'border-green-600 text-green-800 dark:text-green-300' };
+  return { label: t('integrations.plugin.standingEnabled'), variant: 'outline', className: 'border-green-600 text-green-800 dark:text-green-300' };
 }
 
 /**
@@ -73,12 +76,13 @@ export function PluginCard({
   /** Why the card cannot collapse right now (unsaved edits, a running action), or null. */
   lockedReason: string | null;
 }) {
+  const t = useT();
   const uid = useId();
   const titleId = `${uid}-title`;
   const [drafts, setDrafts] = useState<Drafts>({});
   const [awaiting, setAwaiting] = useState<{ written: ReadonlySet<string>; snapshot: Drafts; before: PluginView; version: number } | null>(null);
   const [saved, setSaved] = useState<PluginConfigUpdateReport | null>(null);
-  const [toggleNote, setToggleNote] = useState<string | null>(null);
+  const [toggleNote, setToggleNote] = useState<'seeded' | 'on' | 'off' | null>(null);
   // The write landed but the list that would confirm it did not arrive: the drafts stay, as
   // the values that were written, until a list that actually arrives replaces them.
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -98,7 +102,7 @@ export function PluginCard({
     window.devteam.updatePluginConfig(projectId, plugin.name, changes),
   );
 
-  const batch = useMemo(() => draftBatch(plugin.config_fields, plugin.config, drafts), [plugin.config_fields, plugin.config, drafts]);
+  const batch = useMemo(() => draftBatch(plugin.config_fields, plugin.config, drafts, t), [plugin.config_fields, plugin.config, drafts, t]);
   // Values already written are not "unsaved", even while the form still shows them as drafts;
   // an edit made since (a different draft) still is.
   const unsavedKeys =
@@ -137,9 +141,9 @@ export function PluginCard({
     }
   }, [awaiting, plugin, refreshing, reloadFailed, listVersion]);
 
-  const toggleGate = gateFor(environment, [plugin.enabled ? PLUGIN_COMMANDS.disable : PLUGIN_COMMANDS.enable]);
-  const saveGate = gateFor(environment, [PLUGIN_COMMANDS.configSet, PLUGIN_COMMANDS.configUnset]);
-  const runGate = gateFor(environment, [PLUGIN_COMMANDS.run]);
+  const toggleGate = gateFor(environment, [plugin.enabled ? PLUGIN_COMMANDS.disable : PLUGIN_COMMANDS.enable], t);
+  const saveGate = gateFor(environment, [PLUGIN_COMMANDS.configSet, PLUGIN_COMMANDS.configUnset], t);
+  const runGate = gateFor(environment, [PLUGIN_COMMANDS.run], t);
 
   const saving = saver.state.phase === 'pending' || (awaiting !== null && !unconfirmed);
   const busy = saving;
@@ -149,12 +153,19 @@ export function PluginCard({
   // Turning a plugin on needs its requirements; turning it off never does.
   const enableBlocked = !plugin.enabled && !plugin.ready;
   const switchReason = toggleGate.withheld
-    ? `Withheld: ${toggleGate.reason}`
+    ? t('integrations.common.withheld', { reason: toggleGate.reason })
     : enableBlocked
-      ? 'Install the missing requirements before enabling this plugin.'
+      ? t('integrations.plugin.installFirst')
       : null;
 
-  const standing = standingOf(plugin);
+  const standing = standingOf(plugin, t);
+  const toggleText =
+    toggleNote === null
+      ? null
+      : t(
+          toggleNote === 'seeded' ? 'integrations.plugin.toggleSeeded' : toggleNote === 'on' ? 'integrations.plugin.toggleOn' : 'integrations.plugin.toggleOff',
+          { title: plugin.title },
+        );
   const missing = plugin.requirements.filter((requirement) => !requirement.found);
   const lastSave = saver.state.phase === 'done' ? saver.state.result : null;
   const lastToggle = toggler.state.phase === 'done' ? toggler.state.result : null;
@@ -164,13 +175,7 @@ export function PluginCard({
     setSaved(null);
     const result = await toggler.run(next);
     if (!result.ok) return;
-    setToggleNote(
-      next
-        ? result.data.seeded
-          ? `${plugin.title} is on for this project. Its settings were filled in from what the plugin detected; review them below.`
-          : `${plugin.title} is on for this project.`
-        : `${plugin.title} is off for this project. Its settings are kept.`,
-    );
+    setToggleNote(next ? (result.data.seeded ? 'seeded' : 'on') : 'off');
     onChanged();
   }
 
@@ -184,29 +189,25 @@ export function PluginCard({
     onChanged();
   }
 
-  function fillFromProposal(output: Readonly<Record<string, unknown>>): string {
+  function fillFromProposal(output: Readonly<Record<string, unknown>>): ProposalNotice {
     const proposal = proposalToDrafts(plugin.config_fields, plugin.config, output);
     setSaved(null);
     if (proposal.filled.length > 0) setDrafts((previous) => ({ ...previous, ...proposal.drafts }));
-    const skipped =
-      proposal.skipped.length > 0 ? ` Ignored ${proposal.skipped.length} value${proposal.skipped.length === 1 ? '' : 's'} the form cannot hold (${proposal.skipped.join(', ')}).` : '';
-    return proposal.filled.length > 0
-      ? `Proposed values filled in — review and save. Nothing has been written yet.${skipped}`
-      : `The proposal matches the current settings; there is nothing new to fill in.${skipped}`;
+    return { filled: proposal.filled.length > 0, skipped: proposal.skipped };
   }
 
   const status =
     batch.invalid.length > 0
-      ? `${batch.invalid.length} value${batch.invalid.length === 1 ? ' needs' : 's need'} fixing before you can save`
+      ? t(batch.invalid.length === 1 ? 'integrations.common.statusInvalidOne' : 'integrations.common.statusInvalidMany', { count: batch.invalid.length })
       : unsavedCount > 0
-        ? `${unsavedCount} unsaved change${unsavedCount === 1 ? '' : 's'}`
+        ? t(unsavedCount === 1 ? 'integrations.common.unsavedOne' : 'integrations.common.unsavedMany', { count: unsavedCount })
         : '';
 
   function actionReason(action: PluginView['actions'][number]): string | null {
-    if (runGate.withheld) return `Withheld: ${runGate.reason}`;
-    if (!plugin.ready) return 'This plugin is missing a requirement; install it first.';
-    if (action.requires_enabled && !plugin.enabled) return 'Enable this plugin to run this action.';
-    if (busy) return 'Wait for the save to finish.';
+    if (runGate.withheld) return t('integrations.common.withheld', { reason: runGate.reason });
+    if (!plugin.ready) return t('integrations.plugin.missingRequirement');
+    if (action.requires_enabled && !plugin.enabled) return t('integrations.plugin.enableFirst');
+    if (busy) return t('integrations.plugin.waitForSave');
     return null;
   }
 
@@ -223,22 +224,22 @@ export function PluginCard({
   const notices = (
     <>
       <p aria-live="polite" className="sr-only">
-        {toggling ? 'Updating…' : saving ? 'Saving…' : unconfirmed ? 'Saved; the list could not be reloaded.' : (toggleNote ?? status)}
+        {toggling ? t('integrations.plugin.updating') : saving ? t('integrations.common.saving') : unconfirmed ? t('integrations.plugin.savedNoReload') : (toggleText ?? status)}
       </p>
 
-      {toggleGate.withheld || (lastToggle !== null && !lastToggle.ok) || toggleNote !== null ? (
+      {toggleGate.withheld || (lastToggle !== null && !lastToggle.ok) || toggleText !== null ? (
         <div className="space-y-3 px-5 pb-4">
         {toggleGate.withheld ? (
-          <p className="text-xs text-muted-foreground">Changing this plugin is unavailable right now: {toggleGate.reason}.</p>
+          <p className="text-xs text-muted-foreground">{t('integrations.plugin.changeUnavailable', { reason: toggleGate.reason })}</p>
         ) : null}
         {lastToggle !== null && !lastToggle.ok ? <Problem problem={lastToggle} /> : null}
-        {toggleNote !== null ? (
+        {toggleText !== null ? (
           <div
             role="status"
             className="flex items-center gap-2 rounded-md border border-green-600 bg-green-50 px-3 py-2 text-sm text-green-900 dark:border-green-500 dark:bg-green-950 dark:text-green-200"
           >
             <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-            {toggleNote}
+            {toggleText}
           </div>
         ) : null}
         </div>
@@ -255,14 +256,14 @@ export function PluginCard({
       badges={
         plugin.source === 'legacy' ? (
           <Badge variant="outline" className="font-normal text-muted-foreground">
-            legacy config
+            {t('integrations.plugin.legacyBadge')}
           </Badge>
         ) : null
       }
       headerEnd={
         <>
           <label htmlFor={`${uid}-enabled`} className="text-sm font-medium">
-            Enable<span className="sr-only"> {plugin.title}</span>
+            {t('integrations.plugin.enable')}<span className="sr-only"> {plugin.title}</span>
           </label>
           {switchReason !== null ? (
             <Hint content={switchReason}>
@@ -283,16 +284,20 @@ export function PluginCard({
         <p id={`${uid}-commit`} className="flex items-start gap-2 text-xs text-muted-foreground">
           <GitBranch className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           <span>
-            This setting is committed to the repository and applies to everyone on the project. Stored in{' '}
-            <code className="font-mono">{plugin.settings_file}</code>.
+            <Slot
+              text={t('integrations.plugin.committed')}
+              slots={{ file: <code className="font-mono">{plugin.settings_file}</code> }}
+            />
           </span>
         </p>
         {plugin.source === 'legacy' ? (
           <p className="flex items-start gap-2 text-xs text-muted-foreground">
             <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
             <span>
-              This plugin still reads a legacy config file. It moves to <code className="font-mono">{plugin.settings_file}</code>{' '}
-              the next time the project is bound or synced.
+              <Slot
+                text={t('integrations.plugin.legacyNote')}
+                slots={{ file: <code className="font-mono">{plugin.settings_file}</code> }}
+              />
             </span>
           </p>
         ) : null}
@@ -303,16 +308,22 @@ export function PluginCard({
         {missing.length > 0 ? (
           <Alert variant="destructive">
             <AlertTriangle />
-            <AlertTitle>Missing requirements</AlertTitle>
+            <AlertTitle>{t('integrations.plugin.missingTitle')}</AlertTitle>
             <AlertDescription>
               <ul className="space-y-1">
                 {missing.map((requirement) => (
                   <li key={requirement.binary}>
-                    <code className="font-mono">{requirement.binary}</code> was not found on this machine.
+                    <Slot
+                      text={t('integrations.plugin.requirementMissing')}
+                      slots={{ binary: <code className="font-mono">{requirement.binary}</code> }}
+                    />
                     {requirement.install_hint !== null ? (
                       <>
                         {' '}
-                        Install it with <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{requirement.install_hint}</code>.
+                        <Slot
+                          text={t('integrations.plugin.installWith')}
+                          slots={{ hint: <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{requirement.install_hint}</code> }}
+                        />
                       </>
                     ) : null}
                   </li>
@@ -324,7 +335,7 @@ export function PluginCard({
 
         {plugin.status !== null ? (
           <div className="space-y-2">
-            <h4 className="text-sm font-medium">Status</h4>
+            <h4 className="text-sm font-medium">{t('integrations.plugin.status')}</h4>
             <StatusFacts summary={plugin.status.summary} facts={plugin.status.facts} />
           </div>
         ) : null}
@@ -333,20 +344,20 @@ export function PluginCard({
       {plugin.config_fields.length > 0 ? (
         <div className="border-t">
           <div className="px-5 pt-4">
-            <h4 className="text-sm font-medium">Settings</h4>
+            <h4 className="text-sm font-medium">{t('integrations.plugin.settings')}</h4>
             {!plugin.configured ? (
-              <p className="text-xs text-muted-foreground">Fill in the required settings to finish setting this plugin up.</p>
+              <p className="text-xs text-muted-foreground">{t('integrations.plugin.finishSetup')}</p>
             ) : null}
           </div>
           <fieldset disabled={busy} aria-busy={saving} className="min-w-0 divide-y px-5">
-            <legend className="sr-only">{plugin.title} settings</legend>
+            <legend className="sr-only">{t('integrations.dialog.settingsLabel', { title: plugin.title })}</legend>
             {plugin.config_fields.map((field) => (
               <ConfigField
                 key={field.key}
                 idPrefix={`${uid}-cfg`}
                 projectId={projectId}
                 field={field}
-                state={fieldDraftState(field, plugin.config, drafts)}
+                state={fieldDraftState(field, plugin.config, drafts, t)}
                 disabled={busy}
                 onDraft={(value) => {
                   setSaved(null);
@@ -359,7 +370,10 @@ export function PluginCard({
           <div className="space-y-2 px-5 pb-2">
             {plugin.unknown_config.length > 0 ? (
               <p className="text-xs text-muted-foreground">
-                Kept but no longer declared by this plugin: <span className="font-mono">{plugin.unknown_config.join(', ')}</span>.
+                <Slot
+                  text={t('integrations.plugin.unknownConfig')}
+                  slots={{ keys: <span className="font-mono">{plugin.unknown_config.join(', ')}</span> }}
+                />
               </p>
             ) : null}
             {saved !== null ? (
@@ -368,13 +382,14 @@ export function PluginCard({
                 className="flex items-center gap-2 rounded-md border border-green-600 bg-green-50 px-3 py-2 text-sm text-green-900 dark:border-green-500 dark:bg-green-950 dark:text-green-200"
               >
                 <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                Saved {saved.applied.length} change{saved.applied.length === 1 ? '' : 's'} to this project. It is committed with the
-                project, so commit the file to share it.
+                {t(saved.applied.length === 1 ? 'integrations.common.projectSavedOne' : 'integrations.common.projectSavedMany', {
+                  count: saved.applied.length,
+                })}
               </div>
             ) : null}
             {unconfirmed ? (
               <p role="status" className="text-sm">
-                Saved. The updated settings could not be read back, so the form shows what you saved; use Try again above to reload.
+                {t('integrations.plugin.savedUnconfirmed')}
               </p>
             ) : null}
             {lastSave !== null && !lastSave.ok ? <Problem problem={lastSave} /> : null}
@@ -382,9 +397,14 @@ export function PluginCard({
               <div className="space-y-2">
                 <p className="text-sm">
                   {lastSave.data.applied.length === 0
-                    ? 'Nothing was saved.'
-                    : `${lastSave.data.applied.length} change${lastSave.data.applied.length === 1 ? ' was' : 's were'} saved before one failed.`}{' '}
-                  <span className="font-medium">{lastSave.data.failed.change.key}</span> and anything after it are still unsaved.
+                    ? t('integrations.plugin.nothingSaved')
+                    : t(lastSave.data.applied.length === 1 ? 'integrations.plugin.partialOne' : 'integrations.plugin.partialMany', {
+                        count: lastSave.data.applied.length,
+                      })}{' '}
+                  <Slot
+                    text={t('integrations.common.partialUnsaved')}
+                    slots={{ key: <span className="font-medium">{lastSave.data.failed.change.key}</span> }}
+                  />
                 </p>
                 <Problem problem={lastSave.data.failed.problem} />
               </div>
@@ -393,7 +413,7 @@ export function PluginCard({
           <SaveBar
             inline
             shortcut={false}
-            label={`${plugin.title} unsaved changes`}
+            label={t('integrations.common.unsavedLabel', { title: plugin.title })}
             dirtyCount={unsavedCount}
             invalid={batch.invalid.length}
             status={status}
@@ -411,7 +431,7 @@ export function PluginCard({
 
       {plugin.actions.length > 0 ? (
         <div className="border-t px-5 py-2">
-          <h4 className="pt-2 text-sm font-medium">Actions</h4>
+          <h4 className="pt-2 text-sm font-medium">{t('integrations.plugin.actions')}</h4>
           <div className="divide-y">
             {plugin.actions.map((action) => (
               <ActionRow
@@ -431,7 +451,7 @@ export function PluginCard({
 
       {plugin.hooks.length > 0 ? (
         <p className="border-t px-5 py-3 text-xs text-muted-foreground">
-          While enabled, this plugin also runs at: {plugin.hooks.join(', ')}.
+          {t('integrations.plugin.hooks', { hooks: plugin.hooks.join(', ') })}
         </p>
       ) : null}
     </CardShell>

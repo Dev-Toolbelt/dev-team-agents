@@ -1,6 +1,7 @@
 import type { ProgressInfo, UpdateInfo } from 'electron-updater';
 
 import type { AboutUpdateState } from '../shared/about.js';
+import { currentMainTranslator } from './mainTranslator.js';
 
 const OWNER = 'Dev-Toolbelt';
 const REPOSITORY = 'dev-team-agents';
@@ -49,14 +50,14 @@ export async function readAppReleases(): Promise<readonly ReleaseRecord[]> {
       headers: { Accept: 'application/vnd.github+json' },
       signal: AbortSignal.timeout(RELEASE_TIMEOUT_MS),
     });
-    if (!response.ok) throw new Error(`Could not check application releases (${response.status}).`);
+    if (!response.ok) throw new Error(currentMainTranslator()('dialog.update.releasesFailed', { status: response.status }));
     const value: unknown = await response.json();
-    if (!Array.isArray(value)) throw new Error('The application release response was invalid.');
+    if (!Array.isArray(value)) throw new Error(currentMainTranslator()('dialog.update.invalidResponse'));
     const records = value.filter(asRelease);
     all.push(...records);
     if (value.length < 100) return all;
   }
-  throw new Error('Too many application release pages to check safely.');
+  throw new Error(currentMainTranslator()('dialog.update.tooManyPages'));
 }
 
 function appRelease(releases: readonly ReleaseRecord[], currentVersion: string): ReleaseRecord | null {
@@ -126,7 +127,7 @@ export class AppUpdateService {
       .on('update-not-available', () => this.set({ kind: 'current', version: this.runtime.currentVersion }))
       .on('download-progress', (info) => this.set({ kind: 'downloading', version: this.version(), percent: Number.isFinite(info.percent) ? Math.round(info.percent) : null }))
       .on('update-downloaded', (info) => this.set({ kind: 'ready', version: info.version }))
-      .on('error', (error) => this.set({ kind: 'error', message: error.message || 'The update could not be completed.' }));
+      .on('error', (error) => this.set({ kind: 'error', message: error.message || currentMainTranslator()('dialog.update.notCompleted') }));
   }
 
   public snapshot(): AboutUpdateState { return this.state; }
@@ -194,7 +195,7 @@ export class AppUpdateService {
   private set(state: AboutUpdateState): AboutUpdateState { this.state = state; for (const listener of this.listeners) listener(state); return state; }
 }
 
-function message(error: unknown): string { return error instanceof Error && error.message !== '' ? error.message : 'The update could not be completed.'; }
+function message(error: unknown): string { return error instanceof Error && error.message !== '' ? error.message : currentMainTranslator()('dialog.update.notCompleted'); }
 
 function hasMetadata(release: ReleaseRecord, platform: NodeJS.Platform): boolean {
   const metadata = platform === 'darwin' ? 'latest-mac.yml' : platform === 'win32' ? 'latest.yml' : null;

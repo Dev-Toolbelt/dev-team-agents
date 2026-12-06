@@ -28,7 +28,7 @@ Load a reference only when its signal is present in the pages under review.
 | Diagnosing lost visibility or indexing gaps; server logs or Search Console data available; post-launch monitoring; a Core Web Vitals finding on field data; choosing a testing tool | `references/monitoring.md` |
 | A JS framework or meta-framework (Next, Nuxt, SvelteKit, Astro, Remix/React Router, Angular, Vue/React SPA) or client-side routing | `references/framework-recipes.md` |
 | Affiliate/sponsored links, UGC (comments, forums, reviews), bot- or user-agent-specific serving, a hacked-site or Security issues report, an expired/acquired domain | `references/spam-security.md` |
-| Title, meta description, snippet controls (`nosnippet`, `max-*`, `data-nosnippet`), favicon or `<head>`/layout templates edited; a title or snippet finding; Discover traffic | `references/search-appearance.md` |
+| Title, meta description, snippet controls (`nosnippet`, `max-*`, `data-nosnippet`), favicon or `<head>`/layout templates edited; a title or snippet finding; Discover traffic; Google favorites (preferred sources) | `references/search-appearance.md` |
 | Images central to the page (galleries, product images), `<video>`, embedded players, `VideoObject`, image or video sitemaps | `references/media.md` |
 | A non-Google AI engine named (ChatGPT search, Claude, Perplexity, Bing/Copilot), or IndexNow | `references/answer-engines.md` |
 | A product feed, catalog export, or AI shopping surface (Google AI Mode/Gemini checkout, ChatGPT, Perplexity) | `references/ai-commerce-feeds.md` |
@@ -273,4 +273,4 @@ Each finding is one line:
 
 A missing sitemap is a `BLOCKER` only on a large site (more than about 500 pages, Google's threshold — [sitemaps overview](https://developers.google.com/search/docs/crawling-indexing/sitemaps/overview), as last verified 2026-11-04) or a site whose pages are not reachable through internal links; otherwise it is an `ISSUE`.
 
-Everything else non-passing is `ISSUE` — except the absence of a practice listed in § AI Search › Not needed for Google, which is never a finding. `BLOCKED` verdict when any `BLOCKER` is present.
+Everything else non-passing is `ISSUE` — except the absence of a practice listed in § AI Search › Not needed for Google, or of the Google favorites (preferred sources) button or link (`references/search-appearance.md` § Favorites), which is never a finding. `BLOCKED` verdict when any `BLOCKER` is present.

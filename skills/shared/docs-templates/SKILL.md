@@ -80,6 +80,7 @@ One row per map key setup creates. `When`: `always`; `ui` when `HAS_UI: yes`; `l
 | `design-prototypes` | `README.md` from § Read-only Folder README | ui |
 | `design-flows` | empty `.gitkeep` | ui |
 | `design-screens` | empty `.gitkeep` | ui |
+| `layout-previews` | empty `.gitkeep` (development layout only) | ui |
 | `evals` | `.dev-team-agents/templates/evals-template.md` | llm |
 
 | Rule | Detail |

@@ -11,11 +11,10 @@ import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { canvasActions } from '../../src/renderer/canvasActions.js';
-import { loadPositions, savePosition } from '../../src/renderer/canvasPositions.js';
 import { Board } from '../../src/renderer/screens/Board.js';
 import type { BoardFeed, BoardSession, TaskGraph, TaskGraphResult } from '../../src/shared/api.js';
 import { NOW, boardProject, boardSession, boardTask } from '../fixtures/board.js';
-import { TURN, graphNode, sampleGraph, spawn } from '../fixtures/canvasGraph.js';
+import { TURN, graphGroup, graphNode, sampleGraph, spawn } from '../fixtures/canvasGraph.js';
 import { boardFeed, fakeBridge, installBridge } from './support.js';
 
 // React Flow measures its pane and nodes; jsdom lays nothing out, so give elements a size and
@@ -50,13 +49,6 @@ afterEach(() => {
 });
 
 const clock = () => NOW * 1000;
-const POSITIONS = 'devteam.canvas.positions.v1:proj-a';
-
-/** A node's x inside its turn frame, read from the absolute transforms React Flow renders. */
-function relativeX(canvas: HTMLElement, id: string): number {
-  const x = (selector: string) => Number(/translate\(([-\d.]+)px/.exec(canvas.querySelector<HTMLElement>(selector)!.style.transform)![1]);
-  return x(`.react-flow__node[data-id="${id}"]`) - x('.react-flow__node[data-id^="turn:"]');
-}
 
 function feed(extra: readonly BoardSession[] = []): BoardFeed {
   return boardFeed({
@@ -100,7 +92,11 @@ async function openCanvas(user: ReturnType<typeof userEvent.setup>) {
   await user.click(within(list).getByText('storefront').closest('button')!);
   const view = await screen.findByRole('group', { name: 'View' });
   await user.click(within(view).getByRole('button', { name: 'Canvas' }));
-  return screen.findByRole('toolbar', { name: 'Canvas controls' });
+  const toolbar = await screen.findByRole('toolbar', { name: 'Canvas controls' });
+  // The outline starts collapsed (S25); most tests want every row in reach.
+  const expandAll = screen.queryByRole('button', { name: 'Expand all' });
+  if (expandAll !== null) await user.click(expandAll);
+  return toolbar;
 }
 
 /** Picks a collapse level from the toolbar's "Show" menu. */
@@ -108,6 +104,39 @@ async function chooseLevel(user: ReturnType<typeof userEvent.setup>, label: stri
   await user.click(screen.getByRole('button', { name: /^Show: / }));
   await user.click(await screen.findByRole('menuitemradio', { name: label }));
 }
+
+describe('Canvas view — the shared graph subscription', () => {
+  it('keeps one subscription and one fetch across mode switches, and drops it when inactive', async () => {
+    const user = userEvent.setup();
+    const unsubscribe = vi.fn();
+    const bridge = fakeBridge({
+      taskBoard: vi.fn(() => Promise.resolve(feed([]))),
+      onTaskBoard: vi.fn(() => () => undefined),
+      taskGraph: vi.fn(() => Promise.resolve({ ok: true as const, graph: sampleGraph() })),
+      onTaskGraph: vi.fn(() => unsubscribe),
+    });
+    installBridge(bridge);
+    const view = render(<Board clock={clock} active />);
+    const list = await screen.findByRole('list', { name: 'Projects with tasks' });
+    await user.click(within(list).getByText('storefront').closest('button')!);
+    const modes = await screen.findByRole('group', { name: 'View' });
+    await waitFor(() => expect(bridge.taskGraph).toHaveBeenCalledTimes(1));
+
+    await user.click(within(modes).getByRole('button', { name: 'Canvas' }));
+    await screen.findByRole('toolbar', { name: 'Canvas controls' }, { timeout: 5_000 });
+    await user.click(within(modes).getByRole('button', { name: 'Board' }));
+    await user.click(within(modes).getByRole('button', { name: 'Canvas' }));
+
+    expect(bridge.onTaskGraph).toHaveBeenCalledTimes(1);
+    expect(bridge.taskGraph).toHaveBeenCalledTimes(1);
+    expect(unsubscribe).not.toHaveBeenCalled();
+
+    view.rerender(<Board clock={clock} active={false} />);
+
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(bridge.onTaskGraph).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('Canvas view', () => {
   it('[spec:canvas-view#S1] switches a project tab between its board and its canvas, keeping both mounted', async () => {
@@ -117,7 +146,8 @@ describe('Canvas view', () => {
     await user.click(within(list).getByText('storefront').closest('button')!);
     const view = await screen.findByRole('group', { name: 'View' });
     expect(within(view).getByRole('button', { name: 'Board' })).toHaveAttribute('aria-pressed', 'true');
-    expect(bridge.taskGraph).not.toHaveBeenCalled();
+    // The panel reads the graph for both modes, so the board can show it too.
+    await waitFor(() => expect(bridge.taskGraph).toHaveBeenCalledWith('proj-a'));
 
     await user.click(within(view).getByRole('button', { name: 'Canvas' }));
     expect(await screen.findByRole('toolbar', { name: 'Canvas controls' }, { timeout: 5_000 })).toBeVisible();
@@ -334,18 +364,6 @@ describe('Canvas view', () => {
     expect(screen.getByRole('checkbox', { name: /hide done older than 1 day/i })).not.toBeChecked();
   });
 
-  it('[spec:canvas-view#S10] restores a stored position on mount and forgets it on Reset layout', async () => {
-    localStorage.setItem('devteam.canvas.positions.v1:proj-a', JSON.stringify({ 'span:s1:b': { x: 700, y: 400 } }));
-    const user = userEvent.setup();
-    renderCanvas();
-    await openCanvas(user);
-    const reset = screen.getByRole('button', { name: 'Reset layout' });
-    expect(reset).not.toHaveAttribute('aria-disabled');
-    await user.click(reset);
-    expect(reset).toHaveAttribute('aria-disabled', 'true');
-    expect(localStorage.getItem('devteam.canvas.positions.v1:proj-a')).toBeNull();
-  });
-
   it('[spec:canvas-view#S12] reveals an agent hidden in a collapsed session, raising the level and opening its details', async () => {
     const user = userEvent.setup();
     renderCanvas();
@@ -418,51 +436,6 @@ describe('Canvas view', () => {
     expect(card('Tests')).not.toHaveClass('canvas-heat-unknown');
   });
 
-  it('[spec:canvas-view#S10] saves a settled move, rebuilds the layout from it and grows the frame to hold it', async () => {
-    const user = userEvent.setup();
-    renderCanvas();
-    await openCanvas(user);
-    const canvas = screen.getByRole('region', { name: 'Canvas' });
-    await within(canvas).findByText('Tests');
-    const moved = 'span:s1:a2';
-    const turn = () => canvas.querySelector<HTMLElement>('.react-flow__node[data-id^="turn:"]')!;
-    const widthBefore = parseFloat(turn().style.width);
-    const xBefore = relativeX(canvas, moved);
-
-    fireEvent.click(screen.getByRole('treeitem', { name: 'backend-test-specialist: Tests' }));
-    const wrapper = canvas.querySelector<HTMLElement>(`.react-flow__node[data-id="${moved}"]`)!;
-    await waitFor(() => expect(wrapper).toHaveClass('selected'));
-    // An arrow-key move settles at once (`dragging: false`), the same change a pointer drag ends with.
-    fireEvent.keyDown(wrapper, { key: 'ArrowRight', shiftKey: true });
-
-    await waitFor(() => expect(localStorage.getItem(POSITIONS)).not.toBeNull());
-    const stored = JSON.parse(localStorage.getItem(POSITIONS)!) as Record<string, { x: number; y: number }>;
-    expect(stored[moved]!.x).toBe(xBefore + 20);
-    await waitFor(() => expect(parseFloat(turn().style.width)).toBe(widthBefore + 20));
-    expect(relativeX(canvas, moved)).toBe(stored[moved]!.x);
-    expect(screen.getByRole('button', { name: 'Reset layout' })).toBeEnabled();
-  });
-
-  it('[spec:canvas-view#S15] keeps dragged positions and the viewport across a pushed update, fitting the view only once', async () => {
-    localStorage.setItem(POSITIONS, JSON.stringify({ 'span:s1:b': { x: 700, y: 400 } }));
-    const user = userEvent.setup();
-    const { push } = renderCanvas();
-    await openCanvas(user);
-    const canvas = screen.getByRole('region', { name: 'Canvas' });
-    await within(canvas).findByText('Cart screen');
-    const viewport = () => canvas.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const fitted = viewport();
-    expect(relativeX(canvas, 'span:s1:b')).toBe(700);
-
-    const graph = sampleGraph();
-    push({ ok: true, graph: { ...graph, nodes: graph.nodes.map((each) => (each.id === 'span:s1:b' ? { ...each, description: 'Cart screen v2' } : each)) } });
-    expect(await within(canvas).findByText('Cart screen v2')).toBeInTheDocument();
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(viewport()).toBe(fitted);
-    expect(relativeX(canvas, 'span:s1:b')).toBe(700);
-  });
-
   it('[spec:canvas-view#S3] says when a session trace could not be read', async () => {
     const user = userEvent.setup();
     const graph = sampleGraph();
@@ -494,13 +467,12 @@ describe('Canvas view', () => {
     expect(canvas).toContainElement(toolbar);
     expect(toolbar).toHaveAttribute('aria-orientation', 'vertical');
     expect(toolbar.closest('.react-flow__panel')).toHaveClass('top', 'left');
-    for (const name of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide finished older than 1 day', 'Outline', 'Full screen', 'Reset layout']) {
+    for (const name of ['Fit view', 'Zoom in', 'Zoom out', 'Focus', 'Token heatmap', 'Hide finished older than 1 day', 'Outline', 'Full screen']) {
       const button = within(toolbar).getByRole('button', { name });
       expect(button).toHaveClass('nodrag', 'nopan');
       expect(button).not.toHaveTextContent(name);
     }
     expect(within(toolbar).getByRole('button', { name: 'Focus' })).toHaveAttribute('aria-disabled', 'true');
-    expect(within(toolbar).getByRole('button', { name: 'Reset layout' })).toHaveAttribute('aria-disabled', 'true');
 
     await user.click(within(toolbar).getByRole('button', { name: 'Show: Everything' }));
     const levels = await screen.findAllByRole('menuitemradio');
@@ -524,7 +496,6 @@ describe('Canvas view', () => {
       ['Hide finished older than 1 day', 'Hiding ended sessions and finished turns older than 1 day'],
       ['Outline', 'Outline: the canvas as a keyboard-navigable list'],
       ['Full screen', 'Full screen'],
-      ['Reset layout', 'Reset layout: put every moved node back'],
     ];
     for (const [name, hint] of hints) {
       const button = within(toolbar).getByRole('button', { name });
@@ -542,9 +513,6 @@ describe('Canvas view', () => {
     expect(focus).toHaveAttribute('aria-pressed', 'false');
     act(() => focus.blur());
     await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
-
-    await user.hover(within(toolbar).getByRole('button', { name: 'Reset layout' }));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Reset layout: put every moved node back');
   });
 
   it('hides a session that ended more than a day ago, and the toolbar toggle brings it back', async () => {
@@ -597,18 +565,18 @@ describe('Canvas view', () => {
     expect(button('Zoom in')).toHaveFocus();
     expect(tabStops()).toEqual([button('Zoom in')]);
     await user.keyboard('{End}');
-    expect(button('Reset layout')).toHaveFocus();
+    expect(button('Full screen')).toHaveFocus();
     await user.keyboard('{ArrowDown}');
     expect(button('Fit view')).toHaveFocus();
     await user.keyboard('{ArrowUp}');
-    expect(button('Reset layout')).toHaveFocus();
-    await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}');
+    expect(button('Full screen')).toHaveFocus();
+    await user.keyboard('{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}');
     expect(button('Focus')).toHaveFocus();
     await user.keyboard('{Home}');
     expect(button('Fit view')).toHaveFocus();
 
     // Tab leaves the toolbar from wherever it is, and comes back to the button it left.
-    await user.keyboard('{End}{ArrowUp}');
+    await user.keyboard('{End}');
     expect(button('Full screen')).toHaveFocus();
     await user.tab();
     expect(toolbar).not.toContainElement(document.activeElement as HTMLElement);
@@ -842,14 +810,190 @@ describe('Canvas view', () => {
   });
 });
 
-describe('canvasPositions', () => {
-  it('treats a stored __proto__ key as data, never as the prototype', () => {
-    localStorage.setItem('devteam.canvas.positions.v1:p', '{"__proto__": {"x": 1, "y": 2}, "n": {"x": 3, "y": 4}}');
-    const loaded = loadPositions('p');
-    expect(Object.keys(loaded)).toEqual(['n']);
-    expect(Object.getPrototypeOf(loaded)).toBeNull();
-    expect(Object.keys(savePosition('p', '__proto__', { x: 5, y: 6 }))).toEqual(['n']);
-    expect(({} as Record<string, unknown>)['x']).toBeUndefined();
-    localStorage.clear();
+/** Opens the canvas and leaves the outline as it starts, collapsed. */
+async function openCanvasCollapsed(user: ReturnType<typeof userEvent.setup>) {
+  const list = await screen.findByRole('list', { name: 'Projects with tasks' });
+  await user.click(within(list).getByText('storefront').closest('button')!);
+  const view = await screen.findByRole('group', { name: 'View' });
+  await user.click(within(view).getByRole('button', { name: 'Canvas' }));
+  await screen.findByRole('toolbar', { name: 'Canvas controls' });
+  return screen.getByRole('tree', { name: 'Canvas outline' });
+}
+
+const expandable = (tree: HTMLElement) => within(tree).queryAllByRole('treeitem').filter((item) => item.hasAttribute('aria-expanded'));
+
+describe('Canvas view — locked layout', () => {
+  it('[spec:canvas-view#S10] offers no Reset layout control', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const toolbar = await openCanvas(user);
+
+    expect(screen.queryByRole('button', { name: /reset layout/i })).not.toBeInTheDocument();
+    expect(within(toolbar).getAllByRole('button').length).toBeGreaterThan(0);
+  });
+
+  it('[spec:canvas-view#S10] draws nodes and session frames that cannot be dragged', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    await openCanvas(user);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    await within(canvas).findByText('Cart screen');
+
+    const nodes = canvas.querySelectorAll('.react-flow__node');
+    expect(nodes.length).toBeGreaterThan(0);
+    // Agents stay selectable (the control exists), yet nothing, frames included, is draggable.
+    expect(canvas.querySelectorAll('.react-flow__node.selectable').length).toBeGreaterThan(0);
+    for (const node of nodes) expect(node).not.toHaveClass('draggable');
+  });
+});
+
+describe('Canvas view — collapsed outline', () => {
+  it('[spec:canvas-view#S25] starts with every item that has children collapsed', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+
+    const items = expandable(tree);
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) expect(item).toHaveAttribute('aria-expanded', 'false');
+    expect(within(tree).queryByRole('treeitem', { name: 'backend-developer: Build the cart API' })).not.toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S25] Expand all opens every item and Collapse all closes them again', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+    for (const item of expandable(tree)) expect(item).toHaveAttribute('aria-expanded', 'true');
+    expect(within(tree).getByRole('treeitem', { name: 'code-reviewer: Review the API' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
+    for (const item of expandable(tree)) expect(item).toHaveAttribute('aria-expanded', 'false');
+    expect(within(tree).queryByRole('treeitem', { name: 'code-reviewer: Review the API' })).not.toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S25] a single row still toggles after Expand all, leaving the others open', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+
+    const session = within(tree).getByRole('treeitem', { name: /Session: Cart rework/ });
+    await user.click(session);
+    await user.keyboard('{ArrowLeft}');
+
+    expect(session).toHaveAttribute('aria-expanded', 'false');
+    expect(within(tree).getByRole('treeitem', { name: /Session: Old session/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('[spec:canvas-view#S25] items arriving in a live update follow the last expand or collapse choice', async () => {
+    const user = userEvent.setup();
+    const { push } = renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+    const withNewSession = (): TaskGraphResult => {
+      const graph = sampleGraph();
+      return {
+        ok: true,
+        graph: {
+          ...graph,
+          groups: [...graph.groups, graphGroup({ id: 'session:s3', kind: 'session', label: 'Late session', provider: 'claude', status: 'active', started_at: NOW - 100 })],
+          nodes: [...graph.nodes, graphNode({ id: 'main:s3', kind: 'main', group: 'session:s3', label: 'Late main', status: 'running' }), graphNode({ id: 'span:s3:x', group: 'session:s3', agent: 'qa-specialist', description: 'Late check' })],
+          edges: [...graph.edges, spawn('main:s3', 'span:s3:x')],
+        },
+      };
+    };
+
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+    push(withNewSession());
+    expect(await within(tree).findByRole('treeitem', { name: /Session: Late session/ })).toHaveAttribute('aria-expanded', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'Collapse all' }));
+    expect(within(tree).getByRole('treeitem', { name: /Session: Late session/ })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('[spec:canvas-view#S25] shows the outline row of a node selected on the canvas, with its ancestors open', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    expect(within(tree).queryByRole('treeitem', { name: 'code-reviewer: Review the API' })).not.toBeInTheDocument();
+
+    fireEvent.click((await within(canvas).findByText('Review the API')).closest('[data-status]')!);
+
+    const row = await within(tree).findByRole('treeitem', { name: 'code-reviewer: Review the API' });
+    expect(row).toHaveAttribute('aria-selected', 'true');
+    expect(within(tree).getByRole('treeitem', { name: /Session: Cart rework/ })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('[spec:canvas-view#S25] search reveals matches while the outline is collapsed and collapses again when cleared', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+    const search = screen.getByRole('textbox', { name: 'Search canvas hierarchy' });
+
+    await user.type(search, 'Review the API');
+    expect(within(tree).getByRole('treeitem', { name: 'code-reviewer: Review the API' })).toBeInTheDocument();
+
+    await user.clear(search);
+    expect(within(tree).queryByRole('treeitem', { name: 'code-reviewer: Review the API' })).not.toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S25] names Expand all and Collapse all and explains each in a tooltip', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    await openCanvasCollapsed(user);
+
+    for (const name of ['Expand all', 'Collapse all']) {
+      const button = screen.getByRole('button', { name });
+      expect(button).toHaveTextContent('');
+      act(() => button.focus());
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(name);
+      act(() => button.blur());
+      await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+    }
+  });
+});
+
+describe('Canvas view — models table', () => {
+  const entry = (model: string, usd: string | null, extra: Record<string, unknown> = {}) => ({
+    provider: 'anthropic',
+    model,
+    known_usd: usd,
+    state: usd === null ? ('unknown' as const) : ('known' as const),
+    priced_tokens: usd === null ? null : 1000,
+    total_tokens: 1000,
+    basis: 'snapshot' as const,
+    source: 'fixture',
+    as_of: '2026-12-02',
+    ...extra,
+  });
+
+  it('[spec:canvas-view#S26] shows the per-model table in the details panel when the node has model costs', async () => {
+    const graph = sampleGraph();
+    const nodes = graph.nodes.map((node) => (node.id === 'span:s1:a' ? { ...node, model_costs: [entry('opus-5', '1.5', { calls: 3 })] } : node));
+    const user = userEvent.setup();
+    renderCanvas({ ok: true, graph: { ...graph, nodes } });
+    const tree = await openCanvasCollapsed(user);
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+
+    await user.click(within(tree).getByRole('treeitem', { name: 'backend-developer: Build the cart API' }));
+    const detail = await screen.findByRole('complementary', { name: 'backend-developer' });
+
+    const table = within(detail).getByRole('table');
+    expect(within(table).getAllByRole('columnheader').map((cell) => cell.textContent)).toEqual(['Model', 'Calls', 'Tokens', 'List-rate']);
+    expect(within(table).getByText('anthropic/opus-5')).toBeInTheDocument();
+  });
+
+  it('[spec:canvas-view#S26] shows no table for a node without model costs', async () => {
+    const user = userEvent.setup();
+    renderCanvas();
+    const tree = await openCanvasCollapsed(user);
+    await user.click(screen.getByRole('button', { name: 'Expand all' }));
+
+    await user.click(within(tree).getByRole('treeitem', { name: 'backend-developer: Build the cart API' }));
+    const detail = await screen.findByRole('complementary', { name: 'backend-developer' });
+
+    expect(within(detail).queryByRole('table')).not.toBeInTheDocument();
   });
 });

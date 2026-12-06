@@ -3328,7 +3328,10 @@ function asModelCosts(raw: unknown): ModelCost[] {
     const cost = asCost(value);
     const provider = boundedString(value['provider'], 64);
     const model = boundedString(value['model'], 128);
-    return cost === undefined || provider === null || model === null ? [] : [{ ...cost, provider, model }];
+    if (cost === undefined || provider === null || model === null) return [];
+    const calls = value['calls'];
+    const valid = typeof calls === 'number' && Number.isInteger(calls) && calls >= 0;
+    return [{ ...cost, provider, model, calls: valid ? calls : undefined }];
   });
 }
 

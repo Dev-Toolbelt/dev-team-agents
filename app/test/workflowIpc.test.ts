@@ -12,10 +12,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliContext } from '../src/cli/operations.js';
-import { WORKFLOW_INPUT_LIMITS, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
+import { WORKFLOW_INPUT_LIMITS, type ToolRequest, type WorkflowInputChoice, type WorkflowRequest } from '../src/shared/api.js';
 import {
   artifactPathProblem,
   createWorkflowHandlers,
+  parseToolRequest,
   parseWorkflowRequest,
   type OpenDialogOptions,
   type SaveDialogOptions,
@@ -77,12 +78,14 @@ function harness(
     mode?: string;
     record?: boolean;
     picks?: string[][];
+    /** The folder dialog's answer; the empty string cancels it. */
     folder?: string;
     thumbnail?: (path: string, size: number) => Promise<string | null>;
     env?: Record<string, string>;
     /** What the save dialog answers; the default cancels. */
     saveTo?: string;
     now?: () => number;
+    runFolderLimit?: number;
     /** What `shell.openPath` answers: an error text, empty on success. */
     systemAnswer?: string;
   } = {},
@@ -116,10 +119,11 @@ function harness(
     supervisor,
     showOpenDialog: (dialogOptions) => {
       calls.dialogs.push(dialogOptions);
-      const next = dialogOptions.properties.includes('openDirectory') ? [options.folder ?? project] : (picks.shift() ?? []);
+      const next = dialogOptions.properties.includes('openDirectory') ? (options.folder === '' ? [] : [options.folder ?? project]) : (picks.shift() ?? []);
       return Promise.resolve({ canceled: next.length === 0, filePaths: next });
     },
     ...(options.now !== undefined ? { now: options.now } : {}),
+    ...(options.runFolderLimit !== undefined ? { runFolderLimit: options.runFolderLimit } : {}),
     showSaveDialog: (saveOptions) => {
       calls.saves.push(saveOptions);
       return Promise.resolve(options.saveTo === undefined ? { canceled: true } : { canceled: false, filePath: options.saveTo });
@@ -150,7 +154,7 @@ function harness(
           .filter(Boolean)
           .map((line) => JSON.parse(line) as string[])
       : [];
-  return { handlers, calls, supervisor, gated, argvs };
+  return { handlers, calls, supervisor, gated, argvs, ctx };
 }
 
 const request = (overrides: Partial<WorkflowRequest> = {}): WorkflowRequest => ({
@@ -260,6 +264,16 @@ describe.skipIf(skip)('a folder main never handed out', () => {
       ok: false,
       kind: 'refused',
     });
+  });
+
+  it('accepts a bound project by its id, resolved from the CLI list, and refuses an unknown id', async () => {
+    const { handlers } = harness();
+    expect(await handlers.workflowDetect(project)).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.offerWorkflowProject('nope')).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.offerWorkflowProject(5)).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.offerWorkflowProject('bound-1')).toMatchObject({ ok: true, data: { path: project } });
+    // Accepted now: the fake CLI has no `detect`, so it fails there rather than being refused by main.
+    expect(await handlers.workflowDetect(project)).not.toMatchObject({ kind: 'refused' });
   });
 
   it('lets the folder picker create a folder', async () => {
@@ -1122,5 +1136,493 @@ describe.skipIf(skip)('input thumbnails', () => {
     expect(await gone.handlers.workflowInputPreview(gone.id)).toEqual({
       ok: false,
     });
+  });
+});
+
+const toolRequest = (overrides: Partial<ToolRequest> = {}): ToolRequest => ({
+  workflow: 'logo-kit',
+  destination: 'project',
+  path: project,
+  provider: 'claude',
+  inputs: {},
+  options: {},
+  ...overrides,
+});
+
+describe('the tool request shape (ADR-0092)', () => {
+  it('carries no repository, visibility or mode, whatever the renderer sent', () => {
+    expect(parseToolRequest({ ...toolRequest(), repository: 'acme/x', visibility: 'public', mode: 'link', inputs: { 'logo-reference': ['a', 'a'] } })).toEqual(
+      toolRequest({ inputs: { 'logo-reference': ['a'] } }),
+    );
+  });
+
+  it('leaves the provider out only on a preflight, and refuses the rest like a workflow request', () => {
+    expect(parseToolRequest({ ...toolRequest(), provider: null }, true)).toEqual({ ...toolRequest(), provider: null });
+    for (const bad of [null, 'x', { ...toolRequest(), workflow: '--x' }, { ...toolRequest(), path: 5 }, { ...toolRequest(), destination: 'elsewhere' }, { ...toolRequest(), destination: undefined }, { ...toolRequest(), provider: null }, { ...toolRequest(), inputs: [] }, { ...toolRequest(), options: { a: '--x' } }]) {
+      expect(typeof parseToolRequest(bad), JSON.stringify(bad)).toBe('string');
+    }
+  });
+});
+
+describe('the standalone tool request', () => {
+  it('reads no path for standalone, whatever the renderer sent', () => {
+    const standalone = { ...toolRequest({ destination: 'standalone' }), path: '/etc' };
+    const parsed = parseToolRequest(standalone);
+    expect(parsed).toEqual({ workflow: 'logo-kit', destination: 'standalone', provider: 'claude', inputs: {}, options: {} });
+    expect(parsed).not.toHaveProperty('path');
+    expect(parseToolRequest({ ...standalone, path: undefined })).toMatchObject({ destination: 'standalone' });
+  });
+});
+
+describe.skipIf(skip)('standalone tools (ADR-0092)', () => {
+  it('lists the tools only for kind tool, and a plain list stays the project list', async () => {
+    const { handlers, argvs } = harness();
+    expect(await handlers.workflowList('tool')).toMatchObject({ ok: true, data: { workflows: [{ name: 'logo-kit', kind: 'tool' }] } });
+    expect(await handlers.workflowList()).toMatchObject({ ok: true, data: { workflows: [{ name: 'static-site', kind: 'project' }] } });
+    expect(await handlers.workflowList('project')).toMatchObject({ ok: true });
+    expect(await handlers.workflowList('nope')).toMatchObject({ ok: false, kind: 'refused' });
+    expect((await argvs()).map((argv) => argv.join(' '))).toEqual(['workflow list --kind tool', 'workflow list', 'workflow list']);
+  });
+
+  it('refuses a name that is not in the tool list, fetching the list once, and spawns no run', async () => {
+    const { handlers, argvs, gated } = harness();
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.toolStart(toolRequest({ workflow: 'static-site' }))).toMatchObject({ started: false });
+    expect(await handlers.toolPreflight(toolRequest({ workflow: 'static-site' }))).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.toolStart(toolRequest({ workflow: 'unknown-tool' }))).toMatchObject({ started: false });
+    const all = await argvs();
+    expect(all.filter((argv) => argv[1] === 'list')).toEqual([['workflow', 'list', '--kind', 'tool']]);
+    expect(all.some((argv) => argv[1] === 'run' || argv[1] === 'preflight')).toBe(false);
+    expect(gated).not.toHaveBeenCalled();
+  });
+
+  it('refuses a folder the picker never handed out', async () => {
+    const { handlers, argvs } = harness();
+    expect(await handlers.toolStart(toolRequest())).toMatchObject({ started: false, message: expect.stringContaining('never offered') });
+    expect(await handlers.toolPreflight(toolRequest())).toMatchObject({ ok: false, message: expect.stringContaining('never offered') });
+    expect(await argvs()).toEqual([]);
+  });
+
+  it('builds preflight and run argv without repo, visibility or mode, with the chosen file as an input', async () => {
+    await writeFile(join(root, 'mark.png'), 'png');
+    const { handlers, argvs, supervisor } = harness({ mode: 'complete', picks: [[join(root, 'mark.png')]] });
+    await handlers.chooseWorkflowFolder();
+    const picked = await chosen(handlers.chooseWorkflowInputs('logo-kit', 'logo-reference'));
+    const input = toolRequest({ inputs: { 'logo-reference': picked.files.map((file) => file.id) }, options: { profile: 'max' } });
+    expect(await handlers.toolPreflight(input)).toMatchObject({ ok: true });
+    expect(await handlers.toolStart(input)).toMatchObject({ started: true });
+    await vi.waitFor(async () => expect((await argvs()).some((argv) => argv[1] === 'run')).toBe(true));
+    const all = await argvs();
+    const preflight = all.find((argv) => argv[1] === 'preflight')!;
+    const runArgv = all.find((argv) => argv[1] === 'run')!;
+    const expected = ['logo-kit', '--path', project, '--provider', 'claude', '--input', `logo-reference=${join(root, 'mark.png')}`, '--option', 'profile=max'];
+    expect(preflight).toEqual(['workflow', 'preflight', ...expected]);
+    expect(runArgv).toEqual(['workflow', 'run', ...expected]);
+    for (const argv of [preflight, runArgv]) for (const flag of ['--repo', '--visibility', '--mode']) expect(argv).not.toContain(flag);
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+  });
+
+  it('puts the written paths of a tool run on the snapshot, and none on a project run', async () => {
+    const { handlers, supervisor } = harness({ mode: 'complete' });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.toolStart(toolRequest())).toMatchObject({ started: true });
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+    expect(await handlers.workflowSnapshot(project)).toMatchObject({
+      workflow: 'logo-kit',
+      end: { reason: 'completed', written: ['docs/brand/logo.svg', 'docs/brand/palette.md'] },
+    });
+    expect(await handlers.workflowStart(request())).toMatchObject({ started: true });
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.workflow).toBe('static-site'));
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.state).toBe('ended'));
+    expect((await handlers.workflowSnapshot(project))?.end).not.toHaveProperty('written');
+  });
+
+  it('chooses and previews a tool input through the tool list', async () => {
+    await writeFile(join(root, 'mark.png'), 'png');
+    const { handlers } = harness({ picks: [[join(root, 'mark.png')]] });
+    const picked = await chosen(handlers.chooseWorkflowInputs('logo-kit', 'logo-reference'));
+    expect(picked.files).toHaveLength(1);
+    expect(await handlers.workflowInputPreview(picked.files[0]!.id)).toMatchObject({ ok: true });
+    expect(await handlers.chooseWorkflowInputs('logo-kit', 'briefing')).toMatchObject({ chosen: false });
+  });
+
+  it('forwards --workflow to status, artifact and export, and validates it before argv', async () => {
+    const { handlers, argvs } = harness({ saveTo: join(root, 'out.png') });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.workflowStatus(project, 'logo-kit')).toMatchObject({ ok: true });
+    expect(await handlers.workflowArtifact(project, 'brief', 'logo-kit')).toMatchObject({ ok: true });
+    expect(await handlers.saveWorkflowArtifactFile(project, 'brief', 'kit', 'logo.png', 'logo-kit')).toMatchObject({ saved: true });
+    const all = await argvs();
+    expect(all.find((argv) => argv[1] === 'status')).toEqual(['workflow', 'status', '--path', project, '--workflow', 'logo-kit']);
+    expect(all.filter((argv) => argv[1] === 'artifact').every((argv) => argv.slice(-2).join(' ') === '--workflow logo-kit')).toBe(true);
+    expect(all.find((argv) => argv[1] === 'export')!.slice(-2)).toEqual(['--workflow', 'logo-kit']);
+    // Absent, the call is unchanged.
+    await handlers.workflowStatus(project);
+    expect((await argvs()).at(-1)).toEqual(['workflow', 'status', '--path', project]);
+    const before = (await argvs()).length;
+    for (const bad of ['--x', 'Logo Kit', 'a/b', 5, '']) {
+      expect(await handlers.workflowStatus(project, bad)).toMatchObject({ ok: false, kind: 'refused' });
+      expect(await handlers.workflowArtifact(project, 'brief', bad)).toMatchObject({ ok: false, kind: 'refused' });
+      expect(await handlers.revealWorkflowArtifact(project, 'brief', 'brief', bad)).toMatchObject({ ok: false });
+      expect(await handlers.copyWorkflowArtifact(project, 'brief', 'brief', bad)).toMatchObject({ ok: false });
+      expect(await handlers.workflowArtifactPreview(project, 'brief', 'kit', 'logo.png', bad)).toMatchObject({ ok: false });
+      expect(await handlers.saveWorkflowArtifactFile(project, 'brief', 'kit', 'logo.png', bad)).toMatchObject({ saved: false });
+    }
+    expect((await argvs()).length).toBe(before);
+  });
+});
+
+describe.skipIf(skip)('a project offered to tools only (ADR-0092)', () => {
+  it('opens the tool channels for the project and leaves every project-workflow channel closed', async () => {
+    const { handlers, argvs } = harness({ mode: 'complete' });
+    expect(await handlers.offerWorkflowProject('bound-1')).toMatchObject({ ok: true, data: { path: project } });
+    expect(await handlers.workflowStart(request())).toMatchObject({ started: false, message: expect.stringContaining('never offered') });
+    expect(await handlers.workflowPreflight(request())).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.workflowResume(project)).toMatchObject({ started: false });
+    expect(await handlers.workflowStatus(project)).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.workflowArtifact(project, 'brief')).toMatchObject({ ok: false, kind: 'refused' });
+    expect(await handlers.saveWorkflowArtifactZip(project, 'brief', 'kit')).toMatchObject({ saved: false });
+    expect((await argvs()).some((argv) => ['run', 'status', 'artifact', 'export'].includes(argv[1] ?? ''))).toBe(false);
+    expect(await handlers.toolPreflight(toolRequest())).toMatchObject({ ok: true });
+    expect(await handlers.toolStart(toolRequest())).toMatchObject({ started: true });
+    // Once a tool ran there, the calls on that run accept the folder.
+    expect(await handlers.workflowStatus(project, 'logo-kit')).toMatchObject({ ok: true });
+  });
+});
+
+describe.skipIf(skip)('standalone tool runs (ADR-0092)', () => {
+  let runFolder: string;
+  beforeEach(async () => {
+    runFolder = join(root, 'tool-outputs', 'logo-kit', '20261205-100000-ab12');
+    await mkdir(runFolder, { recursive: true });
+  });
+  const standalone = (overrides: Partial<ToolRequest> = {}): ToolRequest => toolRequest({ destination: 'standalone', ...overrides });
+  const start = async (mode = 'complete', extra: Record<string, string> = {}) => {
+    const h = harness({ mode, env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder, ...extra }, saveTo: join(root, 'results.zip') });
+    const answer = await h.handlers.toolStart(standalone());
+    return { ...h, answer };
+  };
+
+  it('preflights and starts with --standalone and no path, and answers with the folder the run line named', async () => {
+    const { handlers, argvs, supervisor } = harness({ mode: 'complete', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder } });
+    expect(await handlers.toolPreflight(standalone({ path: '/never/read' }))).toMatchObject({ ok: true });
+    const answer = await handlers.toolStart(standalone({ path: '/never/read' }));
+    expect(answer).toMatchObject({ started: true, snapshot: { projectPath: runFolder, workflow: 'logo-kit', destination: 'standalone' } });
+    const all = await argvs();
+    expect(all.find((argv) => argv[1] === 'preflight')).toEqual(['workflow', 'preflight', 'logo-kit', '--standalone', '--provider', 'claude']);
+    expect(all.find((argv) => argv[1] === 'run')).toEqual(['workflow', 'run', 'logo-kit', '--standalone', '--provider', 'claude']);
+    expect(JSON.stringify(all)).not.toContain('/never/read');
+    await vi.waitFor(() => expect(supervisor.snapshot(runFolder)?.state).toBe('ended'));
+    expect(await handlers.workflowSnapshot(runFolder)).toMatchObject({ end: { reason: 'completed', written: ['docs/brand/logo.svg', 'docs/brand/palette.md'] } });
+  });
+
+  it('is a refusal with the CLI message when the CLI exits before its run line, and records no folder', async () => {
+    const { handlers, answer } = await start('refuse');
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('no AI tool was chosen') });
+    expect(await handlers.workflowSnapshot(runFolder)).toBeNull();
+    expect(await handlers.revealToolFolder(runFolder)).toMatchObject({ ok: false });
+  });
+
+  it('gives two standalone runs two folders that proceed in parallel', async () => {
+    const second = join(root, 'tool-outputs', 'logo-kit', '20261205-100001-cd34');
+    await mkdir(second, { recursive: true });
+    const first = harness({ mode: 'wait', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder } });
+    expect(await first.handlers.toolStart(standalone())).toMatchObject({ started: true });
+    const other = await first.handlers.toolStart(standalone());
+    // The same fake names the same folder, which the supervisor holds once: the second is refused, not merged.
+    expect(other).toMatchObject({ started: false });
+    expect(first.supervisor.isRunning(runFolder)).toBe(true);
+    first.supervisor.stopAll();
+    await vi.waitFor(() => expect(first.supervisor.snapshot(runFolder)?.state).toBe('ended'));
+    expect(second).not.toBe(runFolder);
+  });
+
+  it('refuses every call on a path it did not record, without spawning anything', async () => {
+    const { handlers, argvs, calls } = await start();
+    const before = (await argvs()).length;
+    const unrecorded = join(root, 'tool-outputs', 'logo-kit', 'other');
+    for (const path of [unrecorded, project, '', 5, runFolder + '/..']) {
+      expect(await handlers.saveToolResults(path, 'logo-kit')).toMatchObject({ saved: false, cancelled: false });
+      expect(await handlers.revealToolFolder(path)).toMatchObject({ ok: false });
+      expect(await handlers.workflowArtifact(path, 'logo-kit')).toMatchObject({ ok: false, kind: 'refused' });
+      expect(await handlers.workflowStatus(path, 'logo-kit')).toMatchObject({ ok: false, kind: 'refused' });
+      expect(await handlers.revealWorkflowArtifact(path, 'logo-kit', 'kit', 'logo-kit')).toMatchObject({ ok: false });
+      expect(await handlers.workflowResume(path)).toMatchObject({ started: false });
+    }
+    expect((await argvs()).length).toBe(before);
+    expect(calls.saves).toEqual([]);
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it('accepts the recorded run folder for artifact reads, with --workflow', async () => {
+    const { handlers, argvs } = await start();
+    expect(await handlers.workflowArtifact(runFolder, 'logo-kit', 'logo-kit')).toMatchObject({ ok: true });
+    expect((await argvs()).filter((argv) => argv[1] === 'artifact').at(-1)).toEqual(['workflow', 'artifact', 'logo-kit', '--path', runFolder, '--workflow', 'logo-kit']);
+  });
+
+  it('[spec:app-tools#S16] saves as a zip: the dialog starts from the Downloads name, and the CLI is handed the chosen file', async () => {
+    const { handlers, argvs, calls } = await start();
+    expect(await handlers.saveToolResults(runFolder, 'logo-kit')).toEqual({ saved: true });
+    expect(calls.saves).toHaveLength(1);
+    expect(calls.saves[0]).toMatchObject({ defaultName: 'logo-kit-20261205-100000-ab12.zip' });
+    const exported = (await argvs()).find((argv) => argv[1] === 'export')!;
+    expect(exported).toEqual(['workflow', 'export', '--written', '--to', join(root, 'results.zip'), '--overwrite', '--path', runFolder, '--workflow', 'logo-kit']);
+  });
+
+  it('reports a cancelled dialog as cancelled, runs no export, and refuses a wrong tool name', async () => {
+    const h = harness({ mode: 'complete', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder } });
+    expect(await h.handlers.toolStart(standalone())).toMatchObject({ started: true });
+    expect(await h.handlers.saveToolResults(runFolder, 'logo-kit')).toEqual({ saved: false, cancelled: true });
+    expect(await h.handlers.saveToolResults(runFolder, 'seo-guide')).toMatchObject({ saved: false, cancelled: false });
+    expect((await h.argvs()).some((argv) => argv[1] === 'export')).toBe(false);
+  });
+
+  it('says so when the CLI refuses the export', async () => {
+    const { handlers } = await start('complete', { FAKE_WORKFLOW_EXPORT_FAIL: 'a folder of that name exists' });
+    expect(await handlers.saveToolResults(runFolder, 'logo-kit')).toMatchObject({ saved: false, cancelled: false, message: expect.stringContaining('exists') });
+  });
+
+  it('reveals the recorded run folder by its real path', async () => {
+    const { handlers, calls } = await start();
+    expect(await handlers.revealToolFolder(runFolder)).toEqual({ ok: true });
+    expect(calls.revealed).toEqual([await realpath(runFolder)]);
+  });
+
+  it('[spec:app-tools#S20] never resumes a tool run from the app: a run folder is refused and no --resume is spawned', async () => {
+    const { handlers, argvs, supervisor } = await start('complete', { FAKE_WORKFLOW_RECORD: '1' });
+    await vi.waitFor(() => expect(supervisor.snapshot(runFolder)?.state).toBe('ended'));
+    expect(await handlers.workflowResume(runFolder)).toMatchObject({ started: false });
+    const all = await argvs();
+    expect(all.filter((argv) => argv[1] === 'run')).toHaveLength(1);
+    expect(all.some((argv) => argv.includes('--resume'))).toBe(false);
+  });
+
+  it('stops a run line that names another destination, and records and forwards nothing', async () => {
+    const { handlers, supervisor } = await start('complete', { FAKE_WORKFLOW_RUN_DESTINATION: 'project' });
+    const answer = await handlers.toolStart(standalone());
+    expect(answer).toMatchObject({ started: false, message: expect.stringContaining('did not start as asked') });
+    expect(supervisor.snapshot(runFolder)).toBeNull();
+    expect(supervisor.anyRunning()).toBe(false);
+    expect(await handlers.revealToolFolder(runFolder)).toMatchObject({ ok: false });
+  });
+
+  it('stops a run line whose folder is not under tool-outputs/<tool>/', async () => {
+    for (const folder of [join(root, 'elsewhere', 'run'), join(root, 'tool-outputs', 'seo-guide', 'run'), join(root, 'tool-outputs', 'logo-kit')]) {
+      const h = harness({ mode: 'complete', env: { FAKE_WORKFLOW_RUN_FOLDER: folder } });
+      expect(await h.handlers.toolStart(standalone()), folder).toMatchObject({ started: false, message: expect.stringContaining('did not start as asked') });
+      expect(h.supervisor.snapshot(folder)).toBeNull();
+    }
+  });
+
+  it('refuses a second run whose line names a folder that is still running, and keeps the first', async () => {
+    const h = harness({ mode: 'wait', env: { FAKE_WORKFLOW_RUN_FOLDER: runFolder } });
+    expect(await h.handlers.toolStart(standalone())).toMatchObject({ started: true });
+    expect(await h.handlers.toolStart(standalone())).toMatchObject({ started: false, message: expect.stringContaining('already has a run') });
+    expect(h.supervisor.isRunning(runFolder)).toBe(true);
+    h.supervisor.stopAll();
+    await vi.waitFor(() => expect(h.supervisor.snapshot(runFolder)?.state).toBe('ended'));
+  });
+
+  it('forgets only ended run folders past the limit, never a running one', async () => {
+    const folderOf = (name: string): string => join(root, 'tool-outputs', 'logo-kit', name);
+    for (const name of ['a', 'b', 'c']) await mkdir(folderOf(name), { recursive: true });
+    const h = harness({ mode: 'wait', runFolderLimit: 2, env: { FAKE_WORKFLOW_RUN_FOLDER: folderOf('a') } });
+    expect(await h.handlers.toolStart(standalone())).toMatchObject({ started: true });
+    const env = h.ctx.env as Record<string, string>;
+    env.FAKE_WORKFLOW_MODE = 'complete';
+    env.FAKE_WORKFLOW_RUN_FOLDER = folderOf('b');
+    expect(await h.handlers.toolStart(standalone())).toMatchObject({ started: true });
+    await vi.waitFor(() => expect(h.supervisor.snapshot(folderOf('b'))?.state).toBe('ended'));
+    env.FAKE_WORKFLOW_RUN_FOLDER = folderOf('c');
+    expect(await h.handlers.toolStart(standalone())).toMatchObject({ started: true });
+    // `a` still runs and `c` is the newest: the ended `b` is the one forgotten.
+    expect(await h.handlers.revealToolFolder(folderOf('a'))).toEqual({ ok: true });
+    expect(await h.handlers.revealToolFolder(folderOf('c'))).toEqual({ ok: true });
+    expect(await h.handlers.revealToolFolder(folderOf('b'))).toMatchObject({ ok: false });
+    h.supervisor.stopAll();
+  });
+
+  it('marks a project tool run as destination project', async () => {
+    const { handlers, supervisor } = harness({ mode: 'complete' });
+    await handlers.chooseWorkflowFolder();
+    expect(await handlers.toolStart(toolRequest())).toMatchObject({ started: true });
+    await vi.waitFor(() => expect(supervisor.snapshot(project)?.destination).toBe('project'));
+  });
+});
+
+describe.skipIf(skip)('the files a project lists as its outputs (ADR-0094 § 5)', () => {
+  const item = (path: string) => ({ step: 'brief', key: path, title: path, path, type: 'file', kind: 'markdown', exists: true });
+  const listing = (...paths: string[]) => JSON.stringify({ groups: [{ workflow: 'static-site', kind: 'project', title: 'Static site', run_id: 'r1', finished_at: 1, items: paths.map(item) }], count: paths.length });
+  const outputs = (...paths: string[]) => harness({ env: { FAKE_WORKFLOW_FEATURES: 'outputs,history', FAKE_WORKFLOW_OUTPUTS: listing(...paths) } });
+
+  it('accepts nothing before the project was listed, even a path that exists', async () => {
+    const { handlers, calls } = outputs('docs/brief.md');
+    expect(await handlers.workflowOutputFile(project, 'docs/brief.md')).toMatchObject({ ok: false });
+    expect(await handlers.revealWorkflowOutput(project, 'docs/brief.md')).toMatchObject({ ok: false });
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it('serves a path workflowOutputs returned: registered for opening by id, shown in the preview window, revealed in the folder', async () => {
+    const { handlers, calls } = outputs('docs/logo.png', 'docs/page.html');
+    expect((await handlers.workflowOutputs(project)).ok).toBe(true);
+    const file = await handlers.workflowOutputFile(project, 'docs/logo.png');
+    expect(file).toMatchObject({ ok: true, name: 'logo.png' });
+    if (!file.ok) throw new Error('not registered');
+    expect(await handlers.openWorkflowOutput(file.id, 'preview')).toEqual({ ok: true });
+    expect(calls.previewed.map((entry) => entry.file)).toEqual([join(project, 'docs', 'logo.png')]);
+    expect(await handlers.revealWorkflowOutput(project, 'docs/page.html')).toEqual({ ok: true });
+    expect(calls.revealed).toEqual([join(project, 'docs', 'page.html')]);
+  });
+
+  it('refuses a path that workflowOutputs did not return, however it is spelled, and never reveals or opens it', async () => {
+    const { handlers, calls } = outputs('docs/brief.md');
+    await handlers.workflowOutputs(project);
+    for (const path of ['docs/run.sh', '../outside.md', join(root, 'outside.md'), 'docs/../docs/logo.png', 'docs/brief.md/../logo.png', '', 'docs/brief.md\0']) {
+      expect(await handlers.workflowOutputFile(project, path), path).toMatchObject({ ok: false });
+      expect(await handlers.revealWorkflowOutput(project, path), path).toMatchObject({ ok: false });
+      expect(await handlers.workflowOutputPreview(project, path), path).toEqual({ ok: false });
+    }
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it('refuses a listed path that resolves outside the project through a symlink, for every call', async () => {
+    const { handlers, calls } = outputs('docs/brief.md', 'docs/kit/escape.png');
+    await handlers.workflowOutputs(project);
+    expect(await handlers.workflowOutputFile(project, 'docs/kit/escape.png')).toMatchObject({ ok: false });
+    expect(await handlers.revealWorkflowOutput(project, 'docs/kit/escape.png')).toMatchObject({ ok: false });
+    expect(await handlers.workflowOutputPreview(project, 'docs/kit/escape.png')).toEqual({ ok: false });
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it('judges a file again when it is opened: a symlink swapped in after the id was handed out is refused', async () => {
+    const { handlers, calls } = outputs('docs/logo.png');
+    await handlers.workflowOutputs(project);
+    const file = await handlers.workflowOutputFile(project, 'docs/logo.png');
+    if (!file.ok) throw new Error('not registered');
+    await unlink(join(project, 'docs', 'logo.png'));
+    await symlink(join(root, 'outside.md'), join(project, 'docs', 'logo.png'));
+    expect(await handlers.openWorkflowOutput(file.id, 'preview')).toMatchObject({ ok: false });
+    expect(calls.previewed).toEqual([]);
+  });
+
+  it('forgets a path the next listing no longer returns, and refuses a project it never listed', async () => {
+    const first = outputs('docs/brief.md');
+    await first.handlers.workflowOutputs(project);
+    expect(await first.handlers.workflowOutputFile(join(root, 'other'), 'docs/brief.md')).toMatchObject({ ok: false });
+    expect(await first.handlers.workflowOutputs(join(root, 'other'))).toMatchObject({ ok: false });
+    expect(await first.handlers.workflowOutputs('relative/path')).toMatchObject({ ok: false });
+  });
+
+  it('refuses an unknown id or mode when opening', async () => {
+    const { handlers } = outputs('docs/brief.md');
+    await handlers.workflowOutputs(project);
+    expect(await handlers.openWorkflowOutput('nope', 'preview')).toMatchObject({ ok: false });
+    const file = await handlers.workflowOutputFile(project, 'docs/brief.md');
+    if (!file.ok) throw new Error('not registered');
+    expect(await handlers.openWorkflowOutput(file.id, 'exec')).toMatchObject({ ok: false });
+  });
+});
+
+describe.skipIf(skip)('the intake files of a run offered again (ADR-0094 § 6)', () => {
+  const runId = 'a'.repeat(16);
+  const inputsDir = 'docs/product/client-inputs';
+  const historyOf = () =>
+    JSON.stringify({
+      runs: [
+        {
+          run_id: runId, workflow: 'logo-kit', kind: 'tool', destination: 'project', path: project, project_id: 'bound-1', provider: 'claude', label: 'Logo',
+          origin: 'app', started_at: 1, finished_at: 2, status: 'completed', failed_step: null, waiting_on: null, stop_cause: null, written_count: 0,
+          resumable: false, folder_exists: true, workspace: false,
+        },
+      ],
+      next_cursor: null,
+      total: 1,
+      facets: { projects: [{ project_id: 'bound-1', path: project }], standalone: false },
+    });
+  const recordOf = (inputs: string[], dir: string | null = inputsDir) =>
+    JSON.stringify({
+      workflow: 'logo-kit', run_id: runId, provider: 'claude', repository: null, visibility: null, options: {}, steps: [], resumable: false,
+      inputs: { 'logo-reference': inputs },
+      ...(dir === null ? {} : { inputs_dir: dir }),
+    });
+  const offered = async (inputs: string[], dir: string | null = inputsDir) => {
+    const h = harness({
+      env: { FAKE_WORKFLOW_FEATURES: 'history,run-ref,outputs', FAKE_WORKFLOW_HISTORY: historyOf(), FAKE_WORKFLOW_STATUS_RUN: recordOf(inputs, dir) },
+    });
+    await h.handlers.workflowHistory({});
+    return h.handlers.workflowRunAgainInputs({ path: project, workflow: 'logo-kit', runId });
+  };
+  const missingAll = (answer: Awaited<ReturnType<typeof offered>>) => {
+    if (!answer.ok) throw new Error(answer.message);
+    expect(answer.files.length).toBeGreaterThan(0);
+    for (const file of answer.files) expect(file).toMatchObject({ id: null, missing: true });
+  };
+
+  beforeEach(async () => {
+    await mkdir(join(project, ...inputsDir.split('/')), { recursive: true });
+    await writeFile(join(project, ...inputsDir.split('/'), 'logo.png'), 'png');
+    await writeFile(join(root, 'outside.png'), 'x');
+  });
+
+  it('registers a copy under the directory the CLI names (the real docs layout), by its listed name', async () => {
+    const answer = await offered([`${inputsDir}/logo.png`]);
+    if (!answer.ok) throw new Error(answer.message);
+    expect(answer).toMatchObject({ destination: 'project', projectId: 'bound-1', provider: 'claude' });
+    expect(answer.files).toHaveLength(1);
+    expect(answer.files[0]).toMatchObject({ key: 'logo-reference', name: 'logo.png', missing: false });
+    expect(typeof answer.files[0]?.id).toBe('string');
+  });
+
+  it('offers no file when the CLI does not say where the copies are (an older CLI)', async () => {
+    missingAll(await offered([`${inputsDir}/logo.png`], null));
+  });
+
+  it('offers no file when the directory is absolute or leaves the run folder', async () => {
+    missingAll(await offered([`${inputsDir}/logo.png`], join(project, ...inputsDir.split('/'))));
+    missingAll(await offered([`${inputsDir}/logo.png`], '../'));
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses an intake directory that is a symlink, inside the folder or out of it', async () => {
+    await symlink(join(project, ...inputsDir.split('/')), join(project, 'docs', 'inside-link'));
+    missingAll(await offered(['docs/inside-link/logo.png'], 'docs/inside-link'));
+    await mkdir(join(root, 'elsewhere'), { recursive: true });
+    await writeFile(join(root, 'elsewhere', 'logo.png'), 'x');
+    await symlink(join(root, 'elsewhere'), join(project, 'docs', 'out-link'));
+    missingAll(await offered(['docs/out-link/logo.png'], 'docs/out-link'));
+  });
+
+  it('refuses an entry that climbs out of the directory with `..`, and an absolute one', async () => {
+    const answer = await offered([`${inputsDir}/../../../../outside.png`, join(project, ...inputsDir.split('/'), 'logo.png')]);
+    missingAll(answer);
+    if (answer.ok) expect(answer.files).toHaveLength(2);
+  });
+
+  it.skipIf(process.platform === 'win32')('judges an entry by where it resolves: a link out of the directory is missing', async () => {
+    await symlink(join(root, 'outside.png'), join(project, ...inputsDir.split('/'), 'sneaky.png'));
+    const answer = await offered([`${inputsDir}/sneaky.png`, `${inputsDir}/logo.png`]);
+    if (!answer.ok) throw new Error(answer.message);
+    expect(answer.files.map((file) => file.missing)).toEqual([true, false]);
+  });
+});
+
+describe.skipIf(skip)('what a request label and an output the CLI says is missing are held to', () => {
+  it('refuses a label with a bidi or separator character, as the CLI does', () => {
+    for (const bad of ['a\u202eb', 'a\u2066b', 'a\u200fb', 'a\u061cb', 'a\u2028b', 'a\u2029b', 'a\u0007b', 'a\u0085b']) {
+      expect(typeof parseToolRequest({ ...toolRequest(), label: bad }), JSON.stringify(bad)).toBe('string');
+    }
+    expect(parseToolRequest({ ...toolRequest(), label: 'Logo \u00b7 acme.png' })).toMatchObject({ label: 'Logo \u00b7 acme.png' });
+  });
+
+  it('refuses a listed output whose `exists` is false, for every call, without touching the disk', async () => {
+    const listing = JSON.stringify({
+      groups: [{ workflow: 'static-site', kind: 'project', title: 'Static site', run_id: 'r1', finished_at: 1, items: [{ step: null, key: 'k', title: 'k', path: 'docs/brief.md', type: 'file', kind: 'text', exists: false }] }],
+      count: 1,
+    });
+    const { handlers, calls } = harness({ env: { FAKE_WORKFLOW_FEATURES: 'outputs', FAKE_WORKFLOW_OUTPUTS: listing } });
+    expect((await handlers.workflowOutputs(project)).ok).toBe(true);
+    expect(await handlers.workflowOutputFile(project, 'docs/brief.md')).toMatchObject({ ok: false });
+    expect(await handlers.revealWorkflowOutput(project, 'docs/brief.md')).toMatchObject({ ok: false });
+    expect(await handlers.workflowOutputPreview(project, 'docs/brief.md')).toEqual({ ok: false });
+    expect(calls.revealed).toEqual([]);
   });
 });

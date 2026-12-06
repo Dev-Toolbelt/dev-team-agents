@@ -4,12 +4,14 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import type { DockerUsage } from '../../shared/api.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
-import { COPY, formatBytes, NOT_MEASURED } from './format.js';
+import { copyFor, formatBytes } from './format.js';
 
 function Size({ bytes }: { bytes: number | null }) {
-  return bytes === null ? <span className="text-muted-foreground">{NOT_MEASURED}</span> : <>{formatBytes(bytes)}</>;
+  const t = useT();
+  return bytes === null ? <span className="text-muted-foreground">{t('git.docker.notMeasured')}</span> : <>{formatBytes(bytes, t)}</>;
 }
 
 type Row = readonly [label: string, value: ReactNode];
@@ -30,31 +32,33 @@ function Group({ title, rows }: { title: string; rows: readonly Row[] }) {
 
 /** `3 volumes`, then the size or `size not measured` (S73). */
 function VolumesValue({ count, bytes }: { count: number | null; bytes: number | null }) {
+  const t = useT();
   if (count === null) return <Size bytes={bytes} />;
   return (
     <>
-      {count} {count === 1 ? 'volume' : 'volumes'},{' '}
-      {bytes === null ? <span className="text-muted-foreground">size not measured</span> : formatBytes(bytes)}
+      {t(count === 1 ? 'git.docker.usage.volumeOne' : 'git.docker.usage.volumeMany', { count })},{' '}
+      {bytes === null ? <span className="text-muted-foreground">{t('git.docker.usage.sizeNotMeasured')}</span> : formatBytes(bytes, t)}
     </>
   );
 }
 
 function Rows({ usage }: { usage: DockerUsage }) {
+  const t = useT();
   const own = usage.projects[0];
   return (
     <>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
         <Group
-          title="This project"
+          title={t('git.docker.usage.project')}
           rows={[
-            ['Containers', <Size key="c" bytes={own?.containers_bytes ?? null} />],
-            ['Images built by Compose', <Size key="i" bytes={own?.images_bytes ?? null} />],
-            ['Volumes', <VolumesValue key="v" count={own?.volumes_count ?? null} bytes={own?.volumes_bytes ?? null} />],
-            ['Reclaimable', <Size key="r" bytes={own?.reclaimable_bytes ?? null} />],
+            [t('git.docker.usage.containers'), <Size key="c" bytes={own?.containers_bytes ?? null} />],
+            [t('git.docker.usage.images'), <Size key="i" bytes={own?.images_bytes ?? null} />],
+            [t('git.docker.usage.volumes'), <VolumesValue key="v" count={own?.volumes_count ?? null} bytes={own?.volumes_bytes ?? null} />],
+            [t('git.docker.usage.reclaimable'), <Size key="r" bytes={own?.reclaimable_bytes ?? null} />],
           ]}
         />
       </dl>
-      {usage.mode === 'fast' ? <p className="text-xs text-muted-foreground">{COPY.usageFastNote}</p> : null}
+      {usage.mode === 'fast' ? <p className="text-xs text-muted-foreground">{copyFor(t).usageFastNote}</p> : null}
     </>
   );
 }
@@ -64,6 +68,7 @@ function Rows({ usage }: { usage: DockerUsage }) {
  * timer. The app reads the fast mode and never asks for `--full`, which can take minutes. A failure stays inside the card.
  */
 export function DiskUsageCard({ projectId, reloadKey }: { projectId: string; reloadKey: number }) {
+  const t = useT();
   const { state, refreshing, reload } = useOperation(() => window.devteam.dockerUsage(projectId), [projectId]);
   const seen = useRef(reloadKey);
   useEffect(() => {
@@ -77,9 +82,9 @@ export function DiskUsageCard({ projectId, reloadKey }: { projectId: string; rel
       <div className="flex items-center justify-between gap-3">
         <h3 id="docker-disk-heading" className="flex items-center gap-2 text-sm font-semibold">
           <HardDrive className="size-4" aria-hidden="true" />
-          Disk usage
+          {t('git.docker.usage.heading')}
         </h3>
-        <Button variant="ghost" size="sm" aria-label="Refresh disk usage" aria-busy={refreshing} onClick={reload}>
+        <Button variant="ghost" size="sm" aria-label={t('git.docker.usage.refresh')} aria-busy={refreshing} onClick={reload}>
           <RefreshCw className={refreshing ? 'animate-spin' : undefined} aria-hidden="true" />
         </Button>
       </div>

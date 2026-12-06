@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { BrowserWindow, session, type Session, type WebContents } from 'electron';
 
+import { currentMainTranslator } from './mainTranslator.js';
 import { windowWebPreferences } from './security.js';
 
 /**
@@ -101,7 +102,7 @@ export function openWorkflowPreview(file: string, projectRoot: string, packaged:
   const window = new BrowserWindow({
     width: 1100,
     height: 800,
-    title: `Preview: ${basename(file)}`,
+    title: currentMainTranslator()('dialog.preview.title', { name: basename(file) }),
     autoHideMenuBar: true,
     // The same flags as every window, no preload, and the throwaway session.
     webPreferences: { ...windowWebPreferences(packaged), session: preview },

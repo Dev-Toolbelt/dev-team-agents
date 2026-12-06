@@ -8,10 +8,11 @@
  * and any out-of-range number. A renderer is not trusted to have validated anything; this
  * table is what the process boundary checks against.
  *
- * Pure, no imports: safe for the main process, the preload and the renderer alike.
+ * Pure, no runtime imports: safe for the main process, the preload and the renderer alike.
  */
 
 import type { PreferenceValue } from './api.js';
+import type { MessageKey, Translate } from './i18n/index.js';
 
 export type PreferenceRule =
   | { readonly kind: 'boolean' }
@@ -29,7 +30,7 @@ export type PreferenceRule =
       readonly kind: 'text';
       /** `null` is a stored value meaning "ask" or "auto-detect". */
       readonly nullable: boolean;
-      readonly validate: (text: string) => string | null;
+      readonly validate: (text: string, t?: Translate) => string | null;
     }
   /** Never written from here — a deprecated key, or one with no effect in a bound project. */
   | { readonly kind: 'readonly' };
@@ -44,50 +45,70 @@ export const CONSENT_KEYS: ReadonlySet<string> = new Set(['telemetry']);
 // ── text validators ─────────────────────────────────────────────────────────────
 
 /**
+ * A validator's message: the English text by default (the main process and the CLI path), or the
+ * catalog text when the screen passes its translator.
+ */
+function say(t: Translate | undefined, key: MessageKey, english: string, vars?: Readonly<Record<string, string | number>>): string {
+  return t === undefined ? english : t(key, vars);
+}
+
+/**
  * What no stored text may look like, whatever the key: a value `_coerce` would read as a
  * literal instead of text, one `argparse` would read as a flag, or one no field needs.
  */
-export function textProblem(text: string): string | null {
-  if (text.trim() === '' || text.trim() !== text) return 'This cannot be empty or start or end with spaces.';
-  if (text.startsWith('-')) return 'This cannot begin with "-".';
-  if ([...text].some((char) => char.charCodeAt(0) < 0x20)) return 'This cannot contain control characters.';
-  if (['null', 'none', 'true', 'false'].includes(text.toLowerCase())) return `"${text}" is a reserved word here.`;
-  if (text.length > 200) return 'Keep this under 200 characters.';
+export function textProblem(text: string, t?: Translate): string | null {
+  if (text.trim() === '' || text.trim() !== text) {
+    return say(t, 'preferences.problem.emptyOrSpaces', 'This cannot be empty or start or end with spaces.');
+  }
+  if (text.startsWith('-')) return say(t, 'preferences.problem.noDash', 'This cannot begin with "-".');
+  if ([...text].some((char) => char.charCodeAt(0) < 0x20)) {
+    return say(t, 'preferences.problem.controlChars', 'This cannot contain control characters.');
+  }
+  if (['null', 'none', 'true', 'false'].includes(text.toLowerCase())) {
+    return say(t, 'preferences.problem.reserved', '"' + text + '" is a reserved word here.', { word: text });
+  }
+  if (text.length > 200) return say(t, 'preferences.problem.tooLong', 'Keep this under 200 characters.');
   return null;
 }
 
 /** BCP 47, loosely: a language subtag and optional region/script subtags (`pt-BR`, `zh-Hant-TW`). */
-export function validateLanguageTag(text: string): string | null {
-  return /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(text) ? null : 'Use a BCP 47 tag such as en, pt-BR or es-419.';
+export function validateLanguageTag(text: string, t?: Translate): string | null {
+  return /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(text)
+    ? null
+    : say(t, 'preferences.problem.languageTag', 'Use a BCP 47 tag such as en, pt-BR or es-419.');
 }
 
 /**
  * A branch name `git check-ref-format --branch` would accept, minus the rare cases
  * (`@{`-sequences inside a name) that no base branch ever uses.
  */
-export function validateBranchName(text: string): string | null {
-  if (text.startsWith('-')) return 'A branch name cannot begin with "-".';
-  if (/\s/.test(text)) return 'A branch name cannot contain spaces.';
-  if (/[~^:?*[\\]/.test(text)) return 'A branch name cannot contain ~ ^ : ? * [ or \\.';
-  if (text.includes('..') || text.includes('//') || text.includes('@{')) return 'A branch name cannot contain "..", "//" or "@{".';
+export function validateBranchName(text: string, t?: Translate): string | null {
+  if (text.startsWith('-')) return say(t, 'preferences.problem.branchDash', 'A branch name cannot begin with "-".');
+  if (/\s/.test(text)) return say(t, 'preferences.problem.branchSpaces', 'A branch name cannot contain spaces.');
+  if (/[~^:?*[\\]/.test(text)) return say(t, 'preferences.problem.branchChars', 'A branch name cannot contain ~ ^ : ? * [ or \\.');
+  if (text.includes('..') || text.includes('//') || text.includes('@{')) {
+    return say(t, 'preferences.problem.branchSequences', 'A branch name cannot contain "..", "//" or "@{".');
+  }
   if (text.startsWith('/') || text.endsWith('/') || text.endsWith('.') || text.endsWith('.lock')) {
-    return 'A branch name cannot start or end with "/", or end with "." or ".lock".';
+    return say(t, 'preferences.problem.branchEnds', 'A branch name cannot start or end with "/", or end with "." or ".lock".');
   }
   return null;
 }
 
 /** A path inside the project: relative, no `..` segment, no home or drive prefix. */
-export function validateRelativePath(text: string): string | null {
+export function validateRelativePath(text: string, t?: Translate): string | null {
   if (text.startsWith('/') || text.startsWith('~') || /^[A-Za-z]:[\\/]/.test(text) || text.startsWith('\\')) {
-    return 'Use a path relative to the project root, e.g. .worktrees.';
+    return say(t, 'preferences.problem.pathRelative', 'Use a path relative to the project root, e.g. .worktrees.');
   }
-  if (text.split(/[\\/]/).some((segment) => segment === '..')) return 'The path must stay inside the project (no "..").';
-  if (text.startsWith('-')) return 'A path cannot begin with "-".';
+  if (text.split(/[\\/]/).some((segment) => segment === '..')) {
+    return say(t, 'preferences.problem.pathInside', 'The path must stay inside the project (no "..").');
+  }
+  if (text.startsWith('-')) return say(t, 'preferences.problem.pathDash', 'A path cannot begin with "-".');
   return null;
 }
 
-export function validateBrowserName(text: string): string | null {
-  return /^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,40}$/.test(text) ? null : 'Use the browser’s name, e.g. brave.';
+export function validateBrowserName(text: string, t?: Translate): string | null {
+  return /^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,40}$/.test(text) ? null : say(t, 'preferences.problem.browserName', 'Use the browser’s name, e.g. brave.');
 }
 
 // ── the table ───────────────────────────────────────────────────────────────────
@@ -130,29 +151,44 @@ export function integerRange(key: string): { readonly min: number; readonly max:
   return rule.auto === undefined ? { min: rule.min, max: rule.max } : { min: rule.min, max: rule.max, auto: rule.auto };
 }
 
-/** Why `value` may not be written to `key`, or `null`. The message is shown to the user as-is. */
-export function valueProblem(key: string, value: PreferenceValue): string | null {
+/**
+ * Why `value` may not be written to `key`, or `null`. The message is shown to the user as-is: English
+ * by default (the CLI path), or the catalog text when the caller passes its translator.
+ */
+export function valueProblem(key: string, value: PreferenceValue, t?: Translate): string | null {
   const rule = PREFERENCE_RULES[key];
-  if (rule === undefined) return `\`${key}\` is not a preference this app edits.`;
+  if (rule === undefined) {
+    return say(t, 'preferences.problem.unknownKey', `\`${key}\` is not a preference this app edits.`, { key });
+  }
   switch (rule.kind) {
     case 'readonly':
-      return `\`${key}\` is read-only here.`;
+      return say(t, 'preferences.problem.readOnly', `\`${key}\` is read-only here.`, { key });
     case 'boolean':
-      return typeof value === 'boolean' ? null : `\`${key}\` must be on or off.`;
+      return typeof value === 'boolean' ? null : say(t, 'preferences.problem.onOrOff', `\`${key}\` must be on or off.`, { key });
     case 'nullable-boolean':
-      return value === null || typeof value === 'boolean' ? null : `\`${key}\` must be yes, no or auto-detect.`;
+      return value === null || typeof value === 'boolean'
+        ? null
+        : say(t, 'preferences.problem.yesNoAuto', `\`${key}\` must be yes, no or auto-detect.`, { key });
     case 'integer':
-      if (typeof value !== 'number' || !Number.isInteger(value)) return `\`${key}\` must be a whole number.`;
+      if (typeof value !== 'number' || !Number.isInteger(value)) {
+        return say(t, 'preferences.problem.wholeNumber', `\`${key}\` must be a whole number.`, { key });
+      }
       if (rule.auto !== undefined && value === rule.auto) return null;
-      return value >= rule.min && value <= rule.max ? null : `\`${key}\` must be between ${rule.min} and ${rule.max}.`;
-    case 'choice':
+      return value >= rule.min && value <= rule.max
+        ? null
+        : say(t, 'preferences.problem.between', `\`${key}\` must be between ${rule.min} and ${rule.max}.`, { key, min: rule.min, max: rule.max });
+    case 'choice': {
+      const values = rule.values.join(', ');
       return typeof value === 'string' && rule.values.includes(value)
         ? null
-        : `\`${key}\` must be one of: ${rule.values.join(', ')}.`;
+        : say(t, 'preferences.problem.oneOf', `\`${key}\` must be one of: ${values}.`, { key, values });
+    }
     case 'text': {
-      if (value === null) return rule.nullable ? null : `\`${key}\` cannot be empty.`;
-      if (typeof value !== 'string') return `\`${key}\` must be text.`;
-      return textProblem(value) ?? rule.validate(value);
+      if (value === null) {
+        return rule.nullable ? null : say(t, 'preferences.problem.cannotBeEmpty', `\`${key}\` cannot be empty.`, { key });
+      }
+      if (typeof value !== 'string') return say(t, 'preferences.problem.mustBeText', `\`${key}\` must be text.`, { key });
+      return textProblem(value, t) ?? rule.validate(value, t);
     }
   }
 }

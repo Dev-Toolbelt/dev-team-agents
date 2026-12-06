@@ -9,6 +9,8 @@
 
 import { ipcMain } from 'electron';
 
+import { mainTranslator } from './mainTranslator.js';
+
 import {
   CHANNELS,
   type BoardFeed,
@@ -77,9 +79,9 @@ export function registerTaskBoardIpc(deps: TaskBoardIpcDeps): void {
   handle(CHANNELS.refreshTaskBoard, () => deps.refresh());
 
   const mayOpen = createLinkRateLimiter(deps.now ?? Date.now);
-  const refused = (why: string): OpenTaskLinkAnswer => {
+  const refused = async (why: string): Promise<OpenTaskLinkAnswer> => {
     deps.log?.(`task link refused: ${why}`);
-    return { ok: false, message: 'That link could not be opened.' };
+    return { ok: false, message: (await mainTranslator())('dialog.linkRefused') };
   };
   handle(CHANNELS.openTaskLink, async (_event, raw: unknown): Promise<OpenTaskLinkAnswer> => {
     const request = parseOpenTaskLink(raw);
@@ -91,7 +93,7 @@ export function registerTaskBoardIpc(deps: TaskBoardIpcDeps): void {
     if (!verdict.ok) return refused(`${link.kind}: ${verdict.reason}`);
     if (!mayOpen()) {
       deps.log?.('task link refused: rate limited');
-      return { ok: false, message: 'Links are opening too fast. Wait a moment and try again.' };
+      return { ok: false, message: (await mainTranslator())('dialog.linkRateLimited') };
     }
     try {
       await deps.openExternal(verdict.canonical);
@@ -104,13 +106,14 @@ export function registerTaskBoardIpc(deps: TaskBoardIpcDeps): void {
 
   handle(CHANNELS.boardSettings, () => deps.boardSettings());
   handle(CHANNELS.setBoardSettings, async (_event, raw: unknown): Promise<BoardSettingsAnswer> => {
-    const problem = boardSettingsProblem(raw);
+    const t = await mainTranslator();
+    const problem = boardSettingsProblem(raw, t);
     if (problem !== null) return { ok: false, message: problem };
     const { staleAfterMinutes, doneRetentionHours, directTodoTtlHours } = raw as BoardSettings;
     try {
       return { ok: true, settings: await deps.saveBoardSettings({ staleAfterMinutes, doneRetentionHours, directTodoTtlHours }) };
     } catch (error) {
-      return { ok: false, message: `The settings could not be saved: ${String(error)}` };
+      return { ok: false, message: t('dialog.board.settingsNotSaved', { error: String(error) }) };
     }
   });
 }

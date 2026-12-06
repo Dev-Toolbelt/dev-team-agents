@@ -89,6 +89,33 @@ class StaticSiteCommandsRenderTest(unittest.TestCase):
                 text = COMMAND_FILES[provider](self.targets[provider], "site-plan")
                 self.assertNotIn("npm view", text)
 
+    # The -v<N> archive rule has one home (docs-sync § Archived Versions); each archiving command only points at it
+    # and names its own -v<N> targets.
+    ARCHIVE_TARGETS = {
+        "content-map": "content-map-v<N>.md",
+        "seo-guide": "seo-guide-v<N>.md",
+        "prototype": "prototype-v<N>/",
+        "layout": "layouts-v<N>/",
+        "logo-kit": "kit-logomarca-v<N>/",
+    }
+
+    def test_the_archive_rule_keeps_its_one_home(self):
+        home = (REPO_ROOT / "skills/shared/docs-sync/SKILL.md").read_text(encoding="utf-8")
+        self.assertRegex(home, r"(?m)^### Archived Versions\b")
+
+    def test_the_archiving_commands_point_at_the_one_archive_rule_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            for name, target in self.ARCHIVE_TARGETS.items():
+                with self.subTest(provider=provider, command=name):
+                    text = COMMAND_FILES[provider](self.targets[provider], name)
+                    self.assertIn("docs-sync/SKILL.md` § Archived Versions", text)
+                    self.assertIn(target, text)
+                    self.assertNotIn("next free number", text)
+                    versions = [l for l in text.splitlines() if "versions, never a question" in l.lower()]
+                    self.assertTrue(versions)
+                    for line in versions:
+                        self.assertNotIn("symbolic link", line)
+
 
 if __name__ == "__main__":
     unittest.main()

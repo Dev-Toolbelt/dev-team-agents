@@ -25,7 +25,7 @@ from __future__ import annotations
 import os
 import time
 
-from . import tasks, trace
+from . import model_pricing, tasks, trace
 
 SCHEMA = 1
 #: Most characters of a task text shown on a node, as the board's direct-work excerpt.
@@ -273,7 +273,7 @@ def _span_node(sid, built, board, group, todos_by_owner):
         tokens=built["tokens"],
         subtree_tokens=built["subtree_tokens"],
         usage_complete=built["usage_complete"],
-        cost=built.get("cost"), subtree_cost=built.get("subtree_cost"), model_costs=built.get("model_costs") or [],
+        cost=built.get("cost"), subtree_cost=built.get("subtree_cost"), model_costs=model_pricing.group_model_costs(built.get("model_costs") or []),
         findings=findings if _number(findings) and isinstance(findings, int) else None,
         finding_details=built.get("finding_details") if isinstance(built.get("finding_details"), list) else [],
         background=built["background"],

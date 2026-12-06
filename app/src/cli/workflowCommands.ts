@@ -15,6 +15,9 @@ export const WORKFLOW_READ_ONLY_COMMANDS: readonly (readonly string[])[] = Objec
   ['workflow', 'preflight'],
   ['workflow', 'status'],
   ['workflow', 'artifact'],
+  // ADR-0094: the machine's run history and the outputs of a bound project.
+  ['workflow', 'history'],
+  ['workflow', 'outputs'],
 ]);
 
 /**
@@ -32,17 +35,18 @@ export const WORKFLOW_GATED_COMMANDS: readonly (readonly string[])[] = Object.fr
 
 type Shape = {
   readonly operands: 0 | 1 | 2 | 3;
-  readonly flags: Readonly<Record<string, 'value' | 'bare' | 'repeatable'>>;
+  readonly flags: Readonly<Record<string, 'value' | 'bare' | 'repeatable' | 'inline'>>;
 };
 
 /** Keyed like `COMMAND_SHAPES`: the command words joined with a space. */
 export const WORKFLOW_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
-  'workflow list': { operands: 0, flags: {} },
+  'workflow list': { operands: 0, flags: { '--kind': 'value' } },
   // The operand is the workflow's name; `--input` is `key=path`, once per file.
   'workflow preflight': {
     operands: 1,
     flags: {
       '--path': 'value',
+      '--standalone': 'bare',
       '--provider': 'value',
       '--repo': 'value',
       '--mode': 'value',
@@ -54,6 +58,7 @@ export const WORKFLOW_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
     operands: 1,
     flags: {
       '--path': 'value',
+      '--standalone': 'bare',
       '--provider': 'value',
       '--repo': 'value',
       '--visibility': 'value',
@@ -66,12 +71,40 @@ export const WORKFLOW_SHAPES: Readonly<Record<string, Shape>> = Object.freeze({
   // The operand is the approval step's id; `--choice` is one of the ids the `approval` event listed.
   'workflow answer': { operands: 1, flags: { '--choice': 'value', '--notes': 'value', '--path': 'value' } },
   // `--all`: one row per registered project that holds a run record (the resume picker).
-  'workflow status': { operands: 0, flags: { '--path': 'value', '--all': 'bare' } },
+  // `--run` (ADR-0094): the kept record of one run of the folder, by its id.
+  'workflow status': { operands: 0, flags: { '--path': 'value', '--all': 'bare', '--workflow': 'value', '--run': 'value' } },
   // The operand is a step id.
-  'workflow artifact': { operands: 1, flags: { '--path': 'value' } },
-  // The operand is a step id. `--to` is the absolute destination; it never leaves the main process.
+  'workflow artifact': { operands: 1, flags: { '--path': 'value', '--workflow': 'value', '--run': 'value' } },
+  // ADR-0094. The text and the cursor may begin with `-`, so they travel as `--flag=value`.
+  'workflow history': {
+    operands: 0,
+    flags: {
+      '--path': 'value',
+      '--workflow': 'repeatable',
+      '--kind': 'value',
+      '--project': 'repeatable',
+      '--no-project': 'bare',
+      '--status': 'repeatable',
+      '--since': 'value',
+      '--until': 'value',
+      '--query': 'inline',
+      '--limit': 'value',
+      '--cursor': 'inline',
+    },
+  },
+  'workflow outputs': { operands: 0, flags: { '--path': 'value' } },
+  // The operand is a step id; `--written` (a tool run's results, ADR-0092) takes none. `--to` is the
+  // absolute destination the user chose; it never leaves the main process.
   'workflow export': {
     operands: 1,
-    flags: { '--to': 'value', '--key': 'value', '--file': 'value', '--overwrite': 'bare', '--path': 'value' },
+    flags: {
+      '--to': 'value',
+      '--written': 'bare',
+      '--key': 'value',
+      '--file': 'value',
+      '--overwrite': 'bare',
+      '--path': 'value',
+      '--workflow': 'value',
+    },
   },
 });

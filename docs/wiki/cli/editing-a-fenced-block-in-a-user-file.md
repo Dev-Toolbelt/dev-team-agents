@@ -33,6 +33,8 @@ lines, endings and permissions as they were. Tests: `tests/test_plugin_instructi
 - **`read_text` changes line endings.** Universal newlines turn CRLF into LF. Read bytes, decode, and write back the same endings.
 - **Check before the write.** A concurrent editor can change the file between read and write. Compare `mtime_ns` and `size` immediately before the atomic replace and stop on a mismatch.
 - **A failed load is not a disable.** If a plugin's text fails to load, leave its existing block in place. Removing it because the load failed deletes content the user may depend on.
+- **Append only a regular template file.** An auto-fix that `cat`s a template from the project's `.dev-team-agents/templates` follows a committed symlink there, so in a vendored or copy bind any readable file (an SSH key) lands in CLAUDE.md. Append only a regular, non-symlink file that carries its own marker line.
+- **The store lock is not re-entrant.** Every writer of CLAUDE.md or AGENTS.md shares one lock name, so a caller that holds it must not call `configure`, which takes the same lock.
 
 ## References
 

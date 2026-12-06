@@ -42,6 +42,8 @@ src/
 
 → Load `skills/mobile/react-native/references/expo-vs-bare.md` when deciding between Managed and Bare workflows, configuring EAS Build, or handling OTA updates.
 
+→ Load `skills/mobile/react-native/references/eas-first-build.md` when creating or linking an Expo project, preparing the first EAS build, or running a development build on a physical device.
+
 ---
 
 ## Navigation

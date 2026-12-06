@@ -1,5 +1,5 @@
 ---
-status: approved
+status: implemented
 touches: [frontend]
 depends_on: [app-language-setting]
 ai: false
@@ -52,8 +52,8 @@ Covers decisions D5 and the terminology rules of `docs/backlog/overview-app-i18n
 
 **Scenario S7: Catalog and skills**
 - Given the interface language is Portuguese
-- When the user opens the agent catalog or the skills pages
-- Then all interface text is in Portuguese, and agent names and descriptions use the Portuguese versions that already exist
+- When the user opens the Catalog or the Global Skills pages
+- Then all interface text is in Portuguese, while the names and descriptions of agents, skills and commands, which come from the command-line tool, stay as received (S9)
 
 **Scenario S8: App shell and shared elements**
 - Given the interface language is Portuguese
@@ -86,3 +86,4 @@ Covers decisions D5 and the terminology rules of `docs/backlog/overview-app-i18n
 - **Blocks**: `app-language-setting` S13 (enabling Portuguese)
 
 ### Amendment Log
+- 2026-12-04 | product-analyst | S7: agent names and descriptions are no longer translated; they come from the command-line tool and stay as received | User decision D-021

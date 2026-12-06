@@ -532,9 +532,7 @@ Implementation details:
   GitHub `owner/repo#45`, clickable); review status badges (**N findings**, **result not read**,
   **pending**, or neutral **In review**). Filters: session, period, show/hide done tasks and
   ended sessions older than the retention setting (an ended session past it also leaves the session
-  filter), show/hide tasks without findings in review. *Time per step* (a disclosure
-  button) lists the time spent per step except Done, and a finished task's *Finished at* date and time;
-  on hover/focus:
+  filter), show/hide tasks without findings in review. *Time per step* is shown in the task details dialog, which has Step and Duration columns only because no per-step agent or result is recorded. A finished task's *Finished at* date and time stays on the card. The session chips are the only session selector. The **All sessions** chip is the first chip in the strip and is selected when no session is selected; clicking it clears the session filter. Clicking a session chip toggles the filter, and clicking the selected chip clears it too. The two checkboxes, *Hide done older than …* and *With findings*, sit in one filter group at the right end of the chip row and wrap below the chips at narrow widths. The tokens, cost, findings and abandoned chips on a card expose their meaning through screen-reader text and the dialog; their tooltips are pointer-only, so each card holds one tab stop. On hover/focus:
   link destination (host + path). Sessions as compact chips on one wrapping line: provider, PR/MR
   badge if the session has PR marks, session title (when the provider has one; cut by width) or else
   branch, and status; the branch beside a title and the per-session counts are in the chip's tooltip
@@ -625,6 +623,29 @@ Implementation details:
     more than 24 hours ago, or its session ended more than 24 hours ago and holds no PR/MR Created
     task, **Then** the kanban does not show it, the Done column says how many tasks and sessions are
     hidden, and unticking the filter shows them again; nothing is deleted from the record.
+28. **Given** the project kanban with several sessions, **When** the user clicks a session chip,
+    **Then** the kanban shows only that session's tasks; the chip shows a selected state (`aria-pressed`)
+    and a hover and pointer affordance; the **All sessions** chip is selected when no session is selected
+    and clears the filter when clicked; clicking the selected chip also clears it; a PR/MR badge inside a
+    chip opens its link and never changes the filter.
+29. **Given** a task whose graph node matches, **Then** tokens and list-rate cost chips sit above the
+    title side by side with tooltips, formatted as on Canvas nodes (unknown usage reads n/a, an unknown
+    price never reads $0). **Given** no matching node, **Then** nothing renders there and no gap is left.
+    Under the title, one wrapping row of badges holds agent, direct, failed, interrupted, review state,
+    stale and abandoned; findings shows as an icon and the count only (e.g. `⚠ 10`), abandoned as an icon
+    only, each with a tooltip and an accessible name. Below the badges: provider and branch, time in
+    column, created at, worktree, PR/MR and issue links. The card has more spacing than before, a hover
+    state and a pointer cursor.
+30. **Given** a task card, **When** the user clicks it, or presses Enter or Space on its title, **Then** a
+    read-only task details dialog opens; clicks on the card's PR, issue or worktree controls do not open
+    it. The header (title, status pills, close button) stays fixed and only the body scrolls. The body
+    holds the title, kind and agent; status badges with their explanation text; session (provider, title,
+    branch), worktree, PR/MR and issue links; review state and findings count; usage (model, tokens, cost
+    estimate and the per-model table) when a graph node matches; *Time per step* as a table, with created
+    at and finished at; and all prompts of a direct task. Every empty value (no PR, not finished, no
+    findings, no usage, no steps, no special status) renders as a muted `-` with an accessible "none"
+    label, and section headings stay. The dialog follows live updates and closes if the task leaves the
+    view.
 
 ### Out of Scope
 - Editing, moving or deleting tasks from the board (read-only).
@@ -696,3 +717,5 @@ Implementation details:
 | 2026-10-20 | A record keeps at most 200 tasks: past that, the oldest removed tasks are dropped first; open tasks and tasks tied to a review window are never dropped, and new keys are `max + 1`. Session titles pass through the same sanitizer as task text (invisible characters stripped, secrets redacted, capped), at write time and when read live. Turn markers (`.prompt-`, `.direct-`, `.directw-`) older than 24 h are swept at `mark` | Unbounded record growth; titles were the one text field stored verbatim; markers from turns that never reached Stop stayed on disk with the raw prompt line (audit 2026-10-20, issue 13, S5, S6) |
 | 2026-10-20 | The Stop sub-script is `stop/00b-task-board.sh` (was `04b`), so it runs before the lint and check sub-scripts. The task JSON's `interrupted` flag is shown in the app as an "Interrupted" badge next to Failed | A provider hook timeout during the lints left the session unmarked idle and its direct card unsettled; an interrupted agent looked like a successful Done card (audit 2026-10-20, issues 5, 8) |
 | 2026-10-26 | Codex subagent events reconciled with the v2 path of 2026-10-19 (which stays authoritative: task path as `agent_ref`, end at the rollout's `FINAL_ANSWER`, age cap). Kept from the 0.160 live capture (`tests/fixtures/codex-0.160-hook-payloads.json`): the `collaboration` namespace may arrive glued to the tool name (`collaborationspawn_agent`) as well as dotted, in the board, the review window and the trace; a Codex card's text is `<agent_type>: <task_name>` (the spawn's message is encrypted); `SubagentStart` links its `agent_id` to the oldest open spawn of that type with no child id (the main session's first; a v1 spawn that already holds its id is never given another) so the child's own todo items retire when it ends; `SubagentStop` settles the linked task at that moment, instead of at the parent's `Stop`. A `SubagentStop` of a review/QA agent folds the marker of its `last_assistant_message` into the window (a synthetic launch id names the agent, so a replayed stop and a `wait_agent` report naming the same agent count once, in either order) — v2 reviewers are no longer out of scope. Dedup: a stop only ends a task still open; a v2 task it ended keeps an `answer_claim` that makes its `FINAL_ANSWER` still match it, so that answer is never handed to an open sibling of the same path (claims expire after 6 h); a task the rollout ended is left as it is by a later stop. Known limit: two parallel spawns of the same type link oldest-first (the start payload names no task path), so their child ids can be swapped. A start or stop with no linked task records and settles nothing: no task or session is created from them, and the old guess that a stop with a lost start settles the oldest unlinked spawn is dropped, because the rollout path can already have ended that one. Dropped as superseded by v2: the "accepted spawn" state and its 15-minute window (a task path is already an `agent_ref`). The events are wired for Codex only, never feed the execution trace, and Claude Code (its `Agent`/`Task` calls already reach Pre/PostToolUse) and opencode (no such event) are not given them | Codex 0.160 live capture: child id and end arrived only as `SubagentStart`/`SubagentStop`; the glued names kept the v2 path from ever seeing a real 0.160 spawn |
+| 2026-12-05 | Session chips filter the kanban (toggle, synced with the select); cards show tokens and cost above the title (from the shared task graph, nothing when absent), a badge row under the title with findings as icon + count and abandoned as an icon, and open a read-only details dialog (fixed header, muted "-" for empty values) that now holds Time per step; added criteria 28-30 | User request; approved plan-board-canvas-ux-polish.md (D1, D3-D7) |
+| 2026-12-05 | The Session select is removed; the session chips are the only session selector. The **All sessions** chip is the first chip in the strip, is selected when no session is selected, and clears the filter when clicked; clicking the selected session chip clears it too. The *Hide done older than …* and *With findings* checkboxes sit in one filter group at the right end of the chip row and wrap below the chips at narrow widths | The select duplicated the chips |

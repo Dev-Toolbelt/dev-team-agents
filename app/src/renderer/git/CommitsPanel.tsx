@@ -7,11 +7,13 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import type { GitBranches, GitCommitSummary, GitLogPage, OperationResult } from '../../shared/api.js';
 import { SELECT_CLASS } from '../formStyles.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import { unreachable } from '../useOperation.js';
 import { CommitFiles, type GitCache } from './CommitFiles.js';
 import { CopyHash, copyMessage, type CopyState } from './CopyHash.js';
-import { currentTip, formatDateTime, normalizeQuery, QUERY_MAX, refOptions, unavailableNotice } from './format.js';
+import { counted, currentTip, formatDateTime, normalizeQuery, QUERY_MAX, refOptions, unavailableNotice } from './format.js';
+import { Slot } from './Slot.js';
 
 /** How long typing pauses before the filter is sent. */
 export const FILTER_DEBOUNCE_MS = 300;
@@ -65,6 +67,7 @@ export function CommitsPanel({
   refreshToken: number;
   cache: GitCache;
 }) {
+  const t = useT();
   const [input, setInput] = useState('');
   const [query, setQuery] = useState<string | null>(null);
   const [listing, setListing] = useState<Listing | null>(null);
@@ -160,7 +163,7 @@ export function CommitsPanel({
     });
   }
 
-  const options = branches !== null ? refOptions(branches) : [];
+  const options = branches !== null ? refOptions(branches, t) : [];
   const now = currentTip(gitRef, branches, headSha);
   const moved = listing !== null && listing.tip !== null && now !== null && now !== '' && now !== listing.tip;
   const refName = gitRef ?? headLabel;
@@ -175,25 +178,25 @@ export function CommitsPanel({
               type="search"
               value={input}
               maxLength={QUERY_MAX}
-              placeholder="Filter by message, hash or author"
-              aria-label="Filter commits by message, hash or author"
+              placeholder={t('git.commits.filterPlaceholder')}
+              aria-label={t('git.commits.filterLabel')}
               className="w-72 max-w-full pl-8"
               onChange={(event) => setInput(event.target.value)}
             />
           </div>
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            Branch
+            {t('git.commits.branch')}
             <select
               className={`${SELECT_CLASS} w-64 max-w-full font-mono`}
-              aria-label="Branch to browse"
+              aria-label={t('git.commits.browse')}
               value={gitRef ?? ''}
               onChange={(event) => onRef(event.target.value === '' ? null : event.target.value)}
             >
-              <option value="">{headLabel} (HEAD of this worktree)</option>
-              {(['Local', 'Remote'] as const).map((group) => {
+              <option value="">{t('git.commits.headOption', { label: headLabel })}</option>
+              {(['local', 'remote'] as const).map((group) => {
                 const inGroup = options.filter((option) => option.group === group);
                 return inGroup.length === 0 ? null : (
-                  <optgroup key={group} label={group}>
+                  <optgroup key={group} label={t(group === 'local' ? 'git.group.local' : 'git.group.remote')}>
                     {inGroup.map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}
@@ -209,8 +212,8 @@ export function CommitsPanel({
           {listing === null || loading
             ? ''
             : query !== null
-              ? `${listing.commits.length} match${listing.commits.length === 1 ? '' : 'es'} · scanned ${listing.scanned} commits`
-              : `${listing.commits.length} commit${listing.commits.length === 1 ? '' : 's'} loaded · newest first`}
+              ? counted(t, 'git.commits.matchesOne', 'git.commits.matchesMany', listing.commits.length, { scanned: listing.scanned })
+              : counted(t, 'git.commits.loadedOne', 'git.commits.loadedMany', listing.commits.length)}
         </p>
       </div>
 
@@ -218,7 +221,7 @@ export function CommitsPanel({
         <div className="space-y-2">
           <Problem problem={failure} />
           <Button variant="outline" size="sm" onClick={() => setNonce((n) => n + 1)}>
-            Try again
+            {t('git.tryAgain')}
           </Button>
         </div>
       ) : null}
@@ -226,24 +229,24 @@ export function CommitsPanel({
       {unavailable !== null ? (
         <Alert className="border-warning text-foreground">
           <TriangleAlert />
-          <AlertTitle>{unavailableNotice(unavailable).title}</AlertTitle>
+          <AlertTitle>{unavailableNotice(unavailable, t).title}</AlertTitle>
           <AlertDescription>
-            {unavailableNotice(unavailable).body}
+            {unavailableNotice(unavailable, t).body}
             <Button variant="outline" size="sm" className="ml-3" onClick={() => setNonce((n) => n + 1)}>
-              Try again
+              {t('git.tryAgain')}
             </Button>
           </AlertDescription>
         </Alert>
       ) : null}
 
       <span role="status" className={copy.state === 'failed' ? 'block text-xs text-muted-foreground' : 'sr-only'}>
-        {copyMessage(copy.state)}
+        {copyMessage(copy.state, t)}
       </span>
 
       {loading ? (
         <p role="status" className={`flex items-center gap-2 text-sm text-muted-foreground ${listing === null ? 'py-6' : 'py-1'}`}>
           <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-          Reading commits of {refName}…
+          {t('git.commits.reading', { name: refName })}
         </p>
       ) : null}
 
@@ -253,25 +256,23 @@ export function CommitsPanel({
             <div role="status" className="flex flex-wrap items-center gap-2 border-b bg-info/10 px-4 py-2 text-sm">
               <Info className="size-4 text-info" aria-hidden="true" />
               <span>
-                New commits on <span className="font-mono">{refName}</span> since this list loaded.
+                <Slot text={t('git.commits.moved')} slots={{ ref: <span className="font-mono">{refName}</span> }} />
               </span>
               <Button variant="ghost" size="xs" onClick={() => setNonce((n) => n + 1)}>
-                Reload
+                {t('git.commits.reload')}
               </Button>
             </div>
           ) : null}
           {listing.commits.length === 0 ? (
             <div className="space-y-2 px-4 py-8 text-center text-sm text-muted-foreground">
               {query === null ? (
-                <p>No commits yet.</p>
+                <p>{t('git.commits.none')}</p>
               ) : (
-                <p>
-                  No commits match &quot;{query}&quot; in the last {listing.scanned} commits.
-                </p>
+                <p>{t('git.commits.noMatch', { query, scanned: listing.scanned })}</p>
               )}
             </div>
           ) : (
-            <ul id={listId} aria-label={`Commits on ${refName}`}>
+            <ul id={listId} aria-label={t('git.commits.listLabel', { name: refName })}>
               {listing.commits.map((commit) => {
                 const open = expanded.has(commit.sha);
                 const detail = `${listId}-${commit.sha}`;
@@ -284,7 +285,7 @@ export function CommitsPanel({
                         className="static after:absolute after:inset-0 focus-visible:ring-0 focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
                         aria-expanded={open}
                         aria-controls={detail}
-                        aria-label={`${open ? 'Hide' : 'Show'} details of ${commit.short}: ${commit.subject}`}
+                        aria-label={t(open ? 'git.commits.hideDetails' : 'git.commits.showDetails', { short: commit.short, subject: commit.subject })}
                         onClick={() => toggle(commit.sha)}
                       >
                         <ChevronRight className={open ? 'rotate-90 transition-transform' : 'transition-transform'} aria-hidden="true" />
@@ -311,11 +312,11 @@ export function CommitsPanel({
           {listing.nextSkip !== null ? (
             <div className="flex flex-wrap items-center justify-center gap-3 border-t p-3">
               {query !== null && listing.commits.length < 50 ? (
-                <span className="text-xs text-muted-foreground">No more matches in the last {listing.scanned} commits.</span>
+                <span className="text-xs text-muted-foreground">{t('git.commits.noMoreMatches', { scanned: listing.scanned })}</span>
               ) : null}
               <Button variant="outline" size="sm" disabled={more || loading} aria-busy={more} onClick={loadMore}>
                 {more ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-                {query !== null ? 'Search further' : 'Load 50 more'}
+                {query !== null ? t('git.commits.searchFurther') : t('git.commits.loadMore')}
               </Button>
             </div>
           ) : null}

@@ -7,11 +7,14 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import type { DockerMapBody, DockerProject, OperationResult } from '../../shared/api.js';
+import { Slot } from '../git/Slot.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
-import { composePathProblem, filesChecked, MAP_STACK_RUNNING } from './format.js';
+import { composePathProblem, filesChecked } from './format.js';
 
 function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: string; compose: DockerProject; onSaved: (result: OperationResult<DockerMapBody>) => void; onClose: () => void; onBusy: (busy: boolean) => void }) {
+  const t = useT();
   const [chosen, setChosen] = useState<readonly string[]>(filesChecked(compose));
   const [typed, setTyped] = useState('');
   const [typedProblem, setTypedProblem] = useState<string | null>(null);
@@ -28,7 +31,7 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
   const hasMapping = compose.files_source === 'mapped' || compose.files_source === 'invalid';
 
   function addTyped() {
-    const problem = composePathProblem(typed);
+    const problem = composePathProblem(typed, t);
     setTypedProblem(problem);
     if (problem !== null) return;
     const path = typed.trim();
@@ -47,13 +50,13 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
       <DialogBody className="space-y-4">
         {compose.files_source === 'invalid' && compose.mapping_error !== null ? (
           <Alert className="border-warning text-foreground">
-            <AlertTitle>The current mapping does not work</AlertTitle>
+            <AlertTitle>{t('git.docker.map.badMapping')}</AlertTitle>
             <AlertDescription>{compose.mapping_error}</AlertDescription>
           </Alert>
         ) : null}
         <fieldset className="space-y-2">
-          <legend className="text-sm font-semibold">Compose files</legend>
-          {rows.length === 0 ? <p className="text-sm text-muted-foreground">No compose file was found in infra/, docker/, .docker/, deploy/ or ops/. Type a path below.</p> : null}
+          <legend className="text-sm font-semibold">{t('git.docker.map.heading')}</legend>
+          {rows.length === 0 ? <p className="text-sm text-muted-foreground">{t('git.docker.map.noneFound')}</p> : null}
           <ul className="space-y-2">
             {rows.map((file) => (
               <li key={file} className="flex items-center gap-2">
@@ -71,7 +74,7 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
         </fieldset>
         <div className="space-y-1">
           <label htmlFor="map-typed" className="text-sm font-medium">
-            Another file, relative to the project folder
+            {t('git.docker.map.another')}
           </label>
           <div className="flex gap-2">
             <Input
@@ -89,7 +92,7 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
               }}
             />
             <Button variant="outline" onClick={addTyped}>
-              Add
+              {t('git.docker.map.add')}
             </Button>
           </div>
           {typedProblem !== null ? (
@@ -99,12 +102,12 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
           ) : null}
         </div>
         <p className="text-xs text-muted-foreground">
-          This changes <code className="rounded bg-muted px-1 font-mono">.dev-team-agents/project.json</code>. Commit it so your team and every worktree use the same files. devteam does not commit it for you.
+          <Slot text={t('git.docker.map.changes')} slots={{ file: <code className="rounded bg-muted px-1 font-mono">.dev-team-agents/project.json</code> }} />
         </p>
         {failed !== null && failed.reason === 'stack_running' ? (
           <Alert className="border-warning text-foreground" role="alert">
-            <AlertTitle>The stack is running</AlertTitle>
-            <AlertDescription>{MAP_STACK_RUNNING}, then try again.</AlertDescription>
+            <AlertTitle>{t('git.docker.map.running')}</AlertTitle>
+            <AlertDescription>{t('git.docker.map.thenRetry', { reason: t('git.docker.mapStackRunning') })}</AlertDescription>
           </Alert>
         ) : failed !== null ? (
           <Problem problem={failed} />
@@ -114,17 +117,17 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
         <div>
           {hasMapping ? (
             <Button variant="outline" disabled={pending} onClick={() => void run({ clear: true })}>
-              {compose.root_file !== null ? 'Use the project root file' : 'Clear mapping'}
+              {compose.root_file !== null ? t('git.docker.map.useRoot') : t('git.docker.map.clear')}
             </Button>
           ) : null}
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={onClose} disabled={pending}>
-            Cancel
+            {t('git.cancel')}
           </Button>
           <Button disabled={pending || chosen.length === 0} onClick={() => void run({ files: chosen })}>
             {pending ? <Loader2 className="animate-spin" aria-hidden="true" /> : null}
-            {pending ? 'Saving…' : 'Save mapping'}
+            {pending ? t('git.docker.map.saving') : t('git.docker.map.save')}
           </Button>
         </div>
       </DialogFooter>
@@ -134,13 +137,14 @@ function Body({ projectId, compose, onSaved, onClose, onBusy }: { projectId: str
 
 /** Maps compose files outside the project root (ADR-0085). Saved through `docker map --apply`, which only edits `project.json`. */
 export function MapComposeDialog({ open, projectId, compose, onSaved, onClose }: { open: boolean; projectId: string; compose: DockerProject | null; onSaved: (result: OperationResult<DockerMapBody>) => void; onClose: () => void }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   return (
     <Dialog open={open} onOpenChange={(next) => (next || busy ? undefined : onClose())}>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Map compose files</DialogTitle>
-          <DialogDescription>Tell devteam which compose files start this project when they are not in the project folder.</DialogDescription>
+          <DialogTitle>{t('git.docker.map.title')}</DialogTitle>
+          <DialogDescription>{t('git.docker.map.description')}</DialogDescription>
         </DialogHeader>
         {compose !== null ? <Body projectId={projectId} compose={compose} onSaved={onSaved} onClose={onClose} onBusy={setBusy} /> : null}
       </DialogContent>

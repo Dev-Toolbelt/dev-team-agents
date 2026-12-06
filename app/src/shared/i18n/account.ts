@@ -174,6 +174,10 @@ export const en = {
   'error.refused': 'Check the values and try again.',
   'error.unavailable': 'The devteam command could not be run.',
   'error.generic': 'Something went wrong. Try again.',
+  // refusals the main process writes (accountIpc.ts)
+  'account.main.signUpReplaced': 'A newer sign-up replaced this one.',
+  'account.main.signUpWaiting': 'No sign-up is waiting for a code. Start again.',
+  'account.main.inProgress': 'This is already in progress.',
 } as const;
 
 export const ptBR: Record<keyof typeof en, string> = {
@@ -336,4 +340,7 @@ export const ptBR: Record<keyof typeof en, string> = {
   'error.refused': 'Confira os valores e tente de novo.',
   'error.unavailable': 'Não foi possível executar o comando devteam.',
   'error.generic': 'Algo deu errado. Tente de novo.',
+  'account.main.signUpReplaced': 'Um cadastro mais novo substituiu este.',
+  'account.main.signUpWaiting': 'Nenhum cadastro está esperando um código. Comece de novo.',
+  'account.main.inProgress': 'Isso já está em andamento.',
 };

@@ -15,6 +15,8 @@
  * the same transforms optimistically), so the two cannot disagree about what is valid.
  */
 
+import { createTranslator, type Translate } from './i18n/index.js';
+
 /** How many levels of folders exist. 1 = folders only, no subfolders. */
 export const MAX_FOLDER_DEPTH = 1;
 export const FOLDER_NAME_MAX_LENGTH = 60;
@@ -110,12 +112,13 @@ export function folderNameProblem(
   name: string,
   parentId: string | null,
   exceptId: string | null = null,
+  t: Translate = createTranslator('en'),
 ): string | null {
   const trimmed = name.trim();
-  if (trimmed === '') return 'A folder needs a name.';
-  if (trimmed.length > FOLDER_NAME_MAX_LENGTH) return `A folder name is at most ${FOLDER_NAME_MAX_LENGTH} characters.`;
+  if (trimmed === '') return t('projects.folders.nameEmpty');
+  if (trimmed.length > FOLDER_NAME_MAX_LENGTH) return t('projects.folders.nameTooLong', { max: FOLDER_NAME_MAX_LENGTH });
   const clash = folders.find((folder) => folder.id !== exceptId && folder.parentId === parentId && sameName(folder.name, trimmed));
-  if (clash !== undefined) return `A folder named “${clash.name}” already exists here.`;
+  if (clash !== undefined) return t('projects.folders.nameClash', { name: clash.name });
   return null;
 }
 

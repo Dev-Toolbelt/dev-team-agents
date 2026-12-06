@@ -108,6 +108,8 @@ Project setup, client briefing, SEO guide, **content map**, logo kit (now with t
   NuviCMS SDK at an exact version resolved from the registry at that time, the newest one published at least
   7 days earlier, with `npm audit signatures` and the lockfile committed, and wires it.
 
+**Amended 2026-12-04.** The logo kit step now produces the full icon kit (`icones/`: vectors, PNGs, favicons and `web/` with the manifest and the head tags), not only the favicon set named above. The prototype links the favicons from `icones/`. A kit made before that change falls back to `favicon/`, which the prototype links as `favicon.svg`, `favicon.ico`, `favicon-48.png` and `apple-touch-icon.png`. The prototype does not link the manifest, because its fixed content security policy would block it. The port to Astro wires the manifest in: it copies `icones/favicon` and `icones/web` to `public/icones/` and pastes `trecho-head.html` into `BaseLayout.astro`.
+
 ### 4. Amendment: a run outlives a change to its workflow, and keeps what each step reported
 
 - **A run recorded by an earlier definition resumes.** When a stored run's step ids are the current

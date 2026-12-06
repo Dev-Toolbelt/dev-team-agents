@@ -6,8 +6,9 @@ folder), ``provider``, ``repository`` (``owner/name``), ``visibility`` (``privat
 intake). ``emit`` receives event dicts and the caller tags them with the step id.
 
 * ``run(ctx, emit, should_stop)`` performs, in order and idempotently: folder, ``git init`` when no
-  repository exists, bind, the project health check with its repairs, GitHub repository, bootstrap
-  commit, push. It emits ``substep`` events ``{"event": "substep", "id", "title", "status",
+  repository exists, bind, configure (the dev-team-agents instruction blocks the workflow's
+  ``setup.routing`` declares, written create-if-absent, ADR-0093), the project health check with its
+  repairs, GitHub repository, bootstrap commit, push. It emits ``substep`` events ``{"event": "substep", "id", "title", "status",
   "message"}`` and one ``finding`` event per health-check finding
   ``{"event": "finding", "finding": {...}, "fixed": bool}``. It returns ``None`` on success and
   raises a ``DevteamError`` on failure. It checks ``should_stop()`` between sub-steps and returns
@@ -37,19 +38,21 @@ import argparse
 import base64
 import hashlib
 import io
+import json
 import os
 import re
 import shutil
 import stat
 import subprocess
 import tempfile
+import unicodedata
 from pathlib import Path
 from html.parser import HTMLParser
 from types import SimpleNamespace
 from xml.etree import ElementTree
 
 from . import bind as bind_module
-from . import doctor, integrations, output, project, tools
+from . import doctor, instruction_setup, integrations, output, project, tools
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .integrations import github as github_module
 from .integrations import http
@@ -411,6 +414,28 @@ def _step_bind(ctx, emit):
     return "done", "Bound the project to dev-team-agents"
 
 
+def _step_configure(ctx, emit):
+    root = Path(ctx.root)
+    routing = ((ctx.workflow or {}).get("setup") or {}).get("routing")
+    if not routing:
+        return "skipped", "The workflow declares no dev-team-agents settings"
+    data = project.load(root)
+    manifest = bind_module.read_manifest(data["project_id"]) if data is not None else {}
+    providers = list(manifest.get("providers") or []) or [ctx.provider]
+    result = instruction_setup.configure(root, providers, routing)
+    for problem in result["problems"]:
+        emit({"event": "activity", "level": "warn",
+              "message": _scrub("{}: {}".format(problem["path"], problem["error"]))})
+    problems = result["problems"]
+    if not result["written"]:
+        if problems:
+            return "skipped", "Nothing written: {} problem{} found in the instruction files".format(
+                len(problems), "" if len(problems) == 1 else "s")
+        return "skipped", "The instruction files already have the dev-team-agents settings"
+    parts = ["{} to {}".format(", ".join(item["blocks"]), item["path"]) for item in result["written"]]
+    return "done", "Wrote {}".format("; ".join(parts))
+
+
 def _step_health(ctx, emit):
     root = Path(ctx.root)
     findings, actions = doctor.check_project(root)
@@ -426,6 +451,7 @@ def _step_health(ctx, emit):
     for item in problems:
         emit({"event": "finding", "fixed": False, "finding": item})
     errors = [f for f in problems if f.get("level") == doctor.FAIL]
+    doctor.record_health_check(root)
     if errors:
         raise EnvError(
             "the health check found errors: {}".format(", ".join(sorted({f["category"] for f in errors}))),
@@ -516,6 +542,7 @@ _STEPS = (
     ("folder", "Project folder", _step_folder),
     ("git", "Git repository", _step_git),
     ("bind", "Bind dev-team-agents", _step_bind),
+    ("configure", "Configure dev-team-agents", _step_configure),
     ("health-check", "Health check", _step_health),
     ("repository", "GitHub repository", _step_repository),
     ("commit", "Bootstrap commit", _step_commit),
@@ -798,7 +825,7 @@ class BytesScan:
 
 #: ``meta-tags``: the og-image step's head fragment. ``prototype``: the static-site layouts and prototype
 #: (ADR-0086), whose HTML, CSS and JS are checked by ``file_problem``.
-HTML_MODES = ("meta-tags", "prototype")
+HTML_MODES = ("meta-tags", "prototype", "icon-links")
 #: The policy every prototype page declares, exactly, before any resource in its head. The browser then
 #: refuses whatever the checks below miss: only the page's own files load (``'self'`` and ``file:``, for a
 #: page served or opened from disk), the one web-font stylesheet and its fonts, no request a script can
@@ -992,6 +1019,66 @@ _META_LINE = re.compile(
     r'<meta (?:property|name)="(?P<key>(?:og|twitter):[a-z_:]{1,40})" content="(?P<value>[^"<>\x00-\x1f]*)"[ \t]*/?>')
 _META_URL_KEYS = frozenset(("og:url", "og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src"))
 _META_MAX_LINES = 20
+_ICON_LINE = re.compile(
+    r'<link rel="(?P<rel>icon|apple-touch-icon|manifest)" href="(?P<href>/icones/[a-z0-9/._-]{1,120})"'
+    r'(?: type="(?P<type>image/svg\+xml|image/png|image/x-icon)")?'
+    r'(?: sizes="(?P<sizes>any|[0-9]{1,4}x[0-9]{1,4}(?: [0-9]{1,4}x[0-9]{1,4}){0,9})")?'
+    r' ?/?>')
+_ICON_THEME_LINE = re.compile(r'<meta name="theme-color" content="#[0-9A-Fa-f]{6}" ?/?>')
+#: Per ``rel``, the extension its href must carry; per extension, the one ``type`` the tag may state.
+_ICON_REL_EXTENSIONS = {"manifest": (".webmanifest",), "apple-touch-icon": (".png",), "icon": (".ico", ".svg", ".png")}
+_ICON_TYPES = {".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon"}
+_ICON_MAX_BYTES = 2048
+_ICON_MAX_LINES = 10
+_HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
+_PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+_ICO_SIGNATURE = b"\x00\x00\x01\x00"
+_MANIFEST_MAX_BYTES = 8192
+_MANIFEST_KEYS = frozenset(("name", "short_name", "theme_color", "background_color", "icons"))
+_MANIFEST_ICON_KEYS = frozenset(("src", "sizes", "type", "purpose"))
+_MANIFEST_SRC = re.compile(r"[a-z0-9][a-z0-9._-]*\.png")
+_MANIFEST_SIZES = re.compile(r"[0-9]{1,4}x[0-9]{1,4}")
+
+
+_META_VALUE_ALLOWED = str.maketrans("", "", "\u200c\u200d\u00ad")
+_META_CONTENT = re.compile(r'content="([^"]*)"')
+
+
+def _raw_lines(text, max_lines, tolerated=None):
+    """The lines of a head fragment read as written, or a reason it is not one.
+
+    The text must equal its lines joined by LF or CRLF plus at most one final line ending: no BOM, no blank
+    or whitespace-only line, no leading or trailing whitespace, no control, format or Unicode line-separator
+    character (NBSP, VT, FF, U+2028 and U+2029 included), 1 to ``max_lines`` lines. ``tolerated`` is a
+    function that removes the characters a mode accepts in some place before that check.
+    """
+    seen = tolerated(text) if tolerated else text
+    if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") and c not in "\r\n" for c in seen):
+        return None, "a control, format or line-separator character"
+    body = text[:-2] if text.endswith("\r\n") else text[:-1] if text.endswith("\n") else text
+    lines = re.split(r"\r?\n", body)
+    if "\r" in body.replace("\r\n", ""):
+        return None, "a line ending other than LF or CRLF"
+    if len(lines) > max_lines:
+        return None, "more than {} lines".format(max_lines)
+    if any(not line or line != line.strip() for line in lines):
+        return None, "a blank line or whitespace around a line"
+    return lines, None
+
+
+def _icon_line_ok(line):
+    if _ICON_THEME_LINE.fullmatch(line):
+        return True
+    found = _ICON_LINE.fullmatch(line)
+    if not found:
+        return False
+    rest = found["href"][len("/icones/"):]
+    extension = os.path.splitext(rest)[1]
+    if not rest or rest.startswith("/") or ".." in rest or "//" in rest or extension not in _ICON_REL_EXTENSIONS[found["rel"]]:
+        return False
+    if found["rel"] == "manifest" and (found["type"] or found["sizes"]):
+        return False
+    return found["type"] is None or _ICON_TYPES[extension] == found["type"]
 
 
 def html_problem(data, mode):
@@ -1007,6 +1094,15 @@ def html_problem(data, mode):
     ``prototype`` allows a whole page written by a model from client files (ADR-0086): it must carry the
     ``PROTOTYPE_CSP`` directives, and no element, attribute, inline script or style may load or send
     anything outside the project. A link the visitor follows (``<a href="https://\u2026">``) is allowed.
+
+    ``icon-links`` allows ASCII text of at most 2048 bytes and 10 lines, read as written (``_raw_lines``),
+    each exactly one
+    ``<link rel="icon|apple-touch-icon|manifest" href="/icones/\u2026" [type] [sizes]>`` or
+    ``<meta name="theme-color" content="#RRGGBB">``: no comment, script, other element or attribute, every
+    href stays under ``/icones/`` and carries the extension its ``rel`` takes (``manifest``: ``.webmanifest``,
+    ``apple-touch-icon``: ``.png``, ``icon``: ``.ico``, ``.svg`` or ``.png``), and a ``type`` agrees with it.
+    ``meta-tags`` is read the same way (``_raw_lines``, at most 20 lines) but may hold non-ASCII text, and
+    its ``content`` values may hold U+200C, U+200D and U+00AD (joined emoji, Persian, soft hyphens).
     """
     try:
         text = data.decode("utf-8")
@@ -1016,15 +1112,86 @@ def html_problem(data, mode):
         return "an encoding other than UTF-8"
     if mode == "prototype":
         return _prototype_html_problem(text.lstrip("\ufeff"))
-    lines = [line.strip() for line in text.lstrip("\ufeff").splitlines() if line.strip()]
-    if not lines or len(lines) > _META_MAX_LINES:
-        return "no meta tags or more than {} lines".format(_META_MAX_LINES)
+    if mode == "icon-links":
+        if len(data) > _ICON_MAX_BYTES or not data.isascii():
+            return "more than {} bytes or characters outside ASCII".format(_ICON_MAX_BYTES)
+        lines, problem = _raw_lines(text, _ICON_MAX_LINES)
+        if problem:
+            return problem
+        return None if all(_icon_line_ok(line) for line in lines) else "a line that is not a single icon link or theme-color tag"
+    lines, problem = _raw_lines(text, _META_MAX_LINES, lambda t: _META_CONTENT.sub(
+        lambda m: 'content="' + m[1].translate(_META_VALUE_ALLOWED) + '"', t))
+    if problem:
+        return problem
     for line in lines:
         found = _META_LINE.fullmatch(line)
         if not found:
             return "a line that is not a single og: or twitter: meta tag"
         if found["key"] in _META_URL_KEYS and not found["value"].startswith("https://"):
             return "a {} value that is not an https URL".format(found["key"])
+    return None
+
+
+def image_problem(extension, data):
+    """Why a ``.png`` or ``.ico`` file is not that kind of image (wrong signature), or None."""
+    if extension == "png" and not data.startswith(_PNG_SIGNATURE):
+        return "is a PNG whose content is not a PNG image"
+    if extension == "ico" and not data.startswith(_ICO_SIGNATURE):
+        return "is an ICO whose content is not an ICO image"
+    return None
+
+
+def _no_duplicate_keys(pairs):
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError("duplicate key")
+    return dict(pairs)
+
+
+def _manifest_text(value):
+    return (isinstance(value, str) and 0 < len(value) <= 60
+            and not any(c in "<>" or unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in value))
+
+
+def webmanifest_problem(data):
+    """Why a web app manifest is not acceptable, or None.
+
+    UTF-8 JSON object (no BOM) of at most 8 KB without duplicate keys, with exactly ``name``, ``short_name``,
+    ``theme_color``, ``background_color`` and ``icons``. Each of the 1 to 8 icons has exactly ``src`` (a bare
+    local ``.png`` file name), ``sizes``, ``type`` ``image/png`` and ``purpose`` ``any`` or ``maskable``.
+    """
+    if len(data) > _MANIFEST_MAX_BYTES:
+        return "more than {} bytes".format(_MANIFEST_MAX_BYTES)
+    text = _text(data)
+    if text is None or data.startswith(b"\xef\xbb\xbf"):
+        return "an encoding other than UTF-8 without a BOM"
+    try:
+        doc = json.loads(text, object_pairs_hook=_no_duplicate_keys)
+    except (ValueError, RecursionError):
+        return "invalid JSON or a duplicate key"
+    if not isinstance(doc, dict) or set(doc) != _MANIFEST_KEYS:
+        return "keys other than name, short_name, theme_color, background_color and icons"
+    for key in ("name", "short_name"):
+        if key in doc and not _manifest_text(doc[key]):
+            return "a bad {}".format(key)
+    for key in ("theme_color", "background_color"):
+        if key in doc and not (isinstance(doc[key], str) and _HEX_COLOR.fullmatch(doc[key])):
+            return "a {} that is not #RRGGBB".format(key)
+    icons = doc["icons"]
+    if not isinstance(icons, list) or not 1 <= len(icons) <= 8:
+        return "an icons list that does not hold 1 to 8 entries"
+    for icon in icons:
+        if not isinstance(icon, dict) or set(icon) != _MANIFEST_ICON_KEYS:
+            return "an icon without exactly the keys src, sizes, type and purpose"
+        src, sizes = icon.get("src"), icon.get("sizes")
+        if not isinstance(src, str) or not _MANIFEST_SRC.fullmatch(src) or ".." in src:
+            return "an icon src that is not a local PNG file name"
+        if not isinstance(sizes, str) or not _MANIFEST_SIZES.fullmatch(sizes):
+            return "an icon with bad sizes"
+        if icon["type"] != "image/png":
+            return "an icon type other than image/png"
+        if icon["purpose"] not in ("any", "maskable"):
+            return "an icon purpose other than any or maskable"
     return None
 
 
@@ -1087,6 +1254,10 @@ def commit_paths(ctx, paths, message, emit, allow_extensions=None, max_file_byte
             skip(rel, "is a copy of a protected file")
         elif extension == "svg" and svg_problem(data):
             skip(rel, "is an SVG with {}".format(svg_problem(data)))
+        elif image_problem(extension, data):
+            skip(rel, image_problem(extension, data))
+        elif extension == "webmanifest" and webmanifest_problem(data):
+            skip(rel, "is a web manifest with {}".format(webmanifest_problem(data)))
         elif html and file_problem(rel, data, html):
             skip(rel, "is {} file with {}".format("an HTML" if extension == "html" else "a " + extension.upper(),
                                                   file_problem(rel, data, html)))

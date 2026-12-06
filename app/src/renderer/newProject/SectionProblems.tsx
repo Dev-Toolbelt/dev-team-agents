@@ -3,7 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { WorkflowCheck } from '../../shared/api.js';
 import { CommandBox } from '../onboarding/CopyButton.js';
-import { COPY } from './copy.js';
+import { useCopy } from './copy.js';
 
 /**
  * The failed checks of one section, inside that section: what is wrong, then what fixes it. Only
@@ -21,6 +21,7 @@ export function SectionProblems({
   checking?: boolean;
   onOpenIntegrations: (() => void) | undefined;
 }) {
+  const COPY = useCopy();
   if (problems.length === 0) return null;
   return (
     <div role="group" aria-label={COPY.intake.checks.problems} className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-2 text-sm">
