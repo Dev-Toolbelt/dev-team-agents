@@ -33,6 +33,8 @@ Nas configurações de um projeto, as integrações abrem a partir de cartões e
 
 **Ferramentas** (o botão ao lado de **New project**) roda o Logo Kit, o guia de SEO e o Design system por conta própria, sem criar um projeto novo. Escolha uma ferramenta e um destino: uma pasta nova neste computador, de onde você salva o resultado como `.zip` ou em uma pasta de sua escolha, ou um projeto já vinculado aqui, onde os arquivos são gravados mas não commitados.
 
+**Execuções** (Runs) continuam em segundo plano. Uma execução de ferramenta ou de site estático pode ser minimizada com **Minimizar** e segue rodando, e várias execuções podem rodar ao mesmo tempo, inclusive duas da mesma ferramenta; um nome repetido recebe o sufixo " (2)". O segmento **Execuções** da barra de status (`Cmd+J` no macOS, `Ctrl+J` nos demais) abre um painel no canto inferior direito com as execuções ativas, e no Quadro ele aparece como uma pílula flutuante. Uma execução para um projeto já ocupado entra na fila desse projeto e começa sozinha quando o projeto fica livre; a fila é esvaziada ao fechar o app. A tela **Execuções** lista as execuções em andamento e o histórico de todas as execuções deste computador, inclusive as iniciadas pela CLI, marcadas como "via CLI". A aba **Biblioteca** de um projeto lista os arquivos que as execuções de ferramentas e de site estático produziram, e só aparece quando há esses arquivos.
+
 ### Idioma do app
 
 Abra **Configurações** no menu de navegação, ao lado de Catálogo e Skills globais. A tela não precisa de projeto. O grupo **App** traz o **Idioma do app**, que é salvo assim que você escolhe:

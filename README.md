@@ -33,6 +33,8 @@ In a project's settings, integrations open from cards in a grid. The Git tab can
 
 **Tools** (the button beside **New project**) runs the Logo Kit, the SEO guide and the Design system on their own, without a new project. Pick a tool and a destination: a new folder on this computer, where you save the results as a `.zip` or to a folder of your choice, or a project already bound here, where the files are written but not committed.
 
+**Runs** keep going in the background. A tool run or a Static site run can be minimized with **Minimize** while it continues, and several runs can go at once, including two of the same tool; a repeated label gets a " (2)" suffix. The status bar's **Runs** segment (`Cmd+J` on macOS, `Ctrl+J` elsewhere) opens a panel at the bottom right with the live runs, and on the Board tab it appears as a floating pill. A run for a project that is already busy joins that project's queue and starts by itself when the project is free; the queue is cleared when the app quits. The **Runs** screen lists the runs in progress and a history of every run on this computer, including runs started from the CLI, marked "via CLI". A project's **Library** tab lists the files its tool and Static site runs produced, and it appears only when there are such files.
+
 ### App language
 
 Open **Settings** from the navigation menu, next to Catalog and Global Skills. The screen needs no project. Its **App** group holds **App language**, which is saved as soon as you choose it:
