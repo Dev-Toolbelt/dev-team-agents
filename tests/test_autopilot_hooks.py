@@ -892,6 +892,84 @@ class AlwaysOnGuardTest(HookCase):
                     self.assertTrue(result.stderr.startswith("[DEVTEAM:AUTOPILOT] Refused: "), result.stderr)
         self.assertEqual(self.armings(), [])
 
+    #: A python line that names devteam and holds arm, pause, prime or stop only inside a longer word passes.
+    PY_WORDS_PASS = (
+        "python3 /work/.claude/worktrees/charming-wilbur-2ab030/scripts/check.py --devteam",
+        "cd /work/.claude/worktrees/charming-wilbur-2ab030 && python3 -m unittest tests.test_devteam_doctor",
+        "python3 -c \"import devteam; print('alarm')\"",
+        "python3 -c \"from devteam import docker; docker.warm_cache()\"",
+        "python3 -c \"import devteam, time; t = time.stopwatch\"",
+        "python3 scripts/lib/devteam/paused_report.py",
+        "python3 -c \"import devteam; print('farm', 'swarm', 'primer', 'stopped')\"",
+    )
+    #: Probes only the python coarse test catches: the verb is a word, but not one the first coarse test sees.
+    PY_WORDS_REFUSED = (
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('_arm')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('_stop_check')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('_pause')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('_prime')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('_stop-check')]\"",
+        "python3 -c \"import devteam.cli as c; [getattr(m, 'defer_from_hook') for m in vars(c).values() if hasattr(m, 'defer_from_hook')]\"",
+        # an escape or a format code right before the verb must not read as a letter next to it
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('\\x5farm')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('\\x5fstop\\x5fcheck')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('\\137arm')]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('\\U0000005fprime')]\"",
+    )
+    #: Verb words the first coarse test already catches; kept to show the letter boundary does not loosen them.
+    PY_WORDS_STILL_REFUSED = (
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('%sarm' % chr(95))]\"",
+        "python3 -c \"from devteam import cli as c; [getattr(c, n) for n in dir(c) if n.endswith('%carm' % 95)]\"",
+        # a format code before the verb reads as a space, so the first coarse test sees the word
+        "python3 -c \"from devteam import cli as c; getattr(c, \\\"arm\\\")\"",
+        "python3 -c \"from devteam import cli as c; c.arm(1)\"",
+        "python3 -c \"from devteam import cli as c; c.stop_check(1)\"",
+    )
+
+    def test_the_python_verb_probes_reach_only_the_python_coarse_test(self):
+        for command in self.PY_WORDS_REFUSED:
+            with self.subTest(command=command):
+                self.assertFalse(any(autopilot_guard._HOOK_VERB.search(t) for t in autopilot_guard._verb_texts(command)))
+                self.assertIsNone(autopilot_guard._executes_hook_only(command))
+                self.assertFalse(re.search("auto", command, re.I) and re.search("pilot", command, re.I))
+                self.assertTrue(autopilot_guard._coarse_hook_only(command))
+        for command in self.PY_WORDS_PASS:
+            with self.subTest(command=command):
+                self.assertIsNone(autopilot_guard._coarse_hook_only(command))
+
+    def test_a_long_run_of_format_codes_or_unclosed_escapes_does_not_slow_the_coarse_test(self):
+        probe = self.PY_WORDS_REFUSED[0]
+        for padding in ("%" + "0" * 200000, "\\N{" * 70000):
+            command = probe + " " + padding
+            with self.subTest(padding=padding[:6]):
+                started = time.monotonic()
+                refused = autopilot_guard._coarse_hook_only(command)
+                self.assertLess(time.monotonic() - started, 1.0)
+                self.assertTrue(refused)
+
+    def test_the_decoding_reads_escapes_and_format_codes(self):
+        for command in ("'%sarm'", "'%carm'", "'%-05.2farm'", "'\\N{LOW LINE}arm'", "'\\x5farm'", "'\\N{NO SUCH NAME}arm'"):
+            with self.subTest(command=command):
+                decoded = autopilot_guard._decoded(command)
+                self.assertNotIn("%", decoded)
+        self.assertEqual(autopilot_guard._decoded("'\\N{LOW LINE}arm'"), "'_arm'")
+        self.assertEqual(autopilot_guard._decoded("'%-05.2farm'"), "' arm'")
+
+    def test_a_verb_word_on_a_python_line_is_refused_on_every_provider_and_shape(self):
+        for provider, shape in _shapes():
+            for command in self.PY_WORDS_REFUSED + self.PY_WORDS_STILL_REFUSED:
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertTrue(result.stderr.startswith("[DEVTEAM:AUTOPILOT] Refused: "), result.stderr)
+
+    def test_a_verb_inside_a_longer_word_on_a_python_line_passes_on_every_provider_and_shape(self):
+        for provider, shape in _shapes():
+            for command in self.PY_WORDS_PASS:
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                    self.assertEqual((result.returncode, result.stderr), (0, ""))
+
     def test_write_stdin_is_a_shell_call_for_the_always_on_rules(self):
         payload = {"session_id": SESSION, "turn_id": "t1", "hook_event_name": "PreToolUse", "tool_name": "write_stdin",
                    "tool_input": {"session_id": 7, "chars": "devteam autopilot arm\n"}}

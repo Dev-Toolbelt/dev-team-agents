@@ -26,8 +26,12 @@ quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it. ``pre-tool`` 
    a. EXECUTING a hook-only verb, by coarse text: a line naming ``devteam`` or ``autopilot`` with ``arm``,
       ``pause``, ``stop-check``, ``prime`` as a word or any ``--from-h…`` (variables, ``xargs``,
       ``find -exec``, aliases and wrappers do not hide it); a python line naming ``devteam`` with a verb
-      fragment or ``auto``…``pilot``; a ``devteam … autopilot`` call whose subcommand is not literally an
-      agent one; python (or a direct run) of this script;
+      WORD (not inside a longer word; ``_``, ``-`` and ``.`` separate; ``\\x5f``-style escapes and ``%s``-style
+      format codes are decoded first) or ``auto``…``pilot``. Accepted limits: a verb cut out of a longer word
+      by slicing or a string method (``.replace``, ``.strip``, ``.removesuffix``) passes, like a concatenated
+      one, and a whole-word ``arm`` between hyphens in a path (``dashboard-arm-fix``) is still refused; a
+      ``devteam … autopilot`` call whose subcommand is not literally an agent one; python (or a direct run)
+      of this script;
    b. WRITING the run records: a line naming the records (``autopilot-runs``; ``autopilot-`` followed by a
       character that cannot continue a plain name, which is how a built name looks once quotes are
       stripped; a prefix, glob or brace form such as ``autopilot-r*`` or ``autopilot-{runs,x}``) with any
@@ -68,6 +72,7 @@ import re
 import shlex
 import shutil
 import sys
+import unicodedata
 
 # `python3 -I` drops the script's directory; the CLI package sits beside this file.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -160,7 +165,10 @@ _PYTHON = re.compile(r"^(?:python|pypy)[0-9.]*$", re.I)
 _NAMES_CLI = re.compile(r"devteam|autopilot", re.I)
 _HOOK_VERB = re.compile(r"(?<![\w-])(?:arm|pause|stop-check|stop_check|prime)(?![\w-])|--from-h", re.I)
 _PY_LINE = re.compile(r"(?<![\w-])(?:python[0-9.]*|pypy[0-9.]*)(?![\w-])|runpy|importlib|__import__", re.I)
-_PY_VERB = re.compile(r"arm|pause|prime|stop", re.I)
+#: A verb WORD, bounded by letters only: ``stop_check``, ``stop-check``, ``cmd_autopilot_arm``, ``.arm(`` and
+#: ``endswith('_arm')`` match, ``charming``, ``alarm``, ``warm`` and ``stopwatch`` do not. ``from_hook`` is here
+#: so ``defer_from_hook`` is caught on a line that does not name autopilot.
+_PY_VERB = re.compile(r"(?<![^\W\d_])(?:arm|pause|prime|stop|from_hook)(?![^\W\d_])", re.I)
 #: Anything that can write a file, matched as a word (or a call) anywhere in the line.
 _WRITE_INDICATORS = re.compile(
     r">|(?<![\w.-])(?:tee|cp|mv|ln|install|rsync|dd|touch|truncate|mkdir|rm|unlink|chmod|chown|shutil|os)(?![\w-])"
@@ -493,10 +501,38 @@ def _agent_call(command, cwd=None):
     return (words[1] == "autopilot" and words[2] in AGENT_SUBCOMMANDS) or (words[1] == "backlog" and words[2] in BACKLOG_LEAVES)
 
 
+_ESCAPE = re.compile(r"\\N\{([^}\\]{1,100})\}|\\U([0-9a-fA-F]{8})|\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})|\\([0-7]{1,3})")
+#: Every quantifier is bounded and the parts cannot overlap, so a long run of ``0`` or ``\N{`` cannot make
+#: the match quadratic.
+_FORMAT_CODE = re.compile(r"%[#0 +-]{0,8}(?:[1-9][0-9]{0,8}|\*)?(?:\.(?:[0-9]{1,8}|\*))?[A-Za-z]")
+
+
+def _decode_escape(match):
+    """One escape read as its character; a name or code point that does not exist is left as written."""
+    name, big, small, hexa, octal = match.groups()
+    try:
+        if name is not None:
+            return unicodedata.lookup(name)
+        if octal is not None:
+            return chr(int(octal, 8))
+        return chr(int(big or small or hexa, 16))
+    except (KeyError, ValueError, OverflowError):
+        return match.group(0)
+
+
+def _decoded(command):
+    """``command`` with ``\\x5f``-style escapes read as their character and ``%s``-style format codes as a space.
+
+    A character escape or a format code right before a verb would otherwise read as a letter next to it.
+    """
+    return _FORMAT_CODE.sub(" ", _ESCAPE.sub(_decode_escape, command))
+
+
 def _verb_texts(command):
-    """The raw text, the normalized one, and the normalized one with ``\\n``-style escapes read as spaces."""
+    """The raw text, the normalized one, that one with ``\\n``-style escapes read as spaces, and the normalized
+    decoded one (``\\x5f``-style escapes read as their character, ``%s``-style format codes as a space)."""
     spaced = normalized(re.sub(r"\\[ntr]", " ", command))
-    return tuple(dict.fromkeys((command, normalized(command), spaced)))
+    return tuple(dict.fromkeys((command, normalized(command), spaced, normalized(_decoded(command)))))
 
 
 def _coarse_hook_only(command):

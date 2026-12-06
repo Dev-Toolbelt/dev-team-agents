@@ -2,7 +2,7 @@
 # PreToolUse sub-script: the autopilot guard (ADR-0089). scripts/lib/autopilot_guard.py decides; its header
 # is the one description of what is refused. In short:
 #   ALWAYS (no run needed), by coarse text: EXECUTING a hook-only verb (a line naming devteam or autopilot
-#     with arm, pause, stop-check, prime or --from-h…, unless it is one simple literal agent call) and
+#     with arm, pause, stop-check, prime or --from-h… / from_hook, unless it is one simple literal agent call) and
 #     WRITING the records (a line naming `autopilot-` with a write indicator, or a file tool on
 #     `autopilot-runs`). Reading, diffing or staging the autopilot sources passes.
 #   While a run is active for the session: a question tool (Claude Code AskUserQuestion, Codex
@@ -60,9 +60,10 @@ if [[ "$INPUT" =~ $QUESTION_RE ]]; then
     NEED_RUN=1
 elif [[ "$INPUT" =~ $SHELL_RE ]]; then
     # Always-on: the mode named, or the CLI named with a hook-only verb (or a python split of the name).
+    # `from[-_]h` covers both `--from-hook` and python's `defer_from_hook`.
     if [[ "$NCOMMAND" == *autopilot* ]]; then
         ALWAYS=1
-    elif [[ "$NCOMMAND" == *devteam* && "$NCOMMAND" =~ (arm|pause|prime|stop|from-h|pilot) ]]; then
+    elif [[ "$NCOMMAND" == *devteam* && "$NCOMMAND" =~ (arm|pause|prime|stop|from[-_]h|pilot) ]]; then
         ALWAYS=1
     fi
     [[ "$NCOMMAND" =~ $SHAPE_RE ]] && NEED_RUN=1
