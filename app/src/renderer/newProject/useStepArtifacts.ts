@@ -17,6 +17,7 @@ export function useStepArtifacts(
   projectPath: string,
   steps: readonly WorkflowStepState[],
   workflow?: string,
+  runId?: string,
 ): { readonly byStep: Readonly<Record<string, ArtifactsState>>; readonly retry: (stepId: string) => void } {
   const [byStep, setByStep] = useState<Readonly<Record<string, ArtifactsState>>>({});
   const requested = useRef(new Map<string, string>());
@@ -28,20 +29,20 @@ export function useStepArtifacts(
       requested.current.set(stepId, stamp);
       setByStep((previous) => ({ ...previous, [stepId]: { phase: 'loading' } }));
       void window.devteam
-        .workflowArtifact(projectPath, stepId, ...workflowTail(workflow))
+        .workflowArtifact(projectPath, stepId, ...workflowTail(workflow, runId))
         .then((result): ArtifactsState => (result.ok ? { phase: 'done', artifacts: result.data.artifacts } : { phase: 'failed', message: result.message }))
         .catch((error: unknown): ArtifactsState => ({ phase: 'failed', message: String(error) }))
         .then((next) => {
           if (requested.current.get(stepId) === stamp) setByStep((previous) => ({ ...previous, [stepId]: next }));
         });
     },
-    [projectPath, workflow],
+    [projectPath, workflow, runId],
   );
 
   useEffect(() => {
     requested.current = new Map();
     setByStep({});
-  }, [projectPath, workflow]);
+  }, [projectPath, workflow, runId]);
 
   useEffect(() => {
     // A step that left the list (it turned out to make no documents) takes what was fetched for it along.

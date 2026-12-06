@@ -32,6 +32,9 @@ import { ProjectPath } from './ProjectPath.js';
 import { ProjectPlugins } from './ProjectPlugins.js';
 import { ProjectDockerEnvironment } from './ProjectDockerEnvironment.js';
 import { ProjectGit } from './ProjectGit.js';
+import { ProjectRunOutputs, type LibraryFocus, type OutputRunRef } from './ProjectRunOutputs.js';
+import { useRunOutputs } from './useRunOutputs.js';
+import { toastInfo } from '../toasts.js';
 import { ProjectCredentials } from '../credentials/ProjectCredentials.js';
 import { useAction, useOperation } from '../useOperation.js';
 import { isWithheld, type Withheld } from '../writeActionGating.js';
@@ -100,7 +103,7 @@ interface AwaitingReload {
   readonly before: ProjectPreferencesView;
 }
 
-const SETTINGS_TABS = ['metrics', 'preferences', 'plugins', 'integrations', 'credentials', 'docker', 'git'] as const;
+const SETTINGS_TABS = ['metrics', 'preferences', 'plugins', 'integrations', 'credentials', 'docker', 'git', 'library'] as const;
 type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 const ProjectMetrics = lazyScreen(() => import('./ProjectMetrics.js').then((module) => module.ProjectMetrics));
@@ -134,6 +137,9 @@ export function ProjectSettings({
   onRenamed,
   healthCheckNonce = 0,
   onHealthCheckConsumed,
+  onOpenRun,
+  libraryRequest,
+  onLibraryRequestHandled,
 }: {
   project: ProjectRecord;
   name: string;
@@ -163,6 +169,12 @@ export function ProjectSettings({
   healthCheckNonce?: number;
   /** The health check request was taken; the caller drops it so a later visit does not rerun it. */
   onHealthCheckConsumed?: (() => void) | undefined;
+  /** A run link in the Library tab: the shell opens that run's detail on the Runs screen. */
+  onOpenRun?: ((ref: OutputRunRef) => void) | undefined;
+  /** A run detail's "View in the project library": a new `token` opens the Library tab, scrolled to the run's files. */
+  libraryRequest?: LibraryFocus | undefined;
+  /** The request was taken (the tab opened, or the project has no files): the caller drops it. */
+  onLibraryRequestHandled?: (() => void) | undefined;
 }) {
   const t = useT();
   const [dialog, setDialog] = useState<'pin' | 'unbind' | null>(null);
@@ -194,6 +206,33 @@ export function ProjectSettings({
   const [dockerVisited, setDockerVisited] = useState(false);
   // The Git tab (ADR-0082) is read-only: no draft, no running action. It stays mounted for the viewed worktree and sub-tab.
   const [gitVisited, setGitVisited] = useState(false);
+  const [libraryVisited, setLibraryVisited] = useState(false);
+  const [libraryFocus, setLibraryFocus] = useState<LibraryFocus | null>(null);
+  const outputs = useRunOutputs(project);
+  const libraryShown = outputs.state.phase === 'ready' || tab === 'library';
+  const handledRequest = useRef(0);
+  useEffect(() => {
+    if (libraryRequest === undefined || libraryRequest.token === handledRequest.current) return;
+    // Still reading: the tab opens on its own "Reading the files" line for this navigation only.
+    if (outputs.state.phase === 'none') {
+      handledRequest.current = libraryRequest.token;
+      toastInfo(t('projects.runOutputs.emptyRedirect'), 'library-empty');
+      setTab('metrics');
+      onLibraryRequestHandled?.();
+      return;
+    }
+    setTab('library');
+    setLibraryVisited(true);
+    if (outputs.state.phase === 'ready') {
+      handledRequest.current = libraryRequest.token;
+      setLibraryFocus(libraryRequest);
+      onLibraryRequestHandled?.();
+    }
+  }, [libraryRequest, outputs.state.phase, t]);
+  useEffect(() => {
+    // The Library tab went away (the files are gone): do not stay on a panel with no trigger.
+    if (tab === 'library' && outputs.state.phase === 'none') setTab('metrics');
+  }, [tab, outputs.state.phase]);
   /** Set by a worktree's Docker icon in the Git tab; the Docker tab scrolls to that group. A new `token` asks again for the same path. */
   const [focusWorktree, setFocusWorktree] = useState<{ readonly path: string; readonly token: number } | null>(null);
   const openDockerFor = useCallback((path: string) => {
@@ -502,6 +541,7 @@ export function ProjectSettings({
           if (next === 'credentials') setCredentialsVisited(true);
           if (next === 'docker') setDockerVisited(true);
           if (next === 'git') setGitVisited(true);
+          if (next === 'library') setLibraryVisited(true);
         }}
       >
         <TabsList aria-label={t('projects.settings.tabsAria')}>
@@ -524,6 +564,7 @@ export function ProjectSettings({
           </TabsTrigger>
           <TabsTrigger value="docker">Docker</TabsTrigger>
           <TabsTrigger value="git">Git</TabsTrigger>
+          {libraryShown ? <TabsTrigger value="library">{t('projects.settings.tabLibrary')}</TabsTrigger> : null}
         </TabsList>
 
         {/* Both panels stay mounted (`forceMount`) so switching tabs keeps every draft. */}
@@ -759,6 +800,18 @@ export function ProjectSettings({
         {gitVisited ? (
           <TabsContent value="git" forceMount className="mt-3 data-[state=inactive]:hidden">
             <ProjectGit project={project} active={active && tab === 'git'} onOpenDocker={openDockerFor} />
+          </TabsContent>
+        ) : null}
+        {libraryVisited && libraryShown ? (
+          <TabsContent value="library" forceMount className="mt-3 data-[state=inactive]:hidden">
+            <ProjectRunOutputs
+              project={project}
+              state={outputs.state}
+              active={active && tab === 'library'}
+              revision={outputs.revision}
+              focus={libraryFocus}
+              onOpenRun={onOpenRun}
+            />
           </TabsContent>
         ) : null}
       </Tabs>

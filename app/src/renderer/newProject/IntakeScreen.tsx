@@ -38,6 +38,8 @@ import {
   type IntakeDraft,
 } from './intakeModel.js';
 import { usePreflight } from './usePreflight.js';
+import { EnsureRuns, useRunDrafts, useRuns } from '../runs/RunsProvider.js';
+import { cleanLabel, LABEL_MAX } from '../runs/runsModel.js';
 
 /** The Project and AI tool cards come first, then Options when the workflow has any; the file inputs follow. */
 const FIRST_SECTION_AFTER_TOOL = 3;
@@ -49,30 +51,66 @@ const FIRST_SECTION_AFTER_TOOL = 3;
  * its own (a mark in its title, and what to fix inside it). Start stays disabled until every
  * section is ready.
  */
-export function IntakeScreen({
-  definition,
-  onBack,
-  onStarted,
-  onOpenIntegrations,
-}: {
+export function IntakeScreen(props: IntakeProps) {
+  return (
+    <EnsureRuns>
+      <Intake {...props} />
+    </EnsureRuns>
+  );
+}
+
+/** What the screen keeps for the session when the person leaves it unfinished (keyed by the workflow). */
+interface SavedDraft {
+  readonly draft: IntakeDraft;
+  readonly label: string;
+}
+
+interface IntakeProps {
   definition: WorkflowDefinition;
   onBack: () => void;
   /** `name` is what the person typed for the project, trimmed; `''` keeps the folder's name. */
   onStarted: (snapshot: WorkflowSnapshot, name: string) => void;
   onOpenIntegrations: (() => void) | undefined;
-}) {
+}
+
+function Intake({
+  definition,
+  onBack,
+  onStarted,
+  onOpenIntegrations,
+}: IntakeProps) {
   const COPY = useCopy();
   const t = useT();
-  const [draft, setDraft] = useState<IntakeDraft>(EMPTY_DRAFT);
+  const runs = useRuns();
+  const draftStore = useRunDrafts();
+  const saved = draftStore.drafts[definition.name] as SavedDraft | undefined;
+  const [draft, setDraft] = useState<IntakeDraft>(saved?.draft ?? EMPTY_DRAFT);
+  const [label, setLabel] = useState(saved?.label ?? '');
+  const dropDraft = useRef(false);
+  useEffect(() => {
+    if (!dropDraft.current) draftStore.setDraft(definition.name, { draft, label } satisfies SavedDraft);
+  }, [draft, label]);
+
   const [detect, setDetect] = useState<DetectState>({ phase: 'idle' });
   const [starting, setStarting] = useState(false);
+  const inFlight = useRef(false);
   const headingRef = useFocusOnMount<HTMLHeadingElement>();
 
   const owners = useRepositoryOwners();
   const request = toRequest(definition, draft);
   const nameId = useId();
   const nameErrorId = useId();
+  const labelId = useId();
+  const labelNoteId = useId();
   const trimmedName = draft.name.trim();
+  // What the run is called when the field stays empty: the site and the folder's name, made unique among the live runs.
+  // The folder's name, not the name typed above: that one is shown only in this app and never reaches the CLI.
+  const projectLabel = draft.path === null ? '' : basenameOf(draft.path);
+  const defaultLabel = projectLabel === '' ? t('runs.site.title') : t('runs.intake.siteLabel', { name: projectLabel });
+  const baseLabel = (cleanLabel(label).trim() || defaultLabel).slice(0, LABEL_MAX);
+  const uniqueName = runs.uniqueLabel(baseLabel);
+  const finalLabel = uniqueName.length <= LABEL_MAX ? uniqueName : runs.uniqueLabel(baseLabel.slice(0, LABEL_MAX - 6));
+  const collides = uniqueName !== baseLabel;
   const nameProblem = trimmedName === '' ? null : projectNameProblem(draft.name, t);
   const [detectAttempt, setDetectAttempt] = useState(0);
   const asking = toPreflightRequest(definition, draft);
@@ -141,15 +179,22 @@ export function IntakeScreen({
   }
 
   async function start() {
-    if (request === null || nameProblem !== null || starting) return;
+    // A ref, not the state: a second click lands before React has re-rendered with `starting`.
+    if (request === null || nameProblem !== null || starting || inFlight.current) return;
+    inFlight.current = true;
     setStarting(true);
     try {
-      const answer = await window.devteam.workflowStart(request);
-      if (answer.started) onStarted(answer.snapshot, trimmedName);
-      else toastRefusal(COPY.intake.startRefused, answer.message, 'workflow-start');
+      const answer = await window.devteam.workflowStart({ ...request, label: finalLabel });
+      if (answer.started) {
+        dropDraft.current = true;
+        draftStore.clearDraft(definition.name);
+        onStarted(answer.snapshot, trimmedName);
+      }
+      else if (answer.queued !== true) toastRefusal(COPY.intake.startRefused, answer.message, 'workflow-start');
     } catch (error) {
       toastRefusal(COPY.intake.startRefused, String(error), 'workflow-start');
     } finally {
+      inFlight.current = false;
       setStarting(false);
     }
   }
@@ -199,6 +244,24 @@ export function IntakeScreen({
           />
           <p id={nameErrorId} className={nameProblem !== null ? 'text-xs text-destructive' : 'text-xs text-muted-foreground'}>
             {nameProblem ?? COPY.intake.name.note}
+          </p>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={labelId}>
+            {t('runs.intake.label')} <span className="font-normal text-muted-foreground">{t('runs.intake.optional')}</span>
+          </Label>
+          <Input
+            id={labelId}
+            value={label}
+            maxLength={LABEL_MAX}
+            disabled={starting}
+            placeholder={defaultLabel}
+            aria-describedby={labelNoteId}
+            onChange={(event) => setLabel(cleanLabel(event.target.value))}
+          />
+          <p id={labelNoteId} className="text-xs text-muted-foreground">
+            {t('runs.intake.helper')}
+            {collides ? ' ' + t('runs.intake.collision', { label: finalLabel }) : ''}
           </p>
         </div>
         <div className="flex flex-wrap items-start gap-4">
@@ -330,7 +393,7 @@ export function IntakeScreen({
 
       <SectionProblems problems={unclaimed} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
 
-      <div className="flex flex-wrap items-center justify-end gap-3 pb-4">
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 border-t bg-background/95 py-3 backdrop-blur">
         {/* One line, beside the button: why Start is off. Always mounted, so a change is announced. */}
         <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">
           {waiting === 0 ? '' : COPY.intake.checks.summary(waiting)}

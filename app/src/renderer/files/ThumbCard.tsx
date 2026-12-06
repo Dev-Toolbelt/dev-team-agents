@@ -26,7 +26,8 @@ export function ThumbCard({
   children,
 }: {
   name: string;
-  size: number;
+  /** Omitted where the size is not known (a library output); the line is then not drawn. */
+  size?: number | undefined;
   /** A short type label above the name; omitted where every card is the same type. */
   kind?: string;
   showing: Showing;
@@ -53,7 +54,7 @@ export function ThumbCard({
       <span className="block w-full truncate text-center text-xs" title={name}>
         {name}
       </span>
-      <span className="block w-full text-center text-[0.7rem] text-muted-foreground">{formatBytes(size)}</span>
+      {size !== undefined ? <span className="block w-full text-center text-[0.7rem] text-muted-foreground">{formatBytes(size)}</span> : null}
     </>
   );
   const layout = 'flex size-full flex-col gap-1 rounded-md p-2';

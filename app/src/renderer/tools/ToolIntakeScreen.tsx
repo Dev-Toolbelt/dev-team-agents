@@ -1,12 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, CircleAlert, FolderOpen, Loader2, Play, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, CircleAlert, Clock, FolderOpen, ListPlus, Loader2, Play, SlidersHorizontal, X } from 'lucide-react';
 
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { cn } from '@/lib/utils';
-import type { WorkflowDefinition, WorkflowPreflightRequest, WorkflowSnapshot } from '../../shared/api.js';
+import type { WorkflowBusy, WorkflowDefinition, WorkflowPreflightRequest, WorkflowQueueEntry, WorkflowSnapshot } from '../../shared/api.js';
 import type { Provider } from '../../shared/providers.js';
 import { BackNav } from '../BackNav.js';
 import { NATIVE_SELECT_CLASS } from '../nativeSelect.js';
@@ -32,6 +34,9 @@ import {
 import { usePreflight } from '../newProject/usePreflight.js';
 import { Problem } from '../Problem.js';
 import { providerChoiceLabel } from '../providers/ProviderIcon.js';
+import { EnsureRuns, useRunDrafts, useRuns, type IntakePrefill } from '../runs/RunsProvider.js';
+import { cleanLabel, LABEL_MAX } from '../runs/runsModel.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
 import { toastRefusal } from '../toasts.js';
 import { useToolsCopy } from './copy.js';
@@ -51,36 +56,65 @@ const askTool = (request: WorkflowPreflightRequest) => window.devteam.toolPrefli
  * client files. It composes the New project intake's sections; a tool has no repository,
  * visibility or bind type. Start stays disabled until every section is ready.
  */
-export function ToolIntakeScreen({
+export function ToolIntakeScreen(props: ToolIntakeProps) {
+  return (
+    <EnsureRuns>
+      <ToolIntake {...props} />
+    </EnsureRuns>
+  );
+}
+
+interface ToolIntakeProps {
+  definition: WorkflowDefinition;
+  bound: readonly BoundProject[];
+  initialPath?: string | undefined;
+  initialProjectId?: string | undefined;
+  initialProvider?: Provider | undefined;
+  prefill?: IntakePrefill | null | undefined;
+  onBack: () => void;
+  onStarted: (snapshot: WorkflowSnapshot, provider: Provider) => void;
+  onQueued?: ((entry: WorkflowQueueEntry) => void) | undefined;
+}
+
+function ToolIntake({
   definition,
   bound,
   initialPath,
   initialProjectId,
   initialProvider,
+  prefill,
   onBack,
   onStarted,
-}: {
-  definition: WorkflowDefinition;
-  bound: readonly BoundProject[];
-  /** A project to start on (Run again). Main handed it out earlier in this session. */
-  initialPath?: string | undefined;
-  /** The project selected in the list: main resolves its folder, and the destination starts on "In a project". */
-  initialProjectId?: string | undefined;
-  /** The AI tool the earlier run used, kept when it is still usable. */
-  initialProvider?: Provider | undefined;
-  onBack: () => void;
-  onStarted: (snapshot: WorkflowSnapshot, provider: Provider) => void;
-}) {
+  onQueued,
+}: ToolIntakeProps) {
   const COPY = useCopy();
   const TOOLS = useToolsCopy();
-  const [draft, setDraft] = useState<ToolDraft>({
-    ...EMPTY_TOOL_DRAFT,
-    destination: initialPath !== undefined || initialProjectId !== undefined ? 'project' : 'standalone',
-    path: initialPath ?? null,
-  });
+  const t = useT();
+  const drafts = useRunDrafts();
+  const runs = useRuns();
+  // A draft kept by this session for this tool; an intake opened for a project or from an earlier run starts fresh.
+  const saved = prefill == null && initialPath === undefined && initialProjectId === undefined ? (drafts.drafts[definition.name] as SavedDraft | undefined) : undefined;
+  const [draft, setDraft] = useState<ToolDraft>(
+    () =>
+      saved?.draft ?? {
+        ...EMPTY_TOOL_DRAFT,
+        destination: initialPath !== undefined || initialProjectId !== undefined ? 'project' : 'standalone',
+        path: initialPath ?? null,
+        ...(prefill != null
+          ? {
+              options: prefill.answer.options,
+              inputs: prefillInputs(prefill),
+            }
+          : {}),
+      },
+  );
+  const [label, setLabel] = useState(saved?.label ?? '');
+  // Files of an earlier run that are no longer where they were: Start waits until each is removed (S43).
+  const [missing, setMissing] = useState<readonly string[]>(() => (prefill == null ? [] : prefill.answer.files.filter((file) => file.missing).map((file) => file.name)));
   const [detect, setDetect] = useState<DetectState>({ phase: 'idle' });
   const [detectAttempt, setDetectAttempt] = useState(0);
   const [starting, setStarting] = useState(false);
+  const inFlight = useRef(false);
   // A project being offered: the select waits for the answer, and only the latest request's answer applies.
   const [offering, setOffering] = useState(false);
   const offerSeq = useRef(0);
@@ -100,7 +134,12 @@ export function ToolIntakeScreen({
     asked: preflight.last?.request ?? null,
     current: shape,
   };
-  const project = toolProjectSection(draft, checks);
+  // A project that is only busy does not block a run: it joins the queue (ADR-0094). Any other failed check still blocks.
+  const answered = preflight.result !== null && preflight.result.ok ? preflight.result.data : null;
+  const failedIds = answered === null ? [] : answered.checks.filter((check) => !check.ok).map((check) => check.id);
+  const queueable = draft.destination === 'project' && draft.path !== null && answered !== null && !answered.ready && failedIds.length > 0 && failedIds.every((id) => id === 'idle');
+  const baseProject = toolProjectSection(draft, checks);
+  const project = queueable ? { state: 'ok' as const, problems: baseProject.problems.filter((problem) => problem.id !== 'idle') } : baseProject;
   const tool = toolProviderSection(draft, checks);
   const hasOptions = definition.options.length > 0;
   const chosenOptions = toolOptionValues(definition, draft);
@@ -113,6 +152,42 @@ export function ToolIntakeScreen({
   if (!preflight.checking) settled.current = counted;
   const waiting = settled.current;
   const request = toolStartRequest(definition, draft);
+
+  // The run's name: what the user typed, else "<tool> · <first file>"; a name a live run already has gets " (2)" (S12 to S14).
+  const firstFile = definition.inputs.map((input) => draft.inputs[input.key]?.[0]?.name).find((name) => name !== undefined);
+  const defaultLabel = firstFile !== undefined ? t('runs.intake.defaultLabel', { tool: definition.title, file: firstFile }) : definition.title;
+  const baseLabel = (cleanLabel(label).trim() || defaultLabel).slice(0, LABEL_MAX);
+  const uniqueName = runs.uniqueLabel(baseLabel);
+  const finalLabel = uniqueName.length <= LABEL_MAX ? uniqueName : runs.uniqueLabel(baseLabel.slice(0, LABEL_MAX - 6));
+  const collides = uniqueName !== baseLabel;
+  const labelId = useId();
+  const labelHintId = useId();
+
+  // What holds the project, said before Start: the run this app supervises, or one it does not (S16).
+  const [busy, setBusy] = useState<WorkflowBusy | null>(null);
+  const busyPath = queueable ? draft.path : null;
+  useEffect(() => {
+    if (busyPath === null) {
+      setBusy(null);
+      return;
+    }
+    let live = true;
+    void window.devteam
+      .workflowBusy(busyPath)
+      .then((answer) => live && setBusy(answer))
+      .catch(() => live && setBusy({ busy: true, label: null, external: true }));
+    return () => {
+      live = false;
+    };
+  }, [busyPath, answered]);
+  const blockerName = busy !== null && busy.busy && busy.label !== null && !busy.external ? busy.label : t('runs.card.blockerExternal');
+  const waitingInLine = busyPath === null ? 0 : runs.queue.filter((entry) => entry.projectPath === busyPath && entry.state === 'queued').length;
+
+  // The draft stays for this session, per tool, until the run starts or queues.
+  const dropDraft = useRef(false);
+  useEffect(() => {
+    if (!dropDraft.current) drafts.setDraft(definition.name, { draft, label } satisfies SavedDraft);
+  }, [draft, label]);
 
   // The settings are folded away while they are fine. One that blocks Start opens them, once, as it starts
   // to block: the reader can close them again afterwards.
@@ -212,15 +287,25 @@ export function ToolIntakeScreen({
   }
 
   async function start() {
-    if (request === null || starting) return;
+    // A ref, not the state: a second click lands before React has re-rendered with `starting`.
+    if (request === null || starting || inFlight.current) return;
+    inFlight.current = true;
     setStarting(true);
     try {
-      const answer = await window.devteam.toolStart(request);
-      if (answer.started) onStarted(answer.snapshot, request.provider);
-      else toastRefusal(TOOLS.intake.startRefused, answer.message, 'tool-start');
+      const answer = await window.devteam.toolStart({ ...request, label: finalLabel, ...(queueable ? { queueIfBusy: true } : {}) });
+      if (answer.started) {
+        dropDraft.current = true;
+        drafts.clearDraft(definition.name);
+        onStarted(answer.snapshot, request.provider);
+      } else if (answer.queued === true) {
+        dropDraft.current = true;
+        drafts.clearDraft(definition.name);
+        onQueued?.(answer.entry);
+      } else toastRefusal(TOOLS.intake.startRefused, answer.message, 'tool-start');
     } catch (error) {
       toastRefusal(TOOLS.intake.startRefused, String(error), 'tool-start');
     } finally {
+      inFlight.current = false;
       setStarting(false);
     }
   }
@@ -253,6 +338,46 @@ export function ToolIntakeScreen({
             disabled={starting}
           />
         ))}
+      </div>
+
+      {prefill != null ? <p className="text-sm text-muted-foreground">{t('runs.intake.runAgainNote')}</p> : null}
+
+      {missing.length > 0 ? (
+        <Alert variant="destructive" role="alert">
+          <CircleAlert aria-hidden="true" />
+          <AlertTitle>{t('runs.intake.missingTitle')}</AlertTitle>
+          <AlertDescription>
+            <ul className="space-y-1">
+              {missing.map((name) => (
+                <li key={name} className="flex items-center gap-2">
+                  <span className="min-w-0 flex-1">{t('runs.intake.missingBody', { name })}</span>
+                  <Button type="button" variant="outline" size="xs" aria-label={t('runs.intake.missingRemove', { name })} onClick={() => setMissing((previous) => previous.filter((entry) => entry !== name))}>
+                    <X aria-hidden="true" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div className="space-y-1.5">
+        <Label htmlFor={labelId}>
+          {t('runs.intake.label')} <span className="font-normal text-muted-foreground">{t('runs.intake.optional')}</span>
+        </Label>
+        <Input
+          id={labelId}
+          value={label}
+          maxLength={LABEL_MAX}
+          placeholder={defaultLabel}
+          disabled={starting}
+          aria-describedby={labelHintId}
+          onChange={(event) => setLabel(cleanLabel(event.target.value))}
+        />
+        <p id={labelHintId} className="text-xs text-muted-foreground">
+          {t('runs.intake.helper')}
+          {collides ? ' ' + t('runs.intake.collision', { label: finalLabel }) : ''}
+        </p>
       </div>
 
       <p className="text-sm">{COPY.intake.privacy}</p>
@@ -408,16 +533,51 @@ export function ToolIntakeScreen({
 
       <SectionProblems problems={unclaimed} onRecheck={preflight.recheck} checking={preflight.checking} onOpenIntegrations={undefined} />
 
-      <div className="flex flex-wrap items-center justify-end gap-3 pb-4">
+      {queueable ? (
+        <Alert>
+          <Clock aria-hidden="true" />
+          <AlertTitle>{t('runs.intake.busyTitle')}</AlertTitle>
+          <AlertDescription>
+            <p className="line-clamp-2">
+              {t('runs.intake.busyBody', { project: projectName ?? '', blocker: blockerName })}
+              {waitingInLine > 0 ? ' ' + t('runs.intake.busyPosition', { position: waitingInLine + 1 }) : ''}
+            </p>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-3 border-t bg-background/95 py-3 backdrop-blur">
         {/* One line, beside the button: why Start is off. Always mounted, so a change is announced. */}
         <p role="status" className="min-w-0 flex-1 text-xs text-muted-foreground">
-          {waiting === 0 ? '' : COPY.intake.checks.summary(waiting) + (blocking && !settingsOpen ? ' ' + TOOLS.intake.openSettingsHint : '')}
+          {missing.length > 0
+            ? t('runs.intake.missingStatus', { count: missing.length })
+            : waiting === 0
+              ? queueable
+                ? t('runs.intake.busyStatus')
+                : ''
+              : COPY.intake.checks.summary(waiting) + (blocking && !settingsOpen ? ' ' + TOOLS.intake.openSettingsHint : '')}
         </p>
-        <Button type="button" disabled={request === null || !preflight.ready || starting} onClick={() => void start()}>
-          {starting ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
-          {starting ? COPY.intake.starting : COPY.intake.start}
+        <Button type="button" disabled={request === null || (!preflight.ready && !queueable) || starting || missing.length > 0} onClick={() => void start()}>
+          {starting ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : queueable ? <ListPlus aria-hidden="true" /> : <Play aria-hidden="true" />}
+          {starting ? (queueable ? t('runs.intake.queuing') : COPY.intake.starting) : queueable ? t('runs.intake.queue') : COPY.intake.start}
         </Button>
       </div>
     </section>
   );
+}
+
+/** What this session keeps of an intake that was minimized: its choices and the run name. */
+interface SavedDraft {
+  readonly draft: ToolDraft;
+  readonly label: string;
+}
+
+/** The files of an earlier run that are still there, as intake files. A file's size is not known to the run record, so it reads as zero. */
+function prefillInputs(prefill: IntakePrefill): ToolDraft['inputs'] {
+  const byKey: Record<string, { id: string; name: string; size: number }[]> = {};
+  for (const file of prefill.answer.files) {
+    if (file.missing || file.id === null) continue;
+    (byKey[file.key] ??= []).push({ id: file.id, name: file.name, size: 0 });
+  }
+  return byKey;
 }

@@ -83,13 +83,19 @@ export function toastAnswer(
 }
 
 /** A request the main process declined, kept until closed like every failure. */
-export function toastRefusal(title: string, message: string, id?: string): void {
-  toast.error(title, { ...idOf(id), description: <p>{message}</p>, duration: Infinity, closeButton: true });
+export function toastRefusal(title: string, message: string, id?: string, action?: ToastAction): void {
+  toast.error(title, { ...idOf(id), ...(action !== undefined ? { action } : {}), description: <p>{message}</p>, duration: Infinity, closeButton: true });
+}
+
+/** A button on a toast, such as View result. */
+export interface ToastAction {
+  readonly label: string;
+  readonly onClick: () => void;
 }
 
 /** A fact the user asked for that is not an error, such as a folder with nothing to resume. */
-export function toastInfo(message: string, id?: string): void {
-  toast.message(message, { ...idOf(id), duration: NOTICE_MS, closeButton: true });
+export function toastInfo(message: string, id?: string, action?: ToastAction): void {
+  toast.message(message, { ...idOf(id), ...(action !== undefined ? { action } : {}), duration: NOTICE_MS, closeButton: true });
 }
 
 /** Sonner's options are exact: an `id` key set to `undefined` is not the same as no key. */

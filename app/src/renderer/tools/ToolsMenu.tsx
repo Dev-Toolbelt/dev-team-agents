@@ -1,5 +1,6 @@
 import { ChevronDown } from 'lucide-react';
 
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Hint } from '@/components/ui/tooltip';
@@ -11,7 +12,16 @@ import { TOOLS_BUTTON_ICON, toolIcon } from './toolIcons.js';
  * "Tools": one item per standalone tool the CLI lists. While the list loads, failed or is empty
  * the button does nothing and says why, on hover and on keyboard focus, as "New project" does.
  */
-export function ToolsMenu({ list, onPick }: { list: OperationResult<WorkflowList> | null; onPick: (workflow: string) => void }) {
+export function ToolsMenu({
+  list,
+  onPick,
+  drafts,
+}: {
+  list: OperationResult<WorkflowList> | null;
+  onPick: (workflow: string) => void;
+  /** Tools that hold an unfinished intake; each shows a Draft badge and choosing it restores the draft. */
+  drafts?: ReadonlySet<string> | undefined;
+}) {
   const COPY = useToolsCopy();
   const ButtonIcon = TOOLS_BUTTON_ICON;
   const reason =
@@ -51,14 +61,19 @@ export function ToolsMenu({ list, onPick }: { list: OperationResult<WorkflowList
       <DropdownMenuContent align="end" aria-label={COPY.menu.label}>
         {list.data.workflows.map((tool) => {
           const Icon = toolIcon(tool.name);
-          const hint = COPY.menu.hint(tool.name);
+          const hint = COPY.menu.hint(tool.name, tool.description);
           return (
             <DropdownMenuItem key={tool.name} onSelect={() => onPick(tool.name)}>
               <Icon aria-hidden="true" />
-              <span className="flex flex-col">
+              <span className="flex min-w-0 flex-col">
                 <span>{tool.title}</span>
-                {hint !== null ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
+                {hint !== null ? <span className="max-w-72 truncate text-xs text-muted-foreground" title={hint}>{hint}</span> : null}
               </span>
+              {drafts?.has(tool.name) === true ? (
+                <Badge variant="outline" className="ml-auto text-muted-foreground">
+                  {COPY.menu.draft}
+                </Badge>
+              ) : null}
             </DropdownMenuItem>
           );
         })}

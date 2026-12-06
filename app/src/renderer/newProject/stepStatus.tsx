@@ -7,7 +7,7 @@ import { useCopy } from './copy.js';
 const ICONS: Readonly<Record<WorkflowStepStatus, { readonly Icon: typeof Circle; readonly tone: string; readonly spin?: boolean }>> = {
   pending: { Icon: Circle, tone: 'text-muted-foreground' },
   running: { Icon: Loader2, tone: 'text-primary', spin: true },
-  done: { Icon: CheckCircle2, tone: 'text-emerald-600 dark:text-emerald-400' },
+  done: { Icon: CheckCircle2, tone: 'text-emerald-700 dark:text-emerald-400' },
   failed: { Icon: CircleAlert, tone: 'text-destructive' },
   'needs-input': { Icon: Hand, tone: 'text-amber-700 dark:text-amber-400' },
   interrupted: { Icon: CircleSlash, tone: 'text-amber-700 dark:text-amber-400' },

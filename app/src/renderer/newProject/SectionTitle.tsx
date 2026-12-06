@@ -45,7 +45,7 @@ export function SectionTitle({ id, number, icon, state = 'empty', children }: { 
         <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
         <span>{children}</span>
       </h3>
-      {state === 'ok' ? <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> : null}
+      {state === 'ok' ? <CheckCircle2 className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" /> : null}
       {state === 'problem' ? <CircleAlert className="size-4 shrink-0 text-destructive" aria-hidden="true" /> : null}
       {state === 'checking' ? <Loader2 className="size-4 shrink-0 text-muted-foreground motion-safe:animate-spin" aria-hidden="true" /> : null}
       {/* A hollow mark for what is still to fill in, so a disabled Start has a visible reason. */}

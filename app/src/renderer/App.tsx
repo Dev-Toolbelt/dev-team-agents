@@ -3,7 +3,6 @@ import { CircleAlert, Lock, ShieldAlert } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Toaster } from '@/components/ui/sonner';
 import { Button } from '@/components/ui/button';
 import { Slot } from './git/Slot.js';
 import { useAppLanguage, useT } from './i18n/LanguageProvider.js';
@@ -12,6 +11,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Board } from './screens/Board.js';
 import { Integrations } from './screens/Integrations.js';
 import { Projects } from './screens/Projects.js';
+import { RunsProvider } from './runs/RunsProvider.js';
+import { RunDock, RunLiveRegion, RunSegment, RunsToaster } from './runs/RunSurface.js';
+import { RunsScreen } from './runs/RunsScreen.js';
 import { Settings } from './screens/Settings.js';
 import { NavMenu, focusActivePanel, type NavMenuItem } from './NavMenu.js';
 import { NotificationBell } from './NotificationBell.js';
@@ -111,6 +113,15 @@ export function App() {
   const [openRequest, setOpenRequest] = useState<{ projectId: string; nonce: number; healthCheck?: boolean } | null>(null);
   // Bumped by a click on `update.available` (ADR-0078): the update banner checks again and takes focus.
   const [updateNonce, setUpdateNonce] = useState(0);
+
+  // A run's project link or Library action: the project's own screen, on the Projects tab.
+  const openProjectFromRuns = useCallback(
+    (projectId: string) => {
+      setOpenRequest({ projectId, nonce: Date.now() });
+      setTab('projects');
+    },
+    [setTab],
+  );
 
   async function finishOnboarding() {
     try {
@@ -349,6 +360,7 @@ export function App() {
                 <TabsList>
                   <TabsTrigger value="projects">{t('shell.tab.projects')}</TabsTrigger>
                   <TabsTrigger value="board">{t('shell.tab.board')}</TabsTrigger>
+                  <TabsTrigger value="runs">{t('runs.tab.label')}</TabsTrigger>
                   <TabsTrigger value="integrations">{t('shell.tab.integrations')}</TabsTrigger>
                 </TabsList>
               )}
@@ -401,6 +413,12 @@ export function App() {
                   <Settings />
                 </ErrorBoundary>
               </TabsContent>
+              {/* Kept mounted: a run's detail and the history filters stay as they were while another tab is shown. */}
+              <TabsContent value="runs" forceMount className="pt-4 data-[state=inactive]:hidden">
+                <ErrorBoundary label={t('runs.tab.label')}>
+                  <RunsScreen active={tab === 'runs'} />
+                </ErrorBoundary>
+              </TabsContent>
               {/* Kept mounted: a typed token or an edited account field is a draft. */}
               <TabsContent value="integrations" forceMount className="pt-4 data-[state=inactive]:hidden">
                 <ErrorBoundary label={t('shell.screen.integrations')}>
@@ -411,6 +429,9 @@ export function App() {
           </>
         )}
       </main>
+      <RunLiveRegion />
+      {screen === 'tabs' ? <RunDock floatingPill={tab === 'board'} /> : null}
+      {screen === 'tabs' && tab === 'board' ? <RunSegment floating /> : null}
       {screen === 'tabs' && tab === 'board' ? null : (
         <StatusBar
           build={build}
@@ -430,6 +451,7 @@ export function App() {
     // about, and the "no CLI" screen stays reachable.
     <AccountProvider enabled={cliFound}>
       <ShellInfoProvider build={build} resolution={resolution}>
+        <RunsProvider tab={tab} onNavigate={setTab} onOpenProject={openProjectFromRuns}>
         <CloseProfileWhenLocked onLocked={closeProfile} />
         <AccountGate enabled={cliFound}>
           <RecheckOnEntitled refused={listRefused} recheck={recheckProjects} />
@@ -439,7 +461,8 @@ export function App() {
           ) : null}
         </AccountGate>
         {/* Write results land here, outside every layout — see `toasts.tsx`. */}
-        <Toaster position="bottom-right" richColors />
+        <RunsToaster />
+        </RunsProvider>
       </ShellInfoProvider>
     </AccountProvider>
   );
@@ -474,6 +497,8 @@ function tabLabel(t: Translate, tab: string): string {
   switch (tab) {
     case 'board':
       return t('shell.tab.board');
+    case 'runs':
+      return t('runs.tab.label');
     case 'integrations':
       return t('shell.tab.integrations');
     case 'catalog':
@@ -492,6 +517,7 @@ function menuItems(t: Translate, settingsShown: boolean): NavMenuItem[] {
   return [
     { value: 'projects', label: t('shell.tab.projects'), tab: true },
     { value: 'board', label: t('shell.tab.board'), tab: true },
+    { value: 'runs', label: t('runs.tab.label'), tab: true },
     { value: 'integrations', label: t('shell.tab.integrations'), tab: true },
     { value: 'catalog', label: t('shell.tab.catalog') },
     { value: 'skills', label: t('shell.tab.skills') },
@@ -523,6 +549,7 @@ function StatusBar({
     <footer className="flex shrink-0 items-center gap-4 border-t bg-card/60 px-6 py-1.5">
       {build !== null ? <AppVersion version={build.appVersion} /> : null}
       <CliLine resolution={resolution} busy={busy} onRetry={onRetry} hideHarness={hideHarness} />
+      <RunSegment />
     </footer>
   );
 }

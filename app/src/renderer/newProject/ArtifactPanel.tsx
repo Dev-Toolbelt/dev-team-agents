@@ -8,7 +8,7 @@ import type {
 } from "../../shared/api.js";
 import { toastAnswer } from "../toasts.js";
 import { ArtifactGallery } from "./ArtifactGallery.js";
-import { workflowTail } from "./toolWorkflow.js";
+import { useRunRef, workflowTail } from "./toolWorkflow.js";
 import { Markdown } from "./Markdown.js";
 import { useCopy } from "./copy.js";
 
@@ -30,15 +30,16 @@ export function ArtifactPanel({
   workflow?: string | undefined;
 }) {
   const COPY = useCopy();
+  const runId = useRunRef();
   async function act(action: Action, key: string) {
     const bridge = window.devteam;
     let answer: WorkflowActionAnswer;
     try {
       answer =
         action === "reveal"
-          ? await bridge.revealWorkflowArtifact(projectPath, stepId, key, ...workflowTail(workflow))
+          ? await bridge.revealWorkflowArtifact(projectPath, stepId, key, ...workflowTail(workflow, runId))
           : action === "open"
-            ? await bridge.openWorkflowArtifact(projectPath, stepId, key, ...workflowTail(workflow))
+            ? await bridge.openWorkflowArtifact(projectPath, stepId, key, ...workflowTail(workflow, runId))
             : await bridge.copyWorkflowArtifact(projectPath, stepId, key, ...workflowTail(workflow));
     } catch (error) {
       answer = { ok: false, message: String(error) };
@@ -69,7 +70,7 @@ export function ArtifactPanel({
     <div className="space-y-3">
       <p role="status" className="flex items-center gap-2 text-sm font-medium">
         <CheckCircle2
-          className="size-4 text-emerald-600 dark:text-emerald-400"
+          className="size-4 text-emerald-700 dark:text-emerald-400"
           aria-hidden="true"
         />
         {COPY.run.stepDone(stepTitle)}

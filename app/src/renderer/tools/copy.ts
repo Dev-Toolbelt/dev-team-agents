@@ -19,8 +19,10 @@ export function buildToolsCopy(t: Translate) {
       loadingTooltip: k('menu.loadingTooltip'),
       listFailedTooltip: k('menu.listFailedTooltip'),
       emptyTooltip: k('menu.emptyTooltip'),
-      /** The one-line hint of a tool this app knows; `null` for any other. */
-      hint: (name: string): string | null => (KNOWN_HINTS.includes(name) ? k('hint.' + name) : null),
+      /** What the user gets from a tool: the app's line for a tool it knows, else the definition's own description, else `null`. */
+      hint: (name: string, description: string | null = null): string | null =>
+        KNOWN_HINTS.includes(name) ? k('hint.' + name) : description !== null && description.trim() !== '' ? description : null,
+      draft: k('menu.draft'),
     },
     intake: {
       title: (tool: string) => k('intake.title', { tool }),

@@ -1,4 +1,4 @@
-import type { OperationResult, WorkflowList, WorkflowSnapshot } from '../../shared/api.js';
+import type { OperationResult, WorkflowList, WorkflowQueueEntry, WorkflowSnapshot } from '../../shared/api.js';
 import type { Provider } from '../../shared/providers.js';
 import { Problem } from '../Problem.js';
 import { BackNav } from '../BackNav.js';
@@ -6,7 +6,6 @@ import { useToolsCopy } from '../tools/copy.js';
 import { ToolIntakeScreen, type BoundProject } from '../tools/ToolIntakeScreen.js';
 import { IntakeScreen } from './IntakeScreen.js';
 import { ResumePicker } from './ResumePicker.js';
-import { RunScreen } from './RunScreen.js';
 import { useCopy } from './copy.js';
 import type { FlowView } from './flowView.js';
 
@@ -16,11 +15,10 @@ export function NewProjectFlow({
   list,
   tools,
   bound,
-  runs,
   onClose,
   onStarted,
   onToolStarted,
-  onRunAgain,
+  onToolQueued,
   onOpenResumable,
   nameOf,
   onOpenIntegrations,
@@ -31,14 +29,13 @@ export function NewProjectFlow({
   tools: OperationResult<WorkflowList> | null;
   /** The projects this app lists as bound, for a tool's project picker. */
   bound: readonly BoundProject[];
-  runs: Readonly<Record<string, WorkflowSnapshot>>;
   onClose: () => void;
   /** A run began or was resumed: follow it and show its screen. `name` is the one typed at intake, if any. */
   onStarted: (snapshot: WorkflowSnapshot, name?: string) => void;
   /** A tool run began: follow it and show its screen. */
   onToolStarted: (snapshot: WorkflowSnapshot, provider: Provider) => void;
-  /** Open the tool's intake again, as a failed or stopped tool run is started over; a standalone run starts again with no project. */
-  onRunAgain: (workflow: string, path: string, standalone: boolean) => void;
+  /** A tool run joined the queue of a busy project. */
+  onToolQueued: (entry: WorkflowQueueEntry) => void;
   /** A project was picked to resume: open its run's screen (or say why not). */
   onOpenResumable: (path: string) => Promise<void>;
   /** The project's name in this app, else its folder's name. */
@@ -79,33 +76,12 @@ export function NewProjectFlow({
         initialPath={view.path}
         initialProjectId={view.projectId}
         initialProvider={view.provider}
+        prefill={view.prefill}
         onBack={onClose}
         onStarted={onToolStarted}
+        onQueued={onToolQueued}
       />
     );
   }
-  if (view.kind === 'resume') {
-    return <ResumePicker definitions={definitions} toolNames={toolNames} nameOf={nameOf} onBack={onClose} onOpen={onOpenResumable} />;
-  }
-  const snapshot = runs[view.path];
-  if (snapshot === undefined) {
-    return (
-      <div className="space-y-3">
-        <BackNav to={COPY.run.back} onBack={onClose} />
-        <p className="text-sm text-muted-foreground">{COPY.run.end.noRun}</p>
-      </div>
-    );
-  }
-  const definition = [...definitions, ...toolDefinitions].find((candidate) => candidate.name === snapshot.workflow);
-  const runAgainName = definition?.kind === 'tool' ? definition.name : snapshot.destination === 'standalone' ? (snapshot.workflow ?? undefined) : undefined;
-  return (
-    <RunScreen
-      snapshot={snapshot}
-      definition={definition}
-      projectName={nameOf(snapshot.projectPath)}
-      onBack={onClose}
-      onResumed={onStarted}
-      onRunAgain={runAgainName === undefined ? undefined : () => onRunAgain(runAgainName, snapshot.projectPath, snapshot.destination === 'standalone')}
-    />
-  );
+  return <ResumePicker definitions={definitions} toolNames={toolNames} nameOf={nameOf} onBack={onClose} onOpen={onOpenResumable} />;
 }

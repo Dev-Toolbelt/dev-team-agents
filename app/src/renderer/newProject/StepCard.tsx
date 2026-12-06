@@ -13,7 +13,7 @@ import type { ArtifactsState } from './useStepArtifacts.js';
 
 /** How each part of a step is marked: a different shape per state, so the colour is never the only cue. */
 const SUBSTEP_MARKS: Readonly<Record<WorkflowSubstepState['status'], { readonly icon: LucideIcon; readonly className: string }>> = {
-  done: { icon: CheckCircle2, className: 'text-emerald-600 dark:text-emerald-400' },
+  done: { icon: CheckCircle2, className: 'text-emerald-700 dark:text-emerald-400' },
   skipped: { icon: CircleSlash, className: 'text-muted-foreground' },
   failed: { icon: XCircle, className: 'text-destructive' },
   running: { icon: Loader2, className: 'text-muted-foreground motion-safe:animate-spin' },

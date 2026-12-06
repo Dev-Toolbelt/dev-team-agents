@@ -1,21 +1,31 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, CircleAlert, Hand, Loader2, OctagonX, Play, RotateCcw, Square } from 'lucide-react';
+import { CircleAlert, Download, FolderSearch, Hand, Library, Loader2, OctagonX, PanelBottomClose, Play, RotateCcw, Square } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import type { WorkflowActivityEntry, WorkflowDefinition, WorkflowSnapshot, WorkflowStepState } from '../../shared/api.js';
+import { Hint } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
+import type { WorkflowActivityEntry, WorkflowDefinition, WorkflowHistoryEntry, WorkflowRunRecord, WorkflowSnapshot, WorkflowStepState } from '../../shared/api.js';
 import { BackNav } from '../BackNav.js';
+import { formatDuration } from '../boardModel.js';
+import { useT } from '../i18n/LanguageProvider.js';
 import { useFocusOnMount } from '../onboarding/CopyButton.js';
-import { toastAnswer, toastRefusal } from '../toasts.js';
+import { ProviderIcon, providerLabel } from '../providers/ProviderIcon.js';
+import { ProducedFiles } from '../runs/ProducedFiles.js';
+import { STATUS_TONES } from '../runs/runTones.js';
+import { StopRunDialog } from '../runs/StopRunDialog.js';
+import { clockTime } from '../runs/runsText.js';
+import { endToneOf } from '../runs/runsModel.js';
+import { toastAnswer, toastInfo, toastRefusal } from '../toasts.js';
+import { useToolsCopy } from '../tools/copy.js';
 import { ApprovalPanel } from './ApprovalPanel.js';
 import { StepCard } from './StepCard.js';
+import { StepStatus } from './stepStatus.js';
 import { useCopy } from './copy.js';
-import { useToolsCopy } from '../tools/copy.js';
-import { ToolResults } from '../tools/ToolResults.js';
-import { WrittenFiles } from '../tools/WrittenFiles.js';
-import { formatDuration } from '../boardModel.js';
-import { currentStep, endKind, groupActivity, pendingApproval, runSeconds, type EndKind } from './runModel.js';
+import { currentStep, endKind, groupActivity, pendingApproval, runSeconds, stepSeconds } from './runModel.js';
+import { RunRefContext } from './toolWorkflow.js';
+import { useNow } from './useNow.js';
 import { useStepArtifacts, type ArtifactsState } from './useStepArtifacts.js';
 
 /** Whether a step starts open: the one that is running or stopped, and a finished one that left a document to read or files to look at. */
@@ -43,53 +53,112 @@ function isApprovalStep(definition: WorkflowDefinition | undefined, stepId: stri
   return definition?.steps.find((step) => step.id === stepId)?.kind === 'approval';
 }
 
+const baseName = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
+
+function inputNames(record: WorkflowRunRecord | null): readonly string[] {
+  return Object.values(record?.inputs ?? {})
+    .flat()
+    .map(baseName);
+}
+
+/** What a past run is read from: its id, and the history row it was opened from when there was one. */
+export interface PastRun {
+  readonly runId: string;
+  readonly entry: WorkflowHistoryEntry | null;
+}
+
 /**
- * One folder's run, drawn from its snapshot: the steps, what each is doing and produced, and what
- * to do when it stopped. The run belongs to the main process; leaving this screen does not stop it.
+ * One run's detail, live or past: header with the actions, what was done, the files produced, the activity folded
+ * behind Ver detalhes, and the steps and inputs beside them. The run belongs to the main process; leaving this
+ * screen does not stop it. A past run (`past`) is replayed from its record and read-only.
  */
 export function RunScreen({
   snapshot,
   definition,
   projectName,
+  projectId,
+  past = null,
+  record,
+  folderGone = false,
+  provider,
+  onMinimize,
   onBack,
   onResumed,
   onRunAgain,
+  onResume,
+  onOpenProject,
+  onOpenLibrary,
 }: {
   snapshot: WorkflowSnapshot;
   definition: WorkflowDefinition | undefined;
-  /** The project's name in this app, else its folder's name: the screen's title. */
+  /** The project's name in this app, else its folder's name. */
   projectName: string;
+  /** The project's id when the run belongs to one this app lists: the project link and the Library action need it. */
+  projectId: string | null;
+  past?: PastRun | null;
+  /** The stored record, when it was read: the input names, the AI tool, and whether the run can resume. */
+  record: WorkflowRunRecord | null;
+  /** The run folder of a run with no project is gone (the history row, or the record could not be read): zip and reveal are off. */
+  folderGone?: boolean;
+  /** The AI tool the app knows the run used, when the record does not say. */
+  provider: string | null;
+  /** A live run only: back to the screen the user came from, the run keeps going. */
+  onMinimize: (() => void) | undefined;
+  /** Back to the Execuções list. */
   onBack: () => void;
   onResumed: (snapshot: WorkflowSnapshot) => void;
-  /** A standalone tool's failed or stopped run starts over from its intake; project runs resume instead. */
+  /** A tool run starts over from an intake filled in with the same files; a Static site run resumes instead. */
   onRunAgain?: (() => void) | undefined;
+  onResume?: (() => void) | undefined;
+  onOpenProject?: ((projectId: string) => void) | undefined;
+  /** "View in the project library": the project's Library tab, at this run's files. */
+  onOpenLibrary?: ((projectId: string) => void) | undefined;
 }) {
+  const t = useT();
   const COPY = useCopy();
   const TOOLS = useToolsCopy();
-  // A tool run is started again, never resumed: a failed one is run again in a new folder (spec app-tools S20).
-  // A standalone run is a tool run even when the tool list did not load.
-  const standalone = snapshot.destination === 'standalone';
+  const readOnly = past !== null;
+  const standalone = snapshot.destination === 'standalone' || past?.entry?.destination === 'standalone';
   const toolName = definition?.kind === 'tool' ? definition.name : standalone ? (snapshot.workflow ?? undefined) : undefined;
   const isTool = toolName !== undefined || standalone;
   const [opened, setOpened] = useState<Readonly<Record<string, boolean>>>({});
   const [confirmStop, setConfirmStop] = useState(false);
-  const [resuming, setResuming] = useState(false);
+  const [activityOpen, setActivityOpen] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState<'zip' | null>(null);
   const headingRef = useFocusOnMount<HTMLHeadingElement>();
-  // Only a step an AI tool runs leaves documents; a built-in one is never asked for any.
   const agentSteps = useMemo(() => snapshot.steps.filter((step) => runsAgent(definition, step.id)), [snapshot.steps, definition]);
-  const { byStep: artifacts, retry } = useStepArtifacts(snapshot.projectPath, agentSteps, toolName);
+  const { byStep: artifacts, retry } = useStepArtifacts(snapshot.projectPath, agentSteps, toolName, past?.runId);
   const toggle = useCallback((stepId: string, open: boolean) => setOpened((previous) => ({ ...previous, [stepId]: open })), []);
   const grouped = useRef<ReadonlyMap<string, readonly WorkflowActivityEntry[]>>(new Map());
   const activityByStep = useMemo(() => {
     grouped.current = groupActivity(snapshot.activity, grouped.current);
     return grouped.current;
   }, [snapshot.activity]);
+
   const kind = endKind(snapshot);
+  const tone = endToneOf(snapshot);
   const current = currentStep(snapshot);
-  const workflowTitle = definition?.title ?? snapshot.workflow;
-  const live = kind === null;
-  const approval = pendingApproval(snapshot);
-  const failedStep = snapshot.steps.find((step) => step.id === snapshot.end?.failed_step);
+  const approval = readOnly ? null : pendingApproval(snapshot);
+  const live = !readOnly && kind === null;
+  const failedIndex = snapshot.steps.findIndex((step) => step.id === snapshot.end?.failed_step);
+  const failedStep = failedIndex === -1 ? undefined : snapshot.steps[failedIndex];
+  const title = past?.entry?.label ?? snapshot.label ?? definition?.title ?? snapshot.workflow ?? t('runs.unnamed');
+  const toolTitle = definition?.title ?? snapshot.workflow ?? '';
+  const now = useNow(live);
+  const startedAt = snapshot.steps.map((step) => step.started_at).find((at): at is number => at !== null) ?? past?.entry?.started_at ?? null;
+  const endedAt = kind === null ? null : (past?.entry?.finished_at ?? snapshot.steps.map((step) => step.finished_at).filter((at): at is number => at !== null).at(-1) ?? null);
+  const totalSeconds = kind === null ? (startedAt === null ? null : now - startedAt) : endedAt !== null && startedAt !== null ? endedAt - startedAt : runSeconds(snapshot.steps, (id) => isApprovalStep(definition, id));
+  // The Etapas total is working time: the steps' own times, never the wait for an approval. The header Duração above is wall clock.
+  const workingSeconds = runSeconds(snapshot.steps, (id) => isApprovalStep(definition, id));
+  const names = inputNames(record);
+  const aiTool = record?.provider ?? past?.entry?.provider ?? provider;
+  const written = snapshot.end?.written?.length ?? past?.entry?.written_count ?? 0;
+  const filesLoading = agentSteps.some((step) => step.status === 'done' && (artifacts[step.id] === undefined || artifacts[step.id]?.phase === 'loading'));
+  const stepArtifacts = agentSteps.map((step) => ({ stepId: step.id, stepTitle: step.title, state: artifacts[step.id] }));
+  const producedCount = stepArtifacts.reduce((sum, step) => sum + (step.state?.phase === 'done' ? step.state.artifacts.length : 0), 0);
+  const resumable = !isTool && kind !== null && kind !== 'completed' && (record?.resumable ?? past?.entry?.resumable ?? true);
+  const showActivity = activityOpen ?? (kind !== null && kind !== 'completed');
+  const activityId = 'run-activity-body';
 
   async function stop() {
     setConfirmStop(false);
@@ -100,194 +169,370 @@ export function RunScreen({
     }
   }
 
-  async function resume() {
-    setResuming(true);
+  async function download() {
+    if (toolName === undefined) return;
+    setBusy('zip');
     try {
-      const answer = await window.devteam.workflowResume(snapshot.projectPath);
-      if (answer.started) onResumed(answer.snapshot);
-      else toastRefusal(COPY.run.resumeRefused, answer.message, 'workflow-resume');
+      const answer = await window.devteam.saveToolResults(snapshot.projectPath, toolName);
+      if (answer.saved) toastInfo(TOOLS.run.results.saved, 'tool-results-save');
+      else if (!answer.cancelled) toastRefusal(TOOLS.run.results.saveFailed, answer.message ?? '', 'tool-results-save');
     } catch (error) {
-      toastRefusal(COPY.run.resumeRefused, String(error), 'workflow-resume');
+      toastRefusal(TOOLS.run.results.saveFailed, String(error), 'tool-results-save');
     } finally {
-      setResuming(false);
+      setBusy(null);
     }
   }
 
-  const resumeButton = (
-    <Button type="button" size="sm" disabled={resuming} onClick={() => void resume()}>
-      {resuming ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Play aria-hidden="true" />}
-      {resuming ? COPY.run.resuming : COPY.run.resume}
-    </Button>
-  );
+  async function reveal() {
+    try {
+      const answer = await window.devteam.revealToolFolder(snapshot.projectPath);
+      if (!answer.ok) toastRefusal(TOOLS.run.results.revealFailed, answer.message, 'tool-results-reveal');
+    } catch (error) {
+      toastRefusal(TOOLS.run.results.revealFailed, String(error), 'tool-results-reveal');
+    }
+  }
 
-  const runAgainButton =
-    onRunAgain === undefined ? null : (
-      <Button type="button" size="sm" onClick={onRunAgain}>
-        <RotateCcw aria-hidden="true" />
-        {TOOLS.run.runAgain}
+  // One condition for the line and for every action that needs the folder (the same as the history row's).
+  const entryGone = past?.entry !== null && past?.entry !== undefined && (!past.entry.folder_exists || (standalone && !past.entry.workspace));
+  const runAgainGone = folderGone || entryGone;
+  const primary =
+    kind === null || kind === 'needs-input' ? null : isTool ? (
+      onRunAgain === undefined ? null : (
+        <Hint content={runAgainGone ? t('runs.detail.runAgainGone') : null}>
+          <span>
+            <Button type="button" size="sm" disabled={runAgainGone} onClick={onRunAgain}>
+              <RotateCcw aria-hidden="true" />
+              {kind === 'completed' ? t('runs.detail.runAgainSame') : t('runs.detail.runAgain')}
+            </Button>
+          </span>
+        </Hint>
+      )
+    ) : resumable && onResume !== undefined ? (
+      <Button type="button" size="sm" onClick={onResume}>
+        <Play aria-hidden="true" />
+        {t('runs.detail.resume')}
       </Button>
-    );
+    ) : null;
+  const waitingResume =
+    readOnly && !standalone && kind === 'needs-input' && onResume !== undefined && (record?.resumable ?? past?.entry?.resumable ?? false) ? (
+      <Button type="button" size="sm" onClick={onResume}>
+        <Play aria-hidden="true" />
+        {t('runs.detail.resume')}
+      </Button>
+    ) : null;
+
+  const status = live ? 'running' : kind === 'needs-input' ? 'waiting' : (tone ?? 'failed');
+  const { icon: StatusIcon, chip, spin } = STATUS_TONES[status];
+  const steps = snapshot.steps;
+  const doneCount = steps.filter((step) => step.status === 'done').length;
+
+  const summary = live
+    ? approval !== null || kind === 'needs-input'
+      ? t('runs.detail.summary.waiting')
+      : t('runs.detail.summary.now', { step: current?.step.title ?? '…' })
+    : [
+        names.length > 0 ? t('runs.detail.summary.used', { inputs: names.join(', ') }) : null,
+        standalone ? t('runs.detail.summary.standalone') : t('runs.detail.summary.project', { project: projectName }),
+        kind === 'completed' ? (written > 0 ? t('runs.detail.summary.wrote', { count: written }) : t('runs.detail.summary.wroteNone')) : null,
+      ]
+        .filter((part): part is string => part !== null)
+        .join(' ');
 
   return (
-    <section aria-labelledby="run-heading" className="mx-auto max-w-4xl space-y-4">
-      <BackNav to={COPY.run.back} onBack={onBack} />
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <h2 id="run-heading" ref={headingRef} tabIndex={-1} className="text-lg font-semibold outline-hidden">
-            {standalone ? (workflowTitle ?? projectName) : projectName}
-          </h2>
-          {workflowTitle !== null && !standalone ? <p className="text-sm text-muted-foreground">{workflowTitle}</p> : null}
-          {/* A standalone run's folder is the CLI's own; it is revealed from the results, never shown as a project. */}
-          {standalone ? null : (
-            <p className="truncate font-mono text-xs text-muted-foreground" title={snapshot.projectPath}>
-              {COPY.run.project}: {snapshot.projectPath}
-            </p>
-          )}
-          {current !== null ? (
-            <p className="text-sm text-muted-foreground">
-              {COPY.run.progress(kind === 'completed' ? snapshot.steps.length : current.index + 1, snapshot.steps.length)}
-              {kind === 'completed' ? '' : `: ${current.step.title}`}
-            </p>
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              {COPY.run.status.running}…
-            </p>
-          )}
+    <RunRefContext.Provider value={past?.runId}>
+      <section aria-labelledby="run-heading" className="mx-auto max-w-6xl space-y-5">
+        <div className={cn(live && 'sticky top-0 z-10 -mx-1 space-y-2 border-b bg-background/95 px-1 py-2 backdrop-blur')}>
+          <div className="flex flex-wrap items-center gap-2">
+            {live || (!readOnly && kind === 'needs-input') ? (
+              onMinimize === undefined ? null : (
+                <Hint content={t('runs.detail.minimizeHint')}>
+                  <Button type="button" variant="ghost" size="sm" className="-ml-2" onClick={onMinimize}>
+                    <PanelBottomClose aria-hidden="true" />
+                    {t('runs.detail.minimize')}
+                  </Button>
+                </Hint>
+              )
+            ) : (
+              <BackNav to={t('runs.detail.back')} onBack={onBack} />
+            )}
+            {live || (!readOnly && kind === 'needs-input') ? (
+              <Button type="button" variant="ghost" size="sm" onClick={onBack}>
+                {t('runs.detail.back')}
+              </Button>
+            ) : null}
+          </div>
+          <header className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <div className="min-w-0 space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 id="run-heading" ref={headingRef} tabIndex={-1} className="min-w-0 text-lg font-semibold outline-hidden">
+                    {title}
+                  </h2>
+                  <Badge variant="ghost" className={cn('whitespace-nowrap', chip)}>
+                    <StatusIcon className={cn(spin === true && 'motion-safe:animate-spin')} aria-hidden="true" />
+                    {t(('runs.status.' + status) as 'runs.status.running')}
+                  </Badge>
+                  <Badge variant="outline">{(snapshot.origin ?? past?.entry?.origin ?? record?.origin ?? 'app') === 'cli' ? t('runs.origin.cli') : t('runs.origin.app')}</Badge>
+                </div>
+                <dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                  <Fact label={t('runs.detail.facts.tool')}>{toolTitle}</Fact>
+                  <Fact label={t('runs.detail.facts.project')}>
+                    {standalone ? (
+                      <span title={snapshot.projectPath}>{t('runs.noProject')}</span>
+                    ) : projectId !== null && onOpenProject !== undefined ? (
+                      <Button type="button" variant="link" size="xs" className="h-auto p-0" title={snapshot.projectPath} onClick={() => onOpenProject(projectId)}>
+                        {projectName}
+                      </Button>
+                    ) : (
+                      <span title={snapshot.projectPath}>{projectName}</span>
+                    )}
+                  </Fact>
+                  {startedAt !== null ? <Fact label={t('runs.detail.facts.started')}>{clockTime(startedAt * 1000)}</Fact> : null}
+                  {endedAt !== null ? <Fact label={t('runs.detail.facts.ended')}>{clockTime(endedAt * 1000)}</Fact> : null}
+                  {totalSeconds !== null ? <Fact label={t('runs.detail.facts.duration')}><span className="font-mono tabular-nums">{formatDuration(totalSeconds)}</span></Fact> : null}
+                  {aiTool !== null ? (
+                    <Fact label={t('runs.detail.facts.aiTool')}>
+                      <span className="inline-flex items-center gap-1.5">
+                        <ProviderIcon provider={aiTool} decorative />
+                        {providerLabel(aiTool)}
+                      </span>
+                    </Fact>
+                  ) : null}
+                </dl>
+                {standalone && runAgainGone ? <p className="text-sm text-muted-foreground">{t('runs.table.folderGone')}</p> : null}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {live ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => setConfirmStop(true)}>
+                  <Square aria-hidden="true" />
+                  {t('runs.detail.stop')}
+                </Button>
+              ) : null}
+              {primary}
+              {waitingResume}
+              {!standalone && projectId !== null && onOpenLibrary !== undefined && kind !== null ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => onOpenLibrary(projectId)}>
+                  <Library aria-hidden="true" />
+                  {t('runs.detail.library')}
+                </Button>
+              ) : null}
+              {standalone && kind !== null && toolName !== undefined ? (
+                <>
+                  <Button type="button" variant="outline" size="sm" disabled={busy === 'zip' || runAgainGone} aria-busy={busy === 'zip'} onClick={() => void download()}>
+                    {busy === 'zip' ? <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> : <Download aria-hidden="true" />}
+                    {t('runs.detail.download')}
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" disabled={runAgainGone} onClick={() => void reveal()}>
+                    <FolderSearch aria-hidden="true" />
+                    {t('runs.detail.reveal')}
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          </header>
+          {live && steps.length > 0 ? (
+            <div className="space-y-1">
+              <div
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round((doneCount / steps.length) * 100)}
+                aria-valuetext={current === null ? '' : t('runs.detail.progressTitle', { current: current.index + 1, total: steps.length, title: current.step.title })}
+                aria-label={t('runs.detail.stepsLabel')}
+                className="flex gap-1"
+              >
+                {steps.length <= 8 ? (
+                  steps.map((step) => (
+                    <span
+                      key={step.id}
+                      className={cn('h-1.5 flex-1 rounded-full', step.status === 'done' ? 'bg-emerald-600 dark:bg-emerald-400' : step.status === 'running' ? 'bg-primary motion-safe:animate-pulse' : 'bg-muted')}
+                    />
+                  ))
+                ) : (
+                  <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                    <span className="block h-full bg-primary" style={{ width: `${(doneCount / steps.length) * 100}%` }} />
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-muted-foreground">{current === null ? '' : t('runs.detail.progressTitle', { current: current.index + 1, total: steps.length, title: current.step.title })}</p>
+            </div>
+          ) : null}
         </div>
-        {live ? (
-          <Button type="button" variant="outline" size="sm" onClick={() => setConfirmStop(true)}>
-            <Square aria-hidden="true" />
-            {COPY.run.stop}
-          </Button>
-        ) : null}
-      </header>
 
-      {/* One region for the whole screen, mounted from the start so a change is announced: the current
-          step and its status, never the timer. */}
-      <p role="status" className="sr-only">
-        {current === null ? '' : COPY.run.currentStatus(current.step.title, COPY.run.status[current.step.status])}
-      </p>
+        {/* One region for the whole screen, mounted from the start so a change is announced: the current
+            step and its status, never the timer. */}
+        <p role="status" className="sr-only">
+          {live && current !== null ? COPY.run.currentStatus(current.step.title, COPY.run.status[current.step.status]) : ''}
+        </p>
 
-      {/* Resuming without an answer would stop at the same step again, so the panel's own button replaces Resume. */}
-      <EndNotice
-        kind={kind}
-        failedStep={failedStep}
-        totalSeconds={kind === 'completed' ? runSeconds(snapshot.steps, (stepId) => isApprovalStep(definition, stepId)) : null}
-        resumeButton={isTool ? runAgainButton : approval === null ? resumeButton : null}
-        tool={isTool}
-      />
+        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-6">
+          <div className="min-w-0 space-y-5">
+            {approval !== null ? <ApprovalPanel key={approval.step} projectPath={snapshot.projectPath} approval={approval} onResumed={onResumed} /> : null}
 
-      {isTool && kind !== null ? (
-        standalone ? (
-          toolName !== undefined ? <ToolResults projectPath={snapshot.projectPath} workflow={toolName} files={snapshot.end?.written} /> : null
-        ) : (
-          <WrittenFiles files={snapshot.end?.written} />
-        )
-      ) : null}
+            {snapshot.problem !== null ? (
+              <Alert variant="destructive" role="alert">
+                <CircleAlert aria-hidden="true" />
+                <AlertTitle>{COPY.run.end.problem}</AlertTitle>
+                <AlertDescription>
+                  <p>{snapshot.problem}</p>
+                </AlertDescription>
+              </Alert>
+            ) : null}
 
-      {approval !== null ? <ApprovalPanel key={approval.step} projectPath={snapshot.projectPath} approval={approval} onResumed={onResumed} /> : null}
+            {kind === 'failed' ? (
+              <Alert variant="destructive" role="status">
+                <CircleAlert aria-hidden="true" />
+                <AlertTitle>{failedStep !== undefined ? t('runs.detail.failedTitle', { step: failedIndex + 1, title: failedStep.title }) : t('runs.detail.failedGeneric')}</AlertTitle>
+                <AlertDescription>
+                  <p>{t('runs.detail.failedBody')}</p>
+                  {!readOnly && primary !== null ? <div className="mt-2">{primary}</div> : null}
+                </AlertDescription>
+              </Alert>
+            ) : kind === 'needs-input' && (readOnly || approval === null) ? (
+              <Alert role="status">
+                <Hand aria-hidden="true" />
+                <AlertTitle>{t('runs.detail.waitingTitle')}</AlertTitle>
+                <AlertDescription>
+                  <p>{past?.entry?.waiting_on === 'decision' ? t('runs.detail.waitingDecision') : t('runs.detail.waitingApproval')}</p>
+                </AlertDescription>
+              </Alert>
+            ) : kind === 'stopped' ? (
+              <Alert role="status">
+                <OctagonX aria-hidden="true" />
+                <AlertTitle>{tone === 'interrupted' ? t('runs.detail.interruptedTitle') : t('runs.detail.cancelledTitle')}</AlertTitle>
+                <AlertDescription>
+                  <p>{tone === 'interrupted' ? t('runs.detail.interruptedBody') : t('runs.detail.cancelledBody')}</p>
+                </AlertDescription>
+              </Alert>
+            ) : null}
 
-      {snapshot.problem !== null ? (
-        <Alert variant="destructive" role="alert">
-          <CircleAlert aria-hidden="true" />
-          <AlertTitle>{COPY.run.end.problem}</AlertTitle>
-          <AlertDescription>
-            <p>{snapshot.problem}</p>
-          </AlertDescription>
-        </Alert>
-      ) : null}
+            <section aria-labelledby="run-done-heading" className="space-y-2">
+              <h3 id="run-done-heading" className="text-sm font-semibold">
+                {t('runs.detail.done')}
+              </h3>
+              <p className="text-sm">{summary}</p>
+            </section>
 
-      <ol className="space-y-2">
-        {snapshot.steps.map((step, index) => (
-          <StepCard
-            key={step.id}
-            projectPath={snapshot.projectPath}
-            step={step}
-            index={index}
-            open={opened[step.id] ?? defaultOpen(step, artifacts[step.id])}
-            onToggle={toggle}
-            activity={activityByStep.get(step.id) ?? NO_ACTIVITY}
-            artifacts={artifacts[step.id]}
-            runsAgent={runsAgent(definition, step.id)}
-            isApproval={isApprovalStep(definition, step.id)}
-            onRetryDocuments={retry}
-            workflow={toolName}
-          />
-        ))}
-      </ol>
+            {kind !== null || producedCount > 0 ? (
+              <section aria-labelledby="run-files-heading" className="space-y-2">
+                <h3 id="run-files-heading" className="text-sm font-semibold">
+                  {producedCount > 0 ? t('runs.detail.filesCount', { count: producedCount }) : t('runs.detail.files')}
+                </h3>
+                <p className="text-xs text-muted-foreground">{standalone ? t('runs.detail.filesStandalone') : t('runs.detail.filesProject')}</p>
+                <ProducedFiles projectPath={snapshot.projectPath} workflow={toolName} steps={stepArtifacts} loading={filesLoading} listed={!standalone && projectId !== null} />
+              </section>
+            ) : null}
 
-      <Dialog open={confirmStop} onOpenChange={setConfirmStop}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{isTool ? TOOLS.run.stopTitle : COPY.run.stopTitle}</DialogTitle>
-            <DialogDescription>{isTool ? TOOLS.run.stopBody : COPY.run.stopBody}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setConfirmStop(false)}>
-              {COPY.run.keepRunning}
-            </Button>
-            <Button type="button" variant="destructive" onClick={() => void stop()}>
-              {isTool ? TOOLS.run.stopConfirm : COPY.run.stopConfirm}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </section>
+            <section aria-labelledby="run-activity-heading" className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h3 id="run-activity-heading" className="text-sm font-semibold">
+                  {t('runs.detail.activity')}
+                </h3>
+                <Button type="button" variant="ghost" size="xs" aria-expanded={showActivity} aria-controls={activityId} onClick={() => setActivityOpen(!showActivity)}>
+                  {showActivity ? t('runs.detail.hideDetails') : t('runs.detail.showDetails')}
+                </Button>
+              </div>
+              <ol id={activityId} hidden={!showActivity} className="space-y-2">
+                {/* Mounted only while unfolded: a folded gallery would ask for the same thumbnails a second time. */}
+                {(showActivity ? snapshot.steps : []).map((step, index) => (
+                  <StepCard
+                    key={step.id}
+                    projectPath={snapshot.projectPath}
+                    step={step}
+                    index={index}
+                    open={opened[step.id] ?? defaultOpen(step, artifacts[step.id])}
+                    onToggle={toggle}
+                    activity={activityByStep.get(step.id) ?? NO_ACTIVITY}
+                    artifacts={artifacts[step.id]}
+                    runsAgent={runsAgent(definition, step.id)}
+                    isApproval={isApprovalStep(definition, step.id)}
+                    onRetryDocuments={retry}
+                    workflow={toolName}
+                  />
+                ))}
+              </ol>
+            </section>
+          </div>
+
+          <aside className="mt-5 space-y-5 lg:mt-0">
+            <section aria-labelledby="run-steps-heading" className="space-y-2 rounded-lg border bg-card p-4">
+              <h3 id="run-steps-heading" className="text-sm font-semibold">
+                {t('runs.detail.steps')}
+              </h3>
+              <ol className="space-y-2">
+                {steps.map((step, index) => {
+                  const notRun = kind !== null && step.status === 'pending';
+                  const seconds = stepSeconds(step, now);
+                  return (
+                    <li key={step.id} className="flex items-start justify-between gap-2 text-sm">
+                      <div className="min-w-0">
+                        <p className={cn('truncate', notRun && 'text-muted-foreground')} title={step.title}>
+                          {index + 1}. {step.title}
+                        </p>
+                        {notRun ? <p className="text-xs text-muted-foreground">{t('runs.detail.stepNotRun')}</p> : step.status !== 'done' ? <StepStatus status={step.status} approval={isApprovalStep(definition, step.id)} /> : null}
+                      </div>
+                      {seconds !== null && !isApprovalStep(definition, step.id) ? <span className="shrink-0 font-mono text-xs tabular-nums">{formatDuration(seconds)}</span> : null}
+                    </li>
+                  );
+                })}
+              </ol>
+              {kind !== null && workingSeconds !== null ? (
+                <p className="flex justify-between border-t pt-2 text-sm font-medium">
+                  <span>{t('runs.detail.total')}</span>
+                  <span className="font-mono tabular-nums">{formatDuration(workingSeconds)}</span>
+                </p>
+              ) : null}
+            </section>
+
+            <section aria-labelledby="run-inputs-heading" className="space-y-2 rounded-lg border bg-card p-4">
+              <h3 id="run-inputs-heading" className="text-sm font-semibold">
+                {t('runs.detail.inputs')}
+              </h3>
+              <dl className="space-y-2 text-sm">
+                <div>
+                  <dt className="text-xs text-muted-foreground">{t('runs.detail.inputsFile')}</dt>
+                  {names.length > 0 ? (
+                    names.map((name) => (
+                      <dd key={name} className="truncate" title={name}>
+                        {name}
+                        {name.includes('.') ? <span className="text-muted-foreground"> · {name.split('.').at(-1)?.toUpperCase()}</span> : null}
+                      </dd>
+                    ))
+                  ) : (
+                    <dd className="text-muted-foreground">{t('runs.detail.inputsNone')}</dd>
+                  )}
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">{t('runs.detail.inputsProject')}</dt>
+                  <dd title={snapshot.projectPath}>{standalone ? t('runs.noProject') : projectName}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">{t('runs.detail.inputsName')}</dt>
+                  <dd className="break-words">{title}</dd>
+                </div>
+                {aiTool !== null ? (
+                  <div>
+                    <dt className="text-xs text-muted-foreground">{t('runs.detail.inputsAiTool')}</dt>
+                    <dd>{providerLabel(aiTool)}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            </section>
+          </aside>
+        </div>
+
+        <StopRunDialog open={confirmStop} onOpenChange={setConfirmStop} tool={isTool} onConfirm={() => void stop()} />
+      </section>
+    </RunRefContext.Provider>
   );
 }
 
-function EndNotice({
-  kind,
-  failedStep,
-  totalSeconds,
-  resumeButton,
-  tool,
-}: {
-  kind: EndKind | null;
-  failedStep: WorkflowStepState | undefined;
-  /** The run's working time, shown when it completed. */
-  totalSeconds: number | null;
-  resumeButton: React.ReactNode;
-  /** A standalone tool run: its own wording, since it is run again and never resumed. */
-  tool: boolean;
-}) {
-  const COPY = useCopy();
-  const TOOLS = useToolsCopy();
-  if (kind === null) return null;
-  const end = COPY.run.end;
-  if (kind === 'completed') {
-    return (
-      <Alert role="status">
-        <CheckCircle2 className="text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-        <AlertTitle className="line-clamp-none flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <span>{tool ? TOOLS.run.completedTitle : end.completedTitle}</span>
-          {totalSeconds !== null ? (
-            <span className="shrink-0 text-xs font-normal text-muted-foreground">
-              {end.totalTime} <span className="font-mono tabular-nums text-foreground">{formatDuration(totalSeconds)}</span>
-            </span>
-          ) : null}
-        </AlertTitle>
-        <AlertDescription>
-          <p>{tool ? TOOLS.run.completedBody : end.completedBody}</p>
-        </AlertDescription>
-      </Alert>
-    );
-  }
-  const Icon = kind === 'failed' ? CircleAlert : kind === 'needs-input' ? Hand : OctagonX;
-  const heading = kind === 'failed' ? end.failedTitle : kind === 'needs-input' ? end.needsInputTitle : tool ? TOOLS.run.stoppedTitle : end.stoppedTitle;
-  const message = failedStep?.message ?? null;
+function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <Alert role="status" {...(kind === 'failed' ? { variant: 'destructive' as const } : {})}>
-      <Icon aria-hidden="true" />
-      <AlertTitle>{heading}</AlertTitle>
-      <AlertDescription>
-        {failedStep !== undefined ? <p>{kind === 'failed' ? end.failedAt(failedStep.title) : failedStep.title}</p> : null}
-        {message !== null && message !== '' ? <p className="whitespace-pre-wrap break-words">{message}</p> : null}
-        {kind === 'needs-input' ? <p>{tool ? TOOLS.run.needsInputBody : end.needsInputBody}</p> : null}
-        {kind === 'stopped' ? <p>{tool ? TOOLS.run.stoppedBody : end.stoppedBody}</p> : null}
-        {kind === 'failed' && tool ? <p>{TOOLS.run.failedBody}</p> : null}
-        {resumeButton !== null ? <div className="mt-2">{resumeButton}</div> : null}
-      </AlertDescription>
-    </Alert>
+    <div className="flex items-center gap-1.5">
+      <dt className="text-muted-foreground">{label}:</dt>
+      <dd>{children}</dd>
+    </div>
   );
 }

@@ -26,6 +26,8 @@ import { Loading, needsRepair, Problem } from '../Problem.js';
 import { useAction } from '../useOperation.js';
 import { Notice, WriteButton } from '../WriteButton.js';
 import { ProviderIcon } from '../providers/ProviderIcon.js';
+import { STATUS_TONES } from '../runs/runTones.js';
+import { useRunsOptional } from '../runs/RunsProvider.js';
 import type { Translate } from '../../shared/i18n/index.js';
 import type {
   EnvironmentReport,
@@ -259,6 +261,7 @@ export function ProjectRow({
             </button>
           </Hint>
           <PathState exists={project.path_exists} />
+          <RunChip path={project.path} name={name} />
         </span>
       </TableCell>
       <TableCell>
@@ -523,3 +526,29 @@ function UpgradeReportSummary({ report }: { report: UpgradeReport }) {
   );
 }
 
+
+/**
+ * What the project is doing for the run center: one chip, waiting before running before queued. It opens the run, or the
+ * dock for a queued one. Read from the provider, so the row needs no prop for it.
+ */
+function RunChip({ path, name }: { path: string; name: string }) {
+  const t = useT();
+  const runs = useRunsOptional();
+  if (runs === null) return null;
+  const mine = runs.cards.filter((card) => card.path === path && !card.standalone);
+  const state = mine.find((card) => card.state === 'waiting') ? 'waiting' : mine.find((card) => card.state === 'running') ? 'running' : mine.find((card) => card.state === 'queued') ? 'queued' : null;
+  if (state === null) return null;
+  const { icon: Icon, chip, spin } = STATUS_TONES[state];
+  const text = t(('runs.surface.projectChip.' + state) as 'runs.surface.projectChip.running');
+  return (
+    <button
+      type="button"
+      aria-label={t('runs.surface.projectChip.label', { status: text, name })}
+      onClick={() => (state === 'queued' ? runs.setDockOpen(true) : runs.openDetail({ path }))}
+      className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50', chip)}
+    >
+      <Icon className={cn('size-3', spin === true && 'motion-safe:animate-spin')} aria-hidden="true" />
+      {text}
+    </button>
+  );
+}

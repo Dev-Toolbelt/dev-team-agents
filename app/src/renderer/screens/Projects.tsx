@@ -30,13 +30,12 @@ import { ProviderIcon, providerChoiceLabel } from '../providers/ProviderIcon.js'
 import { NewProjectMenu } from '../newProject/NewProjectMenu.js';
 import { ToolsMenu } from '../tools/ToolsMenu.js';
 import type { Provider } from '../../shared/providers.js';
-import { RunBanner } from '../newProject/RunBanner.js';
 import { useCopy } from '../newProject/copy.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import type { Translate } from '../../shared/i18n/index.js';
 import { runAt } from '../newProject/findRun.js';
 import type { FlowView } from '../newProject/flowView.js';
-import { useWorkflowRuns } from '../newProject/useWorkflowRuns.js';
+import { EnsureRuns, useRuns , useRunNames } from '../runs/RunsProvider.js';
 import { hostPlatformFrom, isSameDirectory, isSameOrInside } from '../../shared/directoryPaths.js';
 import { MODES, MODE_LABELS, RECOMMENDED_MODE } from '../bindModes.js';
 import { ModeChoice } from '../ModeChoice.js';
@@ -51,6 +50,7 @@ import type {
   MigrationPlan,
   MigrationReport,
   OperationResult,
+  WorkflowQueueEntry,
   WorkflowSnapshot,
   PreferencesImport,
   SyncAllReport,
@@ -83,13 +83,7 @@ function boundDirectory(chosen: string, bound: readonly BoundDirectory[]): Bound
  * semantics to a screen reader for free, and there is no interaction here that a kit
  * component would buy anything for.
  */
-export function Projects({
-  environment,
-  active = true,
-  openRequest = null,
-  onOpenIntegrations,
-  integrationsNonce = 0,
-}: {
+interface ProjectsProps {
   environment: EnvironmentReport | null;
   /** Whether this tab is the visible one. The tab stays mounted (see `App.tsx`), so it refetches on return. */
   active?: boolean;
@@ -102,7 +96,24 @@ export function Projects({
   onOpenIntegrations?: (() => void) | undefined;
   /** Bumped when an account write made each project's Integrations tab stale. */
   integrationsNonce?: number;
-}) {
+}
+
+/** The Projects tab. It reads the run state from the shell's provider; rendered on its own it brings one. */
+export function Projects(props: ProjectsProps) {
+  return (
+    <EnsureRuns>
+      <ProjectsScreen {...props} />
+    </EnsureRuns>
+  );
+}
+
+function ProjectsScreen({
+  environment,
+  active = true,
+  openRequest = null,
+  onOpenIntegrations,
+  integrationsNonce = 0,
+}: ProjectsProps) {
   const t = useT();
   const COPY = useCopy();
   // The latest texts, read where an async result lands: a toast follows the language at that moment.
@@ -115,21 +126,25 @@ export function Projects({
   const { state, refreshing, reload: reloadList } = useOperation((): ReturnType<typeof window.devteam.listProjects> => window.devteam.listProjects());
   const [bindOpen, setBindOpen] = useState(false);
   const syncAll = useAction(() => window.devteam.syncAllProjects());
-  // The New project flow (ADR-0073). Its runs live here, not in the flow's screens, so a run
-  // keeps updating while the list is showing and the banner can say what it is doing.
-  const workflowList = useOperation((): ReturnType<typeof window.devteam.workflowList> => window.devteam.workflowList());
-  // The standalone tools (ADR-0092), listed apart: the New project menu never offers them.
-  const toolList = useOperation((): ReturnType<typeof window.devteam.workflowList> => window.devteam.workflowList('tool'));
-  const tools = toolList.state.phase === 'done' ? toolList.state.result : null;
-  const toolDefinitions = tools !== null && tools.ok ? tools.data.workflows : [];
-  const { runs, adopt } = useWorkflowRuns();
+  // The New project flow (ADR-0073). The runs live in the app-level provider (ADR-0094), not in this tab, so a
+  // run keeps updating on any tab; this screen holds only the intakes and hands each started run to it.
+  const runsCtx = useRuns();
+  const { runs, workflows, tools } = runsCtx;
   const [flow, setFlow] = useState<FlowView | null>(null);
+  // The tab the intake was opened from (the Runs start cards): closing it goes back there.
+  const flowReturnTab = useRef<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
-  // The AI tool each tool run of this session used, by folder, so Run again can preselect it.
-  const [toolProviders, setToolProviders] = useState<Readonly<Record<string, Provider>>>({});
-  const workflows = workflowList.state.phase === 'done' ? workflowList.state.result : null;
   const definitions = workflows !== null && workflows.ok ? workflows.data.workflows : [];
-  const allDefinitions = [...definitions, ...toolDefinitions];
+
+  // An intake another tab asked for: the Runs start cards, or Run again.
+  const handledIntake = useRef(runsCtx.intakeRequest?.nonce ?? 0);
+  useEffect(() => {
+    const request = runsCtx.intakeRequest;
+    if (request === null || request.nonce === handledIntake.current) return;
+    handledIntake.current = request.nonce;
+    flowReturnTab.current = request.returnTab;
+    setFlow(request.view.kind === 'intake' ? request.view : { ...request.view, prefill: request.prefill });
+  }, [runsCtx.intakeRequest]);
 
   // Leaving the flow puts the list back; focus goes to the button the flow was opened from
   // instead of dropping to the top of the page.
@@ -159,23 +174,41 @@ export function Projects({
    * for none (a name left from an earlier run there is dropped). A resumed run passes nothing and
    * keeps whatever is pending, since its project step may still have to bind the folder.
    */
-  function openRun(snapshot: WorkflowSnapshot, name?: string) {
-    void adopt(snapshot);
+  function openRun(snapshot: WorkflowSnapshot, name?: string, provider?: Provider) {
+    runsCtx.adoptRun(snapshot, provider);
     const path = snapshot.projectPath;
     if (name === '') dropPendingName(path);
     else if (name !== undefined) setPendingNames((previous) => ({ ...previous, [path]: name }));
-    setFlow({ kind: 'run', path });
+    flowReturnTab.current = null;
+    setFlow(null);
+    runsCtx.openDetail({ path, workflow: snapshot.workflow, runId: snapshot.run_id });
   }
 
   function openToolRun(snapshot: WorkflowSnapshot, provider: Provider) {
-    setToolProviders((previous) => ({ ...previous, [snapshot.projectPath]: provider }));
-    openRun(snapshot);
+    openRun(snapshot, undefined, provider);
+  }
+
+  // A tool run that joined a busy project's queue: back to where the user was, and the dock shows the queued card.
+  function queuedToolRun(entry: WorkflowQueueEntry) {
+    const back = flowReturnTab.current;
+    flowReturnTab.current = null;
+    setFlow(null);
+    returnFocus.current = true;
+    if (back !== null) runsCtx.navigate(back);
+    toastInfo(tRef.current('runs.toast.queued', { label: entry.label }), ['run-queued', entry.id].join('-'), {
+      label: tRef.current('runs.toast.see'),
+      onClick: () => runsCtx.setDockOpen(true),
+    });
+    runsCtx.autoOpenDock(entry.id);
   }
 
   async function openResumable(path: string) {
     const found = await runAt(path, definitions);
-    if (found.found === 'run') openRun(found.snapshot);
-    else if (found.found === 'none') toastInfo(copyRef.current.resume.none(found.path), 'workflow-resume-none');
+    if (found.found === 'run') {
+      setFlow(null);
+      if (found.live) runsCtx.adoptRun(found.snapshot);
+      runsCtx.openDetail({ path, workflow: found.snapshot.workflow, runId: found.snapshot.run_id });
+    } else if (found.found === 'none') toastInfo(copyRef.current.resume.none(found.path), 'workflow-resume-none');
     else toastFailure(found.result, 'workflow-resume-error');
   }
 
@@ -211,6 +244,17 @@ export function Projects({
     // A name typed at intake wins until it is saved: it is the newest word on what this project is called.
     return pendingNames[path] ?? (id !== undefined ? projectNames[id] : undefined) ?? basename(path);
   }
+
+  // The Runs tab and the run cards name projects the way this list does.
+  const { publishDirectory } = useRunNames();
+  useEffect(() => {
+    const known = (listed ?? []).map((entry) => ({ id: entry.project_id, path: entry.path, name: nameOf(entry.path, entry.project_id) }));
+    // A name typed at intake reaches the run before its folder is in the list (the id is empty until then).
+    const typed = Object.entries(pendingNames)
+      .filter(([path]) => known.every((entry) => entry.path !== path))
+      .map(([path, name]) => ({ id: '', path, name }));
+    publishDirectory([...known, ...typed]);
+  }, [listed, projectNames, pendingNames, publishDirectory]);
 
   // A pending name is saved once its run's project step is done: the list is asked again for the
   // folder's id once, and the name is stored under it. A folder the new list still does not hold,
@@ -259,8 +303,7 @@ export function Projects({
     setNamesNonce((n) => n + 1);
     // A list of project types that failed to load is asked for again; one that loaded is not,
     // since it only changes with the CLI itself.
-    if (workflows !== null && !workflows.ok) workflowList.reload();
-    if (tools !== null && !tools.ok) toolList.reload();
+    if ((workflows !== null && !workflows.ok) || (tools !== null && !tools.ok)) runsCtx.reloadDefinitions();
   }
 
   // Every sync on the screen goes through one coordinator, so none runs beside another.
@@ -319,18 +362,16 @@ export function Projects({
             list={workflows}
             tools={tools}
             bound={(listed ?? []).map((entry) => ({ id: entry.project_id, path: entry.path, name: nameOf(entry.path, entry.project_id) }))}
-            runs={runs}
             onClose={() => {
               setFlow(null);
+              if (flowReturnTab.current !== null) runsCtx.navigate(flowReturnTab.current);
+              flowReturnTab.current = null;
               returnFocus.current = true;
               reload();
             }}
             onStarted={openRun}
             onToolStarted={openToolRun}
-            onRunAgain={(workflow, path, standalone) => {
-              returnFocusSelector.current = '[data-tools-trigger]';
-              setFlow({ kind: 'tool-intake', workflow, ...(standalone ? {} : { path }), provider: toolProviders[path] });
-            }}
+            onToolQueued={queuedToolRun}
             onOpenResumable={openResumable}
             nameOf={nameOf}
             onOpenIntegrations={
@@ -398,6 +439,9 @@ export function Projects({
           integrationsNonce={integrationsNonce}
           healthCheckNonce={healthCheck !== null && healthCheck.projectId === settingsFor.project_id ? healthCheck.nonce : 0}
           onHealthCheckConsumed={() => setHealthCheck(null)}
+          libraryRequest={runsCtx.libraryRequest !== null && runsCtx.libraryRequest.projectId === settingsFor.project_id ? runsCtx.libraryRequest : undefined}
+          onLibraryRequestHandled={runsCtx.clearLibraryRequest}
+          onOpenRun={(ref) => runsCtx.openDetail({ path: ref.projectPath, workflow: ref.workflow, runId: ref.runId })}
           onBack={() => {
             if (waiting !== undefined) {
               setOpenSettings(waiting.project_id);
@@ -510,7 +554,6 @@ export function Projects({
         </div>
       </header>
 
-      <RunBanner runs={runs} definitions={allDefinitions} onView={(path) => setFlow({ kind: 'run', path })} />
 
       {projects.length === 0 ? (
         <Empty>{t('projects.page.empty')}</Empty>

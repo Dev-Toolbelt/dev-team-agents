@@ -10,7 +10,7 @@ import { toastAnswer, toastRefusal } from "../toasts.js";
 import { useCopy } from "./copy.js";
 import { KIND_ICONS } from "../files/fileKind.js";
 import { ThumbCard } from "../files/ThumbCard.js";
-import { workflowTail } from "./toolWorkflow.js";
+import { useRunRef, workflowTail } from "./toolWorkflow.js";
 import { usePreviewQueue, type PreviewState } from "../files/usePreviewQueue.js";
 
 type Saving =
@@ -95,6 +95,7 @@ export const ArtifactGallery = memo(function ArtifactGallery({
   onReveal: (key: string) => void;
 }) {
   const COPY = useCopy();
+  const runId = useRunRef();
   const [saving, setSaving] = useState<Saving | null>(null);
   const inFlight = useRef(false);
   const images = files.filter((file) => file.kind === "image");
@@ -108,9 +109,9 @@ export const ArtifactGallery = memo(function ArtifactGallery({
           stepId,
           artifactKey,
           name,
-          ...workflowTail(workflow),
+          ...workflowTail(workflow, runId),
         ),
-      [projectPath, stepId, artifactKey, workflow],
+      [projectPath, stepId, artifactKey, workflow, runId],
     ),
   );
 

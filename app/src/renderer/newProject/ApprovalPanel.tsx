@@ -54,7 +54,7 @@ export function ApprovalPanel({
     try {
       const answer = await window.devteam.workflowResume(projectPath);
       if (answer.started) onResumed(answer.snapshot);
-      else {
+      else if (answer.queued !== true) {
         setProblem(answer.message);
         setPhase('saved');
       }
