@@ -321,7 +321,7 @@ class RunTest(StoreTestCase):
         self.assertEqual((result["reason"], result["failed_step"]), ("needs-input", "approval"))
         self.assertEqual(self.events[0]["event"], "run")
         self.assertEqual([s["id"] for s in self.events[0]["steps"]], ALL_STEPS)
-        self.assertEqual(self.events[-1], {"event": "end", "reason": "needs-input", "failed_step": "approval"})
+        self.assertEqual(self.events[-1], {"event": "end", "reason": "needs-input", "failed_step": "approval", "stop_cause": None})
         done = [e["step"] for e in self.events if e["event"] == "step" and e["status"] == "done"]
         self.assertEqual(done, BEFORE_APPROVAL)
         approval = [e for e in self.events if e["event"] == "approval"]
@@ -411,7 +411,7 @@ class RunTest(StoreTestCase):
         self.assertEqual(result["reason"], "stdin-closed")
         last_step = [e for e in self.events if e["event"] == "step"][-1]
         self.assertEqual((last_step["step"], last_step["status"]), ("briefing", "interrupted"))
-        self.assertEqual(self.events[-1], {"event": "end", "reason": "stdin-closed", "failed_step": "briefing"})
+        self.assertEqual(self.events[-1], {"event": "end", "reason": "stdin-closed", "failed_step": "briefing", "stop_cause": None})
 
     def test_a_step_that_came_back_done_stays_done_when_stdin_closes_after(self):
         seams = FakeSeams(self.root, stop_during="brief")
@@ -421,7 +421,7 @@ class RunTest(StoreTestCase):
         self.assertIn(("briefing", "done"), steps)
         self.assertNotIn(("briefing", "interrupted"), steps)
         self.assertNotIn("logo-kit", [e.get("step") for e in self.events])
-        self.assertEqual(self.events[-1], {"event": "end", "reason": "stdin-closed", "failed_step": None})
+        self.assertEqual(self.events[-1], {"event": "end", "reason": "stdin-closed", "failed_step": None, "stop_cause": None})
 
     def test_a_builtin_step_that_returns_stopped_is_interrupted(self):
         seams = FakeSeams(self.root)

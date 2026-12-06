@@ -340,7 +340,7 @@ class ToolRunTest(ToolFixture):
             workflow.run(folder, "static-site", provider="claude", repository="acme/site", inputs=INPUTS,
                          emit=self.events.append, should_stop=stop, seams=seams.namespace)
         self.assertNotIn("kind", self.events[0])
-        self.assertEqual(set(self.events[-1]), {"event", "reason", "failed_step"})
+        self.assertEqual(set(self.events[-1]), {"event", "reason", "failed_step", "stop_cause"})
 
     def test_end_and_the_record_list_what_was_written(self):
         """[spec:app-tools#S11] the briefing, then the guide: both listed as results."""
