@@ -3,6 +3,7 @@
 **Date:** 2026-11-30
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
+**Amended by:** [ADR-0095](0095-autopilot-runs-are-isolated-per-worktree-and-branch-and-bound-to-the-caller-s.md) (decision 2: the record may carry the optional `run_id` and `branch` keys)
 **Amends:** [ADR-0017](0017-notifications-are-delivered-by-the-desktop-app-through-a-machine-local-queue.md) (the banner title and what a click does), [ADR-0071](0071-the-v2-installer-never-runs-in-a-bound-project-and-hook-auto-update-is-notify-only-there.md) decision 3 (the update notice no longer names `devteam update`)
 **Applies to:** `app/src/shared/notificationActions.ts`, `app/src/main/notifications.ts`, `app/src/renderer/UpdateBanner.tsx`, `app/src/cli/operations.ts`, `scripts/lib/devteam/doctor.py`, `scripts/hooks/lib/update-check.sh`, `scripts/hooks/session-start.sh`
 
@@ -22,6 +23,11 @@ already gets the `[DEVTEAM:SYMLINK_BROKEN]` marker), `docs.project_stale` and `h
 2. **The app decides by `code`.** The queue record gains no field: hooks raise the same record under
    every provider, and the code is already the stable key clients switch on (ADR-0017). The mapping
    lives once, in `app/src/shared/notificationActions.ts`, and the banner and the bell both use it.
+
+   **Amended 2026-12-06 by ADR-0095.** The record may now carry the optional `run_id` and `branch`
+   keys, listed in `notifications.OPTIONAL_KEYS`. They are additive: they say which autopilot run
+   raised an `autopilot.finished` notice. The title and the click action are still chosen from `code`
+   alone.
 3. **Click actions.**
    - `update.available` opens the app with an update banner whose button runs `devteam update`.
      Nothing installs from the click itself.
