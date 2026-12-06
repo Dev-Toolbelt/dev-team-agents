@@ -102,6 +102,12 @@ app acts only on run-folder paths the CLI vouched for (ADR-0092 § 6); quitting 
    inputs). `DEVTEAM_RUN_ORIGIN=app` marks a run the app started; absent means `cli`. The app passes
    both through the environment, which an older CLI ignores, so the app needs no version probe to
    start a run. Neither variable is passed on to the provider's child process.
+
+   > **Amended 2026-12-06 (conformance review N1), run notices.** The native notices the supervisor raises
+   > when a run ends sit outside [ADR-0078](0078-notification-titles-and-click-actions-are-chosen-by-the-desktop-app-from-the-notification-code.md)'s
+   > code map: they never pass through the notification queue and carry no `code`. Each is titled by the run's
+   > label, falling back to the workflow name, and a click shows the app window.
+
 8. **Stop cause.** Before closing the CLI's stdin, the app writes one line: `cancel` for a user stop,
    `app-quit` when the app quits. The CLI keeps the last such line it read and records it as
    `stop_cause` on the `end` line, the record and the history. The end `reason` stays `stdin-closed`;
