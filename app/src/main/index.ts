@@ -41,6 +41,7 @@ import { registerWorkflowIpc } from './workflowIpc.js';
 import { openFilePreview } from './filePreview.js';
 import { openWorkflowPreview } from './workflowPreview.js';
 import { createWorkflowThumbnail } from './workflowThumbnail.js';
+import { quitDialogSpec, type WorkflowQueue } from './workflowQueue.js';
 import { WorkflowSupervisor } from './workflowSupervisor.js';
 import { StoreGcScheduler, readStoreGcLastRun, writeStoreGcLastRun } from './storeGc.js';
 import { loginItemOptions, loginItemState, shouldHideOnClose, trayTitle, trayTooltip } from './background.js';
@@ -179,6 +180,12 @@ let center: NotificationCenter | null = null;
 let board: TaskBoard | null = null;
 let graphs: TaskGraphRunner | null = null;
 let workflows: WorkflowSupervisor | null = null;
+/** The run queue (ADR-0094): dropped on quit, read by the quit confirmation. */
+let workflowQueue: WorkflowQueue | null = null;
+/** Set once the user confirmed the quit that lists their runs; the next `before-quit` passes straight through. */
+let quitConfirmed = false;
+/** A quit confirmation is on screen: a second quit request does not stack another. */
+let quitPrompting = false;
 /** Removes unused core versions in the background (ADR-0076). */
 let storeGc: StoreGcScheduler | null = null;
 let aboutWindow: AboutWindow | null = null;
@@ -274,6 +281,26 @@ let clipboardSettled = false;
 function quitForReal(): void {
   quitting = true;
   app.quit();
+}
+
+/**
+ * The quit confirmation (spec S26). Asked only when a run is running, waiting on an approval or queued; confirming stops
+ * the running ones (the CLI is told `app-quit`) and drops the queue, and the other button keeps everything as it was.
+ */
+async function confirmQuit(): Promise<boolean> {
+  const live = workflows?.liveRuns() ?? [];
+  const queued = workflowQueue?.list() ?? [];
+  const spec = quitDialogSpec(live, queued, await mainTranslator());
+  const parent = BrowserWindow.getFocusedWindow() ?? mainWindow;
+  const options = { ...spec, buttons: [...spec.buttons] };
+  const { response } = parent !== null && !parent.isDestroyed() && parent.isVisible()
+    ? await dialog.showMessageBox(parent, options)
+    : await dialog.showMessageBox(options);
+  return response === 0;
+}
+
+function hasRunsToLose(): boolean {
+  return (workflows?.liveRuns().length ?? 0) > 0 || (workflowQueue?.size() ?? 0) > 0;
 }
 
 function disposeForQuit(): void {
@@ -474,12 +501,39 @@ if (!primaryInstance) {
     if (app.isReady()) showWindow();
   });
   app.on('before-quit', (event) => {
+    // A quit that would end runs or drop the queue is asked about first. An update the user chose to install is not: it
+    // is its own decision and stops the runs itself below. The prompt resolves into a second quit with the answer kept.
+    if (!quitConfirmed && !updateInstallRequested && hasRunsToLose()) {
+      event.preventDefault();
+      if (quitPrompting) return;
+      quitPrompting = true;
+      void confirmQuit()
+        .then((confirmed) => {
+          if (confirmed) {
+            quitConfirmed = true;
+            quitForReal();
+            return;
+          }
+          quitting = false;
+          showWindow();
+        })
+        .catch(() => {
+          quitting = false;
+        })
+        .finally(() => {
+          quitPrompting = false;
+        });
+      return;
+    }
     quitting = true;
     if (updateInstallRequested) {
       updateInstallRequested = false;
       event.preventDefault();
       void installAfterSafeShutdown({
-        stopWorkflows: () => workflows?.stopAll(),
+        stopWorkflows: () => {
+          workflows?.stopAll();
+          workflowQueue?.dropAll();
+        },
         terminateCancellable: terminateInFlight,
         hasPendingWrites,
         settleWrites: () => settleInFlight(WRITE_SETTLE_MS),
@@ -495,8 +549,10 @@ if (!primaryInstance) {
       return;
     }
     disposeForQuit();
-    // Closes each run's stdin; the CLI ends the provider child and the run as `stdin-closed`.
+    // Writes `app-quit` and closes each run's stdin; the CLI ends the provider child and the run as `stdin-closed`.
     workflows?.stopAll();
+    // Nothing waiting survives the quit (ADR-0094 section 16): a restored run would start against a project that may have changed.
+    workflowQueue?.dropAll();
     storeGc?.stop();
     // Only cancellable plugin runs are ended; a write (bind, upgrade, prefs, skills...) is
     // never killed mid-write. Quit is held for up to WRITE_SETTLE_MS while writes finish,
@@ -753,6 +809,8 @@ function onReady(): void {
     },
     notify: showNative,
     showWindow: () => showWindow(),
+    // The next queued run of that project starts from here (the queue is built just below, with the workflow IPC).
+    onEnded: (projectPath) => workflowQueue?.kick(projectPath),
     log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
   });
   workflows = supervisor;
@@ -765,11 +823,16 @@ function onReady(): void {
     log,
   });
   storeGc.start();
-  registerWorkflowIpc({
+  const workflowHandlers = registerWorkflowIpc({
     trustedRenderer: RENDERER_TARGET,
     context: () => ipc.context(),
     gatedContext: (command) => ipc.gatedContext(command),
     supervisor,
+    emitQueue: (entries) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) window.webContents.send(CHANNELS.workflowQueue, entries);
+      }
+    },
     showOpenDialog: (options) => {
       const parent = BrowserWindow.getFocusedWindow();
       const request = {
@@ -796,6 +859,7 @@ function onReady(): void {
     writeClipboard: (text) => clipboard.writeText(text),
     log: (message) => process.stderr.write(`dev-team-agents: ${message}\n`),
   });
+  workflowQueue = workflowHandlers.queue;
 
   registerAppLanguageIpc({
     trustedRenderer: RENDERER_TARGET,

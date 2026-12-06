@@ -43,9 +43,15 @@ export interface StreamOptions extends Pick<InvokeOptions, 'binary' | 'cwd' | 'e
   readonly pipeGraceMs?: number;
 }
 
+/** The one line a caller may write before closing stdin: why the stream is being stopped (ADR-0094). */
+export type StreamStopLine = 'cancel' | 'app-quit';
+
 export interface StreamHandle {
-  /** Ask the child to stop: close its stdin, then SIGTERM and SIGKILL if it does not. */
-  readonly stop: () => void;
+  /**
+   * Ask the child to stop: close its stdin, then SIGTERM and SIGKILL if it does not. With a `line`, that
+   * line is written first; a write error is ignored, and closing still stops the child.
+   */
+  readonly stop: (line?: StreamStopLine) => void;
   readonly pid: number | undefined;
 }
 
@@ -175,7 +181,12 @@ export function streamDevteam(options: StreamOptions): StreamHandle {
 
   return {
     pid: child.pid,
-    stop: () => {
+    stop: (line) => {
+      try {
+        if (line !== undefined) child.stdin?.write(`${line}\n`);
+      } catch {
+        // Closing below still stops the run.
+      }
       child.stdin?.end();
       timers.push(setTimeout(kill, killGraceMs));
     },

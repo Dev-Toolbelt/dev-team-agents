@@ -43,6 +43,8 @@ export function reduceWorkflowEvent(snapshot: WorkflowSnapshot, event: WorkflowE
         workflow: event.workflow,
         run_id: event.run_id,
         ...(event.destination !== undefined ? { destination: event.destination } : {}),
+        ...(event.label !== undefined ? { label: event.label } : {}),
+        ...(event.origin !== undefined ? { origin: event.origin } : {}),
         state: 'running',
         end: null,
         approval: null,
@@ -87,6 +89,7 @@ export function reduceWorkflowEvent(snapshot: WorkflowSnapshot, event: WorkflowE
           reason: event.reason,
           failed_step: event.failed_step,
           ...(event.written !== undefined ? { written: [...event.written] } : {}),
+          ...(event.stop_cause !== undefined ? { stop_cause: event.stop_cause } : {}),
         },
         problem: event.problem ?? snapshot.problem,
       };

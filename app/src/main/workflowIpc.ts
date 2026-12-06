@@ -33,10 +33,14 @@ import {
   workflowExportWritten,
   workflowList,
   workflowAnswer,
+  workflowHistory,
+  workflowOutputs,
   workflowPreflight,
   workflowStatus,
   workflowRuns,
+  isWorkflowLabel,
   WORKFLOW_INPUT_KEY,
+  WORKFLOW_RUN_ID,
   WORKFLOW_NAME,
   WORKFLOW_OPTION_KEY,
   WORKFLOW_OPTION_VALUE,
@@ -49,6 +53,7 @@ import { detect } from '../cli/onboardingOperations.js';
 import { listProjects, type CliContext } from '../cli/operations.js';
 import {
   CHANNELS,
+  WORKFLOW_HISTORY_LIMITS,
   WORKFLOW_INPUT_LIMITS,
   isBindMode,
   type DetectReport,
@@ -60,7 +65,16 @@ import {
   type WorkflowActionAnswer,
   type WorkflowArtifactFile,
   type WorkflowArtifacts,
+  type WorkflowBusy,
   type WorkflowDefinition,
+  type WorkflowHistory,
+  type WorkflowHistoryQuery,
+  type WorkflowHistoryStatus,
+  type WorkflowOutputFileAnswer,
+  type WorkflowOutputs,
+  type WorkflowQueueEntry,
+  type WorkflowRunAgainAnswer,
+  type WorkflowRunAgainFile,
   type WorkflowInputChoice,
   type WorkflowInputFile,
   type WorkflowInputPreview,
@@ -78,6 +92,7 @@ import {
 import { filePreviewKind, kindOfName, wantsThumbnail, type FilePreviewKind } from '../shared/fileKinds.js';
 import { PROVIDERS, type Provider } from '../shared/providers.js';
 import { trustedHandler, type RendererTarget } from './security.js';
+import { WorkflowQueue, type QueueAttempt } from './workflowQueue.js';
 import type { WorkflowSupervisor } from './workflowSupervisor.js';
 import { WORKFLOW_THUMBNAIL_SIZE } from './workflowThumbnail.js';
 
@@ -97,6 +112,11 @@ export const WORKFLOW_PREVIEW_MAX_QUEUED = 32;
 export const WORKFLOW_LISTING_TTL_MS = 5_000;
 /** Run folders main remembers at once; the oldest are forgotten past it. */
 export const WORKFLOW_RUN_FOLDER_LIMIT = 200;
+/** Folders main remembers from the history and the library; the oldest are forgotten past it. */
+export const WORKFLOW_KNOWN_FOLDER_LIMIT = 2_000;
+/** Entries of a history filter list (workflows, projects, statuses) that are read. */
+const HISTORY_LIST_MAX = 50;
+const HISTORY_STATUS_VALUES: readonly WorkflowHistoryStatus[] = ['running', 'completed', 'failed', 'cancelled', 'interrupted', 'needs-input'];
 const PNG_DATA_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
 
 export interface OpenDialogOptions {
@@ -122,6 +142,10 @@ export interface WorkflowIpcDeps {
   /** `context()` for a command in `compat.MUTATING`, or `null` when it must not run ungated. */
   readonly gatedContext: (command: string) => Promise<CliContext | null>;
   readonly supervisor: WorkflowSupervisor;
+  /** The whole run queue, after every change (ADR-0094): main sends it on its own channel. */
+  readonly emitQueue?: (entries: readonly WorkflowQueueEntry[]) => void;
+  /** How often a queued run blocked by a run this app does not supervise asks again; default 15 s. */
+  readonly queueRecheckMs?: number;
   readonly showOpenDialog: (options: OpenDialogOptions) => Promise<{
     readonly canceled: boolean;
     readonly filePaths: readonly string[];
@@ -182,6 +206,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+/** The optional label of a request: absent, a valid (trimmed) label, or `false` when it is neither. */
+function labelOf(raw: unknown): string | undefined | false {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  return isWorkflowLabel(trimmed) ? trimmed : false;
+}
+
+/** The optional run id of a read of a past run: absent, a valid id, or `false` when it is neither. */
+function runIdOf(raw: unknown): string | undefined | false {
+  if (raw === undefined || raw === null) return undefined;
+  return typeof raw === 'string' && WORKFLOW_RUN_ID.test(raw) ? raw : false;
+}
+
 /**
  * The renderer's request, rebuilt from `unknown`, or the reason it was refused.
  *
@@ -194,6 +232,8 @@ export function parseWorkflowRequest(raw: unknown, partial: true): WorkflowPrefl
 export function parseWorkflowRequest(raw: unknown, partial = false): WorkflowPreflightRequest | string {
   if (!isRecord(raw)) return tx('dialog.workflow.request.object');
   const { workflow, path, provider, repository, visibility, mode, inputs, options } = raw;
+  const label = labelOf(raw['label']);
+  if (label === false) return tx('dialog.workflow.request.label');
   if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return tx('dialog.workflow.request.name');
   if (typeof path !== 'string') return tx('dialog.workflow.request.path');
   const noProvider = partial && provider === null;
@@ -215,6 +255,7 @@ export function parseWorkflowRequest(raw: unknown, partial = false): WorkflowPre
     mode,
     inputs: chosen.inputs,
     options: chosen.options,
+    ...(label !== undefined ? { label } : {}),
   };
 }
 
@@ -256,6 +297,8 @@ export function parseToolRequest(raw: unknown, partial: true): ToolPreflightRequ
 export function parseToolRequest(raw: unknown, partial = false): ToolPreflightRequest | string {
   if (!isRecord(raw)) return tx('dialog.workflow.request.object');
   const { workflow, destination, path, provider, inputs, options } = raw;
+  const label = labelOf(raw['label']);
+  if (label === false) return tx('dialog.workflow.request.label');
   if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return tx('dialog.workflow.request.name');
   if (destination !== 'project' && destination !== 'standalone') return tx('dialog.workflow.request.object');
   // The path is read for a project only: a standalone run's folder is the CLI's to make, so whatever arrives is dropped.
@@ -271,6 +314,48 @@ export function parseToolRequest(raw: unknown, partial = false): ToolPreflightRe
     provider: noProvider ? null : (provider as Provider),
     inputs: chosen.inputs,
     options: chosen.options,
+    ...(label !== undefined ? { label } : {}),
+    ...(destination === 'project' && raw['queueIfBusy'] === true ? { queueIfBusy: true } : {}),
+  };
+}
+
+/** A history query rebuilt from `unknown`; the CLI's limits are applied again by the operation. */
+function parseHistoryQuery(raw: unknown): WorkflowHistoryQuery | string {
+  const bad = tx('dialog.runs.badQuery');
+  if (!isRecord(raw)) return bad;
+  const listOf = (value: unknown): string[] | null => {
+    if (value === undefined || value === null) return [];
+    return Array.isArray(value) && value.length <= HISTORY_LIST_MAX && value.every((entry): entry is string => typeof entry === 'string') ? [...value] : null;
+  };
+  const workflows = listOf(raw['workflows']);
+  const projectIds = listOf(raw['projectIds']);
+  const statuses = listOf(raw['statuses']);
+  if (workflows === null || projectIds === null || statuses === null) return bad;
+  if (!statuses.every((status): status is WorkflowHistoryStatus => (HISTORY_STATUS_VALUES as readonly string[]).includes(status))) return bad;
+  const kind = raw['kind'];
+  if (kind !== undefined && kind !== null && kind !== 'project' && kind !== 'tool') return bad;
+  const numberOf = (value: unknown): number | undefined | false =>
+    value === undefined || value === null ? undefined : typeof value === 'number' && Number.isFinite(value) ? value : false;
+  const since = numberOf(raw['since']);
+  const until = numberOf(raw['until']);
+  const limit = numberOf(raw['limit']);
+  if (since === false || until === false || limit === false) return bad;
+  const query = raw['query'];
+  const cursor = raw['cursor'];
+  if (query !== undefined && query !== null && typeof query !== 'string') return bad;
+  if (cursor !== undefined && cursor !== null && typeof cursor !== 'string') return bad;
+  if (typeof query === 'string' && query.length > WORKFLOW_HISTORY_LIMITS.queryMax * 4) return bad;
+  return {
+    ...(workflows.length > 0 ? { workflows } : {}),
+    ...(kind === 'project' || kind === 'tool' ? { kind } : {}),
+    ...(projectIds.length > 0 ? { projectIds } : {}),
+    ...(raw['noProject'] === true ? { noProject: true } : {}),
+    ...(statuses.length > 0 ? { statuses } : {}),
+    ...(since !== undefined ? { since } : {}),
+    ...(until !== undefined ? { until } : {}),
+    ...(typeof query === 'string' ? { query } : {}),
+    ...(limit !== undefined ? { limit } : {}),
+    ...(typeof cursor === 'string' ? { cursor } : {}),
   };
 }
 
@@ -400,17 +485,30 @@ export interface WorkflowHandlers {
   readonly toolStart: (request: unknown) => Promise<WorkflowStartAnswer>;
   readonly saveToolResults: (projectPath: unknown, workflow: unknown) => Promise<WorkflowSaveAnswer>;
   readonly revealToolFolder: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
-  readonly workflowResume: (projectPath: unknown) => Promise<WorkflowStartAnswer>;
+  readonly workflowResume: (projectPath: unknown, workflow?: unknown) => Promise<WorkflowStartAnswer>;
   readonly workflowStop: (projectPath: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowAnswer: (projectPath: unknown, step: unknown, choice: unknown, notes: unknown) => Promise<WorkflowActionAnswer>;
   readonly workflowSnapshot: (projectPath: unknown) => Promise<WorkflowSnapshot | null>;
-  readonly workflowStatus: (projectPath: unknown, workflow?: unknown) => Promise<OperationResult<WorkflowStatus>>;
+  readonly workflowStatus: (projectPath: unknown, workflow?: unknown, runId?: unknown) => Promise<OperationResult<WorkflowStatus>>;
   readonly workflowRuns: () => Promise<OperationResult<WorkflowRunRows>>;
-  readonly workflowArtifact: (projectPath: unknown, step: unknown, workflow?: unknown) => Promise<OperationResult<WorkflowArtifacts>>;
-  readonly revealWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown, workflow?: unknown) => Promise<WorkflowActionAnswer>;
-  readonly openWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown, workflow?: unknown) => Promise<WorkflowActionAnswer>;
+  readonly workflowHistory: (query: unknown) => Promise<OperationResult<WorkflowHistory>>;
+  readonly workflowOutputs: (projectPath: unknown) => Promise<OperationResult<WorkflowOutputs>>;
+  readonly workflowBusy: (projectPath: unknown) => Promise<WorkflowBusy>;
+  readonly workflowOutputFile: (projectPath: unknown, path: unknown) => Promise<WorkflowOutputFileAnswer>;
+  readonly openWorkflowOutput: (id: unknown, mode: unknown) => Promise<WorkflowActionAnswer>;
+  readonly workflowOutputPreview: (projectPath: unknown, path: unknown) => Promise<WorkflowInputPreview>;
+  readonly revealWorkflowOutput: (projectPath: unknown, path: unknown) => Promise<WorkflowActionAnswer>;
+  readonly workflowRunAgainInputs: (ref: unknown) => Promise<WorkflowRunAgainAnswer>;
+  readonly workflowQueueList: () => Promise<readonly WorkflowQueueEntry[]>;
+  readonly workflowQueueRemove: (id: unknown) => Promise<WorkflowActionAnswer>;
+  readonly workflowQueueRetry: (id: unknown) => Promise<WorkflowActionAnswer>;
+  /** The queue itself, for the main process: the quit confirmation and the supervisor's end hook read it. */
+  readonly queue: WorkflowQueue;
+  readonly workflowArtifact: (projectPath: unknown, step: unknown, workflow?: unknown, runId?: unknown) => Promise<OperationResult<WorkflowArtifacts>>;
+  readonly revealWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown, workflow?: unknown, runId?: unknown) => Promise<WorkflowActionAnswer>;
+  readonly openWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown, workflow?: unknown, runId?: unknown) => Promise<WorkflowActionAnswer>;
   readonly copyWorkflowArtifact: (projectPath: unknown, step: unknown, key: unknown, workflow?: unknown) => Promise<WorkflowActionAnswer>;
-  readonly workflowArtifactPreview: (projectPath: unknown, step: unknown, key: unknown, file: unknown, workflow?: unknown) => Promise<WorkflowInputPreview>;
+  readonly workflowArtifactPreview: (projectPath: unknown, step: unknown, key: unknown, file: unknown, workflow?: unknown, runId?: unknown) => Promise<WorkflowInputPreview>;
   readonly saveWorkflowArtifactFile: (projectPath: unknown, step: unknown, key: unknown, file: unknown, workflow?: unknown) => Promise<WorkflowSaveAnswer>;
   readonly saveWorkflowArtifactZip: (projectPath: unknown, step: unknown, key: unknown, workflow?: unknown) => Promise<WorkflowSaveAnswer>;
 }
@@ -430,7 +528,22 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
    * line, or a project folder a tool started in. Existing-run calls accept them; only a standalone one is saved or revealed.
    */
   const runFolders = new Map<string, { readonly tool: string; readonly destination: ToolDestination }>();
+  /**
+   * Folders the history and the library named, by resolved path: a past run's folder, or a project folder `workflowOutputs`
+   * read. The calls on an existing run accept them; nothing else is allowed through them (ADR-0094 section 6).
+   */
+  const known = new Set<string>();
+  /** Standalone run folders of the history that still exist as workspaces: revealed and exported like a run of this session. */
+  const historyFolders = new Map<string, { readonly tool: string; readonly destination: ToolDestination }>();
+  /** What the history said of each run it listed: enough to run one again without asking the CLI where it wrote. */
+  const historyRuns = new Map<string, { readonly destination: ToolDestination | null; readonly projectId: string | null }>();
   const files = new Map<string, RememberedFile>();
+  /** The `path` of every item the last `workflowOutputs` of each project listed: the only paths the output calls accept. */
+  const outputPaths = new Map<string, ReadonlyMap<string, boolean>>();
+  /** Output files registered for opening, by id: the project they belong to, the path that was listed and its name. */
+  const outputFiles = new Map<string, { readonly project: string; readonly path: string; readonly name: string }>();
+  /** `features` of the last `workflow list`; `null` until one was read. */
+  let features: readonly string[] | null = null;
   let definitions: readonly WorkflowDefinition[] | null = null;
   /** The last `workflow list --kind tool` answer: the only names `toolStart` and `toolPreflight` accept. */
   let toolDefinitions: readonly WorkflowDefinition[] | null = null;
@@ -454,12 +567,23 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
 
   /** A folder for the calls on an existing run: one the dialog handed back, or a listed resumable run's. */
   const folderOf = (path: unknown): string | null =>
-    typeof path === 'string' && path !== '' && (offered.has(resolve(path)) || listed.has(resolve(path)) || runFolders.has(resolve(path))) ? resolve(path) : null;
-  /** A run folder main recorded from the CLI, with the tool that ran in it; nothing else passes. */
+    typeof path === 'string' &&
+    path !== '' &&
+    (offered.has(resolve(path)) || listed.has(resolve(path)) || runFolders.has(resolve(path)) || known.has(resolve(path)))
+      ? resolve(path)
+      : null;
+  /** A run folder main recorded from the CLI or read in the history, with the tool that ran in it; nothing else passes. */
   const runFolderOf = (path: unknown): { readonly folder: string; readonly tool: string } | null => {
     if (typeof path !== 'string' || path === '') return null;
-    const known = runFolders.get(resolve(path));
-    return known === undefined || known.destination !== 'standalone' ? null : { folder: resolve(path), tool: known.tool };
+    const entry = runFolders.get(resolve(path)) ?? historyFolders.get(resolve(path));
+    return entry === undefined || entry.destination !== 'standalone' ? null : { folder: resolve(path), tool: entry.tool };
+  };
+  /** Keeps a bounded memory: the oldest entries of a set or a map go first. */
+  const trim = (memory: Set<string> | Map<string, unknown>): void => {
+    for (const key of memory.keys()) {
+      if (memory.size <= WORKFLOW_KNOWN_FOLDER_LIMIT) break;
+      memory.delete(key);
+    }
   };
   /** A folder a new run may start in: only one the dialog handed back. */
   const pickedFolderOf = (path: unknown): string | null =>
@@ -493,7 +617,27 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     const listed = await workflowList(ctx);
     if (!listed.ok) return listed.message;
     definitions = listed.data.workflows;
+    features = listed.data.features ?? [];
     return definitions;
+  }
+
+  /**
+   * Whether the CLI is known to lack a capability (`features` of `workflow list`). An unreadable list does not say so:
+   * the call goes on and the CLI answers for itself.
+   */
+  async function lacks(ctx: CliContext, feature: string): Promise<boolean> {
+    if (features === null) await definitionsFor(ctx);
+    return features !== null && !features.includes(feature);
+  }
+
+  /** A project this app lists in its registry, by folder: the only kind the library, the busy check and a re-run may name. */
+  async function listedProjectOf(ctx: CliContext, path: unknown): Promise<{ readonly path: string; readonly projectId: string } | null> {
+    if (typeof path !== 'string' || path === '' || !isAbsolute(path)) return null;
+    const listing = await listProjects(ctx);
+    if (!listing.ok) return null;
+    const key = resolve(path);
+    const found = listing.data.projects.find((entry) => isAbsolute(entry.path) && resolve(entry.path) === key);
+    return found === undefined ? null : { path: key, projectId: found.project_id };
   }
 
   async function toolDefinitionsFor(ctx: CliContext): Promise<readonly WorkflowDefinition[] | string> {
@@ -567,6 +711,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       mode: request.mode,
       inputs,
       options: request.options,
+      ...(request.label !== undefined ? { label: request.label } : {}),
     };
   }
 
@@ -580,6 +725,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       ...(request.provider !== null ? { provider: request.provider } : {}),
       inputs,
       options: request.options,
+      ...(request.label !== undefined ? { label: request.label } : {}),
     };
   }
 
@@ -591,11 +737,11 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
   }
 
   /** One listing per (folder, workflow, step) within the TTL; a failed answer is not kept. */
-  function cachedListing(ctx: CliContext, folder: string, step: string, workflow?: string): ReturnType<typeof workflowArtifacts> {
-    const id = `${folder}\0${workflow ?? ''}\0${step}`;
+  function cachedListing(ctx: CliContext, folder: string, step: string, workflow?: string, runId?: string): ReturnType<typeof workflowArtifacts> {
+    const id = `${folder}\0${workflow ?? ''}\0${runId ?? ''}\0${step}`;
     const kept = listings.get(id);
     if (kept !== undefined && now() - kept.at < WORKFLOW_LISTING_TTL_MS) return kept.answer;
-    const answer = workflowArtifacts(ctx, folder, step, workflow);
+    const answer = workflowArtifacts(ctx, folder, step, workflow, runId);
     // Entries past their TTL are never read again; without this the map grows with every folder and step.
     for (const [key, entry] of listings) if (now() - entry.at >= WORKFLOW_LISTING_TTL_MS) listings.delete(key);
     listings.set(id, { at: now(), answer });
@@ -611,6 +757,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     key: unknown,
     workflowName: unknown,
     cached = false,
+    runIdRaw?: unknown,
   ): Promise<
     | {
         readonly folder: string;
@@ -622,12 +769,15 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     if (folder === null) return tx('dialog.workflow.notOffered');
     const workflow = workflowFlagOf(workflowName);
     if (workflow === false) return tx('dialog.workflow.notWorkflow');
+    const runId = runIdOf(runIdRaw);
+    if (runId === false) return tx('dialog.runs.badRun');
     if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step)) return tx('dialog.workflow.notStep');
     if (typeof key !== 'string' || key === '' || key.length > 256) return tx('dialog.workflow.notDocument');
     const ctx = await deps.context();
     if (ctx === null) return noCli().message;
+    if (runId !== undefined && (await lacks(ctx, 'run-ref'))) return tx('dialog.runs.needsUpdate');
     // Asked again rather than remembered: the path acted on is the CLI's current answer.
-    const listed = await (cached ? cachedListing(ctx, folder, step, workflow) : workflowArtifacts(ctx, folder, step, workflow));
+    const listed = await (cached ? cachedListing(ctx, folder, step, workflow, runId) : workflowArtifacts(ctx, folder, step, workflow, runId));
     if (!listed.ok) return listed.message;
     const artifact = listed.data.artifacts.find((entry) => entry.key === key);
     if (artifact === undefined) return tx('dialog.workflow.notProducedDocument');
@@ -642,6 +792,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     file: unknown,
     workflow: unknown,
     cached = false,
+    runId?: unknown,
   ): Promise<
     | {
         readonly folder: string;
@@ -650,7 +801,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       }
     | string
   > {
-    const found = await artifactOf(projectPath, step, key, workflow, cached);
+    const found = await artifactOf(projectPath, step, key, workflow, cached, runId);
     if (typeof found === 'string') return found;
     if (found.artifact.files === undefined && found.artifact.kind !== 'directory') return tx('dialog.workflow.notFolderOfFiles');
     if (file === undefined) return { ...found, entry: null };
@@ -710,8 +861,15 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     }
   }
 
-  async function startRun(folder: string, invocation: WorkflowInvocation, ctx: CliContext): Promise<WorkflowStartAnswer> {
-    const started = await deps.supervisor.start(folder, (handlers) => Promise.resolve(startWorkflowRun(ctx, invocation, handlers)));
+  /** What the supervisor shows of a run before the CLI's `run` line names it: the label the app chose. */
+  const metaOf = (label: string | undefined): { readonly label?: string } => (label !== undefined ? { label } : {});
+
+  async function startRun(folder: string, invocation: WorkflowInvocation, ctx: CliContext, labelHint?: string): Promise<WorkflowStartAnswer> {
+    const started = await deps.supervisor.start(
+      folder,
+      (handlers) => Promise.resolve(startWorkflowRun(ctx, invocation, handlers)),
+      metaOf(invocation.label ?? labelHint),
+    );
     return started.ok ? { started: true, snapshot: started.snapshot } : { started: false, message: started.message };
   }
 
@@ -722,13 +880,208 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     const started = await deps.supervisor.startStandalone(
       (handlers) => Promise.resolve(startWorkflowRun(ctx, invocation, handlers)),
       { workflow: invocation.workflow },
+      metaOf(invocation.label),
     );
     if (!started.ok) return { started: false, message: started.message };
     recordRunFolder(resolve(started.snapshot.projectPath), invocation.workflow, 'standalone');
     return { started: true, snapshot: started.snapshot };
   }
 
+  /** The first failing check that is not the project's lock, when there is one. */
+  const failingBesides = (checks: readonly { readonly id: string; readonly ok: boolean; readonly message: string }[]): { readonly id: string; readonly message: string } | undefined =>
+    checks.find((check) => !check.ok && check.id !== 'idle');
+
+  const queueProblem = (check: string, message: string): QueueAttempt => ({ kind: 'problem', check, message });
+
+  /**
+   * One try at a queued run: every start check again, then the start. `busy` is the answer when the project's lock is the
+   * only check that fails; any other failing check, or a refused start, is a problem the entry then shows.
+   */
+  async function attemptQueued(request: ToolRequest, label: string): Promise<QueueAttempt> {
+    const folder = request.destination === 'project' ? toolFolderOf(request.path) : null;
+    if (folder === null) return queueProblem('path', tx('dialog.workflow.notOffered'));
+    const read = await deps.context();
+    if (read === null) return queueProblem('cli', noCli().message);
+    const unlisted = await toolListed(read, request.workflow);
+    if (unlisted !== null) return queueProblem('workflow', unlisted);
+    const ctx = await deps.gatedContext('workflow run');
+    if (ctx === null) return queueProblem('gate', tx('dialog.workflow.runWithheld'));
+    const invocation = await toolInvocationFor(ctx, { ...request, label }, folder);
+    if (typeof invocation === 'string') return queueProblem('inputs', invocation);
+    const checked = await workflowPreflight(ctx, invocation);
+    if (!checked.ok) return queueProblem('preflight', checked.message);
+    const other = failingBesides(checked.data.checks);
+    if (other !== undefined) return queueProblem(other.id, other.message);
+    if (checked.data.checks.some((check) => !check.ok)) return { kind: 'busy' };
+    // The app is quitting: `stopAll()` has run and this start would outlive it as an orphan.
+    if (queue.isClosed) return queueProblem('closed', tx('dialog.runs.queueAttemptFailed'));
+    const started = await startRun(folder, invocation, ctx);
+    if (started.started) {
+      recordRunFolder(folder, request.workflow, 'project');
+      return { kind: 'started' };
+    }
+    return queueProblem('start', 'message' in started ? started.message : tx('dialog.runs.queueAttemptFailed'));
+  }
+
+  const queue = new WorkflowQueue({
+    emit: (entries) => deps.emitQueue?.(entries),
+    supervisorBlocker: (projectPath) => deps.supervisor.busyWith(projectPath),
+    attempt: attemptQueued,
+    ...(deps.queueRecheckMs !== undefined ? { recheckMs: deps.queueRecheckMs } : {}),
+    ...(deps.log !== undefined ? { log: deps.log } : {}),
+  });
+
+  /**
+   * A tool run that asked to wait when its project is busy (ADR-0094 section 13). `null` means the project is free and
+   * the run starts now. Anything else the checks find refuses the start with that check's message, as without a queue.
+   */
+  async function queueWhenBusy(ctx: CliContext, request: ToolRequest, invocation: WorkflowInvocation, folder: string): Promise<WorkflowStartAnswer | null> {
+    const held = deps.supervisor.busyWith(folder);
+    const checked = await workflowPreflight(ctx, invocation);
+    if (!checked.ok) return { started: false, message: checked.message };
+    const other = failingBesides(checked.data.checks);
+    if (other !== undefined) return { started: false, message: other.message };
+    const lockHeld = checked.data.checks.some((check) => !check.ok);
+    if (held === null && !lockHeld && !queue.hasEntries(folder)) return null;
+    const project = await listedProjectOf(ctx, folder);
+    if (project === null) return { started: false, message: tx('dialog.runs.notListedProject') };
+    const entry = queue.enqueue({
+      request,
+      projectPath: folder,
+      projectId: project.projectId,
+      provider: request.provider,
+      label: request.label ?? request.workflow,
+      external: held === null && lockHeld,
+    });
+    return { started: false, queued: true, entry };
+  }
+
+  /** Remembers the folders a page of the history named, and what is needed to run one of its runs again. */
+  function rememberHistory(page: WorkflowHistory): void {
+    for (const run of page.runs) {
+      if (!isAbsolute(run.path)) continue;
+      const folder = resolve(run.path);
+      known.add(folder);
+      if (run.destination === 'standalone' && run.workspace) historyFolders.set(folder, { tool: run.workflow, destination: 'standalone' });
+      historyRuns.set(run.run_id, { destination: run.destination, projectId: run.project_id });
+    }
+    trim(known);
+    trim(historyFolders);
+    trim(historyRuns);
+  }
+
+  /**
+   * The directory the CLI keeps a run's intake copies in (`inputs_dir`, relative to the run folder), as a real path, or `null`
+   * when there is none to trust: a CLI that does not say, an absolute name, a directory that is a link, or one whose real path
+   * leaves the run folder.
+   */
+  async function intakeRootOf(folder: string, inputsDir: string | undefined): Promise<string | null> {
+    if (inputsDir === undefined || isAbsolute(inputsDir)) return null;
+    const lexical = resolve(folder, inputsDir);
+    const [realFolder, info] = await Promise.all([realpath(folder).catch(() => null), lstat(lexical).catch(() => null)]);
+    if (realFolder === null || info === null || info.isSymbolicLink() || !info.isDirectory()) return null;
+    const real = await realpath(lexical).catch(() => null);
+    return real !== null && insideFolder(realFolder, real) ? real : null;
+  }
+
+  /**
+   * A listed output of a project, judged on the file it resolves to: the project must be one `workflowOutputs` answered for,
+   * the path one of its items, and the real path (symlinks followed) must lie inside the project's real folder.
+   */
+  async function outputOf(projectPath: unknown, path: unknown): Promise<{ readonly real: string; readonly root: string; readonly project: string } | string> {
+    if (typeof projectPath !== 'string' || projectPath === '' || typeof path !== 'string' || path === '' || path.length > 1_024) return tx('dialog.runs.outputNotListed');
+    const project = resolve(projectPath);
+    const exists = outputPaths.get(project)?.get(path);
+    if (exists === undefined) return tx('dialog.runs.outputNotListed');
+    // The CLI said it is not there (missing, or a link it refused): judged the same way here, without touching the disk.
+    if (!exists) return tx('dialog.workflow.fileNotFound');
+    const root = await realpath(project).catch(() => null);
+    const real = await realpath(resolve(project, path)).catch(() => null);
+    if (root === null || real === null) return tx('dialog.workflow.fileNotFound');
+    if (!insideFolder(root, real)) return tx('dialog.workflow.fileOutside');
+    return { real, root, project };
+  }
+
+  /**
+   * Opens a file already resolved and judged: the kind is read from the real name, an image, audio file or PDF goes to the
+   * app's own preview, and only a kind the preview cannot show may go to the operating system (`app_file_open`).
+   */
+  async function openResolved(real: string, name: string, mode: 'preview' | 'system'): Promise<WorkflowActionAnswer> {
+    const realName = basename(real);
+    if (kindOfName(realName) === 'file') return refusedAction(tx('dialog.workflow.open.notOpened', { name }));
+    if (mode === 'preview') {
+      const kind = filePreviewKind(realName);
+      if (kind === null) return refusedAction(tx('dialog.workflow.open.notShown', { name }));
+      deps.openFilePreview(real, kind);
+      return { ok: true };
+    }
+    // What the app can show, it shows: a PDF or an SVG handed to a browser or a reader would run its scripts outside the preview window's bounds.
+    if (filePreviewKind(realName) !== null) return refusedAction(tx('dialog.workflow.open.ownPreview', { name }));
+    const last = await lstat(real).catch(() => null);
+    if (last === null || !last.isFile()) return refusedAction(tx('dialog.workflow.open.notOpened', { name }));
+    const failure = await deps.openInSystem(real);
+    return failure === '' ? { ok: true } : refusedAction(tx('dialog.workflow.open.failed', { name, reason: failure }));
+  }
+
   return {
+    queue,
+    workflowOutputFile: async (projectPath, path): Promise<WorkflowOutputFileAnswer> => {
+      const found = await outputOf(projectPath, path);
+      if (typeof found === 'string') return { ok: false, message: found };
+      if (!(await stat(found.real).catch(() => null))?.isFile()) return { ok: false, message: tx('dialog.workflow.fileNotRegular') };
+      const name = basename(path as string);
+      const id = randomUUID();
+      outputFiles.set(id, { project: found.project, path: path as string, name });
+      while (outputFiles.size > WORKFLOW_INPUT_REGISTRY_LIMIT) {
+        const oldest = outputFiles.keys().next();
+        if (oldest.done === true) break;
+        outputFiles.delete(oldest.value);
+      }
+      return { ok: true, id, name };
+    },
+
+    openWorkflowOutput: async (id, mode): Promise<WorkflowActionAnswer> => {
+      if (mode !== 'preview' && mode !== 'system') return refusedAction(tx('dialog.workflow.notOpenMode'));
+      const remembered = typeof id === 'string' ? outputFiles.get(id) : undefined;
+      if (remembered === undefined) return refusedAction(tx('dialog.workflow.fileGone'));
+      try {
+        // Judged again now: the file may have been replaced, or the list may have changed, since the id was handed out.
+        const found = await outputOf(remembered.project, remembered.path);
+        if (typeof found === 'string') return refusedAction(found);
+        if (!(await stat(found.real).catch(() => null))?.isFile()) return refusedAction(tx('dialog.workflow.fileNotRegular'));
+        return await openResolved(found.real, remembered.name, mode);
+      } catch (error) {
+        return refusedAction(error instanceof Error ? error.message : String(error));
+      }
+    },
+
+    workflowOutputPreview: async (projectPath, path): Promise<WorkflowInputPreview> => {
+      const none: WorkflowInputPreview = { ok: false };
+      try {
+        const answer = await thumbnailSlot(async (): Promise<WorkflowInputPreview> => {
+          const found = await outputOf(projectPath, path);
+          if (typeof found === 'string') return none;
+          // Only an image has a thumbnail, by what the file really is.
+          if (!wantsThumbnail(basename(found.real)) || !WORKFLOW_IMAGE_EXTENSIONS.includes(extname(found.real).toLowerCase())) return none;
+          if (!(await stat(found.real).catch(() => null))?.isFile()) return none;
+          const dataUrl = await encodeThumbnail(found.real);
+          return dataUrl === null ? none : { ok: true, dataUrl };
+        });
+        return answer === QUEUE_FULL ? none : answer;
+      } catch {
+        return none;
+      }
+    },
+
+    revealWorkflowOutput: async (projectPath, path): Promise<WorkflowActionAnswer> => {
+      const found = await outputOf(projectPath, path);
+      if (typeof found === 'string') return refusedAction(found);
+      const info = await stat(found.real).catch(() => null);
+      if (info === null || !(info.isFile() || info.isDirectory())) return refusedAction(tx('dialog.workflow.fileNotRegular'));
+      deps.showItemInFolder(found.real);
+      return { ok: true };
+    },
+
     workflowList: async (kind) => {
       if (kind !== undefined && kind !== null && kind !== 'project' && kind !== 'tool') return refusedResult('workflow list', tx('dialog.workflow.notWorkflow'));
       const ctx = await deps.context();
@@ -738,6 +1091,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       if (result.ok) {
         if (wanted === 'tool') toolDefinitions = result.data.workflows;
         else definitions = result.data.workflows;
+        features = result.data.features ?? [];
       }
       return result;
     },
@@ -853,29 +1207,10 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
         // Everything below is judged on the file that will actually be opened, not on the name
         // that was picked: `brief.pdf` may be a link to a script, and the operating system runs
         // a file by what it is. So the real name must be accepted by the input too, and must be a
-        // kind this app knows; an input that accepts anything does not get to open anything.
-        const realName = basename(real);
+        // kind this app knows (`openResolved`); an input that accepts anything does not get to open anything.
         const realCheck = await checkFile(real, input.extensions);
-        if (typeof realCheck === 'string' || kindOfName(realName) === 'file') {
-          return refusedAction(tx('dialog.workflow.open.notOpened', { name: remembered.name }));
-        }
-        if (mode === 'preview') {
-          const kind = filePreviewKind(realName);
-          if (kind === null) return refusedAction(tx('dialog.workflow.open.notShown', { name: remembered.name }));
-          deps.openFilePreview(real, kind);
-          return { ok: true };
-        }
-        // What the app can show, it shows: a PDF or an SVG handed to a browser or a reader would
-        // run its scripts there, outside the preview window's bounds. The screen never asks for
-        // this; the refusal is for a renderer that would.
-        if (filePreviewKind(realName) !== null) return refusedAction(tx('dialog.workflow.open.ownPreview', { name: remembered.name }));
-        // A swap between the checks above and this call is still possible; it is bounded by the
-        // user having chosen this file a moment ago, in their own session. A link put at the real
-        // path in that gap is refused here, which narrows it further.
-        const last = await lstat(real).catch(() => null);
-        if (last === null || !last.isFile()) return refusedAction(tx('dialog.workflow.open.notOpened', { name: remembered.name }));
-        const failure = await deps.openInSystem(real);
-        return failure === '' ? { ok: true } : refusedAction(tx('dialog.workflow.open.failed', { name: remembered.name, reason: failure }));
+        if (typeof realCheck === 'string') return refusedAction(tx('dialog.workflow.open.notOpened', { name: remembered.name }));
+        return await openResolved(real, remembered.name, mode);
       } catch (error) {
         return refusedAction(error instanceof Error ? error.message : String(error));
       }
@@ -945,7 +1280,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       const folder = request.destination === 'project' ? toolFolderOf(request.path) : null;
       if (request.destination === 'project') {
         if (folder === null) return { started: false, message: tx('dialog.workflow.notOffered') };
-        if (deps.supervisor.isRunning(folder)) return { started: false, message: tx('dialog.workflow.runInProgress') };
+        // Busy without `queueIfBusy` is a refusal; with it, the project's busy state is what queues the run below.
+        if (request.queueIfBusy !== true && deps.supervisor.isRunning(folder)) return { started: false, message: tx('dialog.workflow.runInProgress') };
       }
       const read = await deps.context();
       if (read === null) return { started: false, message: noCli().message };
@@ -956,6 +1292,10 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       const invocation = await toolInvocationFor(ctx, request, folder);
       if (typeof invocation === 'string') return { started: false, message: invocation };
       if (folder === null) return startStandaloneRun(invocation, ctx);
+      if (request.queueIfBusy === true) {
+        const answered = await queueWhenBusy(ctx, request, invocation, folder);
+        if (answered !== null) return answered;
+      }
       const started = await startRun(folder, invocation, ctx);
       if (started.started) recordRunFolder(folder, request.workflow, 'project');
       return started;
@@ -999,19 +1339,26 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       return { ok: true };
     },
 
-    workflowResume: async (projectPath): Promise<WorkflowStartAnswer> => {
+    workflowResume: async (projectPath, workflowName): Promise<WorkflowStartAnswer> => {
       const folder = folderOf(projectPath);
       if (folder === null) return { started: false, message: tx('dialog.workflow.notOffered') };
+      const tool = workflowFlagOf(workflowName);
+      if (tool === false) return { started: false, message: tx('dialog.workflow.notWorkflow') };
       if (deps.supervisor.isRunning(folder))
         return {
           started: false,
           message: tx('dialog.workflow.runInProgress'),
         };
-      // A tool run is never resumed from the app: it is run again, in a new folder (spec S20).
-      if (runFolders.get(folder)?.destination === 'standalone') return { started: false, message: tx('dialog.workflow.noEarlierRun') };
+      // A standalone tool run is never resumed from the app: it is run again, in a new folder (spec S20).
+      if ((runFolders.get(folder) ?? historyFolders.get(folder))?.destination === 'standalone') return { started: false, message: tx('dialog.workflow.noEarlierRun') };
       const read = await deps.context();
       if (read === null) return { started: false, message: noCli().message };
-      const status = await workflowStatus(read, folder);
+      // A tool that ran in a project keeps its own record; without its name the project's own record is read.
+      if (tool !== undefined) {
+        const unlisted = await toolListed(read, tool);
+        if (unlisted !== null) return { started: false, message: unlisted };
+      }
+      const status = await workflowStatus(read, folder, tool);
       if (!status.ok) return { started: false, message: status.message };
       const record = status.data.run;
       if (record === null)
@@ -1019,7 +1366,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           started: false,
           message: tx('dialog.workflow.noEarlierRun'),
         };
-      if (record.provider === null || record.repository === null)
+      if (record.provider === null || (tool === undefined && record.repository === null))
         return {
           started: false,
           message: tx('dialog.workflow.noProvider'),
@@ -1030,18 +1377,22 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
           started: false,
           message: tx('dialog.workflow.runWithheld'),
         };
+      if (tool !== undefined) {
+        return startRun(folder, { workflow: record.workflow, path: folder, provider: record.provider, inputs: [], resume: true }, ctx, record.label ?? undefined);
+      }
       return startRun(
         folder,
         {
           workflow: record.workflow,
           path: folder,
           provider: record.provider,
-          repository: record.repository,
+          repository: record.repository as string,
           ...(record.visibility !== null ? { visibility: record.visibility } : {}),
           inputs: [],
           resume: true,
         },
         ctx,
+        record.label ?? undefined,
       );
     },
 
@@ -1080,27 +1431,150 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       return result;
     },
 
-    workflowStatus: async (projectPath, workflowName) => {
+    workflowStatus: async (projectPath, workflowName, runIdRaw) => {
       const folder = folderOf(projectPath);
       if (folder === null) return refusedResult('workflow status', tx('dialog.workflow.notOffered'));
       const workflow = workflowFlagOf(workflowName);
       if (workflow === false) return refusedResult('workflow status', tx('dialog.workflow.notWorkflow'));
+      const runId = runIdOf(runIdRaw);
+      if (runId === false) return refusedResult('workflow status', tx('dialog.runs.badRun'));
       const ctx = await deps.context();
-      return ctx === null ? noCli() : workflowStatus(ctx, folder, workflow);
+      if (ctx === null) return noCli();
+      if (runId !== undefined && (await lacks(ctx, 'run-ref'))) return refusedResult('workflow status', tx('dialog.runs.needsUpdate'));
+      return workflowStatus(ctx, folder, workflow, runId);
     },
 
-    workflowArtifact: async (projectPath, step, workflowName) => {
+    workflowHistory: async (raw) => {
+      const query = parseHistoryQuery(raw);
+      if (typeof query === 'string') return refusedResult('workflow history', query);
+      const ctx = await deps.context();
+      if (ctx === null) return noCli();
+      if (await lacks(ctx, 'history')) return refusedResult('workflow history', tx('dialog.runs.needsUpdate'));
+      const result = await workflowHistory(ctx, query);
+      if (result.ok) rememberHistory(result.data);
+      return result;
+    },
+
+    workflowOutputs: async (projectPath) => {
+      const ctx = await deps.context();
+      if (ctx === null) return noCli();
+      const project = await listedProjectOf(ctx, projectPath);
+      if (project === null) return refusedResult('workflow outputs', tx('dialog.runs.notListedProject'));
+      if (await lacks(ctx, 'outputs')) return refusedResult('workflow outputs', tx('dialog.runs.needsUpdate'));
+      const result = await workflowOutputs(ctx, project.path);
+      // The library then opens and reveals this project's documents through the calls on an existing run.
+      if (result.ok) {
+        known.add(project.path);
+        trim(known);
+        outputPaths.set(project.path, new Map(result.data.groups.flatMap((group) => group.items.map((item) => [item.path, item.exists] as const))));
+        trim(outputPaths);
+      }
+      return result;
+    },
+
+    // What holds a listed project, for the intake's destination line. A project this app does not list, or no CLI, is not busy:
+    // the start itself checks again and says why it refuses.
+    workflowBusy: async (projectPath): Promise<WorkflowBusy> => {
+      const ctx = await deps.context();
+      if (ctx === null) return { busy: false };
+      const project = await listedProjectOf(ctx, projectPath);
+      if (project === null) return { busy: false };
+      const held = deps.supervisor.busyWith(project.path);
+      if (held !== null) return { busy: true, label: held.label, external: false };
+      const tools = await toolDefinitionsFor(ctx);
+      const probe = typeof tools === 'string' ? undefined : tools[0];
+      if (probe === undefined) return { busy: false };
+      // The lock is one check among the tool's own; any tool answers it the same way.
+      const checked = await workflowPreflight(ctx, { workflow: probe.name, path: project.path, inputs: [], options: {} });
+      const lockHeld = checked.ok && checked.data.checks.some((check) => check.id === 'idle' && !check.ok);
+      return lockHeld ? { busy: true, label: null, external: true } : { busy: false };
+    },
+
+    workflowQueueList: () => Promise.resolve(queue.list()),
+
+    workflowQueueRemove: (id) =>
+      Promise.resolve(typeof id === 'string' && id !== '' && id.length <= 128 ? queue.remove(id) : refusedAction(tx('dialog.runs.queueUnknown'))),
+
+    workflowQueueRetry: (id) =>
+      typeof id === 'string' && id !== '' && id.length <= 128 ? queue.retry(id) : Promise.resolve(refusedAction(tx('dialog.runs.queueUnknown'))),
+
+    workflowRunAgainInputs: async (raw): Promise<WorkflowRunAgainAnswer> => {
+      const fail = (message: string): WorkflowRunAgainAnswer => ({ ok: false, message });
+      if (!isRecord(raw)) return fail(tx('dialog.runs.badRun'));
+      const folder = folderOf(raw['path']);
+      if (folder === null) return fail(tx('dialog.workflow.notOffered'));
+      const workflow = raw['workflow'];
+      const runId = raw['runId'];
+      if (typeof workflow !== 'string' || !WORKFLOW_NAME.test(workflow)) return fail(tx('dialog.workflow.notWorkflow'));
+      if (typeof runId !== 'string' || !WORKFLOW_RUN_ID.test(runId)) return fail(tx('dialog.runs.badRun'));
+      const ctx = await deps.context();
+      if (ctx === null) return fail(noCli().message);
+      // A Static site run is resumed, never run again: only a listed tool is offered here.
+      if ((await toolListed(ctx, workflow)) !== null) return fail(tx('dialog.runs.runAgainProject'));
+      if (await lacks(ctx, 'run-ref')) return fail(tx('dialog.runs.needsUpdate'));
+      const status = await workflowStatus(ctx, folder, workflow, runId);
+      if (!status.ok) return fail(status.message);
+      const record = status.data.run;
+      if (record === null) return fail(tx('dialog.workflow.noEarlierRun'));
+      const remembered = historyRuns.get(runId);
+      const destination = remembered?.destination ?? (runFolders.get(folder) ?? historyFolders.get(folder))?.destination ?? null;
+      if (destination === null) return fail(tx('dialog.runs.runAgainUnknown'));
+      let projectId: string | null = null;
+      if (destination === 'project') {
+        projectId = remembered?.projectId ?? (await listedProjectOf(ctx, folder))?.projectId ?? null;
+        if (projectId === null) return fail(tx('dialog.runs.notListedProject'));
+      }
+      const definition = await definitionOf(ctx, workflow);
+      if (typeof definition === 'string') return fail(definition);
+      if (definition === null) return fail(tx('dialog.workflow.notListed'));
+      const intakeRoot = await intakeRootOf(folder, record.inputs_dir);
+      const rerun: WorkflowRunAgainFile[] = [];
+      let count = 0;
+      let total = 0;
+      for (const [key, relatives] of Object.entries(record.inputs ?? {})) {
+        const input = definition.inputs.find((entry) => entry.key === key);
+        for (const relativePath of relatives) {
+          const name = basename(relativePath);
+          const gone: WorkflowRunAgainFile = { key, name, id: null, missing: true };
+          // Only a copy under the intake directory the CLI named is registered: whatever the record says that resolves
+          // elsewhere, or does not resolve, is a file that is gone.
+          const real = intakeRoot === null || input === undefined || isAbsolute(relativePath) ? null : await realpath(resolve(folder, relativePath)).catch(() => null);
+          if (real === null || intakeRoot === null || input === undefined || !insideFolder(intakeRoot, real)) {
+            rerun.push(gone);
+            continue;
+          }
+          const size = await checkFile(real, input.extensions);
+          if (typeof size === 'string' || count >= WORKFLOW_INPUT_LIMITS.maxFiles || total + size > WORKFLOW_INPUT_LIMITS.maxTotalBytes) {
+            rerun.push(gone);
+            continue;
+          }
+          count += 1;
+          total += size;
+          rerun.push({ key, name, id: remember({ path: real, name, workflow, key }), missing: false });
+        }
+      }
+      const options: Record<string, string> = {};
+      for (const [key, value] of Object.entries(record.options)) if (WORKFLOW_OPTION_KEY.test(key) && WORKFLOW_OPTION_VALUE.test(value)) options[key] = value;
+      const provider = PROVIDERS.includes(record.provider as Provider) ? (record.provider as Provider) : null;
+      return { ok: true, workflow, destination, projectId, provider, options, files: rerun };
+    },
+
+    workflowArtifact: async (projectPath, step, workflowName, runIdRaw) => {
       const folder = folderOf(projectPath);
       if (folder === null) return refusedResult('workflow artifact', tx('dialog.workflow.notOffered'));
       if (typeof step !== 'string' || !WORKFLOW_STEP_ID.test(step)) return refusedResult('workflow artifact', tx('dialog.workflow.notStep'));
       const workflow = workflowFlagOf(workflowName);
       if (workflow === false) return refusedResult('workflow artifact', tx('dialog.workflow.notWorkflow'));
+      const runId = runIdOf(runIdRaw);
+      if (runId === false) return refusedResult('workflow artifact', tx('dialog.runs.badRun'));
       const ctx = await deps.context();
-      return ctx === null ? noCli() : workflowArtifacts(ctx, folder, step, workflow);
+      if (ctx === null) return noCli();
+      if (runId !== undefined && (await lacks(ctx, 'run-ref'))) return refusedResult('workflow artifact', tx('dialog.runs.needsUpdate'));
+      return workflowArtifacts(ctx, folder, step, workflow, runId);
     },
 
-    revealWorkflowArtifact: async (projectPath, step, key, workflow) => {
-      const found = await artifactOf(projectPath, step, key, workflow);
+    revealWorkflowArtifact: async (projectPath, step, key, workflow, runId) => {
+      const found = await artifactOf(projectPath, step, key, workflow, false, runId);
       if (typeof found === 'string') return refusedAction(found);
       const checked = await artifactPathProblem(found.folder, found.artifact.path, true);
       if (!checked.ok) return refusedAction(checked.message);
@@ -1108,8 +1582,8 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       return { ok: true };
     },
 
-    openWorkflowArtifact: async (projectPath, step, key, workflow) => {
-      const found = await artifactOf(projectPath, step, key, workflow);
+    openWorkflowArtifact: async (projectPath, step, key, workflow, runId) => {
+      const found = await artifactOf(projectPath, step, key, workflow, false, runId);
       if (typeof found === 'string') return refusedAction(found);
       const checked = await artifactPathProblem(found.folder, found.artifact.path);
       if (!checked.ok) return refusedAction(checked.message);
@@ -1130,12 +1604,12 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       return { ok: true };
     },
 
-    workflowArtifactPreview: async (projectPath, step, key, file, workflow): Promise<WorkflowInputPreview> => {
+    workflowArtifactPreview: async (projectPath, step, key, file, workflow, runId): Promise<WorkflowInputPreview> => {
       const none: WorkflowInputPreview = { ok: false };
       try {
         // The listing, the checks and the render all happen in one slot, so a burst cannot start a flood of processes.
         const answer = await thumbnailSlot(async (): Promise<WorkflowInputPreview> => {
-          const found = await kitOf(projectPath, step, key, file ?? null, workflow, true);
+          const found = await kitOf(projectPath, step, key, file ?? null, workflow, true, runId);
           if (typeof found === 'string' || found.entry === null || found.entry.kind !== 'image') return none;
           const checked = await artifactFileProblem(found.folder, found.entry.path, WORKFLOW_IMAGE_EXTENSIONS);
           if (!checked.ok) return none;
@@ -1171,28 +1645,39 @@ export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   handle(CHANNELS.toolStart, (_event, request: unknown) => handlers.toolStart(request));
   handle(CHANNELS.saveToolResults, (_event, path: unknown, workflow: unknown) => handlers.saveToolResults(path, workflow));
   handle(CHANNELS.revealToolFolder, (_event, path: unknown) => handlers.revealToolFolder(path));
-  handle(CHANNELS.workflowResume, (_event, path: unknown) => handlers.workflowResume(path));
+  handle(CHANNELS.workflowResume, (_event, path: unknown, workflow: unknown) => handlers.workflowResume(path, workflow));
   handle(CHANNELS.workflowStop, (_event, path: unknown) => handlers.workflowStop(path));
   handle(CHANNELS.workflowAnswer, (_event, path: unknown, step: unknown, choice: unknown, notes: unknown) =>
     handlers.workflowAnswer(path, step, choice, notes),
   );
   handle(CHANNELS.workflowSnapshot, (_event, path: unknown) => handlers.workflowSnapshot(path));
-  handle(CHANNELS.workflowStatus, (_event, path: unknown, workflow: unknown) => handlers.workflowStatus(path, workflow));
+  handle(CHANNELS.workflowStatus, (_event, path: unknown, workflow: unknown, runId: unknown) => handlers.workflowStatus(path, workflow, runId));
   handle(CHANNELS.workflowRuns, () => handlers.workflowRuns());
-  handle(CHANNELS.workflowArtifact, (_event, path: unknown, step: unknown, workflow: unknown) =>
-    handlers.workflowArtifact(path, step, workflow),
+  handle(CHANNELS.workflowHistory, (_event, query: unknown) => handlers.workflowHistory(query));
+  handle(CHANNELS.workflowOutputs, (_event, path: unknown) => handlers.workflowOutputs(path));
+  handle(CHANNELS.workflowBusy, (_event, path: unknown) => handlers.workflowBusy(path));
+  handle(CHANNELS.workflowOutputFile, (_event, path: unknown, file: unknown) => handlers.workflowOutputFile(path, file));
+  handle(CHANNELS.openWorkflowOutput, (_event, id: unknown, mode: unknown) => handlers.openWorkflowOutput(id, mode));
+  handle(CHANNELS.workflowOutputPreview, (_event, path: unknown, file: unknown) => handlers.workflowOutputPreview(path, file));
+  handle(CHANNELS.revealWorkflowOutput, (_event, path: unknown, file: unknown) => handlers.revealWorkflowOutput(path, file));
+  handle(CHANNELS.workflowRunAgainInputs, (_event, ref: unknown) => handlers.workflowRunAgainInputs(ref));
+  handle(CHANNELS.workflowQueueList, () => handlers.workflowQueueList());
+  handle(CHANNELS.workflowQueueRemove, (_event, id: unknown) => handlers.workflowQueueRemove(id));
+  handle(CHANNELS.workflowQueueRetry, (_event, id: unknown) => handlers.workflowQueueRetry(id));
+  handle(CHANNELS.workflowArtifact, (_event, path: unknown, step: unknown, workflow: unknown, runId: unknown) =>
+    handlers.workflowArtifact(path, step, workflow, runId),
   );
-  handle(CHANNELS.revealWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown, workflow: unknown) =>
-    handlers.revealWorkflowArtifact(path, step, key, workflow),
+  handle(CHANNELS.revealWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown, workflow: unknown, runId: unknown) =>
+    handlers.revealWorkflowArtifact(path, step, key, workflow, runId),
   );
-  handle(CHANNELS.openWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown, workflow: unknown) =>
-    handlers.openWorkflowArtifact(path, step, key, workflow),
+  handle(CHANNELS.openWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown, workflow: unknown, runId: unknown) =>
+    handlers.openWorkflowArtifact(path, step, key, workflow, runId),
   );
   handle(CHANNELS.copyWorkflowArtifact, (_event, path: unknown, step: unknown, key: unknown, workflow: unknown) =>
     handlers.copyWorkflowArtifact(path, step, key, workflow),
   );
-  handle(CHANNELS.workflowArtifactPreview, (_event, path: unknown, step: unknown, key: unknown, file: unknown, workflow: unknown) =>
-    handlers.workflowArtifactPreview(path, step, key, file, workflow),
+  handle(CHANNELS.workflowArtifactPreview, (_event, path: unknown, step: unknown, key: unknown, file: unknown, workflow: unknown, runId: unknown) =>
+    handlers.workflowArtifactPreview(path, step, key, file, workflow, runId),
   );
   handle(CHANNELS.saveWorkflowArtifactFile, (_event, path: unknown, step: unknown, key: unknown, file: unknown, workflow: unknown) =>
     handlers.saveWorkflowArtifactFile(path, step, key, file, workflow),

@@ -97,6 +97,16 @@
     },
     {
       "file": "src/cli/workflowOperations.ts",
+      "function": "runFlagProblem",
+      "reason": "Rejects a run id that is not 16 hex characters before it reaches `--run`; main refuses the same value with a translated message first, so this is the second guard on the same path. The answer is a `refused` failure shown as technical detail under a translated heading."
+    },
+    {
+      "file": "src/cli/workflowOperations.ts",
+      "function": "historyProblem",
+      "reason": "Rejects a history filter outside the CLI's own limits (workflow name, kind, project id, status, period, search text, page size, cursor) before an argument vector is built; main parses the same query first and refuses with a translated message, so this is the second guard on the same path. The answer is a `refused` failure shown as technical detail under a translated heading."
+    },
+    {
+      "file": "src/cli/workflowOperations.ts",
       "function": "answerProblem",
       "reason": "Rejects a workflow answer whose step id, choice id or notes are malformed; the notes field is capped by `maxLength` in the form, so the limit is not reachable from it. The answer is a `refused` failure shown as technical detail under a translated heading."
     },

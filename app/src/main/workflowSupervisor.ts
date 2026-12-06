@@ -17,13 +17,14 @@
 
 import { isAbsolute, resolve } from 'node:path';
 
-import type { StreamEnd, StreamHandle } from '../cli/stream.js';
+import type { StreamEnd, StreamHandle, StreamStopLine } from '../cli/stream.js';
 import type { WorkflowStreamHandlers } from '../cli/workflowOperations.js';
 import type {
   WorkflowEndReason,
   WorkflowEvent,
   WorkflowEventMessage,
   WorkflowSnapshot,
+  WorkflowStopCause,
 } from '../shared/api.js';
 import { WORKFLOW_FINDING_LIMIT, reduceWorkflowEvent } from '../shared/workflowReducer.js';
 import type { NativeNotice } from './notifications.js';
@@ -45,6 +46,22 @@ export interface WorkflowSupervisorDeps {
   readonly log?: (message: string) => void;
   /** How long a standalone start waits for the CLI's `run` line before the child is stopped; default 30 s. */
   readonly standaloneStartTimeoutMs?: number;
+  /** A supervised run ended, whatever the reason: the folder it held, now free or waiting on an approval. The queue starts its next run from here. */
+  readonly onEnded?: (projectPath: string) => void;
+}
+
+/** What the app knows of a run before the CLI's `run` line says it: its label, and that the app started it. */
+export interface WorkflowStartMeta {
+  readonly label?: string;
+}
+
+/** A run the app supervises that still holds its project: running, or paused on an approval (ADR-0094 section 12). */
+export interface WorkflowLiveRun {
+  readonly projectPath: string;
+  readonly label: string | null;
+  readonly workflow: string | null;
+  /** `true` for a run paused on an approval: its child has gone, its next step still writes the project. */
+  readonly waiting: boolean;
 }
 
 /** What a standalone start came to: the run, held under the folder the CLI named, or why there is none. */
@@ -57,6 +74,8 @@ interface Run {
   snapshot: WorkflowSnapshot;
   handle: StreamHandle | null;
   stopRequested: boolean;
+  /** The line main wrote on stdin before closing it; the end carries it when the CLI did not say one. */
+  stopCause: WorkflowStopCause | null;
   ended: boolean;
   seq: number;
 }
@@ -66,8 +85,29 @@ export function workflowRunKey(projectPath: string): string {
   return resolve(projectPath);
 }
 
-function emptySnapshot(projectPath: string): WorkflowSnapshot {
-  return { projectPath, workflow: null, run_id: null, state: 'starting', steps: [], activity: [], end: null, approval: null, problem: null };
+function emptySnapshot(projectPath: string, meta?: WorkflowStartMeta): WorkflowSnapshot {
+  return {
+    projectPath,
+    workflow: null,
+    run_id: null,
+    ...(meta?.label !== undefined ? { label: meta.label } : {}),
+    origin: 'app',
+    state: 'starting',
+    steps: [],
+    activity: [],
+    end: null,
+    approval: null,
+    problem: null,
+  };
+}
+
+function newRun(meta?: WorkflowStartMeta, projectPath = ''): Run {
+  return { snapshot: emptySnapshot(projectPath, meta), handle: null, stopRequested: false, stopCause: null, ended: false, seq: 0 };
+}
+
+/** Whether a snapshot is a run paused on an approval: it ended `needs-input` and still shows its decision. */
+function awaitsApproval(snapshot: WorkflowSnapshot): boolean {
+  return snapshot.state === 'ended' && snapshot.end?.reason === 'needs-input' && snapshot.approval !== null && snapshot.approval !== undefined;
 }
 
 export function copySnapshot(snapshot: WorkflowSnapshot): WorkflowSnapshot {
@@ -110,11 +150,11 @@ function describeEnd(end: StreamEnd, t: Translate): string {
   }
 }
 
-const NOTICE_BODY_KEY = {
+const NOTICE_BODY_KEY: Record<Exclude<WorkflowEndReason, 'stdin-closed'>, 'dialog.workflow.noticeCompleted' | 'dialog.workflow.noticeFailed' | 'dialog.workflow.noticeInput'> = {
   completed: 'dialog.workflow.noticeCompleted',
   failed: 'dialog.workflow.noticeFailed',
   'needs-input': 'dialog.workflow.noticeInput',
-} as const satisfies Record<Exclude<WorkflowEndReason, 'stdin-closed'>, string>;
+};
 
 /** Starts the child with the supervisor's handlers; a string is the reason it was refused (no CLI, a refused argv). */
 export type WorkflowLaunch = (handlers: WorkflowStreamHandlers) => Promise<StreamHandle | string>;
@@ -145,6 +185,28 @@ export class WorkflowSupervisor {
     return run !== undefined && !run.ended;
   }
 
+  /**
+   * What holds this folder: a child running, or a run paused on an approval. `null` when neither. The paused run released
+   * the CLI's lock but its next step writes the project, so the queue treats it as a blocker (ADR-0094 section 12).
+   */
+  busyWith(projectPath: string): { readonly label: string | null; readonly waiting: boolean } | null {
+    const run = this.runs.get(workflowRunKey(projectPath));
+    if (run === undefined) return null;
+    if (!run.ended) return { label: run.snapshot.label ?? null, waiting: false };
+    return awaitsApproval(run.snapshot) ? { label: run.snapshot.label ?? null, waiting: true } : null;
+  }
+
+  /** Every run that is running or paused on an approval, for the quit confirmation. */
+  liveRuns(): readonly WorkflowLiveRun[] {
+    const live: WorkflowLiveRun[] = [];
+    for (const run of this.unnamed) live.push({ projectPath: run.snapshot.projectPath, label: run.snapshot.label ?? null, workflow: run.snapshot.workflow, waiting: false });
+    for (const run of this.runs.values()) {
+      if (!run.ended) live.push({ projectPath: run.snapshot.projectPath, label: run.snapshot.label ?? null, workflow: run.snapshot.workflow, waiting: false });
+      else if (awaitsApproval(run.snapshot)) live.push({ projectPath: run.snapshot.projectPath, label: run.snapshot.label ?? null, workflow: run.snapshot.workflow, waiting: true });
+    }
+    return live;
+  }
+
   /** Whether any folder has a child running right now. */
   anyRunning(): boolean {
     if (this.unnamed.size > 0) return true;
@@ -161,10 +223,14 @@ export class WorkflowSupervisor {
    * Start a run for a folder. One run per folder: a second `start` while one is live is
    * refused, and a finished run's snapshot is replaced.
    */
-  async start(projectPath: string, launch: WorkflowLaunch): Promise<{ readonly ok: true; readonly snapshot: WorkflowSnapshot } | { readonly ok: false; readonly message: string }> {
+  async start(
+    projectPath: string,
+    launch: WorkflowLaunch,
+    meta?: WorkflowStartMeta,
+  ): Promise<{ readonly ok: true; readonly snapshot: WorkflowSnapshot } | { readonly ok: false; readonly message: string }> {
     const key = workflowRunKey(projectPath);
     if (this.runs.get(key)?.ended === false) return { ok: false, message: (await mainTranslator())('dialog.workflow.runInProgress') };
-    const run: Run = { snapshot: emptySnapshot(projectPath), handle: null, stopRequested: false, ended: false, seq: 0 };
+    const run = newRun(meta, projectPath);
     // Registered before the child exists: a second `start` that arrives while the CLI is being
     // resolved must see this one.
     this.runs.set(key, run);
@@ -184,7 +250,7 @@ export class WorkflowSupervisor {
       return { ok: false, message: started };
     }
     run.handle = started;
-    if (run.stopRequested) started.stop();
+    if (run.stopRequested) started.stop(run.stopCause ?? undefined);
     this.prune();
     return { ok: true, snapshot: copySnapshot(run.snapshot) };
   }
@@ -196,8 +262,8 @@ export class WorkflowSupervisor {
    * The `run` line is judged before anything is named, held or forwarded: it must say `standalone`, name the
    * `expected` tool, and give a folder at `.../tool-outputs/<tool>/<run>`; otherwise the child is stopped.
    */
-  async startStandalone(launch: WorkflowLaunch, expected: { readonly workflow: string }): Promise<StandaloneStartAnswer> {
-    const run: Run = { snapshot: emptySnapshot(''), handle: null, stopRequested: false, ended: false, seq: 0 };
+  async startStandalone(launch: WorkflowLaunch, expected: { readonly workflow: string }, meta?: WorkflowStartMeta): Promise<StandaloneStartAnswer> {
+    const run = newRun(meta);
     this.unnamed.add(run);
     let settle: (answer: StandaloneStartAnswer) => void = () => undefined;
     const answered = new Promise<StandaloneStartAnswer>((resolve) => {
@@ -231,7 +297,7 @@ export class WorkflowSupervisor {
         named = true;
         if (timer !== null) clearTimeout(timer);
         this.unnamed.delete(run);
-        run.snapshot = emptySnapshot(event.path as string);
+        run.snapshot = emptySnapshot(event.path as string, meta);
         this.runs.set(key, run);
         this.apply(run, event);
         this.prune();
@@ -254,7 +320,7 @@ export class WorkflowSupervisor {
       return answered;
     }
     run.handle = started;
-    if (run.stopRequested || run.ended) started.stop();
+    if (run.stopRequested || run.ended) started.stop(run.stopCause ?? undefined);
     else if (!named) {
       timer = setTimeout(() => {
         if (named || run.ended) return;
@@ -265,26 +331,38 @@ export class WorkflowSupervisor {
     return answered;
   }
 
-  /** Close the run's stream. Returns whether there was a live run to stop. */
+  /** Close the run's stream after writing `cancel`: the user stopped it. A run paused on an approval is released instead. Returns whether there was one to stop. */
   stop(projectPath: string): boolean {
     const run = this.runs.get(workflowRunKey(projectPath));
-    if (run === undefined || run.ended) return false;
-    run.stopRequested = true;
-    run.handle?.stop();
+    if (run === undefined) return false;
+    if (run.ended) return this.release(run);
+    this.halt(run, 'cancel');
     return true;
   }
 
-  /** Every live run, for app quit. */
+  /**
+   * The user stopped or dismissed a run paused on an approval: it no longer holds its project. The snapshot forgets its
+   * decision and the queue is kicked, so the next entry starts after its full preflight. A run that is merely waiting
+   * keeps the project busy; nothing here is called for it.
+   */
+  private release(run: Run): boolean {
+    if (!awaitsApproval(run.snapshot)) return false;
+    run.snapshot = { ...run.snapshot, approval: null };
+    this.deps.onEnded?.(run.snapshot.projectPath);
+    return true;
+  }
+
+  /** Every live run, for app quit: `app-quit` is written first, so the history tells a quit from a cancel. */
   stopAll(): void {
-    for (const run of this.unnamed) {
-      run.stopRequested = true;
-      run.handle?.stop();
-    }
-    for (const run of this.runs.values()) {
-      if (run.ended) continue;
-      run.stopRequested = true;
-      run.handle?.stop();
-    }
+    for (const run of this.unnamed) this.halt(run, 'app-quit');
+    for (const run of this.runs.values()) if (!run.ended) this.halt(run, 'app-quit');
+  }
+
+  private halt(run: Run, cause: StreamStopLine): void {
+    // The first cause stays: a run the user cancelled is not turned into a quit by the quit that follows.
+    run.stopCause ??= cause;
+    run.stopRequested = true;
+    run.handle?.stop(run.stopCause);
   }
 
   private emit(run: Run, event: WorkflowEvent): void {
@@ -293,7 +371,9 @@ export class WorkflowSupervisor {
 
   private apply(run: Run, event: WorkflowEvent): void {
     if (run.ended) return;
-    const applied = applyWorkflowEvent(run.snapshot, event, () => ++run.seq);
+    // A CLI that predates the stop line says nothing about it; what main wrote is what the end then carries.
+    const given = event.event === 'end' && event.stop_cause === undefined && run.stopCause !== null ? { ...event, stop_cause: run.stopCause } : event;
+    const applied = applyWorkflowEvent(run.snapshot, given, () => ++run.seq);
     run.snapshot = applied.snapshot;
     this.emit(run, applied.forwarded);
     if (event.event === 'end') this.conclude(run);
@@ -307,6 +387,7 @@ export class WorkflowSupervisor {
       event: 'end',
       reason,
       failed_step: reason === 'failed' ? failedStep : null,
+      ...(run.stopCause !== null ? { stop_cause: run.stopCause } : {}),
       ...(reason === 'failed' ? { problem: describeEnd(end, currentMainTranslator()) } : {}),
     };
     this.apply(run, event);
@@ -316,14 +397,18 @@ export class WorkflowSupervisor {
     if (run.ended) return;
     run.ended = true;
     const reason = run.snapshot.end?.reason;
-    if (reason === undefined || reason === 'stdin-closed') return;
-    const t = currentMainTranslator();
-    this.deps.notify({
-      title: run.snapshot.workflow ?? t('dialog.workflow.noticeTitle'),
-      body: t(NOTICE_BODY_KEY[reason]),
-      persistent: reason !== 'completed',
-      onClick: () => this.deps.showWindow(),
-    });
+    if (reason !== undefined && reason !== 'stdin-closed') {
+      const t = currentMainTranslator();
+      this.deps.notify({
+        // The label names the run wherever it shows (spec S15); the workflow is the fallback for a run that has none.
+        title: run.snapshot.label ?? run.snapshot.workflow ?? t('dialog.workflow.noticeTitle'),
+        body: t(reason === 'needs-input' && awaitsApproval(run.snapshot) ? 'dialog.workflow.noticeApproval' : NOTICE_BODY_KEY[reason]),
+        persistent: reason !== 'completed',
+        onClick: () => this.deps.showWindow(),
+      });
+    }
+    // Last: the queue reads the run's final snapshot (a pause on an approval keeps the project busy) from here.
+    if (run.snapshot.projectPath !== '') this.deps.onEnded?.(run.snapshot.projectPath);
   }
 
   private prune(): void {

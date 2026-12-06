@@ -50,8 +50,11 @@ import {
   type ToolPreflightRequest,
   type ToolRequest,
   type WorkflowEventMessage,
+  type WorkflowHistoryQuery,
   type WorkflowPreflightRequest,
+  type WorkflowQueueEntry,
   type WorkflowRequest,
+  type WorkflowRunRef,
 } from '../shared/api.js';
 import type { FileOpenMode } from '../shared/fileKinds.js';
 
@@ -83,6 +86,7 @@ function workflowRequest(request: WorkflowRequest | WorkflowPreflightRequest): R
     mode: String(request.mode),
     inputs,
     options,
+    ...(request.label !== undefined ? { label: String(request.label) } : {}),
   };
 }
 
@@ -99,7 +103,30 @@ function toolRequest(request: ToolRequest | ToolPreflightRequest): Record<string
     provider: request.provider === null ? null : String(request.provider),
     inputs,
     options,
+    ...(request.label !== undefined ? { label: String(request.label) } : {}),
+    ...(request.queueIfBusy === true ? { queueIfBusy: true } : {}),
   };
+}
+
+/** A history query copied field by field: a field the bridge does not name never reaches main. */
+function historyQuery(query: WorkflowHistoryQuery): Record<string, unknown> {
+  return {
+    ...(query.workflows !== undefined ? { workflows: [...query.workflows].map(String) } : {}),
+    ...(query.kind !== undefined ? { kind: String(query.kind) } : {}),
+    ...(query.projectIds !== undefined ? { projectIds: [...query.projectIds].map(String) } : {}),
+    ...(query.noProject === true ? { noProject: true } : {}),
+    ...(query.statuses !== undefined ? { statuses: [...query.statuses].map(String) } : {}),
+    ...(query.since !== undefined ? { since: Number(query.since) } : {}),
+    ...(query.until !== undefined ? { until: Number(query.until) } : {}),
+    ...(query.query !== undefined ? { query: String(query.query) } : {}),
+    ...(query.limit !== undefined ? { limit: Number(query.limit) } : {}),
+    ...(query.cursor !== undefined ? { cursor: String(query.cursor) } : {}),
+  };
+}
+
+/** A past run's reference copied field by field. */
+function runRef(ref: WorkflowRunRef): Record<string, unknown> {
+  return { path: String(ref.path), workflow: String(ref.workflow), runId: String(ref.runId) };
 }
 
 /** The optional trailing workflow name: a string passes, anything else is sent as null. */
@@ -438,23 +465,35 @@ const bridge: DevteamBridge = {
   saveToolResults: (projectPath: string, workflow: string) =>
     ipcRenderer.invoke(CHANNELS.saveToolResults, text(projectPath), text(workflow)),
   revealToolFolder: (projectPath: string) => ipcRenderer.invoke(CHANNELS.revealToolFolder, text(projectPath)),
-  workflowResume: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowResume, text(projectPath)),
+  workflowResume: (projectPath: string, workflow?: string) => ipcRenderer.invoke(CHANNELS.workflowResume, text(projectPath), workflowName(workflow)),
   workflowStop: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowStop, text(projectPath)),
   workflowAnswer: (projectPath: string, step: string, choice: string, notes: string) =>
     ipcRenderer.invoke(CHANNELS.workflowAnswer, text(projectPath), text(step), text(choice), text(notes)),
   workflowSnapshot: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowSnapshot, text(projectPath)),
-  workflowStatus: (projectPath: string, workflow?: string) => ipcRenderer.invoke(CHANNELS.workflowStatus, text(projectPath), workflowName(workflow)),
+  workflowStatus: (projectPath: string, workflow?: string, runId?: string) =>
+    ipcRenderer.invoke(CHANNELS.workflowStatus, text(projectPath), workflowName(workflow), workflowName(runId)),
   workflowRuns: () => ipcRenderer.invoke(CHANNELS.workflowRuns),
-  workflowArtifact: (projectPath: string, step: string, workflow?: string) =>
-    ipcRenderer.invoke(CHANNELS.workflowArtifact, text(projectPath), text(step), workflowName(workflow)),
-  revealWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string) =>
-    ipcRenderer.invoke(CHANNELS.revealWorkflowArtifact, text(projectPath), text(step), text(key), workflowName(workflow)),
-  openWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string) =>
-    ipcRenderer.invoke(CHANNELS.openWorkflowArtifact, text(projectPath), text(step), text(key), workflowName(workflow)),
+  workflowHistory: (query: WorkflowHistoryQuery) => ipcRenderer.invoke(CHANNELS.workflowHistory, historyQuery(query)),
+  workflowOutputs: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowOutputs, text(projectPath)),
+  workflowBusy: (projectPath: string) => ipcRenderer.invoke(CHANNELS.workflowBusy, text(projectPath)),
+  workflowOutputFile: (projectPath: string, path: string) => ipcRenderer.invoke(CHANNELS.workflowOutputFile, text(projectPath), text(path)),
+  openWorkflowOutput: (id: string, mode: FileOpenMode) => ipcRenderer.invoke(CHANNELS.openWorkflowOutput, text(id), text(mode)),
+  workflowOutputPreview: (projectPath: string, path: string) => ipcRenderer.invoke(CHANNELS.workflowOutputPreview, text(projectPath), text(path)),
+  revealWorkflowOutput: (projectPath: string, path: string) => ipcRenderer.invoke(CHANNELS.revealWorkflowOutput, text(projectPath), text(path)),
+  workflowRunAgainInputs: (ref: WorkflowRunRef) => ipcRenderer.invoke(CHANNELS.workflowRunAgainInputs, runRef(ref)),
+  workflowQueueList: () => ipcRenderer.invoke(CHANNELS.workflowQueueList),
+  workflowQueueRemove: (id: string) => ipcRenderer.invoke(CHANNELS.workflowQueueRemove, text(id)),
+  workflowQueueRetry: (id: string) => ipcRenderer.invoke(CHANNELS.workflowQueueRetry, text(id)),
+  workflowArtifact: (projectPath: string, step: string, workflow?: string, runId?: string) =>
+    ipcRenderer.invoke(CHANNELS.workflowArtifact, text(projectPath), text(step), workflowName(workflow), workflowName(runId)),
+  revealWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string, runId?: string) =>
+    ipcRenderer.invoke(CHANNELS.revealWorkflowArtifact, text(projectPath), text(step), text(key), workflowName(workflow), workflowName(runId)),
+  openWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string, runId?: string) =>
+    ipcRenderer.invoke(CHANNELS.openWorkflowArtifact, text(projectPath), text(step), text(key), workflowName(workflow), workflowName(runId)),
   copyWorkflowArtifact: (projectPath: string, step: string, key: string, workflow?: string) =>
     ipcRenderer.invoke(CHANNELS.copyWorkflowArtifact, text(projectPath), text(step), text(key), workflowName(workflow)),
-  workflowArtifactPreview: (projectPath: string, step: string, key: string, file: string, workflow?: string) =>
-    ipcRenderer.invoke(CHANNELS.workflowArtifactPreview, text(projectPath), text(step), text(key), text(file), workflowName(workflow)),
+  workflowArtifactPreview: (projectPath: string, step: string, key: string, file: string, workflow?: string, runId?: string) =>
+    ipcRenderer.invoke(CHANNELS.workflowArtifactPreview, text(projectPath), text(step), text(key), text(file), workflowName(workflow), workflowName(runId)),
   saveWorkflowArtifactFile: (projectPath: string, step: string, key: string, file: string, workflow?: string) =>
     ipcRenderer.invoke(CHANNELS.saveWorkflowArtifactFile, text(projectPath), text(step), text(key), text(file), workflowName(workflow)),
   saveWorkflowArtifactZip: (projectPath: string, step: string, key: string, workflow?: string) =>
@@ -518,6 +557,13 @@ const bridge: DevteamBridge = {
     ipcRenderer.on(CHANNELS.workflowEvent, handler);
     return () => {
       ipcRenderer.removeListener(CHANNELS.workflowEvent, handler);
+    };
+  },
+  onWorkflowQueue: (listener: (entries: readonly WorkflowQueueEntry[]) => void) => {
+    const handler = (_event: unknown, entries: readonly WorkflowQueueEntry[]): void => listener(entries);
+    ipcRenderer.on(CHANNELS.workflowQueue, handler);
+    return () => {
+      ipcRenderer.removeListener(CHANNELS.workflowQueue, handler);
     };
   },
 };

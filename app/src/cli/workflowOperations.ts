@@ -26,8 +26,17 @@ import type {
   WorkflowDefinition,
   WorkflowEvent,
   WorkflowFinding,
+  WorkflowHistory,
+  WorkflowHistoryEntry,
+  WorkflowHistoryQuery,
+  WorkflowHistoryStatus,
   WorkflowKind,
   WorkflowList,
+  WorkflowOrigin,
+  WorkflowOutputGroup,
+  WorkflowOutputItem,
+  WorkflowOutputs,
+  WorkflowStopCause,
   WorkflowOptionDefinition,
   WorkflowPreflight,
   WorkflowRecordedAnswer,
@@ -40,7 +49,7 @@ import type {
   WorkflowSubstepStatus,
   WorkflowVisibility,
 } from '../shared/api.js';
-import { WORKFLOW_NOTES_MAX } from '../shared/api.js';
+import { WORKFLOW_HISTORY_LIMITS, WORKFLOW_INPUT_LIMITS, WORKFLOW_NOTES_MAX } from '../shared/api.js';
 import { PROVIDERS } from '../shared/providers.js';
 import { folderProblem } from './onboardingOperations.js';
 import { argvProblem, run, type CliContext } from './operations.js';
@@ -56,6 +65,23 @@ export const WORKFLOW_INPUT_KEY = /^[a-z][a-z0-9_-]{0,63}$/;
 export const WORKFLOW_OPTION_KEY = /^[a-z][a-z0-9_-]{0,63}$/;
 /** An option value: what the CLI lists as a choice, so a short token that cannot be read as a flag. */
 export const WORKFLOW_OPTION_VALUE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/** A run id: what the CLI's `run` line carries and `--run` takes. */
+export const WORKFLOW_RUN_ID = /^[0-9a-f]{16}$/;
+/** A project id as a filter value: a short token that cannot be read as a flag. */
+export const WORKFLOW_PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+/** A history cursor: URL-safe base64, as the CLI hands it back. It may begin with `-`, so it travels as `--cursor=TOKEN`. */
+const HISTORY_CURSOR = /^[A-Za-z0-9_-]{1,200}={0,2}$/;
+const HISTORY_STATUSES: readonly WorkflowHistoryStatus[] = ['running', 'completed', 'failed', 'cancelled', 'interrupted', 'needs-input'];
+/** The longest label, and what it may not hold: a control character of either range. */
+export const WORKFLOW_LABEL_MAX = 80;
+// Control characters of both ranges, and the format characters that reorder or hide text: the bidi marks (the Arabic letter mark included), embeddings and
+// isolates, and the line and paragraph separators. The CLI refuses the same set.
+// eslint-disable-next-line no-control-regex
+const LABEL_CONTROL = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/;
+/** Whether a label is acceptable to the CLI as it is: trimmed, 1 to 80 characters, no control character. */
+export function isWorkflowLabel(value: unknown): value is string {
+  return typeof value === 'string' && value === value.trim() && value.length >= 1 && [...value].length <= WORKFLOW_LABEL_MAX && !LABEL_CONTROL.test(value);
+}
 /** An approval choice id, the value of `--choice`. */
 export const WORKFLOW_CHOICE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 /** `owner/name` on GitHub: an owner of up to 39 letters, digits and inner hyphens, a name of up to 100. */
@@ -86,6 +112,15 @@ function id(value: unknown): string | null {
 
 function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
+}
+
+const ORIGINS: readonly WorkflowOrigin[] = ['app', 'cli'];
+const STOP_CAUSES: readonly WorkflowStopCause[] = ['cancel', 'app-quit'];
+
+/** A stop cause: a known value, `null`, or `undefined` for an absent or unknown one (readers ignore what they do not know). */
+function stopCause(value: unknown): WorkflowStopCause | null | undefined {
+  if (value === null) return null;
+  return oneOf(STOP_CAUSES, value) ?? undefined;
 }
 
 function oneOf<T extends string>(list: readonly T[], value: unknown): T | null {
@@ -220,7 +255,10 @@ export function parseWorkflowList(body: Record<string, unknown>): WorkflowList |
       options,
     });
   }
-  return { workflows };
+  const features = strings(body['features'])
+    .filter((entry) => entry !== '' && entry.length <= 64)
+    .slice(0, 64);
+  return { workflows, features };
 }
 
 /** A command the app offers to copy: one line of printable characters, nothing that hides what is pasted. */
@@ -314,6 +352,18 @@ function recordedAnswers(raw: unknown): Readonly<Record<string, WorkflowRecorded
   return out;
 }
 
+/** `status --run`'s `inputs`: key to the copies intake made. Only plain, bounded strings survive. */
+function recordedInputs(raw: Record<string, unknown>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!WORKFLOW_INPUT_KEY.test(key)) continue;
+    out[key] = strings(value)
+      .filter((entry) => entry !== '' && entry.length <= MAX_WRITTEN_PATH && !entry.includes('\0'))
+      .slice(0, WORKFLOW_INPUT_LIMITS.maxFiles);
+  }
+  return out;
+}
+
 export function parseWorkflowStatus(body: Record<string, unknown>): WorkflowStatus | string {
   if (!('run' in body)) return 'no `run` key';
   const raw = body['run'];
@@ -343,6 +393,16 @@ export function parseWorkflowStatus(body: Record<string, unknown>): WorkflowStat
     answers: recordedAnswers(raw['answers']),
     steps,
     resumable: raw['resumable'] === true,
+    ...(typeof raw['label'] === 'string' ? { label: raw['label'] } : raw['label'] === null ? { label: null } : {}),
+    ...(oneOf(ORIGINS, raw['origin']) !== null ? { origin: oneOf(ORIGINS, raw['origin']) as WorkflowOrigin } : {}),
+    ...(stopCause(raw['stop_cause']) !== undefined ? { stop_cause: stopCause(raw['stop_cause']) as WorkflowStopCause | null } : {}),
+    ...(isRecord(raw['inputs']) ? { inputs: recordedInputs(raw['inputs']) } : {}),
+    ...(typeof raw['inputs_dir'] === 'string' && raw['inputs_dir'] !== '' && raw['inputs_dir'].length <= MAX_WRITTEN_PATH && !raw['inputs_dir'].includes('\0')
+      ? { inputs_dir: raw['inputs_dir'] }
+      : {}),
+    ...(Array.isArray(raw['written'])
+      ? { written: strings(raw['written']).filter((entry) => entry !== '' && entry.length <= MAX_WRITTEN_PATH).slice(0, MAX_WRITTEN) }
+      : {}),
   };
   return { run: record };
 }
@@ -474,6 +534,8 @@ export function parseWorkflowEvent(raw: Record<string, unknown>): WorkflowEvent 
       // A tool run names where it writes. The path is the run folder's, checked by main before it is used.
       const destination = raw['destination'] === 'project' || raw['destination'] === 'standalone' ? raw['destination'] : undefined;
       const folder = typeof raw['path'] === 'string' && raw['path'] !== '' && raw['path'].length <= MAX_WRITTEN_PATH && !raw['path'].includes('\0') ? raw['path'] : undefined;
+      const label = isRecord(raw) && typeof raw['label'] === 'string' && raw['label'] !== '' ? [...raw['label']].slice(0, WORKFLOW_LABEL_MAX).join('') : undefined;
+      const origin = oneOf(ORIGINS, raw['origin']) ?? undefined;
       return {
         event: 'run',
         workflow,
@@ -481,6 +543,8 @@ export function parseWorkflowEvent(raw: Record<string, unknown>): WorkflowEvent 
         steps,
         ...(destination !== undefined ? { destination } : {}),
         ...(folder !== undefined ? { path: folder } : {}),
+        ...(label !== undefined ? { label } : {}),
+        ...(origin !== undefined ? { origin } : {}),
       };
     }
     case 'step': {
@@ -546,7 +610,14 @@ export function parseWorkflowEvent(raw: Record<string, unknown>): WorkflowEvent 
             .filter((entry) => entry !== '' && entry.length <= MAX_WRITTEN_PATH)
             .slice(0, MAX_WRITTEN)
         : undefined;
-      return { event: 'end', reason, failed_step: id(raw['failed_step']), ...(written !== undefined ? { written } : {}) };
+      const cause = 'stop_cause' in raw ? stopCause(raw['stop_cause']) : undefined;
+      return {
+        event: 'end',
+        reason,
+        failed_step: id(raw['failed_step']),
+        ...(written !== undefined ? { written } : {}),
+        ...(cause !== undefined ? { stop_cause: cause } : {}),
+      };
     }
     default:
       return null;
@@ -577,6 +648,8 @@ export interface WorkflowInvocation {
   /** Option key to value, sent as `--option key=value`. A resume omits it; the CLI keeps the stored ones. */
   readonly options?: Readonly<Record<string, string>>;
   readonly resume?: boolean;
+  /** Sent to the child as `DEVTEAM_RUN_LABEL`; never on a resume, where the CLI keeps the stored label. */
+  readonly label?: string;
 }
 
 /** Why this invocation may not be built into an argv, or `null`. */
@@ -605,6 +678,7 @@ export function invocationProblem(invocation: WorkflowInvocation): string | null
     const problem = folderProblem(input.path);
     if (problem !== null) return `an input file: ${problem}`;
   }
+  if (invocation.label !== undefined && !isWorkflowLabel(invocation.label)) return 'a label is 1 to 80 characters without control characters';
   for (const [key, value] of Object.entries(invocation.options ?? {})) {
     if (!WORKFLOW_OPTION_KEY.test(key)) return 'an option key is lowercase letters, digits, hyphens and underscores';
     if (!WORKFLOW_OPTION_VALUE.test(value)) return `\`${key}\` has a value that is not a plain token`;
@@ -659,10 +733,19 @@ function workflowFlagProblem(workflow: string | undefined): string | null {
 }
 
 /** The stored run record; with a workflow name it is that workflow's own record (a tool's), else the project's. */
-export function workflowStatus(context: CliContext, path: string, workflow?: string): Promise<OperationResult<WorkflowStatus>> {
-  const problem = folderProblem(path) ?? workflowFlagProblem(workflow);
+export function workflowStatus(context: CliContext, path: string, workflow?: string, runId?: string): Promise<OperationResult<WorkflowStatus>> {
+  const problem = folderProblem(path) ?? workflowFlagProblem(workflow) ?? runFlagProblem(runId);
   if (problem !== null) return refused('workflow status', problem);
-  return run(context, ['workflow', 'status', '--path', path, ...(workflow !== undefined ? ['--workflow', workflow] : [])], parseWorkflowStatus);
+  return run(
+    context,
+    ['workflow', 'status', '--path', path, ...(workflow !== undefined ? ['--workflow', workflow] : []), ...(runId !== undefined ? ['--run', runId] : [])],
+    parseWorkflowStatus,
+  );
+}
+
+/** Why a run id may not reach an argv, or null when it is absent or a run id. */
+function runFlagProblem(runId: string | undefined): string | null {
+  return runId === undefined || WORKFLOW_RUN_ID.test(runId) ? null : 'that is not a run id';
 }
 
 /** `workflow status --all`: every registered project that holds a run record. */
@@ -699,11 +782,180 @@ export function parseWorkflowRunRows(body: Record<string, unknown>): WorkflowRun
   return { runs };
 }
 
-export function workflowArtifacts(context: CliContext, path: string, step: string, workflow?: string): Promise<OperationResult<WorkflowArtifacts>> {
-  const problem = folderProblem(path) ?? workflowFlagProblem(workflow);
+export function workflowArtifacts(
+  context: CliContext,
+  path: string,
+  step: string,
+  workflow?: string,
+  runId?: string,
+): Promise<OperationResult<WorkflowArtifacts>> {
+  const problem = folderProblem(path) ?? workflowFlagProblem(workflow) ?? runFlagProblem(runId);
   if (problem !== null) return refused('workflow artifact', problem);
   if (!WORKFLOW_STEP_ID.test(step)) return refused('workflow artifact', 'that is not a step id');
-  return run(context, ['workflow', 'artifact', step, '--path', path, ...(workflow !== undefined ? ['--workflow', workflow] : [])], parseWorkflowArtifacts);
+  return run(
+    context,
+    ['workflow', 'artifact', step, '--path', path, ...(workflow !== undefined ? ['--workflow', workflow] : []), ...(runId !== undefined ? ['--run', runId] : [])],
+    parseWorkflowArtifacts,
+  );
+}
+
+// ── history and outputs (ADR-0094) ────────────────────────────────────────────
+
+/** An epoch-seconds filter: finite and not negative. */
+function periodValue(value: number | undefined): string | null {
+  if (value === undefined) return null;
+  return Number.isFinite(value) && value >= 0 ? String(value) : 'bad';
+}
+
+/** Why a history query may not be built into an argv, or `null`. Every limit is the CLI's own. */
+export function historyProblem(query: WorkflowHistoryQuery): string | null {
+  for (const workflow of query.workflows ?? []) if (!WORKFLOW_NAME.test(workflow)) return 'that is not a workflow name';
+  if (query.kind !== undefined && query.kind !== 'project' && query.kind !== 'tool') return 'a kind is project or tool';
+  for (const project of query.projectIds ?? []) if (!WORKFLOW_PROJECT_ID.test(project)) return 'that is not a project id';
+  for (const status of query.statuses ?? []) if (!HISTORY_STATUSES.includes(status)) return 'that is not a run status';
+  if (periodValue(query.since) === 'bad' || periodValue(query.until) === 'bad') return 'a period bound is a number of seconds';
+  if (query.since !== undefined && query.until !== undefined && query.until <= query.since) return 'the period ends before it starts';
+  if (query.query !== undefined) {
+    const length = [...query.query].length;
+    if (length < 1 || length > WORKFLOW_HISTORY_LIMITS.queryMax || LABEL_CONTROL.test(query.query)) return 'a search is 1 to 80 characters';
+  }
+  if (query.limit !== undefined && (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > WORKFLOW_HISTORY_LIMITS.limitMax)) {
+    return 'a page is 1 to 200 runs';
+  }
+  if (query.cursor !== undefined && (query.cursor.length > WORKFLOW_HISTORY_LIMITS.cursorMax || !HISTORY_CURSOR.test(query.cursor))) return 'that is not a page cursor';
+  return null;
+}
+
+export function historyArgs(query: WorkflowHistoryQuery): string[] {
+  const args = ['workflow', 'history'];
+  for (const workflow of query.workflows ?? []) args.push('--workflow', workflow);
+  if (query.kind !== undefined) args.push('--kind', query.kind);
+  for (const project of query.projectIds ?? []) args.push('--project', project);
+  if (query.noProject === true) args.push('--no-project');
+  for (const status of query.statuses ?? []) args.push('--status', status);
+  if (query.since !== undefined) args.push('--since', String(query.since));
+  if (query.until !== undefined) args.push('--until', String(query.until));
+  if (query.query !== undefined) args.push(`--query=${query.query}`);
+  if (query.limit !== undefined) args.push('--limit', String(query.limit));
+  if (query.cursor !== undefined) args.push(`--cursor=${query.cursor}`);
+  return args;
+}
+
+const FILE_KINDS = ['image', 'html', 'text', 'pdf', 'other'] as const;
+
+export function parseWorkflowHistory(body: Record<string, unknown>): WorkflowHistory | string {
+  if (!Array.isArray(body['runs'])) return 'no `runs` array';
+  const runs: WorkflowHistoryEntry[] = [];
+  for (const entry of body['runs'] as unknown[]) {
+    if (!isRecord(entry)) return 'a run is not an object';
+    const runId = entry['run_id'];
+    const workflow = id(entry['workflow']);
+    const path = entry['path'];
+    const status = oneOf(HISTORY_STATUSES, entry['status']);
+    const started = entry['started_at'];
+    if (typeof runId !== 'string' || !WORKFLOW_RUN_ID.test(runId) || workflow === null) return 'a run has no valid `run_id` and `workflow`';
+    if (typeof path !== 'string' || path === '' || path.length > MAX_WRITTEN_PATH || path.includes('\0')) return 'a run has no `path`';
+    if (status === null || typeof started !== 'number' || !Number.isFinite(started)) return `run \`${runId}\` has no known \`status\` and numeric \`started_at\``;
+    const finished = seconds(entry['finished_at']);
+    if (finished === undefined) return `run \`${runId}\` has a non-numeric \`finished_at\``;
+    const destination = entry['destination'] === 'project' || entry['destination'] === 'standalone' ? entry['destination'] : null;
+    const label = typeof entry['label'] === 'string' && entry['label'] !== '' ? [...entry['label']].slice(0, WORKFLOW_LABEL_MAX).join('') : null;
+    const waiting = entry['waiting_on'] === 'approval' || entry['waiting_on'] === 'decision' ? entry['waiting_on'] : null;
+    const written = entry['written_count'];
+    runs.push({
+      run_id: runId,
+      workflow,
+      kind: entry['kind'] === 'tool' ? 'tool' : 'project',
+      destination,
+      path,
+      project_id: id(entry['project_id']),
+      provider: text(entry['provider']),
+      label,
+      origin: oneOf(ORIGINS, entry['origin']) ?? 'cli',
+      started_at: started,
+      finished_at: finished,
+      status,
+      failed_step: id(entry['failed_step']),
+      waiting_on: waiting,
+      stop_cause: stopCause(entry['stop_cause']) ?? null,
+      written_count: typeof written === 'number' && Number.isInteger(written) && written >= 0 ? written : 0,
+      resumable: entry['resumable'] === true,
+      folder_exists: entry['folder_exists'] === true,
+      workspace: entry['workspace'] === true,
+    });
+  }
+  const total = body['total'];
+  if (typeof total !== 'number' || !Number.isInteger(total) || total < 0) return 'no integer `total`';
+  const cursor = body['next_cursor'];
+  if (cursor !== null && cursor !== undefined && (typeof cursor !== 'string' || !HISTORY_CURSOR.test(cursor))) return '`next_cursor` is not a cursor';
+  const facets = isRecord(body['facets']) ? body['facets'] : {};
+  const projects: { project_id: string; path: string }[] = [];
+  if (Array.isArray(facets['projects'])) {
+    for (const project of facets['projects'] as unknown[]) {
+      if (!isRecord(project)) continue;
+      const projectId = id(project['project_id']);
+      if (projectId !== null && typeof project['path'] === 'string' && project['path'] !== '') projects.push({ project_id: projectId, path: project['path'] });
+    }
+  }
+  return { runs, next_cursor: typeof cursor === 'string' ? cursor : null, total, facets: { projects, standalone: facets['standalone'] === true } };
+}
+
+/** `workflow history`: the machine's runs behind the filters, one page. */
+export function workflowHistory(context: CliContext, query: WorkflowHistoryQuery): Promise<OperationResult<WorkflowHistory>> {
+  const problem = historyProblem(query);
+  if (problem !== null) return refused('workflow history', problem);
+  return run(context, historyArgs(query), parseWorkflowHistory);
+}
+
+export function parseWorkflowOutputs(body: Record<string, unknown>): WorkflowOutputs | string {
+  if (!Array.isArray(body['groups'])) return 'no `groups` array';
+  const groups: WorkflowOutputGroup[] = [];
+  let counted = 0;
+  for (const group of body['groups'] as unknown[]) {
+    if (!isRecord(group)) return 'a group is not an object';
+    const workflow = id(group['workflow']);
+    if (workflow === null || !Array.isArray(group['items'])) return 'a group has no `workflow` and `items`';
+    const finished = seconds(group['finished_at']);
+    if (finished === undefined) return `group \`${workflow}\` has a non-numeric \`finished_at\``;
+    const items: WorkflowOutputItem[] = [];
+    for (const item of group['items'] as unknown[]) {
+      if (!isRecord(item)) return 'an item is not an object';
+      // A tool file no artifact names has no step: `null` is a valid answer, an invalid string is not.
+      const step = item['step'] === null || item['step'] === undefined ? null : id(item['step']);
+      const key = id(item['key']);
+      const path = item['path'];
+      if ((step === null && item['step'] !== null && item['step'] !== undefined) || key === null || typeof path !== 'string' || path === '' || path.length > MAX_WRITTEN_PATH || path.includes('\0')) {
+        return `an item of \`${workflow}\` has no \`step\`, \`key\` and \`path\``;
+      }
+      items.push({
+        step,
+        key,
+        title: typeof item['title'] === 'string' && item['title'] !== '' ? item['title'].slice(0, 200) : key,
+        path,
+        type: item['type'] === 'folder' ? 'folder' : 'file',
+        kind: oneOf(FILE_KINDS, item['kind']) ?? 'other',
+        exists: item['exists'] === true,
+      });
+    }
+    counted += items.length;
+    groups.push({
+      workflow,
+      kind: group['kind'] === 'tool' ? 'tool' : 'project',
+      title: typeof group['title'] === 'string' && group['title'] !== '' ? group['title'] : workflow,
+      run_id: id(group['run_id']),
+      finished_at: finished,
+      items,
+    });
+  }
+  const count = body['count'];
+  return { groups, count: typeof count === 'number' && Number.isInteger(count) && count >= 0 ? count : counted };
+}
+
+/** `workflow outputs`: what a bound project's runs left. The folder is one main verified as a listed project. */
+export function workflowOutputs(context: CliContext, path: string): Promise<OperationResult<WorkflowOutputs>> {
+  const problem = folderProblem(path);
+  if (problem !== null) return refused('workflow outputs', problem);
+  return run(context, ['workflow', 'outputs', '--path', path], parseWorkflowOutputs);
 }
 
 export interface WorkflowAnswerRequest {
@@ -841,10 +1093,17 @@ export function startWorkflowRun(
   // the stream with `{"event": "error", "error", "hint"}` and exit 2, with nothing on stderr. Its
   // sentence is what the person needs, so it stands in for the stderr tail the end is told by.
   let streamError: string | null = null;
+  // The label and the origin travel in the environment: a `--label` flag would be refused by a CLI that predates it,
+  // and an environment variable it does not know is ignored (ADR-0094). A resume keeps the stored label.
+  const env: Record<string, string> = {
+    ...(context.env ?? {}),
+    DEVTEAM_RUN_ORIGIN: 'app',
+    ...(invocation.label !== undefined && invocation.resume !== true ? { DEVTEAM_RUN_LABEL: invocation.label } : {}),
+  };
   return spawnStream({
     binary: context.binary,
     cwd: context.cwd,
-    ...(context.env !== undefined ? { env: context.env } : {}),
+    env,
     ...(context.declarationFile !== undefined ? { declarationFile: context.declarationFile } : {}),
     args,
     onEvent: (raw) => {
