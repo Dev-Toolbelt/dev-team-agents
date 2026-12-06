@@ -185,6 +185,29 @@ describe('Board — session chips as the filter', () => {
     expect(within(todoColumn()).getByText('Other session task')).toBeInTheDocument();
   });
 
+  it('[spec:task-board#28] keeps both filter checkboxes in one named Filters group', async () => {
+    await openKanban();
+
+    const group = screen.getByRole('group', { name: 'Filters' });
+    expect(within(group).getByRole('checkbox', { name: /hide done older than/i })).toBeInTheDocument();
+    expect(within(group).getByRole('checkbox', { name: /with findings/i })).toBeInTheDocument();
+  });
+
+  it('[spec:task-board#28] toggles the lone session of a one-session project back to All sessions', async () => {
+    const only = boardSession({ session_id: 'only', tasks: [boardTask({ key: 'o', content: 'Only task' })] });
+    const { user } = await openKanban(boardProject({ sessions: [only] }));
+    expect(chips()).toHaveLength(2);
+
+    await user.click(chipButton(0));
+    expect(chipButton(0)).toHaveAttribute('aria-pressed', 'true');
+    expect(allChip()).toHaveAttribute('aria-pressed', 'false');
+    expect(within(todoColumn()).getByText('Only task')).toBeInTheDocument();
+
+    await user.click(chipButton(0));
+    expect(chipButton(0)).toHaveAttribute('aria-pressed', 'false');
+    expect(allChip()).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('[spec:task-board#28] opens a PR link from inside a chip without toggling the filter', async () => {
     const { user, bridge } = await openKanban();
 

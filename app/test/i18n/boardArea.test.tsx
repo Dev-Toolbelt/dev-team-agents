@@ -241,6 +241,17 @@ describe('a project tab and its board columns [spec:app-interface-translation#S3
     expect(screen.queryByText('In review')).not.toBeInTheDocument();
   });
 
+  it('shows the All sessions chip and the Filters group in Portuguese [spec:app-interface-translation#S3]', async () => {
+    const user = userEvent.setup();
+    const project = boardProject({ project_id: 'proj-a', root: '/repo/storefront', sessions: [boardSession({ session_id: 's1' })] });
+    mountBoard('pt-BR', boardFeed({ projects: [project] }));
+    await openProjectTab(user);
+
+    expect(await screen.findByRole('button', { name: 'Todas as sessões' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('group', { name: 'Filtros' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'All sessions' })).not.toBeInTheDocument();
+  });
+
   it('shows the same tab in English unchanged [spec:app-interface-translation#S11]', async () => {
     const user = userEvent.setup();
     mountBoard('en', sampleFeed());

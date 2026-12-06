@@ -412,6 +412,27 @@ describe('Project kanban', () => {
     expect(screen.getByText('Ancient chore')).toBeInTheDocument();
   });
 
+  it('[spec:task-board#28] falls back to All sessions when the selected session is retired by Hide done', async () => {
+    const live = boardSession({ session_id: 'live', tasks: [boardTask({ key: 'l', content: 'Live chore' })], last_activity_at: NOW - 60 });
+    const gone = boardSession({
+      session_id: 'gone', status: 'ended', ended_at: NOW - 2 * 86_400, last_activity_at: NOW - 2 * 86_400,
+      tasks: [boardTask({ key: 'g', content: 'Gone chore' })],
+    });
+    const { user } = await openKanban(boardProject({ sessions: [live, gone] }));
+    const hide = screen.getByRole('checkbox', { name: /hide done older than 1 day/i });
+    await user.click(hide);
+    const strip = screen.getByRole('list', { name: 'Sessions' });
+    await user.click(within(within(strip).getAllByRole('listitem')[2]!).getAllByRole('button')[0]!);
+    expect(screen.queryByText('Live chore')).not.toBeInTheDocument();
+
+    await user.click(hide);
+
+    const all = within(strip).getByRole('button', { name: 'All sessions' });
+    expect(all).toHaveAttribute('aria-pressed', 'true');
+    expect(within(strip).getAllByRole('button', { pressed: true })).toHaveLength(1);
+    expect(screen.getByText('Live chore')).toBeInTheDocument();
+  });
+
   it('hides a session that ended more than a day ago, from the cards and the session filter; unticking shows it', async () => {
     const live = boardSession({ session_id: 'live', tasks: [boardTask({ key: 'l', content: 'Live chore' })], last_activity_at: NOW - 60 });
     const gone = boardSession({

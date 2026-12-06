@@ -877,30 +877,30 @@ function Kanban({
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <SessionStrip projectId={project.project_id} sessions={sessionsInRange} selected={effectiveSession} onSelect={setSessionId} />
-        <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
-        <span className="flex items-center gap-2">
-          <Checkbox id={hideId} checked={hideOldDone} onCheckedChange={(checked) => setHideOldDone(checked === true)} />
-          <Label htmlFor={hideId} className="text-sm">
-            {t('board.kanban.hideDone', { age: formatRetention(settings.doneRetentionHours, t) })}
-          </Label>
-        </span>
-        <span className="flex items-center gap-2" title={findingsUnavailable ? t('board.kanban.noFindingsTitle') : undefined}>
-          <Checkbox
-            id={findingsId}
-            checked={findingsOn}
-            disabled={findingsUnavailable}
-            aria-describedby={findingsUnavailable ? findingsHintId : undefined}
-            onCheckedChange={(checked) => setOnlyFindings(checked === true)}
-          />
-          <Label htmlFor={findingsId} className="text-sm">
-            {t('board.kanban.withFindings')}
-          </Label>
-          {findingsUnavailable ? (
-            <span id={findingsHintId} className="sr-only">
-              {t('board.kanban.noFindings')}
-            </span>
-          ) : null}
-        </span>
+        <div role="group" aria-label={t('board.kanban.filters')} className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className="flex items-center gap-2">
+            <Checkbox id={hideId} checked={hideOldDone} onCheckedChange={(checked) => setHideOldDone(checked === true)} />
+            <Label htmlFor={hideId} className="text-sm">
+              {t('board.kanban.hideDone', { age: formatRetention(settings.doneRetentionHours, t) })}
+            </Label>
+          </span>
+          <span className="flex items-center gap-2" title={findingsUnavailable ? t('board.kanban.noFindingsTitle') : undefined}>
+            <Checkbox
+              id={findingsId}
+              checked={findingsOn}
+              disabled={findingsUnavailable}
+              aria-describedby={findingsUnavailable ? findingsHintId : undefined}
+              onCheckedChange={(checked) => setOnlyFindings(checked === true)}
+            />
+            <Label htmlFor={findingsId} className="text-sm">
+              {t('board.kanban.withFindings')}
+            </Label>
+            {findingsUnavailable ? (
+              <span id={findingsHintId} className="sr-only">
+                {t('board.kanban.noFindings')}
+              </span>
+            ) : null}
+          </span>
         </div>
       </div>
 
@@ -1043,7 +1043,7 @@ function SessionStrip({
   const t = useT();
   if (sessions.length === 0) return null;
   return (
-    <ul aria-label={t('board.kanban.sessions')} className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+    <ul aria-label={t('board.kanban.sessions')} className="flex min-w-0 flex-1 basis-[20rem] flex-wrap items-center gap-2">
       <li className={`${CHIP_CLASS} ${chipTone(selected === 'all')}`}>
         <button
           type="button"
