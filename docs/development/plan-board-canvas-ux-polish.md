@@ -1,4 +1,4 @@
-**Status:** In progress — implemented on app/board-canvas-ux-polish (787a5c2..HEAD); scoped review done, fixes applied; awaiting merge.
+**Status:** Implemented — merged into main by fast-forward at 8cdd1e7 (2026-12-05); scoped review done and its fixes applied; visual check in the running app still pending.
 
 ## Approved Decisions (pre-flight sweep)
 
