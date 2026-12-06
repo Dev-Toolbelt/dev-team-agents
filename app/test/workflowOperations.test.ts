@@ -206,6 +206,7 @@ describe('the documents', () => {
           options: [],
         },
       ],
+      features: [],
     });
   });
 

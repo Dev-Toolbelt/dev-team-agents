@@ -37,6 +37,8 @@ const out = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 const mode = process.env.FAKE_WORKFLOW_MODE ?? 'complete';
 const root = process.env.FAKE_WORKFLOW_ROOT ?? '/nowhere';
 
+const FEATURES = process.env.FAKE_WORKFLOW_FEATURES ? { features: process.env.FAKE_WORKFLOW_FEATURES.split(',') } : {};
+
 const STEPS = [
   { id: 'project', title: 'Project setup', approx_minutes: 2, kind: 'builtin' },
   { id: 'brief', title: 'Client briefing', approx_minutes: 5, kind: 'command' },
@@ -57,6 +59,7 @@ switch (args[1]) {
     if (args.includes('--kind') && args[args.indexOf('--kind') + 1] === 'tool') {
       out({
         ok: true,
+        ...FEATURES,
         workflows: [
           {
             name: 'logo-kit',
@@ -71,6 +74,7 @@ switch (args[1]) {
     }
     out({
       ok: true,
+      ...FEATURES,
       workflows: [
         {
           name: 'static-site',
@@ -83,6 +87,12 @@ switch (args[1]) {
         },
       ],
     });
+    break;
+  case 'history':
+    out({ ok: true, ...JSON.parse(process.env.FAKE_WORKFLOW_HISTORY ?? '{"runs":[],"next_cursor":null,"total":0,"facets":{"projects":[],"standalone":false}}') });
+    break;
+  case 'outputs':
+    out({ ok: true, ...JSON.parse(process.env.FAKE_WORKFLOW_OUTPUTS ?? '{"groups":[],"count":0}') });
     break;
   case 'preflight':
     out({ ok: true, ready: false, checks: [{ id: 'github', ok: false, message: 'GitHub is not connected', fix: 'Connect it in Integrations' }, { id: 'git', ok: true, message: 'git is ready', fix: null }] });
@@ -97,6 +107,10 @@ switch (args[1]) {
           { project_id: 'p3', path: `${root}-done`, workflow: 'static-site', run_id: 'r3', status: 'completed', resumable: false, steps_done: 2, steps_total: 2, started_at: 1, finished_at: 2 },
         ],
       });
+      break;
+    }
+    if (args.includes('--run') && process.env.FAKE_WORKFLOW_STATUS_RUN) {
+      out({ ok: true, run: JSON.parse(process.env.FAKE_WORKFLOW_STATUS_RUN) });
       break;
     }
     out(

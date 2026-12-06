@@ -158,9 +158,9 @@ describe('preload bridge — tools (ADR-0092)', () => {
       [CHANNELS.workflowList, null],
     ]);
     expect(calls.filter((args) => args[0] === CHANNELS.workflowStatus)).toEqual([
-      [CHANNELS.workflowStatus, '/tmp/acme-site', 'logo-kit'],
-      [CHANNELS.workflowStatus, '/tmp/acme-site', null],
+      [CHANNELS.workflowStatus, '/tmp/acme-site', 'logo-kit', null],
+      [CHANNELS.workflowStatus, '/tmp/acme-site', null, null],
     ]);
-    expect(calls.find((args) => args[0] === CHANNELS.workflowArtifact)).toEqual([CHANNELS.workflowArtifact, '/tmp/acme-site', 'logo-kit', 'logo-kit']);
+    expect(calls.find((args) => args[0] === CHANNELS.workflowArtifact)).toEqual([CHANNELS.workflowArtifact, '/tmp/acme-site', 'logo-kit', 'logo-kit', null]);
   });
 });

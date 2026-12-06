@@ -1449,3 +1449,180 @@ describe.skipIf(skip)('standalone tool runs (ADR-0092)', () => {
     await vi.waitFor(() => expect(supervisor.snapshot(project)?.destination).toBe('project'));
   });
 });
+
+describe.skipIf(skip)('the files a project lists as its outputs (ADR-0094 § 5)', () => {
+  const item = (path: string) => ({ step: 'brief', key: path, title: path, path, type: 'file', kind: 'markdown', exists: true });
+  const listing = (...paths: string[]) => JSON.stringify({ groups: [{ workflow: 'static-site', kind: 'project', title: 'Static site', run_id: 'r1', finished_at: 1, items: paths.map(item) }], count: paths.length });
+  const outputs = (...paths: string[]) => harness({ env: { FAKE_WORKFLOW_FEATURES: 'outputs,history', FAKE_WORKFLOW_OUTPUTS: listing(...paths) } });
+
+  it('accepts nothing before the project was listed, even a path that exists', async () => {
+    const { handlers, calls } = outputs('docs/brief.md');
+    expect(await handlers.workflowOutputFile(project, 'docs/brief.md')).toMatchObject({ ok: false });
+    expect(await handlers.revealWorkflowOutput(project, 'docs/brief.md')).toMatchObject({ ok: false });
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it('serves a path workflowOutputs returned: registered for opening by id, shown in the preview window, revealed in the folder', async () => {
+    const { handlers, calls } = outputs('docs/logo.png', 'docs/page.html');
+    expect((await handlers.workflowOutputs(project)).ok).toBe(true);
+    const file = await handlers.workflowOutputFile(project, 'docs/logo.png');
+    expect(file).toMatchObject({ ok: true, name: 'logo.png' });
+    if (!file.ok) throw new Error('not registered');
+    expect(await handlers.openWorkflowOutput(file.id, 'preview')).toEqual({ ok: true });
+    expect(calls.previewed.map((entry) => entry.file)).toEqual([join(project, 'docs', 'logo.png')]);
+    expect(await handlers.revealWorkflowOutput(project, 'docs/page.html')).toEqual({ ok: true });
+    expect(calls.revealed).toEqual([join(project, 'docs', 'page.html')]);
+  });
+
+  it('refuses a path that workflowOutputs did not return, however it is spelled, and never reveals or opens it', async () => {
+    const { handlers, calls } = outputs('docs/brief.md');
+    await handlers.workflowOutputs(project);
+    for (const path of ['docs/run.sh', '../outside.md', join(root, 'outside.md'), 'docs/../docs/logo.png', 'docs/brief.md/../logo.png', '', 'docs/brief.md\0']) {
+      expect(await handlers.workflowOutputFile(project, path), path).toMatchObject({ ok: false });
+      expect(await handlers.revealWorkflowOutput(project, path), path).toMatchObject({ ok: false });
+      expect(await handlers.workflowOutputPreview(project, path), path).toEqual({ ok: false });
+    }
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it('refuses a listed path that resolves outside the project through a symlink, for every call', async () => {
+    const { handlers, calls } = outputs('docs/brief.md', 'docs/kit/escape.png');
+    await handlers.workflowOutputs(project);
+    expect(await handlers.workflowOutputFile(project, 'docs/kit/escape.png')).toMatchObject({ ok: false });
+    expect(await handlers.revealWorkflowOutput(project, 'docs/kit/escape.png')).toMatchObject({ ok: false });
+    expect(await handlers.workflowOutputPreview(project, 'docs/kit/escape.png')).toEqual({ ok: false });
+    expect(calls.revealed).toEqual([]);
+  });
+
+  it('judges a file again when it is opened: a symlink swapped in after the id was handed out is refused', async () => {
+    const { handlers, calls } = outputs('docs/logo.png');
+    await handlers.workflowOutputs(project);
+    const file = await handlers.workflowOutputFile(project, 'docs/logo.png');
+    if (!file.ok) throw new Error('not registered');
+    await unlink(join(project, 'docs', 'logo.png'));
+    await symlink(join(root, 'outside.md'), join(project, 'docs', 'logo.png'));
+    expect(await handlers.openWorkflowOutput(file.id, 'preview')).toMatchObject({ ok: false });
+    expect(calls.previewed).toEqual([]);
+  });
+
+  it('forgets a path the next listing no longer returns, and refuses a project it never listed', async () => {
+    const first = outputs('docs/brief.md');
+    await first.handlers.workflowOutputs(project);
+    expect(await first.handlers.workflowOutputFile(join(root, 'other'), 'docs/brief.md')).toMatchObject({ ok: false });
+    expect(await first.handlers.workflowOutputs(join(root, 'other'))).toMatchObject({ ok: false });
+    expect(await first.handlers.workflowOutputs('relative/path')).toMatchObject({ ok: false });
+  });
+
+  it('refuses an unknown id or mode when opening', async () => {
+    const { handlers } = outputs('docs/brief.md');
+    await handlers.workflowOutputs(project);
+    expect(await handlers.openWorkflowOutput('nope', 'preview')).toMatchObject({ ok: false });
+    const file = await handlers.workflowOutputFile(project, 'docs/brief.md');
+    if (!file.ok) throw new Error('not registered');
+    expect(await handlers.openWorkflowOutput(file.id, 'exec')).toMatchObject({ ok: false });
+  });
+});
+
+describe.skipIf(skip)('the intake files of a run offered again (ADR-0094 § 6)', () => {
+  const runId = 'a'.repeat(16);
+  const inputsDir = 'docs/product/client-inputs';
+  const historyOf = () =>
+    JSON.stringify({
+      runs: [
+        {
+          run_id: runId, workflow: 'logo-kit', kind: 'tool', destination: 'project', path: project, project_id: 'bound-1', provider: 'claude', label: 'Logo',
+          origin: 'app', started_at: 1, finished_at: 2, status: 'completed', failed_step: null, waiting_on: null, stop_cause: null, written_count: 0,
+          resumable: false, folder_exists: true, workspace: false,
+        },
+      ],
+      next_cursor: null,
+      total: 1,
+      facets: { projects: [{ project_id: 'bound-1', path: project }], standalone: false },
+    });
+  const recordOf = (inputs: string[], dir: string | null = inputsDir) =>
+    JSON.stringify({
+      workflow: 'logo-kit', run_id: runId, provider: 'claude', repository: null, visibility: null, options: {}, steps: [], resumable: false,
+      inputs: { 'logo-reference': inputs },
+      ...(dir === null ? {} : { inputs_dir: dir }),
+    });
+  const offered = async (inputs: string[], dir: string | null = inputsDir) => {
+    const h = harness({
+      env: { FAKE_WORKFLOW_FEATURES: 'history,run-ref,outputs', FAKE_WORKFLOW_HISTORY: historyOf(), FAKE_WORKFLOW_STATUS_RUN: recordOf(inputs, dir) },
+    });
+    await h.handlers.workflowHistory({});
+    return h.handlers.workflowRunAgainInputs({ path: project, workflow: 'logo-kit', runId });
+  };
+  const missingAll = (answer: Awaited<ReturnType<typeof offered>>) => {
+    if (!answer.ok) throw new Error(answer.message);
+    expect(answer.files.length).toBeGreaterThan(0);
+    for (const file of answer.files) expect(file).toMatchObject({ id: null, missing: true });
+  };
+
+  beforeEach(async () => {
+    await mkdir(join(project, ...inputsDir.split('/')), { recursive: true });
+    await writeFile(join(project, ...inputsDir.split('/'), 'logo.png'), 'png');
+    await writeFile(join(root, 'outside.png'), 'x');
+  });
+
+  it('registers a copy under the directory the CLI names (the real docs layout), by its listed name', async () => {
+    const answer = await offered([`${inputsDir}/logo.png`]);
+    if (!answer.ok) throw new Error(answer.message);
+    expect(answer).toMatchObject({ destination: 'project', projectId: 'bound-1', provider: 'claude' });
+    expect(answer.files).toHaveLength(1);
+    expect(answer.files[0]).toMatchObject({ key: 'logo-reference', name: 'logo.png', missing: false });
+    expect(typeof answer.files[0]?.id).toBe('string');
+  });
+
+  it('offers no file when the CLI does not say where the copies are (an older CLI)', async () => {
+    missingAll(await offered([`${inputsDir}/logo.png`], null));
+  });
+
+  it('offers no file when the directory is absolute or leaves the run folder', async () => {
+    missingAll(await offered([`${inputsDir}/logo.png`], join(project, ...inputsDir.split('/'))));
+    missingAll(await offered([`${inputsDir}/logo.png`], '../'));
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses an intake directory that is a symlink, inside the folder or out of it', async () => {
+    await symlink(join(project, ...inputsDir.split('/')), join(project, 'docs', 'inside-link'));
+    missingAll(await offered(['docs/inside-link/logo.png'], 'docs/inside-link'));
+    await mkdir(join(root, 'elsewhere'), { recursive: true });
+    await writeFile(join(root, 'elsewhere', 'logo.png'), 'x');
+    await symlink(join(root, 'elsewhere'), join(project, 'docs', 'out-link'));
+    missingAll(await offered(['docs/out-link/logo.png'], 'docs/out-link'));
+  });
+
+  it('refuses an entry that climbs out of the directory with `..`, and an absolute one', async () => {
+    const answer = await offered([`${inputsDir}/../../../../outside.png`, join(project, ...inputsDir.split('/'), 'logo.png')]);
+    missingAll(answer);
+    if (answer.ok) expect(answer.files).toHaveLength(2);
+  });
+
+  it.skipIf(process.platform === 'win32')('judges an entry by where it resolves: a link out of the directory is missing', async () => {
+    await symlink(join(root, 'outside.png'), join(project, ...inputsDir.split('/'), 'sneaky.png'));
+    const answer = await offered([`${inputsDir}/sneaky.png`, `${inputsDir}/logo.png`]);
+    if (!answer.ok) throw new Error(answer.message);
+    expect(answer.files.map((file) => file.missing)).toEqual([true, false]);
+  });
+});
+
+describe.skipIf(skip)('what a request label and an output the CLI says is missing are held to', () => {
+  it('refuses a label with a bidi or separator character, as the CLI does', () => {
+    for (const bad of ['a\u202eb', 'a\u2066b', 'a\u200fb', 'a\u061cb', 'a\u2028b', 'a\u2029b', 'a\u0007b', 'a\u0085b']) {
+      expect(typeof parseToolRequest({ ...toolRequest(), label: bad }), JSON.stringify(bad)).toBe('string');
+    }
+    expect(parseToolRequest({ ...toolRequest(), label: 'Logo \u00b7 acme.png' })).toMatchObject({ label: 'Logo \u00b7 acme.png' });
+  });
+
+  it('refuses a listed output whose `exists` is false, for every call, without touching the disk', async () => {
+    const listing = JSON.stringify({
+      groups: [{ workflow: 'static-site', kind: 'project', title: 'Static site', run_id: 'r1', finished_at: 1, items: [{ step: null, key: 'k', title: 'k', path: 'docs/brief.md', type: 'file', kind: 'text', exists: false }] }],
+      count: 1,
+    });
+    const { handlers, calls } = harness({ env: { FAKE_WORKFLOW_FEATURES: 'outputs', FAKE_WORKFLOW_OUTPUTS: listing } });
+    expect((await handlers.workflowOutputs(project)).ok).toBe(true);
+    expect(await handlers.workflowOutputFile(project, 'docs/brief.md')).toMatchObject({ ok: false });
+    expect(await handlers.revealWorkflowOutput(project, 'docs/brief.md')).toMatchObject({ ok: false });
+    expect(await handlers.workflowOutputPreview(project, 'docs/brief.md')).toEqual({ ok: false });
+    expect(calls.revealed).toEqual([]);
+  });
+});

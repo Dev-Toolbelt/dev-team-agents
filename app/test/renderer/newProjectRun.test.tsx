@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The run screen of a New project workflow: steps, the banner, documents and the image gallery. */
+/** The run screen of a New project workflow: steps in the folded Atividade, documents and the image gallery. The run surface is in runsSurface.test.tsx. */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
 import { act, cleanup, configure, fireEvent, render as renderScreen, screen, waitFor, within } from "@testing-library/react";
@@ -7,12 +7,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ActivityLog } from "../../src/renderer/newProject/ActivityLog.js";
 import { ArtifactGallery } from "../../src/renderer/newProject/ArtifactGallery.js";
-import { RunBanner } from "../../src/renderer/newProject/RunBanner.js";
-import { RunScreen } from "../../src/renderer/newProject/RunScreen.js";
-import { Projects } from "../../src/renderer/screens/Projects.js";
-import type { WorkflowActivityEntry, WorkflowEventMessage } from "../../src/shared/api.js";
-import { deferred, environment, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from "./support.js";
-import { render, PNG } from "./newProjectSupport.js";
+
+import type { WorkflowActivityEntry } from "../../src/shared/api.js";
+import { deferred, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from "./support.js";
+import { render, renderRun, PNG, RunScreen } from "./newProjectSupport.js";
 
 configure({ asyncUtilTimeout: 4000 });
 
@@ -91,7 +89,7 @@ describe("the run screen", () => {
         }),
       ],
     });
-    render(<RunScreen {...props} snapshot={snapshot} />);
+    renderRun(<RunScreen {...props} snapshot={snapshot} />);
 
     const document = await screen.findByRole("region", {
       name: "Document: briefing",
@@ -137,7 +135,7 @@ describe("the run screen", () => {
         }),
       ],
     });
-    render(<RunScreen {...props} snapshot={snapshot} />);
+    renderRun(<RunScreen {...props} snapshot={snapshot} />);
 
     await user.click(
       await screen.findByRole("button", { name: /Design system/ }),
@@ -151,23 +149,18 @@ describe("the run screen", () => {
     expect(
       screen.queryByRole("button", { name: "Copy" }),
     ).not.toBeInTheDocument();
-    // The notice says the run is over and where to look; it does not list the steps a second time.
-    const notice = screen.getByText("The workflow is complete").closest('[role="status"]') as HTMLElement;
-    expect(notice).toHaveTextContent("Every step finished. Open a step to see what it produced.");
-    expect(within(notice).queryByRole("list")).not.toBeInTheDocument();
-    expect(within(notice).queryByText(/Design system/)).not.toBeInTheDocument();
+    // What was done is said once in plain words; the steps are not listed a second time there.
+    const done = screen.getByRole("region", { name: "What was done" });
+    expect(done).toHaveTextContent("It worked in project Acme site.");
+    expect(within(done).queryByRole("list")).not.toBeInTheDocument();
+    expect(within(done).queryByText(/Design system/)).not.toBeInTheDocument();
   });
 
-  it("resumes a failed run from its Resume button", async () => {
+  it("[spec:app-run-center#S44] offers Resume on a failed run, which the Runs tab turns into the resume call", async () => {
     const user = userEvent.setup();
     const bridge = runBridge();
-    const resumed = workflowSnapshot();
-    vi.mocked(bridge.workflowResume).mockResolvedValue({
-      started: true,
-      snapshot: resumed,
-    });
     installBridge(bridge);
-    const onResumed = vi.fn();
+    const onResume = vi.fn();
     const snapshot = workflowSnapshot({
       state: "ended",
       end: { reason: "failed", failed_step: "brief" },
@@ -189,24 +182,24 @@ describe("the run screen", () => {
         }),
       ],
     });
-    render(<RunScreen {...props} snapshot={snapshot} onResumed={onResumed} />);
+    renderRun(<RunScreen {...props} snapshot={snapshot} onResume={onResume} />);
 
     expect(
       screen.getAllByText("The provider stopped early.").length,
     ).toBeGreaterThan(0);
     expect(
-      screen.getByText("It stopped at: Client briefing."),
+      screen.getByText("Failed at step 2: Client briefing"),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Resume" }));
-    expect(bridge.workflowResume).toHaveBeenCalledWith("/work/site");
-    expect(onResumed).toHaveBeenCalledWith(resumed);
+    // Two Resume buttons, the header's and the failure notice's, with the same action.
+    await user.click(screen.getAllByRole("button", { name: "Resume" })[0]!);
+    expect(onResume).toHaveBeenCalledTimes(1);
   });
 
   it("asks before stopping, and stops only on the confirmation", async () => {
     const user = userEvent.setup();
     const bridge = runBridge();
     installBridge(bridge);
-    render(<RunScreen {...props} snapshot={workflowSnapshot()} />);
+    renderRun(<RunScreen {...props} snapshot={workflowSnapshot()} />);
 
     await user.click(screen.getByRole("button", { name: "Stop" }));
     expect(bridge.workflowStop).not.toHaveBeenCalled();
@@ -261,7 +254,7 @@ describe("the run screen", () => {
       ],
       problem: "The stream hiccuped.",
     });
-    render(<RunScreen {...props} snapshot={snapshot} />);
+    renderRun(<RunScreen {...props} snapshot={snapshot} />);
 
     expect(
       screen.getByRole("button", { name: /Project setup.*about 2 min.*1m 5s.*Done/ }),
@@ -297,7 +290,7 @@ describe("the run screen", () => {
         { seq: 3, step: "brief", message: "Refused: Wrote notes.md", level: "warn" },
       ],
     });
-    render(<RunScreen {...props} snapshot={snapshot} />);
+    renderRun(<RunScreen {...props} snapshot={snapshot} />);
     const log = screen.getByRole("log", { name: "Activity: Client briefing" });
     expect(within(log).getByText("Read briefing.pdf")).toBeInTheDocument();
     expect(within(log).getByText(/Refused: Wrote notes\.md/)).toBeInTheDocument();
@@ -324,7 +317,7 @@ describe("the run screen", () => {
         workflowStep({ id: "logo", title: "Logo kit" }),
       ],
     });
-    render(<RunScreen {...props} snapshot={snapshot} />);
+    renderRun(<RunScreen {...props} snapshot={snapshot} />);
     const card = (title: string): HTMLElement => {
       const item = screen.getByText(title).closest("li");
       if (item === null) throw new Error(`no card for ${title}`);
@@ -350,120 +343,6 @@ describe("the run screen", () => {
     expect(within(card("Logo kit")).queryByRole("button")).toBeNull();
     expect(within(card("Logo kit")).getByText("Not started yet")).toHaveClass("sr-only");
     expect(card("Logo kit").querySelector("[id^='step-body-']")).toBeNull();
-  });
-});
-
-describe("the banner", () => {
-  it("lists a run that is not over, with its step, and goes back to it; a finished run is not listed", async () => {
-    const user = userEvent.setup();
-    const onView = vi.fn();
-    const live = workflowSnapshot();
-    const over = workflowSnapshot({
-      projectPath: "/work/done",
-      state: "ended",
-      end: { reason: "completed", failed_step: null },
-    });
-    render(
-      <RunBanner
-        runs={{ [live.projectPath]: live, [over.projectPath]: over }}
-        definitions={[workflowDefinition()]}
-        onView={onView}
-      />,
-    );
-
-    expect(
-      screen.getByText(/Static site is running: Client briefing/),
-    ).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "View Static site" })).toHaveLength(1);
-    await user.click(screen.getByRole("button", { name: "View Static site" }));
-    expect(onView).toHaveBeenCalledWith("/work/site");
-  });
-
-  it("keeps following a run from the Projects screen while its screen is closed", async () => {
-    const user = userEvent.setup();
-    let push: (message: WorkflowEventMessage) => void = () => undefined;
-    const live = workflowSnapshot();
-    installBridge(
-      fakeBridge({
-        listProjects: vi.fn(() =>
-          Promise.resolve(ok({ current: "2.48.0", projects: [] })),
-        ),
-        workflowList: vi.fn((kind?: "project" | "tool") =>
-          Promise.resolve(ok({ workflows: kind === "tool" ? [] : [workflowDefinition()] })),
-        ),
-        workflowRuns: vi.fn(() =>
-          Promise.resolve(
-            ok({
-              runs: [
-                { project_id: "p1", path: "/work/site", workflow: "static-site", run_id: "r1", status: "running", resumable: true, steps_done: 1, steps_total: 3, started_at: 1, finished_at: null },
-              ],
-            }),
-          ),
-        ),
-        workflowSnapshot: vi.fn(() => Promise.resolve(live)),
-        onWorkflowEvent: vi.fn(
-          (listener: (message: WorkflowEventMessage) => void) => {
-            push = listener;
-            return () => undefined;
-          },
-        ),
-      }),
-    );
-    render(<Projects environment={environment()} />);
-
-    const menu = (
-      await screen.findAllByRole("button", { name: "New project" })
-    ).find((button) => button.getAttribute("aria-haspopup") === "menu")!;
-    await waitFor(() => expect(menu).toBeEnabled());
-    await user.click(menu);
-    await user.click(
-      await screen.findByRole("menuitem", { name: "Resume a workflow…" }),
-    );
-    await user.click(await screen.findByRole("button", { name: "site" }));
-    await screen.findByRole("heading", { name: "site" });
-    await user.click(screen.getByRole("button", { name: "Back to Projects" }));
-
-    expect(
-      await screen.findByText(/Static site is running: Client briefing/),
-    ).toBeInTheDocument();
-    push({
-      projectPath: "/other",
-      event: { event: "end", reason: "completed", failed_step: null },
-    });
-    push({
-      projectPath: "/work/site",
-      event: {
-        event: "step",
-        step: "brief",
-        status: "done",
-        started_at: 160,
-        finished_at: 200,
-        message: null,
-      },
-    });
-    push({
-      projectPath: "/work/site",
-      event: {
-        event: "step",
-        step: "logo",
-        status: "running",
-        started_at: 200,
-        finished_at: null,
-        message: null,
-      },
-    });
-    expect(
-      await screen.findByText(/Static site is running: Logo kit/),
-    ).toBeInTheDocument();
-    push({
-      projectPath: "/work/site",
-      event: { event: "end", reason: "completed", failed_step: null },
-    });
-    await waitFor(() =>
-      expect(
-        screen.queryByText(/Static site is running/),
-      ).not.toBeInTheDocument(),
-    );
   });
 });
 
@@ -496,7 +375,7 @@ describe("the documents of a finished step", () => {
       workflowArtifact: vi.fn(() => Promise.resolve(answers.shift()!)),
     });
     installBridge(bridge);
-    render(
+    renderRun(
       <RunScreen
         {...props}
         snapshot={workflowSnapshot({
@@ -532,7 +411,7 @@ describe("the documents of a finished step", () => {
         workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [] }))),
       }),
     );
-    render(
+    renderRun(
       <RunScreen
         {...props}
         snapshot={workflowSnapshot({
@@ -557,7 +436,7 @@ describe("the documents of a finished step", () => {
       workflowArtifact: vi.fn(() => Promise.resolve(fail("no documents here"))),
     });
     installBridge(bridge);
-    render(
+    renderRun(
       <RunScreen
         {...props}
         snapshot={workflowSnapshot({
@@ -610,8 +489,9 @@ describe("the documents of a finished step", () => {
     // A built-in step makes no documents, so none are asked for.
     expect(bridge.workflowArtifact).not.toHaveBeenCalled();
     expect(screen.queryByRole("log")).not.toBeInTheDocument();
-    expect(screen.queryByText("Activity")).not.toBeInTheDocument();
-    expect(screen.queryByText("Documents")).not.toBeInTheDocument();
+    const body = document.getElementById("step-body-project")!;
+    expect(within(body).queryByText("Activity")).not.toBeInTheDocument();
+    expect(within(body).queryByText("Documents")).not.toBeInTheDocument();
     expect(
       screen.queryByText("The documents of this step could not be loaded."),
     ).not.toBeInTheDocument();
@@ -622,7 +502,7 @@ describe("the documents of a finished step", () => {
 
   it("keeps one persistent status region with the current step and no timer", () => {
     installBridge(fakeBridge());
-    render(<RunScreen {...props} snapshot={workflowSnapshot()} />);
+    renderRun(<RunScreen {...props} snapshot={workflowSnapshot()} />);
     const regions = screen.getAllByRole("status");
     expect(
       regions.some(
@@ -639,6 +519,13 @@ describe("the images of a directory artifact", () => {
     onBack: vi.fn(),
     onResumed: vi.fn(),
   };
+  // The gallery is drawn in Files produced and again in the folded Atividade: these tests read the first.
+  const filesEl = () => document.getElementById("run-files-heading")!.closest("section") as HTMLElement;
+  const filesSection = () => within(document.getElementById("run-files-heading")!.closest("section") as HTMLElement);
+  const files$ = new Proxy({} as ReturnType<typeof filesSection>, {
+    get: (_target, key: string) => (...args: unknown[]) => (filesSection() as unknown as Record<string, (...rest: unknown[]) => unknown>)[key]!(...args),
+  });
+  const finished = { state: "ended" as const, end: { reason: "completed" as const, failed_step: null } };
   const logoStep = workflowStep({
     id: "logo",
     title: "Logo kit",
@@ -667,26 +554,19 @@ describe("the images of a directory artifact", () => {
       ),
       ...extra,
     });
-  const open = async (user: ReturnType<typeof userEvent.setup>) => {
+  const open = async () => {
     render(
       <RunScreen
         {...props}
-        snapshot={workflowSnapshot({ steps: [logoStep] })}
+        snapshot={workflowSnapshot({ steps: [logoStep], ...finished })}
       />,
     );
-    // A finished step that produced images opens by itself once its artifacts load; one that
-    // did not stays closed. Wait for the answer, then open it only when it is still closed.
-    const toggle = await screen.findByRole("button", { name: /Logo kit/ });
     await waitFor(() =>
       expect(window.devteam.workflowArtifact).toHaveBeenCalled(),
     );
     await waitFor(() =>
-      expect(
-        screen.queryByText("Loading the documents…"),
-      ).not.toBeInTheDocument(),
+      expect(files$.queryByText("Reading the files…")).not.toBeInTheDocument(),
     );
-    if (toggle.getAttribute("aria-expanded") !== "true")
-      await user.click(toggle);
   };
   const files = [
     image("mark.png"),
@@ -699,49 +579,47 @@ describe("the images of a directory artifact", () => {
     },
   ];
 
-  it("opens a finished step by itself when it produced images", async () => {
+  it("lists the images of a finished step in Files produced, and opens the step by itself in Atividade", async () => {
     installBridge(gallery(directory(files)));
-    render(
+    renderRun(
       <RunScreen
         {...props}
-        snapshot={workflowSnapshot({ steps: [logoStep] })}
+        snapshot={workflowSnapshot({ steps: [logoStep], ...finished })}
       />,
     );
-    expect(await screen.findByText("2 images")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Logo kit/ })).toHaveAttribute(
+    expect(await files$.findByText("2 images")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Logo kit/ })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
   });
 
   it("draws one card per image and none for the markdown file, and says how many other files the zip holds", async () => {
-    const user = userEvent.setup();
     installBridge(gallery(directory(files)));
-    await open(user);
-    expect(await screen.findByText("2 images")).toBeInTheDocument();
+    await open();
+    expect(await files$.findByText("2 images")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Download mark.png" }),
+      files$.getByRole("button", { name: "Download mark.png" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Download wordmark.png" }),
+      files$.getByRole("button", { name: "Download wordmark.png" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Download colors.md" }),
+      files$.queryByRole("button", { name: "Download colors.md" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByText("colors.md")).not.toBeInTheDocument();
+    expect(files$.queryByText("colors.md")).not.toBeInTheDocument();
     expect(
-      screen.getByText("1 other file is not shown here; the zip includes it."),
+      files$.getByText("1 other file is not shown here; the zip includes it."),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("region", { name: /Document:/ }),
+      files$.queryByRole("region", { name: /Document:/ }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Show in folder" }),
+      files$.getByRole("button", { name: "Show in folder" }),
     ).toBeInTheDocument();
   });
 
   it("shows a skeleton, then the image, and falls back to the icon for a failed preview", async () => {
-    const user = userEvent.setup();
     const first = deferred<
       { readonly ok: true; readonly dataUrl: string } | { readonly ok: false }
     >();
@@ -759,14 +637,14 @@ describe("the images of a directory artifact", () => {
       },
     );
     installBridge(bridge);
-    await open(user);
-    await screen.findByText("3 images");
+    await open();
+    await files$.findByText("3 images");
     await waitFor(() =>
-      expect(document.querySelectorAll('li[data-preview="icon"]')).toHaveLength(
+      expect(filesEl().querySelectorAll('li[data-preview="icon"]')).toHaveLength(
         2,
       ),
     );
-    expect(document.querySelector('li[data-preview="loading"]')).not.toBeNull();
+    expect(filesEl().querySelector('li[data-preview="loading"]')).not.toBeNull();
     expect(bridge.workflowArtifactPreview).toHaveBeenCalledWith(
       "/work/site",
       "logo",
@@ -779,13 +657,12 @@ describe("the images of a directory artifact", () => {
     });
     await waitFor(() =>
       expect(
-        document.querySelector('li[data-preview="image"] img'),
+        filesEl().querySelector('li[data-preview="image"] img'),
       ).toHaveAttribute("src", PNG),
     );
   });
 
   it("refuses to draw an answer that is not a PNG data URL", async () => {
-    const user = userEvent.setup();
     installBridge(
       gallery(directory([image("mark.png")]), {
         workflowArtifactPreview: vi.fn(() =>
@@ -796,56 +673,54 @@ describe("the images of a directory artifact", () => {
         ),
       }),
     );
-    await open(user);
+    await open();
     await waitFor(() =>
-      expect(document.querySelector('li[data-preview="icon"]')).not.toBeNull(),
+      expect(filesEl().querySelector('li[data-preview="icon"]')).not.toBeNull(),
     );
-    expect(document.querySelector("img")).toBeNull();
+    expect(filesEl().querySelector("img")).toBeNull();
   });
 
+  const fiveImages = () => Array.from({ length: 5 }, (_, index) => image(`i${index + 1}.png`));
+  const slowPreviews = () => {
+    const answers = new Map<string, ReturnType<typeof deferred<{ readonly ok: false }>>>();
+    const preview = vi.fn((_p: string, _s: string, _k: string, file: string) => {
+      const answer = deferred<{ readonly ok: false }>();
+      answers.set(file, answer);
+      return answer.promise;
+    });
+    return { answers, preview };
+  };
+
   it("asks for at most three previews at once", async () => {
-    const user = userEvent.setup();
-    const answers = new Map<
-      string,
-      ReturnType<typeof deferred<{ readonly ok: false }>>
-    >();
-    const bridge = gallery(
-      directory(
-        Array.from({ length: 5 }, (_, index) => image(`i${index + 1}.png`)),
-      ),
-      {
-        workflowArtifactPreview: vi.fn(
-          (_p: string, _s: string, _k: string, file: string) => {
-            const answer = deferred<{ readonly ok: false }>();
-            answers.set(file, answer);
-            return answer.promise;
-          },
-        ),
-      },
-    );
-    installBridge(bridge);
-    await open(user);
-    await waitFor(() =>
-      expect(bridge.workflowArtifactPreview).toHaveBeenCalledTimes(3),
-    );
+    const { answers, preview } = slowPreviews();
+    installBridge(fakeBridge({ workflowArtifactPreview: preview }));
+    renderScreen(<ArtifactGallery projectPath="/work/site" stepId="logo" artifactKey="logo-files" files={fiveImages()} truncated={false} onReveal={vi.fn()} />);
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(3));
     await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(bridge.workflowArtifactPreview).toHaveBeenCalledTimes(3);
+    expect(preview).toHaveBeenCalledTimes(3);
     await act(async () => {
       answers.get("i1.png")!.resolve({ ok: false });
       await answers.get("i1.png")!.promise;
     });
-    await waitFor(() =>
-      expect(bridge.workflowArtifactPreview).toHaveBeenCalledTimes(4),
-    );
+    await waitFor(() => expect(preview).toHaveBeenCalledTimes(4));
+  });
+
+  it("asks for each thumbnail once on the run screen, not again from the folded Atividade", async () => {
+    const { preview } = slowPreviews();
+    installBridge(gallery(directory(fiveImages()), { workflowArtifactPreview: preview }));
+    await open();
+    await waitFor(() => expect(preview).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(preview).toHaveBeenCalledTimes(3);
   });
 
   it("downloads one image with its step, key and name, and says what was saved", async () => {
     const user = userEvent.setup();
     const bridge = gallery(directory(files));
     installBridge(bridge);
-    await open(user);
+    await open();
     await user.click(
-      await screen.findByRole("button", { name: "Download mark.png" }),
+      await files$.findByRole("button", { name: "Download mark.png" }),
     );
     expect(bridge.saveWorkflowArtifactFile).toHaveBeenCalledWith(
       "/work/site",
@@ -869,20 +744,20 @@ describe("the images of a directory artifact", () => {
         }),
     });
     installBridge(bridge);
-    await open(user);
+    await open();
     await user.click(
-      await screen.findByRole("button", { name: "Download mark.png" }),
+      await files$.findByRole("button", { name: "Download mark.png" }),
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Download mark.png" }),
+        files$.getByRole("button", { name: "Download mark.png" }),
       ).toHaveAttribute("aria-disabled", "false"),
     );
     expect(screen.queryByText("Saved mark.png")).not.toBeInTheDocument();
     expect(
       screen.queryByText("The file was not saved"),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Download mark.png" }));
+    await user.click(files$.getByRole("button", { name: "Download mark.png" }));
     expect(
       await screen.findByText("The file was not saved"),
     ).toBeInTheDocument();
@@ -896,24 +771,24 @@ describe("the images of a directory artifact", () => {
       saveWorkflowArtifactZip: vi.fn(() => pending.promise),
     });
     installBridge(bridge);
-    await open(user);
+    await open();
     await user.click(
-      await screen.findByRole("button", { name: "Download all (.zip)" }),
+      await files$.findByRole("button", { name: "Download all (.zip)" }),
     );
     expect(bridge.saveWorkflowArtifactZip).toHaveBeenCalledWith(
       "/work/site",
       "logo",
       "logo-files",
     );
-    expect(screen.getByRole("button", { name: "Saving…" })).toHaveAttribute(
+    expect(files$.getByRole("button", { name: "Saving…" })).toHaveAttribute(
       "aria-disabled",
       "true",
     );
     expect(
-      screen.getByRole("button", { name: "Download mark.png" }),
+      files$.getByRole("button", { name: "Download mark.png" }),
     ).toHaveAttribute("aria-disabled", "true");
     expect(
-      screen.getByRole("button", { name: "Download wordmark.png" }),
+      files$.getByRole("button", { name: "Download wordmark.png" }),
     ).toHaveAttribute("aria-disabled", "true");
     await act(async () => {
       pending.resolve({ saved: true });
@@ -923,39 +798,37 @@ describe("the images of a directory artifact", () => {
       await screen.findByText("Saved the files as a .zip"),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Download all (.zip)" }),
+      files$.getByRole("button", { name: "Download all (.zip)" }),
     ).toHaveAttribute("aria-disabled", "false");
     expect(
-      screen.getByRole("button", { name: "Download mark.png" }),
+      files$.getByRole("button", { name: "Download mark.png" }),
     ).toHaveAttribute("aria-disabled", "false");
   });
 
   it("says only the first files are shown when the list was cut", async () => {
-    const user = userEvent.setup();
     installBridge(gallery(directory([image("mark.png")], true)));
-    await open(user);
+    await open();
     expect(
-      await screen.findByText(
+      await files$.findByText(
         "Only the first files are shown. The zip has all of them.",
       ),
     ).toBeInTheDocument();
   });
 
   it("keeps the path and Show in folder for a directory without a file list", async () => {
-    const user = userEvent.setup();
     installBridge(gallery(directory(undefined)));
-    await open(user);
+    await open();
+    // Without a file list the directory is one card: its name, no Open, and Show in folder.
+    expect(await files$.findByText("logo")).toBeInTheDocument();
     expect(
-      await screen.findByText("/work/site/assets/logo"),
+      files$.getByRole("button", { name: "Show logo in folder" }),
     ).toBeInTheDocument();
+    expect(files$.queryByRole("button", { name: /^Open/ })).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Show in folder" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Download all (.zip)" }),
+      files$.queryByRole("button", { name: "Download all (.zip)" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("region", { name: /Document:/ }),
+      files$.queryByRole("region", { name: /Document:/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -968,9 +841,9 @@ describe("the images of a directory artifact", () => {
         ),
       }),
     );
-    await open(user);
+    await open();
     await user.click(
-      await screen.findByRole("button", { name: "Download mark.png" }),
+      await files$.findByRole("button", { name: "Download mark.png" }),
     );
     expect(
       await screen.findByText("The file was not saved"),
@@ -978,10 +851,10 @@ describe("the images of a directory artifact", () => {
     expect(screen.getAllByText("The file was not saved")).toHaveLength(1);
     expect(screen.getByText(/boom/)).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Download mark.png" }),
+      files$.getByRole("button", { name: "Download mark.png" }),
     ).not.toHaveAttribute("aria-disabled", "true");
     expect(
-      screen.getByRole("button", { name: "Download all (.zip)" }),
+      files$.getByRole("button", { name: "Download all (.zip)" }),
     ).not.toHaveAttribute("aria-disabled", "true");
   });
 
@@ -993,8 +866,8 @@ describe("the images of a directory artifact", () => {
         saveWorkflowArtifactFile: vi.fn(() => pending.promise),
       }),
     );
-    await open(user);
-    const button = await screen.findByRole("button", {
+    await open();
+    const button = await files$.findByRole("button", {
       name: "Download mark.png",
     });
     await user.click(button);
@@ -1002,10 +875,10 @@ describe("the images of a directory artifact", () => {
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button).not.toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "Download wordmark.png" }),
+      files$.getByRole("button", { name: "Download wordmark.png" }),
     ).toHaveAttribute("aria-disabled", "true");
     expect(
-      screen.getByRole("button", { name: "Download all (.zip)" }),
+      files$.getByRole("button", { name: "Download all (.zip)" }),
     ).toHaveAttribute("aria-disabled", "true");
     expect(
       screen
@@ -1013,7 +886,7 @@ describe("the images of a directory artifact", () => {
         .some((region) => region.textContent === "Saving mark.png…"),
     ).toBe(true);
     await user.click(
-      screen.getByRole("button", { name: "Download wordmark.png" }),
+      files$.getByRole("button", { name: "Download wordmark.png" }),
     );
     expect(window.devteam.saveWorkflowArtifactFile).toHaveBeenCalledTimes(1);
     await act(async () => {
@@ -1038,9 +911,9 @@ describe("the images of a directory artifact", () => {
         saveWorkflowArtifactZip: vi.fn(() => pending.promise),
       }),
     );
-    await open(user);
+    await open();
     await user.click(
-      await screen.findByRole("button", { name: "Download all (.zip)" }),
+      await files$.findByRole("button", { name: "Download all (.zip)" }),
     );
     expect(
       screen
@@ -1054,7 +927,6 @@ describe("the images of a directory artifact", () => {
   });
 
   it("lists the cards as a list, on a checkerboard only where an image is drawn", async () => {
-    const user = userEvent.setup();
     installBridge(
       gallery(directory([image("mark.png"), image("bad.png")]), {
         workflowArtifactPreview: vi.fn(
@@ -1067,27 +939,26 @@ describe("the images of a directory artifact", () => {
         ),
       }),
     );
-    await open(user);
-    expect(await screen.findByRole("list", { name: "Images" })).toHaveAttribute(
+    await open();
+    expect(await files$.findByRole("list", { name: "Images" })).toHaveAttribute(
       "role",
       "list",
     );
     await waitFor(() =>
-      expect(document.querySelector('li[data-preview="image"]')).not.toBeNull(),
+      expect(filesEl().querySelector('li[data-preview="image"]')).not.toBeNull(),
     );
     await waitFor(() =>
-      expect(document.querySelector('li[data-preview="icon"]')).not.toBeNull(),
+      expect(filesEl().querySelector('li[data-preview="icon"]')).not.toBeNull(),
     );
     expect(
-      document.querySelector('li[data-preview="image"] span'),
+      filesEl().querySelector('li[data-preview="image"] span'),
     ).toHaveClass("checker-bg");
     expect(
-      document.querySelector('li[data-preview="icon"] span'),
+      filesEl().querySelector('li[data-preview="icon"] span'),
     ).not.toHaveClass("checker-bg");
   });
 
   it("shows the skeleton, not the icon, for a preview not asked for yet", async () => {
-    const user = userEvent.setup();
     const answers = Array.from({ length: 4 }, () =>
       deferred<{ readonly ok: false }>(),
     );
@@ -1102,9 +973,9 @@ describe("the images of a directory artifact", () => {
         },
       ),
     );
-    await open(user);
-    await screen.findByText("4 images");
-    expect(document.querySelectorAll('li[data-preview="icon"]')).toHaveLength(
+    await open();
+    await files$.findByText("4 images");
+    expect(filesEl().querySelectorAll('li[data-preview="icon"]')).toHaveLength(
       0,
     );
     await act(async () => {

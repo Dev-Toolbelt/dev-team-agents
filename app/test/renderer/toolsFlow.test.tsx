@@ -2,15 +2,17 @@
 /** Tools feature gap-fill: the Projects entry point, checks, client files, the run screen and Run again (ADR-0092). */
 import "./setup.js";
 import "@testing-library/jest-dom/vitest";
-import { cleanup, configure, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RunScreen } from "../../src/renderer/newProject/RunScreen.js";
+
 import { Projects } from "../../src/renderer/screens/Projects.js";
 import { ToolIntakeScreen } from "../../src/renderer/tools/ToolIntakeScreen.js";
 import type { WorkflowDefinition, WorkflowPreflight, WorkflowSnapshot } from "../../src/shared/api.js";
 import { detectReport, environment, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from "./support.js";
-import { render } from "./newProjectSupport.js";
+import { render, RunScreen } from "./newProjectSupport.js";
+import { RunsShell } from "./runsSupport.js";
+import { RunsProvider, useRuns } from "../../src/renderer/runs/RunsProvider.js";
 
 configure({ asyncUtilTimeout: 4000 });
 
@@ -96,7 +98,7 @@ describe("the Tools button on the Projects screen", () => {
   });
 
   // [spec:app-tools#S6] [spec:app-tools#S20]
-  it("follows a started tool run to its run screen, and Run again from a failed one reopens a standalone intake", async () => {
+  it("[spec:app-run-center#S10][spec:app-run-center#S43] follows a started tool run to its run screen, and Run again from a failed one reopens a standalone intake", async () => {
     const user = userEvent.setup();
     const stopped = workflowSnapshot({
       projectPath: "/runs/1",
@@ -112,6 +114,7 @@ describe("the Tools button on the Projects screen", () => {
         workflowList: list.workflowList,
         toolStart: vi.fn(() => Promise.resolve({ started: true as const, snapshot: stopped })),
         workflowSnapshot: vi.fn(() => Promise.resolve(stopped)),
+        workflowRunAgainInputs: vi.fn(() => Promise.resolve({ ok: true as const, workflow: "logo-kit", destination: "standalone" as const, projectId: null, provider: "codex" as const, options: {}, files: [] })),
         workflowDetect: vi.fn(() =>
           Promise.resolve(
             ok(
@@ -130,7 +133,7 @@ describe("the Tools button on the Projects screen", () => {
         ),
     });
     installBridge(bridge);
-    render(<Projects environment={environment()} />);
+    render(<RunsShell environment={environment()} />);
 
     const toolsButton = (await screen.findAllByRole("button", { name: "Tools" }))[0]!;
     await waitFor(() => expect(toolsButton).not.toHaveAttribute("aria-disabled", "true"));
@@ -144,7 +147,10 @@ describe("the Tools button on the Projects screen", () => {
     await user.click(screen.getByRole("button", { name: "Start" }));
 
     expect(bridge.toolStart).toHaveBeenCalledWith(expect.objectContaining({ destination: "standalone", provider: "codex" }));
-    await user.click(await screen.findByRole("button", { name: "Run again" }));
+    // The started run opens on the Runs tab, where a failed tool run offers Run again.
+    expect(await screen.findByTestId("current-tab")).toHaveTextContent("runs");
+    await user.click((await screen.findAllByRole("button", { name: "Run again" }))[0]!);
+    expect(screen.getByTestId("current-tab")).toHaveTextContent("projects");
     const settings = await screen.findByRole("button", { name: /More settings/ });
     // The earlier run's AI tool is preselected again, and the destination is still no project.
     await waitFor(() => expect(settings).toHaveTextContent(/No project.*codex/i));
@@ -187,13 +193,119 @@ describe("the intake checks", () => {
   });
 
   // [spec:app-tools#S9]
-  it("says a run is in progress in the project and keeps Start off", async () => {
+  it("[spec:app-run-center#S16] says which run holds the project, or that it started outside the app, and offers Add to queue instead of Start", async () => {
     const user = userEvent.setup();
-    installBridge(intakeBridge(blocked("idle", "A run is in progress in this project.", "Wait for it to end.")));
+    const busy = vi.fn().mockResolvedValueOnce({ busy: true, label: "Design System · a.png", external: false }).mockResolvedValue({ busy: true, label: null, external: true });
+    installBridge(intakeBridge(blocked("idle", "A run is in progress in this project.", "Wait for it to end."), { workflowBusy: busy }));
+    const { unmount } = render(intake(tool(), { initialPath: "/work/acme" }));
+    await addFile(user, "Logo references");
+    // A project that is only busy does not block: the run joins its queue instead (ADR-0094 § 8).
+    expect(await screen.findByText("Project busy")).toBeInTheDocument();
+    expect(await screen.findByText(/Project Acme is busy with 'Design System · a\.png'\. This run joins the queue/)).toBeInTheDocument();
+    expect(screen.queryByText("A run is in progress in this project.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add to queue" })).toBeEnabled();
+    unmount();
+
+    installBridge(intakeBridge(blocked("idle", "A run is in progress in this project.", "Wait for it to end."), { workflowBusy: busy }));
     render(intake(tool(), { initialPath: "/work/acme" }));
     await addFile(user, "Logo references");
-    expect(await screen.findByText("A run is in progress in this project.")).toBeInTheDocument();
+    expect(await screen.findByText(/busy with 'a run started outside the app'/)).toBeInTheDocument();
+  });
+
+  it("[spec:app-run-center#S17] queues the run on Add to queue: nothing starts, the main process is asked to queue it and the caller is told", async () => {
+    const user = userEvent.setup();
+    const entry = { id: "q1", workflow: "logo-kit", projectPath: "/work/acme", projectId: "p1", label: "Logo Kit · file1.png", provider: "claude" as const, enqueuedAt: 1, position: 1, state: "queued" as const, blocker: null, problem: null };
+    const bridge = intakeBridge(blocked("idle", "A run is in progress in this project.", "Wait for it to end."), {
+      workflowBusy: vi.fn(() => Promise.resolve({ busy: true as const, label: "x", external: false })),
+      toolStart: vi.fn(() => Promise.resolve({ started: false as const, queued: true as const, entry })),
+    });
+    installBridge(bridge);
+    const onStarted = vi.fn();
+    const onQueued = vi.fn();
+    render(intake(tool(), { initialPath: "/work/acme", onStarted, onQueued }));
+    await addFile(user, "Logo references");
+    await user.click(await screen.findByRole("button", { name: "Add to queue" }));
+    await waitFor(() => expect(onQueued).toHaveBeenCalledWith(entry));
+    expect(bridge.toolStart).toHaveBeenCalledWith(expect.objectContaining({ destination: "project", path: "/work/acme", queueIfBusy: true, label: "Logo Kit · file1.png" }));
+    expect(onStarted).not.toHaveBeenCalled();
+  });
+
+  it("[spec:app-run-center#S19] refuses a project run when another check fails besides the busy one: no queue, Start stays off with the failing check", async () => {
+    const user = userEvent.setup();
+    installBridge(
+      intakeBridge({
+        ready: false,
+        checks: [
+          { id: "idle", ok: false, message: "A run is in progress in this project.", fix: null },
+          { id: "provider-auth", ok: false, message: "claude is not signed in.", fix: "Run claude and sign in." },
+        ],
+      }),
+    );
+    render(intake(tool(), { initialPath: "/work/acme" }));
+    await addFile(user, "Logo references");
+    expect(await screen.findByText("claude is not signed in.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add to queue" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+  });
+});
+
+describe("the name of a run", () => {
+  it("[spec:app-run-center#S12][spec:app-run-center#S14] defaults to the tool and the first file, and takes a (2) suffix when a run with that name exists", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(passing, {
+      toolStart: vi.fn(() => Promise.resolve({ started: false as const, message: "not stubbed" })),
+    });
+    installBridge(bridge);
+    let runs!: ReturnType<typeof useRuns>;
+    const Grab = () => {
+      runs = useRuns();
+      return null;
+    };
+    render(
+      <RunsProvider>
+        <Grab />
+        {intake(tool())}
+      </RunsProvider>,
+    );
+    await addFile(user, "Logo references");
+    await screen.findByText("file1.png");
+    expect(screen.getByRole("textbox", { name: /Name this run/ })).toHaveAttribute("placeholder", "Logo Kit · file1.png");
+    expect(screen.queryByText(/already exists/)).not.toBeInTheDocument();
+
+    act(() => runs.adoptRun(workflowSnapshot({ projectPath: "/runs/9", workflow: "logo-kit", destination: "standalone", run_id: "r9", label: "Logo Kit · file1.png" })));
+    expect(await screen.findByText(/A run with that name already exists; this one will be “Logo Kit · file1\.png \(2\)”\./)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Start" }));
+    await waitFor(() => expect(bridge.toolStart).toHaveBeenCalledWith(expect.objectContaining({ label: "Logo Kit · file1.png (2)" })));
+  });
+});
+
+describe("running a tool again", () => {
+  it("[spec:app-run-center#S43] fills the intake with the earlier files, marks one that moved as missing and keeps Start off until it is removed", async () => {
+    const user = userEvent.setup();
+    installBridge(intakeBridge(passing));
+    const answer = {
+      ok: true as const,
+      workflow: "logo-kit",
+      destination: "standalone" as const,
+      projectId: null,
+      provider: "claude" as const,
+      options: {},
+      files: [
+        { key: "logo-reference", name: "kept.png", id: "f9", missing: false },
+        { key: "logo-reference", name: "moved.png", id: null, missing: true },
+      ],
+    };
+    render(intake(tool(), { prefill: { answer } }));
+    expect(await screen.findByText("kept.png")).toBeInTheDocument();
+    expect(screen.getByText(/Filled in from an earlier run\. Nothing starts until you press the button\./)).toBeInTheDocument();
+    expect(screen.getByText("A file is no longer where it was")).toBeInTheDocument();
+    expect(screen.getByText(/moved\.png/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Remove moved.png" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start" })).toBeEnabled());
+    expect(screen.getByRole("textbox", { name: /Name this run/ })).toHaveAttribute("placeholder", "Logo Kit · kept.png");
   });
 });
 
@@ -235,7 +347,7 @@ describe("the run screen of a tool", () => {
     const bridge = fakeBridge({ workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [] }))) });
     installBridge(bridge);
     render(view(running()));
-    expect(screen.getByText("Logo kit")).toBeInTheDocument();
+    expect(screen.getAllByText(/Logo kit/).length).toBeGreaterThan(0);
     expect(screen.getByRole("status")).toHaveTextContent(/Logo kit/);
     await user.click(screen.getByRole("button", { name: "Stop" }));
     expect(bridge.workflowStop).not.toHaveBeenCalled();
@@ -244,9 +356,10 @@ describe("the run screen of a tool", () => {
   });
 
   // [spec:app-tools#S7]
-  it("asks for a project run's step documents under the tool's own name, and lists its files as written", async () => {
-    installBridge(fakeBridge({ workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [] }))) }));
-    const bridge = fakeBridge({ workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [] }))) });
+  it("asks for a project run's step documents under the tool's own name, and lists its files as cards", async () => {
+    const bridge = fakeBridge({
+      workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [{ key: "logo", path: "/work/acme/brand/logo.svg", kind: "image" as const, content: null }] }))),
+    });
     installBridge(bridge);
     render(
       view(
@@ -260,12 +373,14 @@ describe("the run screen of a tool", () => {
       ),
     );
     await waitFor(() => expect(bridge.workflowArtifact).toHaveBeenCalledWith("/work/acme", "logo-kit", "logo-kit"));
-    expect(screen.getByText("brand/logo.svg")).toBeInTheDocument();
-    expect(screen.getByText("Files written, not committed")).toBeInTheDocument();
+    const files = await screen.findByRole("region", { name: /Files produced/ });
+    expect(await within(files).findByText("logo.svg")).toBeInTheDocument();
+    expect(within(files).getByText("Show in folder opens the project folder")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download .zip" })).not.toBeInTheDocument();
   });
 
   // [spec:app-tools#S20]
-  it("offers Run again and no Resume for a failed standalone run, with no results to save", () => {
+  it("offers Run again and no Resume for a failed standalone run, with the run folder still downloadable", () => {
     installBridge(fakeBridge({ workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [] }))) }));
     render(
       <RunScreen
@@ -277,8 +392,9 @@ describe("the run screen of a tool", () => {
         onRunAgain={vi.fn()}
       />,
     );
-    expect(screen.getByRole("button", { name: "Run again" })).toBeInTheDocument();
+    // One in the header and one in the failure notice, the same action.
+    expect(screen.getAllByRole("button", { name: "Run again" }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /Resume/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Download .zip" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download .zip" })).toBeInTheDocument();
   });
 });

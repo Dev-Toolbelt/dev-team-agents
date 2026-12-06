@@ -117,7 +117,7 @@ describe('App — the footer and the versions around the Board', () => {
     expect(panel).toContainElement(document.activeElement as HTMLElement);
   });
 
-  it('drops the Projects, Board and Integrations tab bar on the Board and offers them in the menu', async () => {
+  it('[spec:app-run-center#S27] drops the Projects, Board, Runs and Integrations tab bar on the Board and offers them in the menu', async () => {
     const user = userEvent.setup();
     boardBridge();
     render(<App />);
@@ -125,13 +125,13 @@ describe('App — the footer and the versions around the Board', () => {
     expect(screen.getByRole('tab', { name: 'Integrations' })).toBeInTheDocument();
 
     await openFromMenu(user, 'Board');
-    for (const name of ['Projects', 'Board', 'Integrations']) {
+    for (const name of ['Projects', 'Board', 'Runs', 'Integrations']) {
       expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
     }
 
     await user.click(screen.getByRole('button', { name: 'Menu' }));
     const items = (await screen.findAllByRole('menuitem')).map((item) => item.textContent);
-    expect(items.slice(0, 3)).toEqual(['Projects', 'Board', 'Integrations']);
+    expect(items.slice(0, 4)).toEqual(['Projects', 'Board', 'Runs', 'Integrations']);
     expect(screen.getByRole('menuitem', { name: 'Board' })).toHaveAttribute('aria-current', 'page');
     await user.click(screen.getByRole('menuitem', { name: 'Projects' }));
     expect(await screen.findByRole('tab', { name: 'Projects', selected: true })).toBeInTheDocument();

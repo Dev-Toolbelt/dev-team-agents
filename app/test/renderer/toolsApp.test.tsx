@@ -5,13 +5,13 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RunScreen } from "../../src/renderer/newProject/RunScreen.js";
+
 import { LanguageProvider } from "../../src/renderer/i18n/LanguageProvider.js";
 import { ToolIntakeScreen } from "../../src/renderer/tools/ToolIntakeScreen.js";
 import { ToolsMenu } from "../../src/renderer/tools/ToolsMenu.js";
 import type { AppLanguageState, DevteamBridge, ToolRequest, WorkflowDefinition, WorkflowPreflight, WorkflowStartAnswer } from "../../src/shared/api.js";
 import { deferred, detectReport, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot } from "./support.js";
-import { render } from "./newProjectSupport.js";
+import { render, RunScreen } from "./newProjectSupport.js";
 
 configure({ asyncUtilTimeout: 4000 });
 
@@ -54,14 +54,14 @@ const openSettings = (user: ReturnType<typeof userEvent.setup>) => user.click(sc
 const bound = [{ id: "p1", path: "/work/acme", name: "Acme" }];
 
 describe("the Tools menu", () => {
-  it("lists the three tools, each with a one-line hint, and picks by name", async () => {
+  it("[spec:app-run-center#S50] lists the three tools, each with a one-line hint, and picks by name", async () => {
     const user = userEvent.setup();
     const onPick = vi.fn();
     render(<ToolsMenu list={ok({ workflows: names })} onPick={onPick} />);
     await user.click(screen.getByRole("button", { name: "Tools" }));
-    expect(await screen.findByRole("menuitem", { name: /Logo Kit.*Rebuild a logo as SVG/ })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: /SEO guide.*SEO plan for a site/ })).toBeInTheDocument();
-    await user.click(screen.getByRole("menuitem", { name: /Design system.*design system from a brand image/ }));
+    expect(await screen.findByRole("menuitem", { name: /Logo Kit.*Vector master, variants and a color board/ })).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: /SEO guide.*Search intents, site structure/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: /Design system.*Tokens, palette and usage guide/ }));
     expect(onPick).toHaveBeenCalledWith("design-system");
   });
 
@@ -86,7 +86,7 @@ describe("the Tools menu", () => {
 describe("the tool intake", () => {
   const props = { definition: tool(), bound, onBack: vi.fn() };
 
-  it("defaults to no project, asks no folder, and starts a standalone run once a file is added and the checks pass", async () => {
+  it("[spec:app-run-center#S12][spec:app-run-center#S20] defaults to no project, asks no folder, and starts a standalone run once a file is added and the checks pass", async () => {
     const user = userEvent.setup();
     const bridge = intakeBridge(passing);
     installBridge(bridge);
@@ -116,7 +116,8 @@ describe("the tool intake", () => {
     await user.click(start);
     await waitFor(() => expect(onStarted).toHaveBeenCalled());
     const sent = vi.mocked(bridge.toolStart).mock.calls[0]![0];
-    expect(sent).toEqual({ workflow: "logo-kit", destination: "standalone", provider: "claude", inputs: { "logo-reference": ["f1"] }, options: {} });
+    // The run's name defaults to the tool and the first file.
+    expect(sent).toEqual({ workflow: "logo-kit", destination: "standalone", provider: "claude", inputs: { "logo-reference": ["f1"] }, options: {}, label: "Logo Kit · mark.png" });
     expect(sent).not.toHaveProperty("path");
   });
 
@@ -323,19 +324,27 @@ describe("the end of a tool run", () => {
       revealToolFolder: vi.fn(() => Promise.resolve({ ok: true as const })),
     });
 
-  it("[spec:app-tools#S15] lists the generated files with Download .zip and Reveal, with no Save to folder", async () => {
+  const withFiles = (save = { saved: true as const }) =>
+    fakeBridge({
+      ...bridge(save),
+      workflowArtifact: vi.fn(() => Promise.resolve(ok({ artifacts: [{ key: "logo", path: "/runs/1/brand/logo.svg", kind: "image" as const, content: null }] }))),
+    });
+
+  it("[spec:app-tools#S15] lists the generated files as cards, with Download .zip and Show in folder, and no Save to folder", async () => {
     const user = userEvent.setup();
-    const fake = bridge();
+    const fake = withFiles();
     installBridge(fake);
     render(view());
-    const region = screen.getByRole("region", { name: "Generated files" });
-    expect(within(region).getByText("brand/logo.svg")).toBeInTheDocument();
+    const region = await screen.findByRole("region", { name: /Files produced/ });
+    expect(await within(region).findByText("logo.svg")).toBeInTheDocument();
+    expect(within(region).getByText("Show in folder opens the run folder")).toBeInTheDocument();
     expect(screen.queryByText("Files written, not committed")).not.toBeInTheDocument();
-    await user.click(within(region).getByRole("button", { name: "Download .zip" }));
-    await user.click(within(region).getByRole("button", { name: "Reveal" }));
+    // The two actions are in the header, beside the run's other actions.
+    await user.click(screen.getByRole("button", { name: "Download .zip" }));
+    await user.click(screen.getByRole("button", { name: "Show in folder" }));
     expect(fake.saveToolResults).toHaveBeenCalledTimes(1);
     expect(fake.saveToolResults).toHaveBeenCalledWith("/runs/1", "logo-kit");
-    expect(within(region).queryByRole("button", { name: /Save to folder/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Save to folder/ })).not.toBeInTheDocument();
     expect(fake.revealToolFolder).toHaveBeenCalledWith("/runs/1");
   });
 
@@ -356,10 +365,10 @@ describe("the end of a tool run", () => {
     expect(screen.getByText("disk full")).toBeInTheDocument();
   });
 
-  it("keeps the project run's list as files written, not committed, with no download", () => {
-    installBridge(bridge());
+  it("keeps the project run's files in the project folder, with no download", async () => {
+    installBridge(withFiles());
     render(view(workflowSnapshot({ projectPath: "/work/acme", workflow: "logo-kit", destination: "project", ...finished })));
-    expect(screen.getByText("Files written, not committed")).toBeInTheDocument();
+    expect(await screen.findByText("Show in folder opens the project folder")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Download .zip" })).not.toBeInTheDocument();
   });
 
@@ -370,9 +379,12 @@ describe("the end of a tool run", () => {
     const failed = workflowSnapshot({ projectPath: "/runs/1", workflow: "logo-kit", destination: "standalone", state: "ended", end: { reason: "failed", failed_step: "logo-kit" } });
     render(view(failed, { onRunAgain }));
     expect(screen.queryByRole("button", { name: /Resume/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Run again" }));
+    // The header and the failure notice both offer it.
+    await user.click(screen.getAllByRole("button", { name: "Run again" })[0]!);
     expect(onRunAgain).toHaveBeenCalled();
-    expect(screen.queryByRole("region", { name: "Generated files" })).not.toBeInTheDocument();
+    // A failed run says it wrote nothing, with no cards.
+    expect(await screen.findByText("This run did not write any files.")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Files produced" })).queryByRole("list")).not.toBeInTheDocument();
   });
 });
 
@@ -385,7 +397,7 @@ describe("Portuguese", () => {
     installBridge(fakeBridge());
     inPt(<ToolsMenu list={ok({ workflows: names })} onPick={vi.fn()} />);
     await user.click(screen.getByRole("button", { name: "Ferramentas" }));
-    expect(await screen.findByRole("menuitem", { name: /Logo Kit.*Reconstrói um logo/ })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitem", { name: /Logo Kit.*SVG vetorial, variações/ })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: /SEO guide/ })).toBeInTheDocument();
   });
 
@@ -409,7 +421,7 @@ describe("Portuguese", () => {
     expect(screen.getByText(/ainda não está|ainda não estão/)).toHaveTextContent(/Abra Mais configurações para corrigir\./);
   });
 
-  it("[spec:app-tools#S13] words the intake destination and the run end in Portuguese", async () => {
+  it("[spec:app-tools#S13] [spec:app-run-center#S60] words the intake destination and the run end in Portuguese", async () => {
     const user = userEvent.setup();
     installBridge(intakeBridge(passing));
     inPt(<ToolIntakeScreen definition={tool()} bound={bound} onBack={vi.fn()} onStarted={vi.fn()} />);

@@ -29,6 +29,7 @@ import { en, ptBR } from '../../src/shared/i18n/projects.js';
 import productNames from '../../src/shared/i18n/productNames.json';
 import { doctorReport, environment, fakeBridge, installBridge, ok, project, workflowDefinition, workflowSnapshot, workflowStep } from '../renderer/support.js';
 import { fillIntake, intakeBridge, ready } from '../renderer/newProjectSupport.js';
+import { RunsShell } from '../renderer/runsSupport.js';
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -187,7 +188,7 @@ describe('the toasts of the new-project flow follow the language [spec:app-inter
     });
     installBridge(bridge);
     // The intake is driven by its English labels, so the language changes once the run is open.
-    const { switchTo } = inLanguage('en', <Projects environment={environment()} />);
+    const { switchTo } = inLanguage('en', <RunsShell environment={environment()} />);
 
     const menu = (await screen.findAllByRole('button', { name: 'New project' })).find((button) => button.getAttribute('aria-haspopup') === 'menu')!;
     await waitFor(() => expect(menu).toBeEnabled());
@@ -199,12 +200,12 @@ describe('the toasts of the new-project flow follow the language [spec:app-inter
     const start = screen.getByRole('button', { name: 'Start' });
     await waitFor(() => expect(start).toBeEnabled());
     await user.click(start);
-    await screen.findByRole('heading', { level: 2, name: 'Bazar' });
+    await screen.findByRole('heading', { level: 2, name: 'Static site' });
 
     switchTo('pt-BR');
     act(() => push({ projectPath: '/work/site', event: { event: 'step', step: 'project', status: 'done', started_at: 1, finished_at: 2, message: null } }));
 
-    await waitFor(() => expect(document.body.textContent).toMatch(/Bazar/));
+    expect(screen.getByRole('heading', { level: 2, name: 'Static site' })).toBeInTheDocument();
     await waitFor(() => expect(listProjects.mock.calls.length).toBeGreaterThanOrEqual(2));
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(screen.queryByText(/did not show up in the list/)).not.toBeInTheDocument();

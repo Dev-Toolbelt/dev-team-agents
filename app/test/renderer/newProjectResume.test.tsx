@@ -6,11 +6,11 @@ import { cleanup, configure, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ResumePicker } from "../../src/renderer/newProject/ResumePicker.js";
-import { RunScreen } from "../../src/renderer/newProject/RunScreen.js";
-import { Projects } from "../../src/renderer/screens/Projects.js";
+
+import { RunsShell } from "./runsSupport.js";
 import type { WorkflowEventMessage, WorkflowRunRow } from "../../src/shared/api.js";
 import { environment, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot, workflowStep } from "./support.js";
-import { fillIntake, intakeBridge, ready, render } from "./newProjectSupport.js";
+import { fillIntake, intakeBridge, ready, render, RunScreen } from "./newProjectSupport.js";
 
 configure({ asyncUtilTimeout: 4000 });
 
@@ -107,11 +107,11 @@ describe("the resume picker", () => {
 });
 
 describe("the run screen's title", () => {
-  it("is the project's name, with the workflow's title under it", () => {
+  it("is the run's name, with the project's name in its facts", () => {
     installBridge(fakeBridge());
     render(<RunScreen snapshot={workflowSnapshot()} definition={workflowDefinition()} projectName="Bazar do Kildim" onBack={vi.fn()} onResumed={vi.fn()} />);
-    expect(screen.getByRole("heading", { level: 2, name: "Bazar do Kildim" })).toBeInTheDocument();
-    expect(screen.getByText("Static site")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Static site" })).toBeInTheDocument();
+    expect(screen.getByText("Project:").closest("div")).toHaveTextContent("Bazar do Kildim");
   });
 });
 
@@ -143,7 +143,7 @@ async function startNamedRun(options: {
     }),
   });
   installBridge(bridge);
-  render(<Projects environment={environment()} />);
+  render(<RunsShell environment={environment()} />);
   const menu = (await screen.findAllByRole("button", { name: "New project" })).find(
     (button) => button.getAttribute("aria-haspopup") === "menu",
   )!;
@@ -156,7 +156,7 @@ async function startNamedRun(options: {
   const start = screen.getByRole("button", { name: "Start" });
   await waitFor(() => expect(start).toBeEnabled());
   await user.click(start);
-  await screen.findByRole("heading", { level: 2, name: options.name });
+  await screen.findByRole("heading", { level: 2, name: "Static site" });
   const finishProjectStep = () =>
     push({
       projectPath: "/work/site",
@@ -179,6 +179,13 @@ const listedSite = {
 };
 
 describe("the name typed at intake", () => {
+  // Before the bind there is no id to keep it under, so the run's Project fact has to show it from memory
+  // (RunsProvider's directory holds listed projects only, so it shows the folder's name today).
+  it("is shown in the run's Project fact before the folder is in the list", async () => {
+    await startNamedRun({ name: "Bazar", lists: [[]], rename: () => Promise.resolve({ ok: true }) });
+    expect(screen.getByText("Project:").closest("div")).toHaveTextContent("Bazar");
+  });
+
   it("says so, and drops the name, when the folder is not in the list after one reload", async () => {
     const { listProjects, renameProject, finishProjectStep } = await startNamedRun({
       name: "Bazar",
@@ -189,7 +196,7 @@ describe("the name typed at intake", () => {
     expect(await screen.findByText(/did not show up in the list/)).toBeInTheDocument();
     expect(listProjects).toHaveBeenCalledTimes(2);
     expect(renameProject).not.toHaveBeenCalled();
-    await screen.findByRole("heading", { level: 2, name: "site" });
+    await screen.findByRole("heading", { level: 2, name: "Static site" });
   });
 
   it("says so, and drops the name, when the save is refused", async () => {
@@ -201,7 +208,7 @@ describe("the name typed at intake", () => {
     finishProjectStep();
     expect(await screen.findByText(/Settings are read-only\./)).toBeInTheDocument();
     expect(renameProject).toHaveBeenCalledTimes(1);
-    await screen.findByRole("heading", { level: 2, name: "site" });
+    await screen.findByRole("heading", { level: 2, name: "Static site" });
   });
 
   it("is saved under the project's id once the run's project step is done", async () => {
@@ -246,7 +253,7 @@ describe("the name typed at intake", () => {
       }),
     });
     installBridge(bridge);
-    render(<Projects environment={environment()} />);
+    render(<RunsShell environment={environment()} />);
 
     const menu = (await screen.findAllByRole("button", { name: "New project" })).find(
       (button) => button.getAttribute("aria-haspopup") === "menu",
@@ -262,8 +269,7 @@ describe("the name typed at intake", () => {
     await waitFor(() => expect(start).toBeEnabled());
     await user.click(start);
 
-    // Before the bind there is no id to keep it under, so the screen shows it from memory.
-    await screen.findByRole("heading", { level: 2, name: "Bazar do Kildim" });
+    await screen.findByRole("heading", { level: 2, name: "Static site" });
     expect(renameProject).not.toHaveBeenCalled();
     push({
       projectPath: "/work/site",
@@ -271,8 +277,6 @@ describe("the name typed at intake", () => {
     });
     await waitFor(() => expect(renameProject).toHaveBeenCalledWith("p-new", "Bazar do Kildim"));
     expect(renameProject).toHaveBeenCalledTimes(1);
-    // Kept on screen through the save: no flash of the folder's name.
-    expect(screen.getByRole("heading", { level: 2, name: "Bazar do Kildim" })).toBeInTheDocument();
   });
 
   it("is never saved for a resumed run, which carries none", async () => {
@@ -317,7 +321,7 @@ describe("the name typed at intake", () => {
         }),
       }),
     );
-    render(<Projects environment={environment()} />);
+    render(<RunsShell environment={environment()} />);
 
     // Open a run the way the picker does, then let the project step finish.
     const menu = (await screen.findAllByRole("button", { name: "New project" })).find(
@@ -327,7 +331,7 @@ describe("the name typed at intake", () => {
     await user.click(menu);
     await user.click(await screen.findByRole("menuitem", { name: "Resume a workflow…" }));
     await user.click(await screen.findByRole("button", { name: "site" }));
-    await screen.findByRole("heading", { level: 2, name: "site" });
+    await screen.findByRole("heading", { level: 2, name: "Static site" });
     push({
       projectPath: "/work/site",
       event: { event: "step", step: "project", status: "done", started_at: 1, finished_at: 2, message: null },
