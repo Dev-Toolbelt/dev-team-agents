@@ -58,11 +58,11 @@
  */
 
 import type { Plugin } from "@opencode-ai/plugin"
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { writeFile, mkdtemp, rm } from "node:fs/promises"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join } from "node:path"
+import { basename, dirname, join, resolve } from "node:path"
 
 // Hook timeout: 5 seconds max. Prevents slow/broken hooks from freezing opencode.
 const HOOK_TIMEOUT_MS = 5000
@@ -125,18 +125,58 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
   // One path for both layouts: a v2 install vendors `scripts/` here and a v3 bind
   // links it here. A project bound before the link replaced the `core` pointer, and
   // not synced since, still has only the pointer — kept as the fallback.
-  const SCRIPTS_HOOKS = `${directory}/.dev-team-agents/scripts/hooks`
-  const CORE_POINTER_HOOKS = `${directory}/.dev-team-agents/core/scripts/hooks`
+  //
+  // A LINKED worktree (its `.git` is a file) LOADS the main checkout's hooks when that one has them
+  // too: a vendored bind commits a copy of `.dev-team-agents/` into every worktree, that copy can be
+  // older than the main one's, and machine-local state already resolves to the main checkout. This is
+  // the same swap the Claude and Codex wrappers make: only the script location moves, the spawn's
+  // `cwd` stays `directory`, so a hook that reads git state still sees the worktree. The main
+  // checkout must own the common git dir (a bare or `--separate-git-dir` layout is not swapped).
+  // Any failure keeps `directory`; the answer, a hit or a miss, is cached for 30 s and then asked again, so a
+  // transient failure is retried and a main checkout that lost its hooks is not trusted for the whole session.
+  const hasHooks = (dir: string): boolean =>
+    existsSync(join(dir, ".dev-team-agents", "scripts", "hooks")) ||
+    existsSync(join(dir, ".dev-team-agents", "core-dir"))
+  const gitOut = (cwd: string, args: string[]): string => {
+    const env = { ...process.env }
+    for (const key of ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]) delete env[key]
+    return execFileSync("git", ["-C", cwd, ...args], {
+      env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 3000,
+    }).trim()
+  }
+  let cachedRoot: string | null = null
+  let cachedAt = 0
+  const root = (): string => {
+    if (cachedRoot !== null && Date.now() - cachedAt < 30000) return cachedRoot
+    let found = directory
+    try {
+      if (statSync(join(directory, ".git")).isFile()) {
+        const common = gitOut(directory, ["rev-parse", "--git-common-dir"])
+        if (common) {
+          const commonReal = realpathSync(resolve(directory, common))
+          const main = dirname(commonReal)
+          if (hasHooks(main) && realpathSync(gitOut(main, ["rev-parse", "--absolute-git-dir"])) === commonReal) found = main
+        }
+      }
+    } catch {
+      found = directory
+    }
+    cachedRoot = found
+    cachedAt = Date.now()
+    return found
+  }
+  const scriptsHooks = (): string => `${root()}/.dev-team-agents/scripts/hooks`
+  const corePointerHooks = (): string => `${root()}/.dev-team-agents/core/scripts/hooks`
   // Looked up on every call, not once at load: the link can vanish mid-session (a `git rebase`
   // onto a commit that still vendored `.dev-team-agents/scripts` deletes it) and come back.
-  const hooksDir = (): string => (existsSync(SCRIPTS_HOOKS) ? SCRIPTS_HOOKS : CORE_POINTER_HOOKS)
+  const hooksDir = (): string => (existsSync(scriptsHooks()) ? scriptsHooks() : corePointerHooks())
 
   // With neither directory present, the `core-dir` pointer names the store, whose
   // `scripts/hooks/lib/self-heal.sh` re-binds the project and runs the dispatcher (from the store
   // when the re-bind cannot restore the link) — the same recovery the Claude and Codex wrappers do.
   const selfHeal = (): string | null => {
     try {
-      const core = readFileSync(join(directory, ".dev-team-agents", "core-dir"), "utf8").trim()
+      const core = readFileSync(join(root(), ".dev-team-agents", "core-dir"), "utf8").trim()
       const current = readFileSync(join(core, "current"), "utf8").trim()
       if (!core || !current) return null
       const heal = join(core, "versions", current, "scripts", "hooks", "lib", "self-heal.sh")
@@ -148,14 +188,16 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
   const bashArgs = (script: string): string[] => {
     if (existsSync(script)) return [script]
     const heal = selfHeal()
-    return heal ? [heal, basename(script)] : [script]
+    // The second argument is the checkout `devteam sync` binds: the main one when the hooks were swapped to it,
+    // while the spawn's `cwd` stays the worktree.
+    return heal ? [heal, basename(script), root()] : [script]
   }
 
   // `exec` has no stdin option (only the sync variants do), so the payload is written to a
   // spawned child; a hook that reads stdin would otherwise wait for it until the timeout.
   // stderr is captured (and capped) because it carries a refusal's reason, and an unread pipe
   // would fill and block the script. The child leads its own process group, so a timeout kills the python children the dispatcher
-  // forked too, not just bash. `cwd` is the project root every hook assumes it runs in; left
+  // forked too, not just bash. `cwd` is the project directory every hook assumes it runs in; left
   // unset, the child inherits whatever directory the opencode process happens to be in.
   const runScript = (script: string, stdin?: string, timeoutMs: number = HOOK_TIMEOUT_MS): Promise<HookResult> =>
     new Promise((resolve, reject) => {
