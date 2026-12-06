@@ -278,20 +278,29 @@ class CompactRoutingTest(unittest.TestCase):
         script = CHECKS.read_text(encoding="utf-8")
         for path in list(self.TEMPLATE_PATHS.values()) + [self.VENDORED_TEMPLATE]:
             with self.subTest(path=path):
-                self.assertIn(path, script)
+                self.assertIn(path.replace("shared/auto-routing", "$1/$2").replace("skills/auto-routing", "skills/$2"),
+                              script)
 
     def test_the_routing_check_lists_every_provider_too(self):
-        cur = next(l for l in CHECKS.read_text(encoding="utf-8").splitlines() if l.startswith("CUR=; for t in"))
+        lines = CHECKS.read_text(encoding="utf-8").splitlines()
+        cur = next(l for l in lines if l.startswith("CUR=; for t in"))
+        self.assertIn("SKILL_CANDIDATES shared auto-routing", cur)
+        fns = [l for l in lines if l.startswith("SKILL_CANDIDATES() {")]
+        self.assertEqual(len(fns), 2, "one copy per block, since blocks may run in separate shells")
+        self.assertEqual(fns[0].split("}")[0], fns[1].split("}")[0])
         for provider, path in self.TEMPLATE_PATHS.items():
             with self.subTest(provider=provider):
-                self.assertIn(path, cur)
-        self.assertIn(self.VENDORED_TEMPLATE, cur)
+                self.assertIn(path.replace("shared/auto-routing", "$1/$2").replace("skills/auto-routing", "skills/$2"),
+                              fns[0])
+        self.assertIn(self.VENDORED_TEMPLATE.replace("shared/auto-routing", "$1/$2"), fns[0])
 
     def _routing_script(self):
         script = "\n".join(l for l in CHECKS.read_text(encoding="utf-8").splitlines()
-                            if l.startswith("CUR=") or ("routing template version" in l and l.startswith("[ "))
+                            if l.startswith("SKILL_CANDIDATES() {") or l.startswith("CUR=") or ("routing template version" in l and l.startswith("[ "))
                             or ("STALE: routing v$v" in l and l.startswith("for f in")))
-        self.assertEqual(script.count("\n"), 2, "the routing check is three shell lines")
+        script = "\n".join(l for i, l in enumerate(script.splitlines())
+                            if not (l.startswith("SKILL_CANDIDATES() {") and i))
+        self.assertEqual(script.count("\n"), 3, "the routing check is the candidate list plus three shell lines")
         return script
 
     def _run_routing_check(self, tmp, template_version, sections, template_path=None, newline="\n"):

@@ -62,7 +62,7 @@ PROVIDER_ROOTS = tuple(p.split("{")[0] for p in SKILL_PATHS.values())
 
 def _skill_file_script():
     lines = CHECKS.read_text(encoding="utf-8").splitlines()
-    keep = [l for l in lines if l.startswith("SKILL_FILE() {") or l.startswith('SKEL="$(SKILL_FILE')
+    keep = [l for l in lines if l.startswith("SKILL_CANDIDATES() {") or l.startswith("SKILL_FILE() {") or l.startswith('SKEL="$(SKILL_FILE')
             or l.startswith('[ -n "$SKEL" ] && echo')]
     return "\n".join(keep)
 
@@ -89,7 +89,9 @@ class VendoredSkillPathsTest(unittest.TestCase):
             target.parent.mkdir(parents=True)
             target.write_text(DOCS_TEMPLATES.read_text(encoding="utf-8"), encoding="utf-8")
         script = _skill_file_script()
-        self.assertEqual(script.count("\n"), 2, "SKILL_FILE, SKEL and the UNKNOWN line")
+        script = "\n".join(l for i, l in enumerate(script.splitlines())
+                            if not (l.startswith("SKILL_CANDIDATES() {") and i))
+        self.assertEqual(script.count("\n"), 3, "SKILL_CANDIDATES, SKILL_FILE, SKEL and the UNKNOWN line")
         out = subprocess.run(["bash", "-eo", "pipefail", "-c", script + '\necho "SKEL=$SKEL"' + extra],
                              cwd=tmp, capture_output=True, text=True, check=False)
         self.assertEqual(out.returncode, 0, out.stderr)

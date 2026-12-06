@@ -12,6 +12,7 @@ projects can both mutate ``registry.json``.
 from __future__ import annotations
 
 import json
+import math
 import os
 import secrets
 import socket
@@ -105,6 +106,22 @@ class Lock:
                 return json.load(handle).get(name)
         except (OSError, ValueError):
             return None
+
+    def holder_age(self):
+        """Read-only: seconds since a live, real holder recorded itself, else ``None``.
+
+        ``None`` when the record is unreadable, the pid is not above 1, the holder is not alive, or the
+        timestamp is not a finite number in the past; changes nothing on disk.
+        """
+        acquired, pid = self._owner_field("acquired_at"), self._owner_field("pid")
+        if type(pid) is not int or pid <= 1 or isinstance(acquired, bool) or not isinstance(acquired, (int, float)):
+            return None
+        if not math.isfinite(acquired):
+            return None
+        age = time.time() - acquired
+        if not math.isfinite(age) or age < 0 or not self._holder_is_alive():
+            return None
+        return age
 
     def _holder_is_alive(self):
         """True when the recorded pid is a live process on this host.
