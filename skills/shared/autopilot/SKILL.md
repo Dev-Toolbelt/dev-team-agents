@@ -11,7 +11,7 @@ An autopilot run executes an approved plan while the user is away. Every would-b
 
 ## When It Applies
 
-A run is active only after `devteam autopilot start` succeeded for this session. `devteam autopilot status --json` is the only answer to "is a run active"; without one, every rule below is off and the attended flow applies as written.
+A run is active only after `devteam autopilot start` succeeded for this session. `devteam autopilot status --json` (its `runs` lists every live run) is the only answer to "is a run active"; without one, every rule below is off and the attended flow applies as written.
 
 **Activation.** Only the user arms a session, in one of two ways:
 
@@ -61,8 +61,8 @@ Runs after plan approval and before `start`, with the user present. Every questi
 | 3 | Authorizations | Not a question of its own: the close's labels carry them (§ When It Applies), and `start` repeats the chosen label's grants as `--allow push` and `--allow draft-pr`. A merge into the base branch, deploy, publish and release are never offered |
 | 4 | Budget | `--until HH:MM` or `--for <hours>`; default 12 h, hard max 24 h |
 | 5 | Environment | The table below, including the server-side controls to confirm before a push label is chosen. A check the user must fix is said in one line each; the agent never changes a permission or repository setting itself |
-| 6 | Isolation | Worktree or branch per `skills/architecture/orchestration/SKILL.md` § Autonomous Sprint Protocol step 1 (a command with its own strategy step keeps it). `start` refuses the base branch, a dirty tree and a second active run in the project |
-| 7 | Close | `AskUserQuestion` with `Autopilot — local commits only`, `Autopilot — push the run branch`, `Autopilot — push the run branch and open a draft PR` and `Run attended`. Descriptions name the end time and what each grants; the recommended one is the label a Run mode question already chose, else local commits only. This answer is the one `start` records |
+| 6 | Isolation | Worktree or branch per `skills/architecture/orchestration/SKILL.md` § Autonomous Sprint Protocol step 1 (a command with its own strategy step keeps it). `start` refuses the base branch, a dirty tree and a branch or worktree another live run holds (§ Parallel runs) |
+| 7 | Close | `AskUserQuestion` with `Autopilot — local commits only`, `Autopilot — push the run branch`, `Autopilot — push the run branch and open a draft PR` and `Run attended`. Descriptions name the end time and what each grants; the recommended one is the label a Run mode question already chose, else local commits only. Labels are written exactly as listed, with no `(Recommended)` suffix; the recommendation goes in the description. This answer is the one `start` records |
 
 **Environment checks:**
 
@@ -78,10 +78,21 @@ Runs after plan approval and before `start`, with the user present. Every questi
 **Start.** On any of the three `Autopilot…` labels of point 7:
 
 ```bash
-devteam autopilot start --plan <file> --command <name> [--branch <b> --worktree <path>]… [--until HH:MM | --for <hours>] [--allow push] [--allow draft-pr] --step "<title>" … --json
+devteam autopilot start --path <absolute worktree path> --plan <file> --command <name> [--branch <b> --worktree <path>]… [--until HH:MM | --for <hours>] [--allow push] [--allow draft-pr] --step "<title>" … --json
 ```
 
-`--allow` repeats exactly what the chosen label grants. `--branch`/`--worktree` pairs name the run branches, the first being the primary; a multi-sprint run passes one pair per sprint's integration branch. One `--step` per implementation step of the plan, in order. On success, announce in one message: run id, end time, branch or worktree, `/devteam:autopilot stop` to stop it and `/devteam:autopilot review <run-id>` to review it. On a refusal (`not_armed`, `ambiguous_arming`, `authorization_not_granted`, base branch, dirty tree, active run) show the reason and ask point 7 again with the fix or `Run attended`; never work around it. `Run attended` continues the command's attended flow with no run.
+`--allow` repeats exactly what the chosen label grants. `--branch`/`--worktree` pairs name the run branches, the first being the primary; a multi-sprint run passes one pair per sprint's integration branch. One `--step` per implementation step of the plan, in order. On success, announce in one message: run id, end time, branch or worktree, `/devteam:autopilot stop` to stop it and `/devteam:autopilot review <run-id>` to review it. On a refusal (`not_armed`, `not_claimed`, `ambiguous_arming`, `authorization_not_granted`, base branch, dirty tree, `run_active`) show the reason and ask point 7 again with the fix or `Run attended`; never work around it. `Run attended` continues the command's attended flow with no run.
+
+---
+
+## Parallel runs
+
+Several runs can be live in one project, one per branch and worktree; a start is refused (`run_active`) only when a live run already holds one of its branches or worktrees.
+
+- **Binding.** `start` takes no `--session`: the guard stamps a claim on the armed session's own `start` shell call, and `start` takes the arming whose fresh claim names its own checkout. Run it as that session's own shell call, naming the run's worktree with an absolute `--path <worktree>` (recommended) or by running it from that directory as the session's cwd: not from a sub-agent, a script or a wrapper, and a `cd`, `pushd` or `env -C` in the same shell line is refused. Every call to `start` or a run-owned verb is one plain command with literal arguments: a `$` or a backtick, `;`, `&&`, `||`, a pipe, a newline, `bash -c`, `eval` or a wrapper such as `env -iC dir` is refused. The guard also refuses a `--run` or `--path` given twice, a `--run` that is not a live run of this project and a `--path` outside this project. Otherwise it is refused with `not_claimed` (also when only one session is armed), or with `ambiguous_arming` when two fresh claims name the same checkout.
+- **Naming the run.** Read `run_id` from the `start` result, then pass `--run <id>` on every later `devteam autopilot` call (`status`, `report`, `step`, `defer`, `note`, `park`, `push`, `merge`, `draft-pr`, `wait`, `end`, `resume`); the re-prime line restates it. Without `--run` a call resolves to the run of the worktree at `--path`, else the only live run, else is refused with `ambiguous_run` (its `details.runs` lists the live ones): pass `--run`.
+- **Ownership.** The guard refuses `wait`, `end`, `step`, `defer`, `note`, `park`, `push`, `merge` and `draft-pr` on a run that belongs to another session, from a sub-agent, and from a payload with no session id. A sub-agent reports in its `## Open Decisions`; the main session records.
+- **Hooks.** Each Stop, re-prime and approval denial applies to the run of its own session, then the run whose worktree contains the call's directory, then the only live run; with none of these it does nothing.
 
 ---
 
@@ -130,6 +141,8 @@ A refusal's `details.reason` decides the next action:
 | `authorization_not_granted` | Class C: the chosen label did not grant it |
 | `base_branch`, `not_run_branch` | Park; never retry with another branch or shape |
 | `no_active_run` | The run has ended: start no further step and go to § Morning Report |
+| `ambiguous_run` | Several runs are live: repeat the call with `--run <id>` (§ Parallel runs) |
+| `run_active` | Another live run holds the branch or worktree: use a separate worktree or branch, or park |
 
 ---
 
@@ -169,7 +182,7 @@ devteam autopilot park <step> --entry <D-id> --blocks <dependent-step>… --json
 
 ## Progress and Checkpoints
 
-Per step, in order:
+Per step, in order (every call carries `--run <id>`, § Parallel runs):
 
 1. `devteam autopilot step <id> --status running`
 2. Delegate per the orchestration skill: spawn prompt contract, `WORKTREE_PATH` and `BRANCH`, the `PLAN_APPROVED:` line, and the pre-flight sweep answers
@@ -180,7 +193,7 @@ Per step, in order:
 7. The orchestration § Progress Visibility line
 
 - **Resume.** After compaction or a resumed session, the session-start hint names the run: read `devteam autopilot status --json` and continue from the first step that is neither `done` nor `parked`. Never redo a `done` step.
-- **Waiting.** Before ending a turn while a spawned agent has not returned, schedule the wakeup per orchestration § Spawn Integrity check 5 and run `devteam autopilot wait` as the last tool call of the turn, right before ending it from the main session only (the guard refuses it to another session and to a sub-agent). It records a one-shot signal, valid for five minutes, that lets the next Stop end; it is consumed by that Stop and counted on the run. Without it, the Stop hook continues the turn. Run it only while an agent or a wakeup is pending. The older last-line markers (`[//]: # (autopilot: waiting)`, `<!-- autopilot: waiting -->`) are still accepted but need no writing; some chats show them as text.
+- **Waiting.** Before ending a turn while a spawned agent has not returned, schedule the wakeup per orchestration § Spawn Integrity check 5 and run `devteam autopilot wait --run <id>` as the last tool call of the turn, right before ending it from the main session only (the guard refuses it to another session and to a sub-agent). It records a one-shot signal, valid for five minutes, that lets the next Stop end; it is consumed by that Stop and counted on the run. Without it, the Stop hook continues the turn. Run it only while an agent or a wakeup is pending. The older last-line markers (`[//]: # (autopilot: waiting)`, `<!-- autopilot: waiting -->`) are still accepted but need no writing; some chats show them as text.
 
 ---
 
@@ -198,7 +211,7 @@ Per step, in order:
 - **Caps** live in the record (`caps`): continuations, no-progress stops, hard max. The Stop hook enforces them and ends the run itself on the budget, the hard max and a stall. The agent never raises a cap.
 - **Budget check.** Read `status` before each step; past `until`, end with `budget-exhausted`.
 - **Pause.** A prompt the user types during the run sets it `paused-by-user`. From then on the session is attended: questions are asked again with `AskUserQuestion`, and open entries stay in the log for the review.
-- **Stop.** `/devteam:autopilot stop` runs `devteam autopilot end --reason stopped` first; the morning report follows, rendered from the ended record (§ Morning Report).
+- **Stop.** `/devteam:autopilot stop` ends the run of the session it was typed in: `devteam autopilot end --run <id> --reason stopped` first; the morning report follows, rendered from the ended record (§ Morning Report).
 - **Push and draft PR.** After the last step, `devteam autopilot push` when `push` is granted, then `devteam autopilot draft-pr` when `draft-pr` is, once per run branch with `--branch` (§ Remote Actions).
 
 ---
@@ -228,7 +241,7 @@ The report renders from the record, not the session, so it can come after `end`.
 
 ## Review
 
-`/devteam:autopilot review [run]` is attended and needs no active run. Without a run id, take the latest from `devteam autopilot list --json`.
+`/devteam:autopilot review [run]` is attended and needs no active run. Without a run id, take the latest from `devteam autopilot list --json`; with several live runs, ask which with `AskUserQuestion`.
 
 1. `devteam autopilot show <run-id> --json`. Walk the entries with status `open` or `later`: class C first, then B from `low` to `high` confidence, then A.
 2. Ask in batches of up to 4 entries per `AskUserQuestion` call, one question per entry carrying its D-id, question, what was taken and its confidence. Options: `Accept`, `Revert`, `Decide later`, and `Other` to change it (free text). A parked entry offers its logged options instead of `Accept` and `Revert`.

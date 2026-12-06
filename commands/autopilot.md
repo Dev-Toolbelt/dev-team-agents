@@ -40,7 +40,7 @@ Read the first word of $ARGUMENTS:
    - a task, or nothing approved yet: run the PLAN GATE below, attended, on the task — with an empty task, ask what to run and stop until the user answers.
 
    Plan approval is always attended; it is never part of a run. Autopilot § Pre-flight point 1 covers a plan approved only in chat.
-2. **Existing run.** `devteam autopilot status --json`. A run `active` → say so with its run id and `/devteam:autopilot stop`, and stop. A run `paused-by-user` → ask **Autopilot — resume it** (recommended, § Resume) / **End it first** (§ Stop, then continue here) / **Cancel**.
+2. **Existing run.** `devteam autopilot status --json`; other live runs in `runs` never block a start (autopilot § Parallel runs). A run `active` on this branch or worktree → say so with its run id and `/devteam:autopilot stop`, and stop. A run `paused-by-user` on it → ask **Autopilot — resume it** (recommended, § Resume) / **End it first** (§ Stop, then continue here) / **Cancel**.
 3. **Pre-flight.** Autopilot § Pre-flight, every point, attended. A budget flag in the arguments answers point 4 without asking. This command has no strategy step of its own, so point 6 isolates the run and every spawn of it carries that `WORKTREE_PATH` and `BRANCH`.
 4. **An `Autopilot…` label of point 7** → from the run's worktree, with `--allow` exactly as the label grants (autopilot § When It Applies):
 
@@ -48,37 +48,37 @@ Read the first word of $ARGUMENTS:
    devteam autopilot start --path <worktree> --plan <plan file> --command autopilot [--until HH:MM | --for <hours>] [--allow push] [--allow draft-pr] --step "<title>" … --json
    ```
 
-   One `--step` per row of the plan's Steps table, in order. Announce the run per autopilot § Pre-flight → Start.
+   One `--step` per row of the plan's Steps table, in order. Run it as this session's own shell call as one plain command with literal arguments, naming the worktree with an absolute `--path` (or running from that directory), never after a `cd` in the same call (autopilot § Parallel runs), keep the `run_id` it returns and pass `--run <run_id>` on every later call. Announce the run per autopilot § Pre-flight → Start.
 5. **Execute** the plan as the run's orchestrator: steps in plan order, a `Par.` group spawned in parallel, each step wrapped in autopilot § Progress and Checkpoints; every interruption through § Decision Policy and § Interruption Handling, parked work through § Park, the budget through § Budget and End, and the end through § Morning Report. Each spawn prompt carries `WORKTREE_PATH=<path>`, `BRANCH=<branch>`, `PLAN_APPROVED: <plan file>`, the pre-flight sweep answers, the step's own scope, and: "Before raising any question, apply interaction-patterns § Documented Answer First and report its `Assumptions` and `Answered from` lists; return what still needs a decision as `## Open Decisions` (§ Sub-agent Question Relay). Commit your work on BRANCH."
 6. **`Run attended`** → execute the same plan attended, with no run: the same spawns, questions asked with `AskUserQuestion`, then the consolidated summary, the **Review Next-Step Gate** and, when UI changed, the **Visual Check Gate** from the interaction-patterns skill.
 
 ## Resume
 
-`devteam autopilot status --json` names the paused run. Then:
+`devteam autopilot status --json` names the paused run (several: ask which with `AskUserQuestion`). Then:
 
 ```bash
-devteam autopilot resume --path <run worktree> [--until HH:MM | --for <hours>] --json
+devteam autopilot resume --path <run worktree> --run <run-id> [--until HH:MM | --for <hours>] --json
 ```
 
 `no_paused_run` → show `status` and stop. `not_armed` (resuming needs the user's typed `/devteam:autopilot resume` or a chosen `Autopilot — resume it`, autopilot § When It Applies) → ask **Autopilot — resume it** / **Cancel**, and run it again on the first. On success, announce the run id and its new end time in one line, then continue § Start point 5 from the first step that is neither `done` nor `parked` (autopilot § Progress and Checkpoints → Resume). Never redo a `done` step.
 
 ## Review
 
-Autopilot § Review, attended, with the run id from the arguments or, without one, the latest run. It needs no active run.
+Autopilot § Review, attended, with the run id from the arguments or, without one, the latest run; with several live runs and no id, ask which with `AskUserQuestion`. It needs no active run.
 
 ## Stop
 
-`devteam autopilot status --json`. No run → say there is no active or paused run and stop. Otherwise, per autopilot § Budget and End → Stop:
+`devteam autopilot status --json`. No run → say there is no active or paused run and stop. Typed `stop` ends the run of the session it was typed in (the `runs` entry whose `session_id` is this session's); when it owns several, or when only another session's runs are live, ask which with `AskUserQuestion`. Per autopilot § Budget and End → Stop:
 
 ```bash
-devteam autopilot end --path <run worktree> --reason stopped --json
+devteam autopilot end --path <run worktree> --run <run-id> --reason stopped --json
 ```
 
 Then autopilot § Morning Report for that run id (the run already ended, so its closing `end` is skipped). An agent still running finishes its current work; nothing new is spawned.
 
 ## Status
 
-`devteam autopilot status --json`, and print the `devteam autopilot report <run-id>` Markdown verbatim when a run exists. Then:
+`devteam autopilot status --json`, and print the `devteam autopilot report <run-id>` Markdown verbatim for each live run (several: ask which first). Then:
 
 | State | Next action |
 |---|---|
