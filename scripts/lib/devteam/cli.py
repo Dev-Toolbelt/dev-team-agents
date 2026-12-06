@@ -1244,6 +1244,12 @@ def _autopilot_root(args):
     return project.resolve_root(getattr(args, "path", None))
 
 
+def _autopilot_scope(args):
+    """``run_id`` (``--run``) and ``where`` (``--path``, else the current directory) of an agent verb: what the
+    resolver picks the run from."""
+    return {"run_id": getattr(args, "run", None), "where": getattr(args, "path", None) or os.getcwd()}
+
+
 def _autopilot_hook_root(args):
     given = getattr(args, "project_root", None) or getattr(args, "path", None)
     try:
@@ -1301,13 +1307,14 @@ def cmd_autopilot_start(args, emitter):
 
 
 def cmd_autopilot_resume(args, emitter):
-    result = autopilot.resume(_autopilot_root(args), until=args.until, hours=args.hours)
+    result = autopilot.resume(_autopilot_root(args), until=args.until, hours=args.hours, **_autopilot_scope(args))
     return result, "resumed {}".format(_run_line(result["run"]))
 
 
 def cmd_autopilot_status(args, emitter):
-    result = autopilot.status(_autopilot_root(args))
-    return result, _run_line(result["run"])
+    result = autopilot.status(_autopilot_root(args), **_autopilot_scope(args))
+    lines = [_run_line(r) for r in result["runs"]]
+    return result, "\n".join(lines) if len(lines) > 1 else _run_line(result["run"])
 
 
 def cmd_autopilot_defer(args, emitter):
@@ -1319,32 +1326,34 @@ def cmd_autopilot_defer(args, emitter):
         return result, "logged as {}".format(result["id"]) if result.get("id") else "nothing logged"
     if not args.kind:
         raise UsageError("--kind is required", hint="One of: {}.".format(", ".join(autopilot.KINDS)))
-    result = autopilot.defer(_autopilot_root(args), args.kind, _autopilot_fields(args))
+    result = autopilot.defer(_autopilot_root(args), args.kind, _autopilot_fields(args), **_autopilot_scope(args))
     return result, _entry_line(result["entry"])
 
 
 def cmd_autopilot_note(args, emitter):
-    result = autopilot.note(_autopilot_root(args), args.entry, _autopilot_fields(args))
+    result = autopilot.note(_autopilot_root(args), args.entry, _autopilot_fields(args), **_autopilot_scope(args))
     return result, _entry_line(result["entry"])
 
 
 def cmd_autopilot_step(args, emitter):
-    result = autopilot.set_step(_autopilot_root(args), args.step_id, args.status, commits=args.commit or ())
+    result = autopilot.set_step(_autopilot_root(args), args.step_id, args.status, commits=args.commit or (),
+                                **_autopilot_scope(args))
     return result, _run_line(result["run"])
 
 
 def cmd_autopilot_park(args, emitter):
-    result = autopilot.park(_autopilot_root(args), args.step_id, args.entry, blocks=args.blocks or ())
+    result = autopilot.park(_autopilot_root(args), args.step_id, args.entry, blocks=args.blocks or (),
+                            **_autopilot_scope(args))
     return result, _run_line(result["run"])
 
 
 def cmd_autopilot_end(args, emitter):
-    result = autopilot.end(_autopilot_root(args), reason=args.reason)
+    result = autopilot.end(_autopilot_root(args), reason=args.reason, **_autopilot_scope(args))
     return result, "ended {}: {}".format(_run_line(result["run"]), result["run"]["end_reason"])
 
 
 def cmd_autopilot_wait(args, emitter):
-    result = autopilot.request_wait(_autopilot_root(args), session=args.session)
+    result = autopilot.request_wait(_autopilot_root(args), session=args.session, **_autopilot_scope(args))
     return result, "waiting signal recorded for {}".format(result["run"]["run_id"])
 
 
@@ -1360,27 +1369,29 @@ def cmd_autopilot_prime(args, emitter):
     try:
         result = autopilot.prime(_autopilot_hook_root(args), _hook_payload())
     except Exception:  # noqa: BLE001
-        result = {"active": False, "lines": []}
+        result = {"active": False, "lines": [], "run_id": None}
     return result, "\n".join(result.get("lines") or []) or "no active run"
 
 
 def cmd_autopilot_push(args, emitter):
-    result = autopilot.push(_autopilot_root(args), branch=args.branch)
+    result = autopilot.push(_autopilot_root(args), branch=args.branch, **_autopilot_scope(args))
     return result, "pushed {} to {}".format(result["pushed"]["refspec"], result["pushed"]["remote"])
 
 
 def cmd_autopilot_merge(args, emitter):
-    result = autopilot.merge(_autopilot_root(args), args.source, branch=args.branch)
+    result = autopilot.merge(_autopilot_root(args), args.source, branch=args.branch, **_autopilot_scope(args))
     return result, "merged {} into {}".format(result["merged"]["source"], result["merged"]["into"])
 
 
 def cmd_autopilot_draft_pr(args, emitter):
-    result = autopilot.draft_pr(_autopilot_root(args), title=args.title, body=args.body, branch=args.branch)
+    result = autopilot.draft_pr(_autopilot_root(args), title=args.title, body=args.body, branch=args.branch,
+                                **_autopilot_scope(args))
     return result, "opened a draft PR {}".format(result["pr"]["url"]).rstrip()
 
 
 def cmd_autopilot_report(args, emitter):
-    result = autopilot.report(_autopilot_root(args), args.run_id)
+    scope = _autopilot_scope(args)
+    result = autopilot.report(_autopilot_root(args), args.run_id or scope["run_id"], where=scope["where"])
     body = {"run": result["run"], "summary": result["summary"]}
     return body, lambda: autopilot.render_report(result)
 
@@ -2700,6 +2711,10 @@ def build_parser():
         if hook:
             parser.add_argument("--project-root", metavar="DIR", help="the project, as the hooks pass it")
 
+    def autopilot_run(parser):
+        parser.add_argument("--run", metavar="RUN", help="the run to act on (default: the run of the worktree at "
+                                                         "--path, else the only live run; several live: refused)")
+
     def autopilot_fields(parser):
         parser.add_argument("--class", dest="klass", choices=autopilot.CLASSES, help="decision class A, B or C")
         parser.add_argument("--option", action="append", help="an option the question offered (repeatable)")
@@ -2740,14 +2755,17 @@ def build_parser():
     ap_start.set_defaults(func=cmd_autopilot_start)
     ap_resume = ap_leaf("resume", help="resume the run the user paused (needs a fresh arming from the user)")
     autopilot_path(ap_resume)
+    autopilot_run(ap_resume)
     ap_resume.add_argument("--until", metavar="HH:MM", help="stop at this local time (default: keep the run's deadline)")
     ap_resume.add_argument("--for", dest="hours", type=float, metavar="HOURS", help="a new budget in hours from now (within the 24 h hard maximum of the run)")
     ap_resume.set_defaults(func=cmd_autopilot_resume)
     ap_status = ap_leaf("status", help="the active or paused run, else null")
     autopilot_path(ap_status)
+    autopilot_run(ap_status)
     ap_status.set_defaults(func=cmd_autopilot_status)
     ap_defer = ap_leaf("defer", help="log a would-be interruption (agent form, or hook-only with --from-hook)")
     autopilot_path(ap_defer, hook=True)
+    autopilot_run(ap_defer)
     ap_defer.add_argument("--from-hook", action="store_true", help="hook-only: read a question or permission payload from stdin")
     ap_defer.add_argument("--kind", choices=autopilot.KINDS)
     ap_defer.add_argument("--question", help="what would have been asked")
@@ -2755,28 +2773,33 @@ def build_parser():
     ap_defer.set_defaults(func=cmd_autopilot_defer)
     ap_note = ap_leaf("note", help="enrich an entry of the current run")
     autopilot_path(ap_note)
+    autopilot_run(ap_note)
     ap_note.add_argument("entry", metavar="D-ID")
     ap_note.add_argument("--question", help="replace the entry's question text")
     autopilot_fields(ap_note)
     ap_note.set_defaults(func=cmd_autopilot_note)
     ap_step = ap_leaf("step", help="set a step's status and record its commits")
     autopilot_path(ap_step)
+    autopilot_run(ap_step)
     ap_step.add_argument("step_id", metavar="STEP")
     ap_step.add_argument("--status", required=True, choices=autopilot.STEP_STATUSES)
     ap_step.add_argument("--commit", action="append", help="a commit of the step (repeatable)")
     ap_step.set_defaults(func=cmd_autopilot_step)
     ap_park = ap_leaf("park", help="park a step and its dependents on a logged entry")
     autopilot_path(ap_park)
+    autopilot_run(ap_park)
     ap_park.add_argument("step_id", metavar="STEP")
     ap_park.add_argument("--entry", required=True, metavar="D-ID")
     ap_park.add_argument("--blocks", action="append", metavar="STEP", help="a dependent step to park too (repeatable)")
     ap_park.set_defaults(func=cmd_autopilot_park)
     ap_end = ap_leaf("end", help="end the run and queue the finished notification")
     autopilot_path(ap_end)
+    autopilot_run(ap_end)
     ap_end.add_argument("--reason", default="done", choices=autopilot.END_REASONS)
     ap_end.set_defaults(func=cmd_autopilot_end)
     ap_wait = ap_leaf("wait", help="signal that this turn ends because it waits on a background agent or a wakeup")
     autopilot_path(ap_wait)
+    autopilot_run(ap_wait)
     ap_wait.add_argument("--session", metavar="ID", help="refuse unless this is the run's session id")
     ap_wait.set_defaults(func=cmd_autopilot_wait)
     ap_stop = ap_leaf("stop-check", help="hook-only: whether a Stop becomes continue")
@@ -2787,22 +2810,26 @@ def build_parser():
     ap_prime.set_defaults(func=cmd_autopilot_prime)
     ap_push = ap_leaf("push", help="push the run branch, and only it, to its remote (needs the push authorization)")
     autopilot_path(ap_push)
+    autopilot_run(ap_push)
     ap_push.add_argument("--branch", metavar="BRANCH", help="the run branch to push (default: the primary one)")
     ap_push.set_defaults(func=cmd_autopilot_push)
     ap_merge = ap_leaf("merge", help="merge a branch into the run branch checked out at --path; never the base")
     autopilot_path(ap_merge)
+    autopilot_run(ap_merge)
     ap_merge.add_argument("source", metavar="BRANCH", help="the branch to merge into the run branch")
     ap_merge.add_argument("--branch", metavar="BRANCH",
                           help="the run branch to merge into (default: the one checked out at --path, else the primary one)")
     ap_merge.set_defaults(func=cmd_autopilot_merge)
     ap_draft = ap_leaf("draft-pr", help="open a draft PR of the run branch against its base (needs the draft-pr authorization)")
     autopilot_path(ap_draft)
+    autopilot_run(ap_draft)
     ap_draft.add_argument("--title", help="the PR title (default: gh --fill from the commits)")
     ap_draft.add_argument("--body", help="the PR body, with --title")
     ap_draft.add_argument("--branch", metavar="BRANCH", help="the run branch to open the PR of (default: the primary one)")
     ap_draft.set_defaults(func=cmd_autopilot_draft_pr)
     ap_report = ap_leaf("report", help="the morning report of a run (Markdown, or the JSON summary)")
     autopilot_path(ap_report)
+    autopilot_run(ap_report)
     ap_report.add_argument("run_id", nargs="?", metavar="RUN")
     ap_report.set_defaults(func=cmd_autopilot_report)
     ap_list = ap_leaf("list", help="the project's runs, newest first")
