@@ -2329,6 +2329,10 @@ export interface QueuedNotification {
   /** Epoch seconds; 0 = never expires. */
   readonly expiresAt: number;
   readonly seen: boolean;
+  /** The autopilot run a `autopilot.finished` notification reports; absent on every other code. */
+  readonly runId?: string;
+  /** The branch of that run; absent on every other code. */
+  readonly branch?: string;
 }
 
 export interface AppNotification extends QueuedNotification {

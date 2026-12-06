@@ -2704,6 +2704,8 @@ export function asNotification(raw: unknown): QueuedNotification | string {
     sessionId: typeof raw['session_id'] === 'string' ? raw['session_id'] : '',
     expiresAt: typeof raw['expires_at'] === 'number' ? raw['expires_at'] : 0,
     seen: raw['seen'] === true,
+    ...(typeof raw['run_id'] === 'string' ? { runId: raw['run_id'] } : {}),
+    ...(typeof raw['branch'] === 'string' ? { branch: raw['branch'] } : {}),
   };
 }
 
