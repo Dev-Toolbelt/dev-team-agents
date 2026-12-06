@@ -45,6 +45,10 @@ class InstructionCase(StoreTestCase):
     def configure(self, provs, values=None):
         return setup.configure(self.root, provs, values or dict(STATIC_SITE))
 
+    def put(self, rel, text):
+        """Write ``text`` byte-for-byte: ``write_text`` would turn each newline into CRLF on Windows."""
+        (self.root / rel).write_bytes(text.encode("utf-8"))
+
     def text(self, rel):
         return (self.root / rel).read_bytes().decode("utf-8")
 
@@ -118,7 +122,7 @@ class IdempotencyTest(InstructionCase):
 class ExistingContentTest(InstructionCase):
     def test_an_edited_section_is_kept_and_the_blocks_are_still_added(self):
         edited = "# Mine\n\n## dev-team-agents\n<!-- devteam:routing v3 -->\nPROJECT_TYPE: legacy\n"
-        (self.root / "CLAUDE.md").write_text(edited)
+        self.put("CLAUDE.md", edited)
         result = self.configure(["claude"])
         self.assertEqual(result["written"], [{"path": "CLAUDE.md", "blocks": [PRE, COMMIT]}])
         text = self.text("CLAUDE.md")
@@ -128,21 +132,21 @@ class ExistingContentTest(InstructionCase):
     def test_existing_block_markers_are_not_duplicated(self):
         self.configure(["claude"])
         text = self.text("CLAUDE.md")
-        (self.root / "CLAUDE.md").write_text(text.replace(setup.block_marker(COMMIT), "x") + "\n" + setup.block_marker(COMMIT) + "\n")
+        self.put("CLAUDE.md", text.replace(setup.block_marker(COMMIT), "x") + "\n" + setup.block_marker(COMMIT) + "\n")
         before = self.text("CLAUDE.md")
         result = self.configure(["claude"])
         self.assertEqual(result["written"], [])
         self.assertEqual(self.text("CLAUDE.md"), before)
 
     def test_a_heading_inside_a_code_fence_does_not_count(self):
-        (self.root / "AGENTS.md").write_text("# Doc\n\n```markdown\n## dev-team-agents\n```\n")
+        self.put("AGENTS.md", "# Doc\n\n```markdown\n## dev-team-agents\n```\n")
         result = self.configure(["codex"])
         self.assertEqual(result["written"], [{"path": "AGENTS.md", "blocks": [ROUTING]}])
         self.assertEqual(self.text("AGENTS.md").count("\n## dev-team-agents\n"), 2)
 
     def test_a_plugin_block_is_untouched_and_the_section_follows_it(self):
         plugin = "{}\n## Sample\n\nUse the index.\n{}\n".format(pi.start_marker("x"), pi.end_marker("x"))
-        (self.root / "AGENTS.md").write_text(plugin)
+        self.put("AGENTS.md", plugin)
         result = self.configure(["opencode"])
         self.assertEqual(result["problems"], [])
         text = self.text("AGENTS.md")
@@ -166,7 +170,7 @@ class InvalidValuesTest(InstructionCase):
 
 class LinkTest(InstructionCase):
     def test_a_link_inside_the_project_writes_one_section_to_the_target(self):
-        (self.root / "AGENTS.md").write_text("# Mine\n")
+        self.put("AGENTS.md", "# Mine\n")
         os.symlink("AGENTS.md", str(self.root / "CLAUDE.md"))
         result = self.configure(list(providers.ALL_PROVIDERS))
         self.assertEqual(result["problems"], [])

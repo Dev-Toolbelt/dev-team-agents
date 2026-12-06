@@ -264,8 +264,9 @@ BEGIN { FS = "\t" }
 END { exit !found }'
 
 # Rule 3 matcher: token patterns from repository content, matched in awk (ERE, no
-# bash matcher). A version placeholder <N> becomes ".*"; the rest is escaped and
-# the pattern must keep at least 3 literal characters besides .md.
+# bash matcher). A version placeholder <N> matches any run of characters; the literal
+# segments are compared with index/substr (no regex escaping, so every awk agrees)
+# and the pattern must keep at least 3 literal characters besides .md.
 # shellcheck disable=SC2016
 RULE3_AWK='
 {
@@ -275,10 +276,19 @@ RULE3_AWK='
     gsub(/<[A-Za-z]+>/, "", lit)
     sub(/\.md$/, "", lit)
     if (length(lit) < 3) next
-    gsub(/<[A-Za-z]+>/, "\001", t)
-    gsub(/[][.^$\\+(){}|*?]/, "\\\\&", t)
-    gsub(/\001/, ".*", t)
-    if (base ~ ("^" t "$")) { found = 1 }
+    n = split(t, seg, /<[A-Za-z]+>/)
+    if (n == 1) { if (base == t) found = 1; next }
+    if (substr(base, 1, length(seg[1])) != seg[1]) next
+    rest = substr(base, length(seg[1]) + 1)
+    ok = 1
+    for (i = 2; i < n && ok; i++) {
+        if (seg[i] == "") continue
+        at = index(rest, seg[i])
+        if (at == 0) ok = 0
+        else rest = substr(rest, at + length(seg[i]))
+    }
+    if (!ok || length(rest) < length(seg[n])) next
+    if (seg[n] == "" || substr(rest, length(rest) - length(seg[n]) + 1) == seg[n]) found = 1
 }
 END { exit !found }'
 

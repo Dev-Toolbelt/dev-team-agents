@@ -62,6 +62,9 @@ class CanonicalFactsTest(unittest.TestCase):
             "gptbot-controls-chatgpt-search": "Blocking GPTBot removes the site from ChatGPT search results.",
             "og-description-160": "Keep og:description under 160 characters.",
             "autonomous-natural-language-trigger": "When the user signals fully autonomous execution, skip the quiz.",
+            "archive-next-free-number": "The archive takes the next free number N, as v<N> says.",
+            "layout-preview-capture-never": "Never capture the running app for a preview.",
+            "layout-preview-note-under-preview": "Add a note said under the preview.",
             "favorites-guarantee-ranking": "Adding the Google favorites button boosts rankings in AI Overviews.",
         }
         ids = {f["id"] for f in json.loads(CONFIG.read_text(encoding="utf-8"))["facts"]}

@@ -455,6 +455,13 @@ class ResumeTest(Standalone):
 class ExportWrittenTest(Standalone):
     def setUp(self):
         super().setUp()
+        from devteam import project_step
+
+        #: The real scanner is exercised in test_project_step; CI does not install it.
+        seams = mock.patch.multiple(project_step.SEAMS, gitleaks=lambda: "/bin/gitleaks",
+                                    scan=lambda binary, path, workdir: False)
+        seams.start()
+        self.addCleanup(seams.stop)
         self.run_standalone()
         self.folder = Path(self.events[0]["path"])
         self.out = self.tmp / "out"

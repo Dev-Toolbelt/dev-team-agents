@@ -1892,7 +1892,10 @@ class LinkedProtectedPathTest(StoreTestCase):
         good = before["CLAUDE.md"]
         name = "AGENTS.md|" + good.rpartition("|")[2]
         (outside / "evil.md").write_text("evil")
-        (root / name).symlink_to(outside / "evil.md")
+        try:
+            (root / name).symlink_to(outside / "evil.md")
+        except OSError:
+            self.skipTest("file system refuses a name with a pipe")
         (root / "CLAUDE.md").unlink()
         (root / "CLAUDE.md").symlink_to(name)
         after = workflow.snapshot_protected(root)
@@ -1988,7 +1991,10 @@ class LinkedProtectedPathTest(StoreTestCase):
         (root / "CLAUDE.md").symlink_to("b.md")
         self.assertEqual(workflow.changed_protected(baseline, workflow.snapshot_protected(root)), ["CLAUDE.md"])
         forged = "a.md|sha256:" + "0" * 64
-        (root / forged).write_text("evil")
+        try:
+            (root / forged).write_text("evil")
+        except OSError:
+            self.skipTest("file system refuses a name with a pipe")
         (root / "CLAUDE.md").unlink()
         (root / "CLAUDE.md").symlink_to(forged)
         self.assertEqual(workflow.changed_protected(baseline, workflow.snapshot_protected(root)), ["CLAUDE.md"])
@@ -2313,7 +2319,7 @@ class ExportTest(KitFixture):
         self.assertTrue(workflow._exportable_name("logo-principal.svg"))
 
     def test_names_that_collide_after_case_folding_fail_the_export(self):
-        (self.kit_dir / "sub" / "Deep.png").write_bytes(b"x")
+        (self.kit_dir / "sub" / "Deep.png").write_bytes(PNG)
         if not (self.kit_dir / "sub" / "deep.png").exists() or len(os.listdir(str(self.kit_dir / "sub"))) < 2:
             self.skipTest("case-insensitive file system")
         to = self.dest()
@@ -2323,8 +2329,8 @@ class ExportTest(KitFixture):
 
     def test_names_that_collide_after_nfc_fail_the_export(self):
         try:
-            (self.kit_dir / "caf\u00e9.png").write_bytes(b"1")
-            (self.kit_dir / "cafe\u0301.png").write_bytes(b"2")
+            (self.kit_dir / "caf\u00e9.png").write_bytes(PNG + b"1")
+            (self.kit_dir / "cafe\u0301.png").write_bytes(PNG + b"2")
         except OSError:
             self.skipTest("file system refuses the names")
         if len([n for n in os.listdir(str(self.kit_dir)) if n.startswith("caf")]) < 2:
