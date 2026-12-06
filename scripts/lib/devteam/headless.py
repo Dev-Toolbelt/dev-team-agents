@@ -89,6 +89,8 @@ _CLOUD_ENV = (
 )
 #: Set in the child of every provider: the Unattended Run rule needs this and the marker.
 UNATTENDED_ENV = "DEVTEAM_UNATTENDED_RUN"
+#: Read by `devteam workflow run` and removed from the provider child's environment.
+RUN_ENV = ("DEVTEAM_RUN_LABEL", "DEVTEAM_RUN_ORIGIN")
 
 
 def _load():
@@ -353,6 +355,9 @@ def child_env(entry=None):
         if name.upper() in _ENV_NAMES or name.startswith(tuple(prefixes)):
             env[name] = value
     env.update((entry or {}).get("env") or {})
+    # The run's own label and origin are the CLI's input, never the provider's (ADR-0094).
+    for name in RUN_ENV:
+        env.pop(name, None)
     env[UNATTENDED_ENV] = "1"
     return env
 

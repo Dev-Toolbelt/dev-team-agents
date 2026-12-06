@@ -636,6 +636,9 @@ def locks_dir():
 #: `autopilot-runs/` holds the runs of `devteam autopilot` (ADR-0089): a run record and a decisions
 #: log per run, plus the short-lived armings of the sessions that asked for one. A run names a
 #: session, a worktree and a deadline of this host, so none of it travels.
+#:
+#: `run-history.jsonl` indexes every workflow or tool run on this machine and `workflow-runs/` keeps one
+#: record per finished run (ADR-0094): folder paths, providers and project ids of this host.
 MACHINE_LOCAL_RECORDS = (
     "state.json",
     "bind-manifest.json",
@@ -699,6 +702,14 @@ MACHINE_LOCAL_RECORDS = (
     # about this host (a session id, a worktree path, a deadline), and the log is written only by
     # the CLI; no committed Markdown copy of it exists.
     "autopilot-runs",
+    # The index of every workflow or tool run on THIS machine (ADR-0094): append-only JSON Lines at
+    # `data/machines/<machine-id>/run-history.jsonl`, one `start` and one `end` line per run. A run
+    # is a fact about this host (a folder path, a provider, a project id), so nothing here is portable.
+    "run-history.jsonl",
+    # The kept record of each finished run (ADR-0094): `workflow-runs/<run_id>.json` beside `workflow-run.json`
+    # and `tool-runs/`, the schema of the live record, never deleted or rotated. A directory, so
+    # everything under it is machine-local.
+    "workflow-runs",
 )
 
 #: Records that belong to the **project**, not to the user's personal memory:

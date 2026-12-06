@@ -47,7 +47,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from . import bind as bind_module
-from . import console, jsonio, lock, paths, project
+from . import console, jsonio, lock, paths, project, run_history
 from .errors import ConflictError, DevteamError, UsageError
 
 _LIB = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -671,6 +671,8 @@ class StopFlag:
     def __init__(self):
         self._event = threading.Event()
         self.reason = None
+        #: ``cancel`` or ``app-quit``: the last valid stop line read from stdin (ADR-0094), else ``None``.
+        self.stop_cause = None
 
     def set(self, reason):
         if self.reason is None:
@@ -694,10 +696,28 @@ def _stdin_watchable():
         return False
 
 
+STOP_LINE_MAX = 16
+_STOP_READ = STOP_LINE_MAX + 48
+
+
 def _watch_stdin(stop):
+    """Read stdin line by line: a stop line sets the cause, closing stdin stops the run (ADR-0094)."""
+    discarding = False
     try:
-        while sys.stdin.read(4096):
-            pass
+        while True:
+            line = sys.stdin.readline(_STOP_READ)
+            if not line:
+                break
+            complete = line.endswith("\n")
+            if discarding:
+                discarding = not complete
+                continue
+            if not complete and len(line) >= _STOP_READ:
+                discarding = True
+                continue
+            text = line.strip()
+            if text.isascii() and len(text) <= STOP_LINE_MAX and text in run_history.STOP_CAUSES:
+                stop.stop_cause = text
     except (OSError, ValueError):
         pass
     stop.set("stdin-closed")
@@ -900,7 +920,8 @@ def preflight(root, name, provider=None, repository=None, visibility=None, input
 # ── run ─────────────────────────────────────────────────────────────────────
 
 
-def _new_record(definition, provider, repository, visibility, mode=DEFAULT_MODE, options=None):
+def _new_record(definition, provider, repository, visibility, mode=DEFAULT_MODE, options=None, label=None,
+                origin="cli"):
     # A tool has no repository, visibility or bind mode: the same schema, with those three null.
     if is_tool(definition):
         repository = visibility = mode = None
@@ -915,6 +936,9 @@ def _new_record(definition, provider, repository, visibility, mode=DEFAULT_MODE,
         "options": dict(options or {}),
         "answers": {},
         "inputs": {},
+        "label": label,
+        "origin": origin,
+        "stop_cause": None,
         "started_at": _now(),
         "finished_at": None,
         "status": "running",
@@ -1282,8 +1306,12 @@ def refuse_while_running(root, action):
 
 
 def run(root, name, provider, repository, visibility=None, inputs=None, resume=False, emit=None,
-        should_stop=None, watch_stdin=True, seams=None, mode=None, options=None, standalone=False):
+        should_stop=None, watch_stdin=True, seams=None, mode=None, options=None, standalone=False,
+        label=None, env_label=None, origin="cli"):
     """Run the workflow; returns ``{"reason", "failed_step", "run_id"}``.
+
+    ``label`` (``--label``) is validated before anything else; ``env_label`` (``DEVTEAM_RUN_LABEL``) is used
+    when ``label`` is absent and an invalid one is ignored with a warn ``activity`` (ADR-0094).
 
     Raises ``UsageError`` before the first event when a preflight check fails and ``ConflictError``
     when another run of the same project holds the run lock. On ``resume`` the provider, repository
@@ -1301,6 +1329,13 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
     """
     seams = seams or default_seams()
     emit = emit or (lambda event: None)
+    given_label = run_history.clean_label(label) if label is not None else None
+    label_warnings = []
+    if given_label is None and isinstance(env_label, str) and env_label.strip():
+        try:
+            given_label = run_history.clean_label(env_label)
+        except UsageError:
+            label_warnings.append("DEVTEAM_RUN_LABEL is not a valid label; the default label is used.")
     definition = load_definition(name)
     tool = is_tool(definition)
     if tool:
@@ -1349,7 +1384,8 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
             with _ceiling(root, workspace):
                 return _run_locked(root, name, provider, repository, visibility, inputs, resume, emit,
                                    should_stop, watch_stdin, seams, mode, options, workspace=workspace,
-                                   checked=checked)
+                                   checked=checked, label=given_label, origin=origin,
+                                   label_warnings=label_warnings)
         finally:
             held.release()
     except BaseException:
@@ -1363,7 +1399,8 @@ def run(root, name, provider, repository, visibility=None, inputs=None, resume=F
 
 
 def _run_locked(root, name, provider, repository, visibility, inputs, resume, emit, should_stop, watch_stdin,
-                seams, mode=None, options=None, workspace=False, checked=False):
+                seams, mode=None, options=None, workspace=False, checked=False, label=None, origin="cli",
+                label_warnings=()):
     definition = load_definition(name)
     tool = is_tool(definition)
     if should_stop is None:
@@ -1439,9 +1476,17 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         data["mode"] = mode
         data.setdefault("options", resolve_options(definition, options))
         data.setdefault("answers", {})
+        label_ignored = bool(label and data.get("label"))
+        data["label"] = data.get("label") or label or run_history.default_label(
+            definition.get("title", name), inputs, root)
+        data["origin"] = data.get("origin") or origin
+        data["stop_cause"] = None
     else:
-        record = RunRecord(root, _new_record(definition, provider, repository, visibility, mode,
-                                             resolve_options(definition, options)), tool=owner)
+        label_ignored = False
+        record = RunRecord(root, _new_record(
+            definition, provider, repository, visibility, mode, resolve_options(definition, options),
+            label=label or run_history.default_label(definition.get("title", name), inputs, root),
+            origin=origin), tool=owner)
         data = record.data
     ctx = Context(root, data["provider"], data["repository"], data["visibility"], record, definition,
                   data.get("inputs") or {}, data["mode"])
@@ -1469,13 +1514,19 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
 
     emit = record_and_emit  # noqa: F841 - `tagged` and `finish` below call it
 
-    started = {"event": "run", "workflow": name, "run_id": data["run_id"],
-               "steps": [_step_view(s) for s in data["steps"]]}
+    started = {"event": "run", "workflow": name, "run_id": data["run_id"], "label": data["label"],
+               "origin": data["origin"], "steps": [_step_view(s) for s in data["steps"]]}
     if tool:
         started["kind"] = "tool"
         started["destination"] = "standalone" if workspace else "project"
         started["path"] = os.path.realpath(str(root))
     emit(started)
+    _index_start(data, tool, workspace, root, emit)
+    for warning in label_warnings:
+        emit({"event": "activity", "level": "warn", "message": warning})
+    if label_ignored:
+        emit({"event": "activity", "level": "warn",
+              "message": "A resumed run keeps its label ({}); the new one is ignored.".format(data["label"])})
     if mode_locked:
         emit({"event": "activity", "level": "warn",
               "message": "The bind type cannot change after the project was set up; keeping {}.".format(mode)})
@@ -1485,16 +1536,20 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
                   "{}={}".format(k, v) for k, v in sorted(data["options"].items())))})
 
     def finish(reason, failed_step=None):
-        data["status"] = {"completed": "completed", "failed": "failed", "needs-input": "needs-input",
-                          "stdin-closed": "interrupted"}[reason]
+        data["status"] = run_history.END_STATUS[reason]
         data["finished_at"] = _now()
-        ending = {"event": "end", "reason": reason, "failed_step": failed_step}
+        data["stop_cause"] = getattr(should_stop, "stop_cause", None) if reason == "stdin-closed" else None
+        ending = {"event": "end", "reason": reason, "failed_step": failed_step, "stop_cause": data["stop_cause"]}
         if tool:
             # Nothing a tool wrote is committed: the run says which files it left, and the record keeps the list.
             written = _written_paths(root, definition, data)
             data["written"] = written
             ending["written"] = written
         record.save()
+        waiting_on = None
+        if reason == "needs-input" and failed_step in steps_by_id:
+            waiting_on = {"approval": "approval", "command": "decision"}.get(steps_by_id[failed_step]["kind"])
+        _index_end(record, data, reason, failed_step, waiting_on, emit)
         # A run stopped between steps skipped the step-end clear; nothing is left behind either way.
         clear_scratch(root)
         if tool and written:
@@ -1593,6 +1648,29 @@ def _run_locked(root, name, provider, repository, visibility, inputs, resume, em
         if should_stop() and entry is not data["steps"][-1]:
             return finish("stdin-closed")
     return finish("completed")
+
+
+def _index_start(data, tool, workspace, root, emit):
+    """The ``start`` line of the run history; a failure to write it is a warning, never a failed run."""
+    try:
+        project_id = None if workspace else (project.load(root) or {}).get("project_id")
+        run_history.append(run_history.start_line(
+            data, "tool" if tool else "project", ("standalone" if workspace else "project") if tool else None,
+            os.path.realpath(str(root)), project_id))
+    except (DevteamError, OSError, ValueError):
+        emit({"event": "activity", "level": "warn", "message": "The run history could not be written."})
+
+
+def _index_end(record, data, reason, failed_step, waiting_on, emit):
+    """The kept record, then the ``end`` line: both warn on failure and never change how the run ends."""
+    try:
+        run_history.write_kept(record)
+    except (DevteamError, OSError, ValueError):
+        emit({"event": "activity", "level": "warn", "message": "The run's record could not be kept."})
+    try:
+        run_history.append(run_history.end_line(data, reason, failed_step, waiting_on))
+    except (DevteamError, OSError, ValueError):
+        emit({"event": "activity", "level": "warn", "message": "The run history could not be written."})
 
 
 def _written_paths(root, definition, data):
@@ -1918,12 +1996,27 @@ def _workspace_record_path(identity, tool):
     return paths.machine_project_dir(identity["project_id"]) / TOOL_RUNS_DIR / "{}.json".format(tool)
 
 
-def _selected_record(root, workflow_name=None):
+def _kept_record(root, run_id, workflow_name=None):
+    """The record of one finished run (``--run``), or ``DevteamError`` (exit 1, ``no_such_run``)."""
+    root = Path(root)
+    tool = None
+    if workflow_name is not None:
+        tool = workflow_name if is_tool(load_definition(workflow_name)) else None
+    data = run_history.read_kept(root, run_id)
+    if data is None or (workflow_name is not None and data.get("workflow") != workflow_name):
+        raise DevteamError("no run {} is recorded for {}".format(run_id, root),
+                           hint="devteam workflow history --path <dir>", details={"reason": "no_such_run"})
+    return RunRecord(root, data=data, tool=tool)
+
+
+def _selected_record(root, workflow_name=None, run_id=None):
     """The record ``--workflow`` names: a tool's own, or the project's run when it is of that workflow.
 
     A run folder's identity file is writable by the provider, so a run folder is read only after its
     identity checked out, and from the path that identity gives.
     """
+    if run_id is not None:
+        return _kept_record(root, run_id, workflow_name)
     if is_workspace(root):
         tool = workflow_name or "-"
         if workflow_name is not None and not is_tool(load_definition(workflow_name)):
@@ -1941,13 +2034,23 @@ def _selected_record(root, workflow_name=None):
     return record
 
 
-def status(root, workflow_name=None):
-    record = _selected_record(root, workflow_name)
+def status(root, workflow_name=None, run_id=None):
+    record = _selected_record(root, workflow_name, run_id)
     if record.data is None:
         return {"run": None}
     run = {key: value for key, value in record.data.items() if key not in INTERNAL_RECORD_KEYS}
     run["resumable"] = resumable(record.data)
+    if run_id is not None:
+        run["inputs_dir"] = _run_inputs_dir(root)
     return {"run": run}
+
+
+def _run_inputs_dir(root):
+    """The folder's client-inputs directory, relative to it (``docs/product/client-inputs``), or ``None``."""
+    try:
+        return _inputs_relative(default_seams(), Path(root))
+    except DevteamError:
+        return None
 
 
 def status_all(entries):
@@ -1991,8 +2094,8 @@ def _inside_real(root, path):
     return paths.is_inside(path, root)
 
 
-def _step_of_run(root, step_id, workflow_name=None):
-    record = _selected_record(root, workflow_name)
+def _step_of_run(root, step_id, workflow_name=None, run_id=None):
+    record = _selected_record(root, workflow_name, run_id)
     if record.data is None:
         raise UsageError("no workflow run is recorded for this project", hint="devteam workflow run")
     definition = load_definition(record.data["workflow"])
@@ -2026,14 +2129,14 @@ def _file_kind(name):
     return "markdown" if suffix == "md" else "file"
 
 
-def artifact(root, step_id, workflow_name=None):
+def artifact(root, step_id, workflow_name=None, run_id=None):
     """The documents a step produced: ``[{"key", "path", "kind", "content"}]``, existing files only.
 
     A directory artifact also carries ``files`` (its regular files, not recursive) and ``truncated``
     when the list was cut at ``MAX_LISTED_FILES``.
     """
     root = Path(root)
-    record, step = _step_of_run(root, step_id, workflow_name)
+    record, step = _step_of_run(root, step_id, workflow_name, run_id)
     found = []
     for item, rel, full in _shown_artifacts(root, step):
         if full.is_dir():

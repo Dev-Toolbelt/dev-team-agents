@@ -7,7 +7,7 @@ which stop, remove and start containers), `devteam git cleanup --apply` (ADR-008
 `devteam docker map --apply` (ADR-0085) and `devteam workflow answer` (ADR-0086), which records the
 user's approval of a workflow step. A Docker read (`status`, `logs`, `doctor`), a `clean` preview and
 an `up` preview match no rule. The other
-workflow subcommands never prompt: `list`, `preflight`, `status` and `artifact` only read, and
+workflow subcommands never prompt: `list`, `preflight`, `status`, `artifact`, `history` and `outputs` only read, and
 `export` writes one local file where the user said, with no effect outside this machine.
 
 ADR-0031 left one gap: `--allow-write` is passed by the agent it guards. ADR-0032 closes it
@@ -62,7 +62,7 @@ DOCKER_MAP_APPLY_PREFIX = "devteam docker map --apply"
 WORKFLOW_ANSWER_PREFIX = "devteam workflow answer"
 LOCAL_WRITE_PREFIXES = (GIT_CLEANUP_APPLY_PREFIX, DOCKER_MAP_APPLY_PREFIX, WORKFLOW_ANSWER_PREFIX)
 #: The workflow subcommands no rule matches. `export` is not read-only; see the module docstring.
-UNPROMPTED_WORKFLOW = ("list", "preflight", "status", "artifact", "export")
+UNPROMPTED_WORKFLOW = ("list", "preflight", "status", "artifact", "export", "history", "outputs")
 
 
 def is_canonical_workflow_run(argv):
