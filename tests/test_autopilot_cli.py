@@ -13,6 +13,7 @@ import os
 import hashlib
 import subprocess
 import sys
+import time
 import unicodedata
 import unittest
 import unittest.mock
@@ -85,6 +86,13 @@ def git(root, *args):
                           stderr=subprocess.PIPE).stdout.decode().strip()
 
 
+def claim_all(root, path=None, now=None):
+    """What the PreToolUse guard does for each session's own `start` call: stamp a claim on every live arming."""
+    now = autopilot._now() if now is None else now
+    for _path, arming in autopilot._load_armings(root, now):
+        autopilot.claim_start(root, {"session_id": arming["session_id"]}, path or root, now=now)
+
+
 class ParityTest(unittest.TestCase):
     def test_every_provider_has_a_case_in_each_fixture_map(self):
         for name, table in (("PROMPT_PAYLOADS", PROMPT_PAYLOADS), ("TYPED", TYPED), ("CHOSEN_PAYLOADS", CHOSEN_PAYLOADS),
@@ -103,18 +111,41 @@ class AutopilotCase(StoreTestCase):
         git(self.root, "add", "-A")
         git(self.root, "commit", "-qm", "bind and plan")
         git(self.root, "checkout", "-qb", "feat/overnight")
-        self.t0 = 1_800_000_000
+        # The CLI runs in a subprocess on the real clock, so the run scan and the tests share it: no test depends
+        # on the wall clock passing a fixed date.
+        self.t0 = int(time.time())
 
     def arm(self, provider="claude", session=SESSION, now=None):
         return autopilot.arm(self.root, PROMPT_PAYLOADS[provider](TYPED[provider], session), provider=provider,
                              now=now or self.t0)
 
-    def start(self, steps=("one", "two", "three"), **kwargs):
+    def claim(self, path=None, now=None):
+        """What the PreToolUse guard does for the session's own `start` call: stamp a claim on every live arming."""
+        for _path, arming in self.armings():
+            autopilot.claim_start(self.root, {"session_id": arming["session_id"]}, path or self.root, now=now or self.t0)
+
+    def start(self, steps=("one", "two", "three"), claim=True, **kwargs):
         kwargs.setdefault("now", self.t0)
+        if claim:
+            self.claim(now=kwargs["now"])
         return autopilot.start(self.root, "docs/plan.md", "sprint", steps=steps, **kwargs)["run"]
 
     def armings(self):
         return autopilot._load_armings(self.root, self.t0)
+
+    def test_a_start_refused_before_the_lock_still_consumes_the_claim(self):
+        bad = ({"command": "nope", "steps": ("one",)}, {"command": "sprint", "steps": ()},
+               {"command": "sprint", "steps": ("one",), "hours": -1})
+        for kwargs in bad:
+            with self.subTest(kwargs=kwargs):
+                self.arm()
+                self.claim()
+                (_path, claimed), = self.armings()
+                self.assertIn("claim", claimed)
+                self.assertRaises(autopilot.UsageError, autopilot.start, self.root, "docs/plan.md", now=self.t0, **kwargs)
+                (_path, cleared), = self.armings()
+                self.assertNotIn("claim", cleared)
+
 
     def run_dir(self, run):
         return autopilot.runs_dir(self.root) / run["run_id"]
@@ -495,7 +526,7 @@ class DecisionLogTest(AutopilotCase):
 
         ended = autopilot.end(self.root, "blocked", now=self.t0 + 5)
         self.assertEqual((ended["run"]["status"], ended["run"]["end_reason"], ended["notified"]), ("ended", "blocked", True))
-        self.assertEqual(autopilot.status(self.root), {"run": None})
+        self.assertEqual(autopilot.status(self.root), {"run": None, "runs": []})
         resolved = autopilot.resolve(self.root, run["run_id"], "D-001", "accepted", "looks right")["entry"]
         self.assertEqual((resolved["status"], resolved["resolution"]), ("accepted", "looks right"))
         shown = autopilot.show(self.root, run["run_id"])
@@ -1007,7 +1038,7 @@ class HookOutputShapeTest(AutopilotCase):
     def test_pause_prime_and_stop_check_print_their_documented_keys(self):
         self.started()
         self.assertEqual(json.loads(self.hook("prime", {"session_id": SESSION}, "--json"))["active"], True)
-        self.assertEqual(set(json.loads(self.hook("prime", {"session_id": SESSION}, "--json"))), {"active", "lines", "ok"})
+        self.assertEqual(set(json.loads(self.hook("prime", {"session_id": SESSION}, "--json"))), {"active", "lines", "run_id", "ok"})
         self.assertTrue(self.hook("prime", {"session_id": SESSION}).startswith("[DEVTEAM:AUTOPILOT] Run "))
         self.assertIs(json.loads(self.hook("pause", PROMPT_PAYLOADS["claude"]("hello"), "--json"))["paused"], True)
         for name in ("pause", "prime", "stop-check"):
@@ -1100,7 +1131,7 @@ class EndAndReportTest(AutopilotCase):
 
 class PrimeTest(AutopilotCase):
     def test_prime_is_inactive_without_a_run_and_short_with_one(self):
-        self.assertEqual(autopilot.prime(self.root), {"active": False, "lines": []})
+        self.assertEqual(autopilot.prime(self.root), {"active": False, "lines": [], "run_id": None})
         self.started()
         result = autopilot.prime(self.root, {"session_id": SESSION}, now=self.t0 + 1)
         self.assertTrue(result["active"])
@@ -1136,10 +1167,43 @@ class ConsentTest(AutopilotCase):
         self.assertEqual(set(autopilot.CHOSEN_LABELS), {CHOSEN_LABEL, PUSH_LABEL, PR_LABEL, "Autopilot — resume it",
                                                          "Autopilot — resume parked steps"})
         for provider in providers.ALL_PROVIDERS:
-            for label in (CHOSEN_LABEL + " (Recommended)", "Autopilot — start now", "Autopilot", "autopilot — local commits only"):
+            for label in ("Autopilot — start now", "Autopilot", "autopilot — local commits only"):
                 options = [{"label": label}, {"label": OTHER_LABEL}]
                 with self.subTest(provider=provider, label=label):
                     self.assertFalse(self.chosen(provider, label, options=options)["armed"])
+        self.assertIsNone(self.arming())
+
+    def test_one_trailing_recommendation_suffix_is_not_part_of_the_label(self):
+        for provider in providers.ALL_PROVIDERS:
+            for suffix in ("(Recommended)", "(Recomendado)", "(Recomendada)"):
+                for label, granted in ((CHOSEN_LABEL, []), (PUSH_LABEL, ["push"])):
+                    suffixed = label + " " + suffix
+                    cases = (("offered and answered", suffixed, [{"label": suffixed}, {"label": OTHER_LABEL}]),
+                             ("offered bare", suffixed, [{"label": label}, {"label": OTHER_LABEL}]),
+                             ("answered bare", label, [{"label": suffixed}, {"label": OTHER_LABEL}]))
+                    for name, answer, options in cases:
+                        if provider == "opencode" and name != "offered and answered":
+                            continue  # its answer is the echoed text of the label the question offered
+                        with self.subTest(provider=provider, case=name, label=suffixed):
+                            self.assertEqual(self.chosen(provider, answer, options=options), {"armed": True, "source": "chosen"})
+                            arming = self.arming()
+                            self.assertEqual((arming["label"], arming["authorizations"]), (label, granted))
+
+    def test_anything_but_one_trailing_recommendation_suffix_still_refuses(self):
+        base = CHOSEN_LABEL
+        for provider in providers.ALL_PROVIDERS:
+            for label in (base + " (Recommended) (Recomendado)", base + " (Recommended) (Recommended)", base + " (recommended)",
+                          base + " (Required)", base + " (Recomendado!)", base + " [Recommended]", base + "(Recommended)",
+                          base.replace("local", "(Recommended) local"), "Autopilot (Recommended) — local commits only",
+                          "Autopilot — iniciar (Recomendado)", "(Recommended) " + base, base + " (Recommended) extra"):
+                options = [{"label": label}, {"label": OTHER_LABEL}]
+                with self.subTest(provider=provider, label=label, case="offered and answered"):
+                    self.assertFalse(self.chosen(provider, label, options=options)["armed"])
+        self.assertIsNone(self.arming())
+        for provider in providers.ALL_PROVIDERS:
+            offered = [{"label": base + " (Recommended)"}, {"label": OTHER_LABEL}]
+            with self.subTest(provider=provider, case="answer the question did not offer"):
+                self.assertFalse(self.chosen(provider, PUSH_LABEL + " (Recommended)", options=offered)["armed"])
         self.assertIsNone(self.arming())
 
     def test_a_typed_arming_records_no_authorization(self):
@@ -1230,6 +1294,7 @@ class AuthorizationTest(AutopilotCase):
 
     def test_the_cli_refusal_carries_the_reason_code(self):
         self.arm(now=autopilot._now())
+        claim_all(self.root)
         code, out, _err = self.run_cli("autopilot", "start", "--path", str(self.root), "--plan", "docs/plan.md",
                                        "--command", "sprint", "--step", "a", "--allow", "push", "--json")
         body = json.loads(out)
@@ -1274,6 +1339,7 @@ class LinkedWorktreeTest(AutopilotCase):
         self.assertEqual(Path(project.main_checkout(worktree)).resolve(), self.root.resolve())
         self.assertEqual(autopilot.runs_dir(worktree), autopilot.runs_dir(self.root))
         self.assertTrue(self.arm()["armed"])
+        claim_all(self.root, path=worktree, now=self.t0)
         run = autopilot.start(worktree, "docs/plan.md", "sprint", steps=("a",), now=self.t0)["run"]
         self.assertEqual(run["branch"], "feat/wt")
         self.assertEqual(Path(run["worktree"]).resolve(), worktree.resolve())
@@ -1403,6 +1469,7 @@ class DeliveryCase(AutopilotCase):
     def run_with(self, label):
         self.assertTrue(autopilot.arm(self.root, CHOSEN_PAYLOADS["claude"](label), provider="claude",
                                       now=autopilot._now())["armed"])
+        claim_all(self.root)
         return autopilot.start(self.root, "docs/plan.md", "sprint", steps=("a",))["run"]
 
     def remote_branches(self):
@@ -1762,6 +1829,7 @@ class DeliveryConfigTest(DeliveryCase):
         self.assertTrue(autopilot.arm(self.root, CHOSEN_PAYLOADS["claude"](PUSH_LABEL), provider="claude",
                                       now=autopilot._now())["armed"])
         self.global_config(self.BAD_CONFIG)
+        claim_all(self.root)
         reason, error = self.reason(autopilot.start, self.root, "docs/plan.md", "sprint", steps=("a",))
         self.assertEqual(reason, "git_failed")
         self.assertIn("bad config", error.details["stderr_tail"])
@@ -1844,6 +1912,7 @@ class MultiBranchTest(DeliveryCase):
     def run_multi(self, label=PUSH_LABEL, pairs=None):
         self.assertTrue(autopilot.arm(self.root, CHOSEN_PAYLOADS["claude"](label), provider="claude",
                                       now=autopilot._now())["armed"])
+        claim_all(self.root)
         return autopilot.start(self.root, "docs/plan.md", "sprint", steps=("a",), branches=pairs or self.pairs())["run"]
 
     def test_start_records_every_branch_and_worktree_the_first_is_primary(self):
@@ -1853,15 +1922,19 @@ class MultiBranchTest(DeliveryCase):
         self.assertEqual({b["remote"] for b in run["branches"]}, {"origin"})
 
     def test_start_refuses_the_base_a_branch_not_checked_out_there_a_dirty_worktree_and_unpaired_flags(self):
-        self.arm()
+        self.arm(now=autopilot._now())
+        claim_all(self.root)  # a claim serves one start attempt, refused or not
         self.assertEqual(self.reason(autopilot.start, self.root, "docs/plan.md", "sprint", steps=("a",),
                                      branches=[(self.base, str(self.root))])[0], "base_branch")
         swapped = [("sprint-1/int", str(self.wts["sprint-2/int"]))]
+        claim_all(self.root)  # a claim serves one start attempt, refused or not
         self.assertEqual(self.reason(autopilot.start, self.root, "docs/plan.md", "sprint", steps=("a",),
                                      branches=swapped)[0], "not_run_branch")
         (self.wts["sprint-2/int"] / "wip.txt").write_text("x", encoding="utf-8")
+        claim_all(self.root)  # a claim serves one start attempt, refused or not
         self.assertEqual(self.reason(autopilot.start, self.root, "docs/plan.md", "sprint", steps=("a",),
                                      branches=self.pairs())[0], "dirty_tree")
+        claim_all(self.root)
         code, out, _err = self.run_cli("autopilot", "start", "--path", str(self.root), "--plan", "docs/plan.md", "--command",
                                        "sprint", "--step", "a", "--branch", "sprint-1/int", "--json")
         self.assertEqual(code, 2, out)
@@ -1905,9 +1978,10 @@ class MultiBranchTest(DeliveryCase):
         flags = []
         for name, path in self.pairs():
             flags += ["--branch", name, "--worktree", path]
+        claim_all(self.root)
         code, out, err = self.run_cli("autopilot", "start", "--path", str(self.root), "--plan", "docs/plan.md", "--command",
                                       "sprint", "--step", "a", *flags, "--json")
-        self.assertEqual(code, 0, err)
+        self.assertEqual(code, 0, out + err)
         self.assertEqual([b["branch"] for b in json.loads(out)["run"]["branches"]], ["sprint-1/int", "sprint-2/int"])
         code, out, err = self.run_cli("autopilot", "push", "--path", str(self.root), "--branch", "sprint-2/int", "--json")
         self.assertEqual(code, 0, err)
@@ -2152,6 +2226,272 @@ class MachineLocalTest(unittest.TestCase):
 
         self.assertIn("autopilot-runs", paths.MACHINE_LOCAL_RECORDS)
         self.assertTrue(paths.path_is_machine_local("autopilot-runs/ap-1/run.json"))
+
+
+
+
+#: How each provider's hook payload names the session (and its working directory), as a Stop/prime payload.
+HOOK_SESSION_PAYLOADS = {
+    "claude": lambda sid, cwd=None: dict({"hook_event_name": "Stop", "session_id": sid, "transcript_path": "/t.jsonl"},
+                                         **({"cwd": str(cwd)} if cwd else {})),
+    "codex": lambda sid, cwd=None: dict({"hook_event_name": "Stop", "session_id": sid, "turn_id": "t1",
+                                         "last_assistant_message": "step done"}, **({"cwd": str(cwd)} if cwd else {})),
+    "opencode": lambda sid, cwd=None: dict({"sessionID": sid, "last_assistant_message": "step done"},
+                                           **({"cwd": str(cwd)} if cwd else {})),
+}
+#: What a sub-agent's payload adds on each provider (Codex keeps the parent's session id).
+SUBAGENT_EXTRA = {"claude": {"agent_id": "a-1"}, "codex": {"agent_id": "a-1"}, "opencode": {"parent_id": "sess-a"}}
+
+
+class ParallelParityTest(unittest.TestCase):
+    def test_every_provider_has_a_case_in_each_parallel_fixture_map(self):
+        for name, table in (("HOOK_SESSION_PAYLOADS", HOOK_SESSION_PAYLOADS), ("SUBAGENT_EXTRA", SUBAGENT_EXTRA)):
+            self.assertEqual(set(table), set(providers.ALL_PROVIDERS), name)
+
+
+class ParallelRunsTest(AutopilotCase):
+    """Several live runs in one project, one per branch and worktree (a run is bound to its own session)."""
+
+    def setUp(self):
+        super().setUp()
+        git(self.root, "checkout", "-q", autopilot.base_branch(self.root))
+        self.wt = {}
+        for name in ("a", "b", "c"):
+            path = self.tmp / "wt-{}".format(name)
+            git(self.root, "worktree", "add", "-q", "-b", "par/" + name, str(path))
+            self.wt[name] = path
+
+    def begin(self, name, session=None, now=None, **kwargs):
+        """Arm ``session``, stamp its claim as the guard would for its own `start`, and start in worktree ``name``."""
+        session = session or "sess-" + name
+        now = now or self.t0
+        self.assertTrue(self.arm(session=session, now=now)["armed"])
+        autopilot.claim_start(self.root, {"session_id": session}, self.wt[name], now=now)
+        return autopilot.start(self.wt[name], "docs/plan.md", "sprint", steps=("one", "two"), now=now, **kwargs)["run"]
+
+    def test_two_armed_sessions_in_two_worktrees_both_start(self):
+        run_a = self.begin("a")
+        run_b = self.begin("b")
+        self.assertNotEqual(run_a["run_id"], run_b["run_id"])
+        self.assertEqual((run_a["session_id"], run_a["branch"]), ("sess-a", "par/a"))
+        self.assertEqual((run_b["session_id"], run_b["branch"]), ("sess-b", "par/b"))
+        status = autopilot.status(self.root)
+        self.assertEqual({r["run_id"] for r in status["runs"]}, {run_a["run_id"], run_b["run_id"]})
+        self.assertIn(status["run"]["run_id"], {run_a["run_id"], run_b["run_id"]})
+        self.assertEqual(autopilot.status(self.root, where=self.wt["a"])["run"]["run_id"], run_a["run_id"])
+
+    def test_start_returns_the_run_id_and_status_lists_every_live_run(self):
+        self.assertTrue(self.arm(session="sess-a")["armed"])
+        autopilot.claim_start(self.root, {"session_id": "sess-a"}, self.wt["a"], now=self.t0)
+        result = autopilot.start(self.wt["a"], "docs/plan.md", "sprint", steps=("one",), now=self.t0)
+        self.assertEqual(result["run_id"], result["run"]["run_id"])
+        self.assertEqual([r["run_id"] for r in autopilot.status(self.root)["runs"]], [result["run_id"]])
+
+    def test_the_same_worktree_or_branch_is_refused_run_active(self):
+        run_a = self.begin("a")
+        self.assertTrue(self.arm(session="sess-x")["armed"])
+        autopilot.claim_start(self.root, {"session_id": "sess-x"}, self.wt["a"], now=self.t0)
+        reason, error = self.reason(autopilot.start, self.wt["a"], "docs/plan.md", "sprint", steps=("one",), now=self.t0)
+        self.assertEqual(reason, "run_active")
+        self.assertEqual(error.details["run_id"], run_a["run_id"])
+        self.assertEqual([a["session_id"] for _p, a in self.armings()], ["sess-x"])
+
+    def test_an_overlap_on_one_pair_of_a_multi_branch_run_is_refused(self):
+        self.begin("b", branches=[("par/b", str(self.wt["b"])), ("par/c", str(self.wt["c"]))])
+        self.assertTrue(self.arm(session="sess-a")["armed"])
+        autopilot.claim_start(self.root, {"session_id": "sess-a"}, self.wt["a"], now=self.t0)
+        pairs = [("par/a", str(self.wt["a"])), ("par/c", str(self.wt["c"]))]
+        self.assertEqual(self.reason(autopilot.start, self.wt["a"], "docs/plan.md", "sprint", steps=("one",), now=self.t0,
+                                     branches=pairs)[0], "run_active")
+        # The disjoint pair starts, on a fresh claim: a claim serves one start attempt.
+        autopilot.claim_start(self.root, {"session_id": "sess-a"}, self.wt["a"], now=self.t0)
+        autopilot.start(self.wt["a"], "docs/plan.md", "sprint", steps=("one",), now=self.t0,
+                        branches=[("par/a", str(self.wt["a"]))])
+
+    def test_the_claimants_arming_is_picked_and_the_others_stay(self):
+        self.assertTrue(self.arm(session="sess-a")["armed"])
+        self.assertTrue(self.arm(session="sess-b")["armed"])
+        autopilot.claim_start(self.root, {"session_id": "sess-b"}, self.wt["b"], now=self.t0)
+        run = autopilot.start(self.wt["b"], "docs/plan.md", "sprint", steps=("one",), now=self.t0)["run"]
+        self.assertEqual(run["session_id"], "sess-b")
+        self.assertEqual([a["session_id"] for _p, a in self.armings()], ["sess-a"])
+
+    def test_a_missing_or_stale_claim_is_not_claimed_even_with_one_arming(self):
+        self.assertTrue(self.arm(session="sess-a")["armed"])
+        reason, error = self.reason(autopilot.start, self.wt["a"], "docs/plan.md", "sprint", steps=("one",), now=self.t0)
+        self.assertEqual(reason, "not_claimed")
+        self.assertIn("own shell call", error.hint)
+        autopilot.claim_start(self.root, {"session_id": "sess-a"}, self.wt["a"], now=self.t0)
+        self.assertEqual(self.reason(autopilot.start, self.wt["a"], "docs/plan.md", "sprint", steps=("one",),
+                                     now=self.t0 + autopilot.CLAIM_TTL + 5)[0], "not_claimed")
+        # A claim for another checkout is no claim for this one.
+        self.assertEqual(self.reason(autopilot.start, self.wt["b"], "docs/plan.md", "sprint", steps=("one",),
+                                     now=self.t0)[0], "not_claimed")
+
+    def test_a_claim_needs_a_live_arming_of_the_calling_session(self):
+        self.assertFalse(autopilot.claim_start(self.root, {"session_id": "nobody"}, self.wt["a"], now=self.t0)["claimed"])
+        self.assertFalse(autopilot.claim_start(self.root, {}, self.wt["a"], now=self.t0)["claimed"])
+        self.assertTrue(self.arm(session="sess-a")["armed"])
+        self.assertFalse(autopilot.claim_start(self.root, {"session_id": "sess-a"}, self.wt["a"],
+                                               now=self.t0 + autopilot.ARMING_TTL + 1)["claimed"])
+
+    def test_two_fresh_claims_for_one_checkout_are_ambiguous(self):
+        for session in ("sess-a", "sess-x"):
+            self.assertTrue(self.arm(session=session)["armed"])
+            autopilot.claim_start(self.root, {"session_id": session}, self.wt["a"], now=self.t0)
+        self.assertEqual(self.reason(autopilot.start, self.wt["a"], "docs/plan.md", "sprint", steps=("one",),
+                                     now=self.t0)[0], "ambiguous_arming")
+
+    def test_a_consumed_claim_cannot_start_a_second_run(self):
+        self.begin("a")
+        self.assertEqual(self.reason(autopilot.start, self.wt["b"], "docs/plan.md", "sprint", steps=("one",),
+                                     now=self.t0)[0], "not_armed")
+
+    def test_agent_verbs_resolve_by_run_then_worktree_then_the_only_live_run(self):
+        run_a, run_b = self.begin("a"), self.begin("b")
+        reason, error = self.reason(autopilot.set_step, self.root, "1", "running")
+        self.assertEqual(reason, "ambiguous_run")
+        self.assertEqual({r["run_id"] for r in error.details["runs"]}, {run_a["run_id"], run_b["run_id"]})
+        self.assertEqual(autopilot.set_step(self.root, "1", "running", where=self.wt["b"])["run"]["run_id"], run_b["run_id"])
+        self.assertEqual(autopilot.set_step(self.root, "1", "running", run_id=run_a["run_id"])["run"]["run_id"], run_a["run_id"])
+        self.assertEqual(self.reason(autopilot.end, self.root)[0], "ambiguous_run")
+        autopilot.end(self.root, run_id=run_a["run_id"], reason="stopped")
+        self.assertEqual(autopilot.set_step(self.root, "1", "done")["run"]["run_id"], run_b["run_id"])
+
+    def reset_stalls(self, *runs):
+        for run in runs:
+            stored = self.stored(run)
+            stored["counters"]["no_progress_stops"] = 0
+            autopilot._write_run(self.run_dir(run), stored)
+
+    def test_each_stop_continues_only_its_own_run_on_every_provider(self):
+        run_a, run_b = self.begin("a"), self.begin("b")
+        for provider in providers.ALL_PROVIDERS:
+            for sid, run in (("sess-a", run_a), ("sess-b", run_b)):
+                with self.subTest(provider=provider, session=sid):
+                    self.reset_stalls(run_a, run_b)
+                    before = self.stored(run)["counters"]["continuations"]
+                    other = self.stored(run_b if run is run_a else run_a)["counters"]["continuations"]
+                    result = autopilot.stop_check(self.root, HOOK_SESSION_PAYLOADS[provider](sid), now=self.t0 + 10)
+                    self.assertTrue(result["block"])
+                    self.assertIn(run["run_id"], result["reason"])
+                    self.assertEqual(self.stored(run)["counters"]["continuations"], before + 1)
+                    self.assertEqual(self.stored(run_b if run is run_a else run_a)["counters"]["continuations"], other)
+
+    def test_a_stop_with_no_session_id_and_two_runs_does_nothing_but_the_cwd_picks_one(self):
+        run_a, _run_b = self.begin("a"), self.begin("b")
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertFalse(autopilot.stop_check(self.root, {"hook_event_name": "Stop"}, now=self.t0 + 10)["block"])
+                self.assertFalse(autopilot.stop_check(self.root, {"session_id": "stranger"}, now=self.t0 + 10)["block"])
+                self.reset_stalls(run_a)
+                payload = {"hook_event_name": "Stop", "cwd": str(self.wt["a"])}
+                result = autopilot.stop_check(self.root, payload, now=self.t0 + 10)
+                self.assertTrue(result["block"])
+                self.assertIn(run_a["run_id"], result["reason"])
+
+    def test_prime_is_filtered_to_the_sessions_run_and_names_the_run_to_pass(self):
+        run_a, run_b = self.begin("a"), self.begin("b")
+        for provider in providers.ALL_PROVIDERS:
+            for sid, run in (("sess-a", run_a), ("sess-b", run_b)):
+                with self.subTest(provider=provider, session=sid):
+                    result = autopilot.prime(self.root, HOOK_SESSION_PAYLOADS[provider](sid), now=self.t0 + 10)
+                    self.assertEqual((result["active"], result["run_id"]), (True, run["run_id"]))
+                    self.assertLessEqual(len(result["lines"]), 5)
+                    self.assertIn("--run {}".format(run["run_id"]), "\n".join(result["lines"]))
+            with self.subTest(provider=provider, session="none"):
+                self.assertEqual(autopilot.prime(self.root, {}, now=self.t0 + 10)["lines"], [])
+
+    def test_a_typed_prompt_pauses_only_its_own_sessions_run(self):
+        run_a, run_b = self.begin("a"), self.begin("b")
+        self.assertTrue(autopilot.pause(self.root, PROMPT_PAYLOADS["claude"]("hello", "sess-a"), now=self.t0 + 5)["paused"])
+        self.assertEqual((self.stored(run_a)["status"], self.stored(run_b)["status"]), ("paused-by-user", "active"))
+
+    def test_a_denied_question_is_logged_on_its_own_sessions_run(self):
+        run_a, run_b = self.begin("a"), self.begin("b")
+        payload = {"session_id": "sess-b", "hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion",
+                   "tool_input": {"questions": [{"question": "Which one?", "options": [{"label": "x"}]}]}}
+        self.assertTrue(autopilot.defer_from_hook(self.root, payload, now=self.t0 + 5)["id"])
+        self.assertEqual((len(autopilot.read_entries(self.run_dir(run_a))), len(autopilot.read_entries(self.run_dir(run_b)))), (0, 1))
+
+    def test_expiry_is_per_run(self):
+        run_a = self.begin("a")
+        stored = self.stored(run_a)
+        stored["caps"]["hard_max_hours"] = 2
+        autopilot._write_run(self.run_dir(run_a), stored)
+        run_b = self.begin("b", now=self.t0 + 3 * 3600)
+        self.assertEqual(self.stored(run_a)["status"], "ended")
+        self.assertEqual(self.stored(run_a)["end_reason"], "expired")
+        self.assertEqual(self.stored(run_b)["status"], "active")
+        # The expired run's worktree is free again.
+        self.assertTrue(self.arm(session="sess-a2", now=self.t0 + 3 * 3600)["armed"])
+        autopilot.claim_start(self.root, {"session_id": "sess-a2"}, self.wt["a"], now=self.t0 + 3 * 3600)
+        autopilot.start(self.wt["a"], "docs/plan.md", "sprint", steps=("one",), now=self.t0 + 3 * 3600)
+
+    def test_finished_notification_names_the_run_and_the_branch(self):
+        run_a = self.begin("a")
+        autopilot.end(self.root, run_id=run_a["run_id"], reason="done", now=self.t0 + 5)
+        queue = autopilot._state_dir(self.root) / notifications.QUEUE_FILE
+        rows = [json.loads(line) for line in queue.read_text(encoding="utf-8").splitlines() if line.strip()]
+        self.assertTrue(any(run_a["run_id"] in r["message"] and "par/a" in r["message"] for r in rows if r["code"] == "autopilot.finished"))
+        read = [r for r in notifications.read_queue(queue) if r["code"] == autopilot.NOTIFY_CODE and r["run_id"] == run_a["run_id"]]
+        self.assertEqual([r["branch"] for r in read], ["par/a"])
+
+
+class StaleRunTest(AutopilotCase):
+    """A run past its hard maximum is never live, whatever its id says (the scan no longer trusts the id's clock)."""
+
+    def aged(self, run, hours):
+        data = self.stored(run)
+        data["started_at"] = self.t0 - hours * 3600
+        (self.run_dir(run) / "run.json").write_text(json.dumps(data), encoding="utf-8")
+
+    def finished(self):
+        queue = notifications.read_queue(autopilot._state_dir(self.root) / notifications.QUEUE_FILE)
+        return [r for r in queue if r["code"] == autopilot.NOTIFY_CODE]
+
+    def test_an_active_run_past_the_hard_maximum_is_refused_by_name_and_expired_by_status(self):
+        run = self.started()
+        self.aged(run, 30)
+        self.assertEqual(self.reason(autopilot.push, self.root, run_id=run["run_id"])[0], "no_active_run")
+        self.assertEqual(self.reason(autopilot.end, self.root, run_id=run["run_id"])[0], "no_active_run")
+        self.assertEqual(self.stored(run)["status"], "active")
+        self.assertEqual(autopilot.status(self.root)["runs"], [])
+        ended = self.stored(run)
+        self.assertEqual((ended["status"], ended["end_reason"]), ("ended", "expired"))
+        self.assertEqual(len(self.finished()), 1)
+
+    def test_a_start_sweeps_a_stale_run_whose_id_is_older_than_the_scan(self):
+        run = self.started()
+        self.aged(run, 24 * 5)
+        old = autopilot.runs_dir(self.root) / "ap-20200101-000000-abcd"
+        os.rename(str(self.run_dir(run)), str(old))
+        data = json.loads((old / "run.json").read_text())
+        data["run_id"] = old.name
+        (old / "run.json").write_text(json.dumps(data), encoding="utf-8")
+        git(self.root, "checkout", "-q", "-b", "feat/second")
+        self.assertTrue(self.arm()["armed"])
+        self.start()
+        self.assertEqual(self.stored({"run_id": old.name})["end_reason"], "expired")
+        self.assertEqual(len(self.finished()), 1)
+
+    def test_run_ids_are_utc(self):
+        self.assertEqual(autopilot._new_run_id(0)[:12], "ap-19700101-")
+        self.assertEqual(autopilot._id_epoch("ap-19700101-000100-abcd"), 60)
+
+
+class ClaimOneShotTest(AutopilotCase):
+    def test_a_refused_start_consumes_the_claim(self):
+        self.assertTrue(self.arm()["armed"])
+        (self.root / "dirty.txt").write_text("x", encoding="utf-8")
+        self.claim()
+        self.assertEqual(self.reason(autopilot.start, self.root, "docs/plan.md", "sprint", steps=("a",), now=self.t0)[0],
+                         "dirty_tree")
+        for _path, arming in self.armings():
+            self.assertNotIn("claim", arming)
+        (self.root / "dirty.txt").unlink()
+        self.assertEqual(self.reason(autopilot.start, self.root, "docs/plan.md", "sprint", steps=("a",), now=self.t0)[0],
+                         "not_claimed")
 
 
 if __name__ == "__main__":
