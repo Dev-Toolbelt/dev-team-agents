@@ -48,7 +48,7 @@ The three activities exist today only as steps of the Static site workflow. This
 **Scenario S6: Running and following progress**
 - Given every check passes
 - When the user presses Start
-- Then the run screen shows each step's state, elapsed time and activity as the Static site run does, and the user may stop it
+- Then the run screen shows each step's state, elapsed time and activity as the Static site run does, and the user may stop it or minimize it with **Minimize** (it has no **Back** link); a minimized run keeps running and is followed from the run surfaces of `app-run-center` (S1–S9)
 
 **Scenario S7: Results in a project**
 - Given a tool run **In a project** finished
@@ -60,10 +60,10 @@ The three activities exist today only as steps of the Static site workflow. This
 - When a tool runs **In a project** there
 - Then the Static site run can still be resumed, and its results are still shown, as before the tool ran
 
-**Scenario S9: One run at a time per project**
-- Given a workflow or a tool is running in a project
-- When the user tries to start a tool **In a project** on the same project
-- Then Start stays disabled and says a run is in progress there
+**Scenario S9: One run at a time per project, the next one queued**
+- Given a workflow or a tool is running in a project, or waiting there on an approval
+- When the user starts a tool **In a project** on the same project and every other check passes
+- Then the run is not refused: the intake says the project is busy and offers **Add to queue** instead of Start, and the queued run starts on its own when the project is free, as `app-run-center` S16–S26 define; the two runs never run in the project at the same time
 
 **Scenario S10: A second run of the same tool in a project**
 - Given the project already has the output of that tool
@@ -128,7 +128,7 @@ The three activities exist today only as steps of the Static site workflow. This
 ### Out of Scope
 - Other steps of the Static site workflow as tools (social share image, content map, layouts, prototype)
 - Committing or pushing what a tool writes, in either destination
-- Listing earlier tool runs, in a project or with no project, after the app restarts; a failed tool is run again, and an earlier run folder is found through **Reveal** while its run screen is open, or on disk
+- Listing earlier tool runs, in a project or with no project, after the app restarts: owned by `app-run-center` (the Execuções screen and its Histórico), not by this spec
 - Deleting a run folder from the app or the CLI
 - Running a tool **In a project** on a folder that is not bound on this machine (the **No project** destination covers a client with no project)
 
@@ -143,6 +143,8 @@ The three activities exist today only as steps of the Static site workflow. This
 - 2026-12-05 | frontend-developer | S3 describes the tool intake layout: files first and unnumbered, then the privacy note, then a folded **More settings** (destination, AI tool, options) with a summary and auto-open when a part blocks Start; the destination label is **No project, just download** | user approved the plan and prototype
 - 2026-12-05 | frontend-developer | S15 lists only **Download .zip** and **Reveal**; S17 keeps its ID and is CLI only (`devteam workflow export --written --to-dir`, same rules); the app offers no save-to-folder | user request to drop Save to folder from the app
 - 2026-12-05 | software-architect | S20 rewritten: the app does not resume a run with no project; **Run again** opens the intake and starts a new run in a new folder (resume stays a CLI-only `--path <run folder> --resume`) | scoped review [SPEC-DRIFT]: the app's run-folder resume could not survive a restart or a core update
+- 2026-12-05 | product-analyst | S6: the run screen's **Back** link becomes **Minimize**, and a minimized run is followed from the `app-run-center` run surfaces | approved plan `plan-app-run-center.md` (D3)
+- 2026-12-05 | product-analyst | S9 rewritten: a tool started **In a project** on a busy project is queued and starts on its own instead of being refused; Out of Scope's line on listing earlier runs now points at `app-run-center` | approved plan `plan-app-run-center.md` (D4, D5) and ADR-0094
 
 ---
 Review the criteria above — tell me if anything needs to change before this becomes a sprint task.

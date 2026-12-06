@@ -2,6 +2,7 @@
 
 **Date:** 2026-12-04 (amended and accepted 2026-12-05)  
 **Status:** Accepted  
+**Amended by:** [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) — the run history lists run folders again after a restart; in the app, a busy project queues a tool run instead of refusing it  
 **Deciders:** project maintainer, software-architect  
 **Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/workflows/*.json`, `scripts/lib/devteam/bind.py`, `scripts/lib/devteam/inputs.py`, `app/src/renderer/tools/**`, `app/src/renderer/newProject/tool*.ts`, `app/src/main/workflowIpc.ts`, `app/src/main/workflowSupervisor.ts`
 
@@ -48,6 +49,11 @@ constraints:
      empty-folder rule with "a bound project that is not a run folder", drops the repository,
      visibility, GitHub and bind-mode checks, and adds `provider-bound` (the fix is
      `devteam bind --provider <p>`) and `idle` (no workflow or tool is running there).
+
+     > **Amended by [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) § 11–14.** The CLI's `idle` check is unchanged. In the app, a tool start
+     > "In a project" that fails only on `idle` (or whose project holds a supervised run waiting on an
+     > approval) is queued in the main process and started when the project is free, instead of being
+     > refused.
    - **Standalone** (`--standalone`, the app's default): the CLI creates a new run folder for that
      run alone, `data/machines/<machine-id>/tool-outputs/<tool>/<YYYYMMDD-HHMMSS>-<4 hex>/`
      (`paths.tool_outputs_dir()`), after the checks pass and before the `run` line, which reports its
@@ -139,6 +145,8 @@ User decisions (2026-12-04, 2026-12-05):
   for them an optional argument.
 - Run folders accumulate in the data store until the user deletes them; there is no list of them
   after the app restarts, and `devteam uninstall --purge` removes them with the store.
+  > **Amended by [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) § 2–3, § 6.** `devteam workflow history` lists every run, run folders
+  > included, after a restart; the folders still accumulate until the user deletes them.
 - A run folder holds the provider's setup files (`.claude/`, `AGENTS.md`, …) and the client's files
   beside the results, so **Reveal** shows more than the download does.
 - Each run folder leaves a `bind-manifest.json` and a machine-local state directory under
@@ -153,6 +161,9 @@ User decisions (2026-12-04, 2026-12-05):
   resumed from a list. A failed standalone run is never resumed by the app: **Run again** starts a
   new run in a new folder, and the app recognises a run folder only from a `run` line it read in the
   same session.
+  > **Amended by [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) § 6.** The app also recognises a run folder that a `workflow history` entry
+  > it read reports as one (`workspace: true`), so **Run again**, **Reveal** and the download work
+  > after a restart. Run again still starts a new run in a new folder.
 - Resuming a run folder from the CLI after a devteam core update re-points its provider files, which
   the run's protected-files baseline reads as changed: the first resumed step fails and the tool is
   started again in a new folder. Re-taking the baseline after a workspace preparation (those files are the
