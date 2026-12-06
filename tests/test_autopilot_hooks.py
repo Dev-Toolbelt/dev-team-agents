@@ -331,6 +331,7 @@ class LinkedWorktreeConsentTest(HookCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 armed = json.loads(self.armed_file(session).read_text())
                 self.assertEqual((armed["provider"], armed["source"], armed["label"]), (provider, "chosen", CHOSEN_LABEL))
+                self.assertTrue(autopilot.claim_start(self.root, {"session_id": session}, worktree)["claimed"])
                 code, out, err = self.run_cli("autopilot", "start", "--path", str(worktree), "--plan", "docs/plan.md",
                                               "--command", "architect", "--for", "12", "--step", "one", "--json")
                 self.assertEqual(code, 0, out + err)
