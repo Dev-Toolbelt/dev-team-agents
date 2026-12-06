@@ -133,11 +133,13 @@ const cardOf = (title: string) => {
   return opener.closest('article')!;
 };
 const chips = () => within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem');
-const chipButton = (index: number) => within(chips()[index]!).getAllByRole('button')[0]!;
+// The first chip is `All sessions`; session `n` (0-based) is chip `n + 1`.
+const chipButton = (index: number) => within(chips()[index + 1]!).getAllByRole('button')[0]!;
+const allChip = () => within(chips()[0]!).getByRole('button', { name: 'All sessions' });
 const todoColumn = () => screen.getByRole('region', { name: /^To do/ });
 
 describe('Board — session chips as the filter', () => {
-  it('[spec:task-board#28] selects a session on click: pressed chip, filtered kanban, same session in the select', async () => {
+  it('[spec:task-board#28] selects a session on click: pressed chip, filtered kanban, the All sessions chip released', async () => {
     const { user } = await openKanban();
 
     await user.click(chipButton(1));
@@ -146,7 +148,7 @@ describe('Board — session chips as the filter', () => {
     expect(chipButton(0)).toHaveAttribute('aria-pressed', 'false');
     expect(within(todoColumn()).getByText('Other session task')).toBeInTheDocument();
     expect(within(todoColumn()).queryByText('Write the migration')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Session')).toHaveValue('s2');
+    expect(allChip()).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('[spec:task-board#28] returns to all sessions when the selected chip is clicked again', async () => {
@@ -156,28 +158,41 @@ describe('Board — session chips as the filter', () => {
     await user.click(chipButton(1));
 
     expect(chipButton(1)).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByLabelText('Session')).toHaveValue('all');
+    expect(allChip()).toHaveAttribute('aria-pressed', 'true');
     expect(within(todoColumn()).getByText('Write the migration')).toBeInTheDocument();
     expect(within(todoColumn()).getByText('Other session task')).toBeInTheDocument();
   });
 
-  it('[spec:task-board#28] follows the Session select: choosing there presses the matching chip', async () => {
-    const { user } = await openKanban();
+  it('[spec:task-board#28] renders no session select, and All sessions is pressed by default', async () => {
+    await openKanban();
 
-    await user.selectOptions(screen.getByLabelText('Session'), 's2');
-
-    expect(chipButton(1)).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByLabelText('Session')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Session' })).not.toBeInTheDocument();
+    expect(allChip()).toHaveAttribute('aria-pressed', 'true');
     expect(chipButton(0)).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('[spec:task-board#28] clears the filter when the All sessions chip is clicked', async () => {
+    const { user } = await openKanban();
+    await user.click(chipButton(1));
+    expect(allChip()).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(allChip());
+
+    expect(allChip()).toHaveAttribute('aria-pressed', 'true');
+    expect(chipButton(1)).toHaveAttribute('aria-pressed', 'false');
+    expect(within(todoColumn()).getByText('Write the migration')).toBeInTheDocument();
+    expect(within(todoColumn()).getByText('Other session task')).toBeInTheDocument();
   });
 
   it('[spec:task-board#28] opens a PR link from inside a chip without toggling the filter', async () => {
     const { user, bridge } = await openKanban();
 
-    await user.click(within(chips()[0]!).getByRole('button', { name: 'Open pull request #77 in browser' }));
+    await user.click(within(chips()[1]!).getByRole('button', { name: 'Open pull request #77 in browser' }));
 
     expect(bridge.openTaskLink).toHaveBeenCalledWith({ project_id: 'proj-a', session_id: 's1', task_key: null, link: { type: 'pr', index: 0, expect: '77' } });
     expect(chipButton(0)).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByLabelText('Session')).toHaveValue('all');
+    expect(allChip()).toHaveAttribute('aria-pressed', 'true');
   });
 });
 

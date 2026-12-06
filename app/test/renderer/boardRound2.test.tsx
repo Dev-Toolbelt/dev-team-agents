@@ -57,6 +57,10 @@ async function openKanban(project: BoardProject, overrides: Parameters<typeof fa
 
 const overviewCard = async (name: string) => (await screen.findByText(name)).closest('button')!;
 
+// The strip's first chip is `All sessions`; session `n` (0-based) is chip `n + 1`.
+const stripChips = () => within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem');
+const chipOf = (index: number) => within(stripChips()[index]!).getAllByRole('button')[0]!;
+
 describe('Board kanban — the one-second tick', () => {
   it('re-renders running cards only; done and ended cards are not recomputed', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
@@ -153,7 +157,7 @@ describe('Board kanban — In Review and the findings filter', () => {
     expect(box()).toBeChecked();
 
     // Nothing in this session has findings, but the checked box is neither unchecked nor disabled.
-    await user.selectOptions(screen.getByLabelText('Session'), 'recent');
+    await user.click(chipOf(1));
     expect(box()).toBeChecked();
     expect(box()).toBeEnabled();
     expect(box()).not.toHaveAccessibleDescription();
@@ -161,13 +165,13 @@ describe('Board kanban — In Review and the findings filter', () => {
     expect(screen.queryByText('Recent todo')).not.toBeInTheDocument();
 
     // Findings coming back into view are filtered to without any further click.
-    await user.selectOptions(screen.getByLabelText('Session'), 'all');
+    await user.click(chipOf(0));
     expect(box()).toBeChecked();
     expect(screen.getByText('Task f')).toBeInTheDocument();
     expect(screen.queryByText('Recent todo')).not.toBeInTheDocument();
 
     // And the user, not the data, decides when it goes off.
-    await user.selectOptions(screen.getByLabelText('Session'), 'recent');
+    await user.click(chipOf(1));
     await user.click(box());
     expect(box()).not.toBeChecked();
     expect(box()).toBeDisabled();
@@ -223,7 +227,7 @@ describe('Board kanban — In Review and the findings filter', () => {
 });
 
 describe('Board kanban — period narrows the session filters too', () => {
-  it('lists only in-period sessions in the dropdown and the strip, and resets a selection that fell out', async () => {
+  it('lists only in-period sessions in the strip, and resets a selection that fell out', async () => {
     const project = boardProject({
       sessions: [
         boardSession({ session_id: 'recent-1', branch: 'recent-branch' }),
@@ -231,18 +235,17 @@ describe('Board kanban — period narrows the session filters too', () => {
       ],
     });
     const { user } = await openKanban(project);
-    const select = screen.getByLabelText('Session');
-    expect(within(select).queryByRole('option', { name: /old-branch/ })).not.toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Sessions' })).queryByText('old-branch')).not.toBeInTheDocument();
+    expect(stripChips()).toHaveLength(2);
 
     await user.selectOptions(screen.getByLabelText('Period'), '30d');
-    expect(within(select).getByRole('option', { name: /old-branch/ })).toBeInTheDocument();
-    await user.selectOptions(select, within(select).getByRole('option', { name: /old-branch/ }));
-    expect(select).toHaveValue('old-0001');
+    expect(stripChips()).toHaveLength(3);
+    await user.click(chipOf(2));
+    expect(chipOf(2)).toHaveAttribute('aria-pressed', 'true');
 
     await user.selectOptions(screen.getByLabelText('Period'), '7d');
-    expect(select).toHaveValue('all');
-    expect(within(select).queryByRole('option', { name: /old-branch/ })).not.toBeInTheDocument();
+    expect(chipOf(0)).toHaveAttribute('aria-pressed', 'true');
+    expect(stripChips()).toHaveLength(2);
   });
 });
 
@@ -530,7 +533,7 @@ describe('Board kanban — tasks the parser could not place', () => {
     const lossy = { ...two, counts: { ...two.counts, todo: 2, total: 2 } };
     const { user } = await openKanban(boardProject({ sessions: [one, lossy] }));
     expect(screen.getByText('1 task not shown')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Session'), 'one');
+    await user.click(chipOf(1));
     expect(screen.queryByText(/not shown/)).not.toBeInTheDocument();
   });
 
@@ -538,7 +541,7 @@ describe('Board kanban — tasks the parser could not place', () => {
     const one = boardSession({ session_id: 'one', tasks: [boardTask({ key: 'a' })] });
     const { user } = await openKanban({ ...boardProject({ sessions: [one] }), droppedTasks: 4 });
     expect(screen.getByText('4 tasks not shown')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('Session'), 'one');
+    await user.click(chipOf(1));
     expect(screen.queryByText(/not shown/)).not.toBeInTheDocument();
   });
 });

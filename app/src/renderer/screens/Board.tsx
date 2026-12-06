@@ -25,7 +25,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Hint } from '@/components/ui/tooltip';
 import { ErrorBoundary, lazyScreen } from '../ErrorBoundary.js';
 import { useT } from '../i18n/LanguageProvider.js';
-import type { MessageKey, Translate } from '../../shared/i18n/index.js';
+import type { MessageKey } from '../../shared/i18n/index.js';
 import { Empty, LoadingScreen } from '../Problem.js';
 import { PrBadge } from './PrBadge.js';
 import {
@@ -52,7 +52,6 @@ import { useTaskGraph } from '../useTaskGraph.js';
 import { costLabel, displayedCost, nodeTokensLabel } from '../canvasModel.js';
 import {
   PERIODS,
-  basename,
   boardProjectName,
   disambiguatedNames,
   sortProjectViews,
@@ -767,7 +766,6 @@ function Kanban({
   const [sessionId, setSessionId] = useState<string>('all');
   const [hideOldDone, setHideOldDone] = useState(true);
   const [onlyFindings, setOnlyFindings] = useState(false);
-  const sessionSelectId = useId();
   const hideId = useId();
   const findingsId = useId();
   const findingsHintId = `${findingsId}-hint`;
@@ -877,23 +875,9 @@ function Kanban({
   return (
     <div ref={root} className="space-y-4">
 
-      <div className="flex flex-wrap items-center gap-3">
-        <label className="text-sm" htmlFor={sessionSelectId}>
-          {t('board.kanban.session')}
-        </label>
-        <select
-          id={sessionSelectId}
-          value={effectiveSession}
-          onChange={(event) => setSessionId(event.target.value)}
-          className={SELECT_CLASS}
-        >
-          <option value="all">{t('board.kanban.allSessions')}</option>
-          {sessionsInRange.map((each) => (
-            <option key={each.session_id} value={each.session_id}>
-              {sessionLabel(each, t)}
-            </option>
-          ))}
-        </select>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <SessionStrip projectId={project.project_id} sessions={sessionsInRange} selected={effectiveSession} onSelect={setSessionId} />
+        <div className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-2">
         <span className="flex items-center gap-2">
           <Checkbox id={hideId} checked={hideOldDone} onCheckedChange={(checked) => setHideOldDone(checked === true)} />
           <Label htmlFor={hideId} className="text-sm">
@@ -917,9 +901,8 @@ function Kanban({
             </span>
           ) : null}
         </span>
+        </div>
       </div>
-
-      <SessionStrip projectId={project.project_id} sessions={sessionsInRange} selected={effectiveSession} onSelect={setSessionId} />
 
       {unshown > 0 ? (
         <p role="status" className="text-xs text-muted-foreground">
@@ -1035,17 +1018,9 @@ function CardList({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** A native `<option>` cannot truncate with CSS, and a long title would widen the whole select. */
-const OPTION_TITLE_CHARS = 40;
-
-function sessionLabel(session: BoardSession, t: Translate): string {
-  const where = session.branch ?? (session.cwd !== '' ? basename(session.cwd) : t('board.noBranch'));
-  const provider = providerLabel(session.provider);
-  if (session.title === null) return `${provider} · ${where} · ${session.session_id.slice(0, 8)}`;
-  const title =
-    session.title.length > OPTION_TITLE_CHARS ? `${session.title.slice(0, OPTION_TITLE_CHARS).trimEnd()}…` : session.title;
-  return `${title} · ${provider} · ${where}`;
-}
+const CHIP_CLASS = 'inline-flex max-w-full min-w-0 items-center rounded-full border text-xs transition-colors';
+const chipTone = (selected: boolean): string =>
+  selected ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'bg-card hover:border-primary/50 hover:bg-accent';
 
 /**
  * The sessions in view, one compact chip each. A project routinely has several sessions, and
@@ -1068,7 +1043,17 @@ function SessionStrip({
   const t = useT();
   if (sessions.length === 0) return null;
   return (
-    <ul aria-label={t('board.kanban.sessions')} className="flex flex-wrap gap-2">
+    <ul aria-label={t('board.kanban.sessions')} className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+      <li className={`${CHIP_CLASS} ${chipTone(selected === 'all')}`}>
+        <button
+          type="button"
+          aria-pressed={selected === 'all'}
+          onClick={() => onSelect('all')}
+          className="inline-flex min-w-0 cursor-pointer items-center rounded-full px-2 py-0.5 font-medium focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-hidden"
+        >
+          {t('board.kanban.allSessions')}
+        </button>
+      </li>
       {sessions.map((session) => (
         <SessionChip
           key={session.session_id}
@@ -1110,9 +1095,7 @@ function SessionChip({
   const details = [provider, session.title, where, t(STATUS_WORD[session.status]), counts].filter((each) => each !== null).join(' — ');
   return (
     <li
-      className={`inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border py-0.5 pr-3 pl-1 text-xs transition-colors ${
-        selected ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'bg-card hover:border-primary/50 hover:bg-accent'
-      }`}
+      className={`${CHIP_CLASS} gap-1.5 py-0.5 pr-3 pl-1 ${chipTone(selected)}`}
       data-status={session.status}
       title={details}
     >
