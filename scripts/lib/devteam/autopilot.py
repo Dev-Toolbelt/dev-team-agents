@@ -42,10 +42,12 @@ Provider payload shapes this module reads, and which are not confirmed by a live
 
 from __future__ import annotations
 
+import calendar
 import datetime
 import functools
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -70,6 +72,16 @@ HOOK_LOCK_TIMEOUT = 2.0
 #: Codex Stop hook timeouts are not verified here.
 #: A lock-free continuation needs a live holder recorded at most this many seconds ago.
 LOCKFREE_HOLDER_MAX_AGE = 60.0
+#: How long a ``devteam autopilot wait`` signal stays valid, in seconds: the agent runs it right before ending a
+#: waiting turn, so a signal older than this was left by a turn that went on and never ends a later one.
+WAIT_SIGNAL_TTL = 300.0
+#: A signal stamped slightly ahead of the Stop's clock (a clock step between the two calls) still counts.
+WAIT_SIGNAL_SKEW = 5.0
+
+#: How long the guard's claim on an arming stays valid, in seconds: the guard stamps it on the PreToolUse of the
+#: session's own ``devteam autopilot start`` shell call, which runs right after. A time slightly ahead of the
+#: clock (``WAIT_SIGNAL_SKEW``) still counts.
+CLAIM_TTL = 60.0
 
 ARMING_TTL = 30 * 60
 DEFAULT_HOURS = 12
@@ -84,7 +96,7 @@ DEDUPE_SECONDS = 5
 #: Machine-readable ``details.reason`` of a refusal: part of the ``--json`` contract (ADR-0011).
 REASONS = ("not_armed", "ambiguous_arming", "base_branch", "dirty_tree", "run_active", "no_active_run", "no_paused_run",
            "expired", "authorization_not_granted", "not_run_branch", "merge_conflict", "git_failed", "gh_missing",
-           "gh_failed", "remote_changed", "no_remote", "config_changed")
+           "gh_failed", "remote_changed", "no_remote", "config_changed", "not_claimed", "ambiguous_run")
 
 COMMANDS = ("sprint", "architect", "fullstack", "autopilot", "backend", "frontend", "mobile", "refactor")
 PROVIDERS = tasks.PROVIDERS
@@ -141,7 +153,8 @@ AUTOMATION_PROMPTS = tuple(tasks._INJECTED_PROMPTS) + (
     "[DEVTEAM:AUTOPILOT]",
 )
 
-#: One line that is only the waiting marker, in either form: the HTML comment (kept for runs and installs already out
+#: Legacy form of the waiting signal (``devteam autopilot wait`` is the current one): one line that is only the
+#: waiting marker, in either form: the HTML comment (kept for runs and installs already out
 #: there; a chat that renders HTML comments shows it as text) or the CommonMark link reference definition
 #: `[//]: # (autopilot: waiting)` (renders as nothing); both take up to three leading spaces, since four spaces or a
 #: tab make a Markdown code block. It counts only as the last
@@ -159,6 +172,20 @@ def is_waiting(text):
 
 def _iso(epoch):
     return datetime.datetime.fromtimestamp(epoch).astimezone().isoformat(timespec="seconds")
+
+
+def _wait_signal_fresh(run, now):
+    """Whether ``devteam autopilot wait`` recorded a signal at most ``WAIT_SIGNAL_TTL`` seconds before ``now``.
+    Anything but a finite number (a bool, NaN, a string, an int too large for a float) or a time more than
+    ``WAIT_SIGNAL_SKEW`` seconds ahead of ``now`` counts as no signal."""
+    at = run["counters"].get("wait_requested_at")
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        return False
+    try:
+        at = float(at)
+    except (OverflowError, ValueError):
+        return False
+    return math.isfinite(at) and -WAIT_SIGNAL_SKEW <= now - at <= WAIT_SIGNAL_TTL
 
 
 def _note_waiting(run, now):
@@ -293,16 +320,152 @@ def _write_run(run_dir, data):
     jsonio.write_json_atomic(Path(run_dir) / RUN_FILE, data)
 
 
-def _current(root):
-    """``(run_dir, run)`` of the project's active or paused run, else ``(None, None)``.
+def _real(path):
+    try:
+        return os.path.realpath(str(path))
+    except (OSError, ValueError, TypeError):
+        return ""
 
-    A run can only start while none is live, so a live one is always among the newest.
+
+def checkout_top(path):
+    """The realpath of the checkout (the git top level) ``path`` sits in, else the realpath of ``path`` itself."""
+    if not path:
+        return ""
+    where = _real(path)
+    lines = project.git_lines(where, "rev-parse", "--show-toplevel") if os.path.isdir(where) else None
+    return _real(lines[0].strip()) if lines and lines[0].strip() else where
+
+
+def _id_epoch(run_id):
+    """The start time a run id encodes (``ap-YYYYMMDD-HHMMSS-xxxx``, UTC; runs recorded before that used local
+    time, so callers allow a day of slack), else ``None``."""
+    try:
+        return calendar.timegm(time.strptime(run_id[3:18], "%Y%m%d-%H%M%S"))
+    except (ValueError, OverflowError, TypeError):
+        return None
+
+
+def _past_hard_max(run, now):
+    """Whether ``run`` has lived past its own hard maximum (by its recorded start, never by its id)."""
+    started = run.get("started_at")
+    caps = run.get("caps") if isinstance(run.get("caps"), dict) else {}
+    hours = caps.get("hard_max_hours", HARD_MAX_HOURS)
+    if isinstance(started, bool) or not isinstance(started, (int, float)) or isinstance(hours, bool) \
+            or not isinstance(hours, (int, float)):
+        return False
+    return now >= started + hours * 3600
+
+
+def _live_runs(root, now=None, expire=False, every=False, stale=False):
+    """``[(run_dir, run)]`` of every active or paused run, newest first.
+
+    The scan walks the run ids newest-first and stops at the first one older than the hard maximum plus a day of
+    slack for the id's clock. A run past its own ``hard_max_hours`` (read from its record, not its id) is never
+    live: with ``expire`` (callers hold the lock) it is ended as ``expired`` and ``autopilot.finished`` is queued,
+    otherwise it is only left out. ``every`` reads the newest runs whatever their age (``start`` and ``status``
+    sweep with it; ``resume`` must find a paused run past its hard maximum to end it). ``stale`` keeps a run past
+    its hard maximum in the answer: the hooks see it so the Stop gate can end it as ``expired``.
     """
-    for run_dir in _run_dirs(root)[:10]:
+    now = _now() if now is None else now
+    found = []
+    for run_dir in (_run_dirs(root)[:50] if every else _run_dirs(root)):
+        stamp = _id_epoch(run_dir.name)
+        if not every and stamp is not None and stamp < now - (HARD_MAX_HOURS + 24) * 3600:
+            break
         run = _read_run(run_dir)
-        if run is not None and run["status"] != "ended":
-            return run_dir, run
-    return None, None
+        if run is None or run["status"] == "ended":
+            continue
+        if not stale and _past_hard_max(run, now):
+            if expire:
+                _finish(root, run_dir, run, "expired", now)
+            if expire or not every:
+                continue
+        found.append((run_dir, run))
+    return found
+
+
+def _run_worktrees(run):
+    """The realpaths of every worktree ``run`` works in (each branch record's, and the primary one)."""
+    found = [r.get("worktree") for r in run_branches(run)] + [run.get("worktree")]
+    return {_real(w) for w in found if isinstance(w, str) and w}
+
+
+def _by_worktree(live, path):
+    """The runs of ``live`` that work in the checkout ``path`` sits in."""
+    top = checkout_top(path) if path else ""
+    return [item for item in live if top and top in _run_worktrees(item[1])]
+
+
+def _payload_cwd(payload):
+    return payload.get("cwd") if isinstance(payload, dict) and isinstance(payload.get("cwd"), str) else None
+
+
+def _resolve_hook(root, payload, cwd=None, now=None):
+    """``(run_dir, run)`` of the live run a hook payload belongs to, else ``(None, None)``: the run whose
+    ``session_id`` is among the payload's ids, else the run whose worktrees contain its cwd, else the single live
+    run. Callers still check the run's session against the payload's ids and its status."""
+    live = _live_runs(root, now, stale=True)
+    if not live:
+        return None, None
+    payload = payload if isinstance(payload, dict) else {}
+    ids = _session_ids(payload)
+    cwd = cwd or _payload_cwd(payload)
+    mine = [item for item in live if ids and item[1].get("session_id") in ids]
+    if len(mine) > 1:
+        mine = _by_worktree(mine, cwd) or mine
+    if mine:
+        return mine[0]
+    near = _by_worktree(live, cwd)
+    if near:
+        return near[0]
+    return live[0] if len(live) == 1 else (None, None)
+
+
+def hook_run(root, payload, cwd=None, now=None):
+    """The ACTIVE run ``payload``'s session owns, else ``None`` (the guard's and the hooks' one answer)."""
+    run = _resolve_hook(root, payload, cwd, now)[1]
+    if run is None or run["status"] != "active":
+        return None
+    ids = _session_ids(payload) if isinstance(payload, dict) else []
+    if ids and run.get("session_id") not in ids:
+        return None
+    return run
+
+
+def _live_rows(live):
+    return [{"run_id": r["run_id"], "branch": r.get("branch"), "status": r["status"]} for _d, r in live]
+
+
+def _resolve(root, scope, payload=None, run_id=None, where=None, allow_paused=True, now=None):
+    """The one resolver of the live run a call acts on. ``scope`` is ``"hook"`` (``payload``: see ``_resolve_hook``;
+    ``(None, None)`` when nothing matches) or ``"agent"``: ``--run``, else the run that works in the checkout at
+    ``where`` (default ``root``), else the single live run, else refused with ``ambiguous_run`` (``no_active_run``
+    when none is live)."""
+    if scope == "hook":
+        return _resolve_hook(root, payload, now=now)
+    if run_id:
+        run_dir, run = _find(root, run_id)
+        stale = _past_hard_max(run, _now() if now is None else now)
+        picked = (run_dir, run) if run["status"] != "ended" and not stale else (None, None)
+    else:
+        live = _live_runs(root, now)
+        near = _by_worktree(live, where or root)
+        if near:
+            picked = near[0]
+        elif len(live) > 1:
+            raise _refuse(ConflictError, "{} autopilot runs are live in {}".format(len(live), root), "ambiguous_run",
+                          hint="Pass `--run <id>`, or `--path` of the run's worktree.", runs=_live_rows(live))
+        else:
+            picked = live[0] if live else (None, None)
+    run = picked[1]
+    if run is None or (run["status"] != "active" and not allow_paused):
+        raise _refuse(EnvError, "no autopilot run is active in {}".format(root), "no_active_run",
+                      hint="A run starts with `devteam autopilot start` after the user armed the session.")
+    return picked
+
+
+def _need_run(root, run_id=None, where=None, allow_paused=True, now=None):
+    return _resolve(root, "agent", run_id=run_id, where=where, allow_paused=allow_paused, now=now)
 
 
 def _find(root, run_id):
@@ -312,14 +475,6 @@ def _find(root, run_id):
     run = _read_run(run_dir) if run_dir.is_dir() else None
     if run is None:
         raise _refuse(EnvError, "no autopilot run {}".format(run_id), "no_such_run")
-    return run_dir, run
-
-
-def _need_current(root, allow_paused=True):
-    run_dir, run = _current(root)
-    if run is None or (run["status"] != "active" and not allow_paused):
-        raise _refuse(EnvError, "no autopilot run is active in {}".format(root), "no_active_run",
-                      hint="A run starts with `devteam autopilot start` after the user armed the session.")
     return run_dir, run
 
 
@@ -504,6 +659,16 @@ def _quoted(value, depth=0):
     return False
 
 
+#: The question-tool convention marks the recommended option with one trailing suffix; it is not part of the label.
+_RECOMMENDED = re.compile(r"^(.*\S)\s+\((?:Recommended|Recomendado|Recomendada)\)$", re.S)
+
+
+def _bare_label(label):
+    """``label`` without ONE trailing recommendation suffix (a second one, or any other text, stays)."""
+    found = _RECOMMENDED.match(label) if isinstance(label, str) else None
+    return found.group(1) if found else label
+
+
 def chosen_consent(payload, provider="auto"):
     """The user's answer, in a PostToolUse of the question tool, to every question that offered autopilot.
 
@@ -530,8 +695,8 @@ def chosen_consent(payload, provider="auto"):
     quoted_ok = not answers and not any(_quoted(q) for q in questions)
     chosen = set()
     for question in offered:
-        labels = set(_option_labels(question))
-        picks = _answers_to(question, answers, text, quoted_ok)
+        labels = {_bare_label(o) for o in _option_labels(question)}
+        picks = [_bare_label(p) for p in _answers_to(question, answers, text, quoted_ok)]
         chosen.update(p for p in picks if p in CHOSEN_LABELS and p in labels)
         if not any(p in CHOSEN_LABELS and p in labels for p in picks):
             chosen.add(None)
@@ -645,13 +810,14 @@ def pause(root, payload, provider="auto", now=None):
         if typed_activation(payload, provider) is not None:
             return result
         with _lock(root, HOOK_LOCK_TIMEOUT):
-            run_dir, run = _current(root)
-            if run is None or run["status"] != "active" or run.get("session_id") != session_id:
-                return result
-            run["status"] = "paused-by-user"
-            run["paused_at"] = _now() if now is None else now
-            _write_run(run_dir, run)
-        result["paused"] = True
+            # The user came back to this session: every active run it owns pauses, and no other session's does.
+            for run_dir, run in _live_runs(root):
+                if run["status"] != "active" or run.get("session_id") != session_id:
+                    continue
+                run["status"] = "paused-by-user"
+                run["paused_at"] = _now() if now is None else now
+                _write_run(run_dir, run)
+                result["paused"] = True
     except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
         result["paused"] = False
     return result
@@ -850,7 +1016,7 @@ def _checked_remote(record, cwd):
 
 
 def _new_run_id(now):
-    return "ap-{}-{}".format(time.strftime("%Y%m%d-%H%M%S", time.localtime(now)), secrets.token_hex(2))
+    return "ap-{}-{}".format(time.strftime("%Y%m%d-%H%M%S", time.gmtime(now)), secrets.token_hex(2))
 
 
 def _until(now, until, hours):
@@ -1054,30 +1220,43 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
     """
     _require_bound(root)
     now = _now() if now is None else now
-    if command not in COMMANDS:
-        raise UsageError("--command takes one of: {}".format(", ".join(COMMANDS)))
-    allow = list(dict.fromkeys(allow))
-    if any(a not in ALLOWED for a in allow):
-        raise UsageError("--allow takes: {}".format(", ".join(ALLOWED)))
-    titles = [_line(s, CAP_OTHER) for s in steps]
-    if not titles or not all(titles):
-        raise UsageError("at least one non-empty --step is required", hint='Pass --step "<title>" once per plan step.')
-    if len(titles) > MAX_STEPS:
-        raise UsageError("at most {} steps".format(MAX_STEPS))
-    deadline = _until(now, until, hours)
-    plan_info = _plan_info(root, plan)
+    try:
+        if command not in COMMANDS:
+            raise UsageError("--command takes one of: {}".format(", ".join(COMMANDS)))
+        allow = list(dict.fromkeys(allow))
+        if any(a not in ALLOWED for a in allow):
+            raise UsageError("--allow takes: {}".format(", ".join(ALLOWED)))
+        titles = [_line(s, CAP_OTHER) for s in steps]
+        if not titles or not all(titles):
+            raise UsageError("at least one non-empty --step is required", hint='Pass --step "<title>" once per plan step.')
+        if len(titles) > MAX_STEPS:
+            raise UsageError("at most {} steps".format(MAX_STEPS))
+        deadline = _until(now, until, hours)
+        plan_info = _plan_info(root, plan)
+    except DevteamError:
+        _release_claims(root, now)
+        raise
     with _lock(root):
         armings = _load_armings(root, now)
         if not armings:
             raise _refuse(EnvError, "this session was not armed for autopilot", "not_armed",
                           hint="Autopilot starts only from the user's own typed command or their chosen "
                                "`Autopilot…` option; it cannot be started from a file or a tool output.")
-        if len(armings) > 1:
-            raise _refuse(ConflictError, "more than one session is armed for autopilot in this project",
+        top = checkout_top(root)
+        claimed = [(p, a) for p, a in armings if _claim_path(a, now) == top]
+        _clear_claims(armings)
+        if not claimed:
+            raise _refuse(EnvError, "no session claimed this start for {}".format(top), "not_claimed",
+                          hint="`devteam autopilot start` binds to the session that runs it: run it as that session's "
+                               "own shell call (not from a sub-agent, a script or a wrapper), in the checkout it is "
+                               "for, and retry within a minute.",
+                          armed=len(armings))
+        if len(claimed) > 1:
+            raise _refuse(ConflictError, "more than one session claimed this start for {}".format(top),
                           "ambiguous_arming", hint="Ask which session should run it; the others expire in 30 minutes.",
                           armed=[{"session_id": a["session_id"], "provider": a.get("provider"),
-                                  "command": a.get("command"), "ts": a.get("ts")} for _, a in armings])
-        arming_path, arming = armings[0]
+                                  "command": a.get("command"), "ts": a.get("ts")} for _, a in claimed])
+        arming_path, arming = claimed[0]
         granted = _granted(arming)
         refused = [a for a in allow if a not in granted]
         if refused:
@@ -1086,14 +1265,7 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
                           hint="Authorizations come only from the option the user chose (`Autopilot — push the run "
                                "branch`, `… and open a draft PR`); a typed command grants none.",
                           requested=allow, granted=granted)
-        stale_dir, stale = _current(root)
-        if stale is not None and now >= stale["started_at"] + stale["caps"].get("hard_max_hours", HARD_MAX_HOURS) * 3600:
-            _finish(root, stale_dir, stale, "expired", now)
-            stale = None
-        if stale is not None:
-            raise _refuse(ConflictError, "autopilot run {} is already {} in this project".format(stale["run_id"], stale["status"]),
-                          "run_active", hint="End it with `devteam autopilot end --reason stopped`.",
-                          run_id=stale["run_id"], status=stale["status"])
+        live = _live_runs(root, now, expire=True, every=True)
         _refuse_if_git_fails(root)
         base = base_branch(root)
         if branches:
@@ -1109,6 +1281,16 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
                               branch=branch or None, base=base)
             top = _git(root, "rev-parse", "--show-toplevel")
             pairs = [(branch, top[0].strip() if top else str(root))]
+        wanted_names = {name for name, _w in pairs}
+        wanted_trees = {_real(w) for _n, w in pairs}
+        for _dir, other in live:
+            held = {r["branch"] for r in run_branches(other)}
+            if (held & wanted_names) or (_run_worktrees(other) & wanted_trees):
+                raise _refuse(ConflictError, "autopilot run {} already holds a branch or worktree of this run".format(
+                    other["run_id"]), "run_active",
+                    hint="One live run per branch and worktree: use another worktree or branch, or end that run from its own "
+                         "session with `devteam autopilot end --run {} --reason stopped`.".format(other["run_id"]),
+                    run_id=other["run_id"], status=other["status"], branch=other.get("branch"))
         dirty = _dirty(root)
         if dirty:
             raise _refuse(EnvError, "the working tree has uncommitted changes", "dirty_tree",
@@ -1146,11 +1328,76 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
             os.unlink(str(arming_path))
         except OSError:
             pass
-    return {"run": run}
+    return {"run": run, "run_id": run_id}
+
+
+def _claim_path(arming, now):
+    """The checkout path of the arming's claim when it is fresh, else ``None``. A claim older than ``CLAIM_TTL``,
+    more than ``WAIT_SIGNAL_SKEW`` ahead of ``now``, or not a finite time and a string path counts as no claim."""
+    claim = arming.get("claim") if isinstance(arming, dict) else None
+    if not isinstance(claim, dict) or not isinstance(claim.get("path"), str):
+        return None
+    at = claim.get("ts")
+    if isinstance(at, bool) or not isinstance(at, (int, float)):
+        return None
+    try:
+        at = float(at)
+    except (OverflowError, ValueError):
+        return None
+    return claim["path"] if math.isfinite(at) and -WAIT_SIGNAL_SKEW <= now - at <= CLAIM_TTL else None
+
+
+def _clear_claims(armings):
+    """Drop the claim of every arming, so a claim serves one ``start`` attempt whatever its outcome."""
+    for arming_path, arming in armings:
+        if isinstance(arming, dict) and "claim" in arming:
+            cleared = {k: v for k, v in arming.items() if k != "claim"}
+            try:
+                jsonio.write_json_atomic(arming_path, cleared)
+            except OSError:
+                pass
+
+
+def _release_claims(root, now):
+    """Drop the claims of every live arming, taking the lock briefly: a ``start`` refused before it reads the armings
+    still consumes the claim its guard stamped."""
+    try:
+        with _lock(root):
+            _clear_claims(_load_armings(root, now))
+    except (DevteamError, OSError):
+        pass
+
+
+def claim_start(root, payload, path, now=None):
+    """Hook-only (the PreToolUse guard calls it for the session's own ``devteam autopilot start`` shell call):
+    stamp ``claim: {ts, path}`` on the payload session's live arming, ``path`` being the checkout top of ``path``.
+    ``start`` takes the arming whose fresh claim names its own checkout. Returns ``{"claimed": bool}``."""
+    result = {"claimed": False}
+    try:
+        if not isinstance(payload, dict) or not _bound(root):
+            return result
+        session_id = _session_of(payload)
+        key = tasks.session_key(session_id)
+        top = checkout_top(path)
+        if key is None or not top:
+            return result
+        now = _now() if now is None else now
+        with _lock(root, HOOK_LOCK_TIMEOUT):
+            arming_path = _armed_dir(root) / "{}.json".format(key)
+            data = jsonio.read_json(arming_path, default=None) if arming_path.is_file() else None
+            if not (isinstance(data, dict) and data.get("session_id") == session_id
+                    and isinstance(data.get("expires_at"), (int, float)) and data["expires_at"] > now):
+                return result
+            data["claim"] = {"ts": now, "path": top}
+            jsonio.write_json_atomic(arming_path, data)
+        result["claimed"] = True
+    except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
+        result["claimed"] = False
+    return result
 
 
 @_explain_not_armed
-def resume(root, until=None, hours=None, now=None):
+def resume(root, until=None, hours=None, now=None, run_id=None, where=None):
     """A ``paused-by-user`` run becomes ``active`` again, on a fresh arming from the user. Returns ``{"run": …}``.
 
     The arming (the user's own typed ``/devteam:autopilot …`` or chosen ``Autopilot…`` option, of the
@@ -1163,15 +1410,25 @@ def resume(root, until=None, hours=None, now=None):
     now = _now() if now is None else now
     explicit = until is not None or hours is not None
     with _lock(root):
-        run_dir, run = _current(root)
         armings = _load_armings(root, now)
         if not armings:
             raise _refuse(EnvError, "this session was not armed for autopilot", "not_armed",
                           hint="Resuming needs the user's own typed `/devteam:autopilot resume` (or a chosen "
                                "`Autopilot…` option); it cannot be done from a file or a tool output.")
-        if run is None or run["status"] != "paused-by-user":
+        armed_sessions = {a["session_id"] for _p, a in armings}
+        paused = [item for item in _live_runs(root, now, every=True) if item[1]["status"] == "paused-by-user"]
+        if run_id:
+            paused = [item for item in paused if item[1]["run_id"] == run_id]
+        elif len(paused) > 1:
+            paused = (_by_worktree(paused, where or root)
+                      or [item for item in paused if item[1].get("session_id") in armed_sessions] or paused)
+        if not paused:
             raise _refuse(EnvError, "no autopilot run is paused in {}".format(root), "no_paused_run",
                           hint="Only a run the user paused by typing can be resumed; `devteam autopilot status` shows it.")
+        if len(paused) > 1:
+            raise _refuse(ConflictError, "{} paused runs belong to armed sessions".format(len(paused)), "ambiguous_run",
+                          hint="Pass `--run <id>`.", runs=_live_rows(paused))
+        run_dir, run = paused[0]
         mine = [(path, data) for path, data in armings if data["session_id"] == run.get("session_id")]
         if not mine:
             raise _refuse(EnvError, "the run's session was not armed for autopilot", "not_armed",
@@ -1300,7 +1557,7 @@ def _append_entry(run_dir, run, entry):
     _write_run(run_dir, run)
 
 
-def defer(root, kind, fields, now=None):
+def defer(root, kind, fields, now=None, run_id=None, where=None):
     """Append an agent-written entry to the current run's log. Returns ``{"entry": …}``."""
     _require_bound(root)
     now = _now() if now is None else now
@@ -1308,7 +1565,7 @@ def defer(root, kind, fields, now=None):
     if not (fields.get("question") or "").strip():
         raise UsageError("--question is required")
     with _lock(root):
-        run_dir, run = _need_current(root)
+        run_dir, run = _need_run(root, run_id, where, now=now)
         entry = _blank_entry(run, _next_id(run_dir), now, kind, "agent")
         _apply_fields(run, entry, fields, extend=False)
         if not entry["question"]:
@@ -1317,13 +1574,13 @@ def defer(root, kind, fields, now=None):
     return {"entry": entry}
 
 
-def note(root, entry_id, fields):
+def note(root, entry_id, fields, run_id=None, where=None):
     """Enrich an entry of the current run. Returns ``{"entry": …}``."""
     _require_bound(root)
     if not _ENTRY_ID.match(str(entry_id)):
         raise UsageError("not an entry id: {!r}".format(entry_id), hint="Entry ids look like D-007.")
     with _lock(root):
-        run_dir, run = _need_current(root)
+        run_dir, run = _need_run(root, run_id, where)
         for entry in read_entries(run_dir):
             if entry["id"] == entry_id:
                 break
@@ -1416,7 +1673,7 @@ def defer_from_hook(root, payload, now=None):
         now = _now() if now is None else now
         kind, question, options, context = _from_payload(payload)
         with _lock(root, HOOK_LOCK_TIMEOUT):
-            run_dir, run = _current(root)
+            run_dir, run = _resolve(root, "hook", payload=payload, now=now)
             if run is None or run["status"] == "ended":
                 return result
             ids = _session_ids(payload)
@@ -1452,18 +1709,19 @@ def _step(run, step_id):
 
 def _progress(run, now):
     counters = run["counters"]
+    counters.pop("wait_requested_at", None)
     counters["no_progress_stops"] = 0
     counters["last_progress_at"] = now
 
 
-def set_step(root, step_id, status, commits=(), now=None):
+def set_step(root, step_id, status, commits=(), now=None, run_id=None, where=None):
     """Update a step and the progress counters. Returns ``{"run": …}``."""
     _require_bound(root)
     now = _now() if now is None else now
     _enum(status, STEP_STATUSES, "--status")
     commit_list = _commits(commits)
     with _lock(root):
-        run_dir, run = _need_current(root)
+        run_dir, run = _need_run(root, run_id, where, now=now)
         item = _step(run, step_id)
         new_commits = [c for c in commit_list if c not in item["commits"]]
         # A pending↔running flip is not progress; a new commit or a step settled for the first time is
@@ -1479,14 +1737,14 @@ def set_step(root, step_id, status, commits=(), now=None):
     return {"run": run}
 
 
-def park(root, step_id, entry_id, blocks=(), now=None):
+def park(root, step_id, entry_id, blocks=(), now=None, run_id=None, where=None):
     """Park a step and the steps that depend on it. Returns ``{"run": …}``."""
     _require_bound(root)
     now = _now() if now is None else now
     if not _ENTRY_ID.match(str(entry_id)):
         raise UsageError("not an entry id: {!r}".format(entry_id))
     with _lock(root):
-        run_dir, run = _need_current(root)
+        run_dir, run = _need_run(root, run_id, where, now=now)
         entry = next((e for e in read_entries(run_dir) if e["id"] == entry_id), None)
         if entry is None:
             raise _refuse(UsageError, "no entry {}".format(entry_id), "unknown_entry")
@@ -1537,12 +1795,15 @@ def _queue_finished(root, run, now):
         steps = run["steps"]
         message = template.format(reason=run["end_reason"], done=sum(1 for s in steps if s["status"] == "done"),
                                   total=len(steps), decisions=run["counters"].get("decisions", 0))
+        # The queue's reader keeps a fixed set of keys, so the run and its branch also ride in the text.
+        message += " [{}, {}]".format(run["run_id"], _line(run.get("branch") or "", 80))
         data = project.load(root) or {}
         dedupe = "{}:{}".format(NOTIFY_CODE, run["run_id"])
         queue = _state_dir(root) / notifications.QUEUE_FILE
         record = {"id": "{}-{}-{}".format(now, os.getpid(), secrets.randbelow(10 ** 8)), "ts": now,
                   "project_id": str(data.get("project_id") or ""), "session_id": run.get("session_id", ""),
                   "level": level, "code": NOTIFY_CODE, "message": message, "dedupe_key": dedupe,
+                  "run_id": run["run_id"], "branch": _line(run.get("branch") or ""),
                   "expires_at": now + NOTIFY_TTL}
         jsonio.ensure_dir(queue.parent)
         with lock.Lock(str(queue) + ".lock", timeout=2.0, stale_after=5.0):
@@ -1574,13 +1835,13 @@ def _finish(root, run_dir, run, reason, now):
     return _queue_finished(root, run, now)
 
 
-def end(root, reason="done", now=None):
+def end(root, reason="done", now=None, run_id=None, where=None):
     """End the current run and queue ``autopilot.finished``. Returns ``{"run": …, "notified": bool}``."""
     _require_bound(root)
     now = _now() if now is None else now
     _enum(reason, END_REASONS, "--reason")
     with _lock(root):
-        run_dir, run = _need_current(root)
+        run_dir, run = _need_run(root, run_id, where, now=now)
         notified = _finish(root, run_dir, run, reason, now)
     return {"run": run, "notified": notified}
 
@@ -1681,10 +1942,10 @@ def _tail(text):
     return _line(_URL_USERINFO.sub("://", " ".join(lines[-3:])), CAP_OTHER)
 
 
-def _active_for_delivery(root, needs=None):
+def _active_for_delivery(root, needs=None, run_id=None, where=None):
     """The active run, checked for the authorization ``needs`` and a run branch that is not the base."""
     with _lock(root):
-        run_dir, run = _need_current(root, allow_paused=False)
+        run_dir, run = _need_run(root, run_id, where, allow_paused=False)
     if needs and not run["authorizations"].get(needs.replace("-", "_")):
         raise _refuse(EnvError, "this run is not authorized to {}".format("push" if needs == "push" else "open a draft PR"),
                       "authorization_not_granted",
@@ -1696,12 +1957,13 @@ def _active_for_delivery(root, needs=None):
     return run_dir, run
 
 
-def _log_action(root, question, taken, commits=(), now=None):
-    """Append an ``action`` entry to the current run's log; ``None`` when the run is gone by now."""
+def _log_action(root, run_id, question, taken, commits=(), now=None):
+    """Append an ``action`` entry to run ``run_id``'s log; ``None`` when the run is gone by now."""
     now = _now() if now is None else now
     with _lock(root):
-        run_dir, run = _current(root)
-        if run is None:
+        run_dir = runs_dir(root) / run_id
+        run = _read_run(run_dir)
+        if run is None or run["status"] == "ended":
             return None
         entry = _blank_entry(run, _next_id(run_dir), now, "action", "agent")
         entry["question"] = _line(question, CAP_QUESTION)
@@ -1711,7 +1973,7 @@ def _log_action(root, question, taken, commits=(), now=None):
     return entry
 
 
-def push(root, branch=None, now=None):
+def push(root, branch=None, now=None, run_id=None, where=None):
     """Push one run branch (default: the primary one), and only it, to the remote recorded at ``start``.
 
     Refused with ``remote_changed`` when the remote name or its push URL (URL rewrites applied) is not the
@@ -1720,7 +1982,7 @@ def push(root, branch=None, now=None):
     system config. Returns ``{"pushed", "entry"}``.
     """
     _require_bound(root)
-    _run_dir, run = _active_for_delivery(root, "push")
+    _run_dir, run = _active_for_delivery(root, "push", run_id, where)
     record = _run_branch(run, branch)
     branch, cwd = record["branch"], _branch_cwd(record, run, root)
     _refuse_if_git_fails(cwd)
@@ -1736,7 +1998,7 @@ def push(root, branch=None, now=None):
     if code != 0:
         raise _refuse(EnvError, "git push of {} to {} failed: {}".format(branch, remote, _tail(err) or "no output"),
                       "git_failed", remote=remote, branch=branch)
-    entry = _log_action(root, "Push the run branch {} to {}".format(branch, remote),
+    entry = _log_action(root, run["run_id"], "Push the run branch {} to {}".format(branch, remote),
                         "pushed {} ({})".format(refspec, head[:12]), commits=[head], now=now)
     return {"pushed": {"remote": remote, "branch": branch, "refspec": refspec, "head": head,
                        "push_url": current["push_url"]}, "entry": entry}
@@ -1774,7 +2036,7 @@ def _unmerged(cwd, out, err, flags=()):
     return files, conflicted or bool(files)
 
 
-def merge(root, source, branch=None, now=None):
+def merge(root, source, branch=None, now=None, run_id=None, where=None):
     """Merge ``source`` into one run branch, in the worktree that has it checked out; never the base.
 
     The branch is ``branch``, else the one checked out at ``root`` when it is a run branch, else the
@@ -1786,7 +2048,7 @@ def merge(root, source, branch=None, now=None):
     if not isinstance(source, str) or not source.strip() or source.startswith("-"):
         raise UsageError("merge takes a branch name, got {!r}".format(source))
     source = source.strip()
-    _run_dir, run = _active_for_delivery(root)
+    _run_dir, run = _active_for_delivery(root, None, run_id, where)
     lines = _git(root, "symbolic-ref", "--short", "-q", "HEAD")
     here = lines[0].strip() if lines else ""
     records = run_branches(run)
@@ -1831,7 +2093,7 @@ def merge(root, source, branch=None, now=None):
                       "git_failed", source=source, target=target, files=[], exit_code=code,
                       stderr_tail=_tail(err), stdout_tail=_tail(out))
     head = _head(cwd)
-    entry = _log_action(root, "Merge {} into the run branch {}".format(source, target), "merged ({})".format(head[:12]),
+    entry = _log_action(root, run["run_id"], "Merge {} into the run branch {}".format(source, target), "merged ({})".format(head[:12]),
                         commits=[head], now=now)
     return {"merged": {"source": source, "into": target, "head": head}, "entry": entry}
 
@@ -1841,7 +2103,7 @@ def _repo_arg(record):
     return "{}/{}".format(host, record["repo"]) if host and host.lower() != "github.com" else record["repo"]
 
 
-def draft_pr(root, title=None, body=None, branch=None, now=None):
+def draft_pr(root, title=None, body=None, branch=None, now=None, run_id=None, where=None):
     """Open a draft PR of one run branch against its base with the ``gh`` recorded at ``start``; never merges.
 
     The repository is the one recorded for the branch (``--repo``, never ``GH_REPO``/``GH_HOST``); refused
@@ -1849,7 +2111,7 @@ def draft_pr(root, title=None, body=None, branch=None, now=None):
     delivery config moved. Returns ``{"pr", "entry"}``.
     """
     _require_bound(root)
-    _run_dir, run = _active_for_delivery(root, "draft-pr")
+    _run_dir, run = _active_for_delivery(root, "draft-pr", run_id, where)
     record = _run_branch(run, branch)
     _refuse_if_git_fails(_branch_cwd(record, run, root))
     gh = run.get("gh")
@@ -1879,7 +2141,7 @@ def draft_pr(root, title=None, body=None, branch=None, now=None):
         raise _refuse(EnvError, "gh pr create --draft failed: {}".format(_tail(err) or "no output"), "gh_failed")
     urls = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("http")]
     url = _line(urls[-1], CAP_OTHER) if urls else ""
-    entry = _log_action(root, "Open a draft PR of {} against {}".format(branch, base), "opened {}".format(url or "a draft PR"),
+    entry = _log_action(root, run["run_id"], "Open a draft PR of {} against {}".format(branch, base), "opened {}".format(url or "a draft PR"),
                         now=now)
     return {"pr": {"url": url, "head": branch, "base": base, "draft": True, "repo": repo}, "entry": entry}
 
@@ -1949,6 +2211,21 @@ def _continue_reason(run, now):
     return head + tail
 
 
+def request_wait(root, session=None, now=None, run_id=None, where=None):
+    """Agent-facing: record that this turn ends because it waits on a background agent or a wakeup, so the next
+    Stop is allowed to end (one-shot, valid for ``WAIT_SIGNAL_TTL``). Returns ``{"run", "wait_requested_at"}``."""
+    _require_bound(root)
+    now = _now() if now is None else now
+    with _lock(root):
+        run_dir, run = _need_run(root, run_id, where, allow_paused=False, now=now)
+        if session and run.get("session_id") != session:
+            raise _refuse(EnvError, "this autopilot run belongs to another session", "session_mismatch",
+                          hint="Only the session the run was armed in can signal that it is waiting.")
+        run["counters"]["wait_requested_at"] = now
+        _write_run(run_dir, run)
+    return {"run": run, "wait_requested_at": now}
+
+
 def _stop_gate(run, payload, now):
     """Pure: what a Stop means for ``run``. One of ``skip``, ``expired``, ``budget-exhausted``, ``waiting``,
     ``stalled`` (loop cap reached) or ``go`` (continue, subject to the no-progress cap)."""
@@ -1962,7 +2239,7 @@ def _stop_gate(run, payload, now):
         return "expired"
     if now >= run["until"]:
         return "budget-exhausted"
-    if is_waiting(tasks.last_assistant_text(payload) or ""):
+    if _wait_signal_fresh(run, now) or is_waiting(tasks.last_assistant_text(payload) or ""):
         return "waiting"
     if run["counters"]["continuations"] >= caps["max_continuations"]:
         return "stalled"
@@ -1977,7 +2254,7 @@ def _stop_check_unlocked(root, payload, now):
     age = _lock(root).holder_age()
     if age is None or not (age <= LOCKFREE_HOLDER_MAX_AGE):
         return {"block": False, "reason": ""}
-    run = _current(root)[1]
+    run = _resolve(root, "hook", payload=payload, now=now)[1]
     if (run is not None and _session_ids(payload) and _stop_gate(run, payload, now) == "go"
             and run["counters"]["no_progress_stops"] + 1 < run["caps"]["no_progress_stops"]):
         return {"block": True,
@@ -1997,7 +2274,7 @@ def stop_check(root, payload, now=None):
         except ConflictError:
             return _stop_check_unlocked(root, payload, now)
         try:
-            run_dir, run = _current(root)
+            run_dir, run = _resolve(root, "hook", payload=payload, now=now)
             gate = _stop_gate(run, payload, now)
             if gate == "skip":
                 return result
@@ -2007,6 +2284,7 @@ def stop_check(root, payload, now=None):
                 return result
             if gate == "waiting":
                 _note_waiting(run, now)
+                counters.pop("wait_requested_at", None)
                 _write_run(run_dir, run)
                 return result
             if gate == "stalled":
@@ -2025,47 +2303,57 @@ def stop_check(root, payload, now=None):
             result.update(block=True, reason=_continue_reason(run, now))
         finally:
             guard.release()
-    except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
+    except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError, ArithmeticError):
         result.update(block=False, reason="")
     return result
 
 
 def prime(root, payload=None, now=None):
     """Hook-facing: up to five lines re-priming a session after compaction or resume. Returns ``{"active", "lines"}``."""
-    result = {"active": False, "lines": []}
+    result = {"active": False, "lines": [], "run_id": None}
     try:
         if not _bound(root):
             return result
         now = _now() if now is None else now
-        _dir, run = _current(root)
-        if run is None or run["status"] != "active":
-            return result
-        ids = _session_ids(payload) if isinstance(payload, dict) else []
-        if ids and run.get("session_id") not in ids:
+        run = hook_run(root, payload, now=now)
+        if run is None:
             return result
         pending = [s for s in run["steps"] if s["status"] in ("pending", "running")]
         lines = [
             "[DEVTEAM:AUTOPILOT] Run {} is active until {} on branch {} ({} decision(s) logged, {}/{} steps settled).".format(
                 run["run_id"], _hhmm(run["until"]), run["branch"], run["counters"]["decisions"], _settled(run), len(run["steps"])),
+            "Pass `--run {}` on every `devteam autopilot` call: several runs can be live in this project.".format(run["run_id"]),
             "Never ask: classify, take the policy action, and log with `devteam autopilot defer`; see skills/shared/autopilot/SKILL.md.",
             "Push, merge, publish and deploy stay denied unless authorized (push: {}, draft PR: {}).".format(
                 "yes" if run["authorizations"]["push"] else "no", "yes" if run["authorizations"]["draft_pr"] else "no"),
         ]
         lines.append("Next step: {} ({}).".format(_line(pending[0]["title"], 80), pending[0]["id"]) if pending
                      else "Every step is settled: write the morning report and run `devteam autopilot end`.")
-        result.update(active=True, lines=lines[:5])
+        result.update(active=True, lines=lines[:5], run_id=run["run_id"])
     except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
-        result.update(active=False, lines=[])
+        result.update(active=False, lines=[], run_id=None)
     return result
 
 
 # ── reads ───────────────────────────────────────────────────────────────────
 
 
-def status(root):
+def status(root, run_id=None, where=None):
+    """``{"run", "runs"}``: ``runs`` is every live run (newest first); ``run`` the one ``--run`` or the worktree at
+    ``where`` names, else the single or newest live one, else ``None``."""
     if not _bound(root):
-        return {"run": None}
-    return {"run": _current(root)[1]}
+        return {"run": None, "runs": []}
+    try:
+        with _lock(root, HOOK_LOCK_TIMEOUT):
+            _live_runs(root, expire=True, every=True)
+    except (DevteamError, OSError):
+        pass
+    live = _live_runs(root)
+    runs = [run for _d, run in live]
+    if run_id:
+        return {"run": _find(root, run_id)[1], "runs": runs}
+    near = _by_worktree(live, where or root)
+    return {"run": near[0][1] if near else (runs[0] if runs else None), "runs": runs}
 
 
 def list_runs(root, limit=100):
@@ -2109,11 +2397,11 @@ def _summary(run, entries):
             "waiting": waiting}
 
 
-def report(root, run_id=None):
+def report(root, run_id=None, where=None):
     """``{run, summary, decisions}`` for a run (default: the live one, else the newest)."""
     _require_bound(root)
     if run_id is None:
-        run_dir, run = _current(root)
+        run_dir, run = _resolve(root, "agent", where=where) if _live_runs(root) else (None, None)
         if run is None:
             for candidate in _run_dirs(root):
                 run = _read_run(candidate)

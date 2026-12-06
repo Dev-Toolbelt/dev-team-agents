@@ -43,3 +43,5 @@ Run From the Project Root.
 - Codex on Windows runs the command through `cmd.exe`, where single quotes do not quote; it keeps
   the plain relative command and must be started at the project root.
 - An existing project keeps the old command until `devteam sync` rewrites it.
+- This repository's own contributor entries in `.claude/settings.json` had the same fault (exit 127 after a `cd`) until 2026-12-05; they now walk up to the nearest `scripts/hooks/<script>` beside `scripts/lib/devteam` (`contributor-repo-runs-vendored-hooks.md`).
+- The walk can land in a linked worktree whose committed `.dev-team-agents/` is older than the main checkout's. The registered command then loads the hook scripts from the main checkout and runs them with the worktree as cwd (ADR-0043 amendment of 2026-12-05); a worktree copy missing a hook used to fail silently the same way.

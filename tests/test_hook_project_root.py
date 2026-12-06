@@ -136,7 +136,8 @@ def _command(provider, script):
 class _RootFixture(unittest.TestCase):
     """A scratch tree with probe hooks that record where the command ran. No tests of its own."""
 
-    PROBE = 'pwd -P > "{out}/pwd"; cat > "{out}/stdin"; exit "${{PROBE_EXIT:-0}}"\n'
+    PROBE = ('pwd -P > "{out}/pwd"; printf %s "$0" > "{out}/script"; git rev-parse --show-toplevel > "{out}/top" 2>/dev/null; '
+             'cat > "{out}/stdin"; exit "${{PROBE_EXIT:-0}}"\n')
 
     def setUp(self):
         import tempfile
@@ -309,7 +310,7 @@ class NestedCheckoutTest(_RootFixture):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(ran_in, str(package.resolve()))
 
-    def test_a_worktree_of_the_same_repository_keeps_its_own_hooks(self):
+    def test_a_worktree_of_the_same_repository_loads_the_main_checkouts_script_and_keeps_its_cwd(self):
         root = self.project()
         worktree = root / ".worktrees" / "feat"
         _git("-C", str(root), "worktree", "add", "-q", str(worktree))
@@ -317,6 +318,7 @@ class NestedCheckoutTest(_RootFixture):
         result, ran_in = self.claude(root, worktree / "apps")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(ran_in, str(worktree.resolve()))
+        self.assertTrue((self.out / "script").read_text(encoding="utf-8").startswith(str(root.resolve()) + "/"))
 
     def refused(self, root, cwd, env_extra=None):
         env = {"CLAUDE_PROJECT_DIR": str(root)}
@@ -372,6 +374,212 @@ class NestedCheckoutTest(_RootFixture):
         result, ran_in = self.claude(root / "apps", root / "apps" / "api")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(ran_in, str(root.resolve()))
+
+
+def _claude_runner(test, project, cwd):
+    for name in ("pwd", "script", "top"):
+        (test.out / name).unlink(missing_ok=True)
+    return test.run_from("claude", cwd, {"CLAUDE_PROJECT_DIR": str(project)})[1]
+
+
+def _codex_runner(test, project, cwd):
+    for name in ("pwd", "script", "top"):
+        (test.out / name).unlink(missing_ok=True)
+    return test.run_from("codex", cwd)[1]
+
+
+def _opencode_runner(test, project, cwd):
+    """Loads the real plugin under node (it strips the types) and fires its compaction hook."""
+    shutil.copy(REPO_ROOT / "opencode" / "plugin" / "dev-team-agents.ts", test.tmp / "plugin.ts")
+    (test.tmp / "run.mjs").write_text(
+        'import { DevTeamAgents } from "./plugin.ts"\n'
+        'const h = await DevTeamAgents({ client: { app: { log: async () => {} } }, directory: process.argv[2] })\n'
+        'await h["experimental.session.compacting"]({}, { context: [] })\n', encoding="utf-8")
+    cwd.mkdir(parents=True, exist_ok=True)
+    for name in ("pwd", "script", "top"):
+        (test.out / name).unlink(missing_ok=True)
+    result = subprocess.run(["node", str(test.tmp / "run.mjs"), str(project)], cwd=str(cwd), stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, timeout=60, check=False)
+    if not (test.out / "pwd").exists():
+        test.fail("the plugin ran no hook: " + result.stderr.decode("utf-8")[-400:])
+    return (test.out / "pwd").read_text(encoding="utf-8").strip()
+
+
+#: How each provider is driven for the linked-worktree swap. One entry per provider in
+#: `providers.ALL_PROVIDERS`: a provider added without a runner fails the guard below.
+WORKTREE_RUNNERS = {"claude": _claude_runner, "codex": _codex_runner, "opencode": _opencode_runner}
+
+
+@requires_bash()
+class LinkedWorktreeTest(NestedCheckoutTest):
+    """A linked worktree runs the main checkout's hooks, whatever copy the worktree carries.
+
+    A vendored bind commits `.dev-team-agents/` into every worktree and that copy can be stale,
+    while machine-local state already resolves to the main checkout.
+    """
+
+    def root(self, path):
+        super().root(path)
+        hooks_dir = path / hooks.HOOK_DIR
+        (hooks_dir / "pre-compact.sh").write_text(self.PROBE.format(out=self.out), encoding="utf-8")
+        return path
+
+    def setUp(self):
+        super().setUp()
+        if not shutil.which("node"):
+            self.skipTest("node is needed to load the opencode plugin")
+
+    def test_every_provider_has_a_runner(self):
+        self.assertEqual(set(WORKTREE_RUNNERS), set(providers.ALL_PROVIDERS))
+
+    def assertScriptFrom(self, root):
+        script = os.path.realpath((self.out / "script").read_text(encoding="utf-8"))
+        self.assertTrue(script.startswith(str(root.resolve()) + "/"), script)
+
+    def test_a_hook_in_a_worktree_session_sees_the_worktrees_git_state(self):
+        main = self.main_project()
+        for provider, run in WORKTREE_RUNNERS.items():
+            with self.subTest(provider=provider):
+                wt = self.worktree(main, self.tmp / "wt-top-{}".format(provider))
+                run(self, wt, wt)
+                self.assertEqual((self.out / "top").read_text(encoding="utf-8").strip(), str(wt.resolve()))
+                self.assertScriptFrom(main)
+
+    def test_a_main_whose_git_dir_is_elsewhere_is_not_swapped(self):
+        main = self.main_project()
+        wt = self.worktree(main, self.tmp / "wt-sep")
+        self.root(wt)
+        sep = self.tmp / "sepgit"
+        shutil.move(str(main / ".git"), str(sep))
+        (main / ".git").write_text("gitdir: {}\n".format(sep), encoding="utf-8")
+        for provider, run in WORKTREE_RUNNERS.items():
+            with self.subTest(provider=provider):
+                run(self, wt, wt / "apps")
+                self.assertScriptFrom(wt)
+
+    def worktree(self, main, where):
+        _git("-C", str(main), "worktree", "add", "-q", str(where))
+        return where
+
+    def main_project(self):
+        return self.tmp / "proj" if (self.tmp / "proj").exists() else self.project()
+
+    def test_a_stale_copy_in_the_worktree_runs_the_main_copy(self):
+        main = self.main_project()
+        for provider, run in WORKTREE_RUNNERS.items():
+            with self.subTest(provider=provider):
+                wt = self.worktree(main, self.tmp / "wt-stale-{}".format(provider))
+                self.root(wt)
+                self.assertEqual(run(self, wt, wt / "apps"), str(wt.resolve()))
+                self.assertScriptFrom(main)
+
+    def test_a_worktree_with_no_copy_runs_the_main_copy(self):
+        main = self.main_project()
+        for provider, run in WORKTREE_RUNNERS.items():
+            with self.subTest(provider=provider):
+                wt = self.worktree(main, self.tmp / "wt-bare-{}".format(provider))
+                self.assertEqual(run(self, wt, wt), str(wt.resolve()))
+                self.assertScriptFrom(main)
+
+    def test_the_main_checkout_is_unchanged(self):
+        main = self.main_project()
+        (main / "apps").mkdir(exist_ok=True)
+        for provider, run in WORKTREE_RUNNERS.items():
+            with self.subTest(provider=provider):
+                self.assertEqual(run(self, main, main / "apps"), str(main.resolve()))
+
+    def test_a_worktree_of_a_main_without_hooks_keeps_its_own(self):
+        for provider, run in WORKTREE_RUNNERS.items():
+            with self.subTest(provider=provider):
+                main = self.tmp / "bare-main-{}".format(provider)
+                main.mkdir()
+                _git("init", "-q", str(main))
+                (main / "f").write_text("x", encoding="utf-8")
+                _git("-C", str(main), "add", "f")
+                _git("-C", str(main), "commit", "-q", "-m", "init")
+                wt = self.worktree(main, self.tmp / "wt-own-{}".format(provider))
+                self.root(wt)
+                self.assertEqual(run(self, wt, wt / "apps"), str(wt.resolve()))
+                self.assertScriptFrom(wt)
+
+    HEAL_PROBE = (
+        '#!/usr/bin/env bash\n'
+        'pwd -P > "{out}/pwd"\nprintf %s "$1" > "{out}/heal_script"\nprintf %s "${{2:-}}" > "{out}/heal_target"\n'
+    )
+
+    def pointer_only_main(self, name):
+        """A main checkout holding only the `core-dir` pointer, naming a fake store whose self-heal records its call."""
+        main = self.tmp / name
+        main.mkdir()
+        _git("init", "-q", str(main))
+        (main / "f").write_text("x", encoding="utf-8")
+        _git("-C", str(main), "add", "f")
+        _git("-C", str(main), "commit", "-q", "-m", "init")
+        store = self.tmp / "store-{}".format(name)
+        heal = store / "versions" / "1" / "scripts" / "hooks" / "lib"
+        heal.mkdir(parents=True)
+        (heal / "self-heal.sh").write_text(self.HEAL_PROBE.format(out=self.out), encoding="utf-8")
+        (store / "current").write_text("1", encoding="utf-8")
+        (main / hooks.CORE_POINTER).parent.mkdir(parents=True, exist_ok=True)
+        (main / hooks.CORE_POINTER).write_text(str(store), encoding="utf-8")
+        return main
+
+    def test_a_worktree_of_a_main_holding_only_the_pointer_heals_the_main_checkout_and_keeps_its_cwd(self):
+        for provider, run in WORKTREE_RUNNERS.items():
+            with self.subTest(provider=provider):
+                main = self.pointer_only_main("heal-main-{}".format(provider))
+                wt = self.worktree(main, self.tmp / "wt-heal-{}".format(provider))
+                for name in ("heal_script", "heal_target"):
+                    (self.out / name).unlink(missing_ok=True)
+                self.assertEqual(run(self, wt, wt), str(wt.resolve()))
+                self.assertTrue((self.out / "heal_script").read_text(encoding="utf-8").endswith(".sh"))
+                self.assertEqual((self.out / "heal_target").read_text(encoding="utf-8"), str(main.resolve()))
+
+    def test_self_heal_binds_the_given_checkout_and_runs_the_dispatcher_from_it_in_the_callers_directory(self):
+        store = self.tmp / "heal-store"
+        lib = store / "scripts" / "hooks" / "lib"
+        lib.mkdir(parents=True)
+        shutil.copy(REPO_ROOT / "scripts" / "hooks" / "lib" / "self-heal.sh", lib / "self-heal.sh")
+        cli = store / "scripts" / "cli"
+        cli.mkdir(parents=True)
+        (cli / "devteam").write_text(
+            "import os, sys\n"
+            "open(os.path.join({out!r}, 'sync_target'), 'w').write(sys.argv[2])\n"
+            "hooks = os.path.join(sys.argv[2], '.dev-team-agents', 'scripts', 'hooks')\n"
+            "os.makedirs(hooks)\n"
+            "open(os.path.join(hooks, 'probe.sh'), 'w').write('pwd -P > {out}/pwd\\n')\n".format(out=str(self.out)),
+            encoding="utf-8")
+        main = self.tmp / "heal-bare-main"
+        main.mkdir()
+        wt = self.tmp / "heal-wt"
+        wt.mkdir()
+        result = subprocess.run(["bash", str(lib / "self-heal.sh"), "probe.sh", str(main)], cwd=str(wt), input=b"",
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.out / "sync_target").read_text(encoding="utf-8"), str(main))
+        self.assertEqual((self.out / "pwd").read_text(encoding="utf-8").strip(), str(wt.resolve()))
+
+    def test_a_git_failure_keeps_the_walked_directory(self):
+        for provider, run in WORKTREE_RUNNERS.items():
+            with self.subTest(provider=provider):
+                broken = self.root(self.tmp / "broken-{}".format(provider))
+                (broken / ".git").write_text("gitdir: /nonexistent/nowhere\n", encoding="utf-8")
+                (broken / "apps").mkdir()
+                self.assertEqual(run(self, broken, broken / "apps"), str(broken.resolve()))
+
+    def test_a_nested_foreign_worktree_is_still_refused(self):
+        main = self.main_project()
+        other = self.tmp / "other"
+        other.mkdir()
+        _git("init", "-q", str(other))
+        (other / "f").write_text("x", encoding="utf-8")
+        _git("-C", str(other), "add", "f")
+        _git("-C", str(other), "commit", "-q", "-m", "init")
+        self.nested(other, "planted")
+        foreign = self.worktree(other, main / "vendor" / "ow")
+        self.nested(foreign, "planted")
+        # Only the Claude launcher walks from a directory the agent can move into (NESTED_GUARD).
+        self.refused(main, foreign / "src")
 
 
 #: Which providers' launchers walk from a directory the agent can move into, and so carry the

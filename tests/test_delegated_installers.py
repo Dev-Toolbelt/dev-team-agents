@@ -122,7 +122,7 @@ class DelegatedInstallerTest(StoreTestCase):
         self.assertTrue(windows.endswith('""'))
         body = windows[len('""{}" -c "'.format(bash)):-2]
         self.assertIn('while [ -n \\"$d\\" ]', body)
-        self.assertIn("exec bash .dev-team-agents/scripts/hooks/stop.sh", body)
+        self.assertIn('exec bash \\"$s/.dev-team-agents/scripts/hooks/stop.sh\\"', body)
         self.assertNotIn("'", windows)
         # Same walk as the Unix form once the cmd.exe escaping is undone.
         walk = unix[len("env -u BASH_ENV -u ENV bash -c '"):-1]

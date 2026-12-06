@@ -134,6 +134,26 @@ class CollectAndAckTest(QueueCase):
         self.assertEqual(set(json.loads(out)), {"acknowledged", "count", "ok"})
 
 
+class OptionalKeysTest(QueueCase):
+    """``run_id`` and ``branch`` are additive (ADR-0014): read when strings, absent from a record without them."""
+
+    def test_the_optional_keys_are_kept_when_strings_and_absent_otherwise(self):
+        self.append(record("plain"), dict(record("run"), run_id="ap-1", branch="par/a"),
+                    dict(record("odd"), run_id=7, branch=None))
+        by_id = {r["id"]: r for r in notifications.collect()}
+        self.assertEqual(set(by_id["plain"]), set(notifications.RECORD_KEYS) | {"seen"})
+        self.assertEqual((by_id["run"]["run_id"], by_id["run"]["branch"]), ("ap-1", "par/a"))
+        self.assertEqual(set(by_id["odd"]), set(notifications.RECORD_KEYS) | {"seen"})
+
+    def test_list_json_carries_them_next_to_the_contract_keys(self):
+        self.append(dict(record("run"), run_id="ap-1", branch="par/a"))
+        code, out, err = self.run_cli("--json", "notifications", "list")
+        self.assertEqual(code, 0, err)
+        item = json.loads(out)["notifications"][0]
+        self.assertTrue(set(notifications.RECORD_KEYS) <= set(item))
+        self.assertEqual((item["run_id"], item["branch"]), ("ap-1", "par/a"))
+
+
 class WatchTest(QueueCase):
     def test_backlog_then_ready_then_each_new_record_then_end(self):
         self.append(record("backlog"))

@@ -79,12 +79,17 @@ MATCHERS = {"PostToolUse": ".*(wait_agent|spawn_agent|close_agent|Bash|apply_pat
 # (ROOT_WALK), with the working directory as its fallback. `bash -c '…'` because that shell may
 # be zsh or fish; single quotes are literal in all of them, and `env -u BASH_ENV -u ENV` (the
 # prefix hooks.py puts on the Claude command) stops a WSL login shell sourcing bashrc into the
-# hook's output.
+# hook's output. A linked worktree is swapped for the main checkout when that has hooks too (see the
+# comment on `ROOT_WALK` in hooks.py).
 ROOT_WALK = (
     'for d in "$PWD" "$(pwd -P)"; do '
     'while [ -n "$d" ] && [ ! -d "$d/{hooks}" ] && [ ! -f "$d/{pointer}" ]; do p=${{d%/*}}; [ "$p" = "$d" ] && p=; d=$p; done; '
     '[ -n "$d" ] && break; done; '
-    'cd "${{d:-.}}" && {{ [ -d {hooks} ] || [ ! -f {pointer} ] || {{ c=$(cat {pointer}) && exec bash "$c/versions/$(cat "$c/current")/scripts/hooks/lib/self-heal.sh" {script}; }}; exec bash {hooks}/{script}; }}'
+    'e=${{d:-.}}; s=$e; if [ -f "$e/.git" ]; then m=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; '
+    'x=$(git -C "$e" rev-parse --git-common-dir 2>/dev/null) && cd -P "$e" && cd -P "$x" && c=$(pwd -P) && cd -P .. && m=$(pwd -P) '
+    '&& g=$(git -C "$m" rev-parse --absolute-git-dir 2>/dev/null) && g=$(cd -P "$g" && pwd -P) && [ "$g" = "$c" ] && echo "$m"); '
+    '[ -n "$m" ] && {{ [ -d "$m/{hooks}" ] || [ -f "$m/{pointer}" ]; }} && s=$m; fi; '
+    'cd "$e" && {{ [ -d "$s/{hooks}" ] || [ ! -f "$s/{pointer}" ] || {{ c=$(cat "$s/{pointer}") && exec bash "$c/versions/$(cat "$c/current")/scripts/hooks/lib/self-heal.sh" {script} "$s"; }}; exec bash "$s/{hooks}/{script}"; }}'
 )
 ENV_PREFIX = "env -u BASH_ENV -u ENV"
 

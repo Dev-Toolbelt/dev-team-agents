@@ -116,11 +116,25 @@ PREVIOUS_MATCHERS = {
 #: `BASH_ENV` either. `exec bash <script>`, like Codex's command, so a copy that lost its mode
 #: bits still runs. Still relative: settings.json is committed. The walk is the same text as
 #: `install-codex.sh` `cmd()`; `scripts/install.sh` `_hook_cmd` writes this exact command.
+#: After the walk (and the nested guard) accepted a directory, a LINKED worktree (its `.git` is a
+#: file) is swapped for the main checkout when that one has hooks too: a vendored bind commits a
+#: copy of `.dev-team-agents/` into every worktree, and that copy can be older than the main one's
+#: (missing newer hooks), while machine-local state already resolves to the main checkout. Only
+#: the SCRIPT is loaded from there: the working directory stays the walked one, so a hook that reads
+#: git state (staged index, branch, diff) still sees the worktree. The swap needs the main checkout's
+#: own git dir to be the common dir (a bare or `--separate-git-dir` layout is not swapped); any git
+#: failure keeps the walked directory. The main checkout is the parent of the git common dir.
+#: When the swap target holds only the `core-dir` pointer, self-heal gets it as its second argument:
+#: `devteam sync` binds that checkout, never the worktree the hook happens to run in.
 ROOT_WALK = (
     'for d in "$PWD" "$(pwd -P)"; do '
     'while [ -n "$d" ] && [ ! -d "$d/{hooks}" ] && [ ! -f "$d/{pointer}" ]; do p=${{d%/*}}; [ "$p" = "$d" ] && p=; d=$p; done; '
     '[ -n "$d" ] && break; done; {guard}'
-    'cd "${{d:-{fallback}}}" && {{ [ -d {hooks} ] || [ ! -f {pointer} ] || {{ c=$(cat {pointer}) && exec bash "$c/versions/$(cat "$c/current")/scripts/hooks/lib/self-heal.sh" {script}; }}; exec bash {hooks}/{script}; }}'
+    'e=${{d:-{fallback}}}; s=$e; if [ -f "$e/.git" ]; then m=$(unset GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE GIT_INDEX_FILE; '
+    'x=$(git -C "$e" rev-parse --git-common-dir 2>/dev/null) && cd -P "$e" && cd -P "$x" && c=$(pwd -P) && cd -P .. && m=$(pwd -P) '
+    '&& g=$(git -C "$m" rev-parse --absolute-git-dir 2>/dev/null) && g=$(cd -P "$g" && pwd -P) && [ "$g" = "$c" ] && echo "$m"); '
+    '[ -n "$m" ] && {{ [ -d "$m/{hooks}" ] || [ -f "$m/{pointer}" ]; }} && s=$m; fi; '
+    'cd "$e" && {{ [ -d "$s/{hooks}" ] || [ ! -f "$s/{pointer}" ] || {{ c=$(cat "$s/{pointer}") && exec bash "$c/versions/$(cat "$c/current")/scripts/hooks/lib/self-heal.sh" {script} "$s"; }}; exec bash "$s/{hooks}/{script}"; }}'
 )
 
 #: The walk can land BELOW the opened project, in a directory the agent `cd`-ed into — and the

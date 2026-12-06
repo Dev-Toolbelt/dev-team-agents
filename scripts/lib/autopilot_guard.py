@@ -51,7 +51,12 @@ quoting a word apart (``git 'pu'sh``, ``ar''m``) does not hide it. ``pre-tool`` 
       ``>`` that writes anywhere else is refused, and so is a search for the bare ``autopilot-`` prefix or a
       ``*run*`` glob with one. Not caught (best effort): a ``cd`` into the
       records in one call and a relative write in a later one.
-2. While a run is active for the session: a question tool; a shell command that names one of
+2. While a run is active, whatever the session: ``devteam autopilot wait`` from another session than the run's
+   or from a sub-agent (the payload carries ``agent_id`` or an opencode ``parent_id``; ``agent_type`` alone does not count); the
+   signal lets the run's own main session end a turn, so nobody else may record it. Where a provider's
+   payload carries none of those fields the call cannot be told from the main session's (``wait`` is then
+   bound to the session id alone).
+3. While a run is active for the session: a question tool; a shell command that names one of
    ``SHAPE_WORDS`` (or ``EXTRA_SHAPES``), except ONE simple call of an in-run ``devteam autopilot``
    leaf or of ``devteam backlog claim|release|prime|ready``; a git, gh, package or deploy command with a
    substitution (``$(``, a backtick, ``${``); a ``git config``/``git -c`` write of a remote, branch
@@ -103,6 +108,26 @@ SHAPE_REASON = (
     "§ Decision Policy). If the word is only text (a commit message, a search), write the message to a file "
     "and use `git commit -F <file>`, or use the Grep and Read tools."
 )
+OWNER_REASON = (
+    "[DEVTEAM:AUTOPILOT] Refused: `devteam autopilot {verb}` {why}. A run is driven only by the session it belongs to; "
+    "a sub-agent reports its result instead and the main session records it, with `--run <id>` naming the run "
+    "(skills/shared/autopilot/SKILL.md § Parallel runs)."
+)
+START_REASON = (
+    "[DEVTEAM:AUTOPILOT] Refused: `devteam autopilot start` {why}. A run starts from the armed session's own shell call, "
+    "which is what binds it to that session (skills/shared/autopilot/SKILL.md § Parallel runs)."
+)
+#: Payload fields that mark a call as a sub-agent's: Claude Code and Codex ``agent_id`` (Codex keeps the parent's
+#: ``session_id``), opencode ``parent_id`` on a child session. ``agent_type`` alone is not a mark: a main session
+#: started under ``--agent`` or a default agent (``orchestrator_default``) carries it in every payload.
+SUBAGENT_FIELDS = ("agent_id", "agentId", "parent_id")
+#: The ``devteam autopilot`` verbs that act on a live run: only the session that owns it runs them.
+RUN_OWNED = ("wait", "end", "step", "defer", "note", "park", "push", "merge", "draft-pr")
+#: ``autopilot`` followed, after only options (``--path``/``--run`` with their value), by a run-owned verb in the
+#: subcommand position: ``autopilot status; git push`` names no run-owned verb, ``autopilot --json push`` does.
+_NAMES_OWNED = re.compile(
+    r"autopilot[\s'\"\\]+(?:(?:--(?:path|run)(?:=|\s+)\S+|-\S*)[\s'\"\\]+)*(?:{})(?![\w-])".format("|".join(RUN_OWNED)),
+    re.I)
 GENERIC_REASON = (
     "Class C: this call could not be checked during the autopilot run, so it was denied. Park this work with "
     "devteam autopilot park and continue with independent work (skills/shared/autopilot/SKILL.md § Decision Policy)."
@@ -162,10 +187,10 @@ _CHAIN = re.compile(r"[;&|`\n<>()]|\$\(")
 #: The `devteam autopilot` subcommands an agent may run; anything else after `autopilot` (a hook-only verb,
 #: a variable, nothing) is refused always.
 AGENT_SUBCOMMANDS = ("start", "resume", "status", "defer", "note", "step", "park", "end", "push", "merge", "draft-pr",
-                     "report", "list", "show", "resolve")
+                     "report", "list", "show", "resolve", "wait")
 HOOK_VERBS = ("arm", "pause", "stop-check", "prime")
 #: In-run leaves an agent may call during a run; a single simple call of one passes the word test.
-AGENT_LEAVES = ("push", "merge", "draft-pr", "defer", "note", "step", "park", "end", "status", "report", "list", "show")
+AGENT_LEAVES = ("push", "merge", "draft-pr", "defer", "note", "step", "park", "end", "status", "report", "list", "show", "wait")
 #: The `devteam backlog` leaves a sprint runs during a run (claims and the ready list, steps 4–6 of
 #: commands/sprint.md, and the SessionStart re-prime).
 BACKLOG_LEAVES = ("claim", "release", "prime", "ready")
@@ -421,10 +446,9 @@ def _devteam_args(words):
     return None
 
 
-def _hook_only_cli(args):
-    """Why ``devteam <args>`` runs a hook-only verb, else ``None``."""
-    if any(a.lower().startswith("--from-h") for a in args):
-        return "`defer --from-hook`, which only a hook runs"
+def _autopilot_subs(args):
+    """``(index of an "autopilot" word, its subcommand or "")`` for each one in ``args``, skipping the options
+    between them (``--client-schemas`` takes a value word)."""
     for k, arg in enumerate(args):
         if arg != "autopilot":
             continue
@@ -432,6 +456,41 @@ def _hook_only_cli(args):
         while j < len(args) and args[j].startswith("-"):
             j += 2 if args[j] == "--client-schemas" else 1
         sub = args[j] if j < len(args) else ""
+        yield k, sub
+        if sub in AGENT_SUBCOMMANDS:
+            return
+
+
+def _autopilot_calls(command):
+    """``[(sub, args)]`` of each ``devteam autopilot <sub> …`` the shell command runs (``args``: the words after the
+    subcommand), through the parser the always-on check uses."""
+    found = []
+    for words in _segments(normalized(command)):
+        words, _via = _program(words)
+        args = _devteam_args(words)
+        if args is None:
+            continue
+        for k, sub in _autopilot_subs(args):
+            if sub and sub in args[k + 1:]:
+                found.append((sub, args[k + 1:][args[k + 1:].index(sub) + 1:]))
+    return found
+
+
+def _option(args, name):
+    """The value of ``--name V`` or ``--name=V`` in ``args``, else ``None``."""
+    for i, arg in enumerate(args):
+        if arg == name and i + 1 < len(args):
+            return args[i + 1]
+        if arg.startswith(name + "="):
+            return arg[len(name) + 1:]
+    return None
+
+
+def _hook_only_cli(args):
+    """Why ``devteam <args>`` runs a hook-only verb, else ``None``."""
+    if any(a.lower().startswith("--from-h") for a in args):
+        return "`defer --from-hook`, which only a hook runs"
+    for k, sub in _autopilot_subs(args):
         if sub in AGENT_SUBCOMMANDS or (not sub and any(a in ("-h", "--help") for a in args[k + 1:])):
             continue
         if sub in HOOK_VERBS:
@@ -473,10 +532,16 @@ _BRACE_NAMES = re.compile(r"autopilot-[^\s/]*\{|\{[^}\s]*autopilot-")
 _BUILT_NAMES = re.compile(r"autopilot-(?!\w)|autopilot-r(?:u(?:n)?)?(?!\w)")
 
 
+#: ``autopilot-run``/``autopilot-runs`` as a whole path component (or one a quote, backslash or glob still finishes),
+#: not the start or the middle of a longer name such as ``0095-autopilot-runs-are-isolated.md``.
+_RECORDS_WORD = re.compile(r"(?<![\w.-])autopilot-runs?(?![\w.-])")
+_RECORDS_DIR = re.compile(r"(?<![\w.-])autopilot-runs(?![\w.-])")
+
+
 def _names_records(word):
     """Whether a path or a glob of one can reach the ``autopilot-runs`` directory."""
     lowered = word.lower()
-    if "autopilot-run" in lowered or _BRACE_NAMES.search(lowered) or _BUILT_NAMES.search(lowered):
+    if _RECORDS_WORD.search(lowered) or _BRACE_NAMES.search(lowered) or _BUILT_NAMES.search(lowered):
         return True
     for part in re.split(r"[\s/=]", lowered):
         if part and any(c in part for c in "*?[") and fnmatch.fnmatchcase("autopilot-runs", part) \
@@ -518,7 +583,7 @@ def _inside(path, root):
 
 
 def _record_path(path, root, cwd=None):
-    if _names_records(path) and "autopilot-runs" in path.lower():
+    if _names_records(path) and _RECORDS_DIR.search(path.lower()):
         return True
     if not root:
         return False
@@ -577,15 +642,89 @@ def _verb_texts(command):
     return tuple(dict.fromkeys((command, normalized(command), spaced, normalized(_decoded(command)))))
 
 
+def _unquoted_segments(command):
+    """``command`` split at ``;``, ``&``, ``|`` and newlines outside quotes; ``None`` when the quotes do not balance."""
+    parts, cur, quote, i, n = [], [], "", 0, len(command)
+    while i < n:
+        ch = command[i]
+        if quote:
+            cur.append(ch)
+            if ch == "\\" and quote == '"' and i + 1 < n:
+                i += 1
+                cur.append(command[i])
+            elif ch == quote:
+                quote = ""
+        elif ch == "\\" and i + 1 < n:
+            cur.append(ch)
+            i += 1
+            cur.append(command[i])
+        elif ch in "'\"":
+            quote = ch
+            cur.append(ch)
+        elif ch in ";&|\n":
+            parts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+        i += 1
+    if quote:
+        return None
+    parts.append("".join(cur))
+    return [p for p in parts if p.strip()]
+
+
+_PIPE_INTO_PY = re.compile(
+    r"\|&?\s*(?:(?:\w+=\S*|env|exec|command|sudo|nohup)\s+)*(?:\S*/)?(?:python[0-9.]*|pypy[0-9.]*)(?![\w-])", re.I)
+_PY_WORD = re.compile(r"^(?:\S*/)?(?:python[0-9.]*|pypy[0-9.]*)$", re.I)
+
+
+def _reads_stdin(segment):
+    """Whether a python segment reads its program from stdin: no ``-c``, no ``-m`` and no script argument."""
+    try:
+        words = shlex.split(segment)
+    except ValueError:
+        return True
+    at = next((i for i, w in enumerate(words) if _PY_WORD.match(w)), None)
+    if at is None:
+        return False
+    for word in words[at + 1:]:
+        if word == "-":
+            return True
+        if word.startswith("--") or re.match(r"^\d?[<>&]", word):
+            continue
+        if word.startswith("-"):
+            if re.match(r"^-[A-Za-z]*[cm]", word):
+                return False
+            continue
+        return False
+    return True
+
+
+def _python_units(command):
+    """The texts the python-reach test judges: each python segment alone, else the whole line (when the line has a
+    heredoc, a substitution or a variable, its quotes do not balance, a pipe feeds python, or a python segment
+    reads its program from stdin, a segment alone cannot be trusted)."""
+    if re.search(r"<<|[$`]", command) or _PIPE_INTO_PY.search(command):
+        return [command]
+    segments = _unquoted_segments(command)
+    if segments is None:
+        return [command]
+    python = [seg for seg in segments if _PY_LINE.search(seg)]
+    if any(_reads_stdin(seg) for seg in python):
+        return [command]
+    return python
+
+
 def _coarse_hook_only(command):
     """The coarse always-on test (best effort): a line naming the CLI or the mode with a hook-only verb."""
     texts = _verb_texts(command)
     if any(_NAMES_CLI.search(t) and _HOOK_VERB.search(t) for t in texts):
         return "a line that names devteam or autopilot with a hook-only verb (arm, pause, stop-check, prime, --from-hook)"
-    for text in texts:
-        if _PY_LINE.search(text) and re.search(r"devteam", text, re.I) and (
-                _PY_VERB.search(text) or (re.search(r"auto", text, re.I) and re.search(r"pilot", text, re.I))):
-            return "a python line that reaches the devteam autopilot entry points"
+    for unit in _python_units(command):
+        for text in _verb_texts(unit):
+            if _PY_LINE.search(text) and re.search(r"devteam", text, re.I) and (
+                    _PY_VERB.search(text) or (re.search(r"auto", text, re.I) and re.search(r"pilot", text, re.I))):
+                return "a python line that reaches the devteam autopilot entry points"
     return None
 
 
@@ -887,13 +1026,184 @@ def _read_payload():
 
 def _active_run(root, payload):
     """The project's run when it is active and belongs to the payload's session, else ``None``."""
-    run = autopilot.status(root)["run"]
-    if run is None or run["status"] != "active":
+    return autopilot.hook_run(root, payload, cwd=_cwd_of(payload))
+
+
+def _where(args, payload):
+    """The directory a ``devteam autopilot`` call runs against: ``--path``, else the call's working directory."""
+    cwd = _cwd_of(payload) or os.getcwd()
+    path = _option(args, "--path")
+    return os.path.join(cwd, path) if path else cwd
+
+
+#: A working-directory change in the same shell line: the verb then acts on a directory the guard did not judge.
+_CD_BEFORE = re.compile(r"(?<![\w.-])(?:cd|pushd|popd)(?![\w.-])|(?<![\w-])env\s+(?:\S+\s+)*?(?:-C|--chdir)(?![\w-])", re.I)
+
+
+def _unquoted(command):
+    """``command`` with each quoted string replaced by ``Q`` and each backslash escape by a space (the line
+    continuation too), so that what is left is only what the shell reads as syntax."""
+    out, quote, i = [], "", 0
+    while i < len(command):
+        ch = command[i]
+        if quote:
+            if ch == "\\" and quote == '"':
+                i += 1
+            elif ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+            out.append("Q")
+        elif ch == "\\":
+            i += 1
+            out.append(" ")
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+_JOINERS = re.compile(r"[;|\n()]|(?<![<>])&(?!>)|&>")
+_WRAPPER_OK = re.compile(r"^(?:[A-Za-z_]\w*=\S*|-m|devteam(?:\.\S*)?|--client-schemas|python[\d.]*|\S*/devteam|\S*/python[\d.]*)$")
+
+
+def _plain_refusal(command):
+    """Why ``command`` is not one plain command with literal arguments, else ``None``: a ``$`` or a backtick (the
+    CLI gets the shell-expanded words, the guard reads the text), another command joined to it (``;``, ``&&``,
+    ``||``, ``|``, a newline, a subshell), the call nested inside a quoted string (``bash -c``, ``eval``), or a
+    wrapper ahead of the program (``env -iC dir``, ``sudo -D dir``) that can change what it runs against."""
+    if "$" in command or "`" in command:
+        return "in a shell line that expands a variable or a command (`$` or a backtick)"
+    text = _unquoted(command)
+    if _JOINERS.search(text):
+        return "in a shell line that joins another command (`;`, `&&`, `||`, `|`, a newline or a subshell)"
+    words = text.split()
+    at = next((k for k, w in enumerate(words) if w == "autopilot"), None)
+    if at is None:
+        return "nested inside a quoted string (`bash -c`, `eval`)"
+    held = False
+    for word in words[:at]:
+        if held:
+            held = False
+        elif not _WRAPPER_OK.match(word):
+            return "behind a wrapper (`{}`) that can change the directory or the arguments it runs with".format(word)
+        elif word == "--client-schemas":
+            held = True
+    return None
+
+
+def _count_option(args, name):
+    return sum(1 for a in args if a == name or a.startswith(name + "="))
+
+
+def _common_dir(path):
+    """The realpath of the git common dir of the repository ``path`` sits in, else ``None``."""
+    if not path or not os.path.isdir(path):
         return None
+    lines = autopilot.project.git_lines(path, "rev-parse", "--git-common-dir")
+    if not lines or not lines[0].strip():
+        return None
+    return os.path.realpath(os.path.join(path, lines[0].strip()))
+
+
+_NAMES_START = re.compile(r"autopilot\W+(?:\S+\s+)*?start(?![\w-])", re.I)
+_UNPARSED = ("; run the call as one plain command, with literal arguments and an absolute --path "
+             "(the guard could not tell which command runs it)")
+
+
+def _unparsed(command, owned):
+    """Whether ``command`` names ``devteam autopilot <verb>`` (a run-owned verb when ``owned``, else ``start``) that
+    the call parser did not find: a wrapper whose own options take the program's place (``env -iC dir``)."""
+    text = normalized(command)
+    if not re.search(r"(?<![\w-])devteam\b", text, re.I):
+        return False
+    names = _NAMES_OWNED if owned else _NAMES_START
+    if not names.search(text):
+        return False
+    found = {sub for sub, _args in _autopilot_calls(command)}
+    return not (found & set(RUN_OWNED if owned else ("start",)))
+
+
+def _shape_refusal(root, payload, command, sub, args, live):
+    """Why a call that acts on a run (a run-owned verb or ``start``) cannot be judged by the guard, else ``None``:
+    a repeated ``--run`` or ``--path`` (the CLI acts on the last one, a first-one reader judges another), a ``--run``
+    that is not one of this project's live runs, a ``--path`` outside this project, or a working-directory change
+    ahead of the verb in the same shell line."""
+    for name in ("--run", "--path"):
+        if _count_option(args, name) > 1:
+            return "that repeats {}".format(name)
+    named = _option(args, "--run")
+    if named and not any(run["run_id"] == named for _d, run in live):
+        return "that names --run {!r}, which is not a live run of this project".format(named)
+    text = normalized(command)
+    at = re.search(r"(?<![\w-])autopilot\s+(?:\S+\s+)*?" + re.escape(sub) + r"(?![\w-])", text, re.I)
+    if _CD_BEFORE.search(text[:at.start()] if at else text):
+        return "in a shell line that changes directory first (pass the absolute --path of the run's worktree instead)"
+    plain = _plain_refusal(command)
+    if plain:
+        return "{}; run the call as one plain command, with literal arguments and an absolute --path".format(plain)
+    path = _option(args, "--path")
+    if path is not None:
+        mine = _common_dir(root)
+        if mine is None or _common_dir(_where(args, payload)) != mine:
+            return "with a --path outside this project"
+    return None
+
+
+def _owner_refusal(root, payload):
+    """``(verb, why)`` when a shell call runs a run-owned verb it may not, else ``None``: the run it resolves to
+    (``--run``, else the worktree at ``--path`` or the working directory, else the payload's session) is active and
+    another session's, or the call is a sub-agent's, or the payload names no session."""
+    calls = [(c, sub, args) for c in _commands_of(payload) for sub, args in _autopilot_calls(c) if sub in RUN_OWNED]
+    hidden = next((c for c in _commands_of(payload) if _unparsed(c, True)), None)
+    if not calls and hidden is None:
+        return None
+    live = autopilot._live_runs(root)
+    if not any(run["status"] == "active" for _d, run in live):
+        return None
+    if hidden is not None:
+        verb = next(v for v in RUN_OWNED if _NAMES_OWNED.search(normalized(hidden)) and v in normalized(hidden))
+        return verb, "behind a wrapper the guard cannot parse" + _UNPARSED
     ids = autopilot._session_ids(payload)
-    if ids and run.get("session_id") not in ids:
+    for command, sub, args in calls:
+        shaped = _shape_refusal(root, payload, command, sub, args, live)
+        if shaped:
+            return sub, shaped
+        named = _option(args, "--run")
+        if named:
+            run = next((r for _d, r in live if r["run_id"] == named), None)
+        else:
+            near = autopilot._by_worktree(live, _where(args, payload))
+            run = near[0][1] if near else autopilot._resolve_hook(root, payload, cwd=_cwd_of(payload))[1]
+        if run is None or run["status"] != "active":
+            continue
+        if not autopilot._session_of(payload):
+            return sub, "from a session other than the run's (the payload names none)"
+        if run.get("session_id") not in ids:
+            return sub, "from a session other than the run's"
+        if any(autopilot._first(payload, name) for name in SUBAGENT_FIELDS):
+            return sub, "from a sub-agent"
+    return None
+
+
+def _start_refusal(root, payload, claims):
+    """Why a shell call running ``devteam autopilot start`` is refused, else ``None``. When it is not, the working
+    directory of each start is appended to ``claims``: ``pre_tool`` stamps them once nothing else refuses the call."""
+    calls = [(c, args) for c in _commands_of(payload) for sub, args in _autopilot_calls(c) if sub == "start"]
+    if not calls and not any(_unparsed(c, False) for c in _commands_of(payload)):
         return None
-    return run
+    if any(autopilot._first(payload, name) for name in SUBAGENT_FIELDS):
+        return "from a sub-agent"
+    if not autopilot._session_of(payload):
+        return "from a payload that names no session"
+    if not calls:
+        return "behind a wrapper the guard cannot parse" + _UNPARSED
+    for command, args in calls:
+        shaped = _shape_refusal(root, payload, command, "start", args, [])
+        if shaped:
+            return shaped
+    claims.extend(_where(args, payload) for _command, args in calls)
+    return None
 
 
 def _logged(root, payload):
@@ -905,6 +1215,18 @@ def _logged(root, payload):
 
 
 def pre_tool(root, payload):
+    """The refusal for a PreToolUse call, else ``""``. The claim a ``start`` call binds its arming by is stamped last,
+    only when this guard lets the call through; a sub-hook that refuses after it leaves the claim to the
+    ``CLAIM_TTL`` expiry."""
+    claims = []
+    reason = _pre_tool(root, payload, claims)
+    if not reason:
+        for where in claims:
+            autopilot.claim_start(root, payload, where)
+    return reason
+
+
+def _pre_tool(root, payload, claims):
     event = payload.get("hook_event_name")
     if event and event != "PreToolUse":
         return ""
@@ -916,6 +1238,20 @@ def pre_tool(root, payload):
         if root and _active_run(root, payload) is not None:
             autopilot.defer_from_hook(root, payload)
         return ALWAYS_REASON.format(what=forbidden)
+    if root and kind == "shell":
+        try:
+            starting = _start_refusal(root, payload, claims)
+        except Exception:  # noqa: BLE001 - a start that cannot be judged is not claimed, so it is refused by `start`
+            starting = None
+        if starting:
+            return START_REASON.format(why=starting)
+        try:
+            owner = _owner_refusal(root, payload)
+        except Exception:  # noqa: BLE001 - fail closed on a call that names a run-owned verb
+            owner = next(((v, "that could not be checked") for v in RUN_OWNED
+                          if any(_NAMES_OWNED.search(normalized(c)) and v in normalized(c) for c in _commands_of(payload))), None)
+        if owner:
+            return OWNER_REASON.format(verb=owner[0], why=owner[1])
     if not root:
         return ""
     run = _active_run(root, payload)

@@ -40,7 +40,7 @@ GATE_MARKER = "account"
 
 #: The `devteam autopilot` leaves a hook or a running autopilot run calls (ADR-0089).
 AUTOPILOT_IN_RUN = ("arm", "pause", "stop-check", "prime", "defer", "note", "step", "park", "end", "status",
-                    "push", "merge", "draft-pr", "report")
+                    "push", "merge", "draft-pr", "report", "wait")
 
 #: Command-path prefixes that are never gated.
 EXEMPT = frozenset(

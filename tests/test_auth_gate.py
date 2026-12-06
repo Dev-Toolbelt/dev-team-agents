@@ -26,7 +26,7 @@ EXEMPT_ROOTS = {"auth", "version", "path", "compat", "doctor", "unbind", "uninst
 #: running autopilot run calls (ADR-0089), `report` included (read-only, written unattended at the run's end).
 #: `start`, `resume` and the review leaves run attended and stay gated.
 AUTOPILOT_IN_RUN = {"arm", "pause", "stop-check", "prime", "defer", "note", "step", "park", "end", "status",
-                    "push", "merge", "draft-pr", "report"}
+                    "push", "merge", "draft-pr", "report", "wait"}
 EXEMPT_LEAVES = {("backlog", "prime")} | {("autopilot", leaf) for leaf in AUTOPILOT_IN_RUN}
 
 
