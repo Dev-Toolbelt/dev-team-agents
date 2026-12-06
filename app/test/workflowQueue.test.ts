@@ -2,6 +2,8 @@
  * The run queue of the main process (ADR-0094 § 8-13, spec app-run-center S16-S26): the line per project, what starts
  * its head and when, the not-started path, removal, and what quitting drops. The start itself is a fake the tests drive.
  */
+import { resolve } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { QUEUE_RECHECK_MS, QUIT_DIALOG_NAMES, WorkflowQueue, quitDialogSpec, type QueueAttempt, type QueueInput } from '../src/main/workflowQueue.js';
@@ -19,12 +21,25 @@ const input = (label: string, overrides: Partial<QueueInput> = {}): QueueInput =
   ...overrides,
 });
 
+/** A blocker map keyed by the resolved path, as the queue and the supervisor key a project (a drive letter on Windows). */
+class PathMap<V> extends Map<string, V> {
+  override get(key: string): V | undefined {
+    return super.get(resolve(key));
+  }
+  override set(key: string, value: V): this {
+    return super.set(resolve(key), value);
+  }
+  override delete(key: string): boolean {
+    return super.delete(resolve(key));
+  }
+}
+
 /** The queue with a scripted `attempt`, a supervisor whose blocker the test sets, and timers the test fires. */
 function harness() {
   const attempts: { label: string; resolve: (answer: QueueAttempt) => void }[] = [];
   const answers: QueueAttempt[] = [];
   const emitted: (readonly WorkflowQueueEntry[])[] = [];
-  const blockers = new Map<string, { label: string | null }>();
+  const blockers = new PathMap<{ label: string | null }>();
   const timers: { callback: () => void; ms: number; cleared: boolean }[] = [];
   let ids = 0;
   const queue = new WorkflowQueue({
