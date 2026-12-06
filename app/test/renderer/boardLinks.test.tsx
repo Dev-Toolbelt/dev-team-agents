@@ -117,7 +117,8 @@ describe('Board — PR/MR Created column', () => {
 
   it('shows a session chip PR badge', async () => {
     await openKanban(linkedProject());
-    const chip = within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem')[0]!;
+    // The first chip is `All sessions`; the session chip follows it.
+    const chip = within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem')[1]!;
     expect(within(chip).getByRole('button', { name: 'Open merge request !12 in browser' })).toHaveTextContent('!12');
   });
 });
@@ -144,7 +145,8 @@ describe('Board — link clicks send ids, never a URL', () => {
       task_key: 'pr-task',
       link: { type: 'ref', index: 1, expect: 'acme/shop#7' },
     });
-    const chip = within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem')[0]!;
+    // The first chip is `All sessions`; the session chip follows it.
+    const chip = within(screen.getByRole('list', { name: 'Sessions' })).getAllByRole('listitem')[1]!;
     fireEvent.click(within(chip).getByRole('button', { name: /merge request !12/ }));
     expect(bridge.openTaskLink).toHaveBeenLastCalledWith({
       project_id: 'proj-a',
