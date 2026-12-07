@@ -69,6 +69,63 @@ class InstallCliTest(unittest.TestCase):
         self.assertEqual(self._install().returncode, 0)
         self.assertTrue((self.tmp / "cli" / "scripts" / "lib" / "auth-config.json").is_file())
 
+    def test_the_installed_cli_lists_every_workflow_without_the_framework_tree(self):
+        from packaged_cli_support import assert_packaged_cli
+
+        self.assertEqual(self._install().returncode, 0)
+        assert_packaged_cli(self, [str(self.bin)], self.tmp / "cli" / "scripts", self.tmp)
+
+    def test_the_script_ships_exactly_the_core_files_instruction_setup_lists(self):
+        from devteam import instruction_setup as setup
+
+        self.assertEqual(self._install().returncode, 0)
+        core = self.tmp / "cli" / "scripts" / "core"
+        found = sorted(p.relative_to(core).as_posix() for p in core.rglob("*") if p.is_file())
+        self.assertEqual(found, sorted(setup.packaged_files(REPO_ROOT)))
+
+    def _copy_source(self, name):
+        """The CLI half of this tree, enough for `--from`: the installer reads only what it copies."""
+        src = self.tmp / name
+        for rel in ("scripts/cli", "scripts/lib", "templates", "skills/shared/auto-routing", "agents"):
+            shutil.copytree(
+                str(REPO_ROOT / rel), str(src / rel),
+                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+            )
+        return src
+
+    def _leftovers(self):
+        cli = self.tmp / "cli"
+        return sorted(p.name for p in cli.iterdir() if p.name.startswith(".scripts.")) if cli.is_dir() else []
+
+    def test_a_release_before_instruction_setup_installs_without_core_files(self):
+        src = self._copy_source("old")
+        (src / "scripts" / "lib" / "devteam" / "instruction_setup.py").unlink()
+        shutil.rmtree(str(src / "templates"))
+        shutil.rmtree(str(src / "agents"))
+        result = self._install(src)
+        # The CLI itself installs; only the store install of this pruned tree may complain.
+        self.assertTrue((self.tmp / "cli" / "scripts" / "cli" / "devteam").is_file(), result.stderr)
+        self.assertFalse((self.tmp / "cli" / "scripts" / "core").exists())
+        self.assertEqual(self._leftovers(), [])
+
+    def test_a_tree_with_instruction_setup_but_a_missing_template_fails_and_leaves_no_staging(self):
+        src = self._copy_source("broken")
+        (src / "templates" / "instruction-blocks" / "commit-rule.md").unlink()
+        result = self._install(src)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.tmp / "cli" / "scripts").exists())
+        self.assertEqual(self._leftovers(), [])
+
+    def test_the_core_files_live_under_scripts_and_the_cli_home_gets_nothing_else(self):
+        # No-Destruction Rule: DEVTEAM_CLI_HOME may hold the user's own files, so the installer
+        # writes and swaps only its own `scripts` directory there.
+        (self.tmp / "cli").mkdir()
+        (self.tmp / "cli" / "skills").mkdir()
+        (self.tmp / "cli" / "skills" / "mine.md").write_text("mine")
+        self.assertEqual(self._install().returncode, 0)
+        self.assertEqual((self.tmp / "cli" / "skills" / "mine.md").read_text(), "mine")
+        self.assertEqual(sorted(p.name for p in (self.tmp / "cli").iterdir()), ["scripts", "skills"])
+
     def test_the_launcher_names_the_verified_interpreter_by_absolute_path(self):
         self.assertEqual(self._install().returncode, 0)
         launcher = self.bin.read_text(encoding="utf-8")

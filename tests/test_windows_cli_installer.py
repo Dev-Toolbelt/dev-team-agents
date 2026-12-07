@@ -249,6 +249,23 @@ class StageTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(json.loads(done.stdout)["ok"])
 
+    def test_the_stage_carries_exactly_the_core_files_instruction_setup_lists(self):
+        sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
+        from devteam import instruction_setup as setup
+
+        core = self._stage() / "cli" / "scripts" / "core"
+        found = sorted(p.relative_to(core).as_posix() for p in core.rglob("*") if p.is_file())
+        self.assertEqual(found, sorted(setup.packaged_files(REPO_ROOT)))
+
+    def test_the_staged_cli_lists_every_workflow_without_the_framework_tree(self):
+        # Reading the workflow definitions needs the routing template, the rule blocks and the agent
+        # roster; a Windows install has no framework tree beside the CLI.
+        from packaged_cli_support import assert_packaged_cli
+
+        root = self._stage()
+        cli = root / "cli" / "scripts"
+        assert_packaged_cli(self, [sys.executable, "-I", str(cli / "cli" / "devteam")], cli, self.tmp)
+
     def test_the_payload_is_a_tree_store_install_accepts(self):
         sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
         from devteam import versions

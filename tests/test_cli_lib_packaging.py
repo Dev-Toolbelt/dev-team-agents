@@ -12,7 +12,7 @@ import importlib.util
 import re
 import unittest
 
-from devteam_support import REPO_ROOT
+from devteam_support import REPO_ROOT  # noqa: F401  (also puts scripts/lib on sys.path)
 
 LIB = REPO_ROOT / "scripts" / "lib"
 SOURCES = sorted((LIB / "devteam").rglob("*.py")) + [LIB / "docs_root.py", LIB / "index_lint.py"]
@@ -81,6 +81,46 @@ class CliLibPackagingTest(unittest.TestCase):
     def test_the_three_installers_ship_the_same_list(self):
         self.assertEqual(sorted(_windows_list()), sorted(_homebrew_list()))
         self.assertEqual(sorted(_windows_list()), sorted(_install_cli_list()))
+
+
+def _core_files(root):
+    base = root / "core"
+    return sorted(p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file())
+
+
+class PackagedCoreFilesTest(unittest.TestCase):
+    """The core files `instruction_setup` reads (ADR-0093) reach every packaged CLI under `scripts/core`."""
+
+    def test_the_repository_has_no_scripts_core(self):
+        # A committed scripts/core would shadow the reviewed templates for a checkout and a core store.
+        self.assertFalse((REPO_ROOT / "scripts" / "core").exists())
+
+    def test_the_list_holds_what_instruction_setup_reads(self):
+        from devteam import instruction_setup as setup
+
+        shipped = setup.packaged_files(REPO_ROOT)
+        self.assertIn("skills/shared/auto-routing/SKILL.md", shipped)
+        self.assertIn("templates/instruction-blocks/commit-rule.md", shipped)
+        self.assertIn("agents/backend-developer.md", shipped)
+        for relative in shipped:
+            self.assertTrue((REPO_ROOT / relative).is_file(), relative)
+
+    def test_the_formula_installs_exactly_that_list_under_scripts_core(self):
+        import tempfile
+        import shutil
+        from pathlib import Path
+
+        from devteam import instruction_setup as setup
+        from test_packaging import FORMULA, parse_install_payload
+
+        tmp = Path(tempfile.mkdtemp(prefix="formula-core-"))
+        self.addCleanup(shutil.rmtree, str(tmp), True)
+        for dest, sources in parse_install_payload(FORMULA.read_text(encoding="utf-8")):
+            for source in sources:
+                target = tmp / dest / Path(source).name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(str(REPO_ROOT / source), str(target))
+        self.assertEqual(_core_files(tmp / "scripts"), sorted(setup.packaged_files(REPO_ROOT)))
 
 
 class PackageSubdirectoryTest(unittest.TestCase):

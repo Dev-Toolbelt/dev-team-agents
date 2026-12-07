@@ -550,6 +550,11 @@ class StagedPayloadRunTest(unittest.TestCase):
         self.home = self.tmp / "store"
         self.home.mkdir()
 
+    def test_the_staged_cli_lists_every_workflow_without_the_framework_tree(self):
+        from packaged_cli_support import assert_packaged_cli
+
+        assert_packaged_cli(self, [str(self.cli)], self.libexec / "scripts", self.tmp)
+
     def run_staged(self, *args):
         """Run the staged CLI through its rewritten shebang, in a scrubbed env.
 

@@ -845,12 +845,15 @@ sys.stderr.write("%s: single JSON object, ok=true\n" % label)
 
 check_json "devteam path --json" path --json
 check_json "devteam version --json" version --json
+# The workflow definitions read core files the formula installs under libexec/scripts/core (ADR-0093).
+check_json "devteam workflow list --json" workflow list --json
+check_json "devteam workflow list --kind tool --json" workflow list --kind tool --json
 
 if [ -e "$SMOKE_HOME/core" ] || [ -e "$SMOKE_HOME/data" ]; then
     die "read-only commands created a store under DEVTEAM_HOME"
 fi
 note "verified: no core/ or data/ created under the temp DEVTEAM_HOME"
-record smoke PASS "path --json and version --json each returned one JSON object with ok=true; no store created"
+record smoke PASS "path, version and both workflow list calls each returned one JSON object with ok=true; no store created"
 
 say "all stages complete — tearing down"
 exit 0

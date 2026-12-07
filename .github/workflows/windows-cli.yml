@@ -36,6 +36,9 @@ on:
       - "packaging/windows-cli/**"
       - "scripts/cli/**"
       - "scripts/lib/devteam/**"
+      - "skills/shared/auto-routing/**"
+      - "templates/instruction-blocks/**"
+      - "agents/**"
       - ".github/workflows/windows-cli.yml"
   workflow_dispatch:
     inputs:
@@ -220,6 +223,22 @@ jobs:
           $listed = & $exe store list --json | ConvertFrom-Json
           if ($listed.current -ne $env:VERSION) {
             throw "the bundled framework $env:VERSION is not the store's current version"
+          }
+          # The workflow definitions read core files the installer carries under cli\scripts\core
+          # (ADR-0093). Only a rebuild of an existing release TAG older than 2.55.1 is exempt: those
+          # releases never carried them. A pull request or branch build always runs the check, even
+          # while CHANGELOG.md still names 2.55.0.
+          $skipWorkflowList = $false
+          if ($env:TAG) {
+            $skipWorkflowList = ([version]($env:TAG.TrimStart('v')) -lt [version]'2.55.1')
+            if ($skipWorkflowList) { Write-Host "::notice::workflow list skipped: $env:TAG predates the packaged core files (2.55.1)" }
+          }
+          foreach ($kind in @('project', 'tool')) {
+            if ($skipWorkflowList) { break }
+            $workflows = & $exe workflow list --kind $kind --json | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw "devteam workflow list --kind $kind exited with $LASTEXITCODE" }
+            if ($workflows.problems) { throw "workflow list --kind $kind reported problems: $($workflows.problems | ConvertTo-Json -Compress)" }
+            if (-not $workflows.workflows) { throw "workflow list --kind $kind listed no workflow" }
           }
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
           if ($userPath -notlike '*Programs\devteam\bin*') { throw 'bin was not added to the user PATH' }

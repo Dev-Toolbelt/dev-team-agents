@@ -32,6 +32,7 @@ CACHE = HERE / ".cache"
 ARCHES = ("x64", "arm64")
 
 sys.path.insert(0, str(REPO / "scripts" / "lib"))
+from devteam import instruction_setup  # noqa: E402
 from devteam.versions import CORE_TREES, OPTIONAL_TREES, version_from_tree  # noqa: E402
 
 #: Root files `store install` copies beside the trees (versions.install_from_tree).
@@ -119,6 +120,14 @@ def stage(arch, tree, pins, root):
     )
     for name in CLI_LIB_FILES:
         shutil.copy2(str(tree / "scripts" / "lib" / name), str(cli / "lib" / name))
+
+    # The few core files the CLI reads from a framework tree (the workflow project step's routing
+    # template, rule blocks and agent roster): a packaged CLI has no tree around it, so
+    # instruction_setup looks under scripts/core first.
+    for relative in instruction_setup.packaged_files(tree):
+        target = cli / instruction_setup.PACKAGED_CORE / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(str(tree / relative), str(target))
 
     payload = root / "payload"
     payload.mkdir()
