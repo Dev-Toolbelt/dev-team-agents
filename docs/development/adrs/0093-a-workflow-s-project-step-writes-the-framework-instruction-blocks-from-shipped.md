@@ -70,6 +70,14 @@ against prompt injection: no command a workflow runs writes any of them. A healt
 - The `configure` sub-step is the only writer of these files outside `/devteam:setup` and the health check.
   Both of those keep their own rules.
 
+## Amendment 2026-12-07: packaged CLIs
+
+The CLI reads these templates and the agent roster from `instruction_setup.CORE_ROOT`. A packaged CLI (Windows
+installer, Homebrew formula, `install-cli.sh`) has no framework tree around it, so each carries the files listed by
+`instruction_setup.packaged_files` under `scripts/core`, and `CORE_ROOT` prefers that directory when it exists. A
+source checkout, a core-store tree and a vendored project have none and keep resolving the tree three levels up.
+`scripts/` is the one directory every installer owns outright.
+
 ## Alternatives Considered
 
 | Alternative | Why rejected |
