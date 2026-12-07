@@ -39,8 +39,37 @@ RULE_BLOCKS = ("pre-compact-auto-summary", "commit-rule")
 AGENTS_KEY = "INACTIVE_AGENTS"
 EXCLUDED_AGENTS = frozenset(("orchestrator",))
 
-#: The tree this module ships in: ``scripts/lib/devteam`` is three levels under the core root.
-CORE_ROOT = Path(__file__).resolve().parents[3]
+#: Where a packaged CLI (Windows installer, Homebrew, ``install-cli.sh``) carries the few core files
+#: this module reads: ``scripts/core`` beside ``scripts/lib``. A packaged CLI has no framework tree
+#: around it, and ``scripts/`` is the one directory every installer owns outright.
+PACKAGED_CORE = "core"
+
+
+def _resolve_core_root():
+    here = Path(__file__).resolve()
+    packaged = here.parents[2] / PACKAGED_CORE
+    # A source checkout, a core-store tree and a vendored project have no ``scripts/core``: the
+    # core root is then ``scripts/lib/devteam`` three levels up.
+    return packaged if packaged.is_dir() else here.parents[3]
+
+
+CORE_ROOT = _resolve_core_root()
+
+
+def packaged_files(core_root):
+    """The files of ``core_root`` a packaged CLI must carry under ``scripts/core``, as POSIX paths.
+
+    Exactly what this module reads: the routing skill, the rule block templates and the roster
+    (``agents/*.md``, of which only the names are used). The one list every installer builds from;
+    the Homebrew formula and ``install-cli.sh`` mirror it, and ``tests/test_cli_lib_packaging.py``
+    fails when they drift.
+    """
+    root = Path(core_root)
+    found = ["/".join(ROUTING_SKILL)]
+    found += ["/".join(BLOCKS_DIR + ("{}.md".format(name),)) for name in RULE_BLOCKS]
+    found += sorted("agents/{}".format(p.name) for p in (root / "agents").glob("*.md"))
+    return found
+
 
 _PLACEHOLDER = re.compile(r"^([A-Z][A-Z0-9_]*): \[([^\]]*)\]$")
 _AGENT_NAME = re.compile(r"^[a-z][a-z0-9-]*$")

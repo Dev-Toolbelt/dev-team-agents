@@ -1413,11 +1413,17 @@ def cmd_autopilot_resolve(args, emitter):
 
 
 def cmd_workflow_list(args, emitter):
-    items = workflow.list_workflows(args.kind)
+    items, problems = workflow.list_workflows_report(args.kind)
     human = "\n".join(
         "{:<14} {}  ({})".format(w["name"], w["title"], ", ".join(s["id"] for s in w["steps"])) for w in items
     )
-    return {"workflows": items, "features": list(run_history.FEATURES)}, human or "no workflows"
+    result = {"workflows": items, "features": list(run_history.FEATURES)}
+    if problems:
+        result["problems"] = problems
+        for item in problems:
+            emitter.warn("workflow {!r} was left out: {}".format(
+                tasks.clean_line(item["name"], 80) or "?", tasks.clean_line(item["message"], 300) or "?"))
+    return result, human or "no workflows"
 
 
 def _workflow_destination(args):

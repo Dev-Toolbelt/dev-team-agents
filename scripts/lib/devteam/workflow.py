@@ -410,7 +410,13 @@ def load_definition(name):
     data = jsonio.read_json(path)
     if data is None:
         raise UsageError("no workflow named {!r}".format(name), hint="devteam workflow list")
-    return _validate_definition(data, name)
+    try:
+        return _validate_definition(data, name)
+    except (TypeError, AttributeError, KeyError) as exc:
+        # A value of the wrong type in a field the checks index or iterate: the file is malformed,
+        # which is the same answer as any other check, never a crash of the command.
+        raise UsageError("workflow {!r} is malformed: a field has the wrong type ({}: {})".format(
+            name, type(exc).__name__, exc)) from None
 
 
 def _summary(definition):
@@ -470,12 +476,42 @@ def resolve_options(definition, given):
 
 def list_workflows(kind=None):
     """The definitions of one ``kind``: project workflows unless ``kind="tool"`` asks for the tools."""
+    return list_workflows_report(kind)[0]
+
+
+def list_workflows_report(kind=None):
+    """``(summaries, problems)`` for one ``kind``.
+
+    A definition that cannot be loaded is a ``{"name", "message"}`` problem, never an error of the
+    listing: one broken file must not hide the others (the command then exits 1 with the payload). ``load_definition`` (preflight, run, status)
+    still raises for it. A broken file whose ``kind`` cannot be read is reported under every kind.
+    """
     kind = kind or "project"
     if kind not in KINDS:
         raise UsageError("not a workflow kind: {!r}".format(kind), hint="Kinds: {}".format(", ".join(KINDS)))
     names = sorted(p.stem for p in WORKFLOWS_DIR.glob("*.json")) if WORKFLOWS_DIR.is_dir() else []
-    definitions = [load_definition(n) for n in names]
-    return [_summary(d) for d in definitions if d.get("kind", "project") == kind]
+    summaries = []
+    problems = []
+    for name in names:
+        try:
+            definition = load_definition(name)
+        except DevteamError as exc:
+            if _declared_kind(name) in (kind, None):
+                problems.append({"name": name, "message": exc.message})
+            continue
+        if definition.get("kind", "project") == kind:
+            summaries.append(_summary(definition))
+    return summaries, problems
+
+
+def _declared_kind(name):
+    """The ``kind`` a definition file declares, or ``None`` when it cannot be read or is not a kind."""
+    try:
+        data = jsonio.read_json(WORKFLOWS_DIR / "{}.json".format(name))
+    except DevteamError:
+        return None
+    declared = data.get("kind", "project") if isinstance(data, dict) else None
+    return declared if declared in KINDS else None
 
 
 def is_tool(definition):
@@ -2812,6 +2848,6 @@ def export_written(root, to=None, to_dir=None, overwrite=False, workflow_name=No
 
 __all__ = [
     "Context", "RunRecord", "StopFlag", "artifact", "default_seams", "expand_args", "export", "export_written",
-    "is_workspace", "list_workflows",
+    "is_workspace", "list_workflows", "list_workflows_report",
     "load_definition", "preflight", "run", "status",
 ]

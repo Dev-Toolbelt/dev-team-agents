@@ -28,7 +28,7 @@ def read_json(path, default=None):
     try:
         with p.open("r", encoding="utf-8") as handle:
             return json.load(handle)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise EnvError(
             "{} is not valid JSON ({})".format(p, exc),
             hint="Fix the file by hand. dev-team-agents never rewrites a malformed file.",

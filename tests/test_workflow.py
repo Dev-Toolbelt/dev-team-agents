@@ -260,6 +260,141 @@ class ListedExtensionsTest(unittest.TestCase):
             self.assertNotIn("doc", briefing_extensions())
 
 
+class BrokenDefinitionListTest(unittest.TestCase):
+    """One definition that cannot load is reported, never a reason to list nothing."""
+
+    def setUp(self):
+        self.defs = Path(tempfile.mkdtemp(prefix="wf-defs-"))
+        self.addCleanup(rmtree, self.defs)
+        good = json.loads((Path(workflow.WORKFLOWS_DIR) / "logo-kit.json").read_text(encoding="utf-8"))
+        self.write("logo-kit", good)
+        self.write("seo-guide", dict(good, name="seo-guide"))
+        patcher = mock.patch.object(workflow, "WORKFLOWS_DIR", self.defs)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def write(self, name, data):
+        (self.defs / "{}.json".format(name)).write_text(json.dumps(data), encoding="utf-8")
+
+    def test_the_valid_definitions_are_listed_and_the_broken_one_is_a_problem(self):
+        self.write("broken", {"name": "other"})
+        summaries, problems = workflow.list_workflows_report("project")
+        self.assertEqual(summaries, [])
+        self.assertEqual([p["name"] for p in problems], ["broken"])
+        self.assertIn("malformed", problems[0]["message"])
+        summaries, problems = workflow.list_workflows_report("tool")
+        self.assertEqual(sorted(w["name"] for w in summaries), ["logo-kit", "seo-guide"])
+        self.assertEqual(problems, [])
+
+    def test_a_broken_definition_is_reported_only_under_its_own_kind(self):
+        self.write("broken", {"name": "broken", "kind": "project", "steps": "x"})
+        self.assertEqual(workflow.list_workflows_report("tool")[1], [])
+        self.assertEqual([p["name"] for p in workflow.list_workflows_report("project")[1]], ["broken"])
+
+    def test_an_unparseable_file_is_a_problem_and_does_not_stop_the_list(self):
+        (self.defs / "garbled.json").write_text("{", encoding="utf-8")
+        summaries, problems = workflow.list_workflows_report("tool")
+        self.assertEqual(len(summaries), 2)
+        self.assertEqual([p["name"] for p in problems], ["garbled"])
+
+    def test_list_workflows_still_returns_only_the_summaries(self):
+        self.write("broken", {"name": "other"})
+        self.assertEqual(sorted(w["name"] for w in workflow.list_workflows("tool")), ["logo-kit", "seo-guide"])
+
+    def test_loading_the_broken_definition_itself_still_fails(self):
+        self.write("broken", {"name": "other"})
+        with self.assertRaises(UsageError):
+            workflow.load_definition("broken")
+
+    def test_the_json_output_adds_problems_and_keeps_every_other_key(self):
+        import io
+
+        from devteam import cli as cli_module
+        from devteam.output import Emitter
+
+        self.write("broken", {"name": "other"})
+        err = io.StringIO()
+        result, _ = cli_module.cmd_workflow_list(SimpleNamespace(kind=None), Emitter(as_json=True, stderr=err))
+        self.assertEqual(set(result), {"workflows", "features", "problems"})
+        self.assertEqual(result["problems"][0]["name"], "broken")
+        self.assertIn("broken", err.getvalue())
+
+    def _main(self, *argv):
+        import io
+
+        from devteam import cli as cli_module
+
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.dict(os.environ, {"DEVTEAM_HOME": str(self.defs / "home")}):
+            code = cli_module.main(list(argv), stdout=out, stderr=err)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_through_main_a_problem_exits_1_with_the_valid_workflows_and_the_problems(self):
+        self.write("broken", {"name": "other", "kind": "tool"})
+        code, out, err = self._main("workflow", "list", "--kind", "tool", "--json")
+        body = json.loads(out)
+        self.assertEqual(code, 1)
+        self.assertFalse(body["ok"])
+        self.assertEqual(sorted(w["name"] for w in body["workflows"]), ["logo-kit", "seo-guide"])
+        self.assertEqual([p["name"] for p in body["problems"]], ["broken"])
+        self.assertIn("broken", err)
+
+    def test_through_main_a_clean_listing_exits_0_with_no_problems_key(self):
+        code, out, _ = self._main("workflow", "list", "--kind", "tool", "--json")
+        body = json.loads(out)
+        self.assertEqual(code, 0)
+        self.assertTrue(body["ok"])
+        self.assertNotIn("problems", body)
+
+    def test_the_warning_carries_no_control_character(self):
+        import io
+
+        from devteam import cli as cli_module
+        from devteam.output import Emitter
+
+        self.write("broken", {"name": "other"})
+        with mock.patch.object(workflow, "list_workflows_report", return_value=(
+                [], [{"name": "a\x1b[31mb\x07", "message": "bad\x1b]0;x\x07\rtext\x00"}])):
+            err = io.StringIO()
+            cli_module.cmd_workflow_list(SimpleNamespace(kind=None), Emitter(as_json=True, stderr=err))
+        text = err.getvalue()
+        self.assertFalse([c for c in text if ord(c) < 32 and c != "\n"], repr(text))
+
+    def test_a_definition_that_is_not_utf8_is_a_problem(self):
+        (self.defs / "wide.json").write_bytes('{"name": "wide"}'.encode("utf-16"))
+        summaries, problems = workflow.list_workflows_report("project")
+        self.assertEqual([p["name"] for p in problems], ["wide"])
+        with self.assertRaises(EnvError):
+            workflow.load_definition("wide")
+
+    def test_a_field_of_the_wrong_type_is_a_problem_not_a_crash(self):
+        good = json.loads((self.defs / "logo-kit.json").read_text(encoding="utf-8"))
+        cases = {
+            "inputs-int": dict(good, name="inputs-int", inputs=5),
+            "steps-str": dict(good, name="steps-str", steps="x"),
+            "options-int": dict(good, name="options-int", options=3),
+        }
+        artifact_step = json.loads(json.dumps(good))
+        for step in artifact_step["steps"]:
+            step["artifacts"] = [{"key": "x", "doc": []}]
+        cases["doc-list"] = dict(artifact_step, name="doc-list")
+        for name, data in cases.items():
+            self.write(name, data)
+        summaries, problems = workflow.list_workflows_report("tool")
+        self.assertEqual(sorted(w["name"] for w in summaries), ["logo-kit", "seo-guide"])
+        self.assertEqual(sorted(p["name"] for p in problems), sorted(cases))
+        for name in cases:
+            with self.assertRaises(UsageError, msg=name):
+                workflow.load_definition(name)
+
+    def test_a_clean_listing_has_no_problems_key(self):
+        from devteam import cli as cli_module
+        from devteam.output import Emitter
+
+        result, _ = cli_module.cmd_workflow_list(SimpleNamespace(kind="tool"), Emitter(as_json=True))
+        self.assertEqual(set(result), {"workflows", "features"})
+
+
 class DefinitionTest(unittest.TestCase):
     def test_static_site_loads_with_its_steps(self):
         definition = workflow.load_definition("static-site")
