@@ -78,6 +78,7 @@ With a 30 ms delay in the fixture, any test that forgets to wait fails consisten
     dispatchEvent: () => true,
   });
   ```
+- **Read a call count after the wait, not before it**: when a debounced call is still pending, a `before` read ahead of `await findByRole(...)` is already exceeded by that call, so `calls > before` passes even if the click does nothing. Find the control, read `before`, then click (`newProjectIntake.test.tsx`, "Check again").
 - Never raise the timeout to make a flaky test pass — that hides a race. Deterministic waits + fixture delays catch design problems early.
 
 ## References
