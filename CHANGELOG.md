@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [2.55.1] - 2026-12-07
+
 ### Fixed
 - **The desktop app's Tools and New project no longer fail with "The list of tools could not be loaded" on an installed CLI (v2.55.0).** The Windows installer, the Homebrew formula and `scripts/install-cli.sh` did not carry the files the workflow definitions read (the routing template, the two rule block templates and the agent roster), so `devteam workflow list` exited 2. Each package now ships them under `scripts/core` beside `scripts/lib`, and the CLI reads that directory first and the framework tree otherwise. The Windows installer smoke test and the formula's `test do` block now run `workflow list`.
 - **One broken workflow definition no longer hides the others.** `devteam workflow list` lists every valid definition of the requested kind and reports the ones it could not load in a new, additive `problems` array (`{name, message}`, present only when there is one) and as a warning on stderr. The command then exits 1 with `ok: false` and the full payload, like every command that reports `problems`; the desktop app reads that as findings and still gets the list. A definition that is not UTF-8 or has a field of the wrong type is reported the same way instead of crashing the command. Preflight, run and status of the broken workflow itself still fail as before.
