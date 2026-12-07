@@ -266,8 +266,10 @@ describe("sections that validate themselves", () => {
     expect(screen.queryByText("git is installed")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
 
+    // Wait for the button first: the pending check's own call must not count as the click's.
+    const recheck = await within(project).findByRole("button", { name: "Check again" });
     const before = vi.mocked(bridge.workflowPreflight).mock.calls.length;
-    await user.click(within(project).getByRole("button", { name: "Check again" }));
+    await user.click(recheck);
     await waitFor(() => expect(vi.mocked(bridge.workflowPreflight).mock.calls.length).toBeGreaterThan(before));
   });
 
@@ -306,8 +308,11 @@ describe("sections that validate themselves", () => {
     expect(within(screen.getByRole("region", { name: "1. Project" })).queryByText(/not signed in/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
 
+    // While the check for the last field filled in runs, the button reads "Checking…": wait for it to be the button again,
+    // and only then count calls, so the pending check's own call is not taken for the click's.
+    const recheck = await within(tool).findByRole("button", { name: "Check again" });
     const before = vi.mocked(bridge.workflowPreflight).mock.calls.length;
-    await user.click(within(tool).getByRole("button", { name: "Check again" }));
+    await user.click(recheck);
     await waitFor(() => expect(vi.mocked(bridge.workflowPreflight).mock.calls.length).toBeGreaterThan(before));
   });
 
@@ -344,12 +349,13 @@ describe("sections that validate themselves", () => {
     expect(screen.getByText("3 items are not ready yet.")).toBeInTheDocument();
 
     await fillIntake(user);
+    // The count follows the check that is still running for the last field filled in: wait for the settled answer.
+    expect(await screen.findByText("1 item is not ready yet.")).toBeInTheDocument();
     expect(await screen.findByText("The domain is not registered.")).toBeInTheDocument();
     expect(screen.getByText("Register it first.")).toBeInTheDocument();
     for (const name of ["1. Project", "2. AI tool and bind type", "3. Client briefing files"]) {
       expect(within(screen.getByRole("region", { name })).queryByText("The domain is not registered.")).not.toBeInTheDocument();
     }
-    expect(screen.getByText("1 item is not ready yet.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
   });
 

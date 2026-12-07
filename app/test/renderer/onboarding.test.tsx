@@ -336,7 +336,9 @@ describe('the steps before the project', () => {
     installBridge(freshBridge({ resolveCli: vi.fn(() => Promise.resolve(cliResolutionNotFound())), installCli }));
     render(<App />);
 
-    expect(await screen.findByRole('heading', { name: 'Install the devteam tool' })).toHaveFocus();
+    await screen.findByRole('heading', { name: 'Install the devteam tool' });
+    // Focus is set in an effect after the heading mounts, so the heading can be found before it has focus: wait for the focus.
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Install the devteam tool' })).toHaveFocus());
     expect(wizard().getByRole('listitem', { current: 'step' })).toHaveTextContent('Install');
     await user.click(screen.getByRole('button', { name: 'Install the CLI' }));
 
