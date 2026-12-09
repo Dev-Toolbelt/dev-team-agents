@@ -119,7 +119,7 @@ class DocsLayoutKeyTest(StoreTestCase):
 
 SPEC_LINT_HOOK = REPO_ROOT / "scripts" / "hooks" / "stop" / "03f-spec-lint.sh"
 #: The keys whose docs the spec lint reads; the hook's trigger must match each of their paths.
-SPEC_LAYER_KEYS = ("specs", "sprints", "backlog-index", "design-flows", "design-screens", "evals")
+SPEC_LAYER_KEYS = ("specs", "sprints", "backlog-index", "design-flows", "design-screens", "design-map", "evals")
 
 
 class SpecLintTriggerDriftTest(unittest.TestCase):
