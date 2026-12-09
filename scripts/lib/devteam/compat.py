@@ -560,6 +560,7 @@ READ_ONLY = {
     ("backlog", "ready"): "reads the sprint files and the machine-local claims record; writes nothing",
     ("backlog", "status"): "reads sprint progress, index rows and machine-local claims; writes nothing",
     ("backlog", "lint"): "reads the sprint files; writes nothing",
+    ("design", "slice"): "reads the sprint files, the flow, the screen map and the pinned prototype folder; writes nothing",
     ("backlog", "prime"): "reads the sprint files, the claims record and `git worktree list`; writes nothing",
     ("backlog", "graph"): "reads sprint files and emits their validated dependency graph; writes nothing",
     ("sprint-run", "status"): "reads one machine-local sprint orchestration record",
