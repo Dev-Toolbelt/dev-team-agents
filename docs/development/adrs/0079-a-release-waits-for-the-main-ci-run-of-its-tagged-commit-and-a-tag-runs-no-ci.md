@@ -3,7 +3,7 @@
 **Date:** 2026-11-30
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers; `software-architect`
-**Applies to:** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/ci-retry.yml`, `.github/workflows/tag-name.yml`, `.github/scripts/ci/ci_runs.py`
+**Applies to:** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/ci-retry.yml`, `.github/workflows/tag-name.yml`, `.github/scripts/ci/ci_runs.py`, `tests/test_ci_runs.py`
 
 ## Context
 
@@ -31,15 +31,41 @@ Releasing `v2.51.0` and `app-v0.2.0` took most of a day. Little of it was testin
 3. **No run of `main` is ever cancelled or superseded.** A push to `main` gets a concurrency group of
    its own commit, so a newer merge cannot take away the verdict a tag depends on. Pull-request runs
    still cancel the run they supersede.
-4. **Jobs that never got a runner are re-run, and nothing else is.** `ci-retry.yml`, on the end of a
-   failed CI or Release run of this repository, re-runs the failed jobs only when every red job has no
-   runner, no step and the runner-loss annotation, up to attempt 4. `wait-green` counts such a run as
-   still running, and reports it red if no retry starts within 10 minutes.
+4. **A retry needs a confirmed runner loss, and a Release retry is strict.** `ci-retry.yml`, at the end
+   of a failed CI or Release run of this repository, re-runs the failed jobs only when at least one red
+   job is a confirmed runner loss (no runner, no step, the "not acquired by Runner" annotation), up to
+   attempt 4. For a CI run, the other red jobs may be `cancelled` with no timeout annotation, which is
+   fail-fast collateral (section 7). A Release run stays strict: every red job must be a confirmed loss,
+   so a retry never re-runs publish jobs a maintainer cancelled. `wait-green` counts such a run as still
+   running, and reports it red if no retry starts within 10 minutes.
 5. **One macOS job runs the provider contracts.** Linux keeps one job per provider (each on a clean
    machine); macOS runs every provider in turn, each with a `HOME` of its own, and fails at the end
    naming the failed ones. `tests/test_ci_runs.py` checks both lists against `ALL_PROVIDERS`.
 6. **The decisions live in a tested script, not in YAML.** `ci_runs.py` holds them as pure functions
    over the GitHub API's JSON; the workflows only call it.
+
+### 7. CI fails first (2026-12-09)
+
+On green run 47920229984 the Python legs took 36 min on Linux, 68 min on Windows and 60 min on macOS,
+the last after a 74-minute queue. A lint failure still started all of them.
+
+- **Cheap jobs gate the matrices.** In `ci.yml` the six ubuntu jobs with no `needs:` (`lint`,
+  `security-scan`, `slim-bootstrap`, `packaging`, `edge-functions`, `supabase-db`; each about 1 min 15 s
+  or less) are the gates. `python`, `app` and `provider-contracts` each `need` all six, so a cheap
+  failure never starts a Windows or macOS leg. A green run pays about one minute for it.
+- **Matrices fail fast.** Each matrix sets `fail-fast: true` (it was `false`): the first failing leg
+  cancels its siblings. Only the first failing leg of each matrix is reported (an OS, an
+  interpreter or a provider); that loss was accepted.
+- **Retry sees through fail-fast, for CI runs only.** A runner-loss leg can trigger fail-fast, and its
+  cancelled siblings are not losses. `only_runner_loss` in `ci_runs.py` therefore accepts red jobs that
+  ended `cancelled` with no timeout annotation, provided at least one red job is a confirmed loss. This
+  tolerance applies to a `ci.yml` run only: the retry of a CI run, and the `wait-green` reading of CI runs
+  in `release.yml`. A Release run keeps the strict rule (section 4). A `failure`, `timed_out`,
+  `startup_failure` or timed-out cancel still refuses the retry. GitHub's documentation does not say
+  whether fail-fast fires on a runner loss; the rule holds either way.
+- **A contract test holds the shape.** `tests/test_ci_runs.py` reads `ci.yml` and fails unless the gates
+  are the jobs with no `needs:`, each an ubuntu job with no job-level `if:`, no matrix job is a gate,
+  every job with `needs:` lists every gate in an inline list, and every matrix sets `fail-fast: true`.
 
 ## Consequences
 
@@ -57,6 +83,14 @@ Releasing `v2.51.0` and `app-v0.2.0` took most of a day. Little of it was testin
   can push a tag can change the gate on that commit. Limiting who may create `v*` and `app-v*` tags (a
   tag ruleset) and putting the signing secrets behind an environment with reviewers is a repository
   setting this decision does not make.
+- (2026-12-09) A new expensive job must `need` every gate, or the contract test fails. A new cheap job
+  with no `needs:` becomes a gate on its own, and every gated job must then list it.
+- (2026-12-09) A red run shows only the first failing leg of each matrix (an OS, an interpreter or a
+  provider); the other legs need a re-run to be seen.
+- (2026-12-09) If branch protection or a ruleset is added later, a failed gate leaves the matrix jobs
+  `skipped`, and GitHub counts `skipped` as passing for a required check. The required checks must then
+  include all six gate jobs (`security-scan` above all), or one summary job that fails unless every job
+  succeeded.
 
 ## Alternatives Considered
 
@@ -66,3 +100,5 @@ Releasing `v2.51.0` and `app-v0.2.0` took most of a day. Little of it was testin
 | A merge queue running CI once per change | Needs branch protection or rulesets on `main`, a repository setting outside this change; it can follow later |
 | Paid larger macOS runners or a self-hosted Mac | A cost decision, and a self-hosted runner on a public repository must never run pull-request jobs from forks |
 | Retry every failed job a fixed number of times | Would turn a flaky or real test failure green by repetition |
+| Chain the Windows and macOS legs after the Linux Python leg (2026-12-09) | Adds about 36 min to every green run |
+| Change `release.yml` to fail first (2026-12-09) | It already does, through `ci-passed`. Publishing the Homebrew formula when the Windows installer fails was left as is, out of scope |
