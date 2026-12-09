@@ -25,6 +25,7 @@ import unittest
 from pathlib import Path
 
 from devteam_support import REPO_ROOT, requires_bash
+from devteam.shells import bash_path
 
 SHELL_TEXT = REPO_ROOT / "scripts" / "hooks" / "lib" / "shell-text.sh"
 THRESHOLD = int(re.search(r"^_DT_STREAM_MIN=(\d+)", SHELL_TEXT.read_text(encoding="utf-8"), re.M).group(1))
@@ -148,7 +149,7 @@ def _random_cases(count, seed):
 
 def _bashes():
     found = {}
-    for candidate in (shutil.which("bash"), "/bin/bash"):
+    for candidate in (bash_path(), "/bin/bash"):
         if candidate and os.path.exists(candidate):
             found.setdefault(os.path.realpath(candidate), candidate)
     return sorted(found.values())
