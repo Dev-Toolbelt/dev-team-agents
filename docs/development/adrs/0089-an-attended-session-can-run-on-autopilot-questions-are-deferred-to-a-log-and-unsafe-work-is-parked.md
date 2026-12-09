@@ -147,7 +147,10 @@ While a run is active:
   actually receives.
 - **A prompt the user types pauses the run.** `user-prompt-submit/06-autopilot.sh` sets an active
   run of that session to `paused-by-user`, unless the prompt is an activation prompt or a prompt the
-  harness itself sends (a scheduled wake-up). The user is back; the session is attended again until
+  harness itself sends (a scheduled wake-up). A subagent's hand-back or a message from another Claude
+  session (a prompt opening with `Another Claude session sent a message:` then `<agent-message …>`)
+  does not pause it either, so such a session can neither pause nor stop the run: only the user
+  typing in this session does. The user is back; the session is attended again until
   the user resumes the run.
 
 Every autopilot hook is silent and exits 0 when no run is active and nothing matches. The guard gates
@@ -322,7 +325,8 @@ Two live points cross providers. Whether a Stop continuation reaches `UserPrompt
 Claude Code and Codex is unknown; the `[DEVTEAM:AUTOPILOT]` prefix keeps it from pausing the run either
 way. The prompt shapes of a scheduled wake-up, a scheduled task or a background-task hand-back
 (`AUTOMATION_PROMPTS` in `scripts/lib/devteam/autopilot.py`) are unconfirmed: a harness prompt whose
-text starts with none of them pauses the run like a typed one.
+text starts with none of them pauses the run like a typed one. The desktop-app hand-back shape was
+confirmed live on 2026-12-09: a run paused at the second a subagent's hand-back arrived.
 
 **v2 installs.** Autopilot is unsupported on `scripts/install.sh` (v2). That installer keeps the
 PostToolUse matcher the hook-parity tests pin to `hooks.py`, but it never wires the `PermissionRequest`
