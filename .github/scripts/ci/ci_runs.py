@@ -14,9 +14,9 @@ or because GitHub never gave its jobs a machine?
 
 ``retry-runner-loss``
     Run by ``ci-retry.yml`` when a CI or Release run ends in failure. Re-runs the failed jobs, and
-    only those, when every one of them failed because no hosted runner picked it up, up to
-    ``--max-attempts``. A failure of anything else is left as it is: a failing test is never
-    retried.
+    only those, when at least one failed because no hosted runner picked it up and every other
+    red job was merely cancelled alongside it (fail-fast), up to ``--max-attempts``. A failure
+    or timeout of anything else is left as it is: a failing test is never retried.
 
 The decisions are pure functions over the JSON the GitHub API returns, so they are tested without
 the network (``tests/test_ci_runs.py``). The ``gh`` calls are thin and stay here. Standard library
@@ -36,9 +36,18 @@ import time
 #: this one is never taken for it, so a crashed test is never retried.
 RUNNER_LOSS = "was not acquired by Runner"
 
+#: The annotation GitHub writes on a job it stopped for running too long. Such a job is hung, not
+#: collateral of a loss, so it is never retried.
+TIMED_OUT = "exceeded the maximum execution time"
+
 #: Job conclusions that make a run red. ``cancelled`` is here because a job never acquired is
-#: reported as cancelled; whether it was a loss is the annotations' call.
+#: reported as cancelled; whether it was a loss is the annotations' call, and a running job that
+#: fail-fast cancelled is tolerated only beside a confirmed loss.
 FAILED_JOB = frozenset({"failure", "cancelled", "timed_out", "startup_failure"})
+
+#: The ``path`` the API reports for a CI run. Only its fail-fast matrices leave cancelled siblings
+#: behind a runner loss; Release has no matrix and publishes, so it is retried strictly.
+CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 
 #: The retry workflow's ceiling, and therefore how long a release waits on a loss: attempt 4 is
 #: the last one a retry is asked for.
@@ -64,14 +73,32 @@ def never_started(job):
     return not job.get("runner_id") and not job.get("steps")
 
 
-def only_runner_loss(jobs, annotations_by_job):
-    """Whether every red job of an attempt failed for want of a runner (and at least one did)."""
+def only_runner_loss(jobs, annotations_by_job, tolerate_collateral=False):
+    """Whether an attempt is red only because a job never got a runner.
+
+    At least one red job must be a confirmed loss: it never started and carries the loss
+    annotation. By default every other red job must be a confirmed loss too. With
+    ``tolerate_collateral`` (CI's fail-fast matrices only) a red job may instead be ``cancelled``
+    without a timeout annotation, because a loss can make fail-fast cancel the legs that were
+    still running. A ``failure``, ``timed_out`` or ``startup_failure`` job, or a cancelled job
+    carrying the timeout annotation, is never tolerated.
+    """
     red = failed_jobs(jobs)
-    return bool(red) and all(never_started(job) and is_runner_loss(annotations_by_job.get(job.get("id"), []))
-                             for job in red)
+    lost = [job for job in red if never_started(job) and is_runner_loss(annotations_by_job.get(job.get("id"), []))]
+    lost_ids = {job.get("id") for job in lost}
+    return bool(lost) and all(
+        job.get("id") in lost_ids or (tolerate_collateral and _is_collateral(job, annotations_by_job))
+        for job in red)
 
 
-def retry_decision(run, jobs, annotations_by_job, max_attempts=DEFAULT_MAX_ATTEMPTS):
+def _is_collateral(job, annotations_by_job):
+    """Whether a red job that is not a loss was only cancelled alongside one."""
+    notes = annotations_by_job.get(job.get("id"), [])
+    return job.get("conclusion") == "cancelled" and not any(
+        isinstance(note, dict) and TIMED_OUT in (note.get("message") or "") for note in notes or [])
+
+
+def retry_decision(run, jobs, annotations_by_job, max_attempts=DEFAULT_MAX_ATTEMPTS, tolerate_collateral=False):
     """``(retry, reason)`` for one completed run attempt."""
     if run.get("conclusion") != "failure":
         return False, "the run ended %s, not in failure" % run.get("conclusion")
@@ -80,16 +107,16 @@ def retry_decision(run, jobs, annotations_by_job, max_attempts=DEFAULT_MAX_ATTEM
         return False, "attempt %d is the last one (max %d)" % (attempt, max_attempts)
     if not failed_jobs(jobs):
         return False, "no job of attempt %d ended red" % attempt
-    if not only_runner_loss(jobs, annotations_by_job):
+    if not only_runner_loss(jobs, annotations_by_job, tolerate_collateral):
         return False, "a job failed for a reason other than a missing runner"
-    return True, "every red job of attempt %d never got a runner" % attempt
+    return True, "attempt %d lost a runner and nothing else failed" % attempt
 
 
 def ci_state(runs, losses_pending=None, max_attempts=DEFAULT_MAX_ATTEMPTS):
     """``(state, detail)`` of the CI of one commit on ``main``: ``green``, ``red``, ``pending`` or ``missing``.
 
     ``runs`` are the workflow runs the API lists for that commit. ``losses_pending`` maps a red
-    run's id to whether all its red jobs were runner losses: such a run is waiting for its retry,
+    run's id to whether it is red only for a runner loss: such a run is waiting for its retry,
     so it is still ``pending`` until its last attempt.
     """
     losses_pending = losses_pending or {}
@@ -174,7 +201,7 @@ def cmd_wait_green(args):
             if run.get("status") == "completed" and run.get("conclusion") == "failure":
                 attempt = run.get("run_attempt") or 1
                 jobs = attempt_jobs(args.repo, run["id"], attempt)
-                lost = only_runner_loss(jobs, job_annotations(args.repo, jobs))
+                lost = only_runner_loss(jobs, job_annotations(args.repo, jobs), tolerate_collateral=True)
                 if lost:
                     since = loss_seen.setdefault((run["id"], attempt), time.monotonic())
                     if time.monotonic() - since > args.retry_grace_minutes * 60:
@@ -211,7 +238,11 @@ def cmd_retry_runner_loss(args):
         print("A newer attempt of run %s exists; nothing to do." % args.run_id)
         return 0
     jobs = attempt_jobs(args.repo, args.run_id, args.attempt)
-    retry, reason = retry_decision(run, jobs, job_annotations(args.repo, jobs), args.max_attempts)
+    # Only CI's fail-fast matrices produce cancelled collateral; any other workflow, or a run
+    # whose path is unknown, keeps the strict rule so a maintainer's cancel is never retried.
+    is_ci = str(run.get("path") or "").split("@")[0] == CI_WORKFLOW_PATH
+    retry, reason = retry_decision(run, jobs, job_annotations(args.repo, jobs), args.max_attempts,
+                                   tolerate_collateral=is_ci)
     print(reason)
     if retry:
         subprocess.run(["gh", "run", "rerun", str(args.run_id), "--failed", "--repo", args.repo], check=True)

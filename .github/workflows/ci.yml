@@ -113,11 +113,16 @@ jobs:
   # plain text rather than a symlink for the same reason — yet until now every assertion about
   # that code ran on Linux only. `python3 -m unittest` is portable stdlib, so there is no reason
   # not to run it for real on the platforms the CLI is shipped for.
+  # The cheap ubuntu jobs gate the three matrices below (`needs:` on `python`, `app` and
+  # `provider-contracts`), so a lint or scan failure never starts a Windows or macOS runner. It
+  # costs about one minute on a green run. The expensive legs are not chained after the Linux
+  # leg: that would add about 36 minutes to every green run. See ADR-0079.
   python:
     name: Python ${{ matrix.python }} (${{ matrix.os }})
+    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db]
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         # `os: [ubuntu-latest]` at the newest interpreter, plus the floor check on Linux (see
         # below), keeps it cheap; `include` adds one representative run per extra OS at the
@@ -187,9 +192,10 @@ jobs:
   # that this job's `check_node_pin` step does not already assert on Linux.
   app:
     name: Desktop app (TypeScript / Electron client, ${{ matrix.os }})
+    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db]
     runs-on: ${{ matrix.os }}
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
 
@@ -243,10 +249,11 @@ jobs:
   # holding the runner. tests/test_ci_runs.py checks both lists against ALL_PROVIDERS.
   provider-contracts:
     name: Provider contract (${{ matrix.providers }}, ${{ matrix.os }})
+    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         include:
           - { os: ubuntu-latest, providers: claude }

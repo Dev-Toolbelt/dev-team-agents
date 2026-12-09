@@ -33,6 +33,8 @@ LOSS = [{"annotation_level": "failure",
         {"annotation_level": "notice", "message": "Due to capacity constraints, jobs targeting macOS arm64 runners "
                                                    "may experience longer queue times."}]
 TEST_FAILURE = [{"annotation_level": "failure", "message": "Process completed with exit code 1."}]
+TIMED_OUT = [{"annotation_level": "failure",
+              "message": "The job running on runner X has exceeded the maximum execution time of 360 minutes."}]
 
 
 def job(job_id, conclusion, ran=None):
@@ -44,9 +46,12 @@ def job(job_id, conclusion, ran=None):
             "runner_id": 1000004245 if ran else 0, "steps": [{"name": "step"}] if ran else []}
 
 
-def run(run_id=1, conclusion="failure", status="completed", attempt=1):
-    return {"id": run_id, "status": status, "conclusion": conclusion, "run_attempt": attempt,
+def run(run_id=1, conclusion="failure", status="completed", attempt=1, path=None):
+    found = {"id": run_id, "status": status, "conclusion": conclusion, "run_attempt": attempt,
             "html_url": "https://example.test/run/%s" % run_id, "head_sha": "abc"}
+    if path is not None:
+        found["path"] = path
+    return found
 
 
 class RunnerLossTest(unittest.TestCase):
@@ -71,6 +76,25 @@ class RunnerLossTest(unittest.TestCase):
         self.assertFalse(ci_runs.only_runner_loss(forged, {1: LOSS}))
         self.assertFalse(ci_runs.retry_decision(run(), forged, {1: LOSS})[0])
 
+    def test_a_cancelled_sibling_is_tolerated_only_as_collateral_of_a_loss(self):
+        sibling = job(2, "cancelled", ran=True)
+        self.assertTrue(ci_runs.only_runner_loss([job(1, "cancelled"), sibling], {1: LOSS}, tolerate_collateral=True))
+        self.assertTrue(ci_runs.only_runner_loss([job(1, "cancelled"), sibling], {1: LOSS, 2: []}, tolerate_collateral=True))
+        self.assertFalse(ci_runs.only_runner_loss([job(1, "cancelled"), sibling], {1: LOSS, 2: TIMED_OUT}, tolerate_collateral=True))
+        self.assertFalse(ci_runs.only_runner_loss([job(1, "cancelled"), job(2, "failure")], {1: LOSS}, tolerate_collateral=True))
+        for conclusion in ("timed_out", "startup_failure"):
+            self.assertFalse(ci_runs.only_runner_loss([job(1, "cancelled"), job(2, conclusion, ran=True)], {1: LOSS}, tolerate_collateral=True))
+
+    def test_strict_by_default_every_red_job_must_be_a_confirmed_loss(self):
+        sibling = job(2, "cancelled", ran=True)
+        self.assertFalse(ci_runs.only_runner_loss([job(1, "cancelled"), sibling], {1: LOSS}))
+        self.assertTrue(ci_runs.only_runner_loss([job(1, "cancelled"), job(2, "cancelled")], {1: LOSS, 2: LOSS}))
+
+    def test_cancelled_jobs_without_a_confirmed_loss_are_not_collateral(self):
+        siblings = [job(1, "cancelled", ran=True), job(2, "cancelled", ran=True)]
+        self.assertFalse(ci_runs.only_runner_loss(siblings, {}, tolerate_collateral=True))
+        self.assertFalse(ci_runs.only_runner_loss(siblings, {1: LOSS}, tolerate_collateral=True))
+
 
 class RetryDecisionTest(unittest.TestCase):
     def test_retries_a_failed_run_whose_red_jobs_never_got_a_runner(self):
@@ -81,6 +105,12 @@ class RetryDecisionTest(unittest.TestCase):
     def test_leaves_a_real_failure_red(self):
         jobs = [job(1, "cancelled"), job(2, "failure")]
         self.assertFalse(ci_runs.retry_decision(run(), jobs, {1: LOSS, 2: TEST_FAILURE})[0])
+
+    def test_retries_when_a_loss_cancelled_its_running_siblings(self):
+        jobs = [job(1, "cancelled"), job(2, "cancelled", ran=True), job(3, "success")]
+        self.assertTrue(ci_runs.retry_decision(run(), jobs, {1: LOSS}, tolerate_collateral=True)[0])
+        self.assertFalse(ci_runs.retry_decision(run(), jobs, {1: LOSS}, tolerate_collateral=False)[0])
+        self.assertFalse(ci_runs.retry_decision(run(), jobs, {1: LOSS, 2: TIMED_OUT}, tolerate_collateral=True)[0])
 
     def test_stops_at_the_last_attempt_and_on_runs_that_did_not_fail(self):
         jobs, notes = [job(1, "cancelled")], {1: LOSS}
@@ -178,9 +208,9 @@ class WaitGreenTest(unittest.TestCase):
 
 
 class RetryCommandTest(unittest.TestCase):
-    def retry(self, current_attempt, jobs, notes):
+    def retry(self, current_attempt, jobs, notes, path=None):
         args = mock.Mock(repo="o/r", run_id="42", attempt="2", max_attempts=4)
-        with mock.patch.object(ci_runs, "gh_json", return_value=run(42, "failure", attempt=current_attempt)), \
+        with mock.patch.object(ci_runs, "gh_json", return_value=run(42, "failure", attempt=current_attempt, path=path)), \
                 mock.patch.object(ci_runs, "attempt_jobs", return_value=jobs), \
                 mock.patch.object(ci_runs, "job_annotations", return_value=notes), \
                 mock.patch.object(ci_runs.subprocess, "run") as called, \
@@ -191,6 +221,13 @@ class RetryCommandTest(unittest.TestCase):
     def test_re_runs_only_the_failed_jobs_of_this_repository_s_run(self):
         called = self.retry(2, [job(1, "cancelled")], {1: LOSS})
         self.assertEqual(called.call_args[0][0], ["gh", "run", "rerun", "42", "--failed", "--repo", "o/r"])
+
+    def test_tolerates_cancelled_siblings_only_for_the_ci_workflow(self):
+        jobs = [job(1, "cancelled"), job(2, "cancelled", ran=True)]
+        self.assertTrue(self.retry(2, jobs, {1: LOSS}, path=".github/workflows/ci.yml").called)
+        self.assertTrue(self.retry(2, jobs, {1: LOSS}, path=".github/workflows/ci.yml@refs/heads/main").called)
+        self.assertFalse(self.retry(2, jobs, {1: LOSS}, path=".github/workflows/release.yml").called)
+        self.assertFalse(self.retry(2, jobs, {1: LOSS}).called)
 
     def test_does_nothing_for_a_real_failure_or_a_superseded_attempt(self):
         self.assertFalse(self.retry(2, [job(1, "failure")], {1: TEST_FAILURE}).called)
@@ -206,10 +243,18 @@ def _jobs(text):
 
 
 def _needs(block):
-    found = re.search(r"^    needs:\s*(.+)$", block, re.M)
-    if not found:
+    """The jobs named on the ``needs:`` line, as ``needs: a`` or ``needs: [a, b]``; a job with no
+    ``needs:`` line needs nothing. The block-list form is refused, not guessed at."""
+    line = re.search(r"^    needs:[ \t]*(.*)$", block, re.M)
+    if not line:
         return set()
-    return {part.strip() for part in found.group(1).strip("[] ").split(",") if part.strip()}
+    value = line.group(1).strip()
+    if value.startswith("["):
+        value = value[1:-1] if value.endswith("]") else ""
+    names = {part.strip() for part in value.split(",") if part.strip()}
+    if not names:
+        raise AssertionError("needs: must be an inline list (needs: [a, b]) or a single job on the same line")
+    return names
 
 
 def _workflow_name(text):
@@ -256,6 +301,24 @@ class WorkflowContractTest(unittest.TestCase):
             if name != "ci-passed":
                 with self.subTest(job=name):
                     self.assertTrue(waits(name), "%s can start before CI is known to be green" % name)
+
+    def test_matrix_jobs_wait_for_every_cheap_gate_and_fail_fast(self):
+        """A cheap failure must not start the expensive matrix runners (ADR-0079)."""
+        jobs = _jobs(self.ci)
+        gates = {name for name, block in jobs.items() if not _needs(block)}
+        self.assertTrue(gates, "ci.yml needs at least one job without needs: to act as a gate")
+        for name in gates:
+            self.assertRegex(jobs[name], r"(?m)^    runs-on:\s*ubuntu-", "gate %s must run on an ubuntu runner" % name)
+            self.assertNotRegex(jobs[name], r"(?m)^    if:",
+                                "gate %s must not be conditional: a skipped gate skips every matrix and the run stays green" % name)
+        for name, block in jobs.items():
+            is_matrix = re.search(r"^    strategy:", block, re.M) and re.search(r"^      matrix:", block, re.M)
+            with self.subTest(job=name):
+                if is_matrix:
+                    self.assertNotIn(name, gates, "%s is a matrix job and must not be a gate" % name)
+                    self.assertRegex(block, r"(?m)^      fail-fast:\s*true\s*$", "%s must set fail-fast: true" % name)
+                if name not in gates:
+                    self.assertLessEqual(gates, _needs(block), "%s must need every gate job" % name)
 
     def test_the_retry_reacts_to_ci_and_release_and_only_for_this_repository(self):
         listed = re.search(r"workflows:\s*\[([^\]]+)\]", self.retry).group(1)
