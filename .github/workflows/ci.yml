@@ -195,7 +195,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Every Python shard passed
-        run: echo "python shards: ${{ needs.python.result }}"
+        run: |
+          echo "python shards: ${{ needs.python.result }}"
 
   # The first JavaScript gate in a repository ADR-0009 holds at python3 and bash.
   # ADR-0015 puts an Electron desktop client under `app/` (TypeScript + Vite +
