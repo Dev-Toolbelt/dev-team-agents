@@ -45,7 +45,7 @@ kebab-case; `<feature>` is the spec filename = flow filename = prototype and scr
 |---|---|---|---|---|
 | G1 | [missing or undecided screen, state or link] | `[feature]/[screen]` | open | [source file / amendment, once closed] |
 
-[IDs are stable: never renumbered or reused. Status is `open` or `closed`. An open gap on a screen a task lists makes that task not ready (doc-flow § Definition of Ready).]
+[IDs are stable: never renumbered or reused. Status is `open` or `closed`. An open gap on a screen a task lists makes that task not ready (doc-flow § Definition of Ready). Accepting a gap at stage 2b: doc-flow § Definition of Ready → Accepting an open gap.]
 
 ### Amendment Log
 <!-- Empty until the first change after approval; creating this document is not logged.

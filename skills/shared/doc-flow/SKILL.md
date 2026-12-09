@@ -190,6 +190,8 @@ layout; the rest are checked by `product-analyst` at stage 5.
 | Frontend task | It lists `**Screens**:`; its `design-flows` file exists and pins an existing prototype folder; every state of those screens is `approved`; no open `G<n>` in `design-map` touches them |
 | AI task | Its `evals` section exists with cases and thresholds |
 
+**Accepting an open gap.** The user accepting a gap (stage 2b exit gate) is recorded as a dated line in the screen map's `### Amendment Log` citing the gap `G<n>` and who accepted it. That line lets stage 2b close; the gap stays `open`, so it still blocks every task listing a screen it touches (the Frontend task row) until the gap is closed.
+
 ## Definition of Done Additions
 
 Added to the project's DoD (`dod` key) in the gated layout.
