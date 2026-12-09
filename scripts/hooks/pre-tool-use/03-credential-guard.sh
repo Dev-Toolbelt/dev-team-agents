@@ -594,7 +594,7 @@ if [ "$_prefilter_ok" = 1 ]; then
         }' 2>/dev/null)" || _kept=""
     case "$_kept" in
         END) SEGMENTS="" ;;
-        *"${NL}END") SEGMENTS="${_kept%${NL}END}" ;;
+        *"${NL}END") SEGMENTS="${_kept%"${NL}"END}" ;;
     esac
 fi
 

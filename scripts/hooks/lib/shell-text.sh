@@ -38,6 +38,7 @@ _DT_JOIN_AWK='
     }
 '
 
+# shellcheck disable=SC2016 # awk program text, single-quoted on purpose so the shell never expands it
 _DT_UNESCAPE_AWK='
     { rec[NR] = $0 }
     END {
@@ -96,6 +97,7 @@ devteam_unescape_json() {
 devteam_blank_metachars() {
     local mode="$1" text="$2" out rc=0
     if [ "${#text}" -ge "$_DT_STREAM_MIN" ]; then
+        # shellcheck disable=SC2020 # the last branch is intentional: each of | ; & maps to a newline
         case "$mode" in
             tok) out="$(printf '%sx' "$text" 2>/dev/null | LC_ALL=C tr "\n\"'\\\\|&;()<>{}\`\$" '               ' 2>/dev/null)" || rc=$? ;;
             seg) out="$(printf '%sx' "$text" 2>/dev/null | LC_ALL=C tr "\"'\\\\()<>{}\`\$" '           ' 2>/dev/null)" || rc=$? ;;
@@ -120,6 +122,7 @@ devteam_blank_metachars() {
 # escaped quote or backslash never ends it, and a sibling `description` is never read), joined by spaces, with
 # every quote and backslash removed so `git 'pu'sh` and `auto"pilot"` are seen whole. A key is a `"name"` whose
 # next non-space character is `:` (a VALUE equal to the name is not one) and is matched in this case.
+# shellcheck disable=SC2016 # awk program text, single-quoted on purpose so the shell never expands it
 _DT_COMMAND_AWK='
     function mask(t) { gsub(/\\\\/, "__", t); gsub(/\\"/, "__", t); return t }
     function value(key,    rest, m, e, ws) {
