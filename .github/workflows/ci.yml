@@ -121,33 +121,42 @@ jobs:
   # app leg ends, the macOS one included, so a macOS queue delays them. The expensive legs are
   # not chained after the Linux Python leg: that would add about 36 minutes to every green run.
   # See ADR-0079.
+  #
+  # Each leg is split into four shards by module (`python_shards.py`, ADR-0097), so the
+  # unit-test step of a leg takes about a quarter of the time. `python-gate` below is the one
+  # job that states whether every shard passed.
   python:
-    name: Python ${{ matrix.python }} (${{ matrix.os }})
+    name: Python ${{ matrix.python }} (${{ matrix.os }}, shard ${{ matrix.shard }}/4)
     needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db, app]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: true
       matrix:
-        # `os: [ubuntu-latest]` at the newest interpreter, plus the floor check on Linux (see
-        # below), keeps it cheap; `include` adds one representative run per extra OS at the
-        # newest interpreter only — a full 3-OS × 2-python cross product would burn CI minutes
-        # proving the same interpreter floor a second and third time, which the version matrix
-        # below already covers on Linux.
-        os: [ubuntu-latest]
-        # The floor is tested explicitly. Testing only the newest interpreter hid
-        # a real defect once already: tarfile's extraction filter defaults to
-        # `data` from 3.14 on, which masked an unsafe-member bug on every version
-        # a user is actually likely to run.
+        # One representative run per OS at the newest interpreter, plus the floor check on
+        # Linux (see `include`) — a full 3-OS x 2-python cross product would burn CI minutes
+        # proving the same interpreter floor a second and third time.
+        os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.x"]
+        shard: [1, 2, 3, 4]
         include:
-          # The floor runs on a pinned image: setup-python has no 3.9 build for the Ubuntu
-          # release `ubuntu-latest` moved to (26.04), so the floor check could not start there.
+          # The floor is tested explicitly. Testing only the newest interpreter hid
+          # a real defect once already: tarfile's extraction filter defaults to
+          # `data` from 3.14 on, which masked an unsafe-member bug on every version
+          # a user is actually likely to run. It runs on a pinned image: setup-python has
+          # no 3.9 build for the Ubuntu release `ubuntu-latest` moved to (26.04), so the
+          # floor check could not start there.
           - os: ubuntu-24.04
             python: "3.9"
-          - os: windows-latest
-            python: "3.x"
-          - os: macos-latest
-            python: "3.x"
+            shard: 1
+          - os: ubuntu-24.04
+            python: "3.9"
+            shard: 2
+          - os: ubuntu-24.04
+            python: "3.9"
+            shard: 3
+          - os: ubuntu-24.04
+            python: "3.9"
+            shard: 4
     steps:
       - uses: actions/checkout@v7
 
@@ -159,9 +168,34 @@ jobs:
       # `shell: bash` is explicit rather than assumed: it is the runner default on ubuntu/macos,
       # but the default on windows-latest is PowerShell. GitHub ships git-bash on every Windows
       # runner for exactly this, so the script itself needs no rewrite.
-      - name: Byte-compile and run the unit tests
+      - name: Byte-compile and run the unit tests (shard ${{ matrix.shard }}/4)
         shell: bash
+        env:
+          PY_SHARD: ${{ matrix.shard }}
+          PY_SHARDS: "4"
+          PY_TIMINGS_OUT: timings/timings-${{ matrix.os }}-${{ matrix.python }}-${{ matrix.shard }}.json
         run: bash .github/scripts/ci/03-python.sh
+
+      - name: Upload per-module timings
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: python-timings-${{ matrix.os }}-${{ matrix.python }}-${{ matrix.shard }}
+          path: timings/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # A label for the Python legs, never a required check: it is skipped (not red) when a shard
+  # fails, so a required check on it would pass a failed run (ADR-0079, consequences for skipped
+  # jobs). It has no `if: always()` so that `ci_runs.py retry-runner-loss` (ci-retry.yml) still
+  # sees only the lost shard as red; the shard jobs themselves carry the verdict.
+  python-gate:
+    name: Python tests (all shards)
+    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db, python]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every Python shard passed
+        run: echo "python shards: ${{ needs.python.result }}"
 
   # The first JavaScript gate in a repository ADR-0009 holds at python3 and bash.
   # ADR-0015 puts an Electron desktop client under `app/` (TypeScript + Vite +
