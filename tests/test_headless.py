@@ -224,7 +224,7 @@ class LaunchMapTests(unittest.TestCase):
                 self.assertEqual(entry["argv"][start:start + 2], channel)
                 # A file name that looks like the placeholder stays a file name.
                 odd = "a {contract} {contract_toml} {cwd} {store_secrets} {core} {command} {prompt}.pdf"
-                argv, _ = headless.build_argv(name, "brief", [odd], cwd="/work/site")
+                argv, _ = headless.build_argv(name, "brief", [odd], cwd="/work/site", platform="linux")
                 self.assertFalse([part for part in argv if "{contract" in part and "a {contract}" not in part])
                 self.assertEqual(len([part for part in argv if odd in part]), 1, "the name reaches the prompt untouched")
                 carried = [part for part in argv if headless.RESULT_DONE in part]
@@ -363,7 +363,7 @@ class LaunchMapTests(unittest.TestCase):
         self.assertNotIn("{profile}", plain)
         table = json.loads(json.dumps(self.table))
         table["providers"]["codex"]["profiles"] = {}
-        _, notes = headless.build_argv("codex", "layout", ["a.png"], "max", table)
+        _, notes = headless.build_argv("codex", "layout", ["a.png"], "max", table, platform="linux")
         self.assertEqual(len(notes), 1)
 
 
@@ -377,9 +377,9 @@ class PromptTests(unittest.TestCase):
         self.assertEqual(prompt.count(headless.UNATTENDED_MARKER), 1)
 
     def test_codex_and_opencode_forms(self):
-        codex, _ = headless.build_argv("codex", "layout", ["a b.png"])
+        codex, _ = headless.build_argv("codex", "layout", ["a b.png"], platform="linux")
         self.assertEqual(codex[-1], "$devteam-layout 'a b.png' [DEVTEAM:UNATTENDED]")
-        opencode, _ = headless.build_argv("opencode", "layout", ["a b.png"])
+        opencode, _ = headless.build_argv("opencode", "layout", ["a b.png"], platform="linux")
         self.assertEqual(opencode[opencode.index("--command") + 1], "devteam:layout")
         self.assertEqual(opencode[-1], "'a b.png' [DEVTEAM:UNATTENDED]")
 
@@ -900,12 +900,12 @@ class SignInTests(unittest.TestCase):
             seen.update(argv=argv, cwd=cwd, timeout=timeout, stderr=stderr)
             return 0, b"ok"
 
-        found_at = os.path.abspath(os.sep + "tools" + os.sep + "claude")
+        found_at = "C:\\tools\\claude.exe" if provider_binary.is_windows() else "/tools/claude"
         with mock.patch.object(headless.provider_binary, "resolve", return_value=([found_at], None)) as resolver, \
                 mock.patch.object(headless, "run_bounded", side_effect=run):
             self.assertEqual(headless._ask_status(["claude", "auth", "status"], {"PATH": "x"}, ["/proj"]), (0, "ok"))
         self.assertEqual(resolver.call_args.kwargs["avoid"], ["/proj"])
-        self.assertTrue(os.path.isabs(seen["argv"][0]))
+        self.assertTrue(provider_binary.is_absolute(seen["argv"][0]))
         self.assertEqual(seen["argv"][1:], ["auth", "status"])
         self.assertEqual(seen["cwd"], str(Path.home()))
         self.assertEqual(seen["timeout"], headless.SIGNIN_TIMEOUT_SECONDS)
@@ -1232,13 +1232,13 @@ class RunCommandTests(unittest.TestCase):
 
     def test_null_entry_has_no_capability(self):
         table = {"providers": {"claude": None}}
-        capability = headless.capability("claude", table)
+        capability = headless.capability("claude", table, platform="linux")
         self.assertFalse(capability["headless"])
         self.assertIn("non-interactive and bounded", capability["why"])
 
     def test_entry_without_a_shell_has_no_capability(self):
         table = {"providers": {"opencode": {"argv": ["opencode", "{prompt}"], "shell": False, "_shell_note": "no shell"}}}
-        capability = headless.capability("opencode", table)
+        capability = headless.capability("opencode", table, platform="linux")
         self.assertFalse(capability["headless"])
         self.assertEqual(capability["why"], "no shell")
 
@@ -1247,10 +1247,10 @@ class RunCommandTests(unittest.TestCase):
             if isinstance(entry, dict) and entry.get("shell") is False:
                 with self.subTest(provider=name):
                     self.assertTrue(entry.get("_shell_note"))
-                    self.assertFalse(headless.capability(name)["headless"])
+                    self.assertFalse(headless.capability(name, platform="linux")["headless"])
 
     def test_unknown_provider_has_no_capability(self):
-        self.assertFalse(headless.capability("nope")["headless"])
+        self.assertFalse(headless.capability("nope", platform="linux")["headless"])
 
 
 WIN_NPM = "C:\\npm"
@@ -1412,7 +1412,7 @@ class WindowsLaunchTests(unittest.TestCase):
         status = {"ok": None}
         with mock.patch.object(headless.provider_binary, "resolve", side_effect=resolver), \
                 mock.patch.object(headless, "run_bounded", return_value=(0, b"{}")):
-            headless.capability("codex", self.table, root=self.cwd)
+            headless.capability("codex", self.table, root=self.cwd, platform="linux")
             headless.signin("codex", self.table, root=self.cwd)
             headless._launch_prefix("codex", {"PATH": "x"}, self.cwd)
         self.assertGreaterEqual(len(seen), 3)
@@ -1596,7 +1596,7 @@ class WindowsLaunchTests(unittest.TestCase):
 
     def test_another_platform_starts_the_session_without_a_check(self):
         ok = self._script("import sys; sys.exit(0)")
-        native = os.path.abspath(os.sep + "tools" + os.sep + "codex")
+        native = "/tools/codex"
         _, seen, _ = self._run("linux", [ok], prefix=(native,))
         self.assertEqual(len(seen), 1)
         self.assertEqual(seen[0][0], native)
