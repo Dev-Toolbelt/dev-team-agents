@@ -79,7 +79,7 @@ Rejected:
 | CLI store paths | `scripts/lib/devteam/paths.py` resolves `core`/`data` under `XDG_DATA_HOME` (default `~/.local/share`) and the cache under `XDG_CACHE_HOME` (default `~/.cache`); the `DEVTEAM_PLATFORM` override (`paths.PLATFORM_ENV`) already exercises `linux` in tests |
 | CLI install | `scripts/install-cli.sh` (ADR-0028) supports macOS and Linux without Homebrew: `~/.local/share/devteam/scripts/...` plus a launcher in `~/.local/bin`; needs `python3` 3.9+ |
 | Python floor | Ubuntu 22.04 ships 3.10, Ubuntu 24.04 ships 3.12, Debian 12 ships 3.11 |
-| App unit tests on Linux | `ci.yml` job `app` runs `05-app.sh` (typecheck, lint, test) on `ubuntu-latest`, `windows-latest`, `macos-latest` |
+| App unit tests on Linux | `ci.yml` job `app` runs `05-app.sh` on `ubuntu-latest`, `windows-latest`, `macos-latest`: `npm ci` and tests on all three, typecheck, lint, builder schema and build on Linux only (`APP_CHECKS`) |
 | App user data | `userData` is pinned to `dev-team-agents-app` in `app/src/main/index.ts`, so Linux uses `~/.config/dev-team-agents-app` |
 | Native modules | `app/package.json` `dependencies` holds only `electron-updater` (pure JS); nothing is compiled per architecture, so one Linux host can build both `amd64` and `arm64` |
 | Single instance | `app.requestSingleInstanceLock()` (`index.ts:494`) works the same on Linux |
