@@ -43,6 +43,7 @@ const skip = process.platform === 'win32';
 let root: string;
 let project: string;
 let logFile: string;
+const supervisors: WorkflowSupervisor[] = [];
 beforeEach(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), 'devteam-app-workflow-ipc-')));
   project = join(root, 'site');
@@ -58,7 +59,16 @@ beforeEach(async () => {
   if (process.platform !== 'win32') await symlink(join(root, 'outside.md'), join(project, 'docs', 'kit', 'escape.png'));
 });
 afterEach(async () => {
-  await rm(root, { recursive: true, force: true });
+  // A fake CLI a test left running writes into `root`; stop and drain every one before the tree goes.
+  // anyRunning() turns false when the run's end event is applied, not when the child exits: safe today
+  // because the fake CLI writes nothing after its end line.
+  const all = supervisors.splice(0);
+  try {
+    for (const supervisor of all) supervisor.stopAll();
+    for (const supervisor of all) await vi.waitFor(() => expect(supervisor.anyRunning()).toBe(false), { timeout: 5000 });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 interface Calls {
@@ -97,6 +107,7 @@ function harness(
     notify: () => undefined,
     showWindow: () => undefined,
   });
+  supervisors.push(supervisor);
   const ctx: CliContext = {
     binary: FAKE,
     cwd: root,
