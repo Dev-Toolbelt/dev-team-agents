@@ -284,15 +284,16 @@ Status values and the keep-it-current rule are those of the `sprints.md` index a
 ### Sprint file additions (gated)
 
 Below the header fields, a `## Definition of Done` section holds `See [docs/backlog.md](../../backlog.md#definition-of-done)`
-followed by this sprint's own additions, or none. Each task block adds two fields after `**Covers**:`:
+followed by this sprint's own additions, or none. Each task block adds three fields after `**Covers**:`:
 
 ```markdown
 **Flow**: [`docs/design/flows/<feature>.md`, or "none — <reason>"]
+**Screens**: [screen IDs `<feature>/<screen>` this task builds or changes, or "none — <reason>"]
 **ADRs**: [ADR paths this task must follow, or "none"]
 ```
 
-Every task cites spec, contract (when the gate fired), flow and ADRs — a path or `none` each, never
-blank — and must pass doc-flow § Definition of Ready before its wave starts.
+Every task cites spec, contract (when the gate fired), flow, screens and ADRs — a path, ID or `none`
+each, never blank — and must pass doc-flow § Definition of Ready before its wave starts.
 
 ## Time Tracking
 
