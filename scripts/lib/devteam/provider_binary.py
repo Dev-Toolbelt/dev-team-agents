@@ -85,7 +85,7 @@ def is_windows(platform=None):
 def is_absolute(path, platform=None):
     if is_windows(platform):
         return _win_absolute(path)
-    return os.path.isabs(path)
+    return posixpath.isabs(path)
 
 
 def _win_absolute(path):
@@ -253,7 +253,7 @@ def _path_entries(path, cwd, avoid, fs, win=True, home=None):
     kept = []
     for raw in (path or "").split(";" if win else ":"):
         entry = raw.strip().strip('"') if win else raw
-        if not entry or not (_win_absolute(entry) if win else os.path.isabs(entry)):
+        if not entry or not (_win_absolute(entry) if win else posixpath.isabs(entry)):
             continue
         if gate.entry_blocked(entry):
             continue

@@ -1223,8 +1223,9 @@ class RunCommandTests(unittest.TestCase):
 
     def test_missing_binary_is_reported_as_capability(self):
         with mock.patch.object(headless.provider_binary, "resolve", return_value=(None, "not-found")):
-            capability = headless.capability("claude")
-            result = headless.run_command("claude", "layout", [], self.cwd, self.events.append, lambda: False)
+            capability = headless.capability("claude", platform="linux")
+            result = headless.run_command("claude", "layout", [], self.cwd, self.events.append, lambda: False,
+                                          platform="linux")
         self.assertFalse(capability["headless"])
         self.assertIn("not installed", capability["why"])
         self.assertEqual(result["status"], "failed")
@@ -1382,8 +1383,8 @@ class WindowsLaunchTests(unittest.TestCase):
                 self.assertLess(win.index(ELEVATED), len(win) - 1, "the prompt stays last")
                 for never in ("unelevated", "danger-full-access", "--dangerously-bypass", "--yolo", "--full-auto"):
                     self.assertNotIn(never, " ".join(win))
-                unchanged = headless.build_argv("codex", "layout", ["a b"], profile, plain, self.cwd)[0]
-                for platform in ("darwin", "linux", None):
+                unchanged = headless.build_argv("codex", "layout", ["a b"], profile, plain, self.cwd, "linux")[0]
+                for platform in ("darwin", "linux"):
                     other, _ = headless.build_argv("codex", "layout", ["a b"], profile, self.table, self.cwd, platform)
                     self.assertNotIn(ELEVATED, other)
                     self.assertEqual(other, unchanged)
