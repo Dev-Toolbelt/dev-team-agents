@@ -69,11 +69,11 @@ if [ -z "$COMMAND" ]; then
         | sed -E 's/"[[:space:]]*,[[:space:]]*"/ /g; s/^[[:space:]]*"//; s/"[[:space:]]*$//')
 fi
 [ -n "$COMMAND" ] || exit 0
-NL='
-'
-COMMAND="${COMMAND//\\\"/\"}"
-COMMAND="${COMMAND//\\n/$NL}"
-COMMAND="${COMMAND//\\t/ }"
+HOOK_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)"
+# shellcheck source=../lib/shell-text.sh
+source "$HOOK_LIB/shell-text.sh"
+devteam_unescape_json lines "$COMMAND"
+COMMAND="$DT_TEXT"
 
 # `git commit`, `git -C <dir> commit`, `git -c k=v commit` — a git invocation whose
 # subcommand is commit, anywhere in a command chain.
@@ -103,7 +103,6 @@ _find_gitleaks() {
 }
 
 GITLEAKS="$(_find_gitleaks)" || {
-    HOOK_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)"
     if [ -n "$HOOK_LIB" ] && [ -f "$HOOK_LIB/warn-once.sh" ] && [ -f "$HOOK_LIB/context-hints.sh" ]; then
         # shellcheck source=scripts/hooks/lib/warn-once.sh
         . "$HOOK_LIB/warn-once.sh"

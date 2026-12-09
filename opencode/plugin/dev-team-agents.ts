@@ -42,11 +42,15 @@
  *     context-window notifier in stop/04-notifier.sh gets real numbers
  *     instead of always falling back to the turn-count heuristic)
  *
- * Failures inside a hook (timeout, crash, an unexpected exit code) are logged but
- * NON-blocking: the opencode flow must continue. The one deliberate exception is
- * a PreToolUse refusal: the dispatcher exits 2 and prints the reason on stderr
- * (credential guard, full-suite guard), and `tool.execute.before` turns that into
- * a thrown Error, which is how opencode blocks a tool call. Stop and compaction
+ * Failures inside a hook (a crash, a missing script, an unexpected exit code) are logged
+ * but NON-blocking: the opencode flow must continue. Two deliberate exceptions, both in
+ * `tool.execute.before`, which turns them into a thrown Error (how opencode blocks a
+ * tool call): a PreToolUse refusal (the dispatcher exits 2 and prints the reason on
+ * stderr: credential guard, full-suite guard), and a PreToolUse dispatcher that outruns
+ * its timer, which refuses the call because a guard that did not finish judged nothing.
+ * On Windows the timeout ends the tree Windows knows about (`taskkill /T`), which does
+ * not include what Git Bash started (ADR-0026), so a hook's children can outlive it; the
+ * refusal does not depend on them. Stop and compaction
  * output (stderr + exit 2 in the bash hooks) is surfaced rather than dropped: the
  * compaction text joins the compaction context, a Stop message goes to the
  * opencode log via `client.app.log`.
@@ -70,6 +74,14 @@ const HOOK_TIMEOUT_MS = 5000
 // scripts/lib/devteam/tasks.py); killing the hook first would lose the write it was waiting to
 // make. Their budget therefore outlasts the lock. The lock stays at 10 s.
 const TASK_BOARD_HOOK_TIMEOUT_MS = 12000
+// The PreToolUse dispatcher runs the task-board sub-script (a lock wait of up to 10 s), then the autopilot guard
+// (its own 5 s budget, after which it refuses, and a 2 s log step for that refusal): 17 s of waiting in the worst
+// legitimate run, plus about a second of process starts. 20 s outlasts that with a margin of two seconds, so the guard
+// ends first and says so. A dispatcher still running at 20 s is killed and the call is REFUSED (a timeout of any other
+// hook lets the call through): the checks did not finish, and a call that was not checked must not run.
+const PRE_TOOL_HOOK_TIMEOUT_MS = 20000
+const PRE_TOOL_TIMED_OUT_MESSAGE =
+  "dev-team-agents: the checks on this call did not finish in time, so it was not run. Put long content in a file with the file tool (Write or Edit) and run a shorter command; if the command is already short, run it again."
 // How long a finished `task` waits for its child session's messages before going without usage.
 const CHILD_USAGE_TIMEOUT_MS = 3000
 // `tool.execute.before` remembers a `task` call's `subagent_type` here, keyed by callID, for the
@@ -102,7 +114,7 @@ const ROOT_SESSION_DEPTH_MAX = 16
 // How long a failed `session.get` is remembered, so a session the SDK cannot reach is not asked about on every edit.
 const SESSION_LOOKUP_RETRY_MS = 30_000
 
-type HookResult = { code: number; stdout: string; stderr: string }
+type HookResult = { code: number; stdout: string; stderr: string; timedOut?: boolean }
 
 // opencode tool id -> the Claude Code name the guards' payload gate matches, the inverse of
 // `providers.opencode.tool_rewrites` in scripts/lib/tool-map.json (its `_unchanged` names are
@@ -193,6 +205,9 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
     return heal ? [heal, basename(script), root()] : [script]
   }
 
+  // taskkill is resolved from %SystemRoot%\System32, never from PATH (as scripts/lib/devteam/plugins.py does).
+  const taskkillPath = (): string => join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe")
+
   // `exec` has no stdin option (only the sync variants do), so the payload is written to a
   // spawned child; a hook that reads stdin would otherwise wait for it until the timeout.
   // stderr is captured (and capped) because it carries a refusal's reason, and an unread pipe
@@ -212,13 +227,18 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
       let stdout = ""
       let stderr = ""
       const timer = setTimeout(() => {
+        // The process tree ends: the group on POSIX; on Windows `taskkill /T` ends the tree Windows knows about, which
+        // leaves what Git Bash started (ADR-0026), and `child.kill` would end only bash.
         try {
           if (posix && child.pid) process.kill(-child.pid, "SIGKILL")
+          else if (child.pid) execFileSync(taskkillPath(), ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", timeout: 3000 })
           else child.kill("SIGKILL")
         } catch {
-          child.kill("SIGKILL")
+          try {
+            child.kill("SIGKILL")
+          } catch {}
         }
-        reject(new Error(`timed out after ${timeoutMs}ms`))
+        reject(Object.assign(new Error(`timed out after ${timeoutMs}ms`), { timedOut: true }))
       }, timeoutMs)
       child.stdout.on("data", (chunk) => {
         if (stdout.length < 1024 * 1024) stdout += String(chunk)
@@ -271,9 +291,9 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
       }
       return result
     } catch (err) {
-      // Timeout or error — log but don't block
+      // Timeout or error: logged, and the call goes on. A caller that must not let a timed-out hook through reads `timedOut`.
       await warn(`hook timeout/error: ${script} — ${String(err)}`)
-      return { code: 0, stdout: "", stderr: "" }
+      return { code: 0, stdout: "", stderr: "", timedOut: (err as { timedOut?: boolean } | null)?.timedOut === true }
     }
   }
 
@@ -631,9 +651,10 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
         root_session_id: await rootSessionOf(input.sessionID),
         args: output.args,
       })
-      // Outside `safe()`: a refusal must reach opencode. runHook never throws, so a broken or
-      // timed-out hook still lets the call through.
-      const r = await runHook(`${hooksDir()}/pre-tool-use.sh`, payload, TASK_BOARD_HOOK_TIMEOUT_MS)
+      // Outside `safe()`: a refusal must reach opencode. runHook never throws, so a hook that breaks, is missing or
+      // cannot start still lets the call through; a dispatcher that timed out does not (see PRE_TOOL_HOOK_TIMEOUT_MS).
+      const r = await runHook(`${hooksDir()}/pre-tool-use.sh`, payload, PRE_TOOL_HOOK_TIMEOUT_MS)
+      if (r.timedOut) throw new Error(PRE_TOOL_TIMED_OUT_MESSAGE)
       if (r.code === 2) throw new Error(r.stderr.trim() || r.stdout.trim() || "blocked by a dev-team-agents PreToolUse hook")
     },
 

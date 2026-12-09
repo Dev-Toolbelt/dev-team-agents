@@ -68,6 +68,45 @@ class DispatcherTest(unittest.TestCase):
                 shutil.rmtree(self.hooks / DISPATCHERS[name], ignore_errors=True)
                 self.assertEqual(self.run_dispatcher(name, [2, 1]).returncode, 2)
 
+    def run_marking(self, name, codes):
+        """Run a dispatcher over stubs that each leave a file behind when they run; returns (result, [indexes that ran])."""
+        sub = self.hooks / DISPATCHERS[name]
+        shutil.rmtree(sub, ignore_errors=True)
+        sub.mkdir(parents=True)
+        marks = self.tmp / "marks"
+        shutil.rmtree(marks, ignore_errors=True)
+        marks.mkdir()
+        for i, code in enumerate(codes, 1):
+            (sub / f"0{i}-s.sh").write_text(
+                f"#!/usr/bin/env bash\ncat >/dev/null || true\ntouch '{marks}/{i}'\nexit {code}\n")
+        result = subprocess.run(
+            ["bash", str(self.hooks / name)], input="{}", capture_output=True, text=True, cwd=self.work)
+        return result, sorted(int(p.name) for p in marks.iterdir())
+
+    def test_a_refusal_stops_the_pre_tool_use_run(self):
+        result, ran = self.run_marking("pre-tool-use.sh", [0, 2, 0, 1])
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(ran, [1, 2])
+
+    def test_a_refusal_first_runs_nothing_after_it(self):
+        result, ran = self.run_marking("pre-tool-use.sh", [2, 0, 0])
+        self.assertEqual((result.returncode, ran), (2, [1]))
+
+    def test_an_earlier_exit_1_does_not_stop_the_run_but_is_overridden_by_the_refusal(self):
+        result, ran = self.run_marking("pre-tool-use.sh", [1, 2, 0])
+        self.assertEqual((result.returncode, ran), (2, [1, 2]))
+
+    def test_an_exit_1_never_stops_the_run(self):
+        for name in DISPATCHERS:
+            with self.subTest(dispatcher=name):
+                result, ran = self.run_marking(name, [1, 0, 3, 0])
+                self.assertEqual(ran, [1, 2, 3, 4])
+                self.assertEqual(result.returncode, 1)
+
+    def test_a_pre_tool_use_run_with_no_failure_runs_every_script(self):
+        result, ran = self.run_marking("pre-tool-use.sh", [0, 0, 0])
+        self.assertEqual((result.returncode, ran), (0, [1, 2, 3]))
+
     def test_first_non_zero_wins_when_there_is_no_refusal(self):
         for name in DISPATCHERS:
             with self.subTest(dispatcher=name):
@@ -219,6 +258,16 @@ def _payload(provider, command):
     }[provider]
 
 
+#: Ways to push a command past the 1000 characters where lib/shell-text.sh switches from bash expansions to the stream
+#: (a long word, many lines and quotes, backslash escapes, a long trailing comment). Shared with the other guard tests.
+LONG_PADS = {
+    "one long word": lambda c: "echo " + "x" * 1500 + "; " + c,
+    "many lines and quotes": lambda c: "echo 'a' \"b\"\n" * 120 + c,
+    "backslash escapes": lambda c: "printf '%s\\n' \\\\ a\\ b; " * 80 + c,
+    "long trailing comment": lambda c: c + " # " + "x" * 1500,
+}
+
+
 #: One payload spelling per provider; a provider added to ALL_PROVIDERS with no entry fails below.
 PROVIDER_PAYLOADS = {"claude": ["claude"], "codex": ["codex"], "opencode": ["opencode", "opencode-aliased"]}
 
@@ -277,6 +326,33 @@ class GuardPayloadShapeTest(unittest.TestCase):
                     with self.subTest(provider=provider, shape=shape, command=command):
                         result = self.run_guard("05b-autopilot-guard.sh", shape, command)
                         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_the_long_pads_are_long(self):
+        for name, pad in LONG_PADS.items():
+            with self.subTest(pad=name):
+                self.assertGreaterEqual(len(pad("ls")), 1000)
+
+    def assert_long_verdicts(self, script, refused_commands, ordinary_command):
+        for provider in ALL_PROVIDERS:
+            for shape in PROVIDER_PAYLOADS[provider]:
+                for command in refused_commands:
+                    short = self.run_guard(script, shape, command)
+                    self.assertEqual(short.returncode, 2, (shape, command, short.stderr))
+                    for name, pad in LONG_PADS.items():
+                        with self.subTest(provider=provider, shape=shape, pad=name, command=command):
+                            long = self.run_guard(script, shape, pad(command))
+                            self.assertEqual(long.returncode, 2, long.stderr)
+                            self.assertEqual(long.stderr, short.stderr)
+                for name, pad in LONG_PADS.items():
+                    with self.subTest(provider=provider, shape=shape, pad=name, command=ordinary_command):
+                        long = self.run_guard(script, shape, pad(ordinary_command))
+                        self.assertEqual((long.returncode, long.stdout, long.stderr), (0, "", ""))
+
+    def test_the_credential_guard_refuses_a_long_command_like_its_short_form(self):
+        self.assert_long_verdicts("03-credential-guard.sh", ("cat " + CRED, "git add -f " + CRED), "ls -la")
+
+    def test_the_full_suite_guard_refuses_a_long_command_like_its_short_form(self):
+        self.assert_long_verdicts("02c-full-suite-guard.sh", ("pytest",), "ls -la")
 
     def test_a_non_shell_tool_is_ignored(self):
         payload = {"sessionID": "s", "tool": "read", "args": {"command": "cat " + CRED}}

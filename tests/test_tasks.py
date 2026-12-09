@@ -1520,5 +1520,53 @@ class BoardJsonKeysPinTest(unittest.TestCase):
         self.assertIn("interrupted", emitted["task"])
 
 
+class ShellTokensTest(unittest.TestCase):
+    """`tasks._shell_tokens` reads a command with the linear splitter and keeps what the shlex lexer gave it."""
+
+    @staticmethod
+    def reference(text):
+        lexer = shlex.shlex(text.replace("\n", ";\n"), posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        try:
+            return list(lexer)
+        except ValueError:
+            return None
+
+    CASES = (
+        "", "ls", "git status\ngit push", "a\n\nb", "a\\\nb", "echo 'a b' \"c d\" && ls | wc", "cat x > out 2>&1",
+        "echo 'unclosed", 'echo "unclosed', "echo \\", "a; b;; c", "x &>/dev/null", "(cd d && ls)", "echo '\n'", 'echo "\n"',
+        "git commit -m 'one\ntwo'", "FOO=1 npm install", "echo a#b # c", "tee f <<< x",
+    )
+
+    def test_it_reads_a_command_as_the_shlex_lexer_did(self):
+        for text in self.CASES:
+            with self.subTest(text=text):
+                self.assertEqual(tasks._shell_tokens(text), self.reference(text))
+
+    def test_newlines_still_separate_commands(self):
+        self.assertEqual(tasks._shell_tokens("git status\ngit push"), ["git", "status", ";", "git", "push"])
+        self.assertEqual(tasks._shell_tokens("a\n\nb"), ["a", ";", ";", "b"])
+
+    def test_an_unclosed_quote_has_no_tokens(self):
+        self.assertIsNone(tasks._shell_tokens("echo 'abc"))
+        self.assertIsNone(tasks._shell_tokens('echo "abc'))
+
+    def test_one_long_word_is_fast(self):
+        size = 800000
+        for shape, text in (("bare", "echo " + "a" * size), ("single quotes", "echo '" + "a" * size + "'"),
+                            ("double quotes", 'echo "' + "a" * size + '"'), ("many lines", "ls\n" * (size // 3)),
+                            ("escapes", "echo " + "\\a" * (size // 2))):
+            with self.subTest(shape=shape):
+                started = time.monotonic()
+                tokens = tasks._shell_tokens(text)
+                took = time.monotonic() - started
+                self.assertIsNotNone(tokens)
+                self.assertLess(took, 2.0)
+
+    def test_the_long_word_arrives_whole(self):
+        self.assertEqual(tasks._shell_tokens("echo " + "a" * 300000), ["echo", "a" * 300000])
+
+
 if __name__ == "__main__":
     unittest.main()

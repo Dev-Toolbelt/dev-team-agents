@@ -1664,15 +1664,16 @@ def _from_payload(payload):
     return "hook", "A hook event was denied", [], ""
 
 
-def defer_from_hook(root, payload, now=None):
-    """Hook-only: log the question, approval prompt or blocked tool call in ``payload``. Returns ``{"id": …}``."""
+def defer_from_hook(root, payload, now=None, lock_timeout=HOOK_LOCK_TIMEOUT):
+    """Hook-only: log the question, approval prompt or blocked tool call in ``payload``. Returns ``{"id": …}``;
+    ``lock_timeout`` is how long it waits for the run lock before giving up with ``{"id": None}``."""
     result = {"id": None}
     try:
         if not isinstance(payload, dict) or not _bound(root):
             return result
         now = _now() if now is None else now
         kind, question, options, context = _from_payload(payload)
-        with _lock(root, HOOK_LOCK_TIMEOUT):
+        with _lock(root, lock_timeout):
             run_dir, run = _resolve(root, "hook", payload=payload, now=now)
             if run is None or run["status"] == "ended":
                 return result

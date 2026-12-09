@@ -264,6 +264,6 @@ sys.exit(2)
 PY
 
 STATUS=0
-printf '%s' "$INPUT" | python3 -I -c "$GUARD_PY" "$LIB" || STATUS=$?
+printf '%s' "$INPUT" | python3 -I -X utf8 -c "$GUARD_PY" "$LIB" || STATUS=$?
 [ "$STATUS" -eq 2 ] && VERDICT="refuse"
 exit 0

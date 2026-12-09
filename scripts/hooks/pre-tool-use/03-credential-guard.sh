@@ -140,25 +140,16 @@ esac
 #               `|cat x` and `sh -c \"cat x\"` all reduce to ` cat `.
 NL='
 '
-TAB="$(printf '\t')"
-CR="$(printf '\r')"
-# An escaped backslash is parked first, so the two characters `\n` typed inside
-# a command (`printf '%s\n'`) are not decoded as a line break.
-ESC_BS="$(printf '\001')"
-LC="${COMMAND//\\\\/$ESC_BS}"
-LC="${LC//\\\"/\"}"
-LC="${LC//\\n/$NL}"
-LC="${LC//\\t/ }"
-LC="${LC//$ESC_BS/\\}"
-# Backslash-newline is a line continuation, not a separator.
-LC="${LC//\\$NL/ }"
-# A shell-escaped space: `Application\ Support` must match the same path as
-# `"Application Support"`. Only backslash-SPACE is collapsed, so a Windows
-# store path ($APPDATA, spelled with backslashes) still matches intact.
-LC="${LC//\\ / }"
-LC="${LC//$TAB/ }"
-LC="${LC//$CR/ }"
-LC="$(printf '%s' "$LC" | tr '[:upper:]' '[:lower:]')"
+# The rewrites live in lib/shell-text.sh (bash `${VAR//…}` is quadratic on bash 3.2): an escaped backslash
+# is parked first, so the two characters `\n` typed inside a command (`printf '%s\n'`) are not decoded as a
+# line break; backslash-newline is a line continuation, not a separator; a shell-escaped space
+# (`Application\ Support`) matches the same path as `"Application Support"` (only backslash-SPACE is
+# collapsed, so a Windows store path ($APPDATA, spelled with backslashes) still matches intact).
+HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
+# shellcheck source=../lib/shell-text.sh
+source "$HOOK_DIR/shell-text.sh"
+devteam_unescape_json shell "$COMMAND"
+LC="$(printf '%s' "$DT_TEXT" | tr '[:upper:]' '[:lower:]')" || LC="$DT_TEXT"
 
 # HEREDOC BODIES ARE DATA. They are dropped here, before anything splits the
 # command, because a body is prose: a markdown table row or a `;` in a sentence
@@ -170,7 +161,7 @@ LC="$(printf '%s' "$LC" | tr '[:upper:]' '[:lower:]')"
 # was never one, such as `$((1<<2))` or a quoted `<<` — keeps the text as it was.
 # Tabs are already spaces here, so a `<<-` terminator is matched after leading
 # blanks of either kind.
-LC="$(printf '%s' "$LC" | awk -v q="'" '
+LC_BODIES="$(printf '%s' "$LC" 2>/dev/null | LC_ALL=C awk -v q="'" "$_DT_JOIN_AWK"'
 function open_heredocs(line,    rest, i, c, e, d, strip) {
     rest = line
     while ((i = index(rest, "<<")) > 0) {
@@ -197,23 +188,22 @@ function open_heredocs(line,    rest, i, c, e, d, strip) {
     }
 }
 {
-    orig = orig (NR > 1 ? "\n" : "") $0
+    all[NR] = $0
     if (cur <= pending) {
         t = $0
         if (tabs[cur]) sub(/^[ \t]+/, "", t)
         if (t == delim[cur]) cur++
         next
     }
-    out = out (kept++ ? "\n" : "") $0
+    kept[++nkept] = $0
     open_heredocs($0)
 }
 BEGIN { cur = 1 }
-END { printf "%s", (cur <= pending ? orig : out) }
-')"
+END { printf "%s", (cur <= pending ? join(all, NR) : join(kept, nkept)) }
+')" && LC="$LC_BODIES"
 
-TOK="${LC//$NL/ }"
-TOK="${TOK//[\"\'\\|\&\;\(\)\<\>\{\}\`\$]/ }"
-TOK=" $TOK "
+devteam_blank_metachars tok "$LC"
+TOK=" $DT_TEXT "
 
 # ── protected locations ──────────────────────────────────────────────────────
 # Mirrors scripts/lib/devteam/paths.py (data_dir / credentials_dir / secrets_dir)
@@ -493,6 +483,9 @@ _sweep_root() {
 _git_add_force() {
     local t old="$IFS" stage=git skip=0
     local force=0 sweep_all=0 prot_named=0 targets="" root
+    # Only a token `git` (or `…/git`) starts the walk below; without one the answer is no, and a long
+    # segment is not walked token by token for nothing.
+    case "$1" in *" git "*|*/git" "*) ;; *) return 1 ;; esac
     IFS=' '
     for t in $1; do
         [ -n "$t" ] || continue
@@ -565,9 +558,45 @@ _git_add_force() {
 # ADR-0010 specifies, in the shape anyone would actually run it — was refused.
 # Per segment, the formatter stage carries a verb and no target, and the stage
 # that carries the target is the audited CLI itself.
-SEGMENTS="${LC//\|/$NL}"
-SEGMENTS="${SEGMENTS//;/$NL}"
-SEGMENTS="${SEGMENTS//&/$NL}"
+devteam_blank_metachars split "$LC"
+SEGMENTS="$DT_TEXT"
+
+# PREFILTER. Drops only segments no rule below can act on. Every rule needs `credential` or `secret` (a protected
+# path, the root sweep) or the words `git` and `add` (`_git_add_force`); cutting at `<<` and blanking only remove
+# or replace characters. That holds while every protected pattern carries `credential` or `secret` as a plain
+# literal, checked on the lists as built (a backslash only escapes, so `\~` is fine); otherwise nothing is
+# dropped. An exact duplicate keeps its first and last copy, which decide the outcome (`_escalate`: first
+# warning, last refusal). If awk fails, every segment is judged.
+_prefilter_ok=1
+while IFS= read -r _p; do
+    [ -n "$_p" ] || continue
+    case "$_p" in
+        *\[*) _prefilter_ok=0 ;;
+        *credential*|*secret*) ;;
+        *) _prefilter_ok=0 ;;
+    esac
+done <<PATTERNS
+$SECRET_PATHS
+$REF_PATHS
+PATTERNS
+if [ "$_prefilter_ok" = 1 ]; then
+    _kept="$(printf '%s\n' "$SEGMENTS" 2>/dev/null | LC_ALL=C awk '
+        { t = $0; p = index(t, "<<"); if (p) t = substr(t, 1, p - 1)
+          n++; seg[n] = t; last[t] = n; if (!(t in first)) first[t] = n }
+        END {
+            for (i = 1; i <= n; i++) {
+                s = seg[i]
+                if (s == "") continue
+                if (!(index(s, "credential") || index(s, "secret") || (index(s, "git") && index(s, "add")))) continue
+                if (i == first[s] || i == last[s]) print s
+            }
+            print "END"
+        }' 2>/dev/null)" || _kept=""
+    case "$_kept" in
+        END) SEGMENTS="" ;;
+        *"${NL}END") SEGMENTS="${_kept%${NL}END}" ;;
+    esac
+fi
 
 ACTION=""
 KIND=""
@@ -594,10 +623,10 @@ for seg in $SEGMENTS; do
     # (`python3 - <<'PY' … open('<secrets>') … PY`) is invisible to this guard.
     # That is the python-one-liner bypass already named in WHAT THIS IS NOT at
     # the top of the file, not a new hole opened here.
-    seg="${seg%%<<*}"
+    case "$seg" in *"<<"*) seg="${seg%%<<*}" ;; esac
     [ -n "$seg" ] || continue
-    seg_tok="${seg//[\"\'\\\(\)\<\>\{\}\`\$]/ }"
-    seg_tok=" $seg_tok "
+    devteam_blank_metachars seg "$seg"
+    seg_tok=" $DT_TEXT "
 
     # `devteam cred …` EXEMPTION. Every subcommand of the audited CLI legitimately
     # names a credential path or key on its own command line — `cred import <file>`

@@ -57,6 +57,105 @@ test("a PreToolUse refusal (exit 2) blocks the tool by throwing the reason", asy
   )
 })
 
+// The timer a hook run is given is the only place its budget shows; the stub exits at once, so no test waits for it.
+const timersOf = async (run) => {
+  const delays = []
+  const real = globalThis.setTimeout
+  globalThis.setTimeout = (fn, ms, ...rest) => {
+    delays.push(ms)
+    return real(fn, ms, ...rest)
+  }
+  try {
+    await run()
+  } finally {
+    globalThis.setTimeout = real
+  }
+  return delays
+}
+
+test("the PreToolUse dispatcher gets 20 s: longer than the task board's lock wait and the guard's own 5 s budget", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  const delays = await timersOf(() =>
+    plugin["tool.execute.before"]({ tool: "bash", sessionID: "s1", callID: "c1" }, { args: { command: "ls" } }),
+  )
+  assert.ok(existsSync(join(dir, "pre-tool-use.stdin")), "the dispatcher ran")
+  assert.deepEqual(delays.filter((ms) => ms >= 1000), [20000])
+})
+
+// Every timer of a second or more runs for `shortMs` instead. A hook that is slow on purpose gets 300 ms, so it times
+// out without the test waiting for the real 20 s (or 12 s, or 5 s); a hook that must FINISH gets 3 s, which a loaded
+// machine still meets (bash starts in well under a second).
+const shortened = async (run, shortMs = 300) => {
+  const real = globalThis.setTimeout
+  globalThis.setTimeout = (fn, ms, ...rest) => real(fn, typeof ms === "number" && ms >= 1000 ? shortMs : ms, ...rest)
+  try {
+    return await run()
+  } finally {
+    globalThis.setTimeout = real
+  }
+}
+const slowHook = (dir, name) =>
+  writeFileSync(join(dir, ".dev-team-agents", "scripts", "hooks", `${name}.sh`), "#!/usr/bin/env bash\ncat > /dev/null\nsleep 5\n")
+const bashCall = (plugin, callID = "c1") =>
+  plugin["tool.execute.before"]({ tool: "bash", sessionID: "s1", callID }, { args: { command: "ls" } })
+
+test("a PreToolUse dispatcher that times out REFUSES the call, with a message that says what to do", async () => {
+  const dir = makeProject()
+  slowHook(dir, "pre-tool-use")
+  const { plugin, logs } = await load(dir)
+  const started = Date.now()
+  await shortened(() =>
+    assert.rejects(bashCall(plugin), (err) => {
+      assert.match(err.message, /did not finish in time/)
+      assert.match(err.message, /was not run/)
+      assert.match(err.message, /Write or Edit/)
+      return true
+    }),
+  )
+  assert.ok(Date.now() - started < 4000, "the shortened timer ended it, not the sleep")
+  assert.ok(logs.some((l) => l.level === "warn" && /hook timeout\/error/.test(l.message)), "the timeout is still logged")
+})
+
+test("a PreToolUse dispatcher that is missing or exits 1 or 127 still lets the call through", async () => {
+  for (const [label, setup] of [
+    ["missing", (dir) => rmSync(join(dir, ".dev-team-agents", "scripts", "hooks", "pre-tool-use.sh"))],
+    ["exit 1", (dir) => control(dir, "pre-tool-use", { code: 1, err: "boom" })],
+    ["exit 127", (dir) => control(dir, "pre-tool-use", { code: 127, err: "not found" })],
+  ]) {
+    const dir = makeProject()
+    setup(dir)
+    const { plugin } = await load(dir)
+    await shortened(() => bashCall(plugin), 3000) // resolves: an assertion error would reject
+    assert.ok(true, label)
+  }
+})
+
+test("a PreToolUse dispatcher that finishes inside the budget still refuses only with exit 2", async () => {
+  const dir = makeProject()
+  control(dir, "pre-tool-use", { code: 0 })
+  const { plugin } = await load(dir)
+  await shortened(() => bashCall(plugin), 3000)
+  control(dir, "pre-tool-use", { code: 2, err: "BLOCKED: for a reason" })
+  await shortened(() => assert.rejects(bashCall(plugin, "c2"), /BLOCKED: for a reason/), 3000)
+})
+
+test("a timeout of any other hook never refuses a call", async () => {
+  const dir = makeProject()
+  slowHook(dir, "post-tool-use")
+  const { plugin, logs } = await load(dir)
+  await bashCall(plugin)
+  await shortened(() => plugin["tool.execute.after"]({ tool: "bash", sessionID: "s1", callID: "c1" }, { output: "ok", metadata: { exit: 0 } }))
+  assert.ok(logs.some((l) => l.level === "warn" && /hook timeout\/error/.test(l.message) && /post-tool-use/.test(l.message)))
+})
+
+test("the PreToolUse budget outlasts the lock wait it can sit behind and the guard's budget", async () => {
+  const source = readFileSync(join(repo, "opencode", "plugin", "dev-team-agents.ts"), "utf8")
+  const budget = (name) => Number(new RegExp(`const ${name} = (\\d+)`).exec(source)?.[1])
+  assert.ok(budget("PRE_TOOL_HOOK_TIMEOUT_MS") >= 10000 + 5000 + 5000, "lock wait + guard budget + room for the other scripts")
+  assert.ok(budget("PRE_TOOL_HOOK_TIMEOUT_MS") > budget("TASK_BOARD_HOOK_TIMEOUT_MS"))
+})
+
 test("the payload carries Claude-compatible aliases beside the opencode keys", async () => {
   const dir = makeProject()
   const { plugin } = await load(dir)

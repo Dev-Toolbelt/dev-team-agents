@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The autopilot guard splits a command into shell words in linear time.** It used the standard `shlex`, which grows each word by string concatenation, so an 800,000-character word took about 5 seconds. The new splitter returns the same words and raises the same errors as `shlex`, so no command changes verdict. Other patterns in the guard can still be slow on crafted input; the time limit below bounds them.
+- **Long commands no longer slow the guards as much on macOS.** On the system bash 3.2 (`/bin/bash`), the full-suite, credential, staged-secret and autopilot guards were slow on long commands. An ordinary command of 130,000 characters now takes each shell guard a few seconds at most, with the same verdicts. The credential guard can still take over 30 seconds, and over two minutes at 1 MB, on a command made of many different `git add -f` or credential-file segments.
+- **The opencode guard refuses a call its checks did not finish on.** A PreToolUse check still running at 20 seconds is ended and the call is refused with a message asking for long content to go in a file. On Windows, a process that Git Bash started can keep running after the hook ends. A hook that is missing or broken still lets the call through.
+- **Older gaps in the autopilot guard are closed.** A JSON value that is itself the text `command` no longer hides the real command. The guards read the payload as UTF-8 on Windows and survive invalid bytes. A refusal with characters the terminal cannot print is still delivered. A payload nested too deeply is refused rather than passed. Paths that made Python raise an error no longer break the guard.
+- **The autopilot guard refuses a call it cannot check within 5 seconds.** The refusal asks the agent to put long content in a file. Before an autopilot run is found, a guard failure still lets the call through, as before.
+- **A refusal can no longer be delayed or lost while later checks run.** The PreToolUse hooks stop at the first refusal.
+
 ---
 
 ## [2.55.1] - 2026-12-07

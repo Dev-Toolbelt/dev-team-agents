@@ -40,6 +40,7 @@ from pathlib import Path
 
 from . import branch_overlap, jsonio, lock, paths, pr_refs, project, review_triggers
 from .errors import ConflictError, DevteamError
+from .shellwords import shell_words
 
 SCHEMA = 1
 TASKS_DIR = "task-board"
@@ -609,11 +610,8 @@ def _shell_text(command):
 
 def _shell_tokens(text):
     """Shell words and operators, quotes respected; ``None`` when the quoting does not close."""
-    lexer = shlex.shlex(text.replace("\n", ";\n"), posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
     try:
-        return list(lexer)
+        return shell_words(text.replace("\n", ";\n"), punctuation=True)
     except ValueError:
         return None
 

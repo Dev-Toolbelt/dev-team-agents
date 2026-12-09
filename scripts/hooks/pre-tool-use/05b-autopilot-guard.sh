@@ -20,8 +20,13 @@
 # run record that is active or paused was written in the last 48 hours. The command is the JSON value of
 # `command` (Claude Code, opencode, Codex Bash), `cmd` (Codex exec_command, a string or an array) and `chars`
 # (Codex write_stdin), each cut at its own end (a `description` beside it is never read), with every quote
-# and backslash removed (NCOMMAND) before it is matched. SHAPE_RE is autopilot_guard.PREFILTER_WORDS (a test
-# keeps the two equal), matched case-insensitively against that command only, never the whole payload.
+# and backslash removed (NCOMMAND, by lib/shell-text.sh) before it is matched. SHAPE_RE is
+# autopilot_guard.PREFILTER_WORDS (a test keeps the two equal), matched case-insensitively against that
+# command only, never the whole payload.
+# Most providers let a call through when its hook outruns the hook timeout (opencode refuses it), so the guard
+# has a time budget of its own (autopilot_guard.PRE_TOOL_BUDGET, 5 s): a judgement that does not finish in it
+# is REFUSED. So is a payload nested too deeply to be read. These are the two cases where a failure of the guard
+# does not let the call through (a missing python or a crash still does).
 set -uo pipefail
 shopt -s nocasematch
 
@@ -32,33 +37,19 @@ EDIT_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Write|Edit|
 MCP_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"[^"]*_[^"]*(merge|push|release|publish|deploy|create_or_update_file|update_ref|create_pull_request)[^"]*"'
 SHAPE_RE='(push|merge|publish|deploy|release|upload|update-ref|send-pack|http-push|branch|create|api|terraform|kubectl|helm|pulumi|prod|rebase|reset|rm|find|rmtree|config|remote|hook|gitdir|alias|credential|insteadof|sshcommand|include)'
 
-# The command: the JSON value after the first "command", "cmd" and "chars" keys, each cut at its end (a
-# string at its closing quote, an array at its closing `"]`; an escaped quote or backslash never ends it),
-# then quotes and backslashes removed so `git 'pu'sh` and `auto"pilot"` are seen whole.
-COMMAND=""
-_ap_value() {
-    local rest masked
-    rest="${INPUT#*\""$1"\"}"
-    [ "$rest" = "$INPUT" ] && return 0
-    rest="${rest#*:}"
-    rest="${rest#"${rest%%[![:space:]]*}"}"
-    masked="${rest//\\\\/__}"
-    masked="${masked//\\\"/__}"
-    case "$rest" in
-        \"*) masked="${masked:1}"; masked="${masked%%\"*}"; COMMAND="${COMMAND} ${rest:1:${#masked}}" ;;
-        \[*) masked="${masked%%\"]*}"; COMMAND="${COMMAND} ${rest:0:${#masked}}" ;;
-    esac
-}
-for KEY in command cmd chars; do
-    _ap_value "$KEY"
-done
-NCOMMAND="${COMMAND//[\"\'\\]/}"
-
+# Only a shell call is read for its command, by lib/shell-text.sh: bash string tests on a short payload, the
+# same rewrite in the stream on a long one (a 100 KB heredoc must not outrun the provider's hook timeout).
+NCOMMAND=""
 ALWAYS=""
 NEED_RUN=""
 if [[ "$INPUT" =~ $QUESTION_RE ]]; then
     NEED_RUN=1
 elif [[ "$INPUT" =~ $SHELL_RE ]]; then
+    HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
+    # shellcheck source=../lib/shell-text.sh
+    source "$HOOK_DIR/shell-text.sh"
+    devteam_shell_command_text "$INPUT"
+    NCOMMAND="$DT_TEXT"
     # Always-on: the mode named, or the CLI named with a hook-only verb (or a python split of the name).
     # `from[-_]h` covers both `--from-hook` and python's `defer_from_hook`.
     if [[ "$NCOMMAND" == *autopilot* ]]; then
@@ -90,6 +81,13 @@ elif [ -z "$ALWAYS" ]; then
     devteam_autopilot_maybe_live || exit 0
 fi
 REASON="$(printf '%s' "$INPUT" | devteam_autopilot_guard pre-tool)"
+case "$REASON" in
+    Timeout\ \(*)
+        # The guard ran out of its time budget: its stack dump begins `Timeout (`, which no refusal does.
+        # Refuse, and never show the dump; a crash or an import error prints nothing and lets the call through.
+        REASON="$(printf '%s' "$INPUT" | devteam_autopilot_guard timed-out)"
+        [ -n "$REASON" ] || REASON='[DEVTEAM:AUTOPILOT] Refused: the command could not be checked in time. Put long content in a file with the file tool (Write or Edit), then run a shorter command that reads it. If the command is already short, run it again: a slow git can cause this.' ;;
+esac
 [ -n "$REASON" ] || exit 0
 printf '%s\n' "$REASON" >&2
 exit 2

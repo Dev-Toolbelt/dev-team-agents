@@ -13,6 +13,8 @@ gate. It reads the hook payload on stdin and the project's run record through ``
     stop       the Stop payload: prints the continuation reason when ``stop-check`` blocks
     prime      prints the re-prime lines (at most five) of the session's active run
     active     prints nothing; exit 0 when the payload's session has an active run, else 1
+    timed-out  prints the refusal of a ``pre-tool`` call that did not finish in time (see below) and logs it
+               when the payload's session has an active run
 
 The guard is a best-effort defence against an injected or mistaken one-line call, not a boundary
 against a determined agent running as the same OS account: a script, a Makefile target or an
@@ -79,13 +81,23 @@ draft PR go through ``devteam autopilot push|merge|draft-pr``, which check what 
 
 Fails open until the run is known (a hook never breaks the provider on its own failure); once an active
 run of the session is found, an internal error while judging a shell, file or MCP call denies it.
+
+Two exceptions to failing open, both in ``pre-tool`` mode. A payload whose JSON nests too deeply to be read
+(``RecursionError``) is REFUSED. And ``pre-tool`` has ``PRE_TOOL_BUDGET`` seconds, because a provider that
+does not refuse a timed-out hook lets the call through (opencode does refuse after 20 s, the others do not).
+A call whose judgement does not finish in time is REFUSED: a C
+thread (``faulthandler``) ends the process with exit status 1 and a stack dump on stdout, which begins
+``Timeout (``, a text no refusal has. ``05b-autopilot-guard.sh`` takes that text, never shows it, and asks this
+script's ``timed-out`` mode for the refusal. A crash or an import error prints nothing on stdout and still lets
+the call through. Waiting for a lock (2 s each, ``HOOK_LOCK_TIMEOUT``) or a slow ``git`` counts against the budget.
 """
 
+import bisect
+import faulthandler
 import fnmatch
 import json
 import os
 import re
-import shlex
 import shutil
 import sys
 import unicodedata
@@ -94,6 +106,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from devteam import autopilot  # noqa: E402
+from devteam.shellwords import shell_words as _shell_words  # noqa: E402
 
 LOG = "[DEVTEAM:AUTOPILOT] Logged as {id}. "
 QUESTION_REASON = (
@@ -136,6 +149,24 @@ ALWAYS_REASON = (
     "[DEVTEAM:AUTOPILOT] Refused: {what}. `devteam autopilot arm|pause|stop-check|prime` and `defer --from-hook` "
     "are run by the hooks only, and the records under autopilot-runs/ are written by the devteam CLI only. "
     "Autopilot is armed only by the user's own typed command or chosen option."
+)
+#: The most ``pre-tool`` may take, in seconds: a provider lets a call through when its hook outruns the hook timeout
+#: (opencode refuses the call itself after 20 s, Claude Code and Codex wait 600 s by default), so a judgement that
+#: cannot finish is refused here first.
+#: ``main(argv, budget=…)`` is the only way to change it (a test's); nothing reads it from the environment.
+PRE_TOOL_BUDGET = 5.0
+#: The ``timed-out`` log step has ``TIMED_OUT_LOG_BUDGET`` seconds and waits at most ``TIMED_OUT_LOCK_WAIT`` of them for the
+#: run lock: the timed-out ``pre-tool`` ended without releasing it, so the lock may stay (about 30 s, until it is taken over).
+TIMED_OUT_LOG_BUDGET = 2.0
+TIMED_OUT_LOCK_WAIT = 0.5
+TIMEOUT_REASON = (
+    "[DEVTEAM:AUTOPILOT] Refused: the command could not be checked in time (the guard stopped after {seconds:g} "
+    "seconds). Put long content in a file with the file tool (Write or Edit), then run a shorter command that reads "
+    "it. If the command is already short, run it again: a slow git can cause this."
+)
+UNREADABLE_REASON = (
+    "[DEVTEAM:AUTOPILOT] Refused: the call's arguments nest too deeply to be checked. Put the content in a file "
+    "with the file tool (Write or Edit) and pass a flatter argument."
 )
 PERMISSION_REASON = (
     "Nobody is at the keyboard: this approval was denied. Class C: park this work with devteam "
@@ -217,8 +248,12 @@ _WRITE_INDICATORS = re.compile(
 #: Redirections that never write a file: to the null device (``2>/dev/null``, ``&>>/dev/null``), or between
 #: descriptors (``2>&1``, ``>&-``). Removed before the write indicators and redirect targets are read.
 #: ``nul`` is the null device on Windows only; on POSIX it is a file name. The device is a whole word.
+#: The descriptor prefix starts a match only at the start of a digit run, else one run of digits is rescanned from
+#: every digit (quadratic); the empty alternative keeps a ``>`` right after digits that an earlier match took
+#: (``1>>&12>&-``). A differential test against the former ``\d*`` form found no difference.
 _NULL_DEVICE = r"(?:/dev/null|nul)" if os.name == "nt" else r"/dev/null"
-_NO_FILE_REDIRECT = re.compile(r"(?:\d*|&)>>?\s*" + _NULL_DEVICE + r"(?![^\s;&|()<>])|\d*>&(?:\d+|-)(?![\w-])", re.I)
+_NO_FILE_REDIRECT = re.compile(
+    r"(?:(?<!\d)\d+|&|)>>?\s*" + _NULL_DEVICE + r"(?![^\s;&|()<>])|(?:(?<!\d)\d+|)>&(?:\d+|-)(?![\w-])", re.I)
 #: An environment assignment that only empties the global or system git config (``GIT_CONFIG_GLOBAL=/dev/null``).
 _EMPTY_CONFIG_ASSIGN = re.compile(r"GIT_CONFIG_(?:GLOBAL|SYSTEM)=" + _NULL_DEVICE + r"(?![^\s;&|()<>])", re.I)
 #: An environment assignment that points git's global or system config at a file.
@@ -577,8 +612,28 @@ def _shell_writes(command, names):
     return False
 
 
+def _realpath(path):
+    """``os.path.realpath``, which raises ``ValueError`` on a NUL or a lone surrogate (Python 3.13 and later): such
+    a path names nothing, so it is compared as written (absolute) and the guard goes on judging the command.
+    A caller that would ALLOW something because a path lies outside a protected place asks ``_resolves`` first:
+    the as-written form of ``link/<lone surrogate>`` ignores that ``link`` may be a symlink out of the worktree."""
+    try:
+        return os.path.realpath(path)
+    except ValueError:
+        return os.path.abspath(path)
+
+
+def _resolves(path):
+    """Whether ``os.path.realpath`` can resolve ``path`` (it cannot for a NUL or a lone surrogate)."""
+    try:
+        os.path.realpath(path)
+    except ValueError:
+        return False
+    return True
+
+
 def _inside(path, root):
-    path, root = os.path.realpath(path), os.path.realpath(root)
+    path, root = _realpath(path), _realpath(root)
     return path != root and (path + os.sep).startswith(root + os.sep)
 
 
@@ -592,7 +647,9 @@ def _record_path(path, root, cwd=None):
     except Exception:  # noqa: BLE001 - an unbound project has no records to protect
         return False
     full = os.path.join(cwd or str(root), path)
-    return os.path.realpath(full) == os.path.realpath(runs) or _inside(full, runs)
+    if not _resolves(full):
+        return True  # it cannot be shown to lie outside the records
+    return _realpath(full) == _realpath(runs) or _inside(full, runs)
 
 
 def _agent_call(command, cwd=None):
@@ -673,15 +730,85 @@ def _unquoted_segments(command):
     return [p for p in parts if p.strip()]
 
 
-_PIPE_INTO_PY = re.compile(
-    r"\|&?\s*(?:(?:\w+=\S*|env|exec|command|sudo|nohup)\s+)*(?:\S*/)?(?:python[0-9.]*|pypy[0-9.]*)(?![\w-])", re.I)
+_PY_TARGET = re.compile(r"(?:python[0-9.]*|pypy[0-9.]*)(?![\w-])", re.I)
+_PY_STARTS = re.compile(r"(?=python|pypy)", re.I)
+_ASSIGN_WORD = re.compile(r"\w+=")
+_PREFIX_WORD = re.compile(r"(?:env|exec|command|sudo|nohup)(?=\s)", re.I)
+_SPACE_RUN = re.compile(r"\s+")
+_NON_SPACE = re.compile(r"\S")
+_PIPE = re.compile(r"\|")
 _PY_WORD = re.compile(r"^(?:\S*/)?(?:python[0-9.]*|pypy[0-9.]*)$", re.I)
+
+
+def _pipes_into_python(command):
+    """Whether ``command`` has a ``|`` or ``|&``, then assignments and ``env``/``exec``/``command``/``sudo``/``nohup``
+    words, then a (path-prefixed) ``python`` or ``pypy`` word: what the regular expression
+    ``\\|&?\\s*(?:(?:\\w+=\\S*|env|exec|command|sudo|nohup)\\s+)*(?:\\S*/)?(?:python[0-9.]*|pypy[0-9.]*)(?![\\w-])``
+    finds, without its backtracking: that one rescans one long word from every ``|`` in it (quadratic), so the
+    words are read once and each position's answer is kept."""
+    if "|" not in command:
+        return False
+    starts = [m.start() for m in _PY_STARTS.finditer(command) if _PY_TARGET.match(command, m.start())]
+    if not starts:
+        return False
+    here = set(starts)
+    slashed = [p for p in starts if p > 0 and command[p - 1] == "/"]
+    spaces = [m.start() for m in _SPACE_RUN.finditer(command)]
+    size = len(command)
+
+    def word_end(at):
+        k = bisect.bisect_left(spaces, at)
+        return spaces[k] if k < len(spaces) else size
+
+    def python_here(at):
+        if at in here:
+            return True
+        k = bisect.bisect_right(slashed, at)
+        return k < len(slashed) and slashed[k] <= word_end(at)
+
+    def next_word(at):
+        if _ASSIGN_WORD.match(command, at) or _PREFIX_WORD.match(command, at):
+            end = word_end(at)
+            found = _NON_SPACE.search(command, end) if end < size else None
+            return found.start() if found else None
+        return None
+
+    known = {}
+
+    def reaches_python(at):
+        path = []
+        while True:
+            if at in known:
+                result = known[at]
+                break
+            if python_here(at):
+                result = True
+                known[at] = True
+                break
+            path.append(at)
+            following = next_word(at)
+            if following is None:
+                result = False
+                break
+            at = following
+        for seen in path:
+            known[seen] = result
+        return result
+
+    for pipe in _PIPE.finditer(command):
+        end = pipe.end()
+        for after in (end, end + 1) if command[end:end + 1] == "&" else (end,):
+            run = _SPACE_RUN.match(command, after)
+            at = run.end() if run else after
+            if at < size and reaches_python(at):
+                return True
+    return False
 
 
 def _reads_stdin(segment):
     """Whether a python segment reads its program from stdin: no ``-c``, no ``-m`` and no script argument."""
     try:
-        words = shlex.split(segment)
+        words = _shell_words(segment)
     except ValueError:
         return True
     at = next((i for i, w in enumerate(words) if _PY_WORD.match(w)), None)
@@ -704,7 +831,7 @@ def _python_units(command):
     """The texts the python-reach test judges: each python segment alone, else the whole line (when the line has a
     heredoc, a substitution or a variable, its quotes do not balance, a pipe feeds python, or a python segment
     reads its program from stdin, a segment alone cannot be trusted)."""
-    if re.search(r"<<|[$`]", command) or _PIPE_INTO_PY.search(command):
+    if re.search(r"<<|[$`]", command) or _pipes_into_python(command):
         return [command]
     segments = _unquoted_segments(command)
     if segments is None:
@@ -754,10 +881,7 @@ def _simple_words(command):
     if "$" in command or "`" in command or "\n" in command:
         return None
     try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        lexer.commenters = ""
-        words = list(lexer)
+        words = _shell_words(command, punctuation=True)
     except ValueError:
         return None
     if not words or any(w and set(w) <= set(";&|<>()") for w in words):
@@ -777,7 +901,12 @@ def _cli_paths():
 def _is_cli(word, cwd):
     if word == "devteam":
         return True
-    return os.path.basename(word) == "devteam" and os.path.realpath(os.path.join(cwd or os.getcwd(), word)) in _cli_paths()
+    if os.path.basename(word) != "devteam":
+        return False
+    try:
+        return os.path.realpath(os.path.join(cwd or os.getcwd(), word)) in _cli_paths()
+    except ValueError:  # a NUL or a lone surrogate (Python 3.13 and later): not a path of the CLI, and the guard goes on judging
+        return False
 
 
 def _in_run_cli(command, cwd=None):
@@ -874,7 +1003,7 @@ def _hooks_dirs(cwds):
         if value:
             top = autopilot._git(cwd, "rev-parse", "--show-toplevel")
             base = top[0].strip() if top else cwd
-            found.append(os.path.realpath(os.path.join(base, os.path.expanduser(value))))
+            found.append(_realpath(os.path.join(base, os.path.expanduser(value))))
     return found
 
 
@@ -887,14 +1016,17 @@ def _global_configs():
     files += [os.environ[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")
               if os.environ.get(k) and os.environ[k].lower() not in nulls]
     dirs = [os.path.join(xdg, "git"), os.path.join(home, ".config", "git")]
-    return [os.path.realpath(f) for f in files], [os.path.realpath(d) for d in dirs]
+    return [_realpath(f) for f in files], [_realpath(d) for d in dirs]
 
 
 def _git_internal(path, hooks, cwd=None):
     """Whether writing ``path`` changes a repository's config, hooks or worktree link, or the global git config."""
     if _GIT_INTERNAL.search(path.replace(os.sep, "/")) or _GLOBAL_CONFIG.search(path):
         return True
-    full = os.path.realpath(os.path.join(cwd or os.getcwd(), os.path.expanduser(path)))
+    full = os.path.join(cwd or os.getcwd(), os.path.expanduser(path))
+    if not _resolves(full):
+        return True  # it cannot be shown to lie outside the git internals
+    full = _realpath(full)
     if _GIT_INTERNAL.search(full.replace(os.sep, "/")):
         return True
     files, dirs = _global_configs()
@@ -941,10 +1073,12 @@ def _destructive(command, ctx):
         if target.startswith("~"):
             return "a recursive delete outside the worktree"
         resolved = os.path.normpath(os.path.join(cwd, target))
+        if not _resolves(resolved):
+            return "a recursive delete whose target cannot be resolved to a path (it may pass through a link out of the worktree)"
         ok = False
         for worktree in worktrees:
             # `find <worktree> … -delete` removes what it matches inside; `rm -r <worktree>` removes the worktree.
-            inside = _inside(resolved, worktree) or (name == "find" and os.path.realpath(resolved) == os.path.realpath(worktree))
+            inside = _inside(resolved, worktree) or (name == "find" and _realpath(resolved) == _realpath(worktree))
             if inside and ".git" not in resolved.split(os.sep)[len(worktree.split(os.sep)):]:
                 ok = True
                 break
@@ -1017,8 +1151,12 @@ def classify_edit(paths, run, cwd=None):
 
 
 def _read_payload():
+    """The payload on stdin, ``{}`` when it is empty or not a JSON object (the call is then not judged, as before). Bytes
+    that are not UTF-8 are kept as lone surrogates instead of voiding the whole payload; a payload nested too deeply
+    to parse raises ``RecursionError``, which ``main`` turns into a refusal for ``pre-tool``."""
     try:
-        data = json.loads(sys.stdin.read() or "{}")
+        raw = sys.stdin.buffer.read() if hasattr(sys.stdin, "buffer") else sys.stdin.read()
+        data = json.loads((raw.decode("utf-8", "surrogateescape") if isinstance(raw, bytes) else raw) or "{}")
     except ValueError:
         return {}
     return data if isinstance(data, dict) else {}
@@ -1103,7 +1241,7 @@ def _common_dir(path):
     lines = autopilot.project.git_lines(path, "rev-parse", "--git-common-dir")
     if not lines or not lines[0].strip():
         return None
-    return os.path.realpath(os.path.join(path, lines[0].strip()))
+    return _realpath(os.path.join(path, lines[0].strip()))
 
 
 _NAMES_START = re.compile(r"autopilot\W+(?:\S+\s+)*?start(?![\w-])", re.I)
@@ -1304,11 +1442,52 @@ def prime(root, payload):
     return "\n".join(autopilot.prime(root, payload).get("lines", []))
 
 
-def main(argv):
-    if len(argv) != 3 or argv[1] not in ("pre-tool", "permission", "stop", "prime", "active"):
+def _arm(seconds, stream):
+    """Stop this process with exit status 1 after ``seconds``, dumping the stack to ``stream``. A C thread does it, so
+    it works while ``re`` holds the GIL (a signal handler or a Python thread would not run then)."""
+    try:
+        faulthandler.dump_traceback_later(seconds, exit=True, file=stream)
+    except (OSError, ValueError, RuntimeError, AttributeError):  # no file descriptor to dump to (a captured stream)
+        pass
+
+
+def _timed_out(root):
+    """The ``timed-out`` mode: prints the refusal of a call ``pre-tool`` could not judge in time and, when the
+    payload's session has an active run, logs it like any other refusal. The message is out before the log is tried,
+    which has its own short budget, so a slow disk or lock never costs the refusal."""
+    sys.stdout.write(TIMEOUT_REASON.format(seconds=PRE_TOOL_BUDGET) + "\n")
+    sys.stdout.flush()
+    _arm(TIMED_OUT_LOG_BUDGET, sys.stderr)
+    try:
+        payload = _read_payload()
+        if root and _active_run(root, payload) is not None:
+            autopilot.defer_from_hook(root, payload, lock_timeout=TIMED_OUT_LOCK_WAIT)
+    except Exception:  # noqa: BLE001 - logging never decides
+        pass
+    faulthandler.cancel_dump_traceback_later()
+    return 0
+
+
+def _lenient_output():
+    """A refusal that holds a character its stream cannot encode (a lone surrogate) must still be printed: a failure in
+    ``print`` would end in the fail-open path and let the call through."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
+def main(argv, budget=PRE_TOOL_BUDGET):
+    if len(argv) != 3 or argv[1] not in ("pre-tool", "permission", "stop", "prime", "active", "timed-out"):
         sys.stderr.write(__doc__)
         return 0
     mode, root = argv[1], argv[2]
+    _lenient_output()
+    if mode == "timed-out":
+        return _timed_out(root)
+    if mode == "pre-tool":
+        _arm(budget, sys.stdout)
     try:
         payload = _read_payload()
         if mode == "active":
@@ -1316,10 +1495,20 @@ def main(argv):
         if not root and mode != "pre-tool":
             return 0
         out = {"pre-tool": pre_tool, "permission": permission, "stop": stop, "prime": prime}[mode](root, payload)
+        if mode == "pre-tool":
+            faulthandler.cancel_dump_traceback_later()
         if out:
             print(out)
+    except RecursionError:  # a payload nested too deeply to read is not judged: refuse it, never pass it
+        if mode == "pre-tool":
+            faulthandler.cancel_dump_traceback_later()
+            print(UNREADABLE_REASON)
+        return 1 if mode == "active" else 0
     except Exception:  # noqa: BLE001 - a hook fails open until the run is known (pre_tool closes after)
         return 1 if mode == "active" else 0
+    finally:
+        if mode == "pre-tool":
+            faulthandler.cancel_dump_traceback_later()
     return 0
 
 

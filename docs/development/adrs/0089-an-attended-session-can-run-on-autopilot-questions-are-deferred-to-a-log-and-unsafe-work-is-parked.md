@@ -4,8 +4,8 @@
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
 **Amended by:** [ADR-0095](0095-autopilot-runs-are-isolated-per-worktree-and-branch-and-bound-to-the-caller-s.md) (several live runs per project, `start` bound to the caller's session by a guard-stamped claim, run resolution; see section 18)  
-**Relates to:** [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md), [ADR-0080](0080-a-session-waiting-for-its-user-raises-a-notice-from-each-provider-s-ask-events.md), [ADR-0064](0064-execution-agents-look-in-the-project-documents-before-asking-and-the-orchestrator-answers-what-a-document-settles.md), [ADR-0062](0062-an-orchestrator-persona-runs-as-the-main-session-and-a-subagentstop-gate-supervises-spawned-agents.md), [ADR-0044](0044-the-sprint-backlog-is-read-as-a-graph-by-the-cli-with-machine-local-expiring-claims-and-a-post-compaction-prime.md), [ADR-0048](0048-a-context-hints-channel-and-deterministic-per-prompt-recall-from-the-retrieval-indexes.md), [ADR-0078](0078-notification-titles-and-click-actions-are-chosen-by-the-desktop-app-from-the-notification-code.md), [ADR-0013](0013-portable-and-machine-local-split-of-the-data-store.md)  
-**Applies to:** `skills/shared/autopilot/SKILL.md`, `scripts/lib/devteam/autopilot.py`, `scripts/hooks/user-prompt-submit/06-autopilot.sh`, `scripts/hooks/post-tool-use/06-autopilot-consent.sh`, `scripts/hooks/pre-tool-use/05b-autopilot-guard.sh`, `scripts/hooks/autopilot-permission.sh`, `scripts/hooks/autopilot-prime.sh`, `scripts/hooks/lib/autopilot.sh`, `scripts/hooks/stop/98-autopilot-continue.sh`, `scripts/hooks/stop.sh`, `scripts/hooks/session-waiting.sh`, `scripts/lib/autopilot_guard.py`, `scripts/lib/devteam/hooks.py`, `scripts/lib/codex_hooks_merge.py`, `opencode/plugin/dev-team-agents.ts`, `skills/architecture/orchestration/SKILL.md`, `skills/shared/interaction-patterns/SKILL.md`, `commands/autopilot.md`, `commands/sprint.md`, `commands/architect.md`, `commands/fullstack.md`, `commands/refactor.md`, `commands/backend.md`, `commands/frontend.md`, `commands/mobile.md`
+**Relates to:** [ADR-0026](0026-on-windows-shell-scripts-run-only-under-an-absolute-git-bash-with-a-resolved-python.md) (Windows process tree: `taskkill /T` does not reach Git Bash children), [ADR-0073](0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md), [ADR-0080](0080-a-session-waiting-for-its-user-raises-a-notice-from-each-provider-s-ask-events.md), [ADR-0064](0064-execution-agents-look-in-the-project-documents-before-asking-and-the-orchestrator-answers-what-a-document-settles.md), [ADR-0062](0062-an-orchestrator-persona-runs-as-the-main-session-and-a-subagentstop-gate-supervises-spawned-agents.md), [ADR-0044](0044-the-sprint-backlog-is-read-as-a-graph-by-the-cli-with-machine-local-expiring-claims-and-a-post-compaction-prime.md), [ADR-0048](0048-a-context-hints-channel-and-deterministic-per-prompt-recall-from-the-retrieval-indexes.md), [ADR-0078](0078-notification-titles-and-click-actions-are-chosen-by-the-desktop-app-from-the-notification-code.md), [ADR-0013](0013-portable-and-machine-local-split-of-the-data-store.md)  
+**Applies to:** `skills/shared/autopilot/SKILL.md`, `scripts/lib/devteam/autopilot.py`, `scripts/hooks/user-prompt-submit/06-autopilot.sh`, `scripts/hooks/post-tool-use/06-autopilot-consent.sh`, `scripts/hooks/pre-tool-use/05b-autopilot-guard.sh`, `scripts/hooks/autopilot-permission.sh`, `scripts/hooks/autopilot-prime.sh`, `scripts/hooks/lib/autopilot.sh`, `scripts/hooks/lib/shell-text.sh`, `scripts/hooks/pre-tool-use.sh`, `scripts/lib/devteam/shellwords.py`, `scripts/hooks/stop/98-autopilot-continue.sh`, `scripts/hooks/stop.sh`, `scripts/hooks/session-waiting.sh`, `scripts/lib/autopilot_guard.py`, `scripts/lib/devteam/hooks.py`, `scripts/lib/codex_hooks_merge.py`, `opencode/plugin/dev-team-agents.ts`, `skills/architecture/orchestration/SKILL.md`, `skills/shared/interaction-patterns/SKILL.md`, `commands/autopilot.md`, `commands/sprint.md`, `commands/architect.md`, `commands/fullstack.md`, `commands/refactor.md`, `commands/backend.md`, `commands/frontend.md`, `commands/mobile.md`
 
 ## Context
 
@@ -123,10 +123,12 @@ While a run is active:
   leaf or of `devteam backlog claim`, `release`, `prime` or `ready` (a sprint's own claims), where
   only a bare `devteam` or the installed CLI path counts as the CLI; and the non-delivering forms
   `git stash push`, `merge-base`, `--release` and `--publish`.
-- **The guard fails open until it finds a run, then closed.** Before it has found an active run for
-  the session, an error in the guard lets the call through, so a broken guard never blocks an
-  ordinary session. Once a run is found, an error denies the shell, file or MCP call. The always-on
-  refusals hold whatever the run state.
+- **The guard fails open until it finds a run, then closed; a judgement that runs out of time is refused.**
+  Before it has found an active run for the session, an error in the guard lets the call through, so a
+  broken guard never blocks an ordinary session. Once a run is found, an error denies the shell, file or MCP
+  call. A pre-tool judgement that does not finish within 5 seconds (`PRE_TOOL_BUDGET`) refuses the call
+  whether or not a run is active (section 19). A payload nested too deeply to parse is refused too (section 19).
+  The always-on refusals hold whatever the run state.
 - **An early `Stop` continues, within caps.** `stop/98-autopilot-continue.sh` asks
   `devteam autopilot stop-check` and blocks the stop with its reason. It lets the session stop when
   no run is active or the run is paused or ended; when the time budget (12 h by default) or the
@@ -543,6 +545,87 @@ ordinary agent calls. The single-run rule blocked a second session and parallel 
 
 **Sections touched.** Sections 4 (the guard), 5 (arming and `start`), 9 (the CLI), 10 (the re-prime row) and 14 (known
 limits).
+
+### 19. Guard time budget and timed-out refusal (2026-12-08)
+
+**What changed.** Five parts.
+
+- **Long command text.** The bash guards 02c, 03, 03b and 05b read a command through
+  `scripts/hooks/lib/shell-text.sh`: bash expansions below 300 characters (`_DT_STREAM_MIN`), awk and tr in the
+  stream from there, with the same text out. If awk or tr fails, the bash form runs. On bash 3.2 (macOS
+  `/bin/bash`), `${VAR//pattern/x}` slows steeply on long text once one match sits near its end (see Why).
+- **Linear splitting.** `scripts/lib/devteam/shellwords.py` (`shell_words`) is the one shell word splitter for
+  the autopilot guard and the task board. It returns what `shlex` returns for the two configurations the hooks
+  use, in time linear in the text. Two guard patterns were made linear with the same matches.
+- **Budget and refusal.** The guard's pre-tool judgement has a 5-second budget (`PRE_TOOL_BUDGET`). No
+  environment variable changes it. A judgement that does not finish is REFUSED: the bash hook recognises it by
+  the faulthandler dump that begins `Timeout (`, and runs the guard in a new `timed-out` mode. `_timed_out`
+  (`scripts/lib/autopilot_guard.py`) prints the refusal message, telling the agent to put long content in a file,
+  and then, when the payload's session has an active run, calls `autopilot.defer_from_hook` itself. It does so
+  within its own 2 s budget (`TIMED_OUT_LOG_BUDGET`), after the message is out, so a slow disk or lock cannot cost
+  the refusal. It waits at most 0.5 s for the run lock (`TIMED_OUT_LOCK_WAIT`). The bash hook writes no log entry.
+  Every other guard failure before a run is found still lets the call through (section 4). A payload nested too
+  deeply to parse is refused as well (`UNREADABLE_REASON`, raised as `RecursionError` in `main`).
+- **Dispatcher and opencode budget.** `pre-tool-use.sh` stops at the first sub-script that exits 2, so when an
+  earlier guard refuses, 05b does not run and that refusal is not logged as an autopilot deferral. The opencode
+  PreToolUse dispatcher limit went from 12 s to 20 s (`PRE_TOOL_HOOK_TIMEOUT_MS`). The 20 s cover 10 s of
+  task-board lock, 5 s of guard and 2 s of refusal log, plus process starts. A dispatcher still running at 20 s is
+  ended, and the call is REFUSED (`PRE_TOOL_TIMED_OUT_MESSAGE`). On macOS and Linux the whole process group ends.
+  On Windows `taskkill /T` ends bash, but the commands Git Bash started can keep running after it (ADR-0026). The
+  call is refused either way. A hook that is missing, broken or cannot start still lets the call through, and so
+  does a timeout of any other hook.
+- **Older gaps closed in the same change.** A JSON value that is itself the text `command` no longer hides the
+  real command from the autopilot guard. The guards read the payload as UTF-8 (`python3 -I -X utf8`) and survive
+  invalid bytes. A refusal with characters the terminal cannot print is still delivered. A payload nested too
+  deeply is refused by the autopilot guard. A path that makes Python raise `ValueError` no longer stops the
+  always-on rules from judging the command. During a run, a recursive delete or a git-internal write whose path
+  cannot be resolved is refused (`_realpath` compares the path as written).
+
+**Why.** A PreToolUse hook that runs past its timeout can let the tool call through. opencode's limit was 12 s
+at the time (read in the plugin code). Claude Code and Codex have a 600 s default, from their documentation and
+source; this was not run live. On macOS bash 3.2, a character-class replacement (`${text//[\"\'\\]/}`) with a
+match near the end of a long text takes 1.0 to 1.8 s at 5,000 characters in the C locale and 6.9 to 11.7 s in UTF-8. The same replacement with
+a fixed string (`${text//\"/}`) takes 1 to 2 ms. With no match both take a few milliseconds. A fixed string gets
+slow only with many matches (0.1 to 0.5 s at 5,000 characters). The earlier figures, 5.8 s for the autopilot
+guard's quote removal on 10,000 characters and 13 s for a similar line in the credential guard, were measured on
+text that contained quotes.
+
+The consequence is not limited to an active run. 02c, 03, 03b and 05b run in every session, so before this
+change a long command could skip the full-suite, credential and staged-secret guards with no run at all. On a
+timeout, the refusals that earlier guards had already made were lost too, because the dispatcher returned its
+exit code only at the end. Stopping at the first exit 2 keeps a refusal from being lost or delayed while later
+checks run. The user approved the refusal rule, the opencode timeout refusal and the older-gap fixes on
+2026-12-08: a call that the budget or the opencode timeout cuts off is refused, not allowed through.
+
+**Sections touched.** Section 4 (the fail-open bullet), this section, and the known limits below. Section 10
+(the provider table) is unchanged.
+
+**Known limits.**
+
+- The guard's other patterns are still slow on crafted input. Only the budget bounds them.
+- During an active run a slow `git` call counts against the 5 s budget and can produce a refusal that a faster
+  machine would not give.
+- Timings (bash 3.2, machine under load). At 130,000 characters, 02c, 03b and 05b take under 1 s in every shape
+  measured. 03 is mostly under 4 s, up to 10 s with different segments that name a credential file, and 18 s
+  to over 30 s with different `git add -f` segments. At 1 MB, 02c, 03b and 05b take 1 s to 35 s, and 03 goes over 120 s
+  with different `git add -f` segments (the measurement was stopped there). The credential guard is judged in
+  bash; its awk pass drops only segments no rule can act on, and if awk fails every segment is judged. The slow
+  case is wider than `git add -f`: any long run of different segments that each name `credential`, `secret` or
+  `git add` is judged one by one.
+- On opencode a dispatcher still running at 20 s is ended and the call is refused; on Windows what the hook
+  started can outlive it (ADR-0026). On Claude Code and Codex only
+  the provider's own timeout (600 s by default) bounds such a call, and a hook that outruns it still lets the
+  call through.
+- A timeout can leave the run's lock file in place for about 30 s: `autopilot.py` takes a lock over once it is
+  30 s old (`stale_after`).
+- A timeout can refuse a `start` after its ADR-0095 claim was stamped. The claim expires after 60 s (`CLAIM_TTL`),
+  and a refused `start` needs a new call.
+- `05-readonly-docs-guard.sh` still lets a payload nested too deeply through. Only the autopilot guard refuses
+  such a payload (section 19).
+- While an orphaned run lock lasts (about 30 s), a Stop can let the session end: the stop check then reads the
+  run without the lock and continues only while the lock's holder is a live process (section 16).
+- On opencode a gitleaks scan in the staged-secret guard (03b) that runs past 20 s refuses the commit. ADR-0059
+  sets no time limit on the scan.
 
 ## Consequences
 

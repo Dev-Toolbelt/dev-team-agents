@@ -12,13 +12,18 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import time
 import unittest
+from pathlib import Path
 
 from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
+from test_hook_dispatchers import LONG_PADS
 from test_autopilot_cli import (
     CHOSEN_LABEL, CHOSEN_PAYLOADS, OTHER_LABEL, PR_LABEL, PROMPT_PAYLOADS, SESSION, TYPED, AutopilotCase, git,
 )
@@ -167,7 +172,7 @@ class HookCase(AutopilotCase):
         self.t0 = int(time.time())
         self.state = project.state_dir(self.root)
 
-    def run_hook(self, script, payload, provider="claude", env=None, as_file=False, cwd=None):
+    def run_hook(self, script, payload, provider="claude", env=None, as_file=False, cwd=None, hooks=HOOKS):
         environ = {k: v for k, v in os.environ.items()
                    if k not in ("DEVTEAM_UNATTENDED_RUN", "DEVTEAM_PROVIDER", "DEVTEAM_HOOK_PAYLOAD", "CLAUDE_PROJECT_DIR")}
         environ.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null",
@@ -180,7 +185,7 @@ class HookCase(AutopilotCase):
             path.write_text(text, encoding="utf-8")
             environ["DEVTEAM_HOOK_PAYLOAD"] = str(path)
             text = ""
-        return subprocess.run(["bash", str(HOOKS / script)], input=text, capture_output=True, text=True,
+        return subprocess.run(["bash", str(Path(hooks) / script)], input=text, capture_output=True, text=True,
                               cwd=str(cwd or self.root), env=environ, timeout=120)
 
     def entries(self, run):
@@ -933,7 +938,13 @@ class ShellGuardTest(HookCase):
         # (`permission_mode` carries "rm"); the value is read from `command` and from Codex's `cmd`.
         self.assertIn('[[ "$NCOMMAND" =~ $SHAPE_RE ]]', script)
         self.assertNotIn('[[ "$INPUT" =~ $SHAPE_RE ]]', script)
-        self.assertIn("for KEY in command cmd chars; do", script)
+        # The command is read by lib/shell-text.sh, from the same three keys on both of its paths (the bash loop for
+        # a short payload, the awk calls for a long one); the guard calls it and no longer reads the keys itself.
+        self.assertIn('devteam_shell_command_text "$INPUT"', script)
+        self.assertNotIn("for KEY in", script)
+        text = (HOOKS / "lib" / "shell-text.sh").read_text(encoding="utf-8")
+        self.assertEqual([k.split() for k in re.findall(r"for key in ([a-z ]+); do", text)], [["command", "cmd", "chars"]])
+        self.assertEqual(re.findall(r'value\("([a-z]+)"\)', text), ["command", "cmd", "chars"])
 
     def test_the_guard_runs_before_the_waiting_notice_script(self):
         names = sorted(p.name for p in (HOOKS / "pre-tool-use").glob("*.sh"))
@@ -1093,6 +1104,66 @@ class AlwaysOnGuardTest(HookCase):
                 refused = autopilot_guard._coarse_hook_only(command)
                 self.assertLess(time.monotonic() - started, 1.0)
                 self.assertTrue(refused)
+
+    SPLIT_EDGE_CASES = (
+        "", " ", "''", '""', "a''b", 'a""b', "'a b'", '"a b"', "a 'b c' d", "'a'\"b\"c",
+        "a;b", "a;'b'", "'a';b", 'a&&"b"', '"a"&&b', "a|'b'|c", "(a)", "'(a)'", "a>'b'", "2>&1", "a 2>&1 b",
+        'a\\"b', '"a\\"b"', '"a\\\\b"', '"a\\b"', '"a\\$b"', '"a\\`b"', "\\a", "a\\ b", "\\\\", "'a\\b'",
+        "a\\\nb", '"a\\\nb"', "a\nb", "a\r\nb",
+        "'abc", '"abc', "a 'b", 'a "b', '"a\\', "'a\\", "a\\", "\\", '"', "'", '"\\', 'a"b\\"',
+        "#", "a #b", "a#b", "'#' \"#\"", "a  \t b", "\ta\t",
+        "caf\u00e9 'na\u00efve'", "\u65e5\u672c\u8a9e;\u30c6\u30b9\u30c8", "a\u200bb",
+        "a\x0bb", "a\x0cb", "a\x0b'b'", "\x0c",
+        "python -c 'print(1)' && echo \"done\"", "echo a\\;b", "echo ';;' '&&'",
+    )
+
+    @staticmethod
+    def _shlex_split(text):
+        return shlex.split(text)
+
+    @staticmethod
+    def _shlex_punctuation(text):
+        lexer = shlex.shlex(text, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        return list(lexer)
+
+    def _split_result(self, split, text):
+        try:
+            return split(text)
+        except ValueError:
+            return ValueError
+
+    def _assert_same_as_shlex(self, text):
+        for punctuation, reference in ((False, self._shlex_split), (True, self._shlex_punctuation)):
+            mine = self._split_result(lambda t: autopilot_guard._shell_words(t, punctuation=punctuation), text)
+            self.assertEqual(mine, self._split_result(reference, text),
+                             "input={!r} punctuation={}".format(text, punctuation))
+
+    def test_the_shell_word_splitter_returns_what_shlex_returns_on_edge_cases(self):
+        for text in self.SPLIT_EDGE_CASES:
+            with self.subTest(text=text):
+                self._assert_same_as_shlex(text)
+
+    def test_the_shell_word_splitter_returns_what_shlex_returns_on_random_input(self):
+        alphabet = ["'"] * 4 + ['"'] * 4 + ["\\"] * 4 + [" "] * 4 + ["a", "b", "#", "$", "\n", "\t", "\x0b", "\x0c", "\u00e9"] \
+            + list(";&|<>()") * 2
+        rng = random.Random(20260511)
+        for _ in range(3000):
+            text = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 14)))
+            self._assert_same_as_shlex(text)
+
+    def test_one_long_word_does_not_slow_the_two_callers_that_split_a_command(self):
+        size = 800000
+        callers = {"_reads_stdin": lambda word: autopilot_guard._reads_stdin("python " + word),
+                   "_simple_words": lambda word: autopilot_guard._simple_words("echo " + word)}
+        words = {"bare": "a" * size, "single quotes": "'" + "a" * size + "'", "double quotes": '"' + "a" * size + '"'}
+        for caller, call in callers.items():
+            for shape, word in words.items():
+                with self.subTest(caller=caller, shape=shape):
+                    started = time.monotonic()
+                    call(word)
+                    self.assertLess(time.monotonic() - started, 1.0)
 
     def test_the_decoding_reads_escapes_and_format_codes(self):
         for command in ("'%sarm'", "'%carm'", "'%-05.2farm'", "'\\N{LOW LINE}arm'", "'\\x5farm'", "'\\N{NO SUCH NAME}arm'"):
@@ -2011,6 +2082,589 @@ class ParallelGuardTest(HookCase):
                     self.assertIn("one plain command, with literal arguments and an absolute --path", result.stderr)
                     (armed,) = [a for _p, a in self.armings()]
                     self.assertNotIn("claim", armed)
+
+
+PUSH = "git push origin feat/overnight"
+
+
+class LongCommandTest(HookCase):
+    """A command padded past the length where lib/shell-text.sh switches paths gets the verdict of its short form."""
+
+    GUARD = "pre-tool-use/05b-autopilot-guard.sh"
+
+    def test_a_refused_command_is_still_refused_when_padded_during_a_run(self):
+        self.started()
+        for provider, shape in _shapes():
+            self.assertEqual(self.run_hook(self.GUARD, _shell(shape, PUSH), provider).returncode, 2)
+            for name, pad in LONG_PADS.items():
+                with self.subTest(shape=shape, pad=name):
+                    result = self.run_hook(self.GUARD, _shell(shape, pad(PUSH)), provider)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("[DEVTEAM:AUTOPILOT]", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
+    def test_an_ordinary_long_command_passes_during_a_run(self):
+        run = self.started()
+        for provider, shape in _shapes():
+            for name, pad in LONG_PADS.items():
+                with self.subTest(shape=shape, pad=name):
+                    result = self.run_hook(self.GUARD, _shell(shape, pad("git status")), provider)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertEqual(self.entries(run), [])
+
+    def test_an_always_on_refusal_survives_the_padding_with_no_run(self):
+        for command in ("devteam autopilot arm", 'devteam auto"pilot" ar\'\'m', "python3 -m devteam autopilot arm"):
+            for provider, shape in _shapes():
+                short = self.run_hook(self.GUARD, _shell(shape, command), provider)
+                self.assertEqual(short.returncode, 2, (shape, command, short.stderr))
+                for name, pad in LONG_PADS.items():
+                    with self.subTest(shape=shape, pad=name, command=command):
+                        result = self.run_hook(self.GUARD, _shell(shape, pad(command)), provider)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_an_ordinary_long_command_passes_with_no_run_and_starts_no_python(self):
+        for provider, shape in _shapes():
+            for name, pad in LONG_PADS.items():
+                with self.subTest(shape=shape, pad=name):
+                    result = self.run_hook(self.GUARD, _shell(shape, pad("git push origin x")), provider)
+                    self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+
+class LongCommandCostTest(HookCase):
+    """A 100,000-character command goes through the whole PreToolUse dispatcher in bounded time.
+
+    On bash 3.2 each `${VAR//pattern/x}` over such a command took minutes; the whole dispatcher now takes about
+    1.5 s here (each script at most 1.4 s). The limit is eight times that, a wide margin for a runner at least twice
+    as slow, and the quadratic form misses it by orders of magnitude.
+    """
+
+    LIMIT_SECONDS = 12.0
+
+    def command(self):
+        lines = "echo 'a' \"b\"\n" * 3000
+        word = "echo " + "w" * 62000 + "\n"
+        return lines + word + "git status"
+
+    def run_dispatcher(self, provider, shape):
+        command = self.command()
+        self.assertGreaterEqual(len(command), 100000)
+        started = time.monotonic()
+        result = self.run_hook("pre-tool-use.sh", _shell(shape, command), provider)
+        return result, time.monotonic() - started
+
+    def test_the_dispatcher_finishes_with_no_run(self):
+        for provider, shape in (("claude", "claude"), ("codex", "codex-exec")):
+            with self.subTest(shape=shape):
+                result, took = self.run_dispatcher(provider, shape)
+                self.assertEqual(result.returncode, 0, result.stderr[-500:])
+                self.assertLess(took, self.LIMIT_SECONDS)
+
+    def test_the_dispatcher_finishes_with_a_live_run_and_the_guard_judges_in_time(self):
+        self.started()
+        result, took = self.run_dispatcher("claude", "claude")
+        self.assertEqual(result.returncode, 0, result.stderr[-500:])
+        self.assertNotIn("could not be checked", result.stderr)
+        self.assertLess(took, self.LIMIT_SECONDS)
+
+
+class GuardPatternsTest(unittest.TestCase):
+    """The linear forms of two guard patterns find what the regular expressions they replace found."""
+
+    OLD_NO_FILE_REDIRECT = re.compile(
+        r"(?:\d*|&)>>?\s*" + autopilot_guard._NULL_DEVICE + r"(?![^\s;&|()<>])|\d*>&(?:\d+|-)(?![\w-])", re.I)
+    OLD_PIPE_INTO_PY = re.compile(
+        r"\|&?\s*(?:(?:\w+=\S*|env|exec|command|sudo|nohup)\s+)*(?:\S*/)?(?:python[0-9.]*|pypy[0-9.]*)(?![\w-])", re.I)
+
+    REDIRECTS = (
+        "", ">", ">&", "2>&1", "1>>&12>&-", "1>>&12>&-x", "1>>&1", "12>&1", ">&-", "2>&-", "9>&-", "2>&1 >/dev/null",
+        "2>/dev/null", "&>/dev/null", "&>>/dev/null", "1>>/dev/null", "11>>/dev/null", "a1>/dev/null", "a1>&2",
+        "ls 2>/dev/nullx", "x>/dev/null;y", "1 > /dev/null", "1>/dev/null\n", "\n2>&1", "&&>/dev/null", "|&>/dev/null",
+        "1>&12>&1", "2>&1>&2>&3", "2>&1>&2>&-", ">>&1", "1>>&12", "12>&-a", "12>&--", "3>&3-", "&>&1", "&&1>&2", "1&>/dev/null",
+        "0>/dev/null", "00>>&0", ">>>/dev/null", "2>>/dev/null 3>&-", "/dev/null>/dev/null", "2>&1;1>&2", "a 2>&1|b",
+    )
+    PIPES = (
+        "", "|", "||", "|&", "a | python", "a |python3", "a |& python", "a | env X=1 python", "a | sudo python",
+        "a | sudo -u x python", "a | /usr/bin/python3.11", "a | python-x", "a | pythonic", "a | python_x", "| python",
+        "a | FOO=1 BAR=2 python", "a | env", "a | env python", "a | exec command nohup sudo python", "a|b|python",
+        "x | pypy3", "x | PYTHON", "x | Env X= PyPy", "a | ./bin/python", "a | foo/python", "a | foo/pythonx",
+        "a | foo/python-3", "a |  \t python", "a |\npython", "a |\n\npython", "a | X=1\npython", "a | env\npython",
+        "a | X=1 a | python", "||python", "| |python", "|& & python", "|&python", "| &python", "| a=b", "| a= python",
+        "| a=b=c python", "| =x python", "| a=b/python", "| env/python", "| env /python", "| env x/python3", "| x/y/python",
+        "| /python", "| python3.9.1", "| python.exe", "| pythonx3", "| env=1 python", "| EXEC python", "| sudo", "| python | python",
+        "|" * 5, "|&" * 5 + " python", "| " * 5 + "python", "| env " * 5 + "python", "| a=1 " * 5, "| a=1 " * 5 + "python",
+        "| a=b\tpython\t", "| a=b  ", "| a=b\n", "| python\n", "x\n| python", "| 'python'", "| \"python\"", "| \\python",
+    )
+
+    def assert_same_redirects(self, text):
+        old = [m.span() for m in self.OLD_NO_FILE_REDIRECT.finditer(text)]
+        new = [m.span() for m in autopilot_guard._NO_FILE_REDIRECT.finditer(text)]
+        self.assertEqual(new, old, repr(text))
+        self.assertEqual(autopilot_guard._NO_FILE_REDIRECT.sub(" ", text), self.OLD_NO_FILE_REDIRECT.sub(" ", text), repr(text))
+
+    def assert_same_pipes(self, text):
+        self.assertEqual(autopilot_guard._pipes_into_python(text), bool(self.OLD_PIPE_INTO_PY.search(text)), repr(text))
+
+    def test_the_redirect_pattern_matches_what_the_old_one_matched(self):
+        for text in self.REDIRECTS:
+            with self.subTest(text=text):
+                self.assert_same_redirects(text)
+
+    def test_the_redirect_pattern_matches_what_the_old_one_matched_on_random_input(self):
+        pieces = ["1", "2", "12", "0", ">", ">>", "&", "&>", ">&", "-", "x", " ", "\n", ";", "|", "(", ")", "<",
+                  "/dev/null", "/dev/nul", "nul", "NUL", "a", "_", "\t"]
+        rng = random.Random(20260511)
+        for _ in range(6000):
+            text = "".join(rng.choice(pieces) for _ in range(rng.randint(0, 12)))
+            self.assert_same_redirects(text)
+
+    def test_the_pipe_test_matches_what_the_old_one_matched(self):
+        for text in self.PIPES:
+            with self.subTest(text=text):
+                self.assert_same_pipes(text)
+
+    def test_the_pipe_test_matches_what_the_old_one_matched_on_random_input(self):
+        pieces = ["|", "|&", "&", " ", " ", "\n", "\t", "python", "python3.9", "PyPy", "pypy3", "env", "exec", "command",
+                  "sudo", "nohup", "X=1", "a=", "=", "/", "bin/", "-", "_", "x", "3", ".", "sudo -u", "'", "\\"]
+        rng = random.Random(20260512)
+        for _ in range(6000):
+            text = "".join(rng.choice(pieces) for _ in range(rng.randint(0, 14)))
+            self.assert_same_pipes(text)
+
+    def test_the_redirect_pattern_matches_what_the_old_one_matched_on_digit_runs(self):
+        for text in ("1" * 20, "12>", "a1>&2", "1>>&12>&-"):
+            self.assert_same_redirects(text)
+
+    def timed(self, call, *args):
+        started = time.monotonic()
+        result = call(*args)
+        return result, time.monotonic() - started
+
+    def test_runs_of_digits_and_pipes_are_fast(self):
+        size = 200000
+        redirect = autopilot_guard._NO_FILE_REDIRECT.sub
+        pipes = autopilot_guard._pipes_into_python
+        cases = {
+            "digits": lambda: redirect("", "1" * size),
+            "digits then >": lambda: redirect("", "1" * size + ">"),
+            "digits and > repeated": lambda: redirect("", "1>" * size),
+            "digits then >&": lambda: redirect("", "1" * size + ">&"),
+            "ampersands": lambda: redirect("", "&" * size),
+            "only pipes": lambda: pipes("|" * size),
+            "pipes and spaces": lambda: pipes("| " * size),
+            "pipes then python": lambda: pipes("|" * size + " python"),
+            "one long word of pipes then python": lambda: pipes("a|" * size + "python"),
+            "assignments": lambda: pipes("|" + " x=y" * size),
+            "assignments then python": lambda: pipes("|" + " x=y" * size + " python"),
+            "env words": lambda: pipes("| " + "env " * size),
+            "env words then python": lambda: pipes("| " + "env " * size + "python"),
+            "pipes into assignment words": lambda: pipes("| x=y " * size + "python"),
+            "long word with a python tail": lambda: pipes("|" + "a" * size + "/python"),
+            "slashes": lambda: pipes("|" + "/" * size + "python"),
+        }
+        for name, call in cases.items():
+            with self.subTest(case=name):
+                _result, took = self.timed(call)
+                self.assertLess(took, 2.0)
+
+    def test_the_fast_forms_still_answer_correctly_at_that_size(self):
+        size = 100000
+        self.assertTrue(autopilot_guard._pipes_into_python("a|" * size + "python"))
+        self.assertFalse(autopilot_guard._pipes_into_python("|" * size))
+        self.assertTrue(autopilot_guard._pipes_into_python("| x=y " * size + "python"))
+        self.assertFalse(autopilot_guard._pipes_into_python("| x=y " * size + "ls"))
+        # The descriptor digits belong to the redirection that follows them, so all of it goes.
+        self.assertEqual(autopilot_guard._NO_FILE_REDIRECT.sub("", "1" * size + ">&2"), "")
+        self.assertEqual(autopilot_guard._NO_FILE_REDIRECT.sub("", "x" + "1" * size + ">&2"), "x")
+
+
+@requires_bash()
+class GuardFixtureCase(HookCase):
+    """Fixture copies of the hooks and the guard under the test's temp directory, and a driver that runs ``main``."""
+
+    GUARD = "pre-tool-use/05b-autopilot-guard.sh"
+    REAL = REPO_ROOT / "scripts" / "lib" / "autopilot_guard.py"
+    BUSY = '''
+_real_pre_tool = pre_tool
+
+
+def pre_tool(root, payload):
+    import time
+    until = time.monotonic() + 60
+    while time.monotonic() < until:
+        pass
+    return _real_pre_tool(root, payload)
+'''
+    #: A pattern that backtracks for hours and never lets go of the interpreter.
+    STUCK_IN_RE = '''
+_real_pre_tool = pre_tool
+
+
+def pre_tool(root, payload):
+    import re as _re
+    _re.match(r"(a+)+$", "a" * 80 + "b")
+    return _real_pre_tool(root, payload)
+'''
+    SLOW_THEN_JUDGE = '''
+_real_pre_tool = pre_tool
+
+
+def pre_tool(root, payload):
+    import time
+    time.sleep(1.2)
+    return _real_pre_tool(root, payload)
+'''
+    SLOW_STOP = '''
+_real_stop = stop
+
+
+def stop(root, payload):
+    import time
+    time.sleep(0.8)
+    return _real_stop(root, payload)
+'''
+    CRASHES = '\nraise ImportError("the guard cannot load")\n'
+    NO_REFUSAL_TEXT = '\ndef _timed_out(root):\n    return 0\n'
+
+    def fixture(self, append="", budget=None):
+        """A copy of the hooks and the guard under this test's temp directory, with ``append`` added to the guard."""
+        base = self.tmp / "fixture-{}".format(len(list(self.tmp.glob("fixture-*"))))
+        (base / "scripts" / "lib").mkdir(parents=True)
+        shutil.copytree(HOOKS, base / "scripts" / "hooks", ignore=shutil.ignore_patterns("__pycache__"))
+        # Everything else the hooks reach from scripts/ is the real thing, linked in; only the guard is a copy.
+        for entry in (REPO_ROOT / "scripts" / "lib").iterdir():
+            if entry.name not in ("autopilot_guard.py", "__pycache__"):
+                (base / "scripts" / "lib" / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
+        for entry in (REPO_ROOT / "scripts").iterdir():
+            if entry.name not in ("hooks", "lib") and not (base / "scripts" / entry.name).exists():
+                (base / "scripts" / entry.name).symlink_to(entry, target_is_directory=entry.is_dir())
+        source = self.REAL.read_text(encoding="utf-8")
+        if budget is not None:
+            changed = source.replace("PRE_TOOL_BUDGET = 5.0", "PRE_TOOL_BUDGET = {!r}".format(budget))
+            self.assertNotEqual(changed, source, "the budget constant is no longer `PRE_TOOL_BUDGET = 5.0`")
+            source = changed
+        # The edit goes before the `__main__` block, which runs `main` as soon as it is reached.
+        entry = '\nif __name__ == "__main__":'
+        self.assertEqual(source.count(entry), 1)
+        head, tail = source.split(entry)
+        (base / "scripts" / "lib" / "autopilot_guard.py").write_text(head + append + entry + tail, encoding="utf-8")
+        return base
+
+    def direct(self, base, budget, payload=None, settle=0.0, mode="pre-tool", root=None, raw=None, before=""):
+        """Run the fixture guard's ``main`` in its own process with ``budget``; ``settle`` keeps it alive afterwards.
+
+        ``raw`` is the text sent on stdin instead of ``payload``; ``before`` is code run in the driver, with the guard
+        module bound to ``g``, before ``main`` (a stream's encoding, a stand-in for ``pre_tool``)."""
+        driver = self.tmp / "driver.py"
+        driver.write_text(
+            "import sys, time\nsys.path.insert(0, {lib!r})\nimport autopilot_guard as g\n{before}\n"
+            "status = g.main(['g', {mode!r}, {root!r}], budget={budget!r})\n"
+            "time.sleep({settle!r})\nsys.stdout.write('after\\n')\nsys.stdout.flush()\nsys.exit(status)\n".format(
+                lib=str(base / "scripts" / "lib"), mode=mode, root=str(root or self.root), budget=budget, settle=settle,
+                before=before),
+            encoding="utf-8")
+        started = time.monotonic()
+        text = raw if raw is not None else json.dumps(payload or _bash("claude", "ls"))
+        result = subprocess.run([sys.executable, "-I", str(driver)], input=text, capture_output=True, text=True, timeout=60)
+        return result, time.monotonic() - started
+
+    def assert_no_dump(self, *streams):
+        for text in streams:
+            for marker in ("Timeout (", "most recent call", "Thread 0x", "File \""):
+                self.assertNotIn(marker, text)
+
+
+class GuardBudgetTest(GuardFixtureCase):
+    """`pre-tool` has a time budget; past it the call is refused (05b) and the stack dump is never shown."""
+
+    def test_a_slow_judgement_ends_with_the_dump_on_stdout_and_no_refusal_text(self):
+        result, took = self.direct(self.fixture(self.BUSY), 0.3)
+        self.assertTrue(result.stdout.startswith("Timeout ("), result.stdout[:200])
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn("Refused", result.stdout)
+        self.assertNotIn("after", result.stdout)
+        self.assertLess(took, 20)
+
+    def test_a_judgement_stuck_inside_a_regular_expression_is_ended_too(self):
+        result, took = self.direct(self.fixture(self.STUCK_IN_RE), 0.3)
+        self.assertTrue(result.stdout.startswith("Timeout ("), result.stdout[:200])
+        self.assertEqual(result.returncode, 1)
+        self.assertLess(took, 20)
+
+    def test_a_judgement_inside_the_budget_is_never_cut_after_the_budget_has_passed(self):
+        result, _took = self.direct(self.fixture(), 0.6, settle=1.5)
+        self.assertEqual((result.returncode, result.stdout), (0, "after\n"))
+
+    def test_only_the_pre_tool_mode_has_a_budget(self):
+        result, _took = self.direct(self.fixture(self.SLOW_STOP), 0.2, mode="stop", payload={"session_id": "other"})
+        self.assertEqual((result.returncode, result.stdout), (0, "after\n"))
+
+    def test_the_timed_out_mode_prints_the_refusal_and_never_a_dump(self):
+        result, _took = self.direct(self.fixture(), 0.3, mode="timed-out", root="")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("could not be checked in time (the guard stopped after 5 seconds)", result.stdout)
+        self.assert_no_dump(result.stdout, result.stderr)
+
+    def test_through_the_hook_a_timeout_is_a_refusal_and_the_dump_is_never_shown(self):
+        self.started()
+        hooks = self.fixture(self.BUSY, budget=0.4) / "scripts" / "hooks"
+        for provider, shape in _shapes():
+            with self.subTest(shape=shape):
+                result = self.run_hook(self.GUARD, _shell(shape, PUSH), provider, hooks=hooks)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("could not be checked in time", result.stderr)
+                self.assertIn("(the guard stopped after 0.4 seconds)", result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assert_no_dump(result.stdout, result.stderr)
+
+    def test_through_the_hook_a_call_stuck_in_a_regular_expression_is_refused_too(self):
+        self.started()
+        hooks = self.fixture(self.STUCK_IN_RE, budget=0.4) / "scripts" / "hooks"
+        result = self.run_hook(self.GUARD, _shell("claude", PUSH), hooks=hooks)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("could not be checked in time", result.stderr)
+        self.assert_no_dump(result.stdout, result.stderr)
+
+    def test_a_timed_out_call_in_an_active_run_is_logged(self):
+        run = self.started()
+        hooks = self.fixture(self.BUSY, budget=0.4) / "scripts" / "hooks"
+        self.assertEqual(self.entries(run), [])
+        result = self.run_hook(self.GUARD, _shell("claude", PUSH), hooks=hooks)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        entries = self.entries(run)
+        self.assertEqual([e["kind"] for e in entries], ["blocked-tool"])
+        self.assertIn("git push", entries[0]["question"])
+
+    def test_a_timed_out_call_with_no_run_is_refused_and_logs_nothing(self):
+        hooks = self.fixture(self.BUSY, budget=0.4) / "scripts" / "hooks"
+        result = self.run_hook(self.GUARD, _shell("claude", "devteam autopilot arm"), hooks=hooks)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("could not be checked in time", result.stderr)
+        self.assert_no_dump(result.stdout, result.stderr)
+        self.assertFalse(list(autopilot.runs_dir(self.root).glob("*/decisions.jsonl")))
+
+    def test_a_guard_that_cannot_say_why_still_refuses_with_the_hooks_own_message(self):
+        self.started()
+        hooks = self.fixture(self.BUSY + self.NO_REFUSAL_TEXT, budget=0.4) / "scripts" / "hooks"
+        result = self.run_hook(self.GUARD, _shell("claude", PUSH), hooks=hooks)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("could not be checked in time", result.stderr)
+        self.assertNotIn("the guard stopped after", result.stderr)
+        self.assert_no_dump(result.stdout, result.stderr)
+
+    def test_a_guard_that_crashes_at_import_lets_the_call_through(self):
+        run = self.started()
+        hooks = self.fixture(self.CRASHES) / "scripts" / "hooks"
+        for provider, shape in _shapes():
+            with self.subTest(shape=shape):
+                result = self.run_hook(self.GUARD, _shell(shape, PUSH), provider, hooks=hooks)
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertEqual(self.entries(run), [])
+
+    def test_no_environment_variable_changes_the_budget(self):
+        self.started()
+        hooks = self.fixture(self.SLOW_THEN_JUDGE) / "scripts" / "hooks"
+        names = ("PRE_TOOL_BUDGET", "DEVTEAM_PRE_TOOL_BUDGET", "DEVTEAM_AUTOPILOT_BUDGET", "DEVTEAM_GUARD_BUDGET",
+                 "DEVTEAM_HOOK_TIMEOUT", "HOOK_TIMEOUT", "BUDGET", "PYTHONFAULTHANDLER", "DEVTEAM_UNATTENDED_RUN")
+        result = self.run_hook(self.GUARD, _shell("claude", PUSH), hooks=hooks, env={n: "0.05" for n in names})
+        # It took 1.2 s, far over the 0.05 the variables name, and was judged: the push is refused for what it is.
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertNotIn("could not be checked in time", result.stderr)
+        self.assertIn("[DEVTEAM:AUTOPILOT] Logged as D-", result.stderr)
+        source = self.REAL.read_text(encoding="utf-8")
+        for line in source.splitlines():
+            if "BUDGET" in line:
+                self.assertNotRegex(line, r"environ|getenv")
+
+    def test_the_default_budget_is_five_seconds(self):
+        self.assertEqual(autopilot_guard.PRE_TOOL_BUDGET, 5.0)
+        self.assertEqual(autopilot_guard.main.__defaults__, (autopilot_guard.PRE_TOOL_BUDGET,))
+
+
+class GuardPayloadTest(GuardFixtureCase):
+    """What the guard reads: bytes that are not UTF-8, the encoding of the python call, a refusal that cannot be
+    printed, and a payload nested too deeply to parse (refused in `pre-tool` only).
+
+    Already covered elsewhere and not repeated: a nested or non-UTF-8 hook CONFIG file is read without raising by
+    `WiringTest.test_an_unreadable_or_odd_hook_config_names_nothing_and_never_raises` (a different reader, the
+    wiring check); nothing before this class sent the guard a payload with such content.
+    """
+
+    # Deeper than any supported Python's JSON scanner accepts: 3.15 reads 100,000 levels, 3.9 stops at 1,000.
+    NESTED = '{"tool_name":"Bash","tool_input":{"command":"git push origin feat/overnight"},"x":' + "[" * 1000000 + "]" * 1000000 + "}"
+
+    def run_bytes(self, hooks, body, provider="claude", env=None):
+        environ = {k: v for k, v in os.environ.items()
+                   if k not in ("DEVTEAM_UNATTENDED_RUN", "DEVTEAM_PROVIDER", "DEVTEAM_HOOK_PAYLOAD", "CLAUDE_PROJECT_DIR")}
+        environ.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null", XDG_CONFIG_HOME=str(self.tmp / "xdg"))
+        environ.update(CASES[provider]["env"])
+        environ.update(env or {})
+        done = subprocess.run(["bash", str(Path(hooks) / self.GUARD)], input=body, capture_output=True, cwd=str(self.root),
+                              env=environ, timeout=120)
+        return done.returncode, done.stdout.decode("utf-8", "replace"), done.stderr.decode("utf-8", "replace")
+
+    def with_bad_bytes(self, payload):
+        """The payload as JSON text with a value that is not UTF-8 (a latin-1 é and a stray 0xff) added to it."""
+        return json.dumps(payload)[:-1].encode("utf-8") + b',"note":"caf\xe9 \xff"}'
+
+    def test_a_payload_with_bytes_that_are_not_utf8_is_still_judged(self):
+        self.started()
+        for provider, shape in _shapes():
+            with self.subTest(shape=shape):
+                code, out, err = self.run_bytes(HOOKS, self.with_bad_bytes(_shell(shape, PUSH)), provider)
+                self.assertEqual(code, 2, err)
+                self.assertIn("[DEVTEAM:AUTOPILOT]", err)
+                code, out, err = self.run_bytes(HOOKS, self.with_bad_bytes(_shell(shape, "git status")), provider)
+                self.assertEqual((code, out, err), (0, "", ""))
+
+    def test_bytes_that_are_not_utf8_inside_the_command_itself_are_judged_too(self):
+        self.started()
+        body = json.dumps(_shell("claude", "git push origin feat/XX")).encode("utf-8").replace(b"XX", b"\xff\xfe")
+        code, _out, err = self.run_bytes(HOOKS, body)
+        self.assertEqual(code, 2, err)
+
+    def test_the_guard_reads_stdin_as_utf8_whatever_the_locale(self):
+        self.started()
+        for env in ({"LC_ALL": "C"}, {"LC_ALL": "C", "LANG": "C"}, {"LC_ALL": "POSIX"}):
+            with self.subTest(env=env):
+                code, _out, err = self.run_bytes(HOOKS, json.dumps(_shell("claude", "git push origin feat/caf\u00e9")).encode("utf-8"), env=env)
+                self.assertEqual(code, 2, err)
+
+    def test_both_python_calls_that_read_a_payload_ask_for_utf8(self):
+        # `-I` ignores PYTHONUTF8 and a legacy code page (Windows cp1252) would read a payload with a character it
+        # cannot decode as empty, so the flag is on the call itself.
+        for script, call in (("lib/autopilot.sh", 'python3 -I -X utf8 "$AP_GUARD"'),
+                             ("pre-tool-use/05-readonly-docs-guard.sh", 'python3 -I -X utf8 -c "$GUARD_PY"')):
+            with self.subTest(script=script):
+                text = (HOOKS / script).read_text(encoding="utf-8")
+                self.assertIn(call, text)
+                self.assertNotRegex(text, r"python3 -I (?!-X utf8)")
+
+    def test_a_refusal_the_output_encoding_cannot_print_is_still_printed(self):
+        before = ("g.pre_tool = lambda root, payload: '[DEVTEAM:AUTOPILOT] Refused: caf\\u00e9 \\udcff'\n"
+                  "sys.stdout.reconfigure(encoding='ascii', errors='strict')")
+        result, _took = self.direct(self.fixture(), 5.0, before=before)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[DEVTEAM:AUTOPILOT] Refused: caf", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertTrue(result.stdout.endswith("after\n"), result.stdout)
+
+    def test_a_payload_nested_too_deeply_is_refused_in_pre_tool(self):
+        result, _took = self.direct(self.fixture(), 5.0, raw=self.NESTED)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, autopilot_guard.UNREADABLE_REASON + "\nafter\n")
+
+    def test_a_payload_nested_too_deeply_is_refused_only_in_pre_tool(self):
+        base = self.fixture()
+        for mode, code in (("permission", 0), ("stop", 0), ("prime", 0), ("active", 1)):
+            with self.subTest(mode=mode):
+                result, _took = self.direct(base, 5.0, raw=self.NESTED, mode=mode)
+                self.assertEqual((result.returncode, result.stdout), (code, "after\n"), result.stderr)
+
+    def test_through_the_hook_a_payload_nested_too_deeply_is_refused(self):
+        self.started()
+        # One provider shape: the payload is two megabytes and the refusal does not depend on whose shape it is.
+        code, out, err = self.run_bytes(HOOKS, self.NESTED.encode("utf-8"))
+        self.assertEqual(code, 2, err)
+        self.assertIn("nest too deeply", err)
+        self.assertEqual(out, "")
+
+
+class IsCliTest(unittest.TestCase):
+    """`_is_cli` and `_realpath` survive a path that no filesystem call accepts (NUL, a lone surrogate)."""
+
+    BAD_WORDS = ("a\x00/devteam", "\x00devteam", "/x/\x00/devteam", "\udcff/devteam", "dir\ud800/devteam", "./\udfff/devteam")
+
+    def test_a_word_with_a_nul_or_a_lone_surrogate_is_not_the_cli(self):
+        for word in self.BAD_WORDS:
+            for cwd in (None, "/tmp", "/tmp/\x00x", "\udcff"):
+                with self.subTest(word=word, cwd=cwd):
+                    self.assertIs(autopilot_guard._is_cli(word, cwd), False)
+
+    def test_the_plain_word_is_still_the_cli_and_another_word_is_not(self):
+        self.assertTrue(autopilot_guard._is_cli("devteam", None))
+        self.assertFalse(autopilot_guard._is_cli("ls", "/tmp"))
+        self.assertFalse(autopilot_guard._is_cli("/nowhere/devteam", "/tmp"))
+
+    def test_the_real_path_of_such_a_path_never_raises_and_keeps_its_last_name(self):
+        # Which Python raises differs (a NUL on all, a lone surrogate from 3.13 on); where it does not, the path
+        # is resolved as usual, so only "no exception, same final name, absolute" holds everywhere.
+        for path in ("a\x00b", "/x/\x00/y", "\udcff", "/tmp/\ud800"):
+            with self.subTest(path=path):
+                resolved = autopilot_guard._realpath(path)
+                self.assertTrue(os.path.isabs(resolved))
+                self.assertEqual(os.path.basename(resolved), os.path.basename(path))
+        self.assertEqual(autopilot_guard._realpath("a\x00b"), os.path.abspath("a\x00b"))
+
+    def test_a_ordinary_path_is_resolved_as_before(self):
+        self.assertEqual(autopilot_guard._realpath("/tmp/.."), os.path.realpath("/tmp/.."))
+
+    def test_resolves_tells_a_path_realpath_raises_on_from_one_it_does_not(self):
+        from unittest import mock
+
+        with mock.patch.object(os.path, "realpath", side_effect=ValueError("embedded null byte")):
+            self.assertFalse(autopilot_guard._resolves("a"))
+        self.assertTrue(autopilot_guard._resolves("/tmp/.."))
+
+
+class UnresolvablePathTest(unittest.TestCase):
+    """A path `realpath` cannot resolve never turns a refusal into an allowance: it may run through a link."""
+
+    def setUp(self):
+        import tempfile
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="devteam-unresolvable-")).resolve()
+        self.addCleanup(shutil.rmtree, str(self.tmp), ignore_errors=True)
+        self.wt = self.tmp / "wt"
+        self.outside = self.tmp / "outside"
+        (self.outside / "victim").mkdir(parents=True)
+        self.wt.mkdir()
+        os.symlink(str(self.outside), str(self.wt / "link"))
+        self.ctx = {"worktrees": [str(self.wt)], "cwd": str(self.wt)}
+
+    def raising(self):
+        """`os.path.realpath` as a Python that raises on a lone surrogate or a NUL, whatever the running one does."""
+        from unittest import mock
+
+        real = os.path.realpath
+
+        def fake(path, *args, **kwargs):
+            if "\ud800" in str(path) or "\x00" in str(path):
+                raise ValueError("embedded null byte")
+            return real(path, *args, **kwargs)
+
+        return mock.patch.object(os.path, "realpath", fake)
+
+    def test_a_recursive_delete_of_such_a_target_is_refused(self):
+        with self.raising():
+            self.assertIsNotNone(autopilot_guard._destructive("rm -rf link/x\ud800", self.ctx))
+            self.assertIsNotNone(autopilot_guard._destructive("rm -rf build/\x00", self.ctx))
+            self.assertIsNone(autopilot_guard._destructive("rm -rf build", self.ctx))
+
+    def test_the_real_input_through_a_link_out_of_the_worktree_is_refused(self):
+        command = "rm -rf link/{victim,\ud800}"
+        run = {"worktree": str(self.wt)}
+        with self.raising():
+            self.assertIsNotNone(autopilot_guard.classify(command, run, cwd=str(self.wt)))
+        self.assertIsNotNone(autopilot_guard.classify(command, run, cwd=str(self.wt)))
+        self.assertTrue((self.outside / "victim").is_dir())
+
+    def test_such_a_path_is_a_git_internal_one(self):
+        with self.raising():
+            self.assertTrue(autopilot_guard._git_internal("link/x\ud800", [], cwd=str(self.wt)))
+            self.assertFalse(autopilot_guard._git_internal("src/a.txt", [], cwd=str(self.wt)))
+
+    def test_such_a_path_is_a_record_path(self):
+        from unittest import mock
+
+        runs = self.tmp / "autopilot-runs"
+        with self.raising(), mock.patch.object(autopilot_guard.autopilot, "runs_dir", return_value=runs):
+            self.assertTrue(autopilot_guard._record_path("x\ud800", str(self.tmp), str(self.wt)))
+            self.assertFalse(autopilot_guard._record_path("src/a.txt", str(self.tmp), str(self.wt)))
+
+    def test_the_always_on_rules_still_judge_a_command_that_carries_such_a_path(self):
+        command = "devteam autopilot arm; rm -rf link/\ud800"
+        with self.raising():
+            self.assertIsNotNone(autopilot_guard.always_on("shell", _bash("claude", command)))
 
 
 if __name__ == "__main__":

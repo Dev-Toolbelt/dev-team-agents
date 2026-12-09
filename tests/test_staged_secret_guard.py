@@ -11,11 +11,13 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 from devteam_support import REPO_ROOT, requires_bash
 from devteam.providers import ALL_PROVIDERS
+from test_hook_dispatchers import LONG_PADS
 
 GUARD = REPO_ROOT / "scripts" / "hooks" / "pre-tool-use" / "03b-staged-secret-guard.sh"
 SECRET = "FAKE-SECRET-VALUE-NEVER-PRINTED"
@@ -161,6 +163,63 @@ class StagedSecretGuardTest(unittest.TestCase):
                 result = self.run_guard(provider, "git commit -m ok", mode="leak")
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout, "")
+
+    def test_a_long_commit_command_is_refused_like_its_short_form(self):
+        self.install_shim()
+        for provider in SHAPES:
+            short = self.run_guard(provider, "git commit -m ok", mode="leak")
+            self.assertEqual(short.returncode, 2, short.stderr)
+            for name, pad in LONG_PADS.items():
+                with self.subTest(provider=provider, pad=name):
+                    result = self.run_guard(provider, pad("git commit -m ok"), mode="leak")
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("config/app.py:7", result.stderr)
+                    self.assertNotIn(SECRET, result.stderr + result.stdout)
+                    self.assertEqual(result.stdout, "")
+
+    def test_a_long_command_that_is_not_a_commit_passes_without_a_scan(self):
+        self.install_shim()
+        for provider in SHAPES:
+            for name, pad in LONG_PADS.items():
+                # The word is there, so the hot path does not stop it; the command is still not a commit.
+                for command in ("ls", "echo 'remember to commit'", "git log --grep commit"):
+                    with self.subTest(provider=provider, pad=name, command=command):
+                        result = self.run_guard(provider, pad(command), mode="leak")
+                        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+        self.assertEqual(self.calls(), [])
+
+    # Shapes that broke the former bash rewrites: segments of 990 characters, and lines of two, at 130,000 characters.
+    # The old code took 7.5 to 34 s; the new one about 1.3 s under load. 5 s is nearly four times that, so a runner
+    # twice as slow still meets it, and it is under the old code's best case.
+    COST_LIMIT_SECONDS = 5.0
+    COST_SHAPES = {
+        "990-character segments": lambda tail: ("echo " + "x" * 984 + "; ") * 132 + tail,
+        "990-character lines": lambda tail: ("echo " + "x" * 984 + "\n") * 132 + tail,
+        "two-character lines": lambda tail: "a\n" * 65000 + tail,
+        "two-character segments": lambda tail: "a;" * 65000 + tail,
+    }
+
+    def test_a_commit_at_the_end_of_a_very_long_command_is_scanned_in_time(self):
+        self.install_shim()
+        for name, shape in self.COST_SHAPES.items():
+            for mode, code in (("leak", 2), ("clean", 0)):
+                with self.subTest(shape=name, scan=mode):
+                    started = time.monotonic()
+                    result = self.run_guard("claude", shape("git commit -m ok"), mode=mode)
+                    took = time.monotonic() - started
+                    self.assertEqual(result.returncode, code, result.stderr[-300:])
+                    self.assertLess(took, self.COST_LIMIT_SECONDS)
+
+    def test_a_very_long_command_that_only_mentions_commit_passes_in_time(self):
+        self.install_shim()
+        for name, shape in self.COST_SHAPES.items():
+            with self.subTest(shape=name):
+                started = time.monotonic()
+                result = self.run_guard("claude", shape("echo commit"), mode="leak")
+                took = time.monotonic() - started
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+                self.assertLess(took, self.COST_LIMIT_SECONDS)
+        self.assertEqual(self.calls(), [])
 
     def test_a_non_shell_tool_is_ignored(self):
         self.install_shim()
