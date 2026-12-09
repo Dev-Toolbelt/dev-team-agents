@@ -31,10 +31,10 @@ PROTOTYPE_PATH_RE = re.compile(r"prototypes/([A-Za-z0-9][A-Za-z0-9_-]*)/(\d{4}-\
 STATE_SLUG_RE = re.compile(r"[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*")
 FILE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 
-SCREEN_HEAD_RE = re.compile(r"^##[ \t]+Screen:[ \t]*(.*?)[ \t]*$", re.M)
+SCREEN_HEAD_RE = re.compile(r"^##[ \t]+Screen:(.*)$", re.M)
 SCREEN_END_RE = re.compile(r"^(?:#{1,2}[ \t]|###[ \t]+Amendment Log\b)", re.M | re.I)
 SCREEN_ID_LINE_RE = re.compile(r"^\*\*Screen ID:\*\*[ \t]*`?([^`\s]*)`?[ \t]*$", re.M)
-PROTOTYPE_LINE_RE = re.compile(r"^\*\*Prototype:\*\*[ \t]*`?([^`\n]*)`?[ \t]*$", re.M)
+PROTOTYPE_LINE_RE = re.compile(r"^\*\*Prototype:\*\*(.*)$", re.M)
 GAPS_HEAD_RE = re.compile(r"^##[ \t]+Gaps[ \t]*$", re.M | re.I)
 INVENTORY_HEAD_RE = re.compile(r"^##[ \t]+Screen Inventory[ \t]*$", re.M | re.I)
 
@@ -285,13 +285,14 @@ def screen_sections(text):
         end = line_of(stop) - 1 if nxt else len(lines)
         while end > start and not lines[end - 1].strip():
             end -= 1
+        name = head.group(1).strip()
         body = masked[head.end():stop]
         ident = SCREEN_ID_LINE_RE.search(body)
         value = ident.group(1) if ident else ""
         found.append({
-            "name": head.group(1),
+            "name": name,
             "id": value if SCREEN_ID_RE.fullmatch(value) else None,
-            "heading": "## Screen: {}".format(head.group(1)),
+            "heading": "## Screen: {}".format(name),
             "start": start,
             "end": end,
             "body": body,
@@ -322,7 +323,7 @@ def screen_prototype_file(body):
     line = PROTOTYPE_LINE_RE.search(body)
     if not line:
         return None
-    path = line.group(1).split("?", 1)[0].strip()
+    path = line.group(1).strip(" \t`").split("?", 1)[0].strip()
     name = path.rsplit("/", 1)[-1]
     if not FILE_RE.fullmatch(name) or ".." in name or "." not in name:
         return None
@@ -401,8 +402,8 @@ def parse_task_screens(raw):
     if raw is None:
         return None, None, []
     text = raw.strip()
-    none = re.match(r"^\W*none\b[\s—–:-]*(.*)$", text, re.I)
-    if none:
+    none = re.match(r"^\W*none(?:$|\s+|\s*[—–:])[\s—–:-]*(.*)$", text, re.I)
+    if none and "/" not in none.group(1):
         return [], none.group(1).strip() or "(no reason given)", []
     ids, invalid = [], []
     for token in text.split(","):

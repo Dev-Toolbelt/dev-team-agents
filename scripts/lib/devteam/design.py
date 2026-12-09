@@ -77,7 +77,7 @@ def _states(root, screens_dir, feature, screen, body, pin, folder, problems):
             "state": flows.CONTROL_RE.sub("?", state),
             "png": _rel(root, png) if png else None,
             "png_exists": bool(png and flows.contained(root, png)),
-            "status": status.lower(),
+            "status": flows.CONTROL_RE.sub("?", status).lower(),
             "prototype_url": url,
         })
     return states
@@ -148,7 +148,7 @@ def slice_task(root, task_id):
     result["flow"] = result["flow"] or next((f["path"] for f in cache.values() if f), None)
     result["pin"] = result["pin"] or next((f["pin"] for f in cache.values() if f and f["pin"]), None)
     result["gaps"] = [
-        {"id": g["id"], "gap": flows.CONTROL_RE.sub("?", g["gap"])[:200], "status": g["status"], "screens": g["screens"]}
+        {"id": g["id"], "gap": flows.CONTROL_RE.sub("?", g["gap"])[:200], "status": flows.CONTROL_RE.sub("?", g["status"]), "screens": g["screens"]}
         for g in flows.open_gaps_for(flows.read_screen_map(root), ids)
     ]
     return result

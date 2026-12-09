@@ -13,12 +13,13 @@ from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
 
 from devteam import bind, providers, versions
 
-#: Where each provider's project tree carries the shipped skills. Claude is the identity
-#: case: its skills come straight from the vendored framework tree.
+#: Where each provider's project tree carries the doc-flow skill, as that provider reads it:
+#: Claude gets one link per skill under `.claude/skills/`; opencode and Codex get the whole
+#: skills tree linked under `<provider>/skills/dev-team-agents/`.
 SKILL_ROOTS = {
-    "claude": ".dev-team-agents/skills",
-    "opencode": ".dev-team-agents/skills",
-    "codex": ".dev-team-agents/skills",
+    "claude": ".claude/skills/doc-flow/SKILL.md",
+    "opencode": ".opencode/skills/dev-team-agents/shared/doc-flow/SKILL.md",
+    "codex": ".codex/skills/dev-team-agents/shared/doc-flow/SKILL.md",
 }
 
 #: Tools each provider's installer needs; a missing one skips that provider.
@@ -50,10 +51,13 @@ class DesignArtifactsParityTest(StoreTestCase):
 
     def test_each_provider_receives_the_design_flow_artifacts(self):
         for provider in providers.ALL_PROVIDERS:
-            missing = [t for t in TOOLS[provider] if shutil.which(t) is None]
-            if missing:
-                continue
             with self.subTest(provider=provider):
+                missing = [t for t in TOOLS[provider] if shutil.which(t) is None]
+                if missing:
+                    message = "{} needs {}".format(provider, ", ".join(missing))
+                    if os.environ.get("CI"):
+                        self.fail(message)
+                    self.skipTest(message)
                 root = self.new_project("design-" + provider)
                 bind.bind(root, provider_names=[provider], mode="vendored")
                 dta = root / ".dev-team-agents"
@@ -61,7 +65,7 @@ class DesignArtifactsParityTest(StoreTestCase):
                 templates = list(dta.rglob("screen-map-template.md"))
                 self.assertTrue(templates, "no screen-map template reached " + provider)
 
-                skill = root / SKILL_ROOTS[provider] / "shared" / "doc-flow" / "SKILL.md"
+                skill = root / SKILL_ROOTS[provider]
                 self.assertTrue(skill.is_file(), str(skill))
                 text = skill.read_text(encoding="utf-8")
                 for heading in HEADINGS:

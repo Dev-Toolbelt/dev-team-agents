@@ -553,6 +553,37 @@ class DesignFlowStandardTest(_SpecRepo):
 
 
 @requires_bash()
+class DesignParserTest(unittest.TestCase):
+    def setUp(self):
+        import design_flows
+        self.flows = design_flows
+
+    def test_none_prefixed_screen_id_is_an_id(self):
+        ids, reason, invalid = self.flows.parse_task_screens("none-feature/home")
+        self.assertIsNone(reason)
+        self.assertEqual(ids, ["none-feature/home"])
+        self.assertEqual(invalid, [])
+
+    def test_none_forms(self):
+        self.assertEqual(self.flows.parse_task_screens("none \u2014 not a UI task"), ([], "not a UI task", []))
+        self.assertEqual(self.flows.parse_task_screens("none"), ([], "(no reason given)", []))
+        self.assertEqual(self.flows.parse_task_screens("none: no UI"), ([], "no UI", []))
+
+    def test_heading_and_prototype_regexes_are_linear(self):
+        import time
+        blob = " " * 100000
+        start = time.monotonic()
+        self.flows.SCREEN_HEAD_RE.search("## Screen:" + blob + "x\n")
+        self.flows.PROTOTYPE_LINE_RE.search("**Prototype:**" + blob + "x\n")
+        self.assertLess(time.monotonic() - start, 1.0)
+
+    def test_normal_lines_still_parse(self):
+        head = self.flows.SCREEN_HEAD_RE.search("## Screen:   Home  \n")
+        self.assertEqual(head.group(1).strip(), "Home")
+        line = "**Prototype:** `docs/design/prototypes/p/app.html?screen=a`\n"
+        self.assertEqual(self.flows.screen_prototype_file(line), "app.html")
+
+
 class SpecLintHookTest(_SpecRepo):
     def run_hook(self, touched="docs/specs/checkout.md"):
         env = dict(
