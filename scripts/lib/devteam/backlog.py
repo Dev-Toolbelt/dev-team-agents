@@ -223,6 +223,9 @@ def parse(text):
                 "covers": re.findall(r"\bS\d+\b", fields.get("covers", "")),
                 # Read from the raw field, before any truncation: spec-lint checks each one exists.
                 "spec_refs": _SPEC_REF.findall(fields.get("spec", "")),
+                # The `**Screens**:` value as written, None when the field is absent; the gated design
+                # checks parse it (`scripts/lib/design_flows.py`, ADR-0097).
+                "screens": _safe(fields["screens"], 600) if "screens" in fields else None,
                 "depends_on": depends,
                 "external_note": note,
                 "status": _status(fields.get("status")),

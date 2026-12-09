@@ -30,6 +30,13 @@ repository (no `..`, no symlinked parent leading out) and is read with a 1 MiB c
   header names `State`, `Frame / PNG` and `Status` columns; every row needs Status `approved`
   and its `Frame / PNG` cell must name an existing `.png` inside the `design-screens` doc's
   `<feature>/` folder (a bare file name is read relative to that folder).
+  ADR-0097 adds, parsed by scripts/lib/design_flows.py: the task lists `**Screens**:` (`none — <reason>`
+  skips the design checks); with IDs, the state check covers only those screens, each ID must be a
+  `**Screen ID:**` in its feature's flow, the flow's frontmatter `prototype:` pin must name an existing
+  `design-prototypes` folder, and no open `G<n>` of the `design-map` doc may touch a listed screen.
+  WARN only, same gated layout: an `approved` frontend spec with no flow; `[DESIGN-DRIFT]` — a dated
+  `prototypes/<feature>/<date>` path in a writable owner doc that differs from that feature's pin; a
+  `design-prototypes` or `design-screens` folder with no `<feature>.md` spec.
 - Evals — a spec with `ai: true` in its frontmatter needs the `evals` doc to hold a
   `## <feature>` heading.
 """
@@ -39,6 +46,12 @@ import re
 import subprocess
 import sys
 
+from design_flows import (  # noqa: F401 — the readers moved to design_flows.py; re-exported for callers
+    CONTROL_RE, contained, contained_dir, inside, layout_dir, open_points, read, regular, repo_file, safe,
+    read_screen_map, screen_png, split_frontmatter, state_rows, strip_comments,
+)
+import design_flows
+
 STATUSES = ("draft", "approved", "implemented")
 LAYERS = ("backend", "frontend", "database", "mobile")
 SCENARIO_RE = re.compile(r"^\*\*Scenario\b(.*?)\*\*", re.M)
@@ -46,13 +59,6 @@ SCENARIO_ID_RE = re.compile(r"^(?:\s*\[[^\]]*\])?\s*(S\d+)\s*(?:\[[^\]]*\]\s*)?:
 TOKEN_RE = re.compile(r"\[spec:([A-Za-z0-9._-]+)#(S\d+)\]")
 TOKEN_GREP = r"\[spec:[A-Za-z0-9._-]+#S[0-9]+\]"
 PLACEHOLDER_REASONS = ("", "-", "tbd", "todo", "n/a", "[why]", "...", "…")
-CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
-
-
-def safe(value, limit=60):
-    """Repository text, quoted and stripped of control characters — the Stop hook
-    feeds the report back to the model, so it must never read as an instruction."""
-    return repr(CONTROL_RE.sub("?", str(value))[:limit])
 
 
 class Report:
@@ -69,67 +75,6 @@ class Report:
 
     def not_ready(self, task_id, reason):
         self.lines.append("[NOT-READY] {}: {}".format(CONTROL_RE.sub("?", str(task_id))[:20], reason))
-
-
-def regular(path):
-    """A regular file, not a symlink — a committed link could point outside the repository."""
-    return os.path.isfile(path) and not os.path.islink(path)
-
-
-def read(path):
-    """The file's text, or None when it cannot be read — one bad file never aborts the run.
-
-    The sprint reader's guarded read (ADR-0044): no symlink, a regular file, at most
-    ``MAX_FILE_BYTES`` (1 MiB), so a crafted document cannot make the lint slow or huge.
-    """
-    from devteam import backlog
-
-    return backlog.read_text(path)
-
-
-def inside(root, path):
-    """Whether ``path`` resolves inside ``root`` — a `..` in a sprint reference or a
-    symlinked parent folder (docs/specs -> /elsewhere) must never lead the lint out."""
-    real_root = os.path.realpath(root)
-    return os.path.realpath(path).startswith(real_root + os.sep)
-
-
-def repo_file(root, rel):
-    """``root/rel`` normalised, or None when it leaves the repository."""
-    path = os.path.normpath(os.path.join(root, *rel.split("/")))
-    return path if inside(root, path) else None
-
-
-def contained(root, path):
-    """A regular file (not a symlink) that resolves inside ``root``."""
-    return bool(path) and regular(path) and inside(root, path)
-
-
-def split_frontmatter(text):
-    body = re.sub(r"^\s*<!--.*?-->\s*", "", text, count=1, flags=re.S)
-    if not body.startswith("---\n"):
-        return None, text
-    end = body.find("\n---", 4)
-    if end == -1:
-        return None, text
-    fields, last = {}, None
-    for line in body[4:end].splitlines():
-        line = line.split("#", 1)[0].rstrip()
-        item = re.match(r"^\s+-\s+(.*)$", line) or re.match(r"^-\s+(.*)$", line)
-        if item and last is not None:
-            current = fields.get(last)
-            fields[last] = (current if isinstance(current, list) else []) + [item.group(1).strip().strip("'\"")]
-            continue
-        if ":" not in line:
-            continue
-        key, value = line.split(":", 1)
-        value = value.strip()
-        if value.startswith("[") and value.endswith("]"):
-            fields[key.strip()] = [v.strip().strip("'\"") for v in value[1:-1].split(",") if v.strip()]
-        else:
-            fields[key.strip()] = value.strip("'\"")
-        last = key.strip()
-    return fields, body[end + 4:]
 
 
 def spec_name(entry):
@@ -293,102 +238,6 @@ def check_tasks(report, root, specs):
                         safe(task["id"]), ident, ", ".join(safe(n + ".md") for n in linked)))
 
 
-OPEN_POINTS_HEAD_RE = re.compile(r"^#{2,3}[ \t]+Open Points[ \t]*$", re.M | re.I)
-STATES_HEAD_RE = re.compile(r"^#{2,3}[ \t]+States[ \t]*$", re.M | re.I)
-ANY_HEAD_RE = re.compile(r"^#{1,6}[ \t]", re.M)
-# Column 0 only: an indented sub-bullet details its parent point, it is not another one.
-LIST_ITEM_RE = re.compile(r"^[-*][ \t]+(.*)$")
-PNG_COLUMN = "frame / png"
-
-
-def sections(text, heading_re):
-    """The text under every heading ``heading_re`` matches, each up to the next heading."""
-    found = []
-    for head in heading_re.finditer(text):
-        # Searched from an offset, never on a slice: a copy per heading was quadratic.
-        nxt = ANY_HEAD_RE.search(text, head.end())
-        found.append(text[head.end(): nxt.start() if nxt else len(text)])
-    return found
-
-
-def strip_comments(text):
-    """``text`` without its `<!-- … -->` comments, in one linear pass.
-
-    An unclosed `<!--` keeps the rest of the text, as the regex it replaces did, but
-    without rescanning to the end once per unclosed opener.
-    """
-    out, pos = [], 0
-    while True:
-        start = text.find("<!--", pos)
-        if start == -1:
-            break
-        end = text.find("-->", start + 4)
-        if end == -1:
-            break
-        out.append(text[pos:start])
-        pos = end + 3
-    out.append(text[pos:])
-    return "".join(out)
-
-
-def open_points(text):
-    """The items under a contract's `### Open Points` heading; the single `- none` is zero."""
-    body = sections(strip_comments(text), OPEN_POINTS_HEAD_RE)
-    items = [m.group(1).strip() for line in (body[0] if body else "").splitlines()
-             for m in [LIST_ITEM_RE.match(line)] if m]
-    if len(items) == 1 and items[0].rstrip(".").strip().lower() == "none":
-        return []
-    return items
-
-
-def state_rows(text):
-    """``(rows, error)`` — each row a ``(state, png, status)`` from every `### States` table."""
-    bodies = sections(strip_comments(text), STATES_HEAD_RE)
-    if not bodies:
-        return None, "has no ### States table"
-    rows = []
-    for body in bodies:
-        header = None
-        for line in body.splitlines():
-            line = line.strip()
-            if not line.startswith("|"):
-                if header is not None:
-                    break
-                continue
-            cells = [c.strip().strip("`").strip() for c in line.strip("|").split("|")]
-            if header is None:
-                header = [c.lower() for c in cells]
-                if not {"state", PNG_COLUMN, "status"} <= set(header):
-                    return None, "has a ### States table without State, Frame / PNG and Status columns"
-                continue
-            if all(re.fullmatch(r":?-+:?", c) for c in cells if c):
-                continue
-            cell = dict(zip(header, cells))
-            rows.append((cell.get("state", ""), cell.get(PNG_COLUMN, ""), cell.get("status", "")))
-    if not rows:
-        return None, "has no rows in its ### States table"
-    return rows, None
-
-
-def screen_png(root, screens, feature, cell):
-    """The PNG a `Frame / PNG` cell names, when it is a .png inside ``<screens>/<feature>/``."""
-    if not screens or not cell.lower().endswith(".png") or CONTROL_RE.search(cell):
-        return None
-    folder = os.path.join(screens, feature)
-    path = os.path.normpath(os.path.join(folder if "/" not in cell else root, cell))
-    if not path.startswith(os.path.normpath(folder) + os.sep):
-        return None
-    return path
-
-
-def layout_dir(root, key):
-    """The map's directory for ``key`` under the project's layout, absolute, or None."""
-    import docs_root
-
-    rel = docs_root.doc_path(root, key)
-    return os.path.join(root, *rel.strip("/").split("/")) if rel else None
-
-
 def contracts_for(root, task, linked):
     """The task's contracts: the ones it links plus each linked spec's, in the `specs` doc."""
     paths = [repo_file(root, ref) for ref in task["spec_refs"] if ref.endswith("-contract.md")]
@@ -400,37 +249,109 @@ def contracts_for(root, task, linked):
     return [p for p in paths if contained(root, p)]
 
 
+def state_reasons(root, screens, feature, rows, label):
+    """Why the ``(state, png, status)`` rows of one flow or screen are not all approved with a PNG."""
+    reasons = []
+    for state, cell, status in rows:
+        png = screen_png(root, screens, feature, cell)
+        if status.lower() != "approved":
+            reasons.append("state {} of {} is not approved".format(safe(state), label))
+        elif png is None:
+            reasons.append("state {} of {} names no PNG inside the design-screens {}/ folder".format(
+                safe(state), label, safe(feature)))
+        elif not contained(root, png):
+            reasons.append("state {} of {} is approved but {} does not exist".format(
+                safe(state), label, safe(os.path.relpath(png, root), 200)))
+    return reasons
+
+
+def pin_reasons(root, protos, feature, text):
+    """Why a flow has no usable prototype pin: absent, malformed, or naming a folder that is not there."""
+    label = safe(feature)
+    pin = design_flows.flow_pin(text)
+    if pin is None:
+        return ["screen flow of {} has no prototype: pin (doc-flow § Canonical Version)".format(label)]
+    parts = design_flows.valid_pin(pin)
+    if parts is None:
+        return ["screen flow of {} has prototype: {}, which is not <feature>/<YYYY-MM-DD>".format(
+            label, safe(pin if isinstance(pin, str) else ", ".join(pin), 80))]
+    folder = os.path.join(protos, *parts) if protos else None
+    if not design_flows.contained_dir(root, folder):
+        return ["screen flow of {} pins {}, but the design-prototypes doc has no {} folder".format(
+            label, safe(pin), safe("/".join(parts)))]
+    return []
+
+
+def design_reasons(root, task, linked, specs):
+    """The design rows of the Definition of Ready (doc-flow § Definition of Ready, ADR-0097).
+
+    A task lists its screens in `**Screens**:`. Absent, the whole flow of each frontend spec it links is
+    checked as before and the missing field is reported; `none — <reason>` skips the design checks; IDs
+    restrict the state check to those screens and add the unknown-screen, pin and open-gap checks.
+    """
+    flows, screens, protos = (layout_dir(root, k) for k in ("design-flows", "design-screens", "design-prototypes"))
+    frontend = []
+    for name in linked:
+        touches = ((specs.get(name) or {}).get("fields") or {}).get("touches", [])
+        if isinstance(touches, list) and "frontend" in touches:
+            frontend.append(name)
+    ids, none_reason, invalid = design_flows.parse_task_screens(task.get("screens"))
+    if none_reason is not None:
+        return []
+    reasons = []
+    if frontend and task.get("screens") is None:
+        reasons.append("frontend task has no **Screens**: field (screen IDs, or 'none — <reason>')")
+    for token in invalid:
+        reasons.append("**Screens**: {} is not a <feature>/<screen> ID".format(safe(token, 80)))
+    listed = {}
+    for ident in ids or []:
+        listed.setdefault(design_flows.feature_of(ident), []).append(ident)
+    for feature in frontend + [f for f in listed if f not in frontend]:
+        label = safe(feature)
+        flow = os.path.join(flows, feature + ".md") if flows else None
+        text = read(flow) if contained(root, flow) else None
+        if text is None:
+            where = safe(os.path.relpath(flow, root), 200) if flow else "(no design-flows doc)"
+            reasons.append(("spec {} touches frontend but has no screen flow {}" if feature in frontend
+                            else "screens of {} are listed but there is no screen flow {}").format(label, where))
+            continue
+        reasons.extend(pin_reasons(root, protos, feature, text))
+        if feature not in listed:
+            if task.get("screens") is not None:
+                continue
+            rows, error = state_rows(text)
+            if error:
+                reasons.append("screen flow of {} {}".format(label, error))
+            reasons.extend(state_reasons(root, screens, feature, rows or [], label))
+            continue
+        by_id = {s["id"]: s for s in design_flows.screen_sections(text) if s["id"]}
+        for ident in listed[feature]:
+            section = by_id.get(ident)
+            if section is None:
+                reasons.append("screen {} is not a **Screen ID:** in the flow of {}".format(safe(ident), label))
+                continue
+            rows, error = state_rows(section["body"])
+            if error:
+                reasons.append("screen {} {}".format(safe(ident), error))
+            reasons.extend(state_reasons(root, screens, feature, rows or [], "screen " + safe(ident)))
+    gap_map = read_screen_map(root)
+    for gap in design_flows.open_gaps_for(gap_map, ids or []):
+        reasons.append("open gap {} in the design-map touches {}".format(
+            CONTROL_RE.sub("?", gap["id"])[:20], ", ".join(safe(s) for s in gap["screens"])))
+    return reasons
+
+
 def ready_reasons(root, task, linked, specs):
     reasons = []
     for path in contracts_for(root, task, linked):
         count = len(open_points(read(path) or ""))
         if count:
             reasons.append("contract {} has {} open point(s)".format(safe(os.path.relpath(path, root), 200), count))
-    flows, screens, evals = (layout_dir(root, k) for k in ("design-flows", "design-screens", "evals"))
+    evals = layout_dir(root, "evals")
+    reasons.extend(design_reasons(root, task, linked, specs))
     for name in linked:
         fields = (specs.get(name) or {}).get("fields") or {}
-        touches = fields.get("touches", [])
         label = safe(name)
-        if isinstance(touches, list) and "frontend" in touches:
-            flow = os.path.join(flows, name + ".md") if flows else None
-            text = read(flow) if contained(root, flow) else None
-            if text is None:
-                reasons.append("spec {} touches frontend but has no screen flow {}".format(
-                    label, safe(os.path.relpath(flow, root), 200) if flow else "(no design-flows doc)"))
-            else:
-                rows, error = state_rows(text)
-                if error:
-                    reasons.append("screen flow of {} {}".format(label, error))
-                for state, cell, status in rows or []:
-                    png = screen_png(root, screens, name, cell)
-                    if status.lower() != "approved":
-                        reasons.append("state {} of {} is not approved".format(safe(state), label))
-                    elif png is None:
-                        reasons.append("state {} of {} names no PNG inside the design-screens {}/ folder".format(
-                            safe(state), label, label))
-                    elif not contained(root, png):
-                        reasons.append("state {} of {} is approved but {} does not exist".format(
-                            safe(state), label, safe(os.path.relpath(png, root), 200)))
         if str(fields.get("ai", "")).lower() == "true":
             text = read(evals) if contained(root, evals) else None
             heading = re.compile(r"^##[ \t]+" + re.escape(name) + r"[ \t]*$", re.M)
@@ -457,6 +378,85 @@ def check_ready(report, root, specs):
                       if not r.endswith("-contract.md") and contained(root, repo_file(root, r))]
             for reason in ready_reasons(root, task, linked, specs):
                 report.not_ready(task["id"], reason)
+
+
+MAX_DRIFT_FILES = 5000
+
+
+def flow_pins(root, flows):
+    """``{feature: (pin, date)}`` for every flow file whose `prototype:` pin is well formed."""
+    pins = {}
+    if not design_flows.contained_dir(root, flows):
+        return pins
+    for name in sorted(os.listdir(flows)):
+        path = os.path.join(flows, name)
+        if not name.endswith(".md") or not contained(root, path):
+            continue
+        parts = design_flows.valid_pin(design_flows.flow_pin(read(path) or ""))
+        if parts:
+            pins[name[:-3]] = parts
+    return pins
+
+
+def owner_docs(root):
+    """Every Markdown file under the writable owner docs of the layout map, contained, once each."""
+    import docs_root
+
+    seen, found = set(), []
+    for rel in docs_root.writable_paths(root):
+        top = os.path.normpath(os.path.join(root, *rel.strip("/").split("/")))
+        if not inside(root, top):
+            continue
+        if os.path.isdir(top):
+            candidates = (os.path.join(base, n) for base, _dirs, names in os.walk(top) for n in sorted(names))
+        else:
+            candidates = [top]
+        for path in candidates:
+            real = os.path.realpath(path)
+            if path.endswith(".md") and real not in seen and contained(root, path):
+                seen.add(real)
+                found.append(path)
+            if len(found) >= MAX_DRIFT_FILES:
+                return found
+    return found
+
+
+def check_design_trace(report, root, specs):
+    """Design trace of the gated layout (doc-flow § Canonical Version, § Design Consumption) — WARN only."""
+    import docs_root
+
+    if docs_root.layout(root) != "gated":
+        return
+    flows, protos, screens, specs_dir = (
+        layout_dir(root, k) for k in ("design-flows", "design-prototypes", "design-screens", "specs"))
+    for name, spec in sorted(specs.items()):
+        fields = spec["fields"] or {}
+        touches = fields.get("touches", [])
+        if fields.get("status") == "approved" and isinstance(touches, list) and "frontend" in touches:
+            flow = os.path.join(flows, name + ".md") if flows else None
+            if flow and not contained(root, flow):
+                report.add("WARN", spec["path"], "approved spec touches frontend but has no screen flow {}".format(
+                    safe(os.path.relpath(flow, root), 200)))
+    pins = flow_pins(root, flows)
+    if pins:
+        for path in owner_docs(root):
+            text = read(path) or ""
+            named = sorted({m.groups() for m in design_flows.PROTOTYPE_PATH_RE.finditer(text)})
+            for feature, date in named:
+                pin = pins.get(feature)
+                if pin and date != pin[1]:
+                    report.add("WARN", path, "[DESIGN-DRIFT] names prototype {} but the flow of {} pins {}".format(
+                        safe("{}/{}".format(feature, date)), safe(feature), safe("/".join(pin))))
+    for folder in (protos, screens):
+        if not design_flows.contained_dir(root, folder):
+            continue
+        for name in sorted(os.listdir(folder)):
+            path = os.path.join(folder, name)
+            if name.startswith(".") or os.path.islink(path) or not os.path.isdir(path):
+                continue
+            if specs_dir and not regular(os.path.join(specs_dir, name + ".md")):
+                report.add("WARN", path, "design folder has no matching spec {}".format(
+                    safe(os.path.relpath(os.path.join(specs_dir, name + ".md"), root), 200)))
 
 
 def tests_required(root):
@@ -515,6 +515,7 @@ def main(argv):
     check_contracts(report, specs, contracts)
     check_tasks(report, root, specs)
     check_ready(report, root, specs)
+    check_design_trace(report, root, specs)
     check_coverage(report, root, specs)
     for line in report.lines:
         print(line)
