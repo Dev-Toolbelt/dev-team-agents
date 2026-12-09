@@ -140,8 +140,9 @@ CHOSEN_LABELS = {
 ATTENDED_FLAG = "--attended"
 
 #: The one list of prompts that are not the user coming back: what the provider injects on its own
-#: (a background agent's hand-back, a reminder, local command output) plus what a scheduled wakeup or a
-#: Stop continuation delivers. A prompt starting with one never pauses a run. Unconfirmed on a live
+#: (a background agent's completion or a subagent's hand-back message, a reminder, local command
+#: output) plus what a scheduled wakeup or a Stop continuation delivers. A prompt starting with one
+#: never pauses a run. Unconfirmed on a live
 #: session: the scheduled-task, wakeup and cron shapes and whether a Stop continuation reaches
 #: UserPromptSubmit at all (see "needs live check" in ADR-0089).
 AUTOMATION_PROMPTS = tuple(tasks._INJECTED_PROMPTS) + (

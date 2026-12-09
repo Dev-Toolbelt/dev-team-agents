@@ -1041,9 +1041,11 @@ def _excerpt(text):
     return line
 
 
-#: What the provider injects as a prompt on its own (a background agent's completion, a reminder):
-#: not the user's turn, so it continues the one before it — a closed list, never any leading tag.
-_INJECTED_PROMPTS = ("<task-notification>", "<system-reminder>", "<local-command-stdout>")
+#: What the provider injects as a prompt on its own (a background agent's completion, a reminder, a
+#: subagent's hand-back from another Claude session): not the user's turn, so it continues the one
+#: before it — a closed list, never a generic leading tag.
+_INJECTED_PROMPTS = ("<task-notification>", "<system-reminder>", "<local-command-stdout>",
+                     "Another Claude session sent a message:", "<agent-message ")
 
 
 def _turn(path):
