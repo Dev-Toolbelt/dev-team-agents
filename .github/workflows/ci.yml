@@ -225,8 +225,10 @@ jobs:
   # setup-node caches on app/package-lock.json, so the filter would save minutes
   # the wall clock never sees.
   # ADR-0015's desktop client claims Windows and macOS as install targets the same as the CLI
-  # does, so `npm ci`/typecheck/lint/test now run on all three instead of proving only the Linux
-  # leg of a cross-platform Electron app. One node version (from app/.nvmrc) per extra OS — the
+  # does, so `npm ci` and the unit tests run on all three instead of proving only the Linux
+  # leg of a cross-platform Electron app. Typecheck, lint, the electron-builder schema and the
+  # build do not depend on the operating system, so they run on ubuntu-latest only
+  # (APP_CHECKS in 05-app.sh); the release workflow still builds per platform. One node version (from app/.nvmrc) per extra OS — the
   # node pin itself is not an OS-sensitive fact, so there is nothing a second version would catch
   # that this job's `check_node_pin` step does not already assert on Linux.
   app:
@@ -276,7 +278,9 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
 
-      - name: npm ci, typecheck, lint, unit tests
+      - name: npm ci, unit tests, and on Linux typecheck, lint and build
+        env:
+          APP_CHECKS: ${{ (matrix.os == 'windows-latest' || matrix.os == 'macos-latest') && 'tests-only' || 'full' }}
         run: bash .github/scripts/ci/05-app.sh
 
   # One job per provider on Linux, where runners are plentiful and a red job names its
