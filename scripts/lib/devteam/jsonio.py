@@ -16,6 +16,31 @@ from pathlib import Path
 from .errors import EnvError
 
 
+def _is_windows():
+    return os.name == "nt"
+
+
+_READ_ATTEMPTS = 40
+_READ_DELAY = 0.025
+
+
+def _load_with_retry(p):
+    """Parse ``p``, retrying a Windows sharing violation (a writer replacing the file as we open it).
+
+    On POSIX a ``PermissionError`` is a real denial and raises at once.
+    """
+    # On Windows any PermissionError (a real denial, or opening a directory) waits out the retry budget before EnvError.
+    attempts = _READ_ATTEMPTS if _is_windows() else 1
+    for attempt in range(attempts):
+        try:
+            with p.open("r", encoding="utf-8") as handle:
+                return json.load(handle)
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(_READ_DELAY)
+
+
 def read_json(path, default=None):
     """Parse ``path``; return ``default`` when it does not exist.
 
@@ -26,8 +51,7 @@ def read_json(path, default=None):
     if not p.exists():
         return default
     try:
-        with p.open("r", encoding="utf-8") as handle:
-            return json.load(handle)
+        return _load_with_retry(p)
     except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise EnvError(
             "{} is not valid JSON ({})".format(p, exc),
@@ -70,18 +94,23 @@ def ensure_dir(path, mode=STORE_DIR_MODE):
 
 _REPLACE_ATTEMPTS = 5
 _REPLACE_DELAY = 0.02
+_REPLACE_ATTEMPTS_WINDOWS = 40
+_REPLACE_DELAY_WINDOWS = 0.025
 
 
 def _replace_with_retry(src, dst):
     """``os.replace``, retrying a Windows sharing violation (a reader holding the target open)."""
-    for attempt in range(_REPLACE_ATTEMPTS):
+    windows = _is_windows()
+    attempts = _REPLACE_ATTEMPTS_WINDOWS if windows else _REPLACE_ATTEMPTS
+    delay = _REPLACE_DELAY_WINDOWS if windows else _REPLACE_DELAY
+    for attempt in range(attempts):
         try:
             os.replace(src, dst)
             return
         except PermissionError:
-            if attempt == _REPLACE_ATTEMPTS - 1:
+            if attempt == attempts - 1:
                 raise
-            time.sleep(_REPLACE_DELAY)
+            time.sleep(delay)
 
 
 def write_json_atomic(path, data, mode=STORE_FILE_MODE, dir_mode=STORE_DIR_MODE):

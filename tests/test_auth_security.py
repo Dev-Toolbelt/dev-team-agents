@@ -190,12 +190,13 @@ class RefreshLockTest(AuthTestCase):
         self.sign_in()
         self.idp.refresh_delay = 0.4
         procs = [self.popen("auth", "profile", "show", "--json") for _ in range(2)]
-        codes = []
+        codes, seen = [], []
         for proc in procs:
-            out, err = proc.communicate(timeout=60)
+            out, err = proc.communicate(timeout=120)
             codes.append(proc.returncode)
             self.outputs.append(out.decode() + err.decode())
-        self.assertEqual(codes, [0, 0])
+            seen.append(self.outputs[-1])
+        self.assertEqual(codes, [0, 0], "child output: {!r}".format(seen))
         self.assertEqual(self.idp.reuse_events, 0, "reuse detection fired: the lock did not serialise the refresh")
         self.assertEqual(self.idp.refresh_exchanges, 2)
         # The second process read the rotated token the first had stored.
