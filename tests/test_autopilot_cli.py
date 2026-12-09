@@ -851,6 +851,35 @@ class StopCheckTest(AutopilotCase):
         self.assertEqual(stored["status"], "active")
         self.assertEqual((stored["counters"]["waiting_stops"], stored["counters"]["no_progress_stops"]), (3, 0))
 
+    def test_a_new_waiting_turn_with_the_same_text_is_counted_and_consumes_its_signal(self):
+        run = self.started()
+        payload = {"session_id": SESSION, "last_assistant_message": "Waiting for the review agent."}
+        for turn in (1, 2):
+            self.wait(offset=turn * 10)
+            self.assertFalse(autopilot.stop_check(self.root, dict(payload), now=self.t0 + turn * 10 + 3)["block"])
+            counters = self.stored(run)["counters"]
+            self.assertEqual(counters["waiting_stops"], turn)
+            self.assertNotIn("wait_requested_at", counters)
+        self.assertTrue(self.stop(offset=30, last_assistant_message="something else")["block"])
+
+    def test_a_repeat_is_single_use_and_the_third_delivery_is_judged_normally(self):
+        run = self.started()
+        payload = {"session_id": SESSION, "last_assistant_message": "same words"}
+        self.wait()
+        results = [autopilot.stop_check(self.root, dict(payload), now=self.t0 + 10 + n)["block"] for n in range(3)]
+        self.assertEqual(results, [False, False, True])
+        counters = self.stored(run)["counters"]
+        self.assertEqual((counters["waiting_stops"], counters["no_progress_stops"], counters["continuations"]), (1, 1, 1))
+
+    def test_a_repeat_after_the_window_is_not_a_repeat(self):
+        run = self.started()
+        payload = {"session_id": SESSION, "last_assistant_message": "same words"}
+        self.wait()
+        self.assertFalse(autopilot.stop_check(self.root, dict(payload), now=self.t0 + 10)["block"])
+        late = 10 + int(autopilot.STOP_REPEAT_WINDOW) + 1
+        self.assertTrue(autopilot.stop_check(self.root, dict(payload), now=self.t0 + late)["block"])
+        self.assertEqual(self.stored(run)["counters"]["waiting_stops"], 1)
+
     def test_a_repeat_outside_the_ttl_or_without_text_is_not_a_repeat(self):
         run = self.started()
         self.edit_run(run, no_progress_stops=1000, max_continuations=1000)

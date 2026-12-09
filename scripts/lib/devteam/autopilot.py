@@ -77,6 +77,9 @@ LOCKFREE_HOLDER_MAX_AGE = 60.0
 WAIT_SIGNAL_TTL = 300.0
 #: A signal stamped slightly ahead of the Stop's clock (a clock step between the two calls) still counts.
 WAIT_SIGNAL_SKEW = 5.0
+#: How long after a waiting stop its identical second delivery (a second Stop entry runs the dispatcher within
+#: seconds) is still recognised; it is single-use, so a replayed final message cannot buy another stop.
+STOP_REPEAT_WINDOW = 30.0
 
 #: How long the guard's claim on an arming stays valid, in seconds: the guard stamps it on the PreToolUse of the
 #: session's own ``devteam autopilot start`` shell call, which runs right after. A time slightly ahead of the
@@ -202,7 +205,11 @@ def _stop_fingerprint(payload):
 
 def _repeats_waiting_stop(run, payload, now):
     """Whether this Stop is a second delivery of the event just allowed as waiting: same fingerprint, within
-    ``WAIT_SIGNAL_TTL`` of ``last_waiting_at`` (a project with two Stop entries runs the dispatcher twice)."""
+    ``STOP_REPEAT_WINDOW`` of ``last_waiting_at`` (a project with two Stop entries runs the dispatcher twice); the
+    locked path clears the fingerprint when it allows the repeat, so it is single-use. A stop
+    allowing a waiting turn consumes the signal, so a fresh one means a newer ``wait``: a new turn, never a repeat."""
+    if _wait_signal_fresh(run, now):
+        return False
     counters = run["counters"]
     known = counters.get("last_waiting_fp")
     if not isinstance(known, str) or not known or counters.get("last_stop") != "waiting":
@@ -211,7 +218,7 @@ def _repeats_waiting_stop(run, payload, now):
         at = datetime.datetime.fromisoformat(counters.get("last_waiting_at")).timestamp()
     except (TypeError, ValueError, OverflowError, OSError):
         return False
-    if not -WAIT_SIGNAL_SKEW <= now - at <= WAIT_SIGNAL_TTL:
+    if not -WAIT_SIGNAL_SKEW <= now - at <= STOP_REPEAT_WINDOW:
         return False
     return _stop_fingerprint(payload) == known
 
@@ -2258,7 +2265,8 @@ def request_wait(root, session=None, now=None, run_id=None, where=None):
 
 def _stop_gate(run, payload, now):
     """Pure: what a Stop means for ``run``. One of ``skip``, ``expired``, ``budget-exhausted``, ``waiting``,
-    ``repeat`` (a second delivery of a stop already allowed as waiting), ``stalled`` (loop cap reached) or ``go`` (continue, subject to the no-progress cap)."""
+    ``repeat`` (a second delivery of a stop already allowed as waiting), ``stalled`` (loop cap reached) or ``go``
+    (continue, subject to the no-progress cap)."""
     if run is None or run["status"] != "active":
         return "skip"
     ids = _session_ids(payload)
@@ -2315,6 +2323,8 @@ def stop_check(root, payload, now=None):
                 _finish(root, run_dir, run, gate, now)
                 return result
             if gate == "repeat":
+                counters["last_waiting_fp"] = ""
+                _write_run(run_dir, run)
                 return result
             if gate == "waiting":
                 _note_waiting(run, now, payload)
