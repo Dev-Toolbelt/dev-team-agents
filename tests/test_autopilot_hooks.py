@@ -2716,7 +2716,9 @@ class BraceGlobDeleteTest(unittest.TestCase):
         return autopilot_guard.classify(command, {"worktree": str(worktree)}, cwd=str(worktree))
 
     def test_a_brace_list_with_a_target_outside_the_worktree_is_refused(self):
-        v = str(self.victim)
+        # Absolute targets use forward slashes (as_posix): bash, Git Bash included, reads an unquoted `C:\Users\x` as the
+        # relative word `C:Usersx`, which names nothing outside the worktree.
+        v = self.victim.as_posix()
         for command in ("rm -rf {%s,b}" % v, "rm -rf {b,{c,%s}}" % v, "rm -rf {lin,zz}k/victim", "rm -rf {a,{lin,x}k}/victim",
                         "find {%s,.} -delete" % v, "rm -rf {build,~}", "rm -rf {.git,x}"):
             with self.subTest(command=command):
@@ -2737,19 +2739,19 @@ class BraceGlobDeleteTest(unittest.TestCase):
 
     def test_a_glob_that_can_match_a_dot_entry_or_the_git_entry_is_refused(self):
         for command in ("rm -rf .*", "rm -rf .gi?", "rm -rf *", "rm -rf .g*", "rm -rf .[a-z]*", "rm -rf build/.*",
-                        "rm -rf .GIT", "rm -rf .Gi*", "rm -rf .git*", "rm -rf %s/*" % (self.wt / ".git"), "rm -rf .^x"):
+                        "rm -rf .GIT", "rm -rf .Gi*", "rm -rf .git*", "rm -rf %s/*" % (self.wt / ".git").as_posix(), "rm -rf .^x"):
             with self.subTest(command=command):
                 self.assertIsNotNone(self.verdict(command))
 
     def test_a_glob_in_the_last_component_of_a_directory_inside_the_worktree_is_allowed(self):
         for command in ("rm -rf build/*", "rm -rf dist/{a,b}", "rm -rf build", "rm -rf node_modules", "rm -rf build/*.o",
-                        "rm -rf dist/{a,b}/*", "rm -rf %s/*.pyc" % self.wt, "rm -rf *.pyc", "find build -name '*.pyc' -delete",
+                        "rm -rf dist/{a,b}/*", "rm -rf %s/*.pyc" % self.wt.as_posix(), "rm -rf *.pyc", "find build -name '*.pyc' -delete",
                         "find build/* -delete", "find build -name x -exec rm -rf {} +"):
             with self.subTest(command=command):
                 self.assertIsNone(self.verdict(command))
 
     def test_find_options_before_the_start_paths_do_not_hide_them(self):
-        v = str(self.victim)
+        v = self.victim.as_posix()
         for command in ("find -L /outside -delete", "find -L . -delete", "find build -follow -delete", "find -H %s -delete" % v,
                         "find -P -x %s -delete" % v, "find -D tree %s -delete" % v, "find -O3 %s -delete" % v,
                         "find -f %s -delete" % v, "find -E -s -d %s -delete" % v, "find -f . %s -delete" % v,
@@ -2775,7 +2777,7 @@ class BraceGlobDeleteTest(unittest.TestCase):
         self.assertIsNone(self.verdict("rm -rf " + "x" * 4100))
 
     def test_find_accepts_only_the_exact_leading_options(self):
-        v = str(self.victim)
+        v = self.victim.as_posix()
         for command in ("find -H build/* -delete", "find -H lin* -delete", "find -H . -delete", "find -- %s -delete" % v,
                         "find -f%s -delete" % v, "find -sf%s -delete" % v, "find -sL . -delete", "find -HL . -delete",
                         "find -Px . -delete", "find -files0-from list . -delete", "find . -files0-from list -delete",
@@ -2803,7 +2805,7 @@ class BraceGlobDeleteTest(unittest.TestCase):
                 self.assertIsNotNone(self.verdict(command))
 
     def test_find_exec_rm_operands_are_judged_like_rm_targets(self):
-        v = str(self.victim)
+        v = self.victim.as_posix()
         for command in ("find . -name zz -exec rm -rf %s {} +" % v, "find . -exec rm -rf ~ {} +",
                         "find . -exec rm -rf =python3 {} +", "find . -exec rm -rf {}/ +", "find . -exec rm -rf lin*/victim {} +",
                         "find . -exec rm -rf .git {} +", "find . -execdir rm -rf x {} +", "find . -exec rm -rf {a,%s} +" % v,
@@ -2839,12 +2841,18 @@ class BraceGlobDeleteTest(unittest.TestCase):
             for command in commands:
                 with self.subTest(command=command, windows=True):
                     self.assertIsNotNone(self.verdict(command))
-        for command in ("rm -rf GIT~1", "rm -rf build/GIT~2", "find PROGRA~1 -delete"):
-            with self.subTest(command=command, windows=False):
-                self.assertIsNone(self.verdict(command))
+        # Off Windows the short-name rule is silent. A real Windows filesystem can still resolve GIT~1 to .git, and the
+        # git-internal rule then refuses it on its own merits, so only the short-name reason is excluded there.
+        with mock.patch.object(autopilot_guard, "_is_windows", return_value=False):
+            for command in ("rm -rf GIT~1", "rm -rf build/GIT~2", "find PROGRA~1 -delete"):
+                with self.subTest(command=command, windows=False):
+                    reason = (self.verdict(command) or ("", None))[0]
+                    self.assertNotIn("Windows short name", reason)
+                    if os.name != "nt":
+                        self.assertIsNone(self.verdict(command))
 
     def test_a_find_exec_runs_rm_directly_or_is_refused(self):
-        v = str(self.victim)
+        v = self.victim.as_posix()
         for command in ("find build -exec sh -c 'rm -rf %s' sh {} +" % v, "find build -exec env rm -rf %s {} +" % v,
                         "find build -exec nice rm -rf %s {} +" % v, "find build -exec xargs rm -rf %s {} +" % v,
                         "find build -execdir env rm -rf {} +", "find build -ok rm -rf ../out {} +",
