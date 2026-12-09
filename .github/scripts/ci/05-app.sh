@@ -95,6 +95,31 @@ cannot_run() {
   exit 2
 }
 
+# ── Which phases run ────────────────────────────────────────────────────────
+# APP_CHECKS=full (default) runs every phase, which is what a contributor wants locally.
+# APP_CHECKS=tests-only skips typecheck, lint, the electron-builder schema and the build:
+# none of them depends on the operating system, so ci.yml runs them on ubuntu-latest only
+# and the Windows and macOS legs keep preflight, the node pin, the script contract,
+# `npm ci` and the non-vacuous unit tests. A skipped phase says so in the log. This is not
+# the bypass the MISSING TREE POLICY below forbids: preflight is never skipped.
+APP_CHECKS="${APP_CHECKS:-full}"
+case "$APP_CHECKS" in
+  full|tests-only) ;;
+  *)
+    echo "  CANNOT RUN — APP_CHECKS='${APP_CHECKS}'; expected 'full' or 'tests-only'." >&2
+    exit 2
+    ;;
+esac
+
+os_independent() {
+  local label="$1"; shift
+  if [ "$APP_CHECKS" = "tests-only" ]; then
+    echo "─ ${label} [SKIPPED — APP_CHECKS=tests-only; the full mode runs on the Linux CI leg] ──"
+    return 0
+  fi
+  blocking "$label" "$@"
+}
+
 # ── Preflight ───────────────────────────────────────────────────────────────
 # Runs with no node on PATH so the workflow can call it BEFORE actions/setup-node
 # and fail with these messages instead of the action's "Unable to find .nvmrc".
@@ -128,7 +153,7 @@ case "${1:-}" in
     ;;
   "") ;;
   *)
-    echo "usage: ${0##*/} [--preflight]" >&2
+    echo "usage: [APP_CHECKS=full|tests-only] ${0##*/} [--preflight]" >&2
     exit 2
     ;;
 esac
@@ -368,11 +393,15 @@ blocking "app: preflight" preflight
 blocking "app: node pin" check_node_pin
 blocking "app: npm script contract" check_script_contract
 blocking "app: npm ci (from ${LOCK##*/})" npm_ci
-blocking "app: typecheck" app_npm npm run typecheck
-blocking "app: lint" app_npm npm run lint
-blocking "app: electron-builder config schema" app_npm npm run validate:builder
-blocking "app: build (entry points emitted)" run_build
+os_independent "app: typecheck" app_npm npm run typecheck
+os_independent "app: lint" app_npm npm run lint
+os_independent "app: electron-builder config schema" app_npm npm run validate:builder
+os_independent "app: build (entry points emitted)" run_build
 blocking "app: unit tests (non-vacuous)" run_tests
 
 echo ""
-echo "app OK ✓"
+if [ "$APP_CHECKS" = "tests-only" ]; then
+  echo "app OK ✓ (tests-only: typecheck, lint, builder schema, build skipped)"
+else
+  echo "app OK ✓"
+fi
