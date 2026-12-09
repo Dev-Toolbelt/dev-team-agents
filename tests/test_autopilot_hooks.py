@@ -504,7 +504,8 @@ class ShellGuardTest(HookCase):
     ALLOWED = (
         "ls -la", "git status", "git commit -m 'work'", "git log --oneline -5", "rm -rf node_modules",
         "rm -f build/out.txt", "git branch --show-current", "pytest tests/test_x.py", "npm test", "git diff main",
-        "git merge-base HEAD main", "cargo build --release", "git stash push -m wip", "find . -name '*.pyc' -delete",
+        "git merge-base HEAD main", "cargo build --release", "git stash push -m wip",
+        "find . -name .git -prune -o -name '*.pyc' -exec rm -rf {} +",
         "devteam autopilot push --json", "devteam autopilot merge task/one --json", "devteam autopilot draft-pr --json",
         "devteam autopilot wait", "devteam autopilot wait --json", "devteam autopilot wait --session abc-123 --json",
         'devteam autopilot defer --kind policy-park --class C --question "Push and merge; or not?" --json',
@@ -736,6 +737,26 @@ class ShellGuardTest(HookCase):
         for command in ("rm -rf .", "rm -rf ..", "rm -rf $HOME/x", "rm -rf /", "rm -rf .git"):
             self.assertEqual(self.run_hook(self.GUARD, _bash("claude", command)).returncode, 2, command)
         self.assertEqual(len(self.entries(run)), 5)
+
+    def test_a_brace_or_glob_target_the_shell_sends_out_of_the_worktree_is_refused_on_every_provider(self):
+        self.started()
+        outside = self.tmp / "outside-victim"
+        (outside / "victim").mkdir(parents=True)
+        os.symlink(str(outside), str(self.root / "shortcut"))
+        (self.root / "build").mkdir(exist_ok=True)
+        os.symlink(str(outside), str(self.root / "build" / "back"))
+        refused = ("rm -rf short*/victim", "rm -rf {%s/victim,b}" % outside, "find short?ut/victim -delete",
+                   "find -H build/* -delete", "rm -rf {a'}',..}/victim", "find . -delete")
+        for provider, shape in _shapes():
+            for command in refused:
+                with self.subTest(shape=shape, command=command):
+                    result = self.run_hook(self.GUARD, _shell(shape, command), provider, cwd=self.root)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertRegex(result.stderr, r"^\[DEVTEAM:AUTOPILOT\] Logged as D-\d+\. Class C")
+            for command in ("rm -rf build/*", "rm -rf dist/{a,b}"):
+                with self.subTest(shape=shape, command=command):
+                    self.assertEqual(self.run_hook(self.GUARD, _shell(shape, command), provider, cwd=self.root).returncode, 0)
+        self.assertTrue((outside / "victim").is_dir())
 
     def test_no_run_and_a_paused_run_leave_every_command_alone(self):
         for command in self.REFUSED:
@@ -2665,6 +2686,230 @@ class UnresolvablePathTest(unittest.TestCase):
         command = "devteam autopilot arm; rm -rf link/\ud800"
         with self.raising():
             self.assertIsNotNone(autopilot_guard.always_on("shell", _bash("claude", command)))
+
+
+class BraceGlobDeleteTest(unittest.TestCase):
+    """The shell expands braces and globs before `rm` or `find` runs: the guard judges what they expand to."""
+
+    def setUp(self):
+        import tempfile
+
+        self.tmp = Path(tempfile.mkdtemp(prefix="devteam-brace-glob-")).resolve()
+        self.addCleanup(shutil.rmtree, str(self.tmp), ignore_errors=True)
+        self.wt = self.tmp / "wt"
+        self.outside = self.tmp / "outside"
+        self.victim = self.outside / "victim"
+        self.victim.mkdir(parents=True)
+        (self.wt / ".git").mkdir(parents=True)
+        (self.wt / "build" / "x").mkdir(parents=True)
+        (self.wt / "dist" / "a").mkdir(parents=True)
+        os.symlink(str(self.outside), str(self.wt / "link"))
+        os.symlink(str(self.outside), str(self.wt / "build" / "back"))
+        os.symlink(".git", str(self.wt / "g"))
+        (self.wt / "-x").mkdir()
+        self.wt2 = self.tmp / "wt2"
+        (self.wt2 / "build").mkdir(parents=True)
+        (self.wt2 / ".git").write_text("gitdir: elsewhere\n")
+
+    def verdict(self, command, worktree=None):
+        worktree = worktree or self.wt
+        return autopilot_guard.classify(command, {"worktree": str(worktree)}, cwd=str(worktree))
+
+    def test_a_brace_list_with_a_target_outside_the_worktree_is_refused(self):
+        v = str(self.victim)
+        for command in ("rm -rf {%s,b}" % v, "rm -rf {b,{c,%s}}" % v, "rm -rf {lin,zz}k/victim", "rm -rf {a,{lin,x}k}/victim",
+                        "find {%s,.} -delete" % v, "rm -rf {build,~}", "rm -rf {.git,x}"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+
+    def test_a_sequence_or_an_oversized_brace_is_refused(self):
+        many = ",".join(str(i) for i in range(70))
+        for command in ("rm -rf {1..3}", "rm -rf build/{a,{1..3}}", "rm -rf {%s}" % many,
+                        "rm -rf {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n}"):
+            with self.subTest(command=command[:40]):
+                self.assertIsNotNone(self.verdict(command))
+
+    def test_a_glob_in_a_directory_part_or_before_a_trailing_slash_is_refused(self):
+        for command in ("rm -rf lin*/victim", "rm -rf lin?/victim", "rm -rf l[i]nk/victim", "rm -rf l[!x]nk/victim",
+                        "rm -rf lin*/", "rm -rf build/*/", "find lin*/victim -delete", "find l?nk/victim -exec rm -rf {} +"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+
+    def test_a_glob_that_can_match_a_dot_entry_or_the_git_entry_is_refused(self):
+        for command in ("rm -rf .*", "rm -rf .gi?", "rm -rf *", "rm -rf .g*", "rm -rf .[a-z]*", "rm -rf build/.*",
+                        "rm -rf .GIT", "rm -rf .Gi*", "rm -rf .git*", "rm -rf %s/*" % (self.wt / ".git"), "rm -rf .^x"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+
+    def test_a_glob_in_the_last_component_of_a_directory_inside_the_worktree_is_allowed(self):
+        for command in ("rm -rf build/*", "rm -rf dist/{a,b}", "rm -rf build", "rm -rf node_modules", "rm -rf build/*.o",
+                        "rm -rf dist/{a,b}/*", "rm -rf %s/*.pyc" % self.wt, "rm -rf *.pyc", "find build -name '*.pyc' -delete",
+                        "find build/* -delete", "find build -name x -exec rm -rf {} +"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command))
+
+    def test_find_options_before_the_start_paths_do_not_hide_them(self):
+        v = str(self.victim)
+        for command in ("find -L /outside -delete", "find -L . -delete", "find build -follow -delete", "find -H %s -delete" % v,
+                        "find -P -x %s -delete" % v, "find -D tree %s -delete" % v, "find -O3 %s -delete" % v,
+                        "find -f %s -delete" % v, "find -E -s -d %s -delete" % v, "find -f . %s -delete" % v,
+                        "find . -name x -follow -delete"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+        for command in ("find -P build -delete", "find -D tree build -name x -delete", "find -O3 build -delete",
+                        "find -f build -delete", "find -x build -type f -delete"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command))
+
+    def test_quoting_that_changes_how_the_shell_groups_braces_is_refused(self):
+        for command in ("rm -rf {a'}',..}/victim", "rm -rf {a\\},..}/victim", "rm -rf {..,x'{'}/victim",
+                        "find {a'}',..}/victim -delete", "rm -rf {.}{.}/victim", "rm -rf {}", "rm -rf a}b", "rm -rf a{b"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+        self.assertIsNone(self.verdict("rm -rf dist/{a,b}"))
+        self.assertIsNone(self.verdict("find build -exec rm -rf {} +"))
+
+    def test_a_brace_target_over_4096_characters_is_refused(self):
+        self.assertIsNotNone(self.verdict("rm -rf {a,b}" + "x" * 4100))
+        self.assertIsNotNone(self.verdict("rm -rf " + "{a," * 3000 + "b" + "}" * 3000))
+        self.assertIsNone(self.verdict("rm -rf " + "x" * 4100))
+
+    def test_find_accepts_only_the_exact_leading_options(self):
+        v = str(self.victim)
+        for command in ("find -H build/* -delete", "find -H lin* -delete", "find -H . -delete", "find -- %s -delete" % v,
+                        "find -f%s -delete" % v, "find -sf%s -delete" % v, "find -sL . -delete", "find -HL . -delete",
+                        "find -Px . -delete", "find -files0-from list . -delete", "find . -files0-from list -delete",
+                        "find -Dtree %s -delete" % v, "find -fstype x -delete", "find -foo -delete", "find -f build -foo -delete",
+                        "find -regextype posix-extended -delete"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+
+    def test_find_with_an_expression_primary_first_has_the_start_path_dot(self):
+        for command in ("find -name x -delete", "find -type f -name '*.pyc' -delete", "find -mtime +3 -name x -delete",
+                        "find -maxdepth 2 -name x -empty -delete"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command, self.wt2))
+        self.assertIsNotNone(self.verdict("find -name x -delete"))
+
+    def test_a_target_starting_with_an_equals_sign_is_refused(self):
+        for command in ("rm -rf =python3", "rm -rf build =python3", "find =python3 -delete", "rm -rf {=python3,x}"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+        self.assertIsNone(self.verdict("rm -rf build/a=b"))
+
+    def test_a_glob_under_a_link_is_refused(self):
+        for command in ("rm -rf link/*", "rm -rf build/back/*"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+
+    def test_find_exec_rm_operands_are_judged_like_rm_targets(self):
+        v = str(self.victim)
+        for command in ("find . -name zz -exec rm -rf %s {} +" % v, "find . -exec rm -rf ~ {} +",
+                        "find . -exec rm -rf =python3 {} +", "find . -exec rm -rf {}/ +", "find . -exec rm -rf lin*/victim {} +",
+                        "find . -exec rm -rf .git {} +", "find . -execdir rm -rf x {} +", "find . -exec rm -rf {a,%s} +" % v,
+                        "find . -exec rm -rf -- -x/../../victim {} +", "find . -execdir rm -rf %s {} +" % v,
+                        "find . -exec rm -rf {} \\;"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+        for command in ("find . -name x -exec rm -rf {} +", "find . -name x -execdir rm -rf {} +",
+                        "find build -exec rm -rf build/x {} +", "find . -name x -exec rm -rf -- {} +"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command, self.wt2))
+
+    def test_the_git_entry_is_found_by_case_and_through_a_link(self):
+        for command in ("find .GIT -delete", "rm -rf .GIT/objects", "rm -rf g/objects", "rm -rf g", "find g -delete",
+                        "rm -rf .Git/*", "rm -rf g/*"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+        self.assertIsNone(self.verdict("rm -rf build/x"))
+
+    def test_the_operands_after_a_double_dash_are_all_targets(self):
+        for command in ("rm -rf -- -x/../../victim build", "rm -rf -- -x/../../victim", "rm -rf -- build -x/../../victim"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+        for command in ("rm -rf -- -x build", "rm -rf -- build", "rm -rf -x -- build"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command))
+
+    def test_a_windows_short_name_is_refused_on_windows_only(self):
+        from unittest import mock
+
+        commands = ("rm -rf GIT~1", "rm -rf GIT~1/objects", "rm -rf build/GIT~2", "find PROGRA~1 -delete")
+        with mock.patch.object(autopilot_guard, "_is_windows", return_value=True):
+            for command in commands:
+                with self.subTest(command=command, windows=True):
+                    self.assertIsNotNone(self.verdict(command))
+        for command in ("rm -rf GIT~1", "rm -rf build/GIT~2", "find PROGRA~1 -delete"):
+            with self.subTest(command=command, windows=False):
+                self.assertIsNone(self.verdict(command))
+
+    def test_a_find_exec_runs_rm_directly_or_is_refused(self):
+        v = str(self.victim)
+        for command in ("find build -exec sh -c 'rm -rf %s' sh {} +" % v, "find build -exec env rm -rf %s {} +" % v,
+                        "find build -exec nice rm -rf %s {} +" % v, "find build -exec xargs rm -rf %s {} +" % v,
+                        "find build -execdir env rm -rf {} +", "find build -ok rm -rf ../out {} +",
+                        "find build -okdir rm -rf x {} +", "find build -ok rm -rf %s {} +" % v,
+                        "find build -ok env rm -rf {} +"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+        for command in ("find build -exec /bin/rm -rf {} +", "find build -ok rm -rf {} +", "find build -okdir rm -rf {} +",
+                        "find build -exec rm -rf build/x {} +"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command))
+
+    def test_a_find_from_a_main_checkout_needs_the_prune_idiom_and_a_filter(self):
+        refused = ("find . -delete", "find . -exec rm -rf {} +", "find . -type f -delete",
+                   "find . -name .git -exec rm -rf {} +", "find . -iname .GIT -delete",
+                   "find . -path '*/.git*' -delete", "find . -mindepth 1 -delete", "find . -name '*.pyc' -delete",
+                   "find . -name '*.pyc' -exec rm -rf {} +", "find -name x -delete",
+                   "find . -name .git -prune -o -name '*.pyc' -delete",
+                   "find . -name node_modules -prune -exec rm -rf {} +", "find . -name .git -prune -o -exec rm -rf {} +",
+                   "find . -name .git -prune -o -name '*' -exec rm -rf {} +",
+                   "find . -name .git -prune -o -path '*.pyc' -exec rm -rf {} +",
+                   "find . -name .git -prune -o -exec rm -rf {} + -name x",
+                   "find . -path ./build -prune -o -name x -exec rm -rf {} +",
+                   "find . -name .git -prune -o -name x -o -exec rm -rf {} +", "find . -depth -name x -delete")
+        for command in refused:
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command))
+        allowed = ("find . -name .git -prune -o -name '*.pyc' -exec rm -rf {} +",
+                   "find . -path ./.git -prune -o -name '*.pyc' -exec rm -rf {} +",
+                   "find . -iname .GIT -prune -o -iname '*.pyc' -exec rm -rf {} +",
+                   "find . -ipath ./.git -prune -o -name '*.pyc' -exec rm -rf {} +",
+                   "find build -type f -delete", "find build -name x -delete")
+        for command in allowed:
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command))
+
+    def test_a_find_from_a_linked_worktree_needs_a_name_filter_before_the_action(self):
+        refused = ("find . -delete", "find . -exec rm -rf {} +", "find . -type f -delete",
+                   "find . -name .git -exec rm -rf {} +", "find . -iname .GIT -delete", "find . -path '*/.git*' -delete",
+                   "find . -mindepth 1 -delete", "find . -regex '.*x' -delete", "find . -name '*' -delete",
+                   "find . -name '.g*' -delete", "find . -name x -o -delete", "find . -name x -or -delete",
+                   "find . ! -name x -delete", "find . -not -name x -delete", "find . -name x , -delete",
+                   "find . -delete -name x", "find -delete", "find . -name x -exec rm -rf {} + -o -delete")
+        for command in refused:
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command, self.wt2))
+        allowed = ("find . -name '*.pyc' -delete", "find -type f -name '*.pyc' -delete",
+                   "find . -type d -name __pycache__ -exec rm -rf {} +",
+                   "find . -name node_modules -type d -prune -exec rm -rf {} +", "find build -type f -delete",
+                   "find . -iname '*.PYC' -delete")
+        for command in allowed:
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command, self.wt2))
+
+    def test_the_equals_refusal_names_the_zsh_expansion(self):
+        self.assertIn("zsh", self.verdict("rm -rf =python3")[0])
+
+    def test_more_find_primaries_and_option_forms(self):
+        for command in ("find -newermt 2020-01-01 -name x -delete", "find -newerXY x -name y -delete",
+                        "find -wholename x -name y -delete", "find -printf x -name y -delete", "find -quit -name y -delete"):
+            with self.subTest(command=command):
+                self.assertIsNone(self.verdict(command, self.wt2))
+        for command in ("find -O -name x -delete",):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.verdict(command, self.wt2))
 
 
 if __name__ == "__main__":

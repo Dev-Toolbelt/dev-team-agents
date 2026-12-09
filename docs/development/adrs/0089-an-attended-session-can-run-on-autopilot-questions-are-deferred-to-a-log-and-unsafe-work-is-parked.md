@@ -107,7 +107,8 @@ While a run is active:
   denies and logs, by the text of the call (the normalized copy) and not by a parse of its intent: a
   shell command that mentions push, merge, publish, deploy, release, upload or `update-ref`
   (`git-push`, `git-merge`, `send-pack` and `http-push` included), or runs `branch -f`; a chained
-  recursive delete; a `git config` or `git remote` write to a remote, a branch's remote, or a `url.`,
+  recursive delete, or one whose targets, after brace and glob expansion (section 20), leave a run worktree or
+  reach its `.git`; a `git config` or `git remote` write to a remote, a branch's remote, or a `url.`,
   `core.hooksPath`, `core.sshCommand`, `alias.` or `credential.` key, and an Edit/Write to
   `.git/config` or `.git/hooks/`; a write, by shell or file tool, to the global or system git config
   (`~/.gitconfig`, `~/.config/git/`, `$XDG_CONFIG_HOME/git/`, `$GIT_CONFIG_GLOBAL`, `/etc/gitconfig`);
@@ -626,6 +627,85 @@ checks run. The user approved the refusal rule, the opencode timeout refusal and
   run without the lock and continues only while the lock's holder is a live process (section 16).
 - On opencode a gitleaks scan in the staged-secret guard (03b) that runs past 20 s refuses the commit. ADR-0059
   sets no time limit on the scan.
+
+### 20. Brace and glob targets of a recursive delete (2026-12-09)
+
+**What changed.** Before this change, a plain `rm -r` or `find … -delete` passed when its target text lay inside a
+run worktree. The shell expands braces and globs before the command runs, so a target such as `{<outside>/x,b}` or
+`lin*/x` (with `link` a symlink out of the worktree) passed the text check and deleted outside. The guard now
+expands and judges what the shell would, for each `rm` target and each `find` start path
+(`_expand_braces`, `_delete_target_problem`, `_find_start_paths` in `scripts/lib/autopilot_guard.py`):
+
+- **Braces.** A comma list (nested allowed) is expanded, up to 64 results, and each result is judged like a
+  literal target (home or `=` prefix, resolution, inside a worktree, no `.git` component). A sequence (`{1..3}`),
+  a list over the cap, or a word with a brace over 4096 characters is refused. A target that still holds `{` or
+  `}` after expansion is refused too: the guard reads words with the quotes removed, and quoting can change how
+  the shell groups braces (`{a'}',..}` expands to `a}` and `..`).
+- **Globs.** `*`, `?`, `[`, `^`, and `#` or `~` away from the start of the word. A glob is allowed only in the last
+  path component, with no trailing slash, because a glob in a directory part can walk through a link. The literal
+  directory part must pass the check above; it may be the worktree itself (`wt/*` deletes contents, not the
+  worktree) and never `.git`. The pattern is refused when it starts with `.`, `[`, `^`, `#` or `~` and could
+  match `.` or `..`, or when it could match `.git` while that entry exists. The match test is a case-insensitive
+  superset: `*` and `?` as usual, and from the first `[` (or `^`, `#`, `~`) on, any text. It does not use
+  `fnmatch`, whose brackets differ from a shell's.
+- **Words zsh expands.** A target starting with `=` is refused (zsh turns `=python3` into a path).
+- **find.** `-H`, `-L` and `-follow` anywhere, and `-files0-from`, refuse the call. Leading options are only
+  `-P -E -X -d -s -x`, `-D <arg>`, `-O<n>` and `-f <path>`, each an exact separate word; `-f`'s path is a start
+  path. A leading word that is an exact expression primary (`-name`, `-type`, `-delete`, `-exec` and the rest of
+  the list in `_FIND_PRIMARIES`) ends the options and the start path is `.` (BSD fails on these, GNU uses `.`).
+  Any other leading word starting with `-` (`--`, `-f/abs`, `-sL`, `-fstype`) refuses the call. Start paths
+  then run until the first word starting with `-`, `(` or `!`. Before, the first option ended the list and the
+  start paths became `.`.
+- **find -exec, -execdir, -ok, -okdir.** The program after one of these must be `rm` or a path whose basename is
+  `rm`; any other (`sh -c`, `env`, `nice`, `xargs`) is refused, because a wrapper hides what it runs. Every operand
+  of that `rm`, up to `;` or `+`, is judged as an `rm` target (the `{}` placeholder is skipped, `{}/` is refused as
+  a brace). `-execdir` and `-okdir` run in the match's own directory, so only absolute operands are judged there
+  and a relative one is refused. A `;` terminator is already refused as a chained command.
+- **find from a directory that holds `.git`.** When a start path (not a glob) is a directory with a `.git` entry
+  (found without case), a `find` that has `-delete` or an exec action needs a filter, or it would remove `.git`.
+  If `.git` is a file (a linked worktree, which `find` does not enter), the expression needs a `-name` or `-iname`
+  whose pattern cannot match `.git`, placed before the first action, and no `-o`, `-or`, `,`, `!` or `-not`.
+  If `.git` is a directory (a main checkout), the expression must also open with `-name .git -prune -o` or
+  `-path ./.git -prune -o` (`-iname` and `-ipath` too), with the rest after that `-o` meeting the same filter
+  rule, and it cannot use `-delete` or `-depth`, which make `-prune` void. A `-name` filter alone is not enough
+  there, since it still reaches files inside `.git` (`*.pack`, ref names). `-path`, `-ipath`, `-regex` and
+  `-iregex` never count as the filter. In a main checkout, `find . -name '*.pyc' -delete` is therefore refused
+  and `find . -name .git -prune -o -name '*.pyc' -exec rm -rf {} +` passes; in a linked worktree
+  `find . -name '*.pyc' -delete` passes. A start path with no `.git` entry (`find build -type f -delete`) is
+  unaffected.
+- **`.git` by case and by link.** The `.git` component is compared without case, as written and on the resolved
+  path under the resolved worktree, so `.GIT/objects` and a link to `.git` are refused.
+- **After `--`.** Every word after a `--` is an `rm` operand, including one starting with `-`
+  (`rm -rf -- -x/../../victim`); this holds for the `rm` words of `-exec` too.
+- **Windows short names.** On Windows only, a target holding `~<digit>` (`GIT~1`) is refused, since it may name
+  `.git`.
+
+**Now refused.** `rm -rf {<outside>/x,b}`, `rm -rf lin*/x`, `rm -rf lin*/`, `find lin*/x -delete`,
+`find -L . -delete`, `find -H lin* -delete`, `find -f <outside> -delete`, `rm -rf {a'}',..}/x`, `rm -rf =python3`,
+`find . -exec rm -rf /outside/x {} +`, `find . -exec rm -rf ~ {} +`, `find . -exec sh -c 'rm -rf /x' sh {} +`,
+`find . -ok rm -rf ../out {} +`, `find .GIT -delete`, `rm -rf .GIT/objects`, `rm -rf g/objects` (with `g` a link to
+`.git`), `rm -rf -- -x/../../victim build`, on Windows `rm -rf GIT~1`, `find . -delete` and
+`find . -type f -delete` from a directory holding `.git`, and at the worktree root `rm -rf *`, `rm -rf .*` and
+`rm -rf .gi?`. Still allowed: `rm -rf build/*`, `rm -rf dist/{a,b}`, `rm -rf build`, `rm -rf *.pyc`,
+`find build -type f -delete`, `find -name x -delete` (start path `.`) in a linked worktree,
+`find . -name '*.pyc' -delete` in a linked worktree, `find . -name .git -prune -o -name '*.pyc' -exec rm -rf {} +`
+in a main checkout.
+
+**Why.** A text-only check judges the words as written, while the shell expands braces, globs and `=` words and
+`find` reads options, filters and exec programs the check did not model. The four older gaps (`find -exec rm`
+operands, the `.git` check by case and link, operands after `--`, Windows short names) sit in the same function,
+and the user approved closing them in this change.
+
+**Sections touched.** Section 4 (the recursive-delete item) and this section.
+
+**Known limits.**
+
+- `*` and `?` are checked only against `.git`: bash and zsh never match `.` or `..` without a literal dot, so only
+  a pattern that starts with `.`, `[` or an extended-glob character is checked against them.
+- The filesystem can change between the check and the run (a link created in between).
+- `dotglob`, `nocaseglob` and `extendedglob` change what a pattern matches; the check does not read them.
+- A `.git` nested deeper below a start path (a nested repository or a submodule under `build/`) is not detected.
+- Anything these text rules do not name stays best effort (section 13, U1).
 
 ## Consequences
 

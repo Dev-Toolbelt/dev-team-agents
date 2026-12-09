@@ -1045,8 +1045,257 @@ def _worktrees(run):
     return [w for w in dict.fromkeys(found) if isinstance(w, str) and w]
 
 
+_MAX_BRACE_RESULTS = 64
+_MAX_BRACE_WORD = 4096
+_FIND_FLAGS = frozenset(("-P", "-E", "-X", "-d", "-s", "-x"))
+_FIND_ACTIONS = frozenset(("-delete", "-exec", "-execdir", "-ok", "-okdir"))
+_FIND_EXEC = frozenset(("-exec", "-execdir", "-ok", "-okdir"))
+#: Words that make a ``find`` expression choose between branches, so a filter before them may not hold.
+_FIND_BRANCHING = frozenset(("-o", "-or", ",", "!", "-not"))
+#: The expression primaries that may open a ``find`` call with no start path (BSD reads these as a getopt error,
+#: GNU uses ``.``). Any other word starting with ``-`` there is refused: ``-fstype`` is BSD's ``-f stype``.
+_FIND_PRIMARIES = frozenset((
+    "-name", "-iname", "-type", "-path", "-ipath", "-regex", "-iregex", "-newer", "-mtime", "-mmin", "-ctime", "-cmin",
+    "-atime", "-amin", "-size", "-empty", "-maxdepth", "-mindepth", "-delete", "-print", "-print0", "-exec", "-execdir",
+    "-not", "-prune", "-user", "-group", "-perm", "-depth", "-xdev", "-mount", "-links", "-inum", "-samefile", "-true",
+    "-false", "-ok", "-okdir", "-wholename", "-iwholename", "-lname", "-ilname", "-regextype", "-readable", "-writable",
+    "-executable", "-o", "-or", "-a", "-and", "-printf", "-fprint", "-ls", "-quit"))
+_FIND_NEWER = re.compile(r"^-newer[a-zA-Z]{2}$")
+
+
+def _brace_group(word):
+    """The leftmost outermost ``(open, close, commas)`` comma-list brace of ``word``, ``None`` when it has none, and
+    ``False`` for a sequence (``{a..b}``). One linear pass; a brace without a comma or a close stays literal."""
+    stack, best, dots = [], None, -1
+    for i, char in enumerate(word):
+        if char == "{":
+            stack.append((i, []))
+        elif char == "," and stack:
+            stack[-1][1].append(i)
+        elif char == "." and i and word[i - 1] == ".":
+            dots = i - 1
+        elif char == "}" and stack:
+            start, commas = stack.pop()
+            if not commas:
+                if dots > start:
+                    return False
+            elif best is None or start < best[0]:
+                best = (start, i, commas)
+    return best
+
+
+def _expand_braces(word):
+    """The words the shell makes of ``word``'s comma-list braces (nested allowed), or ``None`` for a sequence or
+    more than ``_MAX_BRACE_RESULTS`` results. A work list, never recursion, so a long word stays cheap."""
+    pending, done = [word], []
+    while pending:
+        item = pending.pop()
+        group = _brace_group(item)
+        if group is False:
+            return None
+        if group is None:
+            done.append(item)
+        else:
+            start, close, commas = group
+            if len(done) + len(pending) + len(commas) + 1 > _MAX_BRACE_RESULTS:
+                return None
+            bounds = [start] + commas + [close]
+            pending.extend(item[:start] + item[bounds[k] + 1:bounds[k + 1]] + item[close + 1:]
+                           for k in range(len(bounds) - 1))
+    return done
+
+
+def _has_glob(word):
+    """Whether the shell may treat ``word`` as a pattern (``^``, ``#`` and ``~`` are zsh extended-glob operators
+    away from the start of a word)."""
+    return any(c in "*?[^" for c in word) or "#" in word[1:] or "~" in word[1:]
+
+
+def _could_match(pattern, name):
+    """Whether ``pattern`` could match ``name``: a case-insensitive superset where everything from the first ``[``,
+    ``^``, ``#`` or ``~`` counts as any text. Not ``fnmatch``: its brackets differ from a shell's (``[^a]``, ``[[:alpha:]]``)."""
+    cut = next((i for i, c in enumerate(pattern) if c in "[^#~"), len(pattern))
+    name = name.casefold()
+    reach = {0}
+    for char in pattern[:cut].casefold():
+        if char == "*":
+            reach = set(range(min(reach), len(name) + 1))
+        elif char == "?":
+            reach = {p + 1 for p in reach if p < len(name)}
+        else:
+            reach = {p + 1 for p in reach if p < len(name) and name[p] == char}
+        if not reach:
+            return False
+    return bool(reach) if cut < len(pattern) else len(name) in reach
+
+
+def _is_windows():
+    return os.name == "nt"
+
+
+def _reaches_git(resolved, worktree):
+    """Whether ``resolved`` has a ``.git`` component under ``worktree``, as written or once links are followed,
+    compared without case (a case-insensitive filesystem reads ``.GIT`` as ``.git``)."""
+    as_written = resolved.split(os.sep)[len(worktree.split(os.sep)):]
+    real, root = _realpath(resolved), _realpath(worktree)
+    followed = real[len(root) + 1:].split(os.sep) if (real + os.sep).startswith(root + os.sep) else []
+    return any(c.casefold() == ".git" for c in as_written + followed)
+
+
+def _delete_target_problem(target, name, worktrees, cwd):
+    """Why one expanded ``rm`` or ``find`` target is refused, else ``None``."""
+    if target.startswith("~"):
+        return "a recursive delete outside the worktree"
+    if target.startswith("="):
+        return "a recursive delete of a word zsh may expand to a path (= expansion)"
+    if _is_windows() and re.search(r"~\d", target):
+        return "a recursive delete through a Windows short name that may name .git"
+    if "{" in target or "}" in target:
+        return "a recursive delete with a brace the shell may group differently once quotes are applied"
+    pattern = None
+    if _has_glob(target):
+        head, _, pattern = target.rpartition("/")
+        if target.endswith("/") or _has_glob(head):
+            return "a recursive delete through a glob that may walk through a link out of the worktree"
+        target = head or ("/" if target.startswith("/") else ".")
+    resolved = os.path.normpath(os.path.join(cwd, target))
+    if not _resolves(resolved):
+        return "a recursive delete whose target cannot be resolved to a path (it may pass through a link out of the worktree)"
+    ok = False
+    for worktree in worktrees:
+        # `find <worktree> … -delete` and `rm -r <worktree>/*` remove what is inside; `rm -r <worktree>` removes the worktree.
+        may_be_root = name == "find" or pattern is not None
+        in_worktree = _inside(resolved, worktree) or (may_be_root and _realpath(resolved) == _realpath(worktree))
+        if in_worktree and not _reaches_git(resolved, worktree):
+            ok = True
+            break
+    if not ok:
+        return "a recursive delete outside the worktree (or of the worktree itself or its .git)"
+    if pattern is not None:
+        if pattern[0] in ".[^#~" and (_could_match(pattern, ".") or _could_match(pattern, "..")):
+            return "a recursive delete through a glob that can match . or .."
+        if os.path.lexists(os.path.join(_realpath(resolved), ".git")) and _could_match(pattern, ".git"):
+            return "a recursive delete through a glob that can match .git"
+    return None
+
+
+def _find_start_paths(args):
+    """``(start_paths, expression_index)`` of a ``find`` call, or ``None`` when it follows links (``-H``, ``-L``,
+    ``-follow``), reads its paths from a file, or opens with a word that is not one of the exact leading options."""
+    if any(a in ("-H", "-L", "-follow") or a.startswith("-files0-from") for a in args):
+        return None
+    paths, i = [], 0
+    while i < len(args) and args[i].startswith("-"):
+        word = args[i]
+        if word in _FIND_FLAGS or re.match(r"^-O\d+$", word):
+            i += 1
+        elif word == "-D":
+            i += 2
+        elif word == "-f":
+            paths.extend(args[i + 1:i + 2])
+            i += 2
+        elif word in _FIND_PRIMARIES or _FIND_NEWER.match(word):
+            break
+        else:
+            return None
+    while i < len(args) and not args[i].startswith(("-", "(", "!")):
+        paths.append(args[i])
+        i += 1
+    return paths or ["."], i
+
+
+def _rm_operands(args):
+    """The operands of an ``rm`` call: words not starting with ``-``, and every word after ``--``."""
+    operands, literal = [], False
+    for word in args:
+        if literal or not word.startswith("-"):
+            operands.append(word)
+        elif word == "--":
+            literal = True
+    return operands
+
+
+def _find_exec_rm_operands(args):
+    """``(operands, why)``: the ``rm`` operands of every ``-exec``, ``-execdir``, ``-ok`` or ``-okdir`` in a ``find``
+    call (the ``{}`` placeholder left out), or ``(None, reason)`` when one cannot be judged: the program is not
+    ``rm`` itself (a wrapper such as ``env`` or ``sh -c`` hides what it runs), or ``-execdir`` and ``-okdir`` run in
+    the match's own directory, where a relative operand names something else."""
+    found, i = [], 0
+    while i < len(args):
+        if args[i] in _FIND_EXEC:
+            if i + 1 >= len(args) or os.path.basename(args[i + 1]) != "rm":
+                return None, "a find {} of a program other than rm".format(args[i])
+            end = next((j for j in range(i + 2, len(args)) if args[j] in (";", "+")), len(args))
+            operands = [w for w in _rm_operands(args[i + 2:end]) if w != "{}"]
+            if args[i] in ("-execdir", "-okdir") and not all(os.path.isabs(w) for w in operands):
+                return None, "a find {} rm with a relative operand".format(args[i])
+            found.extend(operands)
+            i = end
+        i += 1
+    return found, None
+
+
+def _git_entry(directory):
+    """``"dir"``, ``"file"`` or ``None``: the ``.git`` entry of ``directory``, found without regard to case. A link
+    counts as a file, since ``find`` does not enter it."""
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return None
+    for entry in names:
+        if entry.casefold() == ".git":
+            path = os.path.join(directory, entry)
+            return "dir" if os.path.isdir(path) and not os.path.islink(path) else "file"
+    return None
+
+
+def _has_name_filter(expr):
+    """Whether ``expr`` filters with a ``-name`` or ``-iname`` that cannot match ``.git`` before its first delete or
+    exec action, and has no ``-o``, ``-or``, ``,``, ``!`` or ``-not``. ``-path`` and ``-regex`` never count."""
+    if any(w in _FIND_BRANCHING for w in expr):
+        return False
+    head = expr[:next((i for i, w in enumerate(expr) if w in _FIND_ACTIONS), len(expr))]
+    return any(w in ("-name", "-iname") and i + 1 < len(head) and not _could_match(head[i + 1], ".git")
+               for i, w in enumerate(head))
+
+
+def _prune_idiom(expr, start):
+    """Whether ``expr`` opens with ``-name|-iname .git -prune -o`` or ``-path|-ipath <start>/.git -prune -o``."""
+    if len(expr) < 4 or expr[2] != "-prune" or expr[3] != "-o":
+        return False
+    if expr[0] in ("-name", "-iname"):
+        return expr[1].casefold() == ".git"
+    if expr[0] in ("-path", "-ipath"):
+        return os.path.normpath(expr[1]).casefold() == os.path.normpath(os.path.join(start, ".git")).casefold()
+    return False
+
+
+def _find_git_problem(expr, starts, cwd):
+    """Why a ``find`` that deletes or runs ``rm`` from a start path holding ``.git`` is refused, else ``None``.
+    ``.git`` as a file (a linked worktree) is not entered by ``find``, so a name filter that excludes it is enough;
+    as a directory it also needs the prune idiom first, and not ``-delete`` or ``-depth``, which make ``-prune`` void."""
+    if not any(w in _FIND_ACTIONS for w in expr):
+        return None
+    for start in starts:
+        if _has_glob(start):
+            continue
+        directory = _realpath(os.path.normpath(os.path.join(cwd, start)))
+        kind = _git_entry(directory) if os.path.isdir(directory) else None
+        if kind is None:
+            continue
+        if kind == "file":
+            if not _has_name_filter(expr):
+                return "a find from a directory holding .git without a -name or -iname filter that excludes it"
+        elif "-delete" in expr or "-depth" in expr or not _prune_idiom(expr, start) or not _has_name_filter(expr[4:]):
+            return ("a find from a directory holding a .git directory without the -name .git -prune -o idiom, "
+                    "a name filter after it and -exec rm (not -delete)")
+    return None
+
+
 def _destructive(command, ctx):
-    """Why a destructive command is refused, else ``None`` (a plain ``rm -r`` inside a run worktree passes)."""
+    """Why a destructive command is refused, else ``None`` (a plain ``rm -r`` inside a run worktree passes).
+
+    Each ``rm`` target and ``find`` start path is judged as the shell would expand it (ADR-0089 section 20)."""
     if not _DESTRUCTIVE.search(command):
         return None
     if _CHAIN.search(command) or _MOVES.search(command):
@@ -1058,33 +1307,31 @@ def _destructive(command, ctx):
         return "a recursive delete whose targets cannot be shown to be inside the worktree"
     worktrees, cwd = ctx["worktrees"], ctx["cwd"]
     name = os.path.basename(words[0])
+    find_starts, expr_at = [], 0
     if name == "find":
-        targets = []
-        for word in words[1:]:
-            if word.startswith(("-", "(", "!")):
-                break
-            targets.append(word)
-        targets = targets or ["."]
+        found = _find_start_paths(words[1:])
+        if found is None:
+            return "a recursive find that follows links, reads its paths from a file or opens with an unknown option"
+        starts, expr_at = found
+        extra, why = _find_exec_rm_operands(words[1:])
+        if why:
+            return why
+        targets = [(w, name) for w in starts] + [(w, "rm") for w in extra]
     elif name == "rm":
-        targets = [w for w in words[1:] if not w.startswith("-")] or ["."]
+        targets = [(w, name) for w in _rm_operands(words[1:]) or ["."]]
     else:
         return "a recursive delete through {}".format(name)
-    for target in targets:
-        if target.startswith("~"):
-            return "a recursive delete outside the worktree"
-        resolved = os.path.normpath(os.path.join(cwd, target))
-        if not _resolves(resolved):
-            return "a recursive delete whose target cannot be resolved to a path (it may pass through a link out of the worktree)"
-        ok = False
-        for worktree in worktrees:
-            # `find <worktree> … -delete` removes what it matches inside; `rm -r <worktree>` removes the worktree.
-            inside = _inside(resolved, worktree) or (name == "find" and _realpath(resolved) == _realpath(worktree))
-            if inside and ".git" not in resolved.split(os.sep)[len(worktree.split(os.sep)):]:
-                ok = True
-                break
-        if not ok:
-            return "a recursive delete outside the worktree (or of the worktree itself or its .git)"
-    return None
+    for word, kind in targets:
+        expanded = None if "{" in word and len(word) > _MAX_BRACE_WORD else _expand_braces(word)
+        if expanded is None:
+            return "a recursive delete through a brace sequence or a brace list too long to check"
+        for target in expanded:
+            problem = _delete_target_problem(target, kind, worktrees, cwd)
+            if problem:
+                return problem
+            if kind == "find":
+                find_starts.append(target)
+    return _find_git_problem(words[1:][expr_at:], find_starts, cwd) if name == "find" else None
 
 
 def classify(command, run, cwd=None):
