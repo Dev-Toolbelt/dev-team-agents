@@ -365,7 +365,8 @@ class PauseTest(AutopilotCase):
     def test_activation_and_automation_prompts_and_other_sessions_do_not_pause(self):
         run = self.started()
         for text in ("/devteam:sprint again", "<task-notification>x</task-notification>", "<system-reminder>x", "<local-command-stdout>x",
-                     "<scheduled-wakeup>x", "[DEVTEAM:AUTOPILOT] go on", ""):
+                     "Another Claude session sent a message:\n<agent-message from=\"a91e\">\n[Subagent hand-back] done",
+                     "<agent-message from=\"a91e\">x", "<scheduled-wakeup>x", "[DEVTEAM:AUTOPILOT] go on", ""):
             with self.subTest(text=text):
                 self.assertFalse(autopilot.pause(self.root, PROMPT_PAYLOADS["claude"](text))["paused"])
         self.assertFalse(autopilot.pause(self.root, PROMPT_PAYLOADS["claude"]("hi", session="other"))["paused"])

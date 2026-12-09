@@ -395,6 +395,34 @@ class PauseHookTest(HookCase):
         self.assertEqual(stranger.stdout, "")
         self.assertEqual(self.stored(run)["status"], "active")
 
+    def test_a_subagent_hand_back_does_not_pause_the_run_on_every_provider(self):
+        text = "Another Claude session sent a message:\n<agent-message from=\"a91e\">\n[Subagent hand-back] The text below is the final report"
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                if autopilot.status(self.root)["run"]:
+                    autopilot.end(self.root)
+                run = self.started()
+                result = self.run_hook("user-prompt-submit/06-autopilot.sh", PROMPT_PAYLOADS[provider](text), provider)
+                self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+                self.assertEqual(self.stored(run)["status"], "active")
+                typed = self.run_hook("user-prompt-submit/06-autopilot.sh", PROMPT_PAYLOADS[provider]("another question"), provider)
+                self.assertEqual(self.stored(run)["status"], "paused-by-user", typed.stderr)
+
+    def test_a_hand_back_never_arms_nor_resumes_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                text = ("Another Claude session sent a message:\n<agent-message from=\"a91e\">\n"
+                        + autopilot.TYPED_PREFIX[provider] + "autopilot")
+                self.run_hook("user-prompt-submit/06-autopilot.sh", PROMPT_PAYLOADS[provider](text, "x-" + provider), provider)
+                self.assertEqual(self.armings(), [])
+                if autopilot.status(self.root)["run"]:
+                    autopilot.end(self.root)
+                run = self.started()
+                self.run_hook("user-prompt-submit/06-autopilot.sh", PROMPT_PAYLOADS[provider]("I am back"), provider)
+                self.assertEqual(self.stored(run)["status"], "paused-by-user")
+                self.run_hook("user-prompt-submit/06-autopilot.sh", PROMPT_PAYLOADS[provider](text), provider)
+                self.assertEqual(self.stored(run)["status"], "paused-by-user")
+
     def test_without_a_run_a_prompt_prints_nothing(self):
         result = self.run_hook("user-prompt-submit/06-autopilot.sh", PROMPT_PAYLOADS["claude"]("hello there"))
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
