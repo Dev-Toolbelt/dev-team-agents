@@ -2012,8 +2012,15 @@ class RoundThreePluginTest(tt.BoardCase):
         match = re.search(r"TASK_BOARD_HOOK_TIMEOUT_MS = (\d+)", text)
         self.assertGreater(int(match.group(1)) / 1000.0, tasks.LOCK_TIMEOUT)
         self.assertEqual(tasks.LOCK_TIMEOUT, 10.0)
-        for script in ("pre-tool-use.sh", "post-tool-use.sh", "user-prompt-submit.sh", "stop.sh"):
-            self.assertRegex(text, r"{}`[^)]*TASK_BOARD_HOOK_TIMEOUT_MS".format(re.escape(script)))
+        pre = re.search(r"PRE_TOOL_HOOK_TIMEOUT_MS = (\d+)", text)
+        self.assertGreater(int(pre.group(1)) / 1000.0, tasks.LOCK_TIMEOUT)
+        for script, constant in (
+            ("pre-tool-use.sh", "PRE_TOOL_HOOK_TIMEOUT_MS"),
+            ("post-tool-use.sh", "TASK_BOARD_HOOK_TIMEOUT_MS"),
+            ("user-prompt-submit.sh", "TASK_BOARD_HOOK_TIMEOUT_MS"),
+            ("stop.sh", "TASK_BOARD_HOOK_TIMEOUT_MS"),
+        ):
+            self.assertRegex(text, r"{}`[^)]*{}".format(re.escape(script), constant))
 
     def test_a_command_named_by_opencode_is_rebuilt_as_a_slash_command(self):
         text = self.text()
