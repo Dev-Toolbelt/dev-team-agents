@@ -1564,7 +1564,11 @@ class StopHookTest(HookCase):
                 counters = self.stored(run)["counters"]
                 self.assertEqual((counters["waiting_stops"], counters["continuations"]), (1, 0))
                 self.assertNotIn("wait_requested_at", counters)
-                again = self.run_hook(self.SCRIPT, self.stop_payload(provider), provider, as_file=True)
+                repeat = self.run_hook(self.SCRIPT, self.stop_payload(provider), provider, as_file=True)
+                self.assertEqual((repeat.returncode, repeat.stderr), (0, ""))
+                counters = self.stored(run)["counters"]
+                self.assertEqual((counters["waiting_stops"], counters["no_progress_stops"], counters["continuations"]), (1, 0, 0))
+                again = self.run_hook(self.SCRIPT, self.stop_payload(provider, "another turn"), provider, as_file=True)
                 self.assertEqual(again.returncode, 2, again.stderr)
 
     def test_a_waiting_form_that_is_not_a_whole_line_does_not_let_the_stop_through(self):

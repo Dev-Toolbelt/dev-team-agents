@@ -3,7 +3,7 @@
 # to `devteam autopilot stop-check`; when it says block, the reason (it starts `[DEVTEAM:AUTOPILOT]`) is
 # printed on stderr and the script exits 2, which every provider reads as "keep going". stop-check ends the
 # run itself on expiry, budget or its caps, and never blocks for a paused or ended run, a run of another
-# session, a fresh `devteam autopilot wait` signal (at most 300 s old, consumed by the stop it allows), or a last
+# session, a fresh `devteam autopilot wait` signal (at most 300 s old, consumed by the stop it allows; a second delivery of that same stop is allowed too), or a last
 # message whose last non-blank line is the waiting marker (`[//]: # (autopilot: waiting)`, or the older
 # `<!-- autopilot: waiting -->`); such a stop is counted on the run and shown in the report.
 # Runs even when other Stop scripts ran: stop.sh runs every sub-script, and an exit 2 from this one is kept

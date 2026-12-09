@@ -787,8 +787,8 @@ class StopCheckTest(AutopilotCase):
             with self.subTest(message=message):
                 self.assertEqual(self.stop(last_assistant_message=message), {"block": False, "reason": ""})
         after = self.stored(run)["counters"]
-        self.assertEqual({k: v for k, v in after.items() if k not in ("waiting_stops", "last_waiting_at", "last_stop")},
-                         {k: v for k, v in before.items() if k not in ("waiting_stops", "last_waiting_at", "last_stop")})
+        self.assertEqual({k: v for k, v in after.items() if k not in ("waiting_stops", "last_waiting_at", "last_stop", "last_waiting_fp")},
+                         {k: v for k, v in before.items() if k not in ("waiting_stops", "last_waiting_at", "last_stop", "last_waiting_fp")})
         self.assertEqual((after["waiting_stops"], after["last_stop"]), (len(messages), "waiting"))
         self.assertEqual(after["last_waiting_at"], autopilot._iso(self.t0 + 10))
         self.assertTrue(self.stop(last_assistant_message="no marker here")["block"])
@@ -810,6 +810,105 @@ class StopCheckTest(AutopilotCase):
         self.assertEqual(counters["last_waiting_at"], autopilot._iso(self.t0 + 10))
         self.assertTrue(self.stop(offset=11)["block"])
         self.assertEqual(self.stored(run)["counters"]["continuations"], 1)
+
+    #: How each provider hands the final assistant text to a Stop: one entry per provider in `providers.ALL_PROVIDERS`.
+    STOP_SHAPES = {"claude": "transcript", "opencode": "message", "codex": "message"}
+
+    def event(self, provider, text):
+        shape = self.STOP_SHAPES[provider]
+        if shape == "message":
+            return {"session_id": SESSION, "last_assistant_message": text}
+        path = Path(self.root) / "transcript-{}.jsonl".format(abs(hash(text)))
+        path.write_text(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": text}}) + "\n")
+        return {"session_id": SESSION, "transcript_path": str(path)}
+
+    def deliver(self, payload, offset, times=2):
+        return [autopilot.stop_check(self.root, dict(payload), now=self.t0 + offset) for _ in range(times)]
+
+    def test_every_provider_has_a_stop_shape(self):
+        self.assertEqual(set(self.STOP_SHAPES), set(providers.ALL_PROVIDERS))
+
+    def test_a_wait_signal_survives_a_stop_delivered_twice_on_every_provider(self):
+        run = self.started()
+        allowed = {"block": False, "reason": ""}
+        for number, provider in enumerate(providers.ALL_PROVIDERS, start=1):
+            with self.subTest(provider=provider):
+                self.wait(offset=number * 10)
+                text = "agent running, back soon {}".format(provider)
+                self.assertEqual(self.deliver(self.event(provider, text), number * 10 + 3), [allowed, allowed])
+                counters = self.stored(run)["counters"]
+                self.assertEqual((counters["waiting_stops"], counters["no_progress_stops"], counters["continuations"]),
+                                 (number, 0, 0))
+                self.assertNotIn("agent running", json.dumps(counters))
+
+    def test_three_waiting_turns_delivered_twice_do_not_end_the_run(self):
+        run = self.started()
+        for turn in range(3):
+            self.wait(offset=5 + turn * 10)
+            results = self.deliver({"session_id": SESSION, "last_assistant_message": "waiting turn {}".format(turn)}, 8 + turn * 10)
+            self.assertEqual([r["block"] for r in results], [False, False])
+        stored = self.stored(run)
+        self.assertEqual(stored["status"], "active")
+        self.assertEqual((stored["counters"]["waiting_stops"], stored["counters"]["no_progress_stops"]), (3, 0))
+
+    def test_a_new_waiting_turn_with_the_same_text_is_counted_and_consumes_its_signal(self):
+        run = self.started()
+        payload = {"session_id": SESSION, "last_assistant_message": "Waiting for the review agent."}
+        for turn in (1, 2):
+            self.wait(offset=turn * 10)
+            self.assertFalse(autopilot.stop_check(self.root, dict(payload), now=self.t0 + turn * 10 + 3)["block"])
+            counters = self.stored(run)["counters"]
+            self.assertEqual(counters["waiting_stops"], turn)
+            self.assertNotIn("wait_requested_at", counters)
+        self.assertTrue(self.stop(offset=30, last_assistant_message="something else")["block"])
+
+    def test_a_repeat_is_single_use_and_the_third_delivery_is_judged_normally(self):
+        run = self.started()
+        payload = {"session_id": SESSION, "last_assistant_message": "same words"}
+        self.wait()
+        results = [autopilot.stop_check(self.root, dict(payload), now=self.t0 + 10 + n)["block"] for n in range(3)]
+        self.assertEqual(results, [False, False, True])
+        counters = self.stored(run)["counters"]
+        self.assertEqual((counters["waiting_stops"], counters["no_progress_stops"], counters["continuations"]), (1, 1, 1))
+
+    def test_a_repeat_after_the_window_is_not_a_repeat(self):
+        run = self.started()
+        payload = {"session_id": SESSION, "last_assistant_message": "same words"}
+        self.wait()
+        self.assertFalse(autopilot.stop_check(self.root, dict(payload), now=self.t0 + 10)["block"])
+        late = 10 + int(autopilot.STOP_REPEAT_WINDOW) + 1
+        self.assertTrue(autopilot.stop_check(self.root, dict(payload), now=self.t0 + late)["block"])
+        self.assertEqual(self.stored(run)["counters"]["waiting_stops"], 1)
+
+    def test_a_repeat_outside_the_ttl_or_without_text_is_not_a_repeat(self):
+        run = self.started()
+        self.edit_run(run, no_progress_stops=1000, max_continuations=1000)
+        self.wait()
+        payload = {"session_id": SESSION, "last_assistant_message": "same words"}
+        self.assertFalse(autopilot.stop_check(self.root, dict(payload), now=self.t0 + 10)["block"])
+        late = 10 + int(autopilot.WAIT_SIGNAL_TTL) + 1
+        self.assertTrue(autopilot.stop_check(self.root, dict(payload), now=self.t0 + late)["block"])
+        self.wait(offset=late + 1)
+        self.assertFalse(self.stop(offset=late + 2)["block"])
+        self.assertTrue(self.stop(offset=late + 3)["block"])
+
+    def test_a_genuine_no_progress_stop_still_counts_and_stalls_at_the_cap(self):
+        run = self.started()
+        self.wait()
+        self.assertFalse(self.stop(last_assistant_message="waiting")["block"])
+        self.assertTrue(self.stop(offset=11, last_assistant_message="a different turn")["block"])
+        self.assertTrue(self.stop(offset=12, last_assistant_message="another turn")["block"])
+        self.stop(offset=13, last_assistant_message="one more turn")
+        stored = self.stored(run)
+        self.assertEqual((stored["end_reason"], stored["counters"]["no_progress_stops"]), ("stalled", 3))
+
+    def test_the_read_only_fallback_does_not_block_a_repeat_of_a_waiting_stop(self):
+        run = self.started()
+        self.wait()
+        payload = {"session_id": SESSION, "last_assistant_message": "agent running"}
+        self.assertFalse(autopilot.stop_check(self.root, dict(payload), now=self.t0 + 10)["block"])
+        self.assertEqual(autopilot._stop_gate(self.stored(run), payload, self.t0 + 11), "repeat")
+        self.assertEqual(autopilot._stop_gate(self.stored(run), {"session_id": SESSION}, self.t0 + 11), "go")
 
     def test_a_stale_or_malformed_wait_signal_is_ignored(self):
         run = self.started()
@@ -1427,8 +1526,8 @@ class HygieneTest(AutopilotCase):
         quiet = autopilot.render_report(autopilot.report(self.root))
         self.assertNotIn("Waiting stops", quiet)
         self.assertEqual(autopilot.report(self.root)["summary"]["waiting"], {"stops": 0, "last_at": None, "idle": False})
-        self.stop_waiting()
-        self.stop_waiting()
+        self.stop_waiting(1)
+        self.stop_waiting(2)
         body = autopilot.report(self.root)
         stamp = autopilot._iso(self.t0)
         self.assertEqual(body["summary"]["waiting"], {"stops": 2, "last_at": stamp, "idle": True})
@@ -1451,8 +1550,8 @@ class HygieneTest(AutopilotCase):
     def stop_working(self):
         return autopilot.stop_check(self.root, {"session_id": SESSION, "last_assistant_message": "working"}, now=self.t0)["block"]
 
-    def stop_waiting(self):
-        result = autopilot.stop_check(self.root, {"session_id": SESSION, "last_assistant_message": "Idle.\n\n[//]: # (autopilot: waiting)"},
+    def stop_waiting(self, turn=1):
+        result = autopilot.stop_check(self.root, {"session_id": SESSION, "last_assistant_message": "Idle {}.\n\n[//]: # (autopilot: waiting)".format(turn)},
                                       now=self.t0)
         self.assertFalse(result["block"])
 

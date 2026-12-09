@@ -498,6 +498,8 @@ lock-free fallback (section 16) reads the signal without consuming it and does n
 second Stop inside the 300 s also ends there. Both marker forms stay accepted, with the same last-line rule. The
 Waiting rule in the autopilot skill names the command.
 
+*Amendment (2026-12-09).* A second delivery of the same Stop event (two Stop entries run the dispatcher twice) is no "second Stop": `stop-check` stores a hash of the stop it allowed (`counters.last_waiting_fp`, additive) and allows one call with the same fingerprint within 30 s (`STOP_REPEAT_WINDOW`) of `last_waiting_at`, when no newer `wait` signal exists, without counting it. The locked path clears the fingerprint so the repeat is single-use; the lock-free path reads it and writes nothing.
+
 **Guard binding.** While a run is active, the guard refuses `devteam autopilot wait` (any shell call naming it, also
 chained) when the payload's own session id is missing or is not the run's `session_id`, and when the payload marks a
 sub-agent call, with a `[DEVTEAM:AUTOPILOT] Refused:` message and no log entry. What marks a sub-agent, per provider
