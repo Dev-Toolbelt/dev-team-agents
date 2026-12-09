@@ -189,13 +189,41 @@ def _wait_signal_fresh(run, now):
     return math.isfinite(at) and -WAIT_SIGNAL_SKEW <= now - at <= WAIT_SIGNAL_TTL
 
 
-def _note_waiting(run, now):
+def _stop_fingerprint(payload):
+    """A hash naming one Stop event (session ids, transcript path, final assistant text), or ``""`` when the
+    payload carries neither text nor a transcript to tell it apart. Only the hash is ever stored."""
+    text = tasks.last_assistant_text(payload) or ""
+    path = payload.get("transcript_path")
+    if not text and not (isinstance(path, str) and path):
+        return ""
+    material = "\x00".join(["|".join(_session_ids(payload)), path if isinstance(path, str) else "", text])
+    return hashlib.sha256(material.encode("utf-8", "replace")).hexdigest()
+
+
+def _repeats_waiting_stop(run, payload, now):
+    """Whether this Stop is a second delivery of the event just allowed as waiting: same fingerprint, within
+    ``WAIT_SIGNAL_TTL`` of ``last_waiting_at`` (a project with two Stop entries runs the dispatcher twice)."""
+    counters = run["counters"]
+    known = counters.get("last_waiting_fp")
+    if not isinstance(known, str) or not known or counters.get("last_stop") != "waiting":
+        return False
+    try:
+        at = datetime.datetime.fromisoformat(counters.get("last_waiting_at")).timestamp()
+    except (TypeError, ValueError, OverflowError, OSError):
+        return False
+    if not -WAIT_SIGNAL_SKEW <= now - at <= WAIT_SIGNAL_TTL:
+        return False
+    return _stop_fingerprint(payload) == known
+
+
+def _note_waiting(run, now, payload=None):
     """A stop the waiting marker allowed, recorded on the run (counted and reported, never a reason to continue)."""
     counters = run["counters"]
     stops = counters.get("waiting_stops")
     counters["waiting_stops"] = (stops if isinstance(stops, int) and stops >= 0 else 0) + 1
     counters["last_waiting_at"] = _iso(now)
     counters["last_stop"] = "waiting"
+    counters["last_waiting_fp"] = _stop_fingerprint(payload) if isinstance(payload, dict) else ""
 
 _RUN_ID = re.compile(r"^ap-\d{8}-\d{6}-[0-9a-f]{4}$")
 _ENTRY_ID = re.compile(r"^D-\d{3,}$")
@@ -2230,7 +2258,7 @@ def request_wait(root, session=None, now=None, run_id=None, where=None):
 
 def _stop_gate(run, payload, now):
     """Pure: what a Stop means for ``run``. One of ``skip``, ``expired``, ``budget-exhausted``, ``waiting``,
-    ``stalled`` (loop cap reached) or ``go`` (continue, subject to the no-progress cap)."""
+    ``repeat`` (a second delivery of a stop already allowed as waiting), ``stalled`` (loop cap reached) or ``go`` (continue, subject to the no-progress cap)."""
     if run is None or run["status"] != "active":
         return "skip"
     ids = _session_ids(payload)
@@ -2241,6 +2269,8 @@ def _stop_gate(run, payload, now):
         return "expired"
     if now >= run["until"]:
         return "budget-exhausted"
+    if _repeats_waiting_stop(run, payload, now):
+        return "repeat"
     if _wait_signal_fresh(run, now) or is_waiting(tasks.last_assistant_text(payload) or ""):
         return "waiting"
     if run["counters"]["continuations"] >= caps["max_continuations"]:
@@ -2284,8 +2314,10 @@ def stop_check(root, payload, now=None):
             if gate in ("expired", "budget-exhausted"):
                 _finish(root, run_dir, run, gate, now)
                 return result
+            if gate == "repeat":
+                return result
             if gate == "waiting":
-                _note_waiting(run, now)
+                _note_waiting(run, now, payload)
                 counters.pop("wait_requested_at", None)
                 _write_run(run_dir, run)
                 return result
