@@ -274,9 +274,31 @@ If your provider can't expose `/devteam:<name>` (e.g., it hardcodes a slash name
 
 ---
 
+## Unattended workflows by platform
+
+`devteam workflow run` (ADR-0073) needs a provider that can run a session without a prompt and inside a
+sandbox. Which provider can do that depends on the operating system:
+
+| Provider | macOS | Linux | Native Windows |
+|----------|-------|-------|----------------|
+| Claude Code | Runs. Checked on live macOS sessions. | Not covered by the live checks in ADR-0073. | Refused in preflight. Anthropic documents that the Claude Code sandbox does not run on native Windows, and `sandbox.failIfUnavailable` makes it exit at startup. The run is not weakened. |
+| Codex | Only a one-off `codex exec` with the `workspace-write` sandbox was checked on macOS (ADR-0073); no complete workflow step is recorded there. | Not covered by the live checks in ADR-0073. | Runs only with the elevated Windows sandbox. Not verified on a live Windows machine, so do not treat it as working until one run passes there. |
+| opencode | Not yet. Its bounded mode cannot run the shell commands a devteam command needs. | Not yet. | Not yet. |
+
+On native Windows, the first Codex step of a run checks its sandbox with one no-op command, bounded at 150 seconds, from an empty temporary folder; Windows may ask for administrator approval. A pass is remembered for the rest of that process, a failure never. Preflight does not run the check (the app ends a CLI read after 20 seconds); its `provider` check only notes the one-time setup.
+If the check fails, the step stops and prints the setup steps: start PowerShell as administrator, run
+`codex sandbox setup --elevated --current-user`, then resume the run. The run never falls back to the
+unelevated sandbox or to no sandbox. The desktop app disables a tool that cannot run workflows, says why,
+and preselects one that can.
+
+The CLI's own checks and workflow runs (`devteam detect`, `doctor`, the preflight and the sign-in check, `workflow run`) start every provider from a PATH entry outside the project folder, on every platform, and give the tool a PATH made of those entries only, so a binary planted in the project, or a `node` planted there that `#!/usr/bin/env node` would find, never runs. A provider CLI installed only inside the project is not used, and inside an unattended session the project's own `.bin` folder is not on PATH: call project programs with `npx`, `npm run` or a path. This does not cover the desktop app's first-task launcher on Windows, which still calls the tool by name from the project folder. A standalone run skips the exact folder it was started from, not that folder's whole tree. `devteam detect --json` also reports `headless_note: "sandbox-setup"` with the command in `headless_note_command` for a tool that can run here but needs the one-time Windows setup (Codex); the app shows it in its own form, and it does not say whether the setup was done.
+
+For a Windows machine without a usable workflow provider, use the same devteam command in a terminal
+session instead.
+
 ## Known limitations
 
-- **Project workflows run on Claude Code and Codex, not yet on opencode** ([ADR-0073](development/adrs/0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md)). `devteam workflow run` needs a session that cannot prompt and is still bounded: writes inside the project, no web tools, a confined shell. Claude Code gets that from `--permission-prompts none` plus its shell sandbox, and Codex from `codex exec` with the `workspace-write` sandbox. opencode without `--auto` refuses every shell command, and each devteam command runs a few, so its entry is marked `shell: false` and preflight says the tool cannot run workflows yet. The `max` profile a step can ask for is `--model fable --effort high` on Claude Code and high reasoning effort on the model Codex already uses.
+- **Project workflows run on Claude Code and Codex, not yet on opencode** ([ADR-0073](development/adrs/0073-the-cli-owns-project-workflows-and-runs-provider-commands-unattended-for-the-app.md)). `devteam workflow run` needs a session that cannot prompt and is still bounded: writes inside the project, no web tools, a confined shell. Claude Code gets that from `--permission-prompts none` plus its shell sandbox, and Codex from `codex exec` with the `workspace-write` sandbox. opencode without `--auto` refuses every shell command, and each devteam command runs a few, so its entry is marked `shell: false` and preflight says the tool cannot run workflows yet. The `max` profile a step can ask for is `--model fable --effort high` on Claude Code and high reasoning effort on the model Codex already uses. On native Windows the platform table above applies: Claude Code is refused, and Codex runs only with the elevated sandbox, which is not yet verified on a live Windows machine.
 
 - **Interactive choices in Codex Default mode require a flag** ([ADR-0033](development/adrs/0033-structured-user-choices-on-delegated-providers.md)). Codex supports `request_user_input` and `request_user_input_async` but rejects them in Default mode unless the experimental flag `[features] default_mode_request_user_input = true` is set in `~/.codex/config.toml` (off by default). Without the flag, plan-approval gates and `AskUserQuestion` prompts fall back to numbered lists in conversation. `devteam doctor` warns when the flag is absent and never writes it (per ADR-0022 ownership rules). See `docs/install-codex.md` for the snippet to add.
 

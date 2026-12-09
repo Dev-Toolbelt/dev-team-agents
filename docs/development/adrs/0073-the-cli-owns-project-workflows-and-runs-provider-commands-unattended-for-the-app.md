@@ -5,7 +5,7 @@
 **Amended by:** [ADR-0086](0086-workflows-pause-for-an-approval-step-and-take-intake-options-static-site-layouts-are-high-fidelity-portable-prototypes.md), [ADR-0092](0092-standalone-tools-are-workflow-definitions-of-kind-tool-run-on-a-bound-project.md), [ADR-0094](0094-the-cli-keeps-a-machine-local-run-history-and-the-app-queues-tool-runs-for-a-busy-project.md) (kept run records `workflow-runs/<run_id>.json`, the machine-wide run history, `--run` on `status` and `artifact`, `label`/`origin`/`stop_cause` on the record)  
 **Deciders:** dev-team-agents maintainers  
 **Relates to:** [ADR-0011](0011-two-distribution-channels-and-the-desktop-app-as-a-cli-client.md), [ADR-0015](0015-the-desktop-app-s-stack-and-its-operating-rules-as-a-cli-client.md), [ADR-0023](0023-integrations-are-account-level-connections-whose-network-calls-live-in-the-cli.md), [ADR-0030](0030-first-run-onboarding-detects-instead-of-asking-and-starts-with-a-read-only-task.md), [ADR-0067](0067-client-briefing-and-brand-guide-are-client-level-docs-with-private-inputs-kept-out-of-git.md)  
-**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `commands/og-image.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
+**Applies to:** `scripts/lib/devteam/workflow.py`, `scripts/lib/devteam/headless.py`, `scripts/lib/devteam/inputs.py`, `scripts/lib/devteam/project_step.py`, `scripts/lib/devteam/integrations/github.py`, `app/src/main/workflow*.ts`, `skills/shared/interaction-patterns/SKILL.md`, `commands/brief.md`, `commands/seo-guide.md`, `commands/logo-kit.md`, `commands/design-system.md`, `commands/layout.md`, `commands/og-image.md`, `scripts/lib/devteam/headless-run.json`, `scripts/lib/devteam/provider_binary.py`, `scripts/lib/devteam/detect.py`, `scripts/lib/devteam/workflows/*.json`, `app/src/cli/workflow*.ts`, `app/src/renderer/newProject/*`
 
 ## Context
 
@@ -349,6 +349,90 @@ default, and the step says so in an `activity` line.
 
 `headless.py` spawns that argv with `shell=False` and the project as the working directory, turns the
 provider's events into `activity` lines, and reads the outcome from the final message (section 7).
+
+**Amended 2026-12-08.** Three changes, all for native Windows.
+
+- **One resolver for the launcher.** The probe, `doctor`, the sign-in check and the run resolve a
+  provider's program through `scripts/lib/devteam/provider_binary.py` (`resolve`). On Windows an npm
+  install leaves no `.exe`, only an extensionless script and `.cmd`/`.ps1` files, and CreateProcess
+  does not find a `.cmd` from a bare name. The resolver reads npm's `.cmd` without running it and
+  launches its target: an `.exe`, or node.exe with the script. A `.cmd` it does not recognize is
+  reported as `unsupported-launcher`. POSIX looks each kept PATH entry up with `shutil.which`
+  (see the review amendment below for what is filtered). Running the `.cmd` through `cmd.exe`
+  is refused because `cmd.exe` reinterprets `%`, `&` and `"` in prompts and settings, and it limits the
+  line to 8,191 characters.
+- **Claude Code does not run unattended on native Windows.** Its sandbox does not run there, and
+  `sandbox.failIfUnavailable` makes it exit at startup (Anthropic's sandboxing documentation). The
+  entry's `unavailable_on` carries that sentence, and preflight refuses the run before anything is
+  created. The bound is not weakened: the alternatives are Codex, or the same devteam command in a
+  terminal session.
+- **Codex runs on Windows with the elevated sandbox, or not at all.** `--ignore-user-config` drops the
+  user's sandbox setting, and without one Codex turns workspace-write into read-only. The entry's
+  `extra_argv` passes `windows.sandbox="elevated"` on Windows only. The unelevated mode is not used:
+  OpenAI documents weaker network isolation for it, and the bound relies on nothing leaving the
+  machine. There is no fallback to unelevated and no fallback to no sandbox. Before the session one
+  sandboxed no-op runs, bounded at 150 seconds (`sandbox_check`). It pins the run's own sandbox mode and
+  network setting, because `codex sandbox` reads the user's configuration and a `danger-full-access`
+  there would let the no-op pass without a sandbox. If it fails or does not answer, the
+  step fails with the setup steps: PowerShell as administrator, `codex sandbox setup --elevated
+  --current-user`, then resume. `codex doctor` was not used because it took about 20 seconds, the
+  whole read limit of the app.
+
+**Amended 2026-12-08 (review).** The project folder may be an untrusted clone, so:
+
+- **Preflight, sign-in and the run resolve the program the same way.** `capability`, `signin` and
+  `_ask_status` take the project root and pass it to `provider_binary.resolve` as `avoid`, as `run_command`
+  does, and `devteam detect --path` does too. Before, a `codex.exe` planted in `node_modules\.bin` ran in
+  the sign-in check although the run skipped it.
+- **The PATH filter compares real paths and applies on every platform.** An entry is skipped when it is
+  empty or relative, is the current folder, or lies inside the project, by its literal and its
+  `realpath` form (junctions, symlinks, 8.3 names, `\\?\`, `\\localhost\c$`, subst or mapped drives, a trailing
+  dot); an entry that cannot be resolved is skipped, and a hit whose real path is inside the project is
+  refused. This changes macOS and Linux, which took the first `shutil.which` hit and made a relative one
+  absolute: a `claude` or `codex` planted in `node_modules/.bin` or reached through an empty or relative
+  entry ran outside the sandbox. The accepted consequence: a provider CLI installed only inside the project
+  is no longer used (the message says a copy inside the project is not used). A project that is the home
+  folder, one of its ancestors or a drive root is not used as a filter, because it would drop the user's own
+  tool folders (`%APPDATA%\npm`, `~/.local/bin`); the current folder itself is still skipped.
+- **The probe and the sign-in check are bounded for the whole process tree.** `subprocess.run(timeout=)`
+  waits again after the kill until every holder of the pipe exits, and node's child `codex.exe` keeps it.
+  Both use `headless.run_bounded`: the run's Job Object, a pipe reader thread and `_terminate`.
+- **The sandbox check runs from an empty private temporary folder**, removed afterwards: not the project
+  (Codex may load its `.codex` config or start a setup helper by bare name from it), not the home folder
+  (workspace-write would make it writable). The activity line says Windows may ask for administrator
+  approval. A pass is cached per launcher and rule for the process, a failure never. The failure message
+  is a few fixed sentences and the exit code; the tool's own stderr is not copied. The run's `extra_argv`
+  carries `features.prefer_mxc=false` like the check, so both use the same sandbox settings.
+- **Why the check is not in preflight.** It can take 150 seconds (a Windows administrator prompt may wait
+  about two minutes), and the app ends a CLI read after 20 seconds. Preflight's `provider` check for Codex on
+  Windows only notes that the sandbox needs a one-time administrator setup, with its command; it does not
+  block and does not claim the setup was checked. The check runs at the first Codex step.
+- **The child gets the same filtered PATH, and a hit is refused by its real path.** `#!/usr/bin/env node`
+  finds `node` through PATH, so the probe, the sign-in check, the sandbox check and the session start with
+  `provider_binary.with_filtered_path`: the kept entries of the lookup, in their order, one PATH key on
+  Windows whatever its case. Git (`detect._attempt` without an env) keeps its environment. The accepted
+  consequence: in an unattended session the project's own `node_modules/.bin` is not on PATH, so project
+  programs are called with `npx`, `npm run` or a path. Entries and hits are compared by text and by
+  identity (`st_dev`, `st_ino` of the entry and each parent), which catches another letter case, Unicode
+  form or `/System/Volumes/Data` on macOS; the same test applies to the current folder and, on Windows
+  too, to the `.exe`, the shim target and `node.exe`. A root is exempt from the filter only when it holds
+  the home folder, so a project at `Z:\` or `\\srv\site` keeps it. `doctor` passes the current folder as
+  `avoid`.
+- **`detect --json` names the setup a platform needs.** Each `providers.installed[]` entry carries
+  `headless_note` (`null` or `"sandbox-setup"`) and `headless_note_command` (the `setup` value of
+  `sandbox_check`, the one the failure message prints). They are set only when `headless` is true and the
+  platform needs the setup (today Codex on Windows), and they do not say whether it was done; the app shows
+  them in its own form.
+- **Known limits.** A standalone run skips the exact folder it was started from, not that folder's whole
+  tree. The desktop app's first-task launcher on Windows still calls the tool by name from the project
+  folder; it is not part of this resolver.
+- **A node shim may start an extensionless script.** Current opencode releases declare `bin/opencode.exe`,
+  older ones a bare node script; the latter resolves only when the shim sets `_prog=node` and the containment
+  checks pass.
+
+**Not verified.** Codex workflows on native Windows have not been run on a live Windows machine. The
+Windows entries follow the vendors' documentation and Codex's source. They must not be described as
+working until a run on Windows has passed.
 
 ### 7. Unattended Run is a canonical rule with one home
 

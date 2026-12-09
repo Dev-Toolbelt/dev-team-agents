@@ -1,12 +1,13 @@
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
-import type { DetectReport } from '../../shared/api.js';
+import type { DetectedProvider, DetectReport } from '../../shared/api.js';
 import type { Provider } from '../../shared/providers.js';
+import { CommandBox } from '../onboarding/CopyButton.js';
 import { providerChoices } from '../onboarding/model.js';
 import { ProviderIcon, providerChoiceLabel } from '../providers/ProviderIcon.js';
 import { useCopy } from './copy.js';
-import { isProvider } from './intakeModel.js';
+import { canRunWorkflows, isProvider, setupNoteCommand } from './intakeModel.js';
 
 export type DetectState =
   | { readonly phase: 'idle' }
@@ -14,7 +15,30 @@ export type DetectState =
   | { readonly phase: 'done'; readonly report: DetectReport }
   | { readonly phase: 'failed'; readonly message: string };
 
-/** The AI tools of this machine as a radio group; one that is missing or does not start cannot be picked. */
+type Why = ReturnType<typeof useCopy>['intake']['provider']['why'];
+
+/** The plain-words reason a tool cannot be picked; a code this app does not know gets the generic text. */
+function whyText(why: Why, entry: DetectedProvider | undefined): string | null {
+  if (entry === undefined) return null;
+  if (!entry.usable) {
+    switch (entry.reason) {
+      case undefined:
+      case null: return null;
+      case 'unsupported-launcher': return why.unsupportedLauncher;
+      case 'timeout': return why.timeout;
+      case 'failed': return why.failed;
+      default: return why.notStarted;
+    }
+  }
+  if (canRunWorkflows(entry)) return null;
+  switch (entry.headless_why) {
+    case 'does-not-start': return why.notStarted;
+    case 'sandbox-unavailable': return why.sandboxUnavailable;
+    default: return why.unsupported;
+  }
+}
+
+/** The AI tools of this machine as a radio group; one that is missing, does not start or cannot run workflows here cannot be picked, and says why. */
 export function ProviderChoice({
   detect,
   onRetry,
@@ -40,8 +64,14 @@ export function ProviderChoice({
       </div>
     );
   }
-  const choices = providerChoices(detect.report).filter((choice) => isProvider(choice.name));
-  const anyUsable = choices.some((choice) => choice.state === 'installed');
+  const entries = new Map(detect.report.providers.installed.map((entry) => [entry.name, entry]));
+  const choices = providerChoices(detect.report)
+    .filter((choice) => isProvider(choice.name))
+    .map((choice) => {
+      const entry = entries.get(choice.name);
+      return { ...choice, selectable: entry !== undefined && canRunWorkflows(entry), entry };
+    });
+  const anyUsable = choices.some((choice) => choice.selectable);
   return (
     <div className="space-y-2">
       <RadioGroup
@@ -54,17 +84,42 @@ export function ProviderChoice({
       >
         {choices.map((choice) => {
           const id = `workflow-provider-${choice.name}`;
-          const usable = choice.state === 'installed';
+          const whyId = `${id}-why`;
+          const why = whyText(COPY.intake.provider.why, choice.entry);
+          const noteId = `${id}-note`;
+          const setupCommand = choice.entry === undefined ? null : setupNoteCommand(choice.entry);
+          const describedBy = why !== null ? whyId : setupCommand !== null ? noteId : undefined;
+          const label =
+            choice.state === 'missing'
+              ? COPY.intake.provider.notInstalled
+              : choice.state === 'broken'
+                ? COPY.intake.provider.broken
+                : choice.selectable
+                  ? null
+                  : COPY.intake.provider.noWorkflows;
           return (
-            <div key={choice.name} className="flex items-center gap-2">
-              <RadioGroupItem id={id} value={choice.name} disabled={!usable} />
-              <Label htmlFor={id} className={usable ? '' : 'text-muted-foreground'}>
-                <ProviderIcon provider={choice.name} decorative />
-                {providerChoiceLabel(choice.name)}
-                {usable ? null : (
-                  <span className="text-xs">({choice.state === 'broken' ? COPY.intake.provider.broken : COPY.intake.provider.notInstalled})</span>
-                )}
-              </Label>
+            <div key={choice.name} className="max-w-xs space-y-1">
+              <div className="flex items-center gap-2">
+                <RadioGroupItem id={id} value={choice.name} disabled={!choice.selectable} aria-describedby={describedBy} />
+                <Label htmlFor={id} className={choice.selectable ? '' : 'text-muted-foreground'}>
+                  <ProviderIcon provider={choice.name} decorative />
+                  {providerChoiceLabel(choice.name)}
+                  {label === null ? null : <span className="text-xs">({label})</span>}
+                </Label>
+              </div>
+              {why === null ? null : (
+                <p id={whyId} className="pl-6 text-xs text-muted-foreground">
+                  {why}
+                </p>
+              )}
+              {setupCommand === null ? null : (
+                <div className="space-y-1 pl-6">
+                  <p id={noteId} className="text-xs text-muted-foreground">
+                    {COPY.intake.provider.setupNote}
+                  </p>
+                  <CommandBox text={setupCommand} label={COPY.intake.checks.copyCommand} />
+                </div>
+              )}
             </div>
           );
         })}

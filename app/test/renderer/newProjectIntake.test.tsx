@@ -6,9 +6,13 @@ import { act, cleanup, configure, renderHook, screen, waitFor, within } from "@t
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { IntakeScreen } from "../../src/renderer/newProject/IntakeScreen.js";
+import { ProviderChoice } from "../../src/renderer/newProject/ProviderChoice.js";
+import type { DetectedProvider, DetectReport, HeadlessWhy, ProviderReason } from "../../src/shared/api.js";
+import { LanguageProvider } from "../../src/renderer/i18n/LanguageProvider.js";
+import { PROVIDERS, type Provider } from "../../src/shared/providers.js";
 import { usePreflight } from "../../src/renderer/newProject/usePreflight.js";
 import type { WorkflowPreflight, WorkflowRequest } from "../../src/shared/api.js";
-import { deferred, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot } from "./support.js";
+import { deferred, detectReport, fail, fakeBridge, installBridge, ok, workflowDefinition, workflowSnapshot } from "./support.js";
 import { render, ready, githubMissing, intakeBridge, fillIntake, PNG, cardsBridge } from "./newProjectSupport.js";
 
 configure({ asyncUtilTimeout: 4000 });
@@ -1009,5 +1013,189 @@ describe("removing a card", () => {
     expect(within(section).getByRole("status")).toHaveTextContent(
       "Removed p1.png",
     );
+  });
+});
+
+describe("the AI tool choice: why a tool cannot be picked", () => {
+  // A new provider fails typecheck here, and the test below, until it has a fixture.
+  const BINARY: Record<Provider, string> = { claude: "/bin/claude", opencode: "/bin/opencode", codex: "/bin/codex" };
+  const NAME: Record<Provider, RegExp> = { claude: /claude/i, opencode: /opencode/i, codex: /codex/i };
+
+  const EN = {
+    unsupportedLauncher: "Installed in a way devteam cannot start. Reinstall it with the tool's official installer.",
+    notStarted: "It did not start. Reinstall it, or choose another tool.",
+    timeout: "It took too long to answer. Open the form again to retry.",
+    failed: "It failed when started. Reinstall it, or choose another tool.",
+    sandbox: "It cannot run automatically on this system. Choose another tool, or run the command in a terminal.",
+    unsupported: "It cannot run workflows on its own. Choose another tool, or run the command in a terminal.",
+  };
+  const REASON_TEXT: Record<ProviderReason, string> = {
+    "unsupported-launcher": EN.unsupportedLauncher,
+    "not-started": EN.notStarted,
+    timeout: EN.timeout,
+    failed: EN.failed,
+    unknown: EN.notStarted,
+  };
+  const WHY_TEXT: Record<HeadlessWhy, string> = {
+    "does-not-start": EN.notStarted,
+    "sandbox-unavailable": EN.sandbox,
+    "no-bounded-shell": EN.unsupported,
+    unsupported: EN.unsupported,
+    unknown: EN.unsupported,
+  };
+
+  const reportOf = (provider: Provider, entry: Partial<DetectedProvider>, others: DetectedProvider[] = []): DetectReport =>
+    detectReport({
+      providers: {
+        installed: [{ name: provider, binary: BINARY[provider], version: "1", usable: true, ...entry }, ...others],
+        in_project: [],
+        suggested: null,
+      },
+    });
+  const show = (report: DetectReport) =>
+    render(<ProviderChoice detect={{ phase: "done", report }} onRetry={vi.fn()} value={null} onChange={vi.fn()} />);
+
+  it("has a fixture for every provider of the app", () => {
+    expect(Object.keys(BINARY).sort()).toEqual([...PROVIDERS].sort());
+    expect(Object.keys(NAME).sort()).toEqual([...PROVIDERS].sort());
+  });
+
+  for (const provider of PROVIDERS) {
+    describe(provider, () => {
+      for (const [reason, text] of Object.entries(REASON_TEXT)) {
+        it(`disables a tool that does not start (${reason}) and describes why`, () => {
+          show(reportOf(provider, { usable: false, reason: reason as keyof typeof REASON_TEXT }));
+          const radio = screen.getByRole("radio", { name: NAME[provider] });
+          expect(radio).toBeDisabled();
+          expect(radio).toHaveAccessibleDescription(text);
+        });
+      }
+
+      for (const [why, text] of Object.entries(WHY_TEXT)) {
+        it(`disables a tool that cannot run workflows (${why}) and describes why`, () => {
+          show(reportOf(provider, { headless: false, headless_why: why as keyof typeof WHY_TEXT }));
+          const radio = screen.getByRole("radio", { name: NAME[provider] });
+          expect(radio).toBeDisabled();
+          expect(radio).toHaveAccessibleDescription(text);
+          expect(screen.getByText(/cannot run workflows here/)).toBeInTheDocument();
+        });
+      }
+
+      it("leaves a runnable tool enabled and undescribed", () => {
+        show(reportOf(provider, { headless: true }));
+        const radio = screen.getByRole("radio", { name: NAME[provider] });
+        expect(radio).toBeEnabled();
+        expect(radio).not.toHaveAttribute("aria-describedby");
+      });
+
+      it("says it does not start, with no explanation, when the reason is null", () => {
+        show(reportOf(provider, { usable: false, reason: null }));
+        const radio = screen.getByRole("radio", { name: NAME[provider] });
+        expect(radio).toBeDisabled();
+        expect(radio).not.toHaveAttribute("aria-describedby");
+        expect(screen.getByText("(does not start)")).toBeInTheDocument();
+      });
+    });
+  }
+
+  describe("the one-time setup note", () => {
+    const COMMAND = "codex sandbox setup --elevated --current-user";
+    const NOTE_EN = "Workflows with this tool on Windows need a one-time setup in PowerShell as administrator. Skip it if already done.";
+    const NOTE_PT = "Fluxos de trabalho com esta ferramenta no Windows exigem uma configuração única no PowerShell como administrador. Ignore se já foi feita.";
+    const withNote = { headless: true, headless_note: "sandbox-setup", headless_note_command: COMMAND } as const;
+
+    it("describes a selectable tool with the note and shows the command as plain text", () => {
+      show(reportOf("codex", withNote));
+      const radio = screen.getByRole("radio", { name: NAME.codex });
+      expect(radio).toBeEnabled();
+      expect(radio).toHaveAccessibleDescription(NOTE_EN);
+      expect(screen.getByText(COMMAND)).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("shows the command as text even when it looks like markup", () => {
+      show(reportOf("codex", { ...withNote, headless_note_command: "<b>x</b> & y" }));
+      expect(screen.getByText("<b>x</b> & y")).toBeInTheDocument();
+      expect(document.querySelector("b")).toBeNull();
+    });
+
+    it("keeps the tool preselectable", () => {
+      const onChange = vi.fn();
+      render(<ProviderChoice detect={{ phase: "done", report: reportOf("codex", withNote) }} onRetry={vi.fn()} value="codex" onChange={onChange} />);
+      expect(screen.getByRole("radio", { name: NAME.codex })).toBeChecked();
+    });
+
+    it("shows no note without the keys, with an unknown code or without a command", () => {
+      for (const entry of [
+        { headless: true },
+        { headless: true, headless_note: "unknown", headless_note_command: COMMAND },
+        { headless: true, headless_note: "sandbox-setup", headless_note_command: null },
+        { headless: true, headless_note: null, headless_note_command: COMMAND },
+      ] as const) {
+        const view = show(reportOf("codex", entry));
+        expect(screen.getByRole("radio", { name: NAME.codex })).not.toHaveAttribute("aria-describedby");
+        expect(screen.queryByText(NOTE_EN)).not.toBeInTheDocument();
+        expect(screen.queryByText(COMMAND)).not.toBeInTheDocument();
+        view.unmount();
+      }
+    });
+
+    it("shows the note in Portuguese", () => {
+      const pt = { choice: "pt-BR", resolved: "pt-BR", systemLanguage: "pt-BR", regionalLocale: "pt-BR", enabled: true } as const;
+      render(
+        <LanguageProvider initial={pt}>
+          <ProviderChoice detect={{ phase: "done", report: reportOf("codex", withNote) }} onRetry={vi.fn()} value={null} onChange={vi.fn()} />
+        </LanguageProvider>,
+      );
+      expect(screen.getByRole("radio", { name: NAME.codex })).toHaveAccessibleDescription(NOTE_PT);
+      expect(screen.getByText(COMMAND)).toBeInTheDocument();
+    });
+  });
+
+  it("alerts that no tool can run workflows when every tool starts but none can", () => {
+    show(reportOf("claude", { headless: false, headless_why: "unsupported" }, [{ name: "codex", binary: "/bin/codex", version: "1", usable: true, headless: false }]));
+    expect(screen.getByRole("alert")).toHaveTextContent("No AI tool that can run workflows was found on this machine.");
+  });
+
+  it("does not alert while one tool can run workflows", () => {
+    show(reportOf("claude", { headless: false, headless_why: "unsupported" }, [{ name: "codex", binary: "/bin/codex", version: "1", usable: true, headless: true }]));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("describes a tool in Portuguese when the OS language is pt-BR", () => {
+    const pt = { choice: "pt-BR", resolved: "pt-BR", systemLanguage: "pt-BR", regionalLocale: "pt-BR", enabled: true } as const;
+    render(
+      <LanguageProvider initial={pt}>
+        <ProviderChoice detect={{ phase: "done", report: reportOf("claude", { headless: false, headless_why: "sandbox-unavailable" }) }} onRetry={vi.fn()} value={null} onChange={vi.fn()} />
+      </LanguageProvider>,
+    );
+    const radio = screen.getByRole("radio", { name: /claude/i });
+    expect(radio).toBeDisabled();
+    expect(radio).toHaveAccessibleDescription("Não executa sozinha neste sistema. Escolha outra ferramenta ou rode o comando em um terminal.");
+    expect(screen.getByText("(não executa fluxos de trabalho aqui)")).toBeInTheDocument();
+  });
+
+  it("preselects the tool that can run workflows on the new project form (the Windows case)", async () => {
+    const user = userEvent.setup();
+    const bridge = intakeBridge(ready);
+    vi.mocked(bridge.workflowDetect).mockResolvedValue(
+      ok(
+        detectReport({
+          providers: {
+            installed: [
+              { name: "claude", binary: "/bin/claude", version: "2", usable: true, headless: false, headless_why: "sandbox-unavailable" },
+              { name: "codex", binary: "/bin/codex", version: "1", usable: true, headless: true },
+            ],
+            in_project: [],
+            suggested: "claude",
+          },
+        }),
+      ),
+    );
+    installBridge(bridge);
+    render(<IntakeScreen definition={workflowDefinition()} onBack={vi.fn()} onStarted={vi.fn()} onOpenIntegrations={undefined} />);
+    await fillIntake(user);
+    await waitFor(() => expect(screen.getByRole("radio", { name: /codex/i })).toBeChecked());
+    expect(screen.getByRole("radio", { name: /claude/i })).toBeDisabled();
   });
 });

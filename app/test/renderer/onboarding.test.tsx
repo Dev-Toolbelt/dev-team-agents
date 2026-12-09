@@ -159,6 +159,32 @@ describe('the first-run wizard', () => {
     expect(select).toHaveAttribute('aria-describedby', hint.id);
   });
 
+  it('still lets the first task use a tool that cannot run workflows (attended use)', async () => {
+    const user = userEvent.setup();
+    const detect = detectReport({
+      providers: {
+        installed: [
+          { name: 'claude', binary: 'claude', version: '2.1.0', usable: true, headless: false, headless_why: 'sandbox-unavailable' },
+          { name: 'codex', binary: 'codex', version: '1', usable: true, headless: true },
+        ],
+        in_project: [],
+        suggested: 'claude',
+      },
+    });
+    const bridge = freshBridge({ detectProject: vi.fn(() => Promise.resolve(ok(detect))) });
+    installBridge(bridge);
+    render(<App />);
+
+    await user.click(await screen.findByRole('button', { name: 'Choose a folder' }));
+    const select = await screen.findByLabelText('AI coding tool');
+    expect(select).toHaveValue('claude');
+    expect(screen.getByRole('option', { name: /Claude/ })).toBeEnabled();
+    await user.selectOptions(select, 'claude');
+    await user.click(screen.getByRole('button', { name: 'Looks right' }));
+    await user.click(await screen.findByRole('button', { name: 'Start first task' }));
+    await waitFor(() => expect(bridge.startProject).toHaveBeenCalledWith(expect.objectContaining({ provider: 'claude' })));
+  });
+
   it('says the installed tools do not start, not that none was found, when every one is broken', async () => {
     const user = userEvent.setup();
     const detect = detectReport({

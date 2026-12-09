@@ -398,3 +398,52 @@ describe("the run screen of a tool", () => {
     expect(screen.getByRole("button", { name: "Download .zip" })).toBeInTheDocument();
   });
 });
+
+describe("the tool form and tools that cannot run workflows", () => {
+  const windows = detectReport({
+    providers: {
+      installed: [
+        { name: "claude", binary: "/bin/claude", version: "2", usable: true, headless: false, headless_why: "sandbox-unavailable" },
+        { name: "codex", binary: "/bin/codex", version: "1", usable: true, headless: true },
+      ],
+      in_project: [],
+      suggested: "claude",
+    },
+  });
+
+  it("preselects Codex when Claude is suggested but cannot run workflows", async () => {
+    const user = userEvent.setup();
+    installBridge(intakeBridge(passing, { workflowDetect: vi.fn(() => Promise.resolve(ok(windows))) }));
+    render(intake(tool()));
+    await user.click(screen.getByRole("button", { name: /More settings/ }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: /codex/i })).toBeChecked());
+    expect(screen.getByRole("radio", { name: /claude/i })).toBeDisabled();
+  });
+
+  it("shows the one-time setup note under a runnable tool without blocking it", async () => {
+    const user = userEvent.setup();
+    const command = "codex sandbox setup --elevated --current-user";
+    const report = detectReport({
+      providers: {
+        installed: [{ name: "codex", binary: "/bin/codex", version: "1", usable: true, headless: true, headless_note: "sandbox-setup", headless_note_command: command }],
+        in_project: [],
+        suggested: "codex",
+      },
+    });
+    installBridge(intakeBridge(passing, { workflowDetect: vi.fn(() => Promise.resolve(ok(report))) }));
+    render(intake(tool()));
+    await user.click(screen.getByRole("button", { name: /More settings/ }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: /codex/i })).toBeChecked());
+    expect(screen.getByRole("radio", { name: /codex/i })).toHaveAccessibleDescription(/one-time setup in PowerShell as administrator/);
+    expect(screen.getByText(command)).toBeInTheDocument();
+  });
+
+  it("does not keep the earlier run's tool when it can no longer run workflows", async () => {
+    const user = userEvent.setup();
+    installBridge(intakeBridge(passing, { workflowDetect: vi.fn(() => Promise.resolve(ok(windows))) }));
+    render(intake(tool(), { initialProvider: "claude" }));
+    await user.click(screen.getByRole("button", { name: /More settings/ }));
+    await waitFor(() => expect(screen.getByRole("radio", { name: /codex/i })).toBeChecked());
+    expect(screen.getByRole("radio", { name: /claude/i })).not.toBeChecked();
+  });
+});

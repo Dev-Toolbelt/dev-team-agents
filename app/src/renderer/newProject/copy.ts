@@ -71,6 +71,16 @@ export function buildCopy(t: Translate) {
         retry: k('intake.provider.retry'),
         notInstalled: k('intake.provider.notInstalled'),
         broken: k('intake.provider.broken'),
+        noWorkflows: k('intake.provider.noWorkflows'),
+        setupNote: k('intake.provider.setupNote'),
+        why: {
+          unsupportedLauncher: k('intake.provider.why.unsupportedLauncher'),
+          notStarted: k('intake.provider.why.notStarted'),
+          timeout: k('intake.provider.why.timeout'),
+          failed: k('intake.provider.why.failed'),
+          sandboxUnavailable: k('intake.provider.why.sandboxUnavailable'),
+          unsupported: k('intake.provider.why.unsupported'),
+        },
       },
       repository: {
         label: k('intake.repository.label'),

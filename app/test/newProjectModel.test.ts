@@ -21,6 +21,7 @@ import {
   type ChecksView,
   overLimits,
   preselectProvider,
+  runnableProviders,
   repositoryProblem,
   requestSignature,
   removeFile,
@@ -280,6 +281,54 @@ describe('intake readiness', () => {
     const added = addFiles([file('a')], [file('a'), file('b')]);
     expect(added.map((entry) => entry.id)).toEqual(['a', 'b']);
     expect(removeFile(added, 'a').map((entry) => entry.id)).toEqual(['b']);
+  });
+});
+
+describe('a tool that cannot run workflows', () => {
+  const windows = detectReport({
+    providers: {
+      installed: [
+        { name: 'claude', binary: 'claude', version: '2', usable: true, headless: false, headless_why: 'sandbox-unavailable' },
+        { name: 'codex', binary: 'codex', version: '1', usable: true, headless: true },
+      ],
+      in_project: [],
+      suggested: 'claude',
+    },
+  });
+
+  it('is skipped for the suggestion, so the first runnable tool is preselected', () => {
+    expect(runnableProviders(windows)).toEqual(['codex']);
+    expect(preselectProvider(windows)).toBe('codex');
+  });
+
+  it('leaves nothing to preselect when none can run workflows', () => {
+    const none = detectReport({
+      providers: {
+        installed: [
+          { name: 'claude', binary: 'claude', version: '2', usable: true, headless: false },
+          { name: 'codex', binary: 'codex', version: '1', usable: false },
+        ],
+        in_project: [],
+        suggested: 'claude',
+      },
+    });
+    expect(runnableProviders(none)).toEqual([]);
+    expect(preselectProvider(none)).toBeNull();
+  });
+
+  it('behaves as before for a CLI that sends no `headless`', () => {
+    const older = detectReport({
+      providers: {
+        installed: [
+          { name: 'codex', binary: 'codex', version: '1', usable: true },
+          { name: 'claude', binary: 'claude', version: '2', usable: true },
+        ],
+        in_project: [],
+        suggested: 'claude',
+      },
+    });
+    expect(runnableProviders(older)).toEqual(['codex', 'claude']);
+    expect(preselectProvider(older)).toBe('claude');
   });
 });
 

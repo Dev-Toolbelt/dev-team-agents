@@ -8,7 +8,7 @@
  * a value that could be read as a flag.
  */
 
-import { PROJECT_TYPES, type DetectReport, type FirstTask, type OperationResult, type ProjectType, type StartReport } from '../shared/api.js';
+import { HEADLESS_NOTES, HEADLESS_WHYS, PROJECT_TYPES, PROVIDER_REASONS, type DetectReport, type HeadlessNote, type HeadlessWhy, type ProviderReason, type FirstTask, type OperationResult, type ProjectType, type StartReport } from '../shared/api.js';
 import { PROVIDERS } from '../shared/providers.js';
 import { run, type CliContext } from './operations.js';
 
@@ -60,6 +60,12 @@ function parseFirstTask(value: unknown): FirstTask | null | string {
   return { kind, target: value['target'], label: value['label'], read_only: true, launch };
 }
 
+/** A closed code from the CLI: absent or null is no explanation, a code this app does not know is `unknown`. */
+function closedCode<T extends string>(raw: unknown, known: readonly T[]): T | 'unknown' | null {
+  if (raw === undefined || raw === null) return null;
+  return typeof raw === 'string' && (known as readonly string[]).includes(raw) ? (raw as T) : 'unknown';
+}
+
 export function parseDetect(body: Record<string, unknown>): DetectReport | string {
   if (typeof body['path'] !== 'string') return 'no string `path`';
   const providers = body['providers'];
@@ -74,6 +80,13 @@ export function parseDetect(body: Record<string, unknown>): DetectReport | strin
       // A CLI older than the `usable` field never reported a broken binary: treat it as working.
       // Any other non-boolean value is not trusted to mean "works".
       usable: raw['usable'] === undefined ? true : raw['usable'] === true,
+      reason: closedCode<ProviderReason>(raw['reason'], PROVIDER_REASONS),
+      // A CLI older than the `headless` field could run workflows: missing means yes, a present non-boolean does not.
+      headless: raw['headless'] === undefined ? true : raw['headless'] === true,
+      headless_why: closedCode<HeadlessWhy>(raw['headless_why'], HEADLESS_WHYS),
+      headless_note: closedCode<HeadlessNote>(raw['headless_note'], HEADLESS_NOTES),
+      // A command is text to show: anything but a non-blank string is no command.
+      headless_note_command: typeof raw['headless_note_command'] === 'string' && raw['headless_note_command'].trim() !== '' ? raw['headless_note_command'] : null,
     });
   }
   const stack = body['stack'];

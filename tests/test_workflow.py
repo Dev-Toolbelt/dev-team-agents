@@ -116,11 +116,11 @@ class FakeSeams:
 
         class Headless:
             @staticmethod
-            def capability(provider):
+            def capability(provider, root=None):
                 return {"provider": provider, "headless": provider != "nope", "why": None if provider != "nope" else "no mode"}
 
             @staticmethod
-            def signin(provider):
+            def signin(provider, root=None):
                 return dict(outer.signin)
 
             @staticmethod
@@ -2717,8 +2717,8 @@ class CliTest(StoreTestCase):
 
             seams = SimpleNamespace(
                 project_step=SimpleNamespace(run=run, preflight_checks=lambda ctx: []),
-                headless=SimpleNamespace(capability=lambda p: {"provider": p, "headless": True, "why": None},
-                                         signin=lambda p: {"ok": True, "message": "signed in", "fix": None, "command": None},
+                headless=SimpleNamespace(capability=lambda p, root=None: {"provider": p, "headless": True, "why": None},
+                                         signin=lambda p, root=None: {"ok": True, "message": "signed in", "fix": None, "command": None},
                                          unattended_support=lambda c, root=None: {"ok": True, "message": "can run", "fix": None,
                                                                        "command": None},
                                          run_command=None),

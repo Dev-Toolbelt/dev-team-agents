@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import bind as bind_module
 from . import detect as detect_module
+from . import provider_binary
 from .errors import ConflictError, EnvError
 from . import creds, credentials_local, hooks, integrations, jsonio, migrate, paths, permissions, plugin_instructions, plugin_mcp, plugins as plugins_module, prefs, project, registry, versions
 from .lock import store_lock
@@ -1083,10 +1084,24 @@ def check_prerequisites(platform=None, which=None, version_of=None, python_versi
     tests; ``probe_of`` defaults to ``detect.probe``, the rule ``devteam detect`` uses for ``usable``.
     """
     platform = platform or sys.platform
+    # Providers are found the way a run starts them (`provider_binary`), not by PATHEXT: on Windows
+    # an npm install is a `.cmd` shim, and a bare extensionless script is not a program.
+    # The current folder may be an untrusted project: a copy inside it is never run (`provider_binary`).
+    here = provider_binary.current_folder()
+    avoid = [here] if here else []
+    provider_on_path = (lambda name: which(name)) if which else (
+        lambda name: provider_binary.resolve(name, avoid=avoid)[1] != provider_binary.NOT_FOUND
+    )
     which = which or shutil.which
+    reasons = {}
     if probe_of is None:
         # A test that seams only `version_of` keeps its old meaning: no version, no answer.
-        probe_of = (lambda name: (version_of(name) is not None, version_of(name))) if version_of else detect_module.probe
+        if version_of:
+            probe_of = lambda name: (version_of(name) is not None, version_of(name))  # noqa: E731
+        else:
+            def probe_of(name):
+                answered, version, reasons[name] = detect_module.probe_detail(name, avoid)
+                return answered, version
     version_of = version_of or detect_module.binary_version
     python_version = python_version or sys.version_info[:3]
     findings = []
@@ -1125,7 +1140,7 @@ def check_prerequisites(platform=None, which=None, version_of=None, python_versi
 
     found_any = False
     for name in providers_module.ALL_PROVIDERS:
-        if not which(name):
+        if not provider_on_path(name):
             findings.append(
                 _machine_finding(
                     WARN,
@@ -1142,11 +1157,13 @@ def check_prerequisites(platform=None, which=None, version_of=None, python_versi
         if answered:
             findings.append(_machine_finding(OK, "provider", "{} {}".format(name, version or "(version unknown)")))
         else:
+            launcher = reasons.get(name) == provider_binary.UNSUPPORTED
             findings.append(
                 _machine_finding(
                     WARN,
                     "provider",
-                    "{} is on PATH but did not answer --version".format(name),
+                    "{} is on PATH but devteam cannot start it (an npm .cmd launcher it cannot resolve)".format(name)
+                    if launcher else "{} is on PATH but did not answer --version".format(name),
                     hint="Reinstall it, or check that it starts on its own.",
                     fix=PROVIDER_INSTALL.get(name),
                 )

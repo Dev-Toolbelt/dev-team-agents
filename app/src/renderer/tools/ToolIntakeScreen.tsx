@@ -17,7 +17,7 @@ import { ProviderChoice, type DetectState } from '../newProject/ProviderChoice.j
 import { SectionProblems } from '../newProject/SectionProblems.js';
 import { SectionTitle } from '../newProject/SectionTitle.js';
 import { useCopy } from '../newProject/copy.js';
-import { inputSection, preselectProvider, sectionsWaiting, type ChecksView } from '../newProject/intakeModel.js';
+import { inputSection, preselectProvider, runnableProviders, sectionsWaiting, type ChecksView } from '../newProject/intakeModel.js';
 import {
   EMPTY_TOOL_DRAFT,
   toToolRequest,
@@ -226,14 +226,14 @@ function ToolIntake({
         setDetect({ phase: 'done', report: result.data });
         const wanted = preferred.current;
         preferred.current = null;
-        const usableNames = result.data.providers.installed.filter((entry) => entry.usable).map((entry) => entry.name);
+        const runnableNames: readonly string[] = runnableProviders(result.data);
         // A tool already chosen stays; else the earlier run's; else the CLI's suggestion.
         setDraft((previous) => ({
           ...previous,
           provider:
-            previous.provider !== null && usableNames.includes(previous.provider)
+            previous.provider !== null && runnableNames.includes(previous.provider)
               ? previous.provider
-              : wanted !== null && usableNames.includes(wanted)
+              : wanted !== null && runnableNames.includes(wanted)
                 ? wanted
                 : preselectProvider(result.data),
         }));

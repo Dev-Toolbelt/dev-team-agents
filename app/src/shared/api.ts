@@ -1253,7 +1253,24 @@ export interface DetectedProvider {
   readonly version: string | null;
   /** Answered `--version`. False for a broken install: listed, never suggested. */
   readonly usable: boolean;
+  /** Why a tool with `usable: false` does not start. Absent from an older CLI; `unknown` is a code this app does not know. */
+  readonly reason?: ProviderReason | null;
+  /** Whether it can run unattended workflows on this machine. Absent from an older CLI: it can. */
+  readonly headless?: boolean;
+  /** Why `headless` is false. Absent from an older CLI; `unknown` is a code this app does not know. */
+  readonly headless_why?: HeadlessWhy | null;
+  /** A one-time setup this tool needs before workflows run, only where it applies and `headless` is true. Absent from an older CLI; `unknown` is a code this app does not know. */
+  readonly headless_note?: HeadlessNote | null;
+  /** The command a person runs for `headless_note`, as the CLI wrote it. Shown, never run. */
+  readonly headless_note_command?: string | null;
 }
+
+export const PROVIDER_REASONS = ['unsupported-launcher', 'not-started', 'timeout', 'failed'] as const;
+export type ProviderReason = (typeof PROVIDER_REASONS)[number] | 'unknown';
+export const HEADLESS_WHYS = ['does-not-start', 'sandbox-unavailable', 'no-bounded-shell', 'unsupported'] as const;
+export type HeadlessWhy = (typeof HEADLESS_WHYS)[number] | 'unknown';
+export const HEADLESS_NOTES = ['sandbox-setup'] as const;
+export type HeadlessNote = (typeof HEADLESS_NOTES)[number] | 'unknown';
 
 export interface ProviderDetection {
   readonly installed: readonly DetectedProvider[];

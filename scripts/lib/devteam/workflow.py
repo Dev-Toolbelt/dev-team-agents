@@ -915,18 +915,20 @@ def preflight(root, name, provider=None, repository=None, visibility=None, input
     if not provider:
         checks.append(_check("provider", False, "No provider chosen.", "Pass --provider."))
     else:
-        cap = seams.headless.capability(provider)
+        # The same folder a run skips (`headless._launch_prefix`), so a pass here is a pass there.
+        run_root = None if standalone else root
+        cap = seams.headless.capability(provider, root=run_root)
         checks.append(_check(
             "provider",
             cap["headless"],
-            "{} can run workflows.".format(provider) if cap["headless"]
+            "{} can run workflows.{}".format(provider, " " + cap["note"] if cap.get("note") else "") if cap["headless"]
             else cap.get("why") or "{} cannot run workflows yet.".format(provider),
             None if cap["headless"] else "Choose another provider.",
         ))
         if cap["headless"]:
             # Asked before anything is created: a run that finds this out at its second step has
             # already made the repository. A tool that cannot say (`ok` is None) does not block.
-            signed = seams.headless.signin(provider)
+            signed = seams.headless.signin(provider, root=run_root)
             check = _check("provider-auth", signed["ok"] is not False, signed["message"], signed.get("fix"))
             check["command"] = signed.get("command")
             checks.append(check)

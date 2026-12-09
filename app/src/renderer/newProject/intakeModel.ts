@@ -1,6 +1,7 @@
 import {
   WORKFLOW_INPUT_LIMITS,
   type BindMode,
+  type DetectedProvider,
   type DetectReport,
   type WorkflowDefinition,
   type WorkflowCheck,
@@ -69,15 +70,29 @@ export function isProvider(name: string): name is Provider {
   return (PROVIDERS as readonly string[]).includes(name);
 }
 
-/** The tool to preselect: the CLI's suggestion when it starts, else the first that does, else none. */
+/** A tool that starts and can run unattended workflows here; a CLI that sends no `headless` means it can. */
+export function canRunWorkflows(entry: DetectedProvider): boolean {
+  return entry.usable && entry.headless !== false;
+}
+
+/** The command of a one-time setup note, or `null`: a note this app does not know, or one without a usable command, shows nothing. Information only, so it never affects whether the tool can be picked. */
+export function setupNoteCommand(entry: DetectedProvider): string | null {
+  if (!canRunWorkflows(entry) || entry.headless_note !== 'sandbox-setup') return null;
+  const command = entry.headless_note_command;
+  return typeof command === 'string' && command.trim() !== '' ? command : null;
+}
+
+/** The tools a workflow can run on, in the CLI's order. The one answer for the preselection, a kept choice and the radios. */
+export function runnableProviders(detect: DetectReport): readonly Provider[] {
+  return detect.providers.installed.filter(canRunWorkflows).map((entry) => entry.name).filter(isProvider);
+}
+
+/** The tool to preselect: the CLI's suggestion when it can run workflows, else the first that can, else none. */
 export function preselectProvider(detect: DetectReport): Provider | null {
-  const usable = detect.providers.installed
-    .filter((entry) => entry.usable)
-    .map((entry) => entry.name)
-    .filter(isProvider);
+  const runnable = runnableProviders(detect);
   const { suggested } = detect.providers;
-  if (suggested !== null && isProvider(suggested) && usable.includes(suggested)) return suggested;
-  return usable[0] ?? null;
+  if (suggested !== null && isProvider(suggested) && runnable.includes(suggested)) return suggested;
+  return runnable[0] ?? null;
 }
 
 /** Files added to a key: a file already there (same id) is kept once. */

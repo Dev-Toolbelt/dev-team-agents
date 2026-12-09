@@ -29,11 +29,13 @@ import shlex
 import shutil
 import signal
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 
-from . import detect, paths, plugins, project, registry, tasks, versions
+from . import detect, paths, plugins, project, provider_binary, registry, tasks, versions
 from .errors import DevteamError
 
 LIB_DIR = Path(__file__).resolve().parent.parent
@@ -103,31 +105,104 @@ def _entry(provider, table=None):
     return (table.get("providers") or {}).get(provider)
 
 
-def _why_not(provider, table):
+def _on_platform(mapping, platform=None):
+    """The value a map keyed by platform prefix (``win``) holds for this platform, or None."""
+    platform = platform or sys.platform
+    for key, value in (mapping or {}).items():
+        if platform.startswith(key):
+            return value
+    return None
+
+
+def _static_block(provider, table, platform=None):
+    """``(code, sentence)`` for what rules a tool out on this machine without starting it, else None."""
     table = table if table is not None else _load()
     entries = table.get("providers") or {}
     if provider not in entries:
-        return "this tool is not one devteam knows how to run without a terminal"
+        return "unsupported", "this tool is not one devteam knows how to run without a terminal"
     entry = entries[provider]
     if entry is None:
-        return entries.get("_why_" + provider) or (
+        return "unsupported", entries.get("_why_" + provider) or (
             "this tool cannot run workflows yet: it has no mode that is both non-interactive and bounded"
         )
     if entry.get("shell") is False:
-        return entry.get("_shell_note") or (
+        return "no-bounded-shell", entry.get("_shell_note") or (
             "this tool cannot run workflows yet: its bounded mode cannot run the shell commands a devteam command needs"
         )
-    binary = entry["argv"][0]
-    if not shutil.which(binary):
-        return "%s is not installed on this machine" % binary
-    if not detect.probe(binary)[0]:
+    blocked = _on_platform(entry.get("unavailable_on"), platform)
+    if blocked:
+        return "sandbox-unavailable", blocked
+    return None
+
+
+def _launcher_problem(binary, failure):
+    if failure == provider_binary.UNSUPPORTED:
+        return ("%s is installed through a launcher devteam cannot start without a terminal (an npm .cmd file it "
+                "cannot resolve to a program); reinstall it with its own installer or update it" % binary)
+    return ("%s is not installed on this machine (a copy that exists only inside the project folder is not used)"
+            % binary)
+
+
+def _avoid(root):
+    """The folders whose PATH entries a launch never searches: the project, which may be an untrusted clone."""
+    return [str(root)] if root else []
+
+
+def _why_not(provider, table, platform=None, avoid=()):
+    block = _static_block(provider, table, platform)
+    if block:
+        return block[1]
+    table = table if table is not None else _load()
+    binary = table["providers"][provider]["argv"][0]
+    answered, _, reason = detect.probe_detail(binary, avoid)
+    if reason in (provider_binary.NOT_FOUND, provider_binary.UNSUPPORTED):
+        return _launcher_problem(binary, reason)
+    if not answered:
         return "%s is installed but did not start" % binary
     return None
 
 
-def capability(provider, table=None):
-    why = _why_not(provider, table)
-    return {"provider": provider, "headless": why is None, "why": why}
+def headless_status(provider, reason=None, table=None, platform=None):
+    """``(can_run, code)`` for ``devteam detect``: ``code`` is None, or one of the closed ``headless_why`` values.
+
+    ``reason`` is the probe's own answer (``detect.probe_detail``), so the tool is not started twice.
+    """
+    block = _static_block(provider, table, platform)
+    if block:
+        return False, block[0]
+    if reason:
+        return False, "does-not-start"
+    return True, None
+
+
+def _setup_rule(provider, table=None, platform=None):
+    table = table if table is not None else _load()
+    return _on_platform((_entry(provider, table) or {}).get("sandbox_check"), platform)
+
+
+def headless_note(provider, can_run, table=None, platform=None):
+    """``(code, command)`` for ``devteam detect``: a one-time setup this system needs, else ``(None, None)``.
+
+    Set only when the tool can run here (``can_run``). It does not say whether the setup was done.
+    """
+    rule = _setup_rule(provider, table, platform) if can_run else None
+    return ("sandbox-setup", rule["setup"]) if rule else (None, None)
+
+
+def _setup_note(provider, table=None, platform=None):
+    """A sentence for a tool whose sandbox needs a one-time setup on this system, else None."""
+    rule = _setup_rule(provider, table, platform)
+    if not rule:
+        return None
+    return ("Its sandbox needs a one-time administrator setup on this computer (`%s`); that is not checked here, "
+            "it is checked when the first step starts." % rule["setup"])
+
+
+def capability(provider, table=None, root=None, platform=None):
+    """``root`` is the project the run would start in: its PATH entries are never searched (``_launch_prefix``)."""
+    why = _why_not(provider, table, platform, _avoid(root))
+    note = None if why else _setup_note(provider, table, platform)
+    return {"provider": provider, "headless": why is None, "why": why, **({"note": note} if note else {})}
 
 
 # ── prompt and argv ───────────────────────────────────────────────────────────
@@ -309,7 +384,7 @@ def _with_store_rules(part):
     return text
 
 
-def build_argv(provider, command, args, profile=None, table=None, cwd=None):
+def build_argv(provider, command, args, profile=None, table=None, cwd=None, platform=None):
     """``(argv, notes)`` for one run; ``notes`` are composed sentences worth an activity line."""
     entry = _entry(provider, table)
     if not entry:
@@ -322,10 +397,12 @@ def build_argv(provider, command, args, profile=None, table=None, cwd=None):
             notes.append("This tool has no %s profile, so the step runs on its default model." % profile)
     prompt = build_prompt(entry, command, args)
     tokens = _tokens(cwd)
+    extra = list(_on_platform(entry.get("extra_argv"), platform) or [])
     argv = []
     for part in entry["argv"]:
         if part == "{profile}":
-            argv.extend(fragment)
+            argv.extend(extra + fragment)
+            extra = []
             continue
         # Every placeholder of the map is filled while the part is still the map's own text, and
         # the prompt goes in last: nothing a file name in it holds can then be taken for one.
@@ -335,6 +412,8 @@ def build_argv(provider, command, args, profile=None, table=None, cwd=None):
             part = part.replace(token, value)
         part = part.replace("{prompt}", prompt)
         argv.append(part)
+    if extra:
+        argv[-1:-1] = extra
     return argv, notes
 
 
@@ -775,23 +854,31 @@ def _signin_entry(provider, table=None):
     return (entry or {}).get("signin") if isinstance(entry, dict) else None
 
 
-def _ask_status(argv, env):
+def _env_value(env, name):
+    return next((value for key, value in env.items() if key.upper() == name), None)
+
+
+def _ask_status(argv, env, avoid=()):
     """``(returncode, output)`` of the tool's own status command, or None when it could not be asked.
 
     The command runs from the home directory, never from where the CLI was started: that may be the
     project folder, and a check that writes nothing must not load that folder's tool configuration
-    or run a binary a relative ``PATH`` entry would find in it.
+    or run a binary a relative ``PATH`` entry would find in it. It starts the same program a run
+    would (``provider_binary``, skipping ``avoid``), never a ``.cmd`` through ``cmd.exe``. It is
+    bounded for the whole process tree (``run_bounded``).
     """
-    binary = shutil.which(argv[0], path=env.get("PATH"))
-    if binary is None or not os.path.isabs(binary):
+    env = provider_binary.with_filtered_path(env, avoid)
+    prefix, failure = provider_binary.resolve(argv[0], path=_env_value(env, "PATH"), avoid=avoid)
+    if failure or not provider_binary.is_absolute(prefix[0]):
         return None
     try:
-        done = subprocess.run([binary, *argv[1:]], env=env, cwd=str(Path.home()), stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=SIGNIN_TIMEOUT_SECONDS,
-                              shell=False, check=False)
+        code, output = run_bounded([*prefix, *argv[1:]], str(Path.home()), env, SIGNIN_TIMEOUT_SECONDS,
+                                   stderr=subprocess.STDOUT)
     except (OSError, RuntimeError, subprocess.SubprocessError):
         return None
-    return done.returncode, done.stdout.decode("utf-8", errors="replace")
+    if code is None:
+        return None
+    return code, output.decode("utf-8", errors="replace")
 
 
 _AFTER_SIGNIN = {
@@ -814,7 +901,7 @@ def signin_steps(provider, table=None, then="check"):
     ])
 
 
-def signin(provider, table=None, ask=None):
+def signin(provider, table=None, ask=None, root=None):
     """Whether the tool is signed in, asked of the tool itself in the environment a run would get.
 
     Returns ``{"ok", "message", "fix", "command"}``. ``ok`` is None when the tool could not say (no
@@ -829,7 +916,8 @@ def signin(provider, table=None, ask=None):
     env = child_env(_entry(provider, table))
     if any(env.get(name, "").strip().lower() not in ("", "0", "false") for name in rule.get("env") or []):
         return {"ok": True, "message": "%s signs in through its environment." % label, "fix": None, "command": None}
-    answer = (ask or _ask_status)(list(rule["status"]), env)
+    avoid = _avoid(root)
+    answer = (ask or (lambda argv, environment: _ask_status(argv, environment, avoid)))(list(rule["status"]), env)
     verdict = None
     if answer is not None:
         returncode, output = answer
@@ -871,7 +959,7 @@ def signin_failure(provider, table=None):
 
 # ── the child process ─────────────────────────────────────────────────────────
 
-def _spawn_process(argv, cwd, env):
+def _spawn_process(argv, cwd, env, stderr=subprocess.PIPE):
     kwargs = {}
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
@@ -879,12 +967,12 @@ def _spawn_process(argv, cwd, env):
         kwargs["start_new_session"] = True
     proc = subprocess.Popen(
         argv,
-        cwd=str(cwd),
+        cwd=str(cwd) if cwd is not None else None,
         env=env,
         shell=False,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+        stderr=stderr,
         **kwargs,
     )
     if os.name == "nt":
@@ -925,6 +1013,168 @@ def _terminate(proc):
             pass
 
 
+def _release_job(proc):
+    job = getattr(proc, "devteam_job", None)
+    if job is not None:
+        # The tool may have exited while a descendant that let go of the pipe still runs:
+        # end the whole job before its handle is closed, then forget the handle number.
+        plugins._kill_group(proc, job)
+        plugins._close_job(job)
+        proc.devteam_job = None
+
+
+def _drain(stream, chunks):
+    # `read1` returns what is there; `read(n)` would wait for a full block while a descendant holds the pipe.
+    try:
+        for block in iter(lambda: stream.read1(65536), b""):
+            chunks.append(block)
+    except (OSError, ValueError):
+        pass
+
+
+def _end_leftovers(proc):
+    """End what is left of the tool's process group after it exited (POSIX; Windows uses the job)."""
+    if os.name != "nt":
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (OSError, ProcessLookupError):
+            pass
+
+
+def run_bounded(argv, cwd, env, timeout, stderr=subprocess.DEVNULL):
+    """``(returncode, stdout)`` of a short command, ``(None, partial stdout)`` when it outlasted ``timeout``.
+
+    The whole process tree is bounded, not only the tool: ``subprocess.run(timeout=...)`` waits again
+    after the kill until every holder of the pipe exits, and on Windows a grandchild (node's own
+    child) keeps it. Here the tool runs under the run's Job Object, the pipe is read on a daemon
+    thread, and the job is ended before the handle is closed. Raises ``OSError`` when it cannot start.
+    """
+    proc = _spawn_process(argv, cwd, env, stderr)
+    chunks = []
+    reader = threading.Thread(target=_drain, args=(proc.stdout, chunks), daemon=True)
+    reader.start()
+    code = None
+    try:
+        try:
+            code = proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            pass
+    finally:
+        if code is None:
+            _terminate(proc)
+        _release_job(proc)
+        _end_leftovers(proc)
+        reader.join(timeout=1)
+        if not reader.is_alive():
+            try:
+                proc.stdout.close()
+            except (OSError, ValueError):
+                pass
+    return code, b"".join(chunks)
+
+
+def _launch_prefix(binary, env, cwd, platform=None):
+    """``(prefix, problem)``: the program a run starts in place of the map's bare ``argv[0]``."""
+    prefix, failure = provider_binary.resolve(
+        binary, platform=platform, path=_env_value(env, "PATH"), avoid=[str(cwd)] if cwd else ())
+    if failure:
+        return None, _launcher_problem(binary, failure)
+    if not provider_binary.is_absolute(prefix[0], platform):
+        return None, _launcher_problem(binary, provider_binary.NOT_FOUND)
+    return prefix, None
+
+
+#: Launchers and rules whose sandbox check passed in this process; a failure is never kept.
+_SANDBOX_PASSED = set()
+
+
+def _sandbox_failure(rule, why, code=None):
+    lines = ["The step cannot run: %s." % why]
+    if code is not None:
+        lines.append("The check exited with code %d." % code)
+    lines += ["", "To fix it:",
+              "1. Open PowerShell as administrator.",
+              "2. Run `%s` and accept the Windows prompt. If the tool does not know that command, update it first."
+              % rule["setup"],
+              "3. %s" % _AFTER_SIGNIN["resume"]]
+    return {"status": "failed", "message": "\n".join(lines)}
+
+
+def _sandbox_ready(entry, prefix, env, should_stop, platform=None, spawn=None, activity=None):
+    """None when the tool's sandbox is ready or the platform needs no check, else the failed outcome.
+
+    One sandboxed no-op (``sandbox_check`` in the map) before the model session: a missing setup
+    would turn the run's writes into read-only ones, and the tool's own diagnostics take far longer.
+    It runs from a new, empty, private temporary folder, never the project (the tool may load that
+    folder's configuration or start a helper by bare name from it) and never the home folder (the
+    workspace sandbox would make it writable); the folder is removed afterwards. A pass is kept per
+    launcher and rule for this process, a failure never. Bounded, and ``should_stop`` is polled.
+    """
+    rule = _on_platform(entry.get("sandbox_check"), platform)
+    if not rule:
+        return None
+    key = (tuple(prefix), tuple(rule["argv"][1:]))
+    if key in _SANDBOX_PASSED:
+        return None
+    if activity:
+        activity("Checking that the tool's sandbox is set up (Windows may ask for administrator approval)")
+    root = _env_value(env, "SYSTEMROOT") or "C:\\Windows"
+    argv = [*prefix, *(part.replace("{system_root}", root) for part in rule["argv"][1:])]
+    folder = tempfile.mkdtemp(prefix="devteam-sandbox-")
+    try:
+        outcome = _run_sandbox_check(rule, argv, folder, env, should_stop, spawn)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if outcome is None:
+        _SANDBOX_PASSED.add(key)
+    return outcome
+
+
+def _run_sandbox_check(rule, argv, folder, env, should_stop, spawn):
+    try:
+        proc = (spawn or _spawn_process)(argv, folder, env)
+    except OSError:
+        return _sandbox_failure(rule, "the tool could not be started to check its sandbox")
+    # Both pipes are drained on daemon threads: a descendant that outlives the tool (no Job Object)
+    # can hold them open, and a blocking read here would then outlast the deadline.
+    pumps = [(proc.stdout, threading.Thread(target=_pump_stdout, args=(proc.stdout, queue.Queue()), daemon=True)),
+             (proc.stderr, threading.Thread(target=_pump_stderr, args=(proc.stderr, []), daemon=True))]
+    pumps = [(stream, thread) for stream, thread in pumps if stream is not None]
+    for _, thread in pumps:
+        thread.start()
+    deadline = time.monotonic() + rule["timeout_seconds"]
+    code = None
+    try:
+        while True:
+            try:
+                code = proc.wait(timeout=POLL_SECONDS)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            if should_stop():
+                return {"status": "failed", "message": "stopped"}
+            if time.monotonic() >= deadline:
+                break
+    finally:
+        if code is None:
+            _terminate(proc)
+        _release_job(proc)
+        for stream, thread in pumps:
+            thread.join(timeout=1)
+            if not thread.is_alive():
+                # Closing under a reader that is still blocked would block here too.
+                try:
+                    stream.close()
+                except (OSError, ValueError):
+                    pass
+    if code == 0:
+        return None
+    if code is None:
+        return _sandbox_failure(rule, "the tool's sandbox did not answer within %d seconds (a Windows "
+                                      "administrator prompt may have been waiting)" % rule["timeout_seconds"])
+    return _sandbox_failure(rule, "the tool's sandbox is not set up on this computer", code)
+
+
 def _pump_stdout(stream, lines):
     try:
         for raw in iter(stream.readline, b""):
@@ -946,14 +1196,14 @@ def _pump_stderr(stream, tail):
 
 
 def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
-                table=None, spawn=None, timeout=None):
+                table=None, spawn=None, timeout=None, platform=None):
     """Run one devteam command headless and return its outcome (see the module docstring)."""
     table = table if table is not None else _load()
-    why = _why_not(provider, table) if spawn is None else None
+    why = _why_not(provider, table, platform, [str(cwd)] if cwd else ()) if spawn is None else None
     if why:
         return {"status": "failed", "message": "The step cannot run: %s." % why}
     try:
-        argv, notes = build_argv(provider, command, list(args), profile, table, cwd)
+        argv, notes = build_argv(provider, command, list(args), profile, table, cwd, platform)
     except (ValueError, DevteamError) as error:
         return {"status": "failed", "message": "The step cannot start: %s." % error}
     entry = _entry(provider, table)
@@ -971,6 +1221,17 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
         ceiling = _git_ceiling(cwd)
         if ceiling:
             env["GIT_CEILING_DIRECTORIES"] = ceiling
+        # The session and the checks start programs by name too (`#!/usr/bin/env node`): the project's own PATH
+        # entries are not on it, so a `node` planted there is never found.
+        env = provider_binary.with_filtered_path(env, _avoid(cwd), platform)
+        if spawn is None:
+            prefix, problem = _launch_prefix(argv[0], env, cwd, platform)
+            if problem:
+                return {"status": "failed", "message": "The step cannot run: %s." % problem}
+            not_ready = _sandbox_ready(entry, prefix, env, should_stop, platform, activity=run.activity)
+            if not_ready:
+                return not_ready
+            argv = prefix + argv[1:]
         proc = (spawn or _spawn_process)(argv, cwd, env)
     except OSError:
         return {"status": "failed", "message": "The step failed: the tool could not be started."}
@@ -1015,13 +1276,7 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
             returncode = proc.returncode
     finally:
         _terminate(proc)
-        job = getattr(proc, "devteam_job", None)
-        if job is not None:
-            # The tool may have exited while a descendant that let go of the pipe still runs:
-            # end the whole job before its handle is closed, then forget the handle number.
-            plugins._kill_group(proc, job)
-            plugins._close_job(job)
-            proc.devteam_job = None
+        _release_job(proc)
         for pump in pumps:
             pump.join(timeout=1)
         for stream in (proc.stdout, proc.stderr):

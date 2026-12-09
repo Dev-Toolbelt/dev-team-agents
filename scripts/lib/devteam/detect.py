@@ -13,11 +13,10 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
-from . import providers
+from . import provider_binary, providers
 
 LIB_DIR = Path(__file__).resolve().parent.parent
 STACK_SIGNALS_FILE = LIB_DIR / "stack-signals.json"
@@ -49,23 +48,46 @@ def _load(path):
 
 # ── subprocess helpers ────────────────────────────────────────────────────────
 
+def _attempt(argv, cwd=None, env=None):
+    """``(stdout, reason)``: the text of a short command, or None and why it gave none.
+
+    Bounded for the whole process tree (``headless.run_bounded``), so a slow tool and the child it
+    started cannot hang the probe.
+    """
+    from . import headless
+
+    try:
+        code, out = headless.run_bounded(argv, cwd, env, _PROBE_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None, "not-started"
+    if code is None:
+        return None, "timeout"
+    if code != 0:
+        return None, "failed"
+    return out.decode("utf-8", "replace"), None
+
+
 def _run(argv, cwd=None):
     """Stdout of a short command, or None when it is missing, slow or failed."""
-    try:
-        result = subprocess.run(
-            argv,
-            cwd=str(cwd) if cwd else None,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=_PROBE_TIMEOUT,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if result.returncode != 0:
-        return None
-    return result.stdout.decode("utf-8", "replace")
+    return _attempt(argv, cwd)[0]
+
+
+def probe_detail(binary, avoid=()):
+    """``(answered, version, reason)`` for ``<binary> --version``; the provider's launcher is resolved first.
+
+    ``avoid`` is the run folder whose PATH entries are never searched (``provider_binary.resolve``).
+    ``reason`` is None when it answered, else ``not-found`` (not on PATH), ``unsupported-launcher``
+    (a Windows ``.cmd`` that cannot be resolved), ``not-started``, ``timeout`` or ``failed``.
+    """
+    prefix, failure = provider_binary.resolve(binary, avoid=avoid)
+    if failure:
+        return False, None, failure
+    # The tool finds its own helpers (`node`) through PATH: the same kept entries the lookup used, not the project's.
+    out, reason = _attempt([*prefix, "--version"], env=provider_binary.with_filtered_path(dict(os.environ), avoid))
+    if out is None:
+        return False, None, reason
+    lines = out.strip().splitlines()
+    return True, (lines[0].strip() if lines and lines[0].strip() else None), None
 
 
 def probe(binary):
@@ -75,11 +97,7 @@ def probe(binary):
     than that counts as not starting. ``version`` is the first non-empty line of its output, or
     None — an answer with no output still counts as answered.
     """
-    out = _run([binary, "--version"])
-    if out is None:
-        return False, None
-    lines = out.strip().splitlines()
-    return True, (lines[0].strip() if lines and lines[0].strip() else None)
+    return probe_detail(binary)[:2]
 
 
 def binary_version(binary):
@@ -94,22 +112,32 @@ def _git(root, *args):
 
 # ── providers ─────────────────────────────────────────────────────────────────
 
-def installed_providers():
+def installed_providers(avoid=()):
     """Provider CLIs on ``PATH``, in ``ALL_PROVIDERS`` order. The binary name is the provider's.
 
-    ``usable`` is whether the binary answered ``--version`` (``probe``). One that is on ``PATH``
-    but does not start (a broken install) is still listed — it is installed — but never suggested.
+    ``usable`` is whether the binary answered ``--version`` (``probe``); ``reason`` says why not
+    (``probe_detail``). One that is on ``PATH`` but does not start (a broken install) is still
+    listed — it is installed — but never suggested. ``headless`` and ``headless_why`` say whether it
+    can run unattended workflows here (``headless.headless_status``); the probe is not repeated.
+    ``avoid`` is the project folder: its PATH entries are never searched, as a run does not.
     """
+    from . import headless
+
     found = []
     for name in providers.ALL_PROVIDERS:
-        if shutil.which(name):
-            answered, version = probe(name)
-            found.append({"name": name, "binary": name, "version": version, "usable": answered})
+        answered, version, reason = probe_detail(name, avoid)
+        if reason == provider_binary.NOT_FOUND:
+            continue
+        can_run, why = headless.headless_status(name, reason)
+        note, note_command = headless.headless_note(name, can_run)
+        found.append({"name": name, "binary": name, "version": version, "usable": answered,
+                      "reason": reason, "headless": can_run, "headless_why": why,
+                      "headless_note": note, "headless_note_command": note_command})
     return found
 
 
 def detect_providers(root):
-    installed = installed_providers()
+    installed = installed_providers([str(root)])
     names = [item["name"] for item in installed if item["usable"]]
     in_project = providers.detect_in_project(root)
     both = [name for name in in_project if name in names]

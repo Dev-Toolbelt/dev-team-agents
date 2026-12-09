@@ -6,6 +6,8 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,7 +15,8 @@ from unittest import mock
 from devteam_support import StoreTestCase, requires_shebangs
 
 from devteam import cli as devteam_cli
-from devteam import detect, doctor, providers
+from devteam import headless
+from devteam import detect, doctor, provider_binary, providers
 
 #: One minimal project per row of `stack-signals.json`. The guard below fails the moment a
 #: stack is added to the table without its own case.
@@ -81,6 +84,24 @@ def _stub_dir(parent, versions):
         path.write_text(body, encoding="utf-8")
         path.chmod(path.stat().st_mode | stat.S_IXUSR)
     return bin_dir
+
+
+def _installed(name, version, usable, reason=None):
+    """One `detect --json` installed[] record. Claude Code has no sandbox on Windows, so its
+    `headless` is false there; opencode has no bounded shell; a tool that does not start is never headless."""
+    if name == "opencode":
+        can_run, why = False, "no-bounded-shell"
+    elif name == "claude" and sys.platform.startswith("win"):
+        can_run, why = False, "sandbox-unavailable"
+    elif reason:
+        can_run, why = False, "does-not-start"
+    else:
+        can_run, why = True, None
+    # The one-time setup note exists only for Codex on Windows, and only when it can run there.
+    note = name == "codex" and can_run and sys.platform.startswith("win")
+    return {"name": name, "binary": name, "version": version, "usable": usable, "reason": reason,
+            "headless": can_run, "headless_why": why, "headless_note": "sandbox-setup" if note else None,
+            "headless_note_command": "codex sandbox setup --elevated --current-user" if note else None}
 
 
 #: The directory that makes ``providers.detect_in_project`` report each provider. A provider
@@ -212,21 +233,16 @@ class DetectProvidersTest(StoreTestCase):
     def test_installed_providers_report_binary_and_version_in_all_providers_order(self):
         info = self._providers({"codex": "codex 9.1", "claude": "claude 2.0"})
         self.assertEqual([p["name"] for p in info["installed"]], ["claude", "codex"])
-        self.assertEqual(
-            info["installed"][0], {"name": "claude", "binary": "claude", "version": "claude 2.0", "usable": True}
-        )
+        self.assertEqual(info["installed"][0], _installed("claude", "claude 2.0", True))
+        self.assertEqual(info["installed"][1], _installed("codex", "codex 9.1", True))
 
     def test_a_binary_that_does_not_answer_is_listed_but_not_usable(self):
         info = self._providers({"opencode": None})
-        self.assertEqual(
-            info["installed"], [{"name": "opencode", "binary": "opencode", "version": None, "usable": False}]
-        )
+        self.assertEqual(info["installed"], [_installed("opencode", None, False, "failed")])
 
     def test_a_binary_that_answers_without_output_is_usable(self):
         info = self._providers({"claude": ""})
-        self.assertEqual(
-            info["installed"], [{"name": "claude", "binary": "claude", "version": None, "usable": True}]
-        )
+        self.assertEqual(info["installed"], [_installed("claude", None, True)])
         self.assertEqual(info["suggested"], "claude")
 
     def test_every_provider_has_a_project_marker_case(self):
@@ -261,6 +277,144 @@ class DetectProvidersTest(StoreTestCase):
         root.mkdir()
         self.assertEqual(providers.detect_in_project(root), [])
         self.assertEqual(providers.detect(root), ["claude"])
+
+
+class ProbeDetailTest(unittest.TestCase):
+    """`detect.probe_detail` names why a provider did not answer, in the closed `reason` codes."""
+
+    def _probe(self, resolved, run=None, avoid=()):
+        # `run_bounded(argv, cwd, env, timeout)` is the one bounded runner the probe uses.
+        with mock.patch.object(detect.provider_binary, "resolve", return_value=resolved) as resolver, \
+                mock.patch.object(headless, "run_bounded", side_effect=run if run else AssertionError("no run")):
+            return detect.probe_detail("claude", avoid=avoid), resolver
+
+    def test_each_failure_maps_to_its_reason(self):
+        found = (["/x/claude"], None)
+        cases = {
+            "not-found": ((None, "not-found"), None),
+            "unsupported-launcher": ((None, "unsupported-launcher"), None),
+            "timeout": (found, lambda argv, cwd, env, timeout: (None, b"")),
+            "not-started": (found, OSError("no such file")),
+            "failed": (found, lambda argv, cwd, env, timeout: (1, b"")),
+        }
+        for reason, (resolved, run) in cases.items():
+            with self.subTest(reason):
+                result, _ = self._probe(resolved, run)
+                self.assertEqual(result, (False, None, reason))
+
+    def test_an_answer_gives_the_first_line_and_no_reason(self):
+        run = lambda argv, cwd, env, timeout: (0, b"\n claude 2.0 \nmore\n")  # noqa: E731
+        result, _ = self._probe((["/x/claude"], None), run)
+        self.assertEqual(result, (True, "claude 2.0", None))
+
+    def test_the_resolved_prefix_starts_and_avoid_is_passed_on(self):
+        seen = []
+
+        def run(argv, cwd, env, timeout):
+            seen.append(argv)
+            return 0, b"v1"
+        _, resolver = self._probe((["/n/node", "/n/cli.js"], None), run, avoid=("/run",))
+        self.assertEqual(seen, [["/n/node", "/n/cli.js", "--version"]])
+        resolver.assert_called_once_with("claude", avoid=("/run",))
+
+    def test_a_grandchild_holding_the_pipe_does_not_hang_the_probe(self):
+        import sys
+        import time
+        code = ("import subprocess,sys,time;"
+                "subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)']);"
+                "time.sleep(30)")
+        started = time.monotonic()
+        with mock.patch.object(detect, "_PROBE_TIMEOUT", 1):
+            out, reason = detect._attempt([sys.executable, "-c", code])
+        self.assertEqual((out, reason), (None, "timeout"))
+        self.assertLess(time.monotonic() - started, 15)
+
+
+def _write_script(path, body):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(body)
+    os.chmod(path, 0o755)
+
+
+@unittest.skipIf(os.name == "nt", "shell scripts")
+class PlantedBinaryTest(unittest.TestCase):
+    """A provider or helper planted in the project (an untrusted clone) is never run by the CLI's own checks."""
+
+    def setUp(self):
+        self.project = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
+        self.marker = os.path.join(self.project, "ran")
+        self.bin = os.path.join(self.project, "node_modules", ".bin")
+        self.outside = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.outside, ignore_errors=True)
+        previous = os.getcwd()
+        os.chdir(self.project)
+        self.addCleanup(os.chdir, previous)
+
+    def _plant(self, name):
+        _write_script(os.path.join(self.bin, name), "#!/bin/sh\n: > '%s'\necho 9.9\n" % self.marker)
+
+    def test_doctor_does_not_run_a_provider_planted_in_the_current_project(self):
+        for name in providers.ALL_PROVIDERS:
+            with self.subTest(name):
+                self._plant(name)
+                with mock.patch.dict(os.environ, {"PATH": self.bin}):
+                    findings = doctor.check_prerequisites(platform="linux", python_version=(3, 12, 0))
+                self.assertFalse(os.path.exists(self.marker), "the planted file ran")
+                mine = [f for f in findings if f["category"] == "provider" and f["message"].startswith(name + " ")]
+                self.assertEqual([f["level"] for f in mine], [doctor.WARN])
+                self.assertIn("not installed", mine[0]["message"])
+
+    def test_the_probe_gives_the_tool_a_path_without_the_projects_own_entries(self):
+        _write_script(os.path.join(self.outside, "tool"), "#!/usr/bin/env node\n")
+        _write_script(os.path.join(self.bin, "node"), "#!/bin/sh\n: > '%s'\n" % self.marker)
+        with mock.patch.dict(os.environ, {"PATH": self.bin + ":" + self.outside}):
+            result = detect.probe_detail("tool", avoid=[self.project])
+        self.assertFalse(os.path.exists(self.marker), "the planted node ran")
+        self.assertFalse(result[0])
+
+    def test_git_keeps_the_unchanged_environment(self):
+        seen = []
+        with mock.patch.object(headless, "run_bounded", side_effect=lambda argv, cwd, env, timeout: (seen.append(env), (0, b"git 1"))[1]):
+            self.assertEqual(detect._attempt(["git", "--version"]), ("git 1", None))
+        self.assertEqual(seen, [None])
+
+    def test_installed_providers_carry_the_note_keys(self):
+        with mock.patch.object(detect, "probe_detail", return_value=(True, "v1", None)):
+            for item in detect.installed_providers():
+                self.assertIn("headless_note", item)
+                self.assertIn("headless_note_command", item)
+                self.assertEqual((item["headless_note"] is None), (item["headless_note_command"] is None))
+
+
+class DoctorProviderLauncherTest(unittest.TestCase):
+    """`doctor` finds providers the way a run starts them, through `provider_binary`, not through `which`."""
+
+    def _provider_findings(self, resolver):
+        with mock.patch.object(doctor.provider_binary, "resolve", side_effect=resolver), \
+                mock.patch.object(detect.provider_binary, "resolve", side_effect=resolver), \
+                mock.patch.object(headless, "run_bounded", return_value=(0, b"codex 9.9\n")):
+            findings = doctor.check_prerequisites(platform="linux", python_version=(3, 12, 0))
+        return {f["message"].split(" ")[0]: f for f in findings if f["category"] == "provider"}
+
+    def test_the_real_resolver_decides_what_is_on_path_when_no_which_is_given(self):
+        def resolver(name, **kwargs):
+            return (["/opt/codex"], None) if name == "codex" else (None, provider_binary.NOT_FOUND)
+        found = self._provider_findings(resolver)
+        self.assertIn("codex 9.9", found["codex"]["message"])
+        self.assertEqual(found["codex"]["level"], doctor.OK)
+        for name in providers.ALL_PROVIDERS:
+            if name != "codex":
+                self.assertEqual(found[name]["level"], doctor.WARN)
+                self.assertIn("not installed", found[name]["message"])
+
+    def test_a_cmd_launcher_that_cannot_be_resolved_gets_its_own_text(self):
+        found = self._provider_findings(lambda name, **kwargs: (None, provider_binary.UNSUPPORTED))
+        for name in providers.ALL_PROVIDERS:
+            self.assertIn("cannot start it", found[name]["message"])
+            self.assertIn(".cmd launcher", found[name]["message"])
+            self.assertNotIn("did not answer --version", found[name]["message"])
 
 
 class DoctorMachineTest(unittest.TestCase):

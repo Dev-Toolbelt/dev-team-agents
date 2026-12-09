@@ -706,7 +706,8 @@ class AppFacingKeySetContractTest(StoreTestCase):
         # ADR-0030: additive documents behind the first-run screens.
         "detect": {"path", "providers", "stack", "project_type", "first_task"},
         "detect.providers": {"installed", "in_project", "suggested"},
-        "detect.installed": {"name", "binary", "version", "usable"},
+        "detect.installed": {"name", "binary", "version", "usable", "reason", "headless", "headless_why",
+                             "headless_note", "headless_note_command"},
         "detect.stack": {"primary", "all", "signals"},
         "detect.project_type": {"suggested", "confidence", "reasons"},
         "detect.first_task": {"kind", "target", "label", "read_only", "launch"},

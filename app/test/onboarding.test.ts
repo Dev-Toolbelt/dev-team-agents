@@ -9,6 +9,7 @@ import { folderProblem, parseDetect } from '../src/cli/onboardingOperations.js';
 import { allCopy } from '../src/renderer/onboarding/copy.js';
 import { commandLabel, defaultChoices, firstTaskCopyText, needsAttention, providerChoices } from '../src/renderer/onboarding/model.js';
 import { CLICK_STEPS, STEP_ORDER, clicksRemaining, currentStep, shouldRun, type Facts } from '../src/renderer/onboarding/steps.js';
+import { HEADLESS_WHYS, PROVIDER_REASONS } from '../src/shared/api.js';
 import { detectReport } from './renderer/support.js';
 
 const FRESH: Facts = {
@@ -165,6 +166,60 @@ describe('the first-run operations', () => {
       });
       expect(parsed).toMatchObject({ providers: { installed: [{ usable: false }] } });
     }
+  });
+});
+
+describe('parseDetect: provider reasons and headless', () => {
+  const base = {
+    path: '/work/app',
+    stack: { primary: null, all: [], signals: [] },
+    project_type: { suggested: 'new', confidence: 'high', reasons: [] },
+    first_task: null,
+  };
+  const entryOf = (extra: Record<string, unknown>) => {
+    const parsed = parseDetect({
+      ...base,
+      providers: { installed: [{ name: 'codex', binary: 'codex', version: null, usable: false, ...extra }], in_project: [], suggested: null },
+    });
+    if (typeof parsed === 'string') throw new Error(parsed);
+    return parsed.providers.installed[0]!;
+  };
+
+  it('treats a CLI that sends none of the fields as able to run workflows, with no reason', () => {
+    expect(entryOf({})).toMatchObject({ headless: true, reason: null, headless_why: null });
+  });
+
+  it('passes every known code through', () => {
+    for (const reason of PROVIDER_REASONS) expect(entryOf({ reason }).reason).toBe(reason);
+    for (const why of HEADLESS_WHYS) expect(entryOf({ headless: false, headless_why: why }).headless_why).toBe(why);
+  });
+
+  it('turns an unknown code or a wrong type into `unknown` without failing the parse', () => {
+    for (const odd of ['brand-new-code', 5, true, {}]) {
+      expect(entryOf({ reason: odd }).reason).toBe('unknown');
+      expect(entryOf({ headless_why: odd }).headless_why).toBe('unknown');
+    }
+    expect(entryOf({ reason: null, headless_why: null })).toMatchObject({ reason: null, headless_why: null });
+  });
+
+  it('reads the setup note: present, missing, unknown, wrong type, no command', () => {
+    const command = 'codex sandbox setup --elevated --current-user';
+    expect(entryOf({ headless: true, headless_note: 'sandbox-setup', headless_note_command: command })).toMatchObject({
+      headless_note: 'sandbox-setup',
+      headless_note_command: command,
+    });
+    expect(entryOf({})).toMatchObject({ headless_note: null, headless_note_command: null });
+    expect(entryOf({ headless_note: 'brand-new', headless_note_command: command }).headless_note).toBe('unknown');
+    for (const odd of [5, true, {}]) expect(entryOf({ headless_note: odd }).headless_note).toBe('unknown');
+    for (const odd of [5, true, {}, ['x'], '', '   ', null]) {
+      expect(entryOf({ headless_note: 'sandbox-setup', headless_note_command: odd }).headless_note_command).toBeNull();
+    }
+  });
+
+  it('reads a present non-boolean `headless` as false', () => {
+    expect(entryOf({ headless: false }).headless).toBe(false);
+    for (const odd of ['true', 0, 1, null]) expect(entryOf({ headless: odd }).headless).toBe(false);
+    expect(entryOf({ headless: true }).headless).toBe(true);
   });
 });
 
