@@ -287,6 +287,24 @@
       ],
       "why": "A preview page carries no annotation; what is said about it goes in the chat message",
       "source": "skills/shared/interaction-patterns/SKILL.md § Layout Preview Gate"
+    },
+    {
+      "id": "prototype-state-only-url",
+      "pattern": "\\?state=",
+      "allow": [
+        "\\?screen="
+      ],
+      "why": "Gated prototypes take ?screen=<screen>&state=<state> (ADR-0097) — a ?state=-only URL cannot address one screen of a multi-screen prototype",
+      "source": "docs/development/adrs/0097-gated-design-artifacts-have-one-pinned-prototype-version-per-feature-stable.md"
+    },
+    {
+      "id": "flow-dated-prototype-path",
+      "pattern": "\\*\\*Prototype:\\*\\*.*prototypes/\\S*(\\d{4}-\\d{2}-\\d{2}|YYYY-MM-DD)",
+      "allow": [
+        "<pin>"
+      ],
+      "why": "A flow names its prototype version only in the frontmatter prototype: pin; the Prototype line is relative to <pin> (ADR-0097)",
+      "source": "docs/development/adrs/0097-gated-design-artifacts-have-one-pinned-prototype-version-per-feature-stable.md"
     }
   ]
 }

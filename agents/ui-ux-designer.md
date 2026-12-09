@@ -91,7 +91,7 @@ See the **Design System Creation** section in the `design-system-audit` skill (a
 
 Follow `.dev-team-agents/skills/shared/doc-flow/SKILL.md` — never restate it here:
 
-- **Stage 2b** (§ Stages, § Design-tool Rule): `docs/design/tokens.json` is the canonical value source; run the import check of § Design-tool Rule on every prototype; capture one PNG per state through the `?state=` URL; never edit a prototype (§ Read-only Inputs); write the screen map (`design-map`) from `.dev-team-agents/templates/screen-map-template.md`; pin and bump prototype versions per § Canonical Version
+- **Stage 2b** (§ Stages, § Design-tool Rule): `docs/design/tokens.json` is the canonical value source; run the import check of § Design-tool Rule on every prototype; capture one PNG per state through the `?screen=<screen>&state=<state>` URL; never edit a prototype (§ Read-only Inputs); write the screen map (`design-map`) from `.dev-team-agents/templates/screen-map-template.md`; pin and bump prototype versions per § Canonical Version
 - **Stage 3**: § Reconciliation with `software-architect`
 - **Stage 4**: one flow per feature in `docs/design/flows/<feature>.md` from `.dev-team-agents/templates/design-flow-template.md`; screen IDs and slugs per § Canonical Version
 
