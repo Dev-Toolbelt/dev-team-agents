@@ -9,7 +9,7 @@
 
 ## Why the normal job tells you nothing
 
-- `.github/scripts/ci/03-python.sh` runs `python3 -m unittest discover -s tests -t tests` without `-v` on purpose, so a hang leaves a row of dots and the job's own timeout kills it.
+- `.github/scripts/ci/03-python.sh` runs `python3 .github/scripts/ci/python_shards.py run --shard N --total 4` (the same unittest discovery, one shard of the modules) without `-v` on purpose, so a hang leaves a row of dots and the job's own timeout kills it. The dots are per shard: a hang in `Python 3.x (windows-latest, shard 2/4)` shows only that shard's modules, and `python_shards.py plan --total 4 --verbose` lists which modules it holds.
 - Mapping the dot position back to a test id (by listing the suite in loader order locally) is only approximate: a failing subtest prints its own `F`, so every later position shifts.
 - Job logs are fetchable only after the job ends. To read a hung job, cancel the run (`gh run cancel <id>`), wait a few seconds, then `gh api repos/<owner>/<repo>/actions/jobs/<job-id>/logs` (a 404 or `BlobNotFound` means it is not ready yet). `gh run view --log-failed` returns nothing while the run is still in progress.
 
@@ -40,6 +40,6 @@ done
 
 ## References
 
-- `.github/workflows/ci.yml` (`python` job matrix) and `.github/scripts/ci/03-python.sh`
+- `.github/workflows/ci.yml` (`python` job matrix, four shards per leg, named `Python 3.x (windows-latest, shard N/4)`) and `.github/scripts/ci/03-python.sh`, which runs `.github/scripts/ci/python_shards.py` (ADR-0097); `python_shards.py run --shard N --total 4` reproduces one shard, `--total 1` the whole suite
 - `tests/devteam_support.py`: `requires_bash()`, `requires_posix_modes`, the policy for what is skipped on Windows
 - `docs/wiki/windows/`: what these runs found
