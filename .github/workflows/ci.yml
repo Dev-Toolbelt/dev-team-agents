@@ -115,11 +115,15 @@ jobs:
   # not to run it for real on the platforms the CLI is shipped for.
   # The cheap ubuntu jobs gate the three matrices below (`needs:` on `python`, `app` and
   # `provider-contracts`), so a lint or scan failure never starts a Windows or macOS runner. It
-  # costs about one minute on a green run. The expensive legs are not chained after the Linux
-  # leg: that would add about 36 minutes to every green run. See ADR-0079.
+  # costs about one minute on a green run. `app` is a second stage: `python` and
+  # `provider-contracts` also need it, so a failing desktop-app leg keeps the Python and
+  # provider-contract legs from starting. Trade-off: on a green run they start only after every
+  # app leg ends, the macOS one included, so a macOS queue delays them. The expensive legs are
+  # not chained after the Linux Python leg: that would add about 36 minutes to every green run.
+  # See ADR-0079.
   python:
     name: Python ${{ matrix.python }} (${{ matrix.os }})
-    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db]
+    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db, app]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: true
@@ -249,7 +253,7 @@ jobs:
   # holding the runner. tests/test_ci_runs.py checks both lists against ALL_PROVIDERS.
   provider-contracts:
     name: Provider contract (${{ matrix.providers }}, ${{ matrix.os }})
-    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db]
+    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db, app]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:

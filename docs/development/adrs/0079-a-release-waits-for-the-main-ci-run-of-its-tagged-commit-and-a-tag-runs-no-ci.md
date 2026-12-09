@@ -53,6 +53,14 @@ the last after a 74-minute queue. A lint failure still started all of them.
   `security-scan`, `slim-bootstrap`, `packaging`, `edge-functions`, `supabase-db`; each about 1 min 15 s
   or less) are the gates. `python`, `app` and `provider-contracts` each `need` all six, so a cheap
   failure never starts a Windows or macOS leg. A green run pays about one minute for it.
+- **The app matrix is a second stage.** `python` and
+  `provider-contracts` also `need` `app`, which keeps needing only the six gates. A failing desktop-app
+  leg now keeps the Python and provider-contract legs from starting. Trade-off: on a green run they
+  start only after every app leg ends, the macOS one included, so a macOS queue delays them. On run 47920229984 this would have delayed them about 18 min, more
+  than half of it the macOS queue, against about 36 min for the rejected chain after the Linux Python
+  leg. A retry still works after an app runner loss: the skipped dependents are not red for
+  `only_runner_loss`, and re-running failed jobs also re-runs the jobs that need them (GitHub docs,
+  re-run workflows and jobs).
 - **Matrices fail fast.** Each matrix sets `fail-fast: true` (it was `false`): the first failing leg
   cancels its siblings. Only the first failing leg of each matrix is reported (an OS, an
   interpreter or a provider); that loss was accepted.
@@ -65,7 +73,8 @@ the last after a 74-minute queue. A lint failure still started all of them.
   whether fail-fast fires on a runner loss; the rule holds either way.
 - **A contract test holds the shape.** `tests/test_ci_runs.py` reads `ci.yml` and fails unless the gates
   are the jobs with no `needs:`, each an ubuntu job with no job-level `if:`, no matrix job is a gate,
-  every job with `needs:` lists every gate in an inline list, and every matrix sets `fail-fast: true`.
+  every job with `needs:` lists every gate in an inline list, every matrix sets `fail-fast: true`, and
+  `python` and `provider-contracts` need `app`, which needs neither.
 
 ## Consequences
 
@@ -86,10 +95,11 @@ the last after a 74-minute queue. A lint failure still started all of them.
 - (2026-12-09) A new expensive job must `need` every gate, or the contract test fails. A new cheap job
   with no `needs:` becomes a gate on its own, and every gated job must then list it.
 - (2026-12-09) A red run shows only the first failing leg of each matrix (an OS, an interpreter or a
-  provider); the other legs need a re-run to be seen.
+  provider), and a red app leg leaves every Python and provider-contract leg `skipped`, unseen until a
+  re-run. The other legs need a re-run to be seen.
 - (2026-12-09) If branch protection or a ruleset is added later, a failed gate leaves the matrix jobs
   `skipped`, and GitHub counts `skipped` as passing for a required check. The required checks must then
-  include all six gate jobs (`security-scan` above all), or one summary job that fails unless every job
+  include all six gate jobs and the app legs (`security-scan` above all), or one summary job that fails unless every job
   succeeded.
 
 ## Alternatives Considered

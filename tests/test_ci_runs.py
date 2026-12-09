@@ -320,6 +320,16 @@ class WorkflowContractTest(unittest.TestCase):
                 if name not in gates:
                     self.assertLessEqual(gates, _needs(block), "%s must need every gate job" % name)
 
+    def test_python_and_provider_contracts_wait_for_the_app_matrix(self):
+        """`python` and `provider-contracts` wait for `app`, a pure second stage (ADR-0079)."""
+        jobs = _jobs(self.ci)
+        for name in ("python", "provider-contracts"):
+            with self.subTest(job=name):
+                self.assertIn("app", _needs(jobs[name]), "%s must need app" % name)
+        gates = {name for name, block in jobs.items() if not _needs(block)}
+        self.assertEqual(_needs(jobs["app"]), gates,
+                         "app must need exactly the gates, so no direct or indirect cycle is possible")
+
     def test_the_retry_reacts_to_ci_and_release_and_only_for_this_repository(self):
         listed = re.search(r"workflows:\s*\[([^\]]+)\]", self.retry).group(1)
         self.assertEqual({name.strip() for name in listed.split(",")},
