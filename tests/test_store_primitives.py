@@ -3,6 +3,7 @@
 import json
 import os
 import socket
+import time
 import unittest
 from unittest import mock
 
@@ -101,6 +102,44 @@ class LockTest(StoreTestCase):
             held.release()
         self.assertFalse(held.path.exists())
         self.assertEqual(len(calls), 3)
+
+    def _acquire_with_denied_mkdir(self, windows, denials, timeout=1.0):
+        path = lock.store_lock("registry").path
+        attempts = []
+        real_mkdir = type(path).mkdir
+
+        def denied_mkdir(p, *args, **kwargs):
+            if p != path:
+                return real_mkdir(p, *args, **kwargs)
+            attempts.append(p)
+            if denials is None or len(attempts) <= denials:
+                raise PermissionError(5, "Access is denied")
+            return real_mkdir(p, *args, **kwargs)
+
+        taker = lock.Lock(path, timeout=timeout)
+        with mock.patch.object(lock, "_is_windows", return_value=windows), \
+                mock.patch.object(type(path), "mkdir", denied_mkdir), mock.patch.object(lock, "time", mock.Mock(wraps=time, sleep=lambda _s: None)):
+            try:
+                taker.acquire()
+            finally:
+                if taker._held:
+                    self.addCleanup(taker.release)
+        return attempts
+
+    def test_windows_access_denied_on_mkdir_is_retried_as_contention(self):
+        attempts = self._acquire_with_denied_mkdir(windows=True, denials=3)
+        self.assertEqual(len(attempts), 4)
+
+    def test_windows_persistent_access_denied_times_out_as_conflict(self):
+        with self.assertRaises(ConflictError) as ctx:
+            self._acquire_with_denied_mkdir(windows=True, denials=None, timeout=0.05)
+        self.assertIn("cannot create lock", str(ctx.exception))
+        self.assertIsInstance(ctx.exception.__cause__, PermissionError)
+
+    def test_posix_permission_error_on_mkdir_still_fails_fast(self):
+        with self.assertRaises(ConflictError) as ctx:
+            self._acquire_with_denied_mkdir(windows=False, denials=None)
+        self.assertIn("cannot create lock", str(ctx.exception))
 
     def test_the_liveness_probe_never_signals_a_process_on_windows(self):
         # os.kill(pid, 0) is TerminateProcess there: it would kill the lock's holder.
