@@ -962,9 +962,13 @@ def signin_failure(provider, table=None):
 _CREATE_SUSPENDED = 0x00000004  # Windows CREATE_SUSPENDED; the subprocess module has no name for it
 
 
+def _is_windows():
+    return os.name == "nt"
+
+
 def _spawn_process(argv, cwd, env, stderr=subprocess.PIPE):
     kwargs = {}
-    if os.name == "nt":
+    if _is_windows():
         # Created suspended so the Job Object holds the tool before it can start a grandchild: one
         # started in the window between creation and assignment would sit outside the job.
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | _CREATE_SUSPENDED
@@ -980,7 +984,7 @@ def _spawn_process(argv, cwd, env, stderr=subprocess.PIPE):
         stderr=stderr,
         **kwargs,
     )
-    if os.name == "nt":
+    if _is_windows():
         # Windows has no process group to signal: a Job Object is what reaches a grandchild that
         # still holds the output pipe after the tool exited. The tool is resumed whether or not
         # the job exists; a tool that cannot be resumed is ended, never left suspended.

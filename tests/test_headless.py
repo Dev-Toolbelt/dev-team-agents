@@ -1331,8 +1331,7 @@ class SpawnOrderTests(unittest.TestCase):
         proc = mock.Mock(stdout=mock.Mock(), stderr=mock.Mock())
         proc.kill.side_effect = lambda: calls.append("kill")
         popen = mock.Mock(side_effect=lambda *a, **k: calls.append(("popen", k["creationflags"])) or proc)
-        fake_os = types.SimpleNamespace(name="nt")
-        with mock.patch.object(headless, "os", fake_os), mock.patch.object(headless.subprocess, "Popen", popen), \
+        with mock.patch.object(headless, "_is_windows", return_value=True), mock.patch.object(headless.subprocess, "Popen", popen), \
                 mock.patch.object(headless.plugins, "_windows_job",
                                   side_effect=lambda p: calls.append("job") or job), \
                 mock.patch.object(headless.plugins, "_resume_process",
@@ -1374,7 +1373,7 @@ class SpawnOrderTests(unittest.TestCase):
         calls = []
         proc = mock.Mock(stdout=mock.Mock(), stderr=mock.Mock())
         proc.kill.side_effect = lambda: calls.append("kill")
-        with mock.patch.object(headless, "os", types.SimpleNamespace(name="nt")), \
+        with mock.patch.object(headless, "_is_windows", return_value=True), \
                 mock.patch.object(headless.subprocess, "Popen", return_value=proc), \
                 mock.patch.object(headless.plugins, "_windows_job", return_value=7), \
                 mock.patch.object(headless.plugins, "_resume_process", side_effect=KeyboardInterrupt), \
@@ -1387,7 +1386,7 @@ class SpawnOrderTests(unittest.TestCase):
         proc.stderr.close.assert_called_once()
 
     def test_posix_does_not_create_suspended(self):
-        with mock.patch.object(headless, "os", types.SimpleNamespace(name="posix")), \
+        with mock.patch.object(headless, "_is_windows", return_value=False), \
                 mock.patch.object(headless.subprocess, "Popen") as popen:
             headless._spawn_process(["tool"], None, {})
         self.assertNotIn("creationflags", popen.call_args.kwargs)
