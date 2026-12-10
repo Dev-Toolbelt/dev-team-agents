@@ -1387,7 +1387,8 @@ class SpawnOrderTests(unittest.TestCase):
         proc.stderr.close.assert_called_once()
 
     def test_posix_does_not_create_suspended(self):
-        with mock.patch.object(headless.subprocess, "Popen") as popen:
+        with mock.patch.object(headless, "os", types.SimpleNamespace(name="posix")), \
+                mock.patch.object(headless.subprocess, "Popen") as popen:
             headless._spawn_process(["tool"], None, {})
         self.assertNotIn("creationflags", popen.call_args.kwargs)
         self.assertTrue(popen.call_args.kwargs["start_new_session"])
