@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The tag name check moved into `release.yml`.** The `Tag name convention` job is now the first job of `release.yml` (`tag-name`, read-only, and `ci-passed` needs it) and `tag-name.yml` is deleted. The trigger stays `v*.*.*` / `app-v*.*.*`, so a tag outside that glob is no longer checked by anything, while a malformed name inside it (`v.1.4.0`) still fails `tag-name` and nothing builds.
+
 ---
 
 ## [2.55.2] - 2026-12-10

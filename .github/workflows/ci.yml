@@ -15,7 +15,7 @@ name: CI
 #
 # Tags do not run this workflow. A tag points at a commit of main that already ran it,
 # and release.yml's `ci-passed` job waits for that run instead of repeating the whole
-# suite; tag-name.yml checks the tag's name.
+# suite; release.yml's `tag-name` job checks the tag's name.
 on:
   push:
     branches: [main]

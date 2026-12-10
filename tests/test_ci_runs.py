@@ -266,7 +266,7 @@ class WorkflowContractTest(unittest.TestCase):
         self.ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
         self.release = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
         self.retry = (WORKFLOWS / "ci-retry.yml").read_text(encoding="utf-8")
-        self.tag_name = (WORKFLOWS / "tag-name.yml").read_text(encoding="utf-8")
+        self.tag_name = _jobs(self.release)["tag-name"]
 
     def test_a_tag_does_not_run_ci_and_main_runs_are_never_cancelled(self):
         trigger = self.ci[self.ci.index("\non:\n"):self.ci.index("\nconcurrency:")]
@@ -276,8 +276,12 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIn("group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}", self.ci)
         self.assertNotIn("tag-name", _jobs(self.ci))
 
-    def test_every_tag_still_gets_its_name_checked(self):
-        self.assertRegex(self.tag_name, r'push:\n\s+tags: \["\*\*"\]')
+    def test_a_release_tag_gets_its_name_checked_before_anything_builds(self):
+        self.assertFalse((WORKFLOWS / "tag-name.yml").exists(), "the check lives in release.yml now")
+        self.assertIn('tags: ["v*.*.*", "app-v*.*.*"]', self.release)
+        self.assertEqual({"tag-name"}, _needs(_jobs(self.release)["ci-passed"]))
+        self.assertIn("contents: read", self.tag_name)
+        self.assertNotIn("contents: write", self.tag_name)
         pattern = re.search(r"grep -Eq '([^']+)'", self.tag_name).group(1)
         for good in ("v2.51.1", "app-v0.2.0"):
             self.assertRegex(good, pattern)
@@ -298,7 +302,7 @@ class WorkflowContractTest(unittest.TestCase):
             return "ci-passed" in needs or any(waits(other, seen + (name,)) for other in needs if other not in seen)
 
         for name in jobs:
-            if name != "ci-passed":
+            if name not in ("ci-passed", "tag-name"):
                 with self.subTest(job=name):
                     self.assertTrue(waits(name), "%s can start before CI is known to be green" % name)
 

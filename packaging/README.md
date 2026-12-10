@@ -73,9 +73,9 @@ branch with no open PR gets no CI at all, and the accurate coverage for every
 gate in this document is **every pull request, plus pushes to `main`**. A tag
 points at a commit of `main` that already ran it: `release.yml`'s `ci-passed`
 job waits for that run to end green before anything is built, and
-`tag-name.yml` checks the tag's name. `ci.yml`'s own header states that
-trade-off and how to opt in (open a draft PR). An earlier version of this file said "on every push" in four places;
-it was simply false.
+`release.yml`'s `tag-name` job checks the tag's name (only names its trigger matches).
+`ci.yml`'s own header states that trade-off and how to opt in (open a draft PR). An
+earlier version of this file said "on every push" in four places; it was simply false.
 
 ## What is left for the maintainer (by hand, and by exact name)
 
@@ -190,7 +190,7 @@ writing), read by:
   populated from a tag via `devteam store install`
 - `scripts/install.sh` and `scripts/lib/installer-fetch.sh` — resolve `latest` via
   the GitHub Releases/tags API, or take an explicit `vX.Y.Z`
-- `.github/workflows/tag-name.yml` — validates the pushed tag's shape
+- `.github/workflows/release.yml` (`tag-name` job) — validates the pushed tag's shape
 
 **`release.yml` reads the same source of truth and introduces no second one.** It
 never hand-picks or increments a version; it only reacts to whatever tag was just
@@ -444,11 +444,11 @@ git tag vX.Y.Z
 git push origin vX.Y.Z
 ```
 
-**Expected output:** `tag-name.yml` validates the tag shape; `release.yml`
-triggers on the same push and builds nothing until its `ci-passed` job sees the
+**Expected output:** `release.yml` triggers on the push; its `tag-name` job validates the tag
+shape and nothing builds until its `ci-passed` job sees the
 CI run of `main` for the tagged commit end green. Tag a commit of `main` that CI
 ran on; the tag itself does not run CI. (An app release is tagged `app-vX.Y.Z`
-instead; `tag-name.yml` accepts both shapes, and every framework job skips on an
+instead; `tag-name` accepts both shapes, and every framework job skips on an
 app tag.)
 
 **Do not create the GitHub release by hand.** `release.yml`'s `windows-cli-installer` job
