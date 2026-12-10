@@ -1,6 +1,7 @@
 """Headless provider runs (ADR-0073 sections 6 and 7): the launch map, the prompt, the event
 parsers, the outcome rules and the child-process handling."""
 
+import ctypes
 import json
 import os
 import signal
@@ -9,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1266,6 +1269,151 @@ def _argv_pairs(argv, flag, value):
 
 def _sandbox_rule(table):
     return table["providers"]["codex"]["sandbox_check"]["win"]
+
+
+class _FakeStream:
+    """A pipe whose reader blocks until ``release`` is set, like a pipe a descendant still holds."""
+
+    def __init__(self, hold):
+        self.release = threading.Event()
+        if not hold:
+            self.release.set()
+        self.close = mock.Mock()
+
+    def readline(self):
+        self.release.wait(30)
+        return b""
+
+
+class _FakeProc:
+    pid = 2 ** 22 + 1
+    returncode = 0
+
+    def __init__(self, stdout):
+        self.stdout = stdout
+        self.stderr = None
+
+    def poll(self):
+        return 0
+
+    def wait(self, timeout=None):
+        return 0
+
+    def kill(self):
+        pass
+
+
+class ResumeProcessTests(unittest.TestCase):
+    """`plugins._resume_process` against a fake ntdll (no Windows needed)."""
+
+    def _resume(self, status=None, error=None):
+        resume = mock.Mock(side_effect=error, return_value=status)
+        ntdll = types.SimpleNamespace(NtResumeProcess=resume)
+        with mock.patch.object(ctypes, "WinDLL", create=True, return_value=ntdll):
+            return headless.plugins._resume_process(types.SimpleNamespace(_handle=123))
+
+    def test_a_non_negative_status_is_success(self):
+        self.assertTrue(self._resume(status=0))
+
+    def test_a_negative_status_is_failure(self):
+        self.assertFalse(self._resume(status=-1073741790))
+
+    def test_a_raising_call_is_failure(self):
+        self.assertFalse(self._resume(error=ctypes.ArgumentError("bad handle")))
+        self.assertFalse(self._resume(error=OSError("no ntdll")))
+
+
+class SpawnOrderTests(unittest.TestCase):
+    """On Windows the tool is created suspended, put in its job, then resumed (no Windows needed)."""
+
+    def _spawn(self, job=7, resumed=True):
+        calls = []
+        proc = mock.Mock(stdout=mock.Mock(), stderr=mock.Mock())
+        proc.kill.side_effect = lambda: calls.append("kill")
+        popen = mock.Mock(side_effect=lambda *a, **k: calls.append(("popen", k["creationflags"])) or proc)
+        fake_os = types.SimpleNamespace(name="nt")
+        with mock.patch.object(headless, "os", fake_os), mock.patch.object(headless.subprocess, "Popen", popen), \
+                mock.patch.object(headless.plugins, "_windows_job",
+                                  side_effect=lambda p: calls.append("job") or job), \
+                mock.patch.object(headless.plugins, "_resume_process",
+                                  side_effect=lambda p: calls.append("resume") or resumed), \
+                mock.patch.object(headless.plugins, "_kill_group", side_effect=lambda *a: calls.append("kill_job")), \
+                mock.patch.object(headless.plugins, "_close_job", side_effect=lambda j: calls.append("close_job")):
+            try:
+                result = headless._spawn_process(["tool"], None, {})
+            except OSError as err:
+                result = err
+        return calls, proc, result
+
+    def test_created_suspended_assigned_to_the_job_then_resumed(self):
+        calls, proc, result = self._spawn()
+        self.assertIs(result, proc)
+        self.assertEqual(proc.devteam_job, 7)
+        self.assertTrue(calls[0][1] & headless._CREATE_SUSPENDED)
+        self.assertEqual(calls[1:], ["job", "resume"])
+
+    def test_a_job_that_cannot_be_made_still_resumes_the_tool(self):
+        calls, proc, result = self._spawn(job=None)
+        self.assertIs(result, proc)
+        self.assertEqual(calls[1:], ["job", "resume"])
+
+    def test_a_tool_that_cannot_be_resumed_is_ended_and_reported(self):
+        calls, proc, result = self._spawn(resumed=False)
+        self.assertIsInstance(result, OSError)
+        self.assertIn("kill", calls)
+        self.assertIn("close_job", calls)
+        proc.stdout.close.assert_called_once()
+
+    def test_a_failed_resume_without_a_job_kills_the_tool(self):
+        calls, proc, result = self._spawn(job=None, resumed=False)
+        self.assertIsInstance(result, OSError)
+        self.assertIn("kill", calls)
+        self.assertNotIn("close_job", calls)
+
+    def test_an_interrupt_during_resume_cleans_up_and_propagates(self):
+        calls = []
+        proc = mock.Mock(stdout=mock.Mock(), stderr=mock.Mock())
+        proc.kill.side_effect = lambda: calls.append("kill")
+        with mock.patch.object(headless, "os", types.SimpleNamespace(name="nt")), \
+                mock.patch.object(headless.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(headless.plugins, "_windows_job", return_value=7), \
+                mock.patch.object(headless.plugins, "_resume_process", side_effect=KeyboardInterrupt), \
+                mock.patch.object(headless.plugins, "_kill_group"), \
+                mock.patch.object(headless.plugins, "_close_job", side_effect=lambda j: calls.append("close_job")):
+            with self.assertRaises(KeyboardInterrupt):
+                headless._spawn_process(["tool"], None, {})
+        self.assertEqual(calls, ["close_job", "kill"])
+        proc.stdout.close.assert_called_once()
+        proc.stderr.close.assert_called_once()
+
+    def test_posix_does_not_create_suspended(self):
+        with mock.patch.object(headless.subprocess, "Popen") as popen:
+            headless._spawn_process(["tool"], None, {})
+        self.assertNotIn("creationflags", popen.call_args.kwargs)
+        self.assertTrue(popen.call_args.kwargs["start_new_session"])
+
+
+@unittest.skipIf(os.name == "nt", "the fake child has no real process group")
+class PipeCloseTests(unittest.TestCase):
+    def _run(self, stream):
+        proc = _FakeProc(stream)
+        try:
+            with mock.patch.object(headless, "EXIT_GRACE_SECONDS", 0.1), \
+                    mock.patch.object(headless, "_signal_tree"):
+                headless.run_command("claude", "layout", [], tempfile.gettempdir(), lambda e: None,
+                                     lambda: False, spawn=lambda *a: proc, timeout=30)
+        finally:
+            stream.release.set()
+
+    def test_a_pipe_whose_reader_is_still_blocked_is_not_closed(self):
+        stream = _FakeStream(hold=True)
+        self._run(stream)
+        stream.close.assert_not_called()
+
+    def test_a_pipe_whose_reader_finished_is_closed(self):
+        stream = _FakeStream(hold=False)
+        self._run(stream)
+        stream.close.assert_called_once()
 
 
 @unittest.skipIf(os.name == "nt", "shell scripts and process groups")

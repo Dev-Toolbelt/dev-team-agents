@@ -959,10 +959,15 @@ def signin_failure(provider, table=None):
 
 # ── the child process ─────────────────────────────────────────────────────────
 
+_CREATE_SUSPENDED = 0x00000004  # Windows CREATE_SUSPENDED; the subprocess module has no name for it
+
+
 def _spawn_process(argv, cwd, env, stderr=subprocess.PIPE):
     kwargs = {}
     if os.name == "nt":
-        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        # Created suspended so the Job Object holds the tool before it can start a grandchild: one
+        # started in the window between creation and assignment would sit outside the job.
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | _CREATE_SUSPENDED
     else:
         kwargs["start_new_session"] = True
     proc = subprocess.Popen(
@@ -977,9 +982,39 @@ def _spawn_process(argv, cwd, env, stderr=subprocess.PIPE):
     )
     if os.name == "nt":
         # Windows has no process group to signal: a Job Object is what reaches a grandchild that
-        # still holds the output pipe after the tool exited.
-        proc.devteam_job = plugins._windows_job(proc)
+        # still holds the output pipe after the tool exited. The tool is resumed whether or not
+        # the job exists; a tool that cannot be resumed is ended, never left suspended.
+        resumed = False
+        try:
+            try:
+                proc.devteam_job = plugins._windows_job(proc)
+            except Exception:
+                proc.devteam_job = None
+            resumed = plugins._resume_process(proc)
+        finally:
+            if not resumed:
+                _discard_suspended(proc)
+        if not resumed:
+            raise OSError("the tool could not be resumed after it was placed in its job")
     return proc
+
+
+def _discard_suspended(proc):
+    """End a tool that was created suspended and never resumed; leaves no job, process or pipe behind."""
+    try:
+        _release_job(proc)
+    except Exception:
+        pass
+    try:
+        proc.kill()
+        proc.wait(timeout=TERMINATE_GRACE_SECONDS)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    for stream in (proc.stdout, proc.stderr):
+        try:
+            stream.close()
+        except (AttributeError, OSError, ValueError):
+            pass
 
 
 def _signal_tree(proc, sig):
@@ -1279,7 +1314,11 @@ def run_command(provider, command, args, cwd, emit, should_stop, profile=None,
         _release_job(proc)
         for pump in pumps:
             pump.join(timeout=1)
-        for stream in (proc.stdout, proc.stderr):
+        # Closing under a reader still blocked in read1 waits on the buffer lock it holds, that is,
+        # until a descendant outside the job lets go of the pipe; a daemon pump ends with it.
+        for stream, pump in zip((proc.stdout, proc.stderr), pumps):
+            if pump.is_alive():
+                continue
             try:
                 stream.close()
             except (AttributeError, OSError, ValueError):
