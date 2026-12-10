@@ -3,7 +3,7 @@
 **Date:** 2026-11-30
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers; `software-architect`
-**Applies to:** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/ci-retry.yml`, `.github/workflows/tag-name.yml`, `.github/scripts/ci/ci_runs.py`, `tests/test_ci_runs.py`
+**Applies to:** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/ci-retry.yml`, `.github/scripts/ci/ci_runs.py`, `tests/test_ci_runs.py`
 
 ## Context
 
@@ -21,11 +21,11 @@ Releasing `v2.51.0` and `app-v0.2.0` took most of a day. Little of it was testin
 ## Decision
 
 1. **A tag runs no CI.** `ci.yml` triggers on pull requests and pushes to `main` only.
-   `tag-name.yml` checks every pushed tag's name, malformed ones included, which `release.yml` cannot
-   do because it starts only on names that already match.
+   `release.yml`'s first job, `tag-name`, checks the pushed tag's name, and `ci-passed` needs it
+   (section 8).
 2. **A release builds nothing until the CI run of `main` for the tagged commit ended green.**
-   `release.yml`'s first job, `ci-passed`, runs `ci_runs.py wait-green`, and every root job of the
-   release `needs` it. It waits up to 90 minutes. A commit `main` never ran CI for is refused after five
+   `release.yml`'s `ci-passed` job, which needs only `tag-name`, runs `ci_runs.py wait-green`, and every
+   root job of the release `needs` it. It waits up to 90 minutes. A commit `main` never ran CI for is refused after five
    minutes, so **a release is always a commit of `main`**; a hotfix tag on another branch is not
    possible without changing this decision.
 3. **No run of `main` is ever cancelled or superseded.** A push to `main` gets a concurrency group of
@@ -76,6 +76,15 @@ the last after a 74-minute queue. A lint failure still started all of them.
   every job with `needs:` lists every gate in an inline list, every matrix sets `fail-fast: true`, and
   `python` and `provider-contracts` need `app`, which needs neither.
 
+### 8. The tag name is checked inside the release (2026-12-10)
+
+`tag-name.yml`, which ran on every pushed tag (`**`), is deleted. Its check is now `release.yml`'s
+first job, `tag-name`: read-only, needed by `ci-passed`, so a malformed name the trigger still matches
+(`v.1.4.0`) fails it and nothing builds. `release.yml`'s trigger stays `v*.*.*` / `app-v*.*.*`. A tag
+outside that glob (`v1.4`, `1.4.0`) is checked by nothing; it starts no workflow and publishes nothing.
+The per-job tag validation inside the release jobs stays as a second check that does not depend on
+`tag-name`.
+
 ## Consequences
 
 - One full CI run per release less, and three macOS runner requests per CI run instead of five.
@@ -101,6 +110,8 @@ the last after a 74-minute queue. A lint failure still started all of them.
   `skipped`, and GitHub counts `skipped` as passing for a required check. The required checks must then
   include all six gate jobs and the app legs (`security-scan` above all), or one summary job that fails unless every job
   succeeded.
+- (2026-12-10) A mistyped tag outside `v*.*.*` / `app-v*.*.*` produces no run and no error: the only sign
+  is that no release appears. The maintainer checks the Actions tab after tagging.
 
 ## Alternatives Considered
 
