@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [2.55.2] - 2026-12-10
+
 ### Changed
 - **The desktop app job runs typecheck, lint, the electron-builder schema and the build on Linux only.** `05-app.sh` reads `APP_CHECKS` (`full` by default, `tests-only` on the Windows and macOS legs of `ci.yml`); those legs keep preflight, the node pin, the script contract, `npm ci` and the non-vacuous unit tests, and the log names each skipped phase.
 - **The Python CI legs run as four module shards each.** `.github/scripts/ci/python_shards.py` splits the unittest suite by module (stdlib only, every module in exactly one shard), records per-module seconds as an artifact, and a `python-gate` label job sits behind the shards (skipped, not red, when one fails; never a required check). Until `python-timings.json` is refreshed from those artifacts with `python_shards.py merge`, shards split by module count; the time gain comes after that first refresh, and artifacts expire after 14 days, so refresh from a recent run. Job names now read `Python 3.x (windows-latest, shard 1/4)`. See ADR-0097.
