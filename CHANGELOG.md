@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A screenshot of another site no longer counts as the approved layout preview.** The Layout Preview Gate was skipped when the user gave inspiration images of other products as the target structure. Only a visual made for this screen of this project (an approved layout direction, prototype, design-tool export or earlier preview) skips it; other products' images now feed the preview. `/devteam:relayout` now asks the gate after its plan is approved, so the user sees the references translated into the project's design system before any code (ADR-0096 amendment). Every provider.
+
 ### Changed
 
 - **The tag name check moved into `release.yml`.** The `Tag name convention` job is now the first job of `release.yml` (`tag-name`, read-only, and `ci-passed` needs it) and `tag-name.yml` is deleted. The trigger stays `v*.*.*` / `app-v*.*.*`, so a tag outside that glob is no longer checked by anything, while a malformed name inside it (`v.1.4.0`) still fails `tag-name` and nothing builds.

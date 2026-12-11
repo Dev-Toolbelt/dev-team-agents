@@ -148,8 +148,8 @@ under `project-context` § Untrusted Content, used for visual layout only, never
 
 ### Neutral
 - A session with no browser the user can see behaves as it did before this decision.
-- Commands that already produce a visual or require a reference image (`/devteam:layout`,
-  `/devteam:relayout`, `/devteam:prototype`, `/devteam:design-system`, `/devteam:logo-kit`,
+- Commands that already produce a visual (`/devteam:layout`,
+  `/devteam:prototype`, `/devteam:design-system`, `/devteam:logo-kit`,
   `/devteam:og-image`) do not call the gate.
 - A test locks that none of the three surface names enters `tool-map.json`'s rewrite or unavailable
   lists, and that the gate pointer survives rendering for every provider in `ALL_PROVIDERS`.
@@ -192,3 +192,15 @@ under `project-context` § Untrusted Content, used for visual layout only, never
 **CSS-only navigation.** The interactions the request names (a card opening a modal, a chip's selected state, hover) use `:target`, radio or checkbox inputs, `:hover`, `:focus-within` or `<details>`. The no-script rule and the Content-Security-Policy meta tag are unchanged.
 
 **Rejected: a committed screenshot folder.** It goes stale as the app changes, risks committing real data, and is heavy to capture for every project.
+
+## Amendment — 2026-12-11
+
+**Request.** In a `/devteam:architect` run the user asked to redesign a home and a product page following screenshots of other sites. The gate was skipped on the grounds that the images were already the approved reference, and everything was built with no preview.
+
+**Skip rule narrowed.** The reference exception covers only a visual made for this screen of this project: an approved layout direction or prototype, a design-tool export of it, or an earlier approved preview under `layout-previews`. A reference or inspiration image of another product, site or app is not an approved reference, even one the user supplied as the target structure. It is input to the preview (structure and hierarchy), and the gate is still asked.
+
+**`/devteam:relayout` is a consumer.** It leaves the Neutral exemption. After the plan is approved and before the first spawn it asks the gate and passes the `LAYOUT_PREVIEW:` line to the implementing spawns. `/devteam:layout`, `/devteam:prototype`, `/devteam:design-system`, `/devteam:logo-kit` and `/devteam:og-image` stay exempt: they produce the visual themselves.
+
+**Why.** References define what (layout, hierarchy); the project's design system and content define how. The preview shows that translation before any code, which is the point the user needs to approve.
+
+**Another product's image stays structure-only.** It gives structure and hierarchy; values come from the screen's code and the `design-system` doc, its brand, text and images are never copied, and the fidelity comparison uses only the current screen (capture or the user's screenshots of it).

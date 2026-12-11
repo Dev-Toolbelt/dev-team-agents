@@ -24,7 +24,7 @@ LOCAL_RUNG = "local HTML"
 #: `local HTML` is a rung name, not a tool name, so the renderer check covers tool surfaces only.
 TOOL_SURFACES = {s for surfaces in PREVIEW_SURFACES.values() for s in surfaces if s != LOCAL_RUNG}
 
-CONSUMER_COMMANDS = ("frontend", "fullstack", "mobile", "design", "plan", "sprint", "architect", "fix", "seo")
+CONSUMER_COMMANDS = ("frontend", "fullstack", "mobile", "design", "plan", "sprint", "architect", "fix", "seo", "relayout")
 #: How each consumer phrases its pointer; plan and sprint differ from the shared `**Layout preview.**` paragraph.
 POINTER_DEFAULT = "**Layout preview.** "
 POINTER_BOLD = "**Layout Preview Gate**"
@@ -45,7 +45,6 @@ EXEMPT = {
     "learn": "consolidates docs, builds no UI",
     "prototype": "produces a high-fidelity prototype from an approved layout (ADR-0096 Neutral)",
     "refactor": "keeps behavior and appearance unchanged, the gate's refactor exception",
-    "relayout": "requires visual references (ADR-0096 Neutral)",
     "review": "reviews a diff, implements nothing",
     "security": "audit and analysis, builds no UI",
     "site-plan": "plans specs and sprints from an already approved prototype, implements nothing",
@@ -73,7 +72,7 @@ CAPTURE_QUESTION = ("Open the app for me (Recommended)", "I opened it \u2014 cap
 UNCONDITIONAL_START = ("the click approves it", "Your click approves that start")
 SCREENSHOT_CONSENT = "it is viewed by the model (so it reaches the chat model's vendor) and is deleted afterwards"
 CAPTURE_LIMITS = ("already running", ".devteam-tmp/layout-preview/", "never published, committed, embedded in the preview", "deleted when the gate ends")
-FALLBACK_CHAIN = "the screenshots the user attached; neither \u2192 code only"
+FALLBACK_CHAIN = "screenshots of this screen the user attached; neither \u2192 code only"
 RETIRED_WORDING = ("Never capture the running app", "said under the preview")
 
 
@@ -122,6 +121,9 @@ class LayoutPreviewGateTest(unittest.TestCase):
                     self.assertIn(POINTER_FORMS.get(name, POINTER_BOLD), rendered)
                     if name not in POINTER_FORMS:
                         self.assertIn(POINTER_DEFAULT, rendered)
+
+    def test_another_products_image_is_not_an_approved_reference(self):
+        self.assertIn("counts as an approved visual, even one the user supplied as the target structure", _gate_section())
 
     def test_design_asks_only_on_the_implementation_branch(self):
         text = (REPO_ROOT / "commands" / "design.md").read_text(encoding="utf-8")
