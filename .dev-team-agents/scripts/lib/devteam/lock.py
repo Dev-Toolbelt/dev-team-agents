@@ -26,6 +26,10 @@ DEFAULT_TIMEOUT = 15.0
 DEFAULT_STALE_AFTER = 300.0
 
 
+def _is_windows():
+    return os.name == "nt"
+
+
 def _windows_pid_alive(pid):
     """Whether ``pid`` is a running process, asked without touching it.
 
@@ -185,13 +189,26 @@ class Lock:
 
         jsonio.ensure_dir(self.path.parent)
         deadline = time.monotonic() + self.timeout
+        denied = None
         while True:
             try:
                 self.path.mkdir()
-            except FileExistsError:
+            except OSError as exc:
+                # Windows answers mkdir on a directory another process is deleting
+                # (delete-pending) with access denied: contention, not a real denial.
+                pending = isinstance(exc, PermissionError) and _is_windows()
+                if not isinstance(exc, FileExistsError) and not pending:
+                    raise ConflictError(
+                        "cannot create lock {}: {}".format(self.path, exc)
+                    ) from exc
+                denied = exc if pending else None
                 if self._break_if_stale():
                     continue
                 if time.monotonic() >= deadline:
+                    if denied is not None:
+                        raise ConflictError(
+                            "cannot create lock {}: {}".format(self.path, denied)
+                        ) from denied
                     raise ConflictError(
                         "timed out after {:.0f}s waiting for {}".format(
                             self.timeout, self.path
@@ -203,10 +220,6 @@ class Lock:
                     )
                 time.sleep(0.05)
                 continue
-            except OSError as exc:
-                raise ConflictError(
-                    "cannot create lock {}: {}".format(self.path, exc)
-                ) from exc
             self._held = True
             self._write_owner()
             return self

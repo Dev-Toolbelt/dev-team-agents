@@ -62,7 +62,8 @@ main() {
 
     # ── Source tree ───────────────────────────────────────────────────────────
     WORK="$(mktemp -d "${TMPDIR:-/tmp}/devteam-cli.XXXXXX")"
-    trap 'rm -rf "$WORK"' EXIT
+    STAGE=""
+    trap 'rm -rf "$WORK" ${STAGE:+"$STAGE"}' EXIT
 
     if [ -z "$source" ]; then
         command -v curl >/dev/null 2>&1 || die "curl is required to download a release."
@@ -86,8 +87,10 @@ main() {
     # ── The CLI ───────────────────────────────────────────────────────────────
     # Staged in a fresh directory beside the target and swapped in, so a failed copy never
     # leaves half a CLI and two concurrent runs never share a staging directory.
+    # The staging directory is global so the EXIT trap removes it when a copy below fails.
     local stage
     stage="$(mktemp -d "$cli_home/.scripts.XXXXXX")"
+    STAGE="$stage"
     mkdir -p "$stage/cli" "$stage/lib"
     cp "$source/scripts/cli/devteam" "$stage/cli/devteam"
     cp -R "$source/scripts/lib/devteam" "$stage/lib/devteam"
@@ -103,6 +106,19 @@ main() {
     for name in command-map.json commands.json credentials-local-legacy-blanks.json credentials-local-template.json first-task.json global-skill-roots.json stack-signals.json; do
         cp "$source/scripts/lib/$name" "$stage/lib/$name"
     done
+    # The few core files the CLI reads from a framework tree (the workflow project step's routing
+    # template, rule blocks and agent roster), under scripts/core: instruction_setup looks there
+    # first, and scripts/ is the one directory this installer owns outright. Keep in step with
+    # instruction_setup.packaged_files.
+    # Only a CLI that has instruction_setup reads them: a release before that module installs
+    # without them. A tree that has the module but lacks a template fails here, loudly.
+    if [ -f "$source/scripts/lib/devteam/instruction_setup.py" ]; then
+        mkdir -p "$stage/core/skills/shared/auto-routing" "$stage/core/templates/instruction-blocks" "$stage/core/agents"
+        cp "$source/skills/shared/auto-routing/SKILL.md" "$stage/core/skills/shared/auto-routing/SKILL.md"
+        cp "$source/templates/instruction-blocks/pre-compact-auto-summary.md" "$source/templates/instruction-blocks/commit-rule.md" \
+            "$stage/core/templates/instruction-blocks/"
+        cp "$source"/agents/*.md "$stage/core/agents/"
+    fi
     find "$stage" -name '__pycache__' -type d -prune -exec rm -rf {} +
     rm -rf "$cli_home/scripts"
     mv "$stage" "$cli_home/scripts"

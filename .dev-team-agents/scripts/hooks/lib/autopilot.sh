@@ -14,6 +14,10 @@
 # status is active or paused, has no live run and the hook returns before forking python. Whether a run is
 # really live is the guard's answer.
 #
+# `devteam_autopilot_guard pre-tool` has a time budget (PRE_TOOL_BUDGET in the guard): past it the guard ends
+# with a stack dump on stdout that begins `Timeout (`, and the caller (05b) refuses the call with the `timed-out`
+# mode's message instead of showing the dump.
+#
 # `devteam_autopilot_guard active` returns the guard's answer (0 active for the payload's session, else 1);
 # the other modes return 0 whatever happens. A hook never disturbs the provider and prints only what its
 # caller asked.
@@ -72,9 +76,11 @@ EOF
     return 1
 }
 
+# -X utf8: `-I` ignores PYTHONUTF8, and under a legacy code page (Windows cp1252) a payload holding a character
+# that page cannot decode would read as empty, so the call would pass unjudged.
 devteam_autopilot_guard() {
     [ -f "$AP_GUARD" ] || return 0
-    python3 -I "$AP_GUARD" "$1" "$AP_ROOT" 2>/dev/null
+    python3 -I -X utf8 "$AP_GUARD" "$1" "$AP_ROOT" 2>/dev/null
 }
 
 # The opencode plugin sets DEVTEAM_PROVIDER on every script it spawns; Claude Code and Codex set nothing we

@@ -15,6 +15,8 @@ set -euo pipefail
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)"
 # shellcheck source=../lib/touched-paths.sh
 source "$HOOK_DIR/touched-paths.sh"
+# shellcheck source=../lib/shell-text.sh
+source "$HOOK_DIR/shell-text.sh"
 
 INPUT=$(cat)
 
@@ -32,10 +34,8 @@ esac
 COMMAND=$(printf '%s' "$INPUT" | sed -n -E 's/.*"command"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -1)
 [ -n "$COMMAND" ] || exit 0
 # Undo the JSON escapes that matter for matching.
-COMMAND=${COMMAND//\\\"/\"}
-COMMAND=${COMMAND//\\n/$'\n'}
-COMMAND=${COMMAND//\\t/ }
-COMMAND=${COMMAND//\\\\/\\}
+devteam_unescape_json full "$COMMAND"
+COMMAND="$DT_TEXT"
 
 # Explicit escape hatch for the block path only: the touched-files check below
 # cannot see conversation history, so it cannot tell an explicitly-requested
@@ -184,9 +184,19 @@ classify() {
 # Each pipeline/list segment is judged on its own, so `cd app && npm test`,
 # `docker exec x sh -c "pnpm test:run"` and `a | b` are all seen as commands.
 is_full_suite() {
-    local cmd="$1" line
+    local cmd="$1" line kept
     cmd=$(printf '%s' "$cmd" | tr -d "\"'\`" \
         | sed -E 's/(^|[[:space:]])(sh|bash|zsh|dash) -c /\n/g; s/&&|\|\||;|\||\$\(|\(|\)/\n/g')
+    # Only a line with a runner word can be a full-suite run (classify acts on the basename of a word it finds in the
+    # line), so the others are dropped here: a bash loop costs tens of microseconds a line, and a long command has
+    # tens of thousands. When awk fails, every line is looked at, as before.
+    if kept=$(printf '%s\n' "$cmd" 2>/dev/null | LC_ALL=C awk 'BEGIN {
+            n = split("jest vitest pytest py.test phpunit pest rspec python python3 php poetry uv pipenv bundle go gradle gradlew flutter cargo make composer npm pnpm yarn bun", a, " ")
+            for (i = 1; i <= n; i++) runner[a[i]] = 1
+        }
+        { k = split($0, w, /[ \t]+/); for (i = 1; i <= k; i++) { b = w[i]; if (index(b, "/")) { m = split(b, p, "/"); b = p[m] } if (b in runner) { print; break } } }'); then
+        cmd="$kept"
+    fi
     set -f
     while IFS= read -r line; do
         # shellcheck disable=SC2086

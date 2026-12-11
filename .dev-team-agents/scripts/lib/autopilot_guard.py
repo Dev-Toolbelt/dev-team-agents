@@ -13,6 +13,8 @@ gate. It reads the hook payload on stdin and the project's run record through ``
     stop       the Stop payload: prints the continuation reason when ``stop-check`` blocks
     prime      prints the re-prime lines (at most five) of the session's active run
     active     prints nothing; exit 0 when the payload's session has an active run, else 1
+    timed-out  prints the refusal of a ``pre-tool`` call that did not finish in time (see below) and logs it
+               when the payload's session has an active run
 
 The guard is a best-effort defence against an injected or mistaken one-line call, not a boundary
 against a determined agent running as the same OS account: a script, a Makefile target or an
@@ -79,13 +81,23 @@ draft PR go through ``devteam autopilot push|merge|draft-pr``, which check what 
 
 Fails open until the run is known (a hook never breaks the provider on its own failure); once an active
 run of the session is found, an internal error while judging a shell, file or MCP call denies it.
+
+Two exceptions to failing open, both in ``pre-tool`` mode. A payload whose JSON nests too deeply to be read
+(``RecursionError``) is REFUSED. And ``pre-tool`` has ``PRE_TOOL_BUDGET`` seconds, because a provider that
+does not refuse a timed-out hook lets the call through (opencode does refuse after 20 s, the others do not).
+A call whose judgement does not finish in time is REFUSED: a C
+thread (``faulthandler``) ends the process with exit status 1 and a stack dump on stdout, which begins
+``Timeout (``, a text no refusal has. ``05b-autopilot-guard.sh`` takes that text, never shows it, and asks this
+script's ``timed-out`` mode for the refusal. A crash or an import error prints nothing on stdout and still lets
+the call through. Waiting for a lock (2 s each, ``HOOK_LOCK_TIMEOUT``) or a slow ``git`` counts against the budget.
 """
 
+import bisect
+import faulthandler
 import fnmatch
 import json
 import os
 import re
-import shlex
 import shutil
 import sys
 import unicodedata
@@ -94,6 +106,7 @@ import unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from devteam import autopilot  # noqa: E402
+from devteam.shellwords import shell_words as _shell_words  # noqa: E402
 
 LOG = "[DEVTEAM:AUTOPILOT] Logged as {id}. "
 QUESTION_REASON = (
@@ -136,6 +149,24 @@ ALWAYS_REASON = (
     "[DEVTEAM:AUTOPILOT] Refused: {what}. `devteam autopilot arm|pause|stop-check|prime` and `defer --from-hook` "
     "are run by the hooks only, and the records under autopilot-runs/ are written by the devteam CLI only. "
     "Autopilot is armed only by the user's own typed command or chosen option."
+)
+#: The most ``pre-tool`` may take, in seconds: a provider lets a call through when its hook outruns the hook timeout
+#: (opencode refuses the call itself after 20 s, Claude Code and Codex wait 600 s by default), so a judgement that
+#: cannot finish is refused here first.
+#: ``main(argv, budget=…)`` is the only way to change it (a test's); nothing reads it from the environment.
+PRE_TOOL_BUDGET = 5.0
+#: The ``timed-out`` log step has ``TIMED_OUT_LOG_BUDGET`` seconds and waits at most ``TIMED_OUT_LOCK_WAIT`` of them for the
+#: run lock: the timed-out ``pre-tool`` ended without releasing it, so the lock may stay (about 30 s, until it is taken over).
+TIMED_OUT_LOG_BUDGET = 2.0
+TIMED_OUT_LOCK_WAIT = 0.5
+TIMEOUT_REASON = (
+    "[DEVTEAM:AUTOPILOT] Refused: the command could not be checked in time (the guard stopped after {seconds:g} "
+    "seconds). Put long content in a file with the file tool (Write or Edit), then run a shorter command that reads "
+    "it. If the command is already short, run it again: a slow git can cause this."
+)
+UNREADABLE_REASON = (
+    "[DEVTEAM:AUTOPILOT] Refused: the call's arguments nest too deeply to be checked. Put the content in a file "
+    "with the file tool (Write or Edit) and pass a flatter argument."
 )
 PERMISSION_REASON = (
     "Nobody is at the keyboard: this approval was denied. Class C: park this work with devteam "
@@ -217,8 +248,12 @@ _WRITE_INDICATORS = re.compile(
 #: Redirections that never write a file: to the null device (``2>/dev/null``, ``&>>/dev/null``), or between
 #: descriptors (``2>&1``, ``>&-``). Removed before the write indicators and redirect targets are read.
 #: ``nul`` is the null device on Windows only; on POSIX it is a file name. The device is a whole word.
+#: The descriptor prefix starts a match only at the start of a digit run, else one run of digits is rescanned from
+#: every digit (quadratic); the empty alternative keeps a ``>`` right after digits that an earlier match took
+#: (``1>>&12>&-``). A differential test against the former ``\d*`` form found no difference.
 _NULL_DEVICE = r"(?:/dev/null|nul)" if os.name == "nt" else r"/dev/null"
-_NO_FILE_REDIRECT = re.compile(r"(?:\d*|&)>>?\s*" + _NULL_DEVICE + r"(?![^\s;&|()<>])|\d*>&(?:\d+|-)(?![\w-])", re.I)
+_NO_FILE_REDIRECT = re.compile(
+    r"(?:(?<!\d)\d+|&|)>>?\s*" + _NULL_DEVICE + r"(?![^\s;&|()<>])|(?:(?<!\d)\d+|)>&(?:\d+|-)(?![\w-])", re.I)
 #: An environment assignment that only empties the global or system git config (``GIT_CONFIG_GLOBAL=/dev/null``).
 _EMPTY_CONFIG_ASSIGN = re.compile(r"GIT_CONFIG_(?:GLOBAL|SYSTEM)=" + _NULL_DEVICE + r"(?![^\s;&|()<>])", re.I)
 #: An environment assignment that points git's global or system config at a file.
@@ -577,8 +612,28 @@ def _shell_writes(command, names):
     return False
 
 
+def _realpath(path):
+    """``os.path.realpath``, which raises ``ValueError`` on a NUL or a lone surrogate (Python 3.13 and later): such
+    a path names nothing, so it is compared as written (absolute) and the guard goes on judging the command.
+    A caller that would ALLOW something because a path lies outside a protected place asks ``_resolves`` first:
+    the as-written form of ``link/<lone surrogate>`` ignores that ``link`` may be a symlink out of the worktree."""
+    try:
+        return os.path.realpath(path)
+    except ValueError:
+        return os.path.abspath(path)
+
+
+def _resolves(path):
+    """Whether ``os.path.realpath`` can resolve ``path`` (it cannot for a NUL or a lone surrogate)."""
+    try:
+        os.path.realpath(path)
+    except ValueError:
+        return False
+    return True
+
+
 def _inside(path, root):
-    path, root = os.path.realpath(path), os.path.realpath(root)
+    path, root = _realpath(path), _realpath(root)
     return path != root and (path + os.sep).startswith(root + os.sep)
 
 
@@ -592,7 +647,9 @@ def _record_path(path, root, cwd=None):
     except Exception:  # noqa: BLE001 - an unbound project has no records to protect
         return False
     full = os.path.join(cwd or str(root), path)
-    return os.path.realpath(full) == os.path.realpath(runs) or _inside(full, runs)
+    if not _resolves(full):
+        return True  # it cannot be shown to lie outside the records
+    return _realpath(full) == _realpath(runs) or _inside(full, runs)
 
 
 def _agent_call(command, cwd=None):
@@ -673,15 +730,85 @@ def _unquoted_segments(command):
     return [p for p in parts if p.strip()]
 
 
-_PIPE_INTO_PY = re.compile(
-    r"\|&?\s*(?:(?:\w+=\S*|env|exec|command|sudo|nohup)\s+)*(?:\S*/)?(?:python[0-9.]*|pypy[0-9.]*)(?![\w-])", re.I)
+_PY_TARGET = re.compile(r"(?:python[0-9.]*|pypy[0-9.]*)(?![\w-])", re.I)
+_PY_STARTS = re.compile(r"(?=python|pypy)", re.I)
+_ASSIGN_WORD = re.compile(r"\w+=")
+_PREFIX_WORD = re.compile(r"(?:env|exec|command|sudo|nohup)(?=\s)", re.I)
+_SPACE_RUN = re.compile(r"\s+")
+_NON_SPACE = re.compile(r"\S")
+_PIPE = re.compile(r"\|")
 _PY_WORD = re.compile(r"^(?:\S*/)?(?:python[0-9.]*|pypy[0-9.]*)$", re.I)
+
+
+def _pipes_into_python(command):
+    """Whether ``command`` has a ``|`` or ``|&``, then assignments and ``env``/``exec``/``command``/``sudo``/``nohup``
+    words, then a (path-prefixed) ``python`` or ``pypy`` word: what the regular expression
+    ``\\|&?\\s*(?:(?:\\w+=\\S*|env|exec|command|sudo|nohup)\\s+)*(?:\\S*/)?(?:python[0-9.]*|pypy[0-9.]*)(?![\\w-])``
+    finds, without its backtracking: that one rescans one long word from every ``|`` in it (quadratic), so the
+    words are read once and each position's answer is kept."""
+    if "|" not in command:
+        return False
+    starts = [m.start() for m in _PY_STARTS.finditer(command) if _PY_TARGET.match(command, m.start())]
+    if not starts:
+        return False
+    here = set(starts)
+    slashed = [p for p in starts if p > 0 and command[p - 1] == "/"]
+    spaces = [m.start() for m in _SPACE_RUN.finditer(command)]
+    size = len(command)
+
+    def word_end(at):
+        k = bisect.bisect_left(spaces, at)
+        return spaces[k] if k < len(spaces) else size
+
+    def python_here(at):
+        if at in here:
+            return True
+        k = bisect.bisect_right(slashed, at)
+        return k < len(slashed) and slashed[k] <= word_end(at)
+
+    def next_word(at):
+        if _ASSIGN_WORD.match(command, at) or _PREFIX_WORD.match(command, at):
+            end = word_end(at)
+            found = _NON_SPACE.search(command, end) if end < size else None
+            return found.start() if found else None
+        return None
+
+    known = {}
+
+    def reaches_python(at):
+        path = []
+        while True:
+            if at in known:
+                result = known[at]
+                break
+            if python_here(at):
+                result = True
+                known[at] = True
+                break
+            path.append(at)
+            following = next_word(at)
+            if following is None:
+                result = False
+                break
+            at = following
+        for seen in path:
+            known[seen] = result
+        return result
+
+    for pipe in _PIPE.finditer(command):
+        end = pipe.end()
+        for after in (end, end + 1) if command[end:end + 1] == "&" else (end,):
+            run = _SPACE_RUN.match(command, after)
+            at = run.end() if run else after
+            if at < size and reaches_python(at):
+                return True
+    return False
 
 
 def _reads_stdin(segment):
     """Whether a python segment reads its program from stdin: no ``-c``, no ``-m`` and no script argument."""
     try:
-        words = shlex.split(segment)
+        words = _shell_words(segment)
     except ValueError:
         return True
     at = next((i for i, w in enumerate(words) if _PY_WORD.match(w)), None)
@@ -704,7 +831,7 @@ def _python_units(command):
     """The texts the python-reach test judges: each python segment alone, else the whole line (when the line has a
     heredoc, a substitution or a variable, its quotes do not balance, a pipe feeds python, or a python segment
     reads its program from stdin, a segment alone cannot be trusted)."""
-    if re.search(r"<<|[$`]", command) or _PIPE_INTO_PY.search(command):
+    if re.search(r"<<|[$`]", command) or _pipes_into_python(command):
         return [command]
     segments = _unquoted_segments(command)
     if segments is None:
@@ -754,10 +881,7 @@ def _simple_words(command):
     if "$" in command or "`" in command or "\n" in command:
         return None
     try:
-        lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        lexer.commenters = ""
-        words = list(lexer)
+        words = _shell_words(command, punctuation=True)
     except ValueError:
         return None
     if not words or any(w and set(w) <= set(";&|<>()") for w in words):
@@ -777,7 +901,12 @@ def _cli_paths():
 def _is_cli(word, cwd):
     if word == "devteam":
         return True
-    return os.path.basename(word) == "devteam" and os.path.realpath(os.path.join(cwd or os.getcwd(), word)) in _cli_paths()
+    if os.path.basename(word) != "devteam":
+        return False
+    try:
+        return os.path.realpath(os.path.join(cwd or os.getcwd(), word)) in _cli_paths()
+    except ValueError:  # a NUL or a lone surrogate (Python 3.13 and later): not a path of the CLI, and the guard goes on judging
+        return False
 
 
 def _in_run_cli(command, cwd=None):
@@ -874,7 +1003,7 @@ def _hooks_dirs(cwds):
         if value:
             top = autopilot._git(cwd, "rev-parse", "--show-toplevel")
             base = top[0].strip() if top else cwd
-            found.append(os.path.realpath(os.path.join(base, os.path.expanduser(value))))
+            found.append(_realpath(os.path.join(base, os.path.expanduser(value))))
     return found
 
 
@@ -887,14 +1016,17 @@ def _global_configs():
     files += [os.environ[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM")
               if os.environ.get(k) and os.environ[k].lower() not in nulls]
     dirs = [os.path.join(xdg, "git"), os.path.join(home, ".config", "git")]
-    return [os.path.realpath(f) for f in files], [os.path.realpath(d) for d in dirs]
+    return [_realpath(f) for f in files], [_realpath(d) for d in dirs]
 
 
 def _git_internal(path, hooks, cwd=None):
     """Whether writing ``path`` changes a repository's config, hooks or worktree link, or the global git config."""
     if _GIT_INTERNAL.search(path.replace(os.sep, "/")) or _GLOBAL_CONFIG.search(path):
         return True
-    full = os.path.realpath(os.path.join(cwd or os.getcwd(), os.path.expanduser(path)))
+    full = os.path.join(cwd or os.getcwd(), os.path.expanduser(path))
+    if not _resolves(full):
+        return True  # it cannot be shown to lie outside the git internals
+    full = _realpath(full)
     if _GIT_INTERNAL.search(full.replace(os.sep, "/")):
         return True
     files, dirs = _global_configs()
@@ -913,8 +1045,257 @@ def _worktrees(run):
     return [w for w in dict.fromkeys(found) if isinstance(w, str) and w]
 
 
+_MAX_BRACE_RESULTS = 64
+_MAX_BRACE_WORD = 4096
+_FIND_FLAGS = frozenset(("-P", "-E", "-X", "-d", "-s", "-x"))
+_FIND_ACTIONS = frozenset(("-delete", "-exec", "-execdir", "-ok", "-okdir"))
+_FIND_EXEC = frozenset(("-exec", "-execdir", "-ok", "-okdir"))
+#: Words that make a ``find`` expression choose between branches, so a filter before them may not hold.
+_FIND_BRANCHING = frozenset(("-o", "-or", ",", "!", "-not"))
+#: The expression primaries that may open a ``find`` call with no start path (BSD reads these as a getopt error,
+#: GNU uses ``.``). Any other word starting with ``-`` there is refused: ``-fstype`` is BSD's ``-f stype``.
+_FIND_PRIMARIES = frozenset((
+    "-name", "-iname", "-type", "-path", "-ipath", "-regex", "-iregex", "-newer", "-mtime", "-mmin", "-ctime", "-cmin",
+    "-atime", "-amin", "-size", "-empty", "-maxdepth", "-mindepth", "-delete", "-print", "-print0", "-exec", "-execdir",
+    "-not", "-prune", "-user", "-group", "-perm", "-depth", "-xdev", "-mount", "-links", "-inum", "-samefile", "-true",
+    "-false", "-ok", "-okdir", "-wholename", "-iwholename", "-lname", "-ilname", "-regextype", "-readable", "-writable",
+    "-executable", "-o", "-or", "-a", "-and", "-printf", "-fprint", "-ls", "-quit"))
+_FIND_NEWER = re.compile(r"^-newer[a-zA-Z]{2}$")
+
+
+def _brace_group(word):
+    """The leftmost outermost ``(open, close, commas)`` comma-list brace of ``word``, ``None`` when it has none, and
+    ``False`` for a sequence (``{a..b}``). One linear pass; a brace without a comma or a close stays literal."""
+    stack, best, dots = [], None, -1
+    for i, char in enumerate(word):
+        if char == "{":
+            stack.append((i, []))
+        elif char == "," and stack:
+            stack[-1][1].append(i)
+        elif char == "." and i and word[i - 1] == ".":
+            dots = i - 1
+        elif char == "}" and stack:
+            start, commas = stack.pop()
+            if not commas:
+                if dots > start:
+                    return False
+            elif best is None or start < best[0]:
+                best = (start, i, commas)
+    return best
+
+
+def _expand_braces(word):
+    """The words the shell makes of ``word``'s comma-list braces (nested allowed), or ``None`` for a sequence or
+    more than ``_MAX_BRACE_RESULTS`` results. A work list, never recursion, so a long word stays cheap."""
+    pending, done = [word], []
+    while pending:
+        item = pending.pop()
+        group = _brace_group(item)
+        if group is False:
+            return None
+        if group is None:
+            done.append(item)
+        else:
+            start, close, commas = group
+            if len(done) + len(pending) + len(commas) + 1 > _MAX_BRACE_RESULTS:
+                return None
+            bounds = [start] + commas + [close]
+            pending.extend(item[:start] + item[bounds[k] + 1:bounds[k + 1]] + item[close + 1:]
+                           for k in range(len(bounds) - 1))
+    return done
+
+
+def _has_glob(word):
+    """Whether the shell may treat ``word`` as a pattern (``^``, ``#`` and ``~`` are zsh extended-glob operators
+    away from the start of a word)."""
+    return any(c in "*?[^" for c in word) or "#" in word[1:] or "~" in word[1:]
+
+
+def _could_match(pattern, name):
+    """Whether ``pattern`` could match ``name``: a case-insensitive superset where everything from the first ``[``,
+    ``^``, ``#`` or ``~`` counts as any text. Not ``fnmatch``: its brackets differ from a shell's (``[^a]``, ``[[:alpha:]]``)."""
+    cut = next((i for i, c in enumerate(pattern) if c in "[^#~"), len(pattern))
+    name = name.casefold()
+    reach = {0}
+    for char in pattern[:cut].casefold():
+        if char == "*":
+            reach = set(range(min(reach), len(name) + 1))
+        elif char == "?":
+            reach = {p + 1 for p in reach if p < len(name)}
+        else:
+            reach = {p + 1 for p in reach if p < len(name) and name[p] == char}
+        if not reach:
+            return False
+    return bool(reach) if cut < len(pattern) else len(name) in reach
+
+
+def _is_windows():
+    return os.name == "nt"
+
+
+def _reaches_git(resolved, worktree):
+    """Whether ``resolved`` has a ``.git`` component under ``worktree``, as written or once links are followed,
+    compared without case (a case-insensitive filesystem reads ``.GIT`` as ``.git``)."""
+    as_written = resolved.split(os.sep)[len(worktree.split(os.sep)):]
+    real, root = _realpath(resolved), _realpath(worktree)
+    followed = real[len(root) + 1:].split(os.sep) if (real + os.sep).startswith(root + os.sep) else []
+    return any(c.casefold() == ".git" for c in as_written + followed)
+
+
+def _delete_target_problem(target, name, worktrees, cwd):
+    """Why one expanded ``rm`` or ``find`` target is refused, else ``None``."""
+    if target.startswith("~"):
+        return "a recursive delete outside the worktree"
+    if target.startswith("="):
+        return "a recursive delete of a word zsh may expand to a path (= expansion)"
+    if _is_windows() and re.search(r"~\d", target):
+        return "a recursive delete through a Windows short name that may name .git"
+    if "{" in target or "}" in target:
+        return "a recursive delete with a brace the shell may group differently once quotes are applied"
+    pattern = None
+    if _has_glob(target):
+        head, _, pattern = target.rpartition("/")
+        if target.endswith("/") or _has_glob(head):
+            return "a recursive delete through a glob that may walk through a link out of the worktree"
+        target = head or ("/" if target.startswith("/") else ".")
+    resolved = os.path.normpath(os.path.join(cwd, target))
+    if not _resolves(resolved):
+        return "a recursive delete whose target cannot be resolved to a path (it may pass through a link out of the worktree)"
+    ok = False
+    for worktree in worktrees:
+        # `find <worktree> … -delete` and `rm -r <worktree>/*` remove what is inside; `rm -r <worktree>` removes the worktree.
+        may_be_root = name == "find" or pattern is not None
+        in_worktree = _inside(resolved, worktree) or (may_be_root and _realpath(resolved) == _realpath(worktree))
+        if in_worktree and not _reaches_git(resolved, worktree):
+            ok = True
+            break
+    if not ok:
+        return "a recursive delete outside the worktree (or of the worktree itself or its .git)"
+    if pattern is not None:
+        if pattern[0] in ".[^#~" and (_could_match(pattern, ".") or _could_match(pattern, "..")):
+            return "a recursive delete through a glob that can match . or .."
+        if os.path.lexists(os.path.join(_realpath(resolved), ".git")) and _could_match(pattern, ".git"):
+            return "a recursive delete through a glob that can match .git"
+    return None
+
+
+def _find_start_paths(args):
+    """``(start_paths, expression_index)`` of a ``find`` call, or ``None`` when it follows links (``-H``, ``-L``,
+    ``-follow``), reads its paths from a file, or opens with a word that is not one of the exact leading options."""
+    if any(a in ("-H", "-L", "-follow") or a.startswith("-files0-from") for a in args):
+        return None
+    paths, i = [], 0
+    while i < len(args) and args[i].startswith("-"):
+        word = args[i]
+        if word in _FIND_FLAGS or re.match(r"^-O\d+$", word):
+            i += 1
+        elif word == "-D":
+            i += 2
+        elif word == "-f":
+            paths.extend(args[i + 1:i + 2])
+            i += 2
+        elif word in _FIND_PRIMARIES or _FIND_NEWER.match(word):
+            break
+        else:
+            return None
+    while i < len(args) and not args[i].startswith(("-", "(", "!")):
+        paths.append(args[i])
+        i += 1
+    return paths or ["."], i
+
+
+def _rm_operands(args):
+    """The operands of an ``rm`` call: words not starting with ``-``, and every word after ``--``."""
+    operands, literal = [], False
+    for word in args:
+        if literal or not word.startswith("-"):
+            operands.append(word)
+        elif word == "--":
+            literal = True
+    return operands
+
+
+def _find_exec_rm_operands(args):
+    """``(operands, why)``: the ``rm`` operands of every ``-exec``, ``-execdir``, ``-ok`` or ``-okdir`` in a ``find``
+    call (the ``{}`` placeholder left out), or ``(None, reason)`` when one cannot be judged: the program is not
+    ``rm`` itself (a wrapper such as ``env`` or ``sh -c`` hides what it runs), or ``-execdir`` and ``-okdir`` run in
+    the match's own directory, where a relative operand names something else."""
+    found, i = [], 0
+    while i < len(args):
+        if args[i] in _FIND_EXEC:
+            if i + 1 >= len(args) or os.path.basename(args[i + 1]) != "rm":
+                return None, "a find {} of a program other than rm".format(args[i])
+            end = next((j for j in range(i + 2, len(args)) if args[j] in (";", "+")), len(args))
+            operands = [w for w in _rm_operands(args[i + 2:end]) if w != "{}"]
+            if args[i] in ("-execdir", "-okdir") and not all(os.path.isabs(w) for w in operands):
+                return None, "a find {} rm with a relative operand".format(args[i])
+            found.extend(operands)
+            i = end
+        i += 1
+    return found, None
+
+
+def _git_entry(directory):
+    """``"dir"``, ``"file"`` or ``None``: the ``.git`` entry of ``directory``, found without regard to case. A link
+    counts as a file, since ``find`` does not enter it."""
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return None
+    for entry in names:
+        if entry.casefold() == ".git":
+            path = os.path.join(directory, entry)
+            return "dir" if os.path.isdir(path) and not os.path.islink(path) else "file"
+    return None
+
+
+def _has_name_filter(expr):
+    """Whether ``expr`` filters with a ``-name`` or ``-iname`` that cannot match ``.git`` before its first delete or
+    exec action, and has no ``-o``, ``-or``, ``,``, ``!`` or ``-not``. ``-path`` and ``-regex`` never count."""
+    if any(w in _FIND_BRANCHING for w in expr):
+        return False
+    head = expr[:next((i for i, w in enumerate(expr) if w in _FIND_ACTIONS), len(expr))]
+    return any(w in ("-name", "-iname") and i + 1 < len(head) and not _could_match(head[i + 1], ".git")
+               for i, w in enumerate(head))
+
+
+def _prune_idiom(expr, start):
+    """Whether ``expr`` opens with ``-name|-iname .git -prune -o`` or ``-path|-ipath <start>/.git -prune -o``."""
+    if len(expr) < 4 or expr[2] != "-prune" or expr[3] != "-o":
+        return False
+    if expr[0] in ("-name", "-iname"):
+        return expr[1].casefold() == ".git"
+    if expr[0] in ("-path", "-ipath"):
+        return os.path.normpath(expr[1]).casefold() == os.path.normpath(os.path.join(start, ".git")).casefold()
+    return False
+
+
+def _find_git_problem(expr, starts, cwd):
+    """Why a ``find`` that deletes or runs ``rm`` from a start path holding ``.git`` is refused, else ``None``.
+    ``.git`` as a file (a linked worktree) is not entered by ``find``, so a name filter that excludes it is enough;
+    as a directory it also needs the prune idiom first, and not ``-delete`` or ``-depth``, which make ``-prune`` void."""
+    if not any(w in _FIND_ACTIONS for w in expr):
+        return None
+    for start in starts:
+        if _has_glob(start):
+            continue
+        directory = _realpath(os.path.normpath(os.path.join(cwd, start)))
+        kind = _git_entry(directory) if os.path.isdir(directory) else None
+        if kind is None:
+            continue
+        if kind == "file":
+            if not _has_name_filter(expr):
+                return "a find from a directory holding .git without a -name or -iname filter that excludes it"
+        elif "-delete" in expr or "-depth" in expr or not _prune_idiom(expr, start) or not _has_name_filter(expr[4:]):
+            return ("a find from a directory holding a .git directory without the -name .git -prune -o idiom, "
+                    "a name filter after it and -exec rm (not -delete)")
+    return None
+
+
 def _destructive(command, ctx):
-    """Why a destructive command is refused, else ``None`` (a plain ``rm -r`` inside a run worktree passes)."""
+    """Why a destructive command is refused, else ``None`` (a plain ``rm -r`` inside a run worktree passes).
+
+    Each ``rm`` target and ``find`` start path is judged as the shell would expand it (ADR-0089 section 20)."""
     if not _DESTRUCTIVE.search(command):
         return None
     if _CHAIN.search(command) or _MOVES.search(command):
@@ -926,31 +1307,31 @@ def _destructive(command, ctx):
         return "a recursive delete whose targets cannot be shown to be inside the worktree"
     worktrees, cwd = ctx["worktrees"], ctx["cwd"]
     name = os.path.basename(words[0])
+    find_starts, expr_at = [], 0
     if name == "find":
-        targets = []
-        for word in words[1:]:
-            if word.startswith(("-", "(", "!")):
-                break
-            targets.append(word)
-        targets = targets or ["."]
+        found = _find_start_paths(words[1:])
+        if found is None:
+            return "a recursive find that follows links, reads its paths from a file or opens with an unknown option"
+        starts, expr_at = found
+        extra, why = _find_exec_rm_operands(words[1:])
+        if why:
+            return why
+        targets = [(w, name) for w in starts] + [(w, "rm") for w in extra]
     elif name == "rm":
-        targets = [w for w in words[1:] if not w.startswith("-")] or ["."]
+        targets = [(w, name) for w in _rm_operands(words[1:]) or ["."]]
     else:
         return "a recursive delete through {}".format(name)
-    for target in targets:
-        if target.startswith("~"):
-            return "a recursive delete outside the worktree"
-        resolved = os.path.normpath(os.path.join(cwd, target))
-        ok = False
-        for worktree in worktrees:
-            # `find <worktree> … -delete` removes what it matches inside; `rm -r <worktree>` removes the worktree.
-            inside = _inside(resolved, worktree) or (name == "find" and os.path.realpath(resolved) == os.path.realpath(worktree))
-            if inside and ".git" not in resolved.split(os.sep)[len(worktree.split(os.sep)):]:
-                ok = True
-                break
-        if not ok:
-            return "a recursive delete outside the worktree (or of the worktree itself or its .git)"
-    return None
+    for word, kind in targets:
+        expanded = None if "{" in word and len(word) > _MAX_BRACE_WORD else _expand_braces(word)
+        if expanded is None:
+            return "a recursive delete through a brace sequence or a brace list too long to check"
+        for target in expanded:
+            problem = _delete_target_problem(target, kind, worktrees, cwd)
+            if problem:
+                return problem
+            if kind == "find":
+                find_starts.append(target)
+    return _find_git_problem(words[1:][expr_at:], find_starts, cwd) if name == "find" else None
 
 
 def classify(command, run, cwd=None):
@@ -1017,8 +1398,12 @@ def classify_edit(paths, run, cwd=None):
 
 
 def _read_payload():
+    """The payload on stdin, ``{}`` when it is empty or not a JSON object (the call is then not judged, as before). Bytes
+    that are not UTF-8 are kept as lone surrogates instead of voiding the whole payload; a payload nested too deeply
+    to parse raises ``RecursionError``, which ``main`` turns into a refusal for ``pre-tool``."""
     try:
-        data = json.loads(sys.stdin.read() or "{}")
+        raw = sys.stdin.buffer.read() if hasattr(sys.stdin, "buffer") else sys.stdin.read()
+        data = json.loads((raw.decode("utf-8", "surrogateescape") if isinstance(raw, bytes) else raw) or "{}")
     except ValueError:
         return {}
     return data if isinstance(data, dict) else {}
@@ -1103,7 +1488,7 @@ def _common_dir(path):
     lines = autopilot.project.git_lines(path, "rev-parse", "--git-common-dir")
     if not lines or not lines[0].strip():
         return None
-    return os.path.realpath(os.path.join(path, lines[0].strip()))
+    return _realpath(os.path.join(path, lines[0].strip()))
 
 
 _NAMES_START = re.compile(r"autopilot\W+(?:\S+\s+)*?start(?![\w-])", re.I)
@@ -1304,11 +1689,52 @@ def prime(root, payload):
     return "\n".join(autopilot.prime(root, payload).get("lines", []))
 
 
-def main(argv):
-    if len(argv) != 3 or argv[1] not in ("pre-tool", "permission", "stop", "prime", "active"):
+def _arm(seconds, stream):
+    """Stop this process with exit status 1 after ``seconds``, dumping the stack to ``stream``. A C thread does it, so
+    it works while ``re`` holds the GIL (a signal handler or a Python thread would not run then)."""
+    try:
+        faulthandler.dump_traceback_later(seconds, exit=True, file=stream)
+    except (OSError, ValueError, RuntimeError, AttributeError):  # no file descriptor to dump to (a captured stream)
+        pass
+
+
+def _timed_out(root):
+    """The ``timed-out`` mode: prints the refusal of a call ``pre-tool`` could not judge in time and, when the
+    payload's session has an active run, logs it like any other refusal. The message is out before the log is tried,
+    which has its own short budget, so a slow disk or lock never costs the refusal."""
+    sys.stdout.write(TIMEOUT_REASON.format(seconds=PRE_TOOL_BUDGET) + "\n")
+    sys.stdout.flush()
+    _arm(TIMED_OUT_LOG_BUDGET, sys.stderr)
+    try:
+        payload = _read_payload()
+        if root and _active_run(root, payload) is not None:
+            autopilot.defer_from_hook(root, payload, lock_timeout=TIMED_OUT_LOCK_WAIT)
+    except Exception:  # noqa: BLE001 - logging never decides
+        pass
+    faulthandler.cancel_dump_traceback_later()
+    return 0
+
+
+def _lenient_output():
+    """A refusal that holds a character its stream cannot encode (a lone surrogate) must still be printed: a failure in
+    ``print`` would end in the fail-open path and let the call through."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
+def main(argv, budget=PRE_TOOL_BUDGET):
+    if len(argv) != 3 or argv[1] not in ("pre-tool", "permission", "stop", "prime", "active", "timed-out"):
         sys.stderr.write(__doc__)
         return 0
     mode, root = argv[1], argv[2]
+    _lenient_output()
+    if mode == "timed-out":
+        return _timed_out(root)
+    if mode == "pre-tool":
+        _arm(budget, sys.stdout)
     try:
         payload = _read_payload()
         if mode == "active":
@@ -1316,10 +1742,20 @@ def main(argv):
         if not root and mode != "pre-tool":
             return 0
         out = {"pre-tool": pre_tool, "permission": permission, "stop": stop, "prime": prime}[mode](root, payload)
+        if mode == "pre-tool":
+            faulthandler.cancel_dump_traceback_later()
         if out:
             print(out)
+    except RecursionError:  # a payload nested too deeply to read is not judged: refuse it, never pass it
+        if mode == "pre-tool":
+            faulthandler.cancel_dump_traceback_later()
+            print(UNREADABLE_REASON)
+        return 1 if mode == "active" else 0
     except Exception:  # noqa: BLE001 - a hook fails open until the run is known (pre_tool closes after)
         return 1 if mode == "active" else 0
+    finally:
+        if mode == "pre-tool":
+            faulthandler.cancel_dump_traceback_later()
     return 0
 
 

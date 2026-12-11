@@ -2,6 +2,8 @@
 # Dispatcher for all PreToolUse hooks.
 # Reads stdin once (Claude Code sends hook JSON here) and pipes it to each sub-script.
 # Sub-scripts run in alphabetical order; a non-zero exit from any sub-script is propagated (exit 2 wins over exit 1).
+# The first exit 2 (a refusal) stops the run: the call is not going to happen, so the sub-scripts after it have
+# nothing to record, and the provider's hook timeout (opencode 20 s) is not spent on them while the refusal waits.
 
 # Prevent WSL from loading /etc/bash.bashrc (and its start-systemd-namespace
 # call) for every bash sub-process spawned by this dispatcher.
@@ -46,6 +48,7 @@ for script in "$HOOKS_DIR"/*.sh; do
     if [ "$SCRIPT_EXIT" -ne 0 ] && { [ "$EXIT_CODE" -eq 0 ] || { [ "$SCRIPT_EXIT" -eq 2 ] && [ "$EXIT_CODE" -ne 2 ]; }; }; then
         EXIT_CODE=$SCRIPT_EXIT
     fi
+    [ "$SCRIPT_EXIT" -eq 2 ] && break
 done
 
 exit $EXIT_CODE

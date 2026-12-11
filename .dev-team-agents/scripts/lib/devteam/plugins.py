@@ -695,6 +695,24 @@ def _windows_job(proc):
         return None
 
 
+def _resume_process(proc):
+    """Resume a process created with CREATE_SUSPENDED; True when it is running.
+
+    ``Popen`` closes the primary thread handle, so the whole process is resumed through
+    ``NtResumeProcess`` on the process handle it keeps (it holds full access).
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        resume = ctypes.WinDLL("ntdll").NtResumeProcess
+        resume.argtypes = [wintypes.HANDLE]
+        resume.restype = ctypes.c_long
+        return resume(wintypes.HANDLE(int(proc._handle))) >= 0
+    except Exception:
+        return False
+
+
 def _close_job(job):
     if job is None:
         return

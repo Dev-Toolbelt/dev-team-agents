@@ -40,6 +40,7 @@ from pathlib import Path
 
 from . import branch_overlap, jsonio, lock, paths, pr_refs, project, review_triggers
 from .errors import ConflictError, DevteamError
+from .shellwords import shell_words
 
 SCHEMA = 1
 TASKS_DIR = "task-board"
@@ -609,11 +610,8 @@ def _shell_text(command):
 
 def _shell_tokens(text):
     """Shell words and operators, quotes respected; ``None`` when the quoting does not close."""
-    lexer = shlex.shlex(text.replace("\n", ";\n"), posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
     try:
-        return list(lexer)
+        return shell_words(text.replace("\n", ";\n"), punctuation=True)
     except ValueError:
         return None
 
@@ -1043,9 +1041,11 @@ def _excerpt(text):
     return line
 
 
-#: What the provider injects as a prompt on its own (a background agent's completion, a reminder):
-#: not the user's turn, so it continues the one before it — a closed list, never any leading tag.
-_INJECTED_PROMPTS = ("<task-notification>", "<system-reminder>", "<local-command-stdout>")
+#: What the provider injects as a prompt on its own (a background agent's completion, a reminder, a
+#: subagent's hand-back from another Claude session): not the user's turn, so it continues the one
+#: before it — a closed list, never a generic leading tag.
+_INJECTED_PROMPTS = ("<task-notification>", "<system-reminder>", "<local-command-stdout>",
+                     "Another Claude session sent a message:", "<agent-message ")
 
 
 def _turn(path):
