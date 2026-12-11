@@ -168,8 +168,9 @@ session, identified by the claim the guard stamps on it (ADR-0095), and refuses 
 
 - **a typed command**: the first token of the user's own prompt is `/devteam:sprint`,
   `/devteam:architect`, `/devteam:fullstack`, or `/devteam:autopilot` followed by anything but
-  `review`, `stop` or `status` (those and a bare `/devteam:autopilot` do not arm; like any typed
-  prompt they pause an active run of that session; Codex `$devteam-…`,
+  `review`, `stop` or `status` (those and a bare `/devteam:autopilot` do not arm, and neither does
+  the read-only `/devteam:sprint status` or `/devteam:sprint status <scope>` with a scope that is not all digits (`status <n>` is a sprint reference and arms); like any typed prompt they pause an active run of that
+  session; Codex `$devteam-…`,
   opencode the rendered names), and the prompt does not contain `--attended`. A typed arming
   records no authorizations; or
 - **a chosen option**: the user's answer to the question tool selects one of the exact labels
@@ -712,6 +713,16 @@ and the user approved closing them in this change.
 - `dotglob`, `nocaseglob` and `extendedglob` change what a pattern matches; the check does not read them.
 - A `.git` nested deeper below a start path (a nested repository or a submodule under `build/`) is not detected.
 - Anything these text rules do not name stays best effort (section 13, U1).
+
+### 21. Read-only sprint status never arms (2026-12-11)
+
+**What changed.** `/devteam:sprint status` runs `devteam backlog status`, which writes nothing. A typed
+`/devteam:sprint status`, or `/devteam:sprint status <scope>` where `<scope>` is not all digits, therefore
+does not arm autopilot. Like any typed prompt, it still pauses an active run of that session. `status <n>`
+is a sprint reference (scope `status`, sprint `<n>`) and arms. The rule lives in `_sprint_status_mode`
+(`scripts/lib/devteam/autopilot.py`), which `_prompt_command` calls on the arguments after `/devteam:sprint`;
+`SPRINT_NON_ARMING_SUBCOMMANDS` holds the `status` keyword. Section 5 and
+`skills/shared/autopilot/SKILL.md` carry the same rule.
 
 ## Consequences
 
