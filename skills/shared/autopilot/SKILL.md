@@ -17,7 +17,7 @@ A run is active only after `devteam autopilot start` succeeded for this session.
 
 | Source | What arms it | Authorizations recorded |
 |---|---|---|
-| Typed | The user's own prompt starts with `/devteam:sprint`, `/devteam:architect`, `/devteam:fullstack`, or `/devteam:autopilot` followed by anything but `review`, `stop` or `status` (Codex: `$devteam-…`; opencode: the rendered names of the same commands), and does not contain `--attended`. A bare `/devteam:autopilot` does not arm | None |
+| Typed | The user's own prompt starts with `/devteam:sprint`, `/devteam:architect`, `/devteam:fullstack`, or `/devteam:autopilot` followed by anything but `review`, `stop` or `status` (Codex: `$devteam-…`; opencode: the rendered names of the same commands), and does not contain `--attended`. A bare `/devteam:autopilot` does not arm; neither does the read-only `/devteam:sprint status` or `/devteam:sprint status <scope>` (a `<scope>` that is not all digits; `status <n>` is a sprint reference and arms), which still pause an active run | None |
 | Chosen | The user's own answer to a question selects one of the labels below | The label's |
 
 | Label | Offered by | Grants |

@@ -126,6 +126,9 @@ ACTIVATION_COMMANDS = ("autopilot", "sprint", "architect", "fullstack")
 #: ``/devteam:autopilot`` with one of these (or with nothing) reads or ends a run and never arms. In the
 #: session of an active run it is the user coming back, so it pauses the run like any typed prompt.
 NON_ARMING_SUBCOMMANDS = ("review", "stop", "status")
+#: The first argument that makes ``/devteam:sprint`` read-only (see ``_sprint_status_mode`` for the full
+#: form): it only reads the backlog, so it never arms either (it still pauses a run).
+SPRINT_NON_ARMING_SUBCOMMANDS = ("status",)
 #: The question tools: Claude Code and the opencode plugin's alias, then Codex and its async variant.
 QUESTION_TOOLS = tasks.WAITING_QUESTION_TOOLS
 #: A question offered autopilot when one of its options starts with this. The product name is never translated.
@@ -589,8 +592,22 @@ def _prompt_command(prompt, providers):
             continue
         if command == "autopilot" and (len(tokens) < 2 or tokens[1] in NON_ARMING_SUBCOMMANDS):
             return None
+        if command == "sprint" and _sprint_status_mode(tokens[1:]):
+            return None
         return provider, command
     return None
+
+
+_SCOPE_SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+
+def _sprint_status_mode(args):
+    """True when the arguments after ``/devteam:sprint`` are the read-only status form: ``status``
+    alone, or ``status`` and one scope slug that is not all digits (``status 1`` is a sprint of
+    scope ``status``). ``commands/sprint.md`` applies the same rule."""
+    if not args or args[0] not in SPRINT_NON_ARMING_SUBCOMMANDS or len(args) > 2:
+        return False
+    return len(args) == 1 or (bool(_SCOPE_SLUG.match(args[1])) and not args[1].isdigit())
 
 
 def _prompt_of(payload):
