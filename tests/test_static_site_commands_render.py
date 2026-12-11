@@ -62,6 +62,20 @@ class StaticSiteCommandsRenderTest(unittest.TestCase):
     def tearDownClass(cls):
         cls._tmp.cleanup()
 
+    def test_the_sprint_status_mode_reaches_every_provider(self):
+        source = (REPO_ROOT / "commands" / "sprint.md").read_text(encoding="utf-8")
+        self.assertIn("**Status mode.**", source)
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                text = COMMAND_FILES[provider](self.targets[provider], "sprint")
+                self.assertIn("**Status mode.**", text)
+                self.assertIn("backlog status", text)
+                start = text.index("**Status mode.**")
+                after = text.index("\n\n", start)
+                for later in ("current-context", "PLAN GATE"):
+                    self.assertIn(later, text[after:], later)
+                    self.assertNotIn(later, text[:start], later)
+
     def test_every_provider_has_a_case(self):
         self.assertEqual(set(COMMAND_FILES), set(providers.ALL_PROVIDERS))
 

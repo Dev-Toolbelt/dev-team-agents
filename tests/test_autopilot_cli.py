@@ -192,6 +192,25 @@ class ArmingTest(AutopilotCase):
                 with self.subTest(provider=provider, text=text):
                     self.assertFalse(autopilot.arm(self.root, PROMPT_PAYLOADS[provider](text), provider=provider)["armed"])
 
+    def test_sprint_status_only_reads_the_backlog_and_never_arms(self):
+        for provider, prefix in autopilot.TYPED_PREFIX.items():
+            for text in (prefix + "sprint status", prefix + "sprint status app-i18n"):
+                with self.subTest(provider=provider, text=text):
+                    payload = PROMPT_PAYLOADS[provider](text)
+                    self.assertIsNone(autopilot.typed_activation(payload, provider))
+                    self.assertFalse(autopilot.arm(self.root, payload, provider=provider)["armed"])
+            for text in (prefix + "sprint app-i18n 1", prefix + "sprint", prefix + "sprint statuses"):
+                with self.subTest(provider=provider, text=text):
+                    self.assertIsNotNone(autopilot.typed_activation(PROMPT_PAYLOADS[provider](text), provider))
+
+    def test_sprint_status_mode_is_only_status_or_status_and_a_non_numeric_scope(self):
+        for provider, prefix in autopilot.TYPED_PREFIX.items():
+            for text, arms in ((prefix + "sprint status 1", True), (prefix + "sprint status app-i18n", False),
+                               (prefix + "sprint status foo bar", True), (prefix + "sprint status", False)):
+                with self.subTest(provider=provider, text=text):
+                    found = autopilot.typed_activation(PROMPT_PAYLOADS[provider](text), provider)
+                    self.assertEqual(found is not None, arms)
+
     def test_attended_anywhere_never_arms(self):
         for provider in providers.ALL_PROVIDERS:
             for text in (TYPED[provider] + " --attended", TYPED[provider].replace("build it", "--attended build it")):
@@ -372,6 +391,16 @@ class PauseTest(AutopilotCase):
         self.assertFalse(autopilot.pause(self.root, PROMPT_PAYLOADS["claude"]("hi", session="other"))["paused"])
         self.assertFalse(autopilot.pause(self.root, {"prompt": "hi"})["paused"])
         self.assertEqual(self.stored(run)["status"], "active")
+
+    def test_a_typed_sprint_status_still_pauses_an_active_run_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                autopilot.end(self.root, now=self.t0) if autopilot.status(self.root)["run"] else None
+                self.arm(provider)
+                run = self.start()
+                text = autopilot.TYPED_PREFIX[provider] + "sprint status"
+                self.assertEqual(autopilot.pause(self.root, PROMPT_PAYLOADS[provider](text), provider=provider), {"paused": True})
+                self.assertEqual(self.stored(run)["status"], "paused-by-user")
 
     def test_a_typed_activation_with_attended_is_the_user_returning(self):
         run = self.started()

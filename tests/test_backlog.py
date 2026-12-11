@@ -534,6 +534,268 @@ class PrimeTest(BoundCase):
         self.assertIn("for the rest", text)
 
 
+INDEX8 = """# Sprints
+
+| Scope | Sprint | Theme | Goal (one line) | Started | Finished | Time spent | Status |
+|-------|--------|-------|-----------------|---------|----------|------------|--------|
+| auth | [sprint-1](auth-sprint-1.md) | Auth | Users sign in | 2026-01-02 | — | 9h | In progress |
+| auth | [sprint-2](auth-sprint-2.md) | Auth | Sessions | — | — | — | Planned |
+| app-i18n | [sprint-1](app-i18n-sprint-1.md) | I18n | Locales | 2026-01-01 | 2026-01-03 | 2h | Done |
+"""
+ALL_DONE = SPRINT.replace("[ ] Pending", "[x] Done").replace("[~] In progress", "[x] Done")
+ONE_PENDING = "### TASK-001 — a\n**Wave**: A\n**Depends on**: none\n**Status**: [ ] Pending\n"
+
+
+def commit_all(root):
+    subprocess.run(["git", "add", "-A"], cwd=str(root), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-qm", "plan"], cwd=str(root), check=True, capture_output=True, env=GIT_IDENTITY_ENV)
+
+
+class StatusTest(BoundCase):
+    def by_sprint(self, result):
+        return {s["sprint"]: s for s in result["sprints"]}
+
+    def test_the_index_and_the_sprint_files_are_joined(self):
+        result = backlog.status(self.root, now=T0)
+        first = self.by_sprint(result)["auth-sprint-1"]
+        self.assertEqual((first["status"], first["scope"], first["number"], first["theme"]), ("In progress", "auth", 1, "Auth"))
+        self.assertEqual(first["counts"], {"total": 4, "done": 1, "in_progress": 1, "ready": 1, "blocked": 1, "remaining": 3})
+        self.assertEqual([t["id"] for t in first["in_progress"]], ["TASK-002"])
+        self.assertEqual(first["ready"], ["TASK-004"])
+        self.assertEqual(first["blocked"], [{"id": "TASK-003", "blocked_by": ["TASK-002"]}])
+        self.assertFalse(first["file_missing"])
+
+    def test_an_index_row_without_a_file_is_reported_as_missing(self):
+        second = self.by_sprint(backlog.status(self.root, now=T0))["auth-sprint-2"]
+        self.assertTrue(second["file_missing"])
+        self.assertEqual((second["status"], second["counts"]["total"]), ("Planned", 0))
+        self.assertIn("file missing", backlog.status_text(backlog.status(self.root, now=T0)))
+
+    def test_a_file_without_an_index_row_is_included_with_a_derived_status(self):
+        write_sprint(self.root, "auth-sprint-3", ONE_PENDING)
+        write_sprint(self.root, "sprint-7", ALL_DONE)
+        sprints = self.by_sprint(backlog.status(self.root, now=T0))
+        self.assertEqual((sprints["auth-sprint-3"]["status"], sprints["auth-sprint-3"]["file_missing"]), ("Pending", False))
+        self.assertEqual((sprints["sprint-7"]["status"], sprints["sprint-7"]["scope"]), ("Done", "legacy"))
+
+    def test_the_order_is_in_progress_then_pending_then_done(self):
+        index = "| Scope | Sprint | Theme | Goal | Status |\n|---|---|---|---|---|\n" + "".join(
+            "| auth | [sprint-{0}](auth-sprint-{0}.md) | T | g | {1} |\n".format(n, s)
+            for n, s in ((1, "Done"), (2, "Planned"), (3, "In progress"), (4, "Planned")))
+        write_sprint(self.root, index=index)
+        result = backlog.status(self.root, now=T0)
+        self.assertEqual([s["sprint"] for s in result["sprints"]], ["auth-sprint-3", "auth-sprint-2", "auth-sprint-4", "auth-sprint-1"])
+        self.assertEqual(result["totals"], {"sprints": 4, "in_progress": 1, "pending": 2, "done": 1})
+
+    def test_a_scope_filters_and_an_invalid_scope_is_a_usage_error(self):
+        write_sprint(self.root, "app-i18n-sprint-1", ALL_DONE, index=INDEX8)
+        self.assertEqual({s["scope"] for s in backlog.status(self.root, "app-i18n", now=T0)["sprints"]}, {"app-i18n"})
+        self.assertEqual(backlog.status(self.root, "nothing-here", now=T0)["sprints"], [])
+        for bad in ("Auth", "a_b", "../x", "a b", "-a", ""):
+            with self.subTest(scope=bad):
+                with self.assertRaises(UsageError):
+                    backlog.status(self.root, bad)
+
+    def test_time_spent_shows_only_for_finished_sprints(self):
+        write_sprint(self.root, "app-i18n-sprint-1", ALL_DONE, index=INDEX8)
+        sprints = self.by_sprint(backlog.status(self.root, now=T0))
+        self.assertEqual(sprints["app-i18n-sprint-1"]["time_spent"], "2h")
+        self.assertEqual((sprints["auth-sprint-1"]["time_spent"], sprints["auth-sprint-1"]["started"]), (None, "2026-01-02"))
+        rows = [l for l in backlog.status_text(backlog.status(self.root, now=T0)).splitlines() if l.startswith("| auth-1")]
+        self.assertTrue(rows[0].endswith("| — |"))
+
+    def test_the_gated_layout_index_is_read(self):
+        write_sprint(self.root, index="")
+        identity = self.root / ".dev-team-agents" / "project.json"
+        data = json.loads(identity.read_text(encoding="utf-8"))
+        identity.write_text(json.dumps(dict(data, docs_layout="gated")), encoding="utf-8")
+        index = "| Scope | Sprint | Theme | Goal | Status |\n|---|---|---|---|---|\n| auth | [sprint-1](backlog/sprints/auth-sprint-1.md) | Gated | x | In progress |\n"
+        (self.root / "docs" / "backlog.md").write_text(index, encoding="utf-8")
+        first = self.by_sprint(backlog.status(self.root, now=T0))["auth-sprint-1"]
+        self.assertEqual((first["theme"], first["status"]), ("Gated", "In progress"))
+
+    def test_a_running_sprint_is_read_from_the_worktree_that_moved_on(self):
+        write_sprint(self.root, index=INDEX.replace("In progress", "Planned"))
+        commit_all(self.root)
+        tree = self.tmp / "wt"
+        subprocess.run(["git", "worktree", "add", "-q", str(tree), "-b", "sprint/auth-1"], cwd=str(self.root), check=True, capture_output=True)
+        write_sprint(tree, text=ALL_DONE.replace("[x] Done\n\n### TASK-004", "[~] In progress\n\n### TASK-004"), index=INDEX)
+        first = self.by_sprint(backlog.status(self.root, now=T0))["auth-sprint-1"]
+        self.assertEqual(Path(first["checkout"]).resolve(), tree.resolve())
+        self.assertEqual((first["branch"], first["status"]), ("sprint/auth-1", "In progress"))
+        self.assertEqual(first["counts"]["done"], 3)
+        self.assertIn("read from worktree", backlog.status_text(backlog.status(self.root, now=T0)))
+
+    def test_the_main_checkout_wins_when_it_is_further_along_than_a_worktree(self):
+        commit_all(self.root)
+        tree = self.tmp / "wt"
+        subprocess.run(["git", "worktree", "add", "-q", str(tree), "-b", "sprint/auth-1"], cwd=str(self.root), check=True, capture_output=True)
+        write_sprint(self.root, text=ALL_DONE)
+        first = self.by_sprint(backlog.status(self.root, now=T0))["auth-sprint-1"]
+        self.assertEqual((Path(first["checkout"]).resolve(), first["branch"]), (self.root.resolve(), None))
+
+    def test_pipes_and_backticks_in_data_cannot_break_the_markdown(self):
+        text = "### TASK-001 — a|b `rm -rf` c\n**Agent**: x|y\n**Wave**: A\n**Status**: [~] In progress\n"
+        index = "| Scope | Sprint | Theme | Goal | Status |\n|---|---|---|---|---|\n| auth | [sprint-1](auth-sprint-1.md) | T | g | In progress |\n"
+        write_sprint(self.root, text=text, index=index)
+        out = backlog.status_text(backlog.status(self.root, now=T0))
+        self.assertIn("a\\|b", out)
+        self.assertIn("x\\|y", out)
+        self.assertNotIn("`rm", out)
+
+    def test_an_empty_project_says_how_to_start(self):
+        plain = make_git_project(self.tmp / "empty")
+        result = backlog.status(plain, now=T0)
+        self.assertEqual(result["totals"], {"sprints": 0, "in_progress": 0, "pending": 0, "done": 0})
+        self.assertEqual(backlog.status_text(result), "no sprints yet — plan one with /devteam:plan")
+
+    def test_the_resume_block_still_lists_only_the_active_sprints(self):
+        write_sprint(self.root, "auth-sprint-1", SPRINT, index=INDEX + "| auth | [sprint-3](auth-sprint-3.md) | Old | x | Done |\n")
+        write_sprint(self.root, "auth-sprint-3", ONE_PENDING)
+        self.assertEqual([v["sprint"] for v in backlog.prime(self.root, now=T0)["sprints"]], ["docs/backlog/sprints/auth-sprint-1.md"])
+        self.assertEqual(len(backlog.status(self.root, now=T0)["sprints"]), 3)
+
+    def set_gated(self, index):
+        identity = self.root / ".dev-team-agents" / "project.json"
+        data = json.loads(identity.read_text(encoding="utf-8"))
+        identity.write_text(json.dumps(dict(data, docs_layout="gated")), encoding="utf-8")
+        (self.root / "docs" / "backlog.md").write_text(index, encoding="utf-8")
+
+    def test_a_foreign_row_of_the_gated_index_is_never_a_phantom_sprint(self):
+        write_sprint(self.root, index="")
+        self.set_gated(
+            "| Scope | Sprint | Theme | Status |\n|---|---|---|---|\n"
+            "| E1 | [spec](../specs/foo.md) | me | Planned |\n"
+            "| auth | [sprint-1](backlog/sprints/auth-sprint-1.md) | Auth | In progress |\n")
+        self.assertEqual([s["sprint"] for s in backlog.status(self.root, now=T0)["sprints"]], ["auth-sprint-1"])
+
+    def test_a_link_with_dots_or_outside_a_sprints_directory_is_ignored(self):
+        index = (
+            "| Scope | Sprint | Theme | Goal | Status |\n|---|---|---|---|---|\n"
+            "| auth | [s](../sprints/auth-sprint-9.md) | T | g | In progress |\n"
+            "| auth | [s](docs/other/auth-sprint-8.md) | T | g | In progress |\n"
+            "| auth | [s](docs/backlog/sprints/auth-sprint-2.md) | T | g | Planned |\n")
+        write_sprint(self.root, index=index)
+        self.assertEqual([s["sprint"] for s in backlog.status(self.root, now=T0)["sprints"]], ["auth-sprint-1", "auth-sprint-2"])
+
+    def test_the_text_lists_ten_done_sprints_and_the_json_all_of_them(self):
+        rows = "".join("| auth | [sprint-{0}](auth-sprint-{0}.md) | T | g | Done |\n".format(n) for n in range(1, 13))
+        for n in range(1, 13):
+            write_sprint(self.root, "auth-sprint-{}".format(n), ALL_DONE)
+        write_sprint(self.root, "auth-sprint-1", ALL_DONE, index="| Scope | Sprint | Theme | Goal | Status |\n|---|---|---|---|---|\n" + rows)
+        result = backlog.status(self.root, now=T0)
+        self.assertEqual(len(result["sprints"]), 12)
+        text = backlog.status_text(result)
+        self.assertEqual(len([l for l in text.splitlines() if l.startswith("| auth-")]), 10)
+        self.assertIn("… 2 earlier done sprints (--json lists all)", text)
+
+    def test_unindexed_sprints_sort_by_scope_and_number_numerically(self):
+        write_sprint(self.root, index="")
+        write_sprint(self.root, "auth-sprint-10", ONE_PENDING)
+        write_sprint(self.root, "auth-sprint-2", ONE_PENDING)
+        stems = [s["sprint"] for s in backlog.status(self.root, now=T0)["sprints"] if s["state"] == "pending"]
+        self.assertEqual(stems, ["auth-sprint-2", "auth-sprint-10"])
+
+    def test_header_columns_match_by_prefix(self):
+        index = (
+            "| Scope | Sprint | Theme | Goal (one line) | Started on | Finished on | Time spent (h) | Status |\n|---|---|---|---|---|---|---|---|\n"
+            "| auth | [sprint-1](auth-sprint-1.md) | Auth | g | 2026-02-01 | 2026-02-02 | 3 | Done |\n")
+        write_sprint(self.root, "auth-sprint-1", ALL_DONE, index=index)
+        entry = backlog.status(self.root, now=T0)["sprints"][0]
+        self.assertEqual((entry["started"], entry["finished"], entry["time_spent"], entry["state"]), ("2026-02-01", "2026-02-02", "3", "done"))
+
+    def test_headerless_indexes_fall_back_by_cell_count(self):
+        four = "| [sprint-1](auth-sprint-1.md) | Auth | g | In progress |\n| sprint-4 | Old | g | Done |\n"
+        write_sprint(self.root, index=four)
+        by = {s["sprint"]: s for s in backlog.status(self.root, now=T0)["sprints"]}
+        self.assertEqual((by["auth-sprint-1"]["theme"], by["auth-sprint-1"]["state"]), ("Auth", "in_progress"))
+        self.assertEqual((by["sprint-4"]["scope"], by["sprint-4"]["state"], by["sprint-4"]["file_missing"]), ("legacy", "done", True))
+        five = "| | sprint-2 | Blank | g | Planned |\n| legacy | sprint-3 | Legacy | g | Planned |\n"
+        write_sprint(self.root, index=five)
+        by = {s["sprint"]: s for s in backlog.status(self.root, now=T0)["sprints"]}
+        self.assertEqual((by["sprint-2"]["theme"], by["sprint-2"]["scope"]), ("Blank", "legacy"))
+        self.assertEqual(by["sprint-3"]["theme"], "Legacy")
+
+    def test_secrets_are_redacted_and_markdown_is_escaped_in_the_text(self):
+        secret = "ghp_" + "a1B2c3D4e5" * 4
+        text = "### TASK-001 — {} [x](http://e.com) <b>bold</b>\n**Wave**: A\n**Status**: [~] In progress\n".format(secret)
+        index = "| Scope | Sprint | Theme | Goal | Status |\n|---|---|---|---|---|\n| auth | [sprint-1](auth-sprint-1.md) | T | g | In progress |\n"
+        write_sprint(self.root, text=text, index=index)
+        out = backlog.status_text(backlog.status(self.root, now=T0))
+        self.assertNotIn(secret, out)
+        self.assertIn("\\[x\\](http://e.com)", out)
+        self.assertIn("\\<b\\>", out)
+        self.assertNotIn("<b>", out)
+
+    def test_a_data_row_that_reads_like_a_header_is_still_a_sprint(self):
+        index = (
+            "| Scope | Sprint | Theme | Goal (one line) | Started | Finished | Time spent | Status |\n"
+            "|---|---|---|---|---|---|---|---|\n"
+            "| auth | [sprint-1](auth-sprint-1.md) | Status command | Sprint progress view | 2026-02-01 | — | — | In progress |\n"
+            "| auth | [sprint-2](auth-sprint-2.md) | Next | Later | — | — | — | Planned |\n")
+        write_sprint(self.root, index=index)
+        by = {s["sprint"]: s for s in backlog.status(self.root, now=T0)["sprints"]}
+        self.assertEqual(set(by), {"auth-sprint-1", "auth-sprint-2"})
+        first = by["auth-sprint-1"]
+        self.assertEqual((first["theme"], first["goal"], first["started"], first["state"]),
+                         ("Status command", "Sprint progress view", "2026-02-01", "in_progress"))
+        self.assertEqual((by["auth-sprint-2"]["theme"], by["auth-sprint-2"]["state"]), ("Next", "pending"))
+        self.assertEqual(backlog._index_in_progress(self.root), {"auth-sprint-1"})
+        self.assertIsNotNone(backlog.prime(self.root, now=T0))
+
+    def test_a_headerless_first_row_that_reads_like_a_header_falls_back_by_position(self):
+        index = (
+            "| [sprint-1](auth-sprint-1.md) | Status command | Sprint progress view | In progress |\n"
+            "| [sprint-2](auth-sprint-2.md) | Next | Later | Planned |\n")
+        write_sprint(self.root, index=index)
+        by = {s["sprint"]: s for s in backlog.status(self.root, now=T0)["sprints"]}
+        self.assertEqual(set(by), {"auth-sprint-1", "auth-sprint-2"})
+        self.assertEqual((by["auth-sprint-1"]["theme"], by["auth-sprint-1"]["goal"], by["auth-sprint-1"]["state"]),
+                         ("Status command", "Sprint progress view", "in_progress"))
+        self.assertEqual(backlog._index_in_progress(self.root), {"auth-sprint-1"})
+
+    def test_the_resume_block_is_unchanged_for_a_standard_index(self):
+        text = backlog.prime_text(backlog.prime(self.root, now=T0))
+        self.assertEqual(text.splitlines()[0], "[DEVTEAM:ACTIVE_WORK]")
+        self.assertTrue(text.splitlines()[1].startswith("Sprint docs/backlog/sprints/auth-sprint-1.md (1 done, 1 in progress, 1 ready, 1 blocked) — checkout "))
+        self.assertEqual(text.splitlines()[2], '  in progress TASK-002 name="Token service" [backend-developer · wave A · covers —]')
+        self.assertEqual(text.splitlines()[3:5], ["  ready next: TASK-004", "  blocked TASK-003 by TASK-002"])
+        self.assertEqual(len(text.splitlines()), 6)
+
+
+class StatusCliTest(BoundCase):
+    def doc(self, *args):
+        code, out, _err = self.run_cli("backlog", "status", *args, "--path", str(self.root), "--json")
+        return code, json.loads(out)
+
+    def test_the_json_shape_is_the_public_contract(self):
+        code, body = self.doc()
+        self.assertEqual(code, 0)
+        self.assertEqual(set(body), {"ok", "sprints", "totals"})
+        self.assertEqual(set(body["totals"]), {"sprints", "in_progress", "pending", "done"})
+        entry = body["sprints"][0]
+        self.assertEqual(set(entry), {
+            "sprint", "label", "file", "scope", "number", "theme", "goal", "state", "status", "started", "finished",
+            "time_spent", "counts", "in_progress", "blocked", "ready", "checkout", "branch", "file_missing"})
+        self.assertEqual((entry["sprint"], entry["label"], entry["state"]), ("auth-sprint-1", "auth-1", "in_progress"))
+        self.assertEqual(set(entry["counts"]), {"total", "done", "in_progress", "ready", "blocked", "remaining"})
+        self.assertEqual(set(entry["in_progress"][0]), {"id", "name", "agent", "wave", "claim_expires_in"})
+        self.assertEqual(set(entry["blocked"][0]), {"id", "blocked_by"})
+
+    def test_a_scope_without_sprints_and_a_bad_scope(self):
+        code, body = self.doc("nothing-here")
+        self.assertEqual((code, body["sprints"]), (0, []))
+        code, out, _err = self.run_cli("backlog", "status", "nothing-here", "--path", str(self.root))
+        self.assertEqual((code, out.strip()), (0, "no sprints for scope nothing-here"))
+        code, _body = self.doc("Bad_Scope")
+        self.assertEqual(code, 2)
+
+    def test_the_text_form_is_the_markdown_table(self):
+        code, out, _err = self.run_cli("backlog", "status", "--path", str(self.root))
+        self.assertEqual(code, 0)
+        self.assertIn("| auth-1 |", out)
+
+
 class CliTest(BoundCase):
     def doc(self, *args):
         code, out, err = self.run_cli(*args, "--path", str(self.root), "--json")
