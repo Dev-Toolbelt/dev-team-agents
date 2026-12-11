@@ -527,3 +527,70 @@ anteriores): `rspec`→"perspective", `react`→"Auto-reactivation", `express`�
 ---
 
 
+## 2026-09-11 — Auditoria guardiã (verificação + 5 eixos)
+
+Baseline `9530551` · baseline anterior `a67cac9` · delta de **1 commit / 2 arquivos, nenhum de
+código** (último commit de código: `a1e3791`, 21 dias). Fase 1: **12 de 34 não cobertos (35%)** →
+9 ✅ · 2 🟡 · 1 🔴 (a 🔴 já registrada desde 2026-07-31; **0 🔴 nova**); acumulado **99 de 121 (82%)**
+→ 83 ✅ · 9 🟡 · 7 🔴. Fase 1b: **0% de mortalidade** (0 de 113). Eixos A, D e E: nenhum achado
+original — ver os relatórios para as medições que sustentam o zero.
+
+### Referências e Consistência (`docs-sync-*`) — 2
+
+- `docs-sync-telemetry-fresh-install-default-documented-true-while-install-sh-writes-false-without-consent` — **HIGH** — alvo: `CLAUDE.md` — `:386` e `skills/shared/user-preferences/SKILL.md:50,66` dizem que `telemetry` nasce `true` em arquivo novo; `scripts/install.sh:1057` define `TELEMETRY_VALUE="false"` e `:1117` sobrescreve o valor do schema antes de serializar — os outros dois espelhos (`CLAUDE-md/preferences.md:51`, `README.md:277`) já dizem o correto; é texto residual do comportamento anterior a `2e12335` — [report](2026-09-11/02-referencias-e-consistencia.md) — 📍 **Re-ancorado em 2026-10-10:** `CLAUDE.md:370` e `scripts/install.sh:1181` (`TELEMETRY_VALUE="false"`); a contradição persiste no caminho não-interativo (`curl … | bash`), onde `:1215` registra "No terminal available … so it is DISABLED" — 📍 **Re-ancorado em 2026-12-05:** `CLAUDE.md:318` ("all default to `true` in a fresh file"), `scripts/install.sh:1300` (`TELEMETRY_VALUE="false"`) e `:1327` no caminho não-interativo; `skills/shared/user-preferences/SKILL.md:64,99` seguem documentando `true`. A contradição reproduz
+- `docs-sync-reports-index-preamble-declares-archive-index-trigger-less-while-stop-99b-dispatches-it` — **MEDIUM-HIGH** — alvo: `docs/reports/_index.md` — `:23-26` afirma que `helpers/archive-index.sh` "currently has no trigger — no hook, no CI job, no installer call"; `scripts/hooks/stop/99b-archive-index.sh` existe desde `cc28900` e casa o `SUBSCRIPT_RE` de `stop.sh:57`, e o fingerprint citado no próprio aviso está ✅ Executed em `:144` — o bloco está dentro das linhas 1-120 que a Fase 0 lê antes de qualquer outra coisa — [report](2026-09-11/02-referencias-e-consistencia.md) — 🔴 **Reaberto na verificação de 2026-10-10:** nenhum commit da janela de 2026-09-11 tocou `docs/reports/_index.md` (os commits em volta são `3acaa89` de 2026-09-12 e `6b3846f` de 2026-09-18, ambos "add guardian audit pass"), e no `HEAD` `_index.md:23-26` segue afirmando "That script currently has no trigger — no hook, no CI job, no installer call — so rotation has never run" contra `scripts/hooks/stop/99b-archive-index.sh:21`, que dispara `helpers/archive-index.sh` com stamp diário — 🔴 **Reconfirmado e agravado na verificação de 2026-11-28:** as duas metades da afirmação de `:23-26` são falsas no `HEAD` — além de `scripts/hooks/stop/99b-archive-index.sh` disparar o helper, **a rotação rodou**: `e2acb36` (2026-11-24) moveu a seção de 2026-08-21 para `_index-archive-2026-Q3.md` e a da seção de 2026-08-28 estava no disco durante o pass, contra "so rotation has never run"
+
+### Fluxos, Comandos e Automação (`auto-*`) — 2
+
+- `auto-no-gate-validates-claude-md-file-structure-tree-against-real-tree-four-recurrences-each-discarded-as-duplicate` — **MEDIUM-HIGH** — alvo: `helpers/` — `grep -rli "file structure" helpers/*.sh .github/scripts/ci/*.sh scripts/hooks/stop/*.sh` devolve zero; quatro divergências em seis semanas (`docs/prompts/` 08-14 · 3 de 5 templates 08-21 · `docs/harness.md` 08-28 · `hooks/lib/agent-usage.sh` hoje), cada uma corretamente descartada pela Porta 3 contra `ref-claude-md-file-structure-*`, o que torna a classe estruturalmente invisível ao banco — `CLAUDE.md:344-347` fecha `hooks/lib/` com `└──` em três arquivos e há quatro — [report](2026-09-11/03-fluxos-e-comandos.md)
+- `auto-check-fingerprint-uniqueness-grep-admits-discarded-candidate-lines-as-slugs-inflating-count-and-silent-sed-fallthrough` — **MEDIUM** — alvo: `helpers/check-fingerprint-uniqueness.sh` — `:35` casa qualquer `^- \`[a-z]`, inclusive linhas da seção `### Descartados por duplicação` (`_index.md:311`, `:343`), e o `sed` de `:36` não casa nelas e as repassa **inalteradas**, promovendo prosa a chave de unicidade; o gate reporta 237 onde há 235 vivos, e dois descartes com a mesma redação disparariam falha bloqueante no CI e no `Stop` — mesmo defeito no comando da Fase 0 em `_prompt-auditoria.md:44` — [report](2026-09-11/03-fluxos-e-comandos.md)
+
+### Descartados por duplicação
+
+**Porta 5 (estado — já registrado e aberto), 34:** os 22 candidatos genuínos do Eixo A
+(`frontend-developer.md:3,72,91,96,134-139` · `frontend-test-specialist.md:141-153` ·
+`database-specialist.md:66-73,84,133` · `devops-specialist.md:46-56,137-148` ·
+`security-specialist.md:80-85` e § Tooling SAST · `backend-reviewer.md:30` ·
+`frontend-reviewer.md:112,114` · `mobile-developer.md:159` e description ·
+`setup-assistant.md:146-147` · `commit.md:125-133` · `audit.md:54,126,128` · `relayout.md:32` ·
+`mobile.md:19,26,27` · `devops.md:2,14`) · `SKILL_DESC_STRICT` false vs. true · teto 205 vs. 211 ·
+lista de oito coding agents vs. nove · README sem `/devteam:install` · par `metrics-last-20-days`
+fora do gate de sync · output de três passes fora do remoto · bloco de commit "two report files" ·
+Plan Gate insatisfazível · `commands/commit.md:144-147` · `seo-specialist` fora do contrato ·
+três agentes em 211 linhas · `spec-gate` inalcançável · `migration-v1-to-v2` 438×1 ·
+`orchestration` 391 · `interaction-patterns` 209×34 · `token-efficiency` 160×18 · `CLAUDE.md` 602.
+
+**Porta 3 (semântica — 2 ou 3 de 3 atributos), 6:** `CLAUDE.md:344-347` omitindo
+`hooks/lib/agent-usage.sh` (**3 de 3** contra a família `ref-claude-md-file-structure-*`; a lacuna
+de *gate* virou achado próprio acima) · `product-analyst.md:128-153` restatando a cascata de
+worktree (2 de 3 contra `token-worktree-isolation-block-7-lines-x-8-agents`) · `CLAUDE-md/*.md` sem
+teto em `size-limits.sh` (2 de 3 contra `token-claude-md-426-lines-still-monolithic-…`) · os quatro
+docs de instalação sem menção a telemetria/`PRIVACY.md` (2 de 3 contra o achado HIGH deste pass) ·
+`docs/prompts/` e `docs/reports/` como dois lares para prompts (2 de 3) · as 3 cargas duplicadas do
+`orphan-skill-scan` (falsos positivos do scanner, verificados em 2026-08-21).
+
+**Porta 4 (escopo menor sem sub-escopo novo), 2:** `output-format` 203 × 9 sítios (terceira
+rejeição por esta porta; o único sub-escopo já é `token-output-format-third-copy-of-plan-format-…`)
+· `preferences.json` lido inteiro em 31 sítios.
+
+**Hipóteses refutadas por evidência, 5:** `99b-archive-index.sh` "ignora o fast-path do
+dispatcher" (cabeçalho `:11-12` justifica: gate temporal com stamp diário em `:26-30`) ·
+`software-architect` "carrega 29 skills incondicionalmente" (24 sob `**Conditional skill loads**`,
+`:31-56`) · `comments-policy` "duplicada em 15 agentes" (15 formulações distintas por papel) ·
+Foundational Rule "idêntica nos três reviewers" (é a linha única de delegação prescrita) ·
+`/devteam:seo` "declarado mas não disparado" (honrado em `frontend.md:21`, `fullstack.md:21-22`,
+`spawn-classifier:38-39`).
+
+**Verificados como corretos, 3:** `commands.json` × tabela do `CLAUDE.md` × `commands/` (35=35=35) ·
+`tiers.json` `agent_effort` × os cinco especialistas do `CLAUDE.md` · resolução de todas as
+referências de template.
+
+**Falsos positivos por substring no Eixo A: 25 de 124 (20,2%)** — o regex semente de
+`_prompt-auditoria.md:143-146` não usa fronteira de palavra: `pip`×13 (em *pipeline*), `express`×3,
+`rspec`×2 (*perspective*), `react`×2 (*reactivation*), `postgres`×2, `docker`×2, `aws`×2, `php`,
+`golang`, `nest` (*nested*). Proporção muito acima dos 3 de 124 reportados em 2026-09-04, que
+contava apenas as linhas inspecionadas manualmente.
+
+---
+
+
