@@ -1105,6 +1105,13 @@ def cmd_backlog_ready(args, emitter):
     return {"sprints": sprints}, "\n".join(lines) or "no sprint with work left"
 
 
+def cmd_backlog_status(args, emitter):
+    result = backlog.status(_backlog_root(args), args.scope)
+    if args.scope and not result["sprints"]:
+        return result, "no sprints for scope {}".format(args.scope)
+    return result, backlog.status_text(result)
+
+
 def cmd_backlog_lint(args, emitter):
     root = _backlog_root(args)
     everything = backlog.load_all(root)
@@ -2949,6 +2956,10 @@ def build_parser():
     backlog_ready.add_argument("sprint", nargs="?", help="a sprint file stem or path (default: every sprint with work left)")
     backlog_ready.add_argument("--path", help="the project or worktree (default: the current directory)")
     backlog_ready.set_defaults(func=cmd_backlog_ready)
+    backlog_status = leaf(backlog_parser, "status", help="every sprint at a glance: index and task progress, open sprints first")
+    backlog_status.add_argument("scope", nargs="?", help="a scope slug to list only that scope's sprints (default: every sprint)")
+    backlog_status.add_argument("--path", help="the project or worktree (default: the current directory)")
+    backlog_status.set_defaults(func=cmd_backlog_status)
     backlog_lint = leaf(backlog_parser, "lint", help="cycles, unknown dependencies, dependencies in a non-earlier wave")
     backlog_lint.add_argument("sprint", nargs="?", help="a sprint file stem or path (default: every sprint file)")
     backlog_lint.add_argument("--path", help="the project or worktree (default: the current directory)")
