@@ -22,12 +22,12 @@ Pick the tool by what the session has: a browser tool, a headless driver, or a s
 
 - Capture exists to check fidelity against the real screen. It is reference material, never an input to the preview.
 - An agent that views a capture puts it in the model's context. That is why it stays local, is deleted when the gate ends, and why the drafts it informs stay placeholder-only.
-- Fallback chain: capture, then the screenshots the user attached, then code only. Say in chat which one was used.
+- Fallback chain: capture, then screenshots of this screen the user attached, then code only. Say in chat which one was used.
 
 ## Fidelity Loop
 
 1. Render the draft locally (a `file://` page needs no server).
-2. Compare it side by side with the capture or the attached screenshots: layout, spacing, type, color, icons.
+2. Compare it side by side with the capture or the user's screenshots of this screen (never another product's image): layout, spacing, type, color, icons.
 3. Fix the deviations and compare again. At most 3 passes.
 4. Offer the preview and say the remaining deviations in chat.
 
@@ -89,7 +89,7 @@ Asked when no running local app can be captured, in the user's language. Asked o
       "options": [
         { "label": "Open the app for me (Recommended)", "description": "I start `<the exact command, quoted in full>` on this machine, reusing the app if it is already up; /devteam:down stops it. Then I take a local screenshot of the screen; it is viewed by the model (so it reaches the chat model's vendor) and is deleted afterwards." },
         { "label": "I opened it — capture now", "description": "You start the app yourself and confirm here; if the capture still fails I continue without it. Then I take a local screenshot of the screen; it is viewed by the model (so it reaches the chat model's vendor) and is deleted afterwards." },
-        { "label": "Continue without capture", "description": "I use the screenshots you attached, otherwise the screen's code only, and say so in chat." }
+        { "label": "Continue without capture", "description": "I use the screenshots of this screen you attached, otherwise the screen's code only, and say so in chat." }
       ]
     }
   ]

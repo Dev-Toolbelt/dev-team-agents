@@ -8,6 +8,25 @@
   ],
   "facts": [
     {
+      "id": "reference-image-is-the-approved-preview",
+      "pattern": "(reference|inspiration|screenshot|image)s?( images?)?\\b.{0,40}\\b(is|are|was|were)\\b.{0,15}\\bthe approved (reference|preview|layout)",
+      "allow": [
+        "\\b(is|are|was|were) (not|never)\\b",
+        "\\b(amendment|retired|removed|no longer)\\b"
+      ],
+      "why": "A reference or inspiration image of another product is input to the layout preview, never the approved visual (ADR-0096 amendment 2026-12-11)",
+      "source": "docs/development/adrs/0096-layout-changes-are-previewed-before-implementation-through-a-runtime-capability.md"
+    },
+    {
+      "id": "relayout-does-not-call-the-gate",
+      "pattern": "relayout\\b.{0,80}\\bdo(es)? not call the gate",
+      "allow": [
+        "\\b(amendment|retired|removed|no longer)\\b"
+      ],
+      "why": "/devteam:relayout asks the Layout Preview Gate after its plan is approved (ADR-0096 amendment 2026-12-11)",
+      "source": "docs/development/adrs/0096-layout-changes-are-previewed-before-implementation-through-a-runtime-capability.md"
+    },
+    {
       "id": "fid-as-current-metric",
       "pattern": "\\b(FID|First Input Delay)\\b",
       "allow": [
