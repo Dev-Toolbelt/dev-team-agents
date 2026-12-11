@@ -167,6 +167,9 @@ const PASS_THROUGH_ENV = [
   'ProgramFiles(x86)',
   'ProgramW6432',
   'DEVTEAM_HOME',
+  // The CLI's machine identity reads it; a terminal and the app must agree on it, or the
+  // machine id is re-issued and projects and the session are orphaned.
+  'DEVTEAM_HOSTNAME',
   // The CLI's own children (`git`, and `gh` for the user's recorded commands) reach the
   // network and the user's credentials through these; without them a proxied or
   // agent-authenticated host fails in the app while the same command works in a terminal.
