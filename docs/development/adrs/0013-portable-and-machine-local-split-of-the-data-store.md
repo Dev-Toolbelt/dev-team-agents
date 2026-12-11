@@ -3,7 +3,7 @@
 **Date:** 2026-09-27  
 **Status:** Accepted  
 **Deciders:** Repository owner, software-architect
-**Amended by:** ADR-0024 (`credentials.local.json` is machine-local by classification but lives in the project tree, not the store)
+**Amended by:** ADR-0024 (`credentials.local.json` is machine-local by classification but lives in the project tree, not the store); [ADR-0098](0098-machine-identity-matches-this-host-by-alias-case-insensitively.md) (the host check matches this machine's aliases case-insensitively, a re-issue keeps a `previous` list, and `devteam machine adopt` is the recovery)
 
 ## Context
 
