@@ -20,6 +20,7 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
+from . import machine as machine_module
 from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
 from . import secrets as secrets_module
 from .errors import ConflictError, DevteamError, EnvError, UsageError
@@ -188,6 +189,11 @@ def cmd_compat(args, emitter):
                     "  {:<16} store={} client={}".format(name, info["store"], info["client"])
                 )
     return payload, "\n".join(lines)
+
+
+def cmd_machine_adopt(args, emitter):
+    payload = machine_module.adopt(args.machine_id)
+    return payload, machine_module.human(payload)
 
 
 def cmd_store_list(args, emitter):
@@ -2534,6 +2540,15 @@ def build_parser():
     compat_group.add_argument("--client", help="JSON object: shape name -> integer schema version")
     compat_group.add_argument("--client-file", help="path to a file containing the same JSON object")
     compat_parser.set_defaults(func=cmd_compat)
+
+    machine_group = leaf(sub, "machine", help="this machine's identity in the store").add_subparsers(
+        dest="machine_cmd"
+    )
+    adopt_parser = leaf(
+        machine_group, "adopt", help="use an earlier machine record set again (nothing is moved or deleted)"
+    )
+    adopt_parser.add_argument("machine_id", metavar="id", help="a folder name under data/machines/")
+    adopt_parser.set_defaults(func=cmd_machine_adopt)
 
     store = leaf(sub, "store", help="manage the versioned core").add_subparsers(dest="store_cmd")
     leaf(store, "list", help="list installed versions").set_defaults(func=cmd_store_list)

@@ -568,6 +568,8 @@ READ_ONLY = {
 #: declared client — a user must always be able to sign in and out, including from a client
 #: that has fallen behind — but they are not called read-only, because they are not.
 STORE_NEUTRAL = {
+    ("machine", "adopt"): "repoints the machine-id record at an existing machine subtree; no declared store "
+    "shape, and the recovery must work for a client that has fallen behind",
     ("backlog", "claim"): "writes the machine-local claims record (ADR-0044), which is not a declared "
     "store shape; the sprint files themselves are never written",
     ("backlog", "release"): "marks claims released in the machine-local claims record (ADR-0044)",

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from . import bind as bind_module
 from . import detect as detect_module
+from . import machine as machine_module
 from . import provider_binary
 from .errors import ConflictError, EnvError
 from . import creds, credentials_local, hooks, integrations, jsonio, migrate, paths, permissions, plugin_instructions, plugin_mcp, plugins as plugins_module, prefs, project, registry, versions
@@ -284,17 +285,24 @@ def check_machine():
         # restored from elsewhere, or is reachable from more than one machine — a
         # shared $DEVTEAM_HOME, a roaming profile, a restored image, a VM clone. None
         # of it is read, and none of it is touched, but it is worth looking at.
-        findings.append(
-            _finding(
-                WARN,
-                "machine",
-                "{} other machine record set(s) in {}: {}".format(
-                    len(other), paths.machines_dir(), ", ".join(other)
-                ),
-                "Nothing reads them. If this store is shared between machines or was "
-                "restored from another one, expect each machine to keep its own set.",
-            )
+        _, _, history = paths.read_machine_record(paths.machine_id_file())
+        earlier = {str(entry.get("id")) for entry in history}
+        subtrees = [machine_module.describe_subtree(name, earlier) for name in other]
+        item = _finding(
+            WARN,
+            "machine",
+            "{} other machine record set(s) in {}: {}".format(
+                len(other),
+                paths.machines_dir(),
+                "; ".join(machine_module.subtree_summary(info) for info in subtrees),
+            ),
+            "Nothing reads them. If one holds this machine's projects or signed-in session "
+            "(an earlier identity), run `devteam machine adopt <id>` to use it again; "
+            "nothing is deleted or moved. If this store is shared between machines or was "
+            "restored from another one, expect each machine to keep its own set.",
         )
+        item["subtrees"] = subtrees
+        findings.append(item)
     return findings
 
 

@@ -20,6 +20,7 @@ suite uses, so no test touches a real user directory.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -369,15 +370,48 @@ def machine_id_file():
 
 
 def machine_host():
-    """A stable-enough name for this host, used to detect a store that travelled."""
-    for key in ("DEVTEAM_HOSTNAME", "COMPUTERNAME", "HOSTNAME"):
-        value = os.environ.get(key)
-        if value and value.strip():
-            return value.strip()
+    """The name recorded as ``created_on``: ``DEVTEAM_HOSTNAME``, else the OS host name.
+
+    Deliberately not ``COMPUTERNAME``/``HOSTNAME``: an app that runs the CLI with an
+    allowlisted environment would otherwise record a different spelling than a terminal.
+    """
+    value = os.environ.get("DEVTEAM_HOSTNAME")
+    if value and value.strip():
+        return value.strip()
     try:
         return socket.gethostname() or "unknown"
     except OSError:
         return "unknown"
+
+
+#: Windows NetBIOS names are cut to this many characters.
+_NETBIOS_LENGTH = 15
+
+
+def machine_host_aliases():
+    """Every spelling under which this machine's recorded ``created_on`` still matches.
+
+    One host has several names: the DNS name in its original case, the short form, the
+    NetBIOS form (upper case, 15 characters) and whatever ``COMPUTERNAME``/``HOSTNAME``
+    say. ``DEVTEAM_HOSTNAME`` is an explicit override and is then the only alias.
+    """
+    override = os.environ.get("DEVTEAM_HOSTNAME")
+    if override and override.strip():
+        return {override.strip().casefold()}
+    names = []
+    try:
+        full = socket.gethostname()
+    except OSError:
+        full = ""
+    if full and full.strip():
+        short = full.strip().split(".")[0]
+        names.extend([full.strip(), short, short[:_NETBIOS_LENGTH]])
+    for key in ("COMPUTERNAME", "HOSTNAME"):
+        value = os.environ.get(key)
+        if value and value.strip():
+            names.append(value.strip())
+    aliases = {name.casefold() for name in names if name}
+    return aliases or {machine_host().casefold()}
 
 
 def machine_id(create=True):
@@ -411,7 +445,7 @@ def machine_id(create=True):
     cached = _MACHINE_ID_CACHE.get(key)
     if cached:
         return cached
-    recorded, host = _read_machine_id(path)
+    recorded, host, history = read_machine_record(path)
     if recorded and host is None:
         # A bare-UUID record from before the host was tracked. It cannot be judged to
         # have travelled, so it is adopted, not re-issued — re-issuing would orphan the
@@ -424,16 +458,20 @@ def machine_id(create=True):
                 pass
         _MACHINE_ID_CACHE[key] = recorded
         return recorded
-    if recorded and host == machine_host():
+    if recorded and isinstance(host, str) and host.strip().casefold() in machine_host_aliases():
         _MACHINE_ID_CACHE[key] = recorded
         return recorded
     if not create:
         # A read-only caller gets the recorded id even when the host does not match;
         # it must not mint one as a side effect of being asked a question.
         return recorded
-    value = _reissue_machine_id(path, previous=recorded, previous_host=host)
+    value = _reissue_machine_id(path, previous=recorded, previous_host=host, history=history)
     _MACHINE_ID_CACHE[key] = value
     return value
+
+
+def is_machine_id(value):
+    return bool(_MACHINE_ID_RE.fullmatch(value or ""))
 
 
 def reset_machine_id_cache():
@@ -442,35 +480,51 @@ def reset_machine_id_cache():
 
 
 def _read_machine_id(path):
-    """``(id, host)`` from the record, or ``(None, None)``.
+    """``(id, host)`` from the record, or ``(None, None)``."""
+    recorded, host, _ = read_machine_record(path)
+    return recorded, host
+
+
+def read_machine_record(path):
+    """``(id, host, previous)`` from the record, or ``(None, None, [])``.
 
     Reads both the current object form and the bare-UUID form the first
-    implementation wrote, so a store created by it keeps its id.
+    implementation wrote, so a store created by it keeps its id. A leading UTF-8
+    byte-order mark is tolerated: Windows PowerShell 5 writes one.
     """
     try:
-        raw = path.read_text(encoding="utf-8").strip()
-    except OSError:
-        return None, None
+        raw = path.read_text(encoding="utf-8-sig").strip()
+    except (OSError, UnicodeDecodeError):
+        return None, None, []
     if not raw:
-        return None, None
+        return None, None, []
     if raw.startswith("{"):
         try:
             data = json.loads(raw)
         except ValueError:
-            return None, None
+            return None, None, []
         if not isinstance(data, dict):
-            return None, None
+            return None, None, []
         value = str(data.get("id", "")).strip()
         host = data.get("created_on")
-        return (value if _MACHINE_ID_RE.fullmatch(value) else None), host
+        history = data.get("previous")
+        history = [e for e in history if isinstance(e, dict)] if isinstance(history, list) else []
+        return (value if _MACHINE_ID_RE.fullmatch(value) else None), host, history
     # Bare UUID: no host was recorded, so it cannot be judged to have travelled.
-    return (raw if _MACHINE_ID_RE.fullmatch(raw) else None), None
+    return (raw if _MACHINE_ID_RE.fullmatch(raw) else None), None, []
 
 
-def _write_machine_record(path, value, exclusive):
-    payload = json.dumps(
-        {"id": value, "created_on": machine_host()}, indent=2, sort_keys=True
-    ) + "\n"
+def replaced_entry(old_id, old_host, now=None):
+    """The ``previous`` entry that records an identity this machine stopped using."""
+    stamp = now or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"id": old_id, "host": old_host, "replaced_at": stamp}
+
+
+def _write_machine_record(path, value, exclusive, previous=None):
+    record = {"id": value, "created_on": machine_host()}
+    if previous:
+        record["previous"] = previous
+    payload = json.dumps(record, indent=2, sort_keys=True) + "\n"
     flags = os.O_CREAT | os.O_WRONLY | (os.O_EXCL if exclusive else os.O_TRUNC)
     handle = os.open(str(path), flags, 0o600)
     with os.fdopen(handle, "w", encoding="utf-8") as fh:
@@ -483,7 +537,7 @@ def _write_machine_record(path, value, exclusive):
         pass
 
 
-def _reissue_machine_id(path, previous=None, previous_host=None):
+def _reissue_machine_id(path, previous=None, previous_host=None, history=None):
     _mkdir_owner_only(path.parent)
     if previous is None and path.exists():
         raise EnvError(
@@ -509,7 +563,12 @@ def _reissue_machine_id(path, previous=None, previous_host=None):
     # The record came from another host: this machine takes a new identity rather
     # than adopting records that describe a different one. Nothing is deleted — the
     # other host's subtree stays where it is, inert.
-    _write_machine_record(path, value, exclusive=False)
+    _write_machine_record(
+        path,
+        value,
+        exclusive=False,
+        previous=list(history or []) + [replaced_entry(previous, previous_host)],
+    )
     return value
 
 

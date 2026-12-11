@@ -27,7 +27,7 @@ EXEMPT_ROOTS = {"auth", "version", "path", "compat", "doctor", "unbind", "uninst
 #: `start`, `resume` and the review leaves run attended and stay gated.
 AUTOPILOT_IN_RUN = {"arm", "pause", "stop-check", "prime", "defer", "note", "step", "park", "end", "status",
                     "push", "merge", "draft-pr", "report", "wait"}
-EXEMPT_LEAVES = {("backlog", "prime")} | {("autopilot", leaf) for leaf in AUTOPILOT_IN_RUN}
+EXEMPT_LEAVES = {("backlog", "prime"), ("machine", "adopt")} | {("autopilot", leaf) for leaf in AUTOPILOT_IN_RUN}
 
 
 def leaf_paths():
