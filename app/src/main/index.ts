@@ -31,6 +31,7 @@ import { hardenContents, hardenSession, resolveDevServer, trustedHandler, window
 import { createFileLog, describeError, type FileLog } from './logFile.js';
 import { CODE_SIGNED } from './build-info.js';
 import { NotificationCenter, type NativeNotice } from './notifications.js';
+import { nativeNotificationOptions } from './nativeNotification.js';
 import { registerAppLanguageIpc } from './appLanguageIpc.js';
 import { registerNotificationIpc } from './notificationIpc.js';
 import { TaskBoard, saveBoardSettings } from './taskBoard.js';
@@ -359,13 +360,13 @@ function createTray(): void {
 }
 
 function showNative(notice: NativeNotice): void {
-  const notification = new Notification({
+  const notification = new Notification(nativeNotificationOptions({
+    platform: process.platform,
     title: notice.title,
     body: notice.body,
-    // Windows/Linux: a critical notice stays until dismissed. macOS decides persistence
-    // per app in System Settings (Banners vs Alerts); there is no per-notification switch.
-    ...(notice.persistent ? { timeoutType: 'never' as const } : {}),
-  });
+    persistent: notice.persistent,
+    dismissLabel: currentMainTranslator()('shell.dialog.close'),
+  }));
   liveNotices.add(notification);
   notification.on('click', () => {
     liveNotices.delete(notification);

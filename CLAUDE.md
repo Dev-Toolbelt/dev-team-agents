@@ -342,7 +342,7 @@ remains `paths.MACHINE_LOCAL_RECORDS`; never infer portability from the JSON fil
 
 ## Notification System
 
-→ See [`CLAUDE-md/notifications.md`](CLAUDE-md/notifications.md) for format, types, channels, suppression, and context window estimation.
+→ See [`CLAUDE-md/notifications.md`](CLAUDE-md/notifications.md) for format, types, channels, native sounds, suppression, and context window estimation.
 
 ---
 

@@ -29,6 +29,11 @@ hook ──devteam_notify──▶ <state-dir>/notifications.jsonl ──devteam
 
 Quem dispara notificações são os hooks, nunca os agents. `scripts/hooks/lib/notify.sh` é o único que grava na fila. O app desktop acompanha a fila, mostra cada registro como notificação nativa do sistema operacional e guarda tudo no sino. Os mesmos hooks e a mesma fila valem para Claude Code, Codex e opencode (ADR-0017).
 
+No Windows, o aviso usa o som de sistema `Notification.IM`; no macOS, usa `Ping`. O Linux mantém
+o som padrão do desktop. Volume e foco do sistema operacional continuam mandando. **Pause** silencia
+banner e som; um resumo de backlog toca uma vez, e avisos `critical` no Windows continuam lembretes
+que podem ser dispensados.
+
 ---
 
 ## Título e Mensagem

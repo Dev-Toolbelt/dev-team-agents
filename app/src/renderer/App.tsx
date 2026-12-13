@@ -324,7 +324,7 @@ export function App() {
           (every `sr-only` text): without it they were placed against the page and stretched
           the body into a second scrollbar. `min-h-0` keeps the flex child inside the window. */}
       <main className="relative flex min-h-0 flex-1 flex-col overflow-auto px-6 py-5">
-        {build !== null && !build.codeSigned && build.packaged ? <UnsignedBuildNotice /> : null}
+        {build !== null && !build.codeSigned && build.packaged && hostPlatform() !== 'win32' ? <UnsignedBuildNotice /> : null}
 
         {/* Above the no-CLI branch on purpose: a malformed settings file is one reason the
             search found nothing, and the user needs both facts on the same screen. */}
@@ -838,42 +838,28 @@ function hostPlatform() {
 }
 
 /**
- * The unsigned-build warning, worded for the platform it is read on: a Windows user was
- * shown Apple's signing tools and a `.dmg` they never downloaded. The text sits in one
- * `<p>` because `AlertDescription` is a grid — loose text and `<code>` siblings each
- * became a row of their own.
+ * The unsigned-build warning stays on macOS, where signing also affects app behavior such as
+ * native notifications and login-item registration. The text sits in one `<p>` because
+ * `AlertDescription` is a grid — loose text and `<code>` siblings each became a row of their own.
  */
 function UnsignedBuildNotice() {
   const t = useT();
   return (
     <Alert variant="destructive" className="mb-4">
       <ShieldAlert />
-      {hostPlatform() === 'win32' ? (
-        <>
-          <AlertTitle>{t('shell.unsigned.winTitle')}</AlertTitle>
-          <AlertDescription>
-            <p>
-              <Slot text={t('shell.unsigned.winBody')} slots={{ file: <code className="font-mono">.exe</code> }} />
-            </p>
-          </AlertDescription>
-        </>
-      ) : (
-        <>
-          <AlertTitle>{t('shell.unsigned.macTitle')}</AlertTitle>
-          <AlertDescription>
-            <p>
-              <Slot
-                text={t('shell.unsigned.macBody')}
-                slots={{
-                  codesign: <code className="font-mono">codesign</code>,
-                  notarytool: <code className="font-mono">notarytool</code>,
-                  file: <code className="font-mono">.dmg</code>,
-                }}
-              />
-            </p>
-          </AlertDescription>
-        </>
-      )}
+      <AlertTitle>{t('shell.unsigned.macTitle')}</AlertTitle>
+      <AlertDescription>
+        <p>
+          <Slot
+            text={t('shell.unsigned.macBody')}
+            slots={{
+              codesign: <code className="font-mono">codesign</code>,
+              notarytool: <code className="font-mono">notarytool</code>,
+              file: <code className="font-mono">.dmg</code>,
+            }}
+          />
+        </p>
+      </AlertDescription>
     </Alert>
   );
 }

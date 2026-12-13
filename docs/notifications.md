@@ -29,6 +29,10 @@ hook ──devteam_notify──▶ <state-dir>/notifications.jsonl ──devteam
 
 Hooks raise notifications; agents never do. `scripts/hooks/lib/notify.sh` is the only writer of the queue. The desktop app streams the queue, shows each record as a native OS notification, and keeps it in the bell. The same hooks and queue serve Claude Code, Codex and opencode (ADR-0017).
 
+Windows uses the system `Notification.IM` sound and macOS uses `Ping`; Linux keeps its desktop
+default. System volume and focus settings remain authoritative. Pause suppresses the banner and
+sound, a backlog summary sounds once, and critical Windows notices remain dismissible reminders.
+
 ---
 
 ## Title and Message

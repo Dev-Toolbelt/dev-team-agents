@@ -100,3 +100,12 @@ Three existing rules shape how it can be one:
 | The app polls `notifications list` | A python process every few seconds, all day, while running in the background. `watch` is one process that stats files |
 | The hook shows an OS notification directly (`osascript`, PowerShell toast) | Needs no app — but three platform-specific code paths in bash, no bell or history, no dedupe across windows, and the notification's name is "osascript" or "PowerShell" |
 | One file with the seen flag written into each queue line | The CLI would rewrite the file a hook appends to; a concurrent append is lost |
+
+> **Amendment (2026-12-12) — native notifications have a Dev Team sound.** On Windows the app
+> supplies complete Toast XML with `ms-winsoundevent:Notification.IM`; on macOS it selects the
+> built-in `Ping` sound. The Windows payload retains reminder-style persistence and a dismiss action
+> for `critical` notices. No media asset or playback process is added, so system notification,
+> volume and focus settings remain authoritative. Linux keeps the desktop environment's default
+> notification sound because it is not a distributed app target and Electron exposes no matching
+> custom-sound option there. Pausing still prevents the native notification itself, so it also
+> prevents its sound; one backlog summary produces one sound.

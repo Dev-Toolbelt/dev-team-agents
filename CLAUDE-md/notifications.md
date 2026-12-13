@@ -54,6 +54,11 @@ restarts it with a doubling backoff (1 s → 60 s, reset only after a child has 
 backlog of more than three records — what piled up while the app was closed — gets one summary banner
 titled `Dev Team Agents` instead of one each; every record still lands in the bell.
 
+Native notices use the Dev Team sound on supported targets: Windows uses the system
+`Notification.IM` toast sound and macOS uses `Ping`. Linux keeps its desktop default. System
+volume and focus settings remain authoritative. Pause suppresses both banner and sound; a backlog
+summary produces one sound. Critical Windows notices retain reminder-style persistence and dismissal.
+
 **Title and click action come from the `code`** (ADR-0078, `app/src/shared/notificationActions.ts`):
 `<project> | Dev Team Agents` for a project's notice, `Dev Team Agents` for `update.available` and
 `update.applied`. A click on `update.available` opens the app's update banner (its button runs

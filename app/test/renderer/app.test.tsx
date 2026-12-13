@@ -314,17 +314,16 @@ describe('App — the no-CLI screen offers to install the CLI on Windows (ADR-00
   });
 });
 
-describe('App — the unsigned-build banner names the platform it is read on', () => {
+describe('App — the unsigned-build banner', () => {
   const packagedUnsigned = () => buildInfo({ packaged: true, codeSigned: false });
 
-  it('speaks of Authenticode and SmartScreen on Windows, not Apple or a .dmg', async () => {
+  it('does not repeat the unsigned state on Windows', async () => {
     vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('Win32');
     installBridge(fakeBridge({ buildInfo: vi.fn(() => Promise.resolve(packagedUnsigned())) }));
     render(<App />);
-    const banner = (await screen.findByText('This build is not signed')).closest('[role="alert"]')!;
-    expect(banner).toHaveTextContent(/Authenticode/);
-    expect(banner).toHaveTextContent(/SmartScreen/);
-    expect(banner).not.toHaveTextContent(/Apple|\.dmg|notarytool/);
+    await screen.findByRole('tab', { name: 'Projects' });
+    expect(screen.queryByText('This build is not signed')).not.toBeInTheDocument();
+    expect(screen.queryByText('This build is not signed or notarised')).not.toBeInTheDocument();
   });
 
   it('keeps the Apple wording on macOS', async () => {

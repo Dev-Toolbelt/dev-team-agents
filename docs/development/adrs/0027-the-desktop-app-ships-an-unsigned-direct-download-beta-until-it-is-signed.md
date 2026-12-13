@@ -144,3 +144,12 @@ is worse, which is acceptable for a beta that is meant to reach few people.
 > download, verify and install an application release only when that platform's updater metadata was
 > withheld until the release workflow verified the corresponding signature. Unsigned builds may
 > discover a newer application release, but they expose only its immutable manual-download page.
+
+> **Amendment (2026-12-12) — Windows no longer repeats the unsigned state in the app shell.** The
+> packaged Windows app removes its persistent in-app unsigned-build banner. This does not claim or
+> simulate a signature: SmartScreen still warns before the installer runs, the direct-download page
+> still carries the checksum and unsigned-beta guidance, the packaged-build log still records the
+> unsigned state, About still reports it, automatic installation still requires `CODE_SIGNED`, and
+> release metadata remains gated by Authenticode verification. The macOS in-app warning stays because
+> unsigned and unnotarised bundles also affect app behavior such as native notifications and login
+> item registration.

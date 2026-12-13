@@ -64,3 +64,24 @@ Backend, frontend, security, architecture and QA reviews completed. All four uni
 applied; the limited corrected-hunk re-review has no open findings. Focused automated and browser
 evidence is recorded in [the implementation plan](plan-project-cost-metrics.md#refinement-verification--2026-12-03).
 The historical report above remains unchanged. Integration does not constitute a release or installed-app update.
+
+## Notification sound and Windows banner conformance — 2026-12-12
+
+The implementation conforms to ADR-0017's native-notification ownership and the 2026-12-12 sound
+amendment, and to ADR-0027's amended unsigned-beta disclosure boundary. No architecture deviation
+or new technical debt was found in the scoped delta.
+
+- [CONFORMANT] The main process remains the only native-notification owner. Windows Toast XML uses
+  `Notification.IM`; macOS uses `Ping`; other platforms keep their default behavior.
+- [CONFORMANT] Windows XML escapes title, body and the localized dismiss label, removes invalid XML
+  control characters, and represents critical notices as reminders with a system dismiss action.
+- [CONFORMANT] Pause and backlog behavior remain in `NotificationCenter`: paused records never call
+  the native presenter, and a backlog summary calls it once.
+- [CONFORMANT] Native click and close listeners are unchanged, so notification routing and live
+  object retention continue to follow ADR-0078.
+- [CONFORMANT] The Windows renderer alone suppresses the in-app unsigned banner. `CODE_SIGNED`, the
+  packaged-build log, About, updater guard, SmartScreen guidance and release verification remain
+  intact; the macOS warning remains visible.
+- [CONFORMANT] Focused tests cover platform selection, XML safety, critical persistence and the
+  Windows/macOS renderer split. Audible behavior remains a packaged-build manual check, as native
+  sound output is controlled by operating-system notification, volume and focus settings.

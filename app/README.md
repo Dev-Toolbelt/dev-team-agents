@@ -287,13 +287,13 @@ instead — see § Direct-download beta.
 | # | Do | Expect |
 |---|----|--------|
 | 1 | Open the app, then close its window | The app keeps running: menu-bar / tray icon present, no Dock icon (macOS) |
-| 2 | In a bound project, append a record to its queue (see below), or work in Claude Code until a notice fires | A native notification titled with the project's **name** (never an id) within ~2 s |
+| 2 | In a bound project, append a record to its queue (see below), or work in Claude Code until a notice fires | A native notification titled with the project's **name** (never an id) within ~2 s, with `Notification.IM` on Windows or `Ping` on macOS |
 | 3 | Click the notification | The window opens on that project's settings |
 | 4 | Append a `critical` record | It stays on screen (Windows); on macOS, persistence follows System Settings → Notifications → Banners/Alerts |
 | 5 | Quit from the tray, reopen | The notification from step 2 is **not** shown again (acknowledged on display) |
 | 6 | Launch the app a second time while it runs | The running window comes forward; no second tray icon |
 | 7 | Bell → **Start at login** on, log out and in | The app starts hidden. If macOS refuses the unsigned app, the panel says so (`not-registered` / `requires-approval`) |
-| 8 | Bell → **Pause system notifications**, append a record | No banner; the record is in the bell |
+| 8 | Bell → **Pause system notifications**, append a record | No banner or sound; the record is in the bell |
 
 A record to append by hand (the project's state directory is the path in its `.dev-team-agents/state-dir`):
 
@@ -340,7 +340,9 @@ Text for the download page — adapt the wording, keep every point. Replace `<re
 Release's address:
 
 - **Beta, unsigned.** macOS and Windows cannot confirm who built these files, so they warn before the
-  first launch. Download only from `<release URL>`.
+  first launch. Download only from `<release URL>`. The packaged Windows app does not repeat this
+  state in an in-app banner; SmartScreen, About, the build log and the signing-gated updater remain
+  authoritative. macOS keeps its in-app unsigned/notarisation warning.
 - **The app needs the `devteam` CLI** and does nothing without it. No package exists yet, so install
   it from a clone of the repository (Python 3.9+ required):
   - macOS: in the clone, `python3 scripts/cli/devteam store install --from .`, then
