@@ -87,6 +87,22 @@ def read_manifest(project_id):
     return jsonio.read_json(manifest_file(project_id), default=None) or {}
 
 
+def restore_git_hygiene(project_root, project_id, manifest=None):
+    """Restore bind-owned ignore state after another command initialized Git."""
+    root = Path(project_root)
+    changed, action = gitignore.apply_managed_block(
+        root / ".gitignore", project_gitignore_entries(root)
+    )
+    manifest = read_manifest(project_id) if manifest is None else manifest
+    exclude = gitignore.local_exclude_file(root)
+    exclude_action = "skipped"
+    if exclude is not None and manifest.get("mode") != "vendored":
+        entries = sorted({item["path"] for item in manifest.get("artifacts", [])
+                          if item.get("kind") in MACHINE_LOCAL_KINDS})
+        _, exclude_action = gitignore.apply_managed_block(exclude, entries)
+    return changed, action, exclude_action
+
+
 # The implementation moved to `gitignore.local_exclude_file`, because `upgrade` needs it
 # too and a second copy of the linked-worktree walk is the kind of duplication that
 # diverges. Kept as a module-level alias so the call sites below read unchanged.
@@ -1337,11 +1353,11 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None, wo
         ignore_changed, ignore_action = False, "skipped"
         exclude_file = None
     else:
-        ignore_changed, ignore_action = gitignore.apply_managed_block(
-            Path(project_root) / ".gitignore", project_gitignore_entries(project_root)
+        ignore_changed, ignore_action, exclude_action = restore_git_hygiene(
+            project_root, project_id, {"mode": resolved_mode, "artifacts": artifacts}
         )
 
-    exclude_action = "skipped"
+    exclude_action = "skipped" if workspace else exclude_action
     if not workspace:
         exclude_file = _local_exclude_file(project_root)
     if exclude_file is not None and resolved_mode != "vendored":
@@ -1353,7 +1369,6 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None, wo
         entries = sorted(
             {item["path"] for item in artifacts if item.get("kind") in MACHINE_LOCAL_KINDS}
         )
-        _, exclude_action = gitignore.apply_managed_block(exclude_file, entries)
     elif exclude_file is None and emitter and not workspace:
         emitter.warn(
             "not a git repository: bind artifacts were not added to any ignore file"

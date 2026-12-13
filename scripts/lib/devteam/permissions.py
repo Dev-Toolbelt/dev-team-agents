@@ -60,7 +60,8 @@ GIT_CLEANUP_APPLY_PREFIX = "devteam git cleanup --apply"
 DOCKER_MAP_APPLY_PREFIX = "devteam docker map --apply"
 #: `workflow answer` records the user's approval of a workflow step (ADR-0086): only the user may give it.
 WORKFLOW_ANSWER_PREFIX = "devteam workflow answer"
-LOCAL_WRITE_PREFIXES = (GIT_CLEANUP_APPLY_PREFIX, DOCKER_MAP_APPLY_PREFIX, WORKFLOW_ANSWER_PREFIX)
+INTEGRATION_PREPARE_PREFIX = "devteam integration prepare"
+LOCAL_WRITE_PREFIXES = (GIT_CLEANUP_APPLY_PREFIX, DOCKER_MAP_APPLY_PREFIX, WORKFLOW_ANSWER_PREFIX, INTEGRATION_PREPARE_PREFIX)
 #: The workflow subcommands no rule matches. `export` is not read-only; see the module docstring.
 UNPROMPTED_WORKFLOW = ("list", "preflight", "status", "artifact", "export", "history", "outputs")
 
@@ -283,6 +284,8 @@ def codex_rules(callable_names):
          "devteam docker map --apply --json", ("devteam docker map --path /example", "devteam docker project")),
         (WORKFLOW_ANSWER_PREFIX, "Answering a workflow approval records your decision for the client project, which only you can give.",
          "devteam workflow answer approval --choice a --json", ("devteam workflow status", "devteam workflow artifact approval")),
+        (INTEGRATION_PREPARE_PREFIX, "Preparing a project repository initializes or synchronizes local Git state, which needs your approval.",
+         "devteam integration prepare github repository acme/project --path /example --json", ("devteam integration show github", "devteam integration config get github repository")),
     ):
         lines += [
             "prefix_rule(",

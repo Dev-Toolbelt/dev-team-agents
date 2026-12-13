@@ -425,6 +425,7 @@ MUTATING = {
     "its value, and the machine-local test result; then calls the integration's API",
     ("integration", "disconnect"): "removes the token's reference and value, and the test result",
     ("integration", "test"): "writes the machine-local test result after calling the API",
+    ("integration", "prepare"): "initializes or synchronizes the selected project's local Git state from its existing remote repository",
     ("integration", "config", "set"): "writes a field into data/integrations/<name>.json or "
     "integration-settings/<name>.json",
     ("integration", "config", "unset"): "drops a field from data/integrations/<name>.json or "

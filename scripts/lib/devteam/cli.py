@@ -2160,6 +2160,17 @@ def cmd_integration_config_set(args, emitter):
     return {"integration": view, "key": args.key}, "set {}.{}".format(args.name, args.key)
 
 
+def cmd_integration_prepare(args, emitter):
+    if not integrations.is_canonical_prepare(getattr(args, "raw_argv", None) or [], args.name, args.key):
+        raise UsageError("integration prepare must start with `integration prepare <name> <key>`")
+    root, project_id = _integration_project(args)
+    if root is None or project_id is None:
+        raise UsageError("integration prepare needs a bound project")
+    adapter, preparation = integrations.prepare(args.name, args.key, args.value, root, project_id)
+    view = _integration_view(args.name, args)
+    return {"integration": view, "preparation": preparation}, "prepared {}".format(adapter.name)
+
+
 def cmd_integration_config_unset(args, emitter):
     root, project_id = _integration_project(args)
     _adapter, removed = integrations.config_unset(args.name, args.key, root, project_id)
@@ -3333,6 +3344,11 @@ def build_parser():
         "--keep-token", action="store_true", help="keep the stored token, only clear the test result"
     )
     integration_disconnect.set_defaults(func=cmd_integration_disconnect)
+    integration_prepare = integration_leaf("prepare", help="prepare a project repository before recording its binding")
+    integration_prepare.add_argument("name")
+    integration_prepare.add_argument("key")
+    integration_prepare.add_argument("value")
+    integration_prepare.set_defaults(func=cmd_integration_prepare)
     integration_config = leaf(
         integration_parser, "config", help="read and write an integration's fields"
     ).add_subparsers(dest="integration_config_cmd")
