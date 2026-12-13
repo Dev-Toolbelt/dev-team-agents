@@ -1,4 +1,4 @@
-**Status:** In progress — implementation on branch `codex/github-project-sync`; approved 2026-12-12 by the user for local commits only. The plan commit landed on `main` before the isolated worktree was created.
+**Status:** Complete — implementation, scoped review, final Git safety verification, and the independently reproduced ignored-ancestor data-loss regression are fixed on branch `codex/github-project-sync`. The user approved local commits only on 2026-12-12, and the plan commit landed on `main` before the isolated worktree was created.
 
 ## Plan — Prepare a project's local Git state when connecting GitHub
 
@@ -24,15 +24,15 @@ The desktop app currently stores a project's GitHub `owner/repository` binding w
 Keep repository preparation in the CLI so the app remains a client of the public JSON contract. Step 1 records the exact state matrix and command contract in a new ADR and specification. For an already-bound folder, the CLI performs the safe equivalent of a clone through initialization, authenticated fetch, guarded checkout or fast-forward, and upstream setup. It reuses one Git hygiene helper with `bind` so a repository initialized after bind receives the managed `.gitignore` and local exclude blocks while preserving content outside those blocks. The project binding is persisted only after preparation succeeds. Retrying the same repository re-inspects the current state and resumes or returns an idempotent success.
 
 ### Steps
-| # | Action | Files / Areas Affected | Complexity | Par. |
-|---|---|---|---|---|
-| 1 | Record the approved plan, behavioral specification, and ADR covering the state matrix, authentication boundary, idempotency, conflicts, and additive contract | `docs/development/`, `docs/specs/`, ADR index | High | --- |
-| 2 | Implement the CLI preparation operation and the shared post-init bind hygiene helper | `scripts/lib/devteam/`, CLI parser and JSON contract | High | A |
-| 3 | Invoke preparation when the project GitHub repository is saved and present progress, success, and actionable conflicts in the app | `app/src/cli/`, `app/src/main/`, preload, shared API, renderer, translations | Medium | A |
-| 4 | Add CLI tests for the Git state matrix, private authentication, retries, upstreams, all-branch fetch, conflicts, and managed files | `tests/` | High | B |
-| 5 | Add app tests for the operation, IPC boundary, save flow, capability gate, progress, and error presentation | `app/test/` | Medium | B |
-| 6 | Update observable CLI and app documentation in English and Portuguese | `README.md`, `README.pt-BR.md`, `CLAUDE.md`, `CLAUDE-md/cli.md` | Low | --- |
-| 7 | Run the repository's scoped review, apply in-scope findings, and re-run required lints and scoped tests | Approved diff only | Medium | --- |
+| # | Status | Action | Files / Areas Affected | Complexity | Par. |
+|---|---|---|---|---|---|
+| 1 | Complete | Record the approved plan, behavioral specification, and ADR covering the state matrix, authentication boundary, idempotency, conflicts, and additive contract | `docs/development/`, `docs/specs/`, ADR index | High | --- |
+| 2 | Complete | Implement the CLI preparation operation and the shared post-init bind hygiene helper | `scripts/lib/devteam/`, CLI parser and JSON contract | High | A |
+| 3 | Complete | Invoke preparation when the project GitHub repository is saved and present progress, success, and actionable conflicts in the app | `app/src/cli/`, `app/src/main/`, preload, shared API, renderer, translations | Medium | A |
+| 4 | Complete | Add CLI tests for the Git state matrix, private authentication, retries, upstreams, all-branch fetch, conflicts, and managed files | `tests/` | High | B |
+| 5 | Complete | Add app tests for the operation, IPC boundary, save flow, capability gate, progress, and error presentation | `app/test/` | Medium | B |
+| 6 | Complete | Update observable CLI and app documentation in English and Portuguese | `README.md`, `README.pt-BR.md`, `CLAUDE.md`, `CLAUDE-md/cli.md` | Low | --- |
+| 7 | Complete | Run the repository's scoped review, apply in-scope findings, and re-run required lints and scoped tests | Approved diff only | Medium | --- |
 
 Complexity scale: Low = routine change | Medium = multiple touch points | High = architectural impact
 Par. column: steps sharing the same letter can run simultaneously after their dependencies are complete. `---` means the step waits for the preceding work.
@@ -67,16 +67,18 @@ Par. column: steps sharing the same letter can run simultaneously after their de
 - **Risk:** a bind created outside Git lacks repository-local exclusions. **Mitigation:** extract one bind hygiene helper and call it immediately after `git init`, preserving all content outside managed markers.
 - **Risk:** a token could leak through Git transport. **Mitigation:** use process-scoped authentication and scrub all command failures before they enter the JSON contract or logs.
 - **Risk:** a failed phase could leave Git partially configured. **Mitigation:** make every phase independently detectable and retryable for the same repository.
-- **Dependency:** the connected GitHub account must be able to read the selected repository; operations that need write permission verify it before mutation.
+- **Dependency:** the connected GitHub account must be able to read the selected repository. Push permission is not required.
 
 ### Definition of Done
-- [ ] A bound folder without `.git` is initialized and receives the complete managed ignore and local exclude blocks
-- [ ] Managed-only local files do not block bootstrap from a remote repository with history
-- [ ] All remote branches are fetched without pruning, the safe active branch is fast-forwarded, and unambiguous upstream tracking is configured
-- [ ] A private repository is prepared without persisting or exposing its token
-- [ ] Retrying the same repository after success or a partial run is idempotent and completes remaining safe work
-- [ ] A different `origin`, divergent history, unsafe remote-managed artifacts, dirty required update, or path collision leaves user data unchanged and returns an actionable conflict
-- [ ] No user file is committed, pushed, overwritten, removed, or silently untracked
-- [ ] Additive JSON, IPC, capability, translation, CLI, and renderer tests pass in the scoped test run
-- [ ] Any provider ask-rule change is implemented and tested across every provider in `ALL_PROVIDERS`
-- [ ] README and README.pt-BR remain synchronized, observable behavior is documented, and the scoped review closes with its findings table
+- [x] A bound folder without `.git` is initialized and receives the complete managed ignore and local exclude blocks
+- [x] Managed-only local files do not block bootstrap from a remote repository with history
+- [x] All remote branches are fetched without pruning, the safe active branch is fast-forwarded, and unambiguous upstream tracking is configured
+- [x] A private repository is prepared without persisting or exposing its token
+- [x] Retrying the same repository after success or a partial run is idempotent and completes remaining safe work
+- [x] A different `origin`, divergent history, unsafe remote-managed artifacts, dirty required update, or path collision leaves user data unchanged and returns an actionable conflict
+- [x] No user file is committed, pushed, overwritten, removed, or silently untracked
+- [x] Additive JSON, IPC, capability, translation, CLI, and renderer tests pass in the scoped test run
+- [x] The provider ask-rule change is implemented and tested across every provider in `ALL_PROVIDERS`
+- [x] README and README.pt-BR remain synchronized, observable behavior is documented, and the scoped review findings have been fixed
+- [x] Final verification confirms fresh fetched-ref selection, failure-safe `.gitignore` handling, ignored-file protection, and dirty-worktree behavior only when an incoming fast-forward is required
+- [x] Regression verification preserves ignored ancestor files and symlinks byte for byte, permits local-ahead and unmatched local branches, and safely reconciles incoming tracked `.gitignore` changes with the managed block
