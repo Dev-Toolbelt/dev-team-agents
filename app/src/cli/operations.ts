@@ -572,6 +572,16 @@ function dockerRefusalDetails(details: Readonly<Record<string, unknown>>): Reado
   return Object.fromEntries(DOCKER_REFUSAL_KEYS.filter((key) => key in details).map((key) => [key, details[key]]));
 }
 
+/** The GitHub preparation card can name a few safe collision paths, never arbitrary error details. */
+function integrationPrepareRefusalDetails(details: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const rawPaths = details['paths'];
+  if (!Array.isArray(rawPaths)) return {};
+  const paths = rawPaths
+    .filter((path): path is string => typeof path === 'string' && path.length > 0 && path.length <= 240 && Array.from(path).every((character) => character.charCodeAt(0) >= 0x20))
+    .slice(0, 5);
+  return paths.length > 0 ? { paths } : {};
+}
+
 const PROBLEM_KIND_BY_OUTCOME: Readonly<Record<'findings' | 'usage' | 'environment' | 'conflict', ProblemKind>> =
   Object.freeze({
     findings: 'findings',
@@ -629,6 +639,7 @@ export function toOperationResult<T>(result: CliResult, validate: (body: Record<
         ? { reason: result.document.details['reason'] }
         : {}),
       ...(result.document.details !== undefined && result.command.args[0] === 'docker' ? { details: dockerRefusalDetails(result.document.details) } : {}),
+      ...(result.document.details !== undefined && result.command.args.slice(0, 2).join(' ') === 'integration prepare' ? { details: integrationPrepareRefusalDetails(result.document.details) } : {}),
       exitCode: result.exitCode,
       command: result.command.display,
       durationMs: result.durationMs,

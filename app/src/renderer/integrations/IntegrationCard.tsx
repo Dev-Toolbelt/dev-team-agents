@@ -28,6 +28,42 @@ export type IntegrationMode = 'account' | 'project';
 type Saved = { readonly kind: 'settings' } | { readonly kind: 'project'; readonly count: number } | { readonly kind: 'prepared' } | { readonly kind: 'disconnected' };
 
 type Failure = Extract<OperationResult<never>, { ok: false }>;
+
+function preparationPaths(details: Failure['details']): readonly string[] {
+  const paths = details?.['paths'];
+  if (!Array.isArray(paths)) return [];
+  return paths
+    .filter((path): path is string => typeof path === 'string' && path.length > 0 && path.length <= 240 && Array.from(path).every((character) => character.charCodeAt(0) >= 0x20))
+    .slice(0, 5);
+}
+
+function PreparationProblem({ problem }: { problem: Failure }) {
+  const t = useT();
+  const paths = preparationPaths(problem.details);
+  const advice = problem.reason === 'dirty_worktree'
+    ? t('integrations.card.prepareConflictDirty')
+    : problem.reason === 'path_collision'
+      ? t('integrations.card.prepareConflictPath')
+      : problem.reason === 'diverged'
+        ? t('integrations.card.prepareConflictDiverged')
+        : problem.reason === 'origin_mismatch'
+          ? t('integrations.card.prepareConflictOrigin')
+          : null;
+  return (
+    <div className="space-y-2">
+      <Problem problem={problem} />
+      {advice !== null ? <p className="text-sm text-muted-foreground">{advice}</p> : null}
+      {paths.length > 0 ? (
+        <div className="text-sm text-muted-foreground">
+          <p>{t('integrations.card.prepareConflictPaths')}</p>
+          <ul className="list-inside list-disc font-mono text-xs">
+            {paths.map((path) => <li key={path}>{path}</li>)}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 /** A project save is a run of config writes; it stops at the first failure and says which keys landed. */
 interface WriteOutcome {
   readonly applied: readonly string[];
@@ -186,8 +222,14 @@ export function IntegrationCard({
   const retypeToken = isAccount && view.auth.has_token && !tokenTyped && (staleToken || bindingChanged);
   const needsToken = isAccount && !view.auth.has_token && !tokenTyped;
   const projectUnbound = !isAccount && view.project === null;
-  const canSave = dirtyCount > 0 && invalid === 0 && !needsToken && !retypeToken && !saveGate.withheld && !running && !projectUnbound;
-  const canPrepare = preparedField !== undefined && !prepareGate.withheld && !running && !projectUnbound;
+  const projectAccountUnavailable = !isAccount && (!view.connected || staleToken);
+  const projectAccountReason = projectAccountUnavailable
+    ? t(staleToken ? 'integrations.card.notConnectedStale' : 'integrations.card.notConnected', { title: view.title })
+    : null;
+  const canSave = dirtyCount > 0 && invalid === 0 && !needsToken && !retypeToken && !saveGate.withheld && (!hasPreparationChange || !projectAccountUnavailable) && !running && !projectUnbound;
+  const canPrepare = preparedField !== undefined && !prepareGate.withheld && !projectAccountUnavailable && !running && !projectUnbound;
+  const prepareWithheldReason = projectAccountReason ?? (prepareGate.withheld ? t('integrations.common.withheld', { reason: prepareGate.reason }) : null);
+  const partialPreparation = partial !== null && view.fields.some((field) => field.key === partial.key && field.prepare);
   const status =
     invalid > 0
       ? t(invalid === 1 ? 'integrations.common.statusInvalidOne' : 'integrations.common.statusInvalidMany', { count: invalid })
@@ -196,8 +238,8 @@ export function IntegrationCard({
         : retypeToken
           ? t('integrations.card.retypeToken')
           : dirtyCount > 0
-          ? t(dirtyCount === 1 ? 'integrations.common.unsavedOne' : 'integrations.common.unsavedMany', { count: dirtyCount })
-          : '';
+            ? t(dirtyCount === 1 ? 'integrations.common.unsavedOne' : 'integrations.common.unsavedMany', { count: dirtyCount })
+            : '';
 
   const lastSave = isAccount ? (connector.state.phase === 'done' ? connector.state.result : null) : null;
   const lastTestRun = tester.state.phase === 'done' ? tester.state.result : null;
@@ -454,7 +496,7 @@ export function IntegrationCard({
               disabled={running || projectUnbound}
               detected={isAccount ? undefined : view.detected[state.field.key]}
               loadOptions={isAccount ? undefined : (kind) => window.devteam.integrationResources(name, kind, projectId)}
-              loadDisabledReason={view.connected ? null : t('integrations.card.connectAccountFirst')}
+              loadDisabledReason={projectAccountUnavailable ? t('integrations.card.connectAccountFirst') : null}
               onDraft={(value) => {
                 setSaved(null);
                 setDrafts((previous) => ({ ...previous, [state.field.key]: value }));
@@ -483,15 +525,15 @@ export function IntegrationCard({
               <p className="text-sm">
                 <Slot text={t('integrations.common.partialUnsaved')} slots={{ key: <span className="font-medium">{partial.key}</span> }} />
               </p>
-              <Problem problem={partial.problem} />
+              {partialPreparation ? <PreparationProblem problem={partial.problem} /> : <Problem problem={partial.problem} />}
             </div>
           ) : null}
-          {preparer.state.phase === 'done' && !preparer.state.result.ok ? <Problem problem={preparer.state.result} /> : null}
+          {preparer.state.phase === 'done' && !preparer.state.result.ok ? <PreparationProblem problem={preparer.state.result} /> : null}
         </div>
         {!isAccount && preparedField !== undefined ? (
           <div className="flex items-center justify-end px-5 pb-3">
-            {prepareGate.withheld ? (
-              <Hint content={t('integrations.common.withheld', { reason: prepareGate.reason })}>
+            {prepareWithheldReason !== null ? (
+              <Hint content={prepareWithheldReason}>
                 <span className="inline-flex">
                   <Button variant="outline" size="sm" disabled>
                     {t('integrations.card.prepareProject')}
@@ -527,7 +569,7 @@ export function IntegrationCard({
           saving={saving}
           {...(hasPreparationChange ? { savingLabel: t('integrations.card.preparing') } : {})}
           canSave={canSave}
-          withheld={saveGate.withheld ? saveGate.reason : null}
+          withheld={projectAccountReason ?? (saveGate.withheld ? saveGate.reason : null)}
           onDiscard={discard}
           onSave={() => void save()}
         />
