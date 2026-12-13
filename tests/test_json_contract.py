@@ -833,7 +833,7 @@ class AppFacingKeySetContractTest(StoreTestCase):
         "integration.auth": {"kind", "label", "help", "has_token", "stale", "backend"},
         "integration.field": {
             "key", "scope", "type", "label", "help", "required", "default", "placeholder",
-            "options", "resource", "visible_when", "binds_token",
+            "options", "resource", "visible_when", "binds_token", "prepare",
         },
         "integration.status": {"state", "checked_at", "summary", "facts"},
         # `connect` may add a top-level `warning` (token in the insecure backend); the

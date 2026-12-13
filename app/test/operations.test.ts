@@ -23,8 +23,10 @@ import {
   secretValuesOf,
   asIntegrationList,
   asIntegrationTestReport,
+  asIntegrationPrepareReport,
   integrationConfigSet,
   integrationConfigUnset,
+  integrationPrepare,
   integrationConnect,
   integrationDisconnect,
   integrationList,
@@ -210,6 +212,7 @@ describe('what this slice is allowed to run', () => {
       'integration disconnect',
       'integration config set',
       'integration config unset',
+      'integration prepare',
       'integration test',
       // ADR-0024: the local credentials file's two writes; `cred local show` is read-only.
       'cred local init',
@@ -1168,13 +1171,15 @@ describe('the integration commands are admitted with the right shapes', () => {
     const flat = (list: readonly (readonly string[])[]) => list.map((c) => c.join(' '));
     expect(flat(READ_ONLY_COMMANDS)).toEqual(expect.arrayContaining(['integration list', 'integration show', 'integration resources']));
     expect(flat(GATED_COMMANDS)).toEqual(
-      expect.arrayContaining(['integration connect', 'integration disconnect', 'integration config set', 'integration config unset', 'integration test']),
+      expect.arrayContaining(['integration connect', 'integration disconnect', 'integration config set', 'integration config unset', 'integration prepare', 'integration test']),
     );
     expect(argvProblem(['integration', 'connect', 'github', '--field', 'a=b', '--field', 'c=d', '--path', '/p'])).toBeNull();
     expect(argvProblem(['integration', 'disconnect', 'github', '--keep-token'])).toBeNull();
     // A token is never an argument: there is no flag that could carry one, and disconnect takes no path.
     expect(argvProblem(['integration', 'connect', 'github', '--token', 'x'])).not.toBeNull();
     expect(argvProblem(['integration', 'disconnect', 'github', '--path', '/p'])).not.toBeNull();
+    expect(argvProblem(['integration', 'prepare', 'github', 'repository', 'acme/app', '--path', '/p'])).toBeNull();
+    expect(argvProblem(['integration', 'prepare', 'github', 'repository', 'acme/app'])).not.toBeNull();
   });
 });
 
@@ -1192,6 +1197,8 @@ describe('the integration operations refuse before spawning', () => {
       integrationConfigSet(NO_SPAWN_CONTEXT, '/p', 'github', 'key', ''),
       integrationConfigSet(NO_SPAWN_CONTEXT, '/p', 'github', 'key', 'a\nb'),
       integrationConfigUnset(NO_SPAWN_CONTEXT, '/p', 'github', '--all'),
+      integrationPrepare(NO_SPAWN_CONTEXT, '/p', 'github', 'bad-key', 'o/r'),
+      integrationPrepare(NO_SPAWN_CONTEXT, '/p', 'github', 'repository', '--flag'),
       integrationResources(NO_SPAWN_CONTEXT, '/p', 'github', 'Repos'),
       integrationResources(NO_SPAWN_CONTEXT, '/p', 'github', '--x'),
       integrationConnect(NO_SPAWN_CONTEXT, null, 'github', { 'bad key': 'v' }, null),
@@ -1207,6 +1214,17 @@ describe('the integration operations refuse before spawning', () => {
       expect(result.durationMs).toBe(0);
     }
     expect(INTEGRATION_NAME.test('github')).toBe(true);
+  });
+});
+
+describe('integration prepare reports', () => {
+  it('requires the integration and the complete preparation receipt', () => {
+    const parsed = asIntegrationPrepareReport({
+      integration: integrationRaw({ fields: [{ key: 'repository', scope: 'project', type: 'string', label: 'Repository', help: null, required: false, default: null, placeholder: null, options: [], resource: null, visible_when: null, binds_token: false, prepare: true }] }),
+      preparation: { repository: 'acme/app', default_branch: 'main', active_branch: 'main', phases: [{ id: 'fetch', status: 'done', message: 'Fetched' }] },
+    });
+    expect(typeof parsed).not.toBe('string');
+    expect(asIntegrationPrepareReport({ integration: integrationRaw(), preparation: { repository: 'acme/app', phases: [] } })).toContain('default_branch');
   });
 });
 

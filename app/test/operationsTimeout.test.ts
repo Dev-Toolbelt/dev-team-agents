@@ -21,6 +21,7 @@ import {
   listTools,
   INTEGRATION_NETWORK_TIMEOUT_MS,
   integrationConnect,
+  integrationPrepare,
   integrationResources,
   integrationTest,
   run,
@@ -66,6 +67,7 @@ const GATED_ARGV: Readonly<Record<string, readonly string[]>> = {
   'integration test': ['integration', 'test', 'github', '--path', '/p'],
   'integration config set': ['integration', 'config', 'set', 'github', 'repository', 'a/b', '--path', '/p'],
   'integration config unset': ['integration', 'config', 'unset', 'github', 'repository', '--path', '/p'],
+  'integration prepare': ['integration', 'prepare', 'github', 'repository', 'a/b', '--path', '/p'],
   'cred local init': ['cred', 'local', 'init', '--path', '/p'],
   'cred local patch': ['cred', 'local', 'patch', '--path', '/p', '--expect-hash', 'h'],
   'cred local secure': ['cred', 'local', 'secure', '--path', '/p', '--apply'],
@@ -124,11 +126,12 @@ describe('the tools install deadline (ADR-0060)', () => {
 });
 
 describe('integration network deadlines', () => {
-  it('gives connect and test the gated deadline, never the short read one', async () => {
+  it('gives connect, prepare and test the gated deadline, never the short read one', async () => {
     // Mutation: restoring the 30 s override would kill a write whose side effects already landed.
     await integrationConnect(CONTEXT, null, 'github', {}, null);
+    await integrationPrepare(CONTEXT, '/p', 'github', 'repository', 'a/b');
     await integrationTest(CONTEXT, null, 'github');
-    expect(invokeDevteam.mock.calls.map((call: { timeoutMs?: number }[]) => call[0]?.timeoutMs)).toEqual([GATED_TIMEOUT_MS, GATED_TIMEOUT_MS]);
+    expect(invokeDevteam.mock.calls.map((call: { timeoutMs?: number }[]) => call[0]?.timeoutMs)).toEqual([GATED_TIMEOUT_MS, GATED_TIMEOUT_MS, GATED_TIMEOUT_MS]);
   });
 
   it('keeps the short deadline for the read-only resources call', async () => {

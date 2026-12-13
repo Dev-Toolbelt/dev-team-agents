@@ -200,7 +200,7 @@ class ViewShapeTest(IntegrationTestCase):
         self.assertEqual(view["account"], {"api_url": "https://api.github.com"})
         self.assertEqual(view["project"], {})
         keys = {"key", "scope", "type", "label", "help", "required", "default", "placeholder",
-                "options", "resource", "visible_when", "binds_token"}
+                "options", "resource", "visible_when", "binds_token", "prepare"}
         for field in view["fields"]:
             self.assertEqual(set(field), keys)
         self.assertEqual(set(view["status"]), {"state", "checked_at", "summary", "facts"})

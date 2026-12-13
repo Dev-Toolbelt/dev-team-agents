@@ -597,6 +597,7 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
     integrationDisconnect: vi.fn(() => Promise.reject(new Error('integrationDisconnect is not stubbed'))),
     integrationConfigSet: vi.fn(() => Promise.reject(new Error('integrationConfigSet is not stubbed'))),
     integrationConfigUnset: vi.fn(() => Promise.reject(new Error('integrationConfigUnset is not stubbed'))),
+    integrationPrepare: vi.fn(() => Promise.reject(new Error('integrationPrepare is not stubbed'))),
     integrationResources: vi.fn(() => Promise.resolve(ok({ items: [], truncated: false }))),
     runPluginAction: vi.fn(() => Promise.resolve(ok(runResult()))),
     pickProjectPath: vi.fn(() => Promise.resolve({ picked: false as const })),

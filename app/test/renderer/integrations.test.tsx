@@ -27,7 +27,7 @@ const FIELDS: IntegrationField[] = [
   { key: 'api_url', scope: 'account', type: 'string', label: 'API URL', help: null, required: true, default: 'https://api.github.com', placeholder: null, options: [], resource: null, visible_when: null, binds_token: true },
   { key: 'deployment', scope: 'account', type: 'enum', label: 'Deployment', help: null, required: false, default: 'cloud', placeholder: null, options: [{ value: 'cloud', label: 'Cloud' }, { value: 'data_center', label: 'Data Center' }], resource: null, visible_when: null, binds_token: false },
   { key: 'email', scope: 'account', type: 'string', label: 'Email', help: null, required: true, default: null, placeholder: null, options: [], resource: null, visible_when: { key: 'deployment', equals: 'cloud' }, binds_token: false },
-  { key: 'repository', scope: 'project', type: 'string', label: 'Repository', help: null, required: false, default: null, placeholder: 'owner/name', options: [], resource: 'repos', visible_when: null, binds_token: false },
+  { key: 'repository', scope: 'project', type: 'string', label: 'Repository', help: null, required: false, default: null, placeholder: 'owner/name', options: [], resource: 'repos', visible_when: null, binds_token: false, prepare: false },
 ];
 
 function view(overrides: Partial<IntegrationView> = {}): IntegrationView {
@@ -385,6 +385,41 @@ describe('project mode', () => {
     expect(screen.getByText('Nothing selected')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(unset).toHaveBeenCalledWith('github', 'repository', 'proj-1');
+  });
+
+  it('prepares a declared GitHub repository on its initial save, keeps the view unchanged until success, and then permits sync again', async () => {
+    let release: (result: ReturnType<typeof ok>) => void = () => undefined;
+    const preparing = vi.fn(() => new Promise<ReturnType<typeof ok>>((resolve) => { release = resolve; }));
+    const preparable = view({ fields: FIELDS.map((field) => field.key === 'repository' ? { ...field, resource: null, prepare: true } : field), project: {} });
+    const { user } = await openProject({ integrationPrepare: preparing }, preparable);
+    await user.type(screen.getByLabelText('Repository'), 'acme/app');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(preparing).toHaveBeenCalledWith('github', 'repository', 'acme/app', 'proj-1');
+    expect(screen.getByRole('button', { name: 'Preparing…' })).toBeDisabled();
+    expect(screen.queryByText('Repository synchronized and ready to use.')).not.toBeInTheDocument();
+    release(ok({ integration: view({ fields: preparable.fields, project: { repository: 'acme/app' } }), preparation: { repository: 'acme/app', default_branch: 'main', active_branch: 'main', phases: [] } }));
+    expect(await screen.findByText('Repository synchronized and ready to use.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Sync repository' }));
+    expect(preparing).toHaveBeenCalledTimes(2);
+  });
+
+  it('withholds legacy GitHub repository descriptors that do not declare preparation capability', async () => {
+    const legacy = view({ fields: FIELDS.map((field) => field.key === 'repository' ? Object.fromEntries(Object.entries(field).filter(([key]) => key !== 'prepare')) as IntegrationField : field) });
+    await openProject({}, legacy);
+    expect(screen.getByRole('button', { name: 'Sync repository' })).toBeDisabled();
+  });
+
+  it('shows a safe conflict reason when synchronization fails', async () => {
+    const preparable = view({ fields: FIELDS.map((field) => field.key === 'repository' ? { ...field, prepare: true } : field) });
+    const { user } = await openProject({ integrationPrepare: vi.fn(() => Promise.resolve(fail('Repository already has uncommitted changes. Resolve the conflict and retry.'))) }, preparable);
+    await user.click(screen.getByRole('button', { name: 'Sync repository' }));
+    expect(await screen.findByText(/Resolve the conflict and retry/)).toBeInTheDocument();
+  });
+
+  it('withholds synchronization when an older CLI does not advertise the command', async () => {
+    const preparable = view({ fields: FIELDS.map((field) => field.key === 'repository' ? { ...field, prepare: true } : field) });
+    await openProject({}, preparable, withheldEnv('integration prepare'));
+    expect(screen.getByRole('button', { name: 'Sync repository' })).toBeDisabled();
   });
 
   it('says why the committed binding reads as empty when it cannot be parsed', async () => {

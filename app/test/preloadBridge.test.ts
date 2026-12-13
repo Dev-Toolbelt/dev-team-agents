@@ -68,6 +68,19 @@ describe('preload bridge — credentialsLocalPatch', () => {
   });
 });
 
+describe('preload bridge — integrationPrepare', () => {
+  it('forwards only the integration field and registered project id', async () => {
+    await exposed!.integrationPrepare?.('github', 'repository', 'acme/app', 'proj-1');
+    expect((invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS.integrationPrepare)).toEqual([
+      CHANNELS.integrationPrepare,
+      'github',
+      'repository',
+      'acme/app',
+      'proj-1',
+    ]);
+  });
+});
+
 describe('preload bridge — workflow request', () => {
   const request = (mode: WorkflowRequest['mode']): WorkflowRequest => ({
     workflow: 'static-site',

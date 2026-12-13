@@ -825,6 +825,7 @@ describe('buildInfo reports write actions honestly', () => {
         'integration config unset',
         'integration connect',
         'integration disconnect',
+        'integration prepare',
         'integration test',
         'migrate',
         'notifications ack',
@@ -886,6 +887,7 @@ describe('environment withholds every gated command when the declaration could n
           'integration config unset',
           'integration connect',
           'integration disconnect',
+          'integration prepare',
           'integration test',
           'migrate',
           'notifications ack',
@@ -1726,7 +1728,7 @@ describe('integrations are named operations with validated arguments', () => {
     expect(kept.data.integration.status.summary).toBe('stdin_bytes=0');
   });
 
-  it.skipIf(skipOnWindowsWithoutLauncher)('runs test, disconnect, config and resources by exact command', async () => {
+  it.skipIf(skipOnWindowsWithoutLauncher)('runs test, disconnect, config, prepare and resources by exact command', async () => {
     const { handlers, registerIpc, CHANNELS } = await loadIpc();
     await registerAgainstFake(registerIpc);
     const call = async (channel: string, ...args: unknown[]) =>
@@ -1739,6 +1741,9 @@ describe('integrations are named operations with validated arguments', () => {
     );
     expect((await call(CHANNELS.integrationConfigUnset, 'demo', 'repository', 'proj-1')).command).toContain(
       'integration config unset demo repository --path /repo/project-1 --json',
+    );
+    expect((await call(CHANNELS.integrationPrepare, 'demo', 'repository', 'o/r', 'proj-1')).command).toContain(
+      'integration prepare demo repository o/r --path /repo/project-1 --json',
     );
     expect((await call(CHANNELS.integrationResources, 'demo', 'repos', 'proj-1')).command).toContain(
       'integration resources demo repos --path /repo/project-1 --json',
@@ -1764,6 +1769,8 @@ describe('integrations are named operations with validated arguments', () => {
       [CHANNELS.integrationConfigSet, ['demo', 'bad-key', 'v', null]],
       [CHANNELS.integrationConfigSet, ['demo', 'key', '--flag', null]],
       [CHANNELS.integrationConfigUnset, ['demo', '--x', null]],
+      [CHANNELS.integrationPrepare, ['demo', 'repository', 5, 'proj-1']],
+      [CHANNELS.integrationPrepare, ['demo', 'bad-key', 'o/r', 'proj-1']],
       [CHANNELS.integrationResources, ['demo', 'Repos', null]],
       [CHANNELS.integrationResources, ['../demo', 'repos', null]],
     ];
@@ -1772,5 +1779,13 @@ describe('integrations are named operations with validated arguments', () => {
       expect(refused.ok, JSON.stringify([channel, args])).toBe(false);
       expect(refused.durationMs, JSON.stringify([channel, args])).toBe(0);
     }
+  });
+
+  it('refuses prepare without a registered project id instead of falling back to the app directory', async () => {
+    const { handlers, registerIpc, CHANNELS } = await loadIpc();
+    await registerAgainstFake(registerIpc);
+    const refused = (await handlers.get(CHANNELS.integrationPrepare)?.(TRUSTED, 'demo', 'repository', 'o/r', null)) as Failure;
+    expect(refused.ok).toBe(false);
+    expect(refused.durationMs).toBe(0);
   });
 });

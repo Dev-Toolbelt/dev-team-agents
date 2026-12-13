@@ -272,6 +272,7 @@ class IncompatibleDeclarationRefusesEveryMutatingCommandTest(ClientGateTestCase)
             ("integration", "test"): ("probe",),
             ("integration", "config", "set"): ("probe", "key", "value"),
             ("integration", "config", "unset"): ("probe", "key"),
+            ("integration", "prepare"): ("probe", "key", "value"),
             ("cred", "set"): ("probe-key", "--purpose", "gate probe"),
             ("cred", "unset"): ("probe-key",),
             ("cred", "local", "patch"): ("--expect-hash", "probe"),
