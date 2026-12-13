@@ -295,6 +295,39 @@ export const FIELDS: readonly Field[] = [
     dependsOn: { key: 'worktree_active', note: 'preferences.note.worktreesOn' },
     control: { type: 'switch' },
   },
+  {
+    key: 'sprint_execution_strategy',
+    group: 'worktrees',
+    label: 'preferences.field.sprint_execution_strategy.label',
+    help: 'preferences.field.sprint_execution_strategy.help',
+    control: {
+      type: 'cards',
+      options: [
+        { value: 'worktree', label: 'preferences.option.sprintStrategy.worktree.label', description: 'preferences.option.sprintStrategy.worktree.description' },
+        { value: 'native-forks', label: 'preferences.option.sprintStrategy.nativeForks.label', description: 'preferences.option.sprintStrategy.nativeForks.description' },
+      ],
+    },
+  },
+  {
+    key: 'sprint_max_parallel',
+    group: 'worktrees',
+    label: 'preferences.field.sprint_max_parallel.label',
+    help: 'preferences.field.sprint_max_parallel.help',
+    control: { type: 'integer', ...integerRange('sprint_max_parallel'), unit: 'preferences.unit.sprints' },
+  },
+  {
+    key: 'sprint_progress_mode',
+    group: 'worktrees',
+    label: 'preferences.field.sprint_progress_mode.label',
+    help: 'preferences.field.sprint_progress_mode.help',
+    control: {
+      type: 'cards',
+      options: [
+        { value: 'quiet', label: 'preferences.option.sprintProgress.quiet.label', description: 'preferences.option.sprintProgress.quiet.description' },
+        { value: 'verbose', label: 'preferences.option.sprintProgress.verbose.label', description: 'preferences.option.sprintProgress.verbose.description' },
+      ],
+    },
+  },
   // Notifications
   {
     key: 'suppress_notifications',

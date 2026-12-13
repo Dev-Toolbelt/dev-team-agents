@@ -92,6 +92,24 @@ Checked 2026-12-05. The gate reads the live tool list on each run, so a stale ro
 
 ---
 
+## Native sprint conversations
+
+The sprint graph and durable orchestration contracts are shared. The native-fork strategy additionally
+requires a host that exposes conversation creation, metadata, messaging and waiting tools; Codex
+Desktop can expose these while Codex CLI does not necessarily do so. Commands discover capabilities
+before offering the strategy. A subagent or a linked worktree is not reported as a native fork.
+
+Native identity is established through provider events and native conversation metadata, never from
+an agent-authored parent/session ID. A queued fork is reconciled before another is created. Worktree
+bootstrap checks the actual checkout because native forks can start detached from a branch.
+The orchestration's bounded consent admits only its registered children; ordinary Autopilot runs
+retain their existing session ownership and base-branch restrictions.
+
+Sidebar grouping and named conversations use host tools when available. Native task lists are
+projections of the durable state: a surface with only one active task cannot accurately display
+several concurrent sprint rows. Quiet mode changes chat output, not monitoring or quality gates.
+The canonical procedure is [sprint-orchestration](../skills/shared/sprint-orchestration/SKILL.md).
+
 ## How the port works — single source, plural adapters
 
 ```

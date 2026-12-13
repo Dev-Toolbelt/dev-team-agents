@@ -69,6 +69,9 @@ scripts/lib/preferences-defaults.json
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
+  "sprint_execution_strategy": "worktree",
+  "sprint_max_parallel": 3,
+  "sprint_progress_mode": "quiet",
   "qa_browser": null,
   "review_gate_mode": "auto",
   "ci_cd_detected": null,
@@ -104,6 +107,9 @@ scripts/lib/preferences-defaults.json
 | `auto_learn_before_commit` | `true` | bool | Silently run `/devteam:learn` before every `/devteam:commit`, no approval asked (`false` = skip by default) |
 | `worktree_path` | `".worktrees"` | string | Root directory where worktrees are created |
 | `worktree_docker_isolate` | `true` | bool | Whether Docker Compose should be isolated per worktree |
+| `sprint_execution_strategy` | `"worktree"` | string | Default environment for an explicitly orchestrated sprint chain: `worktree` or `native-forks` |
+| `sprint_max_parallel` | `3` | number | Maximum ready, non-conflicting sprints that native orchestration may run at once (`1`–`16`) |
+| `sprint_progress_mode` | `"quiet"` | string | Whether native orchestration keeps routine progress quiet or reports it verbosely in root chat |
 | `qa_browser` | `null` | string or null | Preferred browser when the in-app browser is unavailable — QA browser testing and the visual check after UI work |
 | `review_gate_mode` | `"auto"` | string | What happens when work that changed code finishes: `ask` shows the review chooser, `auto` also makes `/devteam:sprint` apply task findings without asking and runs the recommended review without asking, `skip` goes straight to the commit/PR hand-off |
 | `ci_cd_detected` | `null` | bool or null | Cached CI/CD detection state |
@@ -127,6 +133,18 @@ Worktree behavior is driven primarily by five preferences:
 | `auto_learn_before_commit` | `true` | Run `/devteam:learn` silently before each commit — its docs are committed with the work; `false` skips it by default |
 | `worktree_path` | `".worktrees"` | Choose where generated worktrees live |
 | `worktree_docker_isolate` | `true` | Namespace Docker Compose resources per worktree when Docker is in use |
+
+### Sprint orchestration
+
+| Key | Default | Effect |
+|-----|---------|--------|
+| `sprint_execution_strategy` | `"worktree"` | Keep the provider-neutral worktree flow, or request native Codex conversation forks when an explicitly orchestrated run and the host both support them |
+| `sprint_max_parallel` | `3` | Cap concurrently running ready sprints; real host and resource capacity may lower it |
+| `sprint_progress_mode` | `"quiet"` | Keep routine progress in native views, or use `"verbose"` to also show routine root-chat updates |
+
+These values are never execution authority. A user must still explicitly start an orchestration and
+choose its scoped authorization. They do not arm Autopilot, admit a child conversation, approve a
+merge, push, PR or deployment.
 
 ### Context delivery
 

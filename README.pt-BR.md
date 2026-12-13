@@ -161,10 +161,12 @@ Os dois instalam só para o seu usuário, colocam o `devteam` no PATH e instalam
 | Pesquisar as sessões, turnos e a árvore de agentes de um projeto como um único grafo, incluindo tokens, custo estimado pela tabela pública e disposições explícitas de review quando registradas (o Canvas do app lê o mesmo) | `devteam tasks graph --project <id>` |
 | Ver quais tarefas da sprint estão prontas, bloqueadas ou com claim, e as ondas que as dependências implicam | `devteam backlog ready` |
 | Verificar o grafo de dependências de um arquivo de sprint (ciclos, ids desconhecidos, ondas fora de ordem) | `devteam backlog lint` |
+| Consultar dependências e conflitos de execução entre sprints, incluindo pré-requisitos externos | `devteam backlog graph [<escopo>] --json` |
 | Ver custo e confiabilidade por agente e comando, ou os agregados do dashboard de um projeto; combine `--trend-from AAAA-MM-DD` e `--trend-to AAAA-MM-DD` para um período inclusivo em UTC no gráfico | `devteam insights report` · `devteam insights report --project <id>` |
 | Ver quais stacks Docker pertencem a cada checkout, subir ou derrubar uma stack (inclusive de worktree), parar as stacks deste checkout e remover stacks órfãs de worktree (prévia primeiro) | `devteam docker status` · `devteam docker up` (prévia; adicione `--apply` para subir, e `--stream` para ver a saída do Compose enquanto roda) · `devteam docker down` (`--stream` também) · `devteam docker stop` · `devteam docker clean --orphans` (prévia; adicione `--apply` para remover; `/devteam:down orphans` roda a mesma prévia) |
 | Ler worktrees, branches, pull requests, alterações em stage e sem stage e o log de commits de um checkout (somente leitura) | `devteam git worktrees` · `devteam git status` · `devteam git branches` · `devteam git log` · `devteam git prs` (cada um aceita `--path`; adicione `--json` para o contrato do app) |
 | Iniciar, retomar, parar e revisar uma execução do autopilot, e ler seu relatório da manhã e o log de decisões (`--json` para o contrato do app) | `devteam autopilot` (`start`, `resume`, `status`, `report`, `list`, `show`, `resolve`; os demais são do agente e dos hooks) |
+| Consultar uma orquestração de sprints por dependências e suas evidências de fork, execução, revisão e integração | `devteam sprint-run status <id> --json` |
 | Criar um projeto de site de cliente e rodar suas etapas sem supervisão: repositório, briefing, guia de SEO, mapa de conteúdo, kit de logomarca, design system, imagem de compartilhamento social, layouts, aprovação do cliente, protótipo, plano de implementação (o **New project** do app faz o mesmo) | `devteam workflow run static-site [--option cms=nuvicms]`, depois `devteam workflow answer approval --choice <id>` e `run --resume` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Comparar o diff da branch com os ADRs e regras de reuso da base antes de um PR (`--base <ref>`, `--json`) | `devteam check` |
 | Listar regras candidatas a partir de correções antigas e threads de review resolvidas em PRs (nada é escrito) | `devteam mine sessions` · `devteam mine reviews` |
@@ -319,6 +321,16 @@ Os comandos de implementação também recebem uma tarefa de sprint (`/devteam:b
 Os detalhes de tier de modelo, renderização por provedor e orquestração específica do Codex agora ficam em [Arquitetura do Harness](docs/harness.pt-BR.md).
 
 ---
+
+### Executar uma cadeia de dependências de sprints
+
+Esse fluxo exige a entrega comprovada dos hooks nativos e registros confiáveis de consentimento e identidade. O [teste nativo](docs/development/sprint-fork-native-smoke.md) confirmou o isolamento dos forks, mas não observou os hooks locais necessários na interface Desktop testada; a execução permanece bloqueada nela até essas capacidades serem verificadas.
+
+No Codex Desktop, `$devteam-sprint <escopo> --all --orchestrate` executa um escopo aprovado usando forks nativos de conversa. A sessão principal verifica o grafo de sprints e as ferramentas do ambiente, depois coleta uma autorização limitada para a execução. Cada filha recebe branch, worktree e execução própria do Autopilot, restrita a trabalho local; uma preferência ou um prompt copiado não a autoriza.
+
+A principal integra cada sprint revisada quando a integração local foi autorizada e inicia as sprints liberadas sem esperar trabalhos independentes. `Depends on sprints` registra os pré-requisitos; `Conflicts with` registra trabalhos que não podem executar juntos. Uma tarefa marcada como concluída não comprova a integração da sprint. Push, PR e deploy têm permissões separadas.
+
+As conversas recebem o nome da sprint e ficam agrupadas na barra lateral. O modo silencioso atualiza o progresso nativo e usa o chat para decisões, falhas que exigem ação e conclusão. A apresentação do plano varia conforme a interface do Codex; o estado detalhado permanece em `devteam sprint-run status`. Uma capacidade nativa ausente é informada antes da escolha de uma alternativa. A execução existente com worktrees e subagentes continua disponível em todos os provedores.
 
 ## Agentes
 

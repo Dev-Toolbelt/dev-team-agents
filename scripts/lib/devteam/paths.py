@@ -761,6 +761,9 @@ MACHINE_LOCAL_RECORDS = (
     # about this host (a session id, a worktree path, a deadline), and the log is written only by
     # the CLI; no committed Markdown copy of it exists.
     "autopilot-runs",
+    # Native sprint-fork orchestration records: parent/child session ids, absolute
+    # worktree paths and live integration receipts describe this machine only.
+    "sprint-orchestrations",
     # The index of every workflow or tool run on THIS machine (ADR-0094): append-only JSON Lines at
     # `data/machines/<machine-id>/run-history.jsonl`, one `start` and one `end` line per run. A run
     # is a fact about this host (a folder path, a provider, a project id), so nothing here is portable.

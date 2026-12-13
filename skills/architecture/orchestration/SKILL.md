@@ -280,6 +280,9 @@ scheduled when none was.
 
 ### 6. Periodic status table
 
+For a verified native fork run, follow `skills/shared/sprint-orchestration/SKILL.md` § Quiet root
+and native live state; it replaces this table, while the liveness checks still apply.
+
 While background sub-agents are working, load `skills/shared/work-feedback/SKILL.md` and follow it
 for the check-in cadence and table format — gated entirely by `credentials.local.json`
 (`work_feedback_active`, `work_feedback_interval_minutes`). Do not restate its gate check, loop

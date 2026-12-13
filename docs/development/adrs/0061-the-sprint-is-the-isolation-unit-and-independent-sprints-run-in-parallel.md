@@ -59,3 +59,18 @@ second, renewed per round.
 | Run a wave's tasks in parallel inside the sprint worktree | Agents sharing one working tree collide on files, test runs and infra |
 | Let each sprint advance independently, without rounds | Gate questions from several sprints interleave, and claims renew from many places at once |
 | Derive sprint parallelism from task dependencies only | Dependencies do not show shared files or schema; the planner has to declare the group |
+
+## Native fork mode amendment — 2026-12-12
+
+The optional native-fork route retains one isolated checkout per sprint and replaces synchronized
+rounds with a continuously recomputed dependency frontier. A reviewed integration releases its
+successors without waiting for unrelated siblings. The root owns scheduling and base integration;
+children own local sprint execution. One bounded root choice authorizes child admissions, so
+independent child progress does not require interleaved mode questions.
+
+New planning uses explicit `Depends on sprints` and `Conflicts with` metadata; `Runs with` is a
+derived compatibility view. Missing legacy metadata remains unknown and is not silently treated
+as independence. Existing single-session execution remains available. Native hooks and verified
+child identity are required; unavailable capabilities produce an explicit fallback decision.
+See the [canonical flow](../../../skills/shared/sprint-orchestration/SKILL.md) and
+[sprint contract](../../specs/sprint-orchestration-contract.md).

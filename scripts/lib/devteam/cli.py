@@ -23,6 +23,7 @@ from . import detect
 from . import machine as machine_module
 from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
 from . import secrets as secrets_module
+from . import sprint_orchestration, sprint_consent
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
 from .output import Emitter
@@ -1149,6 +1150,145 @@ def cmd_backlog_prime(args, emitter):
     if result is None:
         return {"active": False, "sprints": [], "claims": []}, ""
     return dict(result, active=True), backlog.prime_text(result)
+
+
+def cmd_backlog_graph(args, emitter):
+    result = backlog.sprint_graph(_backlog_root(args), args.scope)
+    return result, "{} sprint(s), {} error(s)".format(len(result.get("nodes", ())), len(result.get("errors", ())))
+
+
+def _sprint_run_root(args):
+    return project.resolve_root(args.path)
+
+
+def cmd_sprint_run_manifest(args, emitter):
+    root = _sprint_run_root(args)
+    graph_data = backlog.sprint_graph(root, args.scope)
+    if graph_data.get("errors"):
+        raise ConflictError("the sprint graph has errors and cannot be authorized", details={"graph": graph_data})
+    manifest = sprint_consent.prepare_parent_manifest(
+        root, scope=args.scope or "all",
+        graph_revision=graph_data.get("approval_revision", graph_data.get("revision")),
+        base_branch=args.base, base_head=sprint_orchestration._base_head(root, args.base),
+        max_parallel=args.max_parallel, budget_hours=args.budget_hours,
+    )
+    if manifest is None:
+        raise UsageError("invalid sprint orchestration manifest")
+    return manifest, manifest["chooser_text"]
+
+
+def _sprint_claim(root, action, run, *fields):
+    fingerprint = sprint_orchestration.parent_fingerprint(action, root, run_id=run, fields=fields)
+    if sprint_consent.consume_parent_claim(root, action, fingerprint) is None:
+        raise ConflictError("no fresh trusted parent claim matches this command")
+
+
+def cmd_sprint_run_prepare(args, emitter):
+    root = _sprint_run_root(args)
+    graph_data = backlog.sprint_graph(root, args.scope)
+    fingerprint = sprint_orchestration.parent_fingerprint("prepare", root, args.scope, args.base, args.max_parallel, args.integration_mode)
+    grant = sprint_consent.consume_parent_claim(root, "prepare", fingerprint)
+    if grant is None:
+        raise ConflictError("no fresh trusted parent orchestration claim matches this command")
+    result = None
+    try:
+        manifest = grant.get("manifest") if isinstance(grant, dict) else None
+        if (not isinstance(manifest, dict) or manifest.get("scope") != (args.scope or "all")
+                or manifest.get("graph_revision") != graph_data.get("approval_revision", graph_data.get("revision"))
+                or manifest.get("base_branch") != args.base
+                or manifest.get("base_head") != sprint_orchestration._base_head(root, args.base)
+                or manifest.get("max_parallel") != args.max_parallel):
+            raise ConflictError("the approved orchestration manifest does not match the current graph or command")
+        result = sprint_orchestration.find_by_grant(root, grant["grant_id"])
+        if result is None:
+            result = sprint_orchestration.create(
+                root, parent_session=grant["parent_session_id"], base_branch=manifest["base_branch"], graph=graph_data,
+                grant_id=grant["grant_id"], integration_mode=("merge-locally-after-quality-gate" if grant["integration_mode"] == "merge-after-gates" else "ask-before-each-merge"), max_parallel=manifest["max_parallel"],
+            )
+    except (DevteamError, OSError, ValueError, TypeError, KeyError):
+        if result is None:
+            sprint_consent.release_parent_reservation(root, grant["grant_id"])
+        raise
+    if not sprint_consent.bind_orchestration(root, grant["grant_id"], result["id"]):
+        raise ConflictError("the consumed orchestration grant could not be bound to its record")
+    return result, sprint_orchestration.status_text(result)
+
+
+def cmd_sprint_run_status(args, emitter):
+    result = sprint_orchestration.get(_sprint_run_root(args), args.run)
+    return result, sprint_orchestration.status_text(result)
+
+
+def cmd_sprint_run_ready(args, emitter):
+    result = sprint_orchestration.ready(_sprint_run_root(args), args.run)
+    return result, "ready: {}".format(", ".join(result["ready"]) or "none")
+
+
+def cmd_sprint_run_intent(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "intent", args.run, args.sprint, args.kind, args.key)
+    result = sprint_orchestration.intent(root, args.run, args.sprint, args.kind, args.key)
+    return result, "{} intent recorded for {}".format(args.kind, args.sprint)
+
+
+def cmd_sprint_run_attach(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "attach", args.run, args.sprint, args.key)
+    result = sprint_orchestration.attach_captured_fork(root, args.run, args.sprint, args.key)
+    return result, "attached captured native fork for {}".format(args.sprint)
+
+
+def cmd_sprint_run_admit(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "admit", args.run, args.sprint)
+    result = sprint_orchestration.authorize_captured_child(root, args.run, args.sprint)
+    return result, "authorized captured child for {}".format(args.sprint)
+
+
+def cmd_sprint_run_record_run(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "record-run", args.run, args.sprint, args.admission, args.child_run)
+    result = sprint_orchestration.record_run(root, args.run, args.sprint, args.admission, args.child_run)
+    return result, "recorded {}".format(args.child_run)
+
+
+def cmd_sprint_run_review(args, emitter):
+    root = _sprint_run_root(args)
+    _sprint_claim(root, "review", args.run, args.sprint, args.head, "passed" if args.passed else "failed", *args.evidence)
+    result = sprint_orchestration.quality(
+        root, args.run, args.sprint, args.head, args.passed, evidence=args.evidence,
+    )
+    return result, "quality {} for {}".format("passed" if args.passed else "failed", args.sprint)
+
+
+def cmd_sprint_run_integrate(args, emitter):
+    root = _sprint_run_root(args)
+    record = sprint_orchestration.get(root, args.run)
+    state = record.get("sprints", {}).get(args.sprint)
+    if state is None:
+        raise UsageError("unknown sprint {}".format(args.sprint))
+    fingerprint = sprint_orchestration.parent_fingerprint(
+        "integrate", root, None, record["base"]["branch"], None, None,
+        run_id=args.run, sprint=args.sprint, operation_key=args.key, reviewed_head=state.get("reviewed_head"),
+    )
+    if sprint_consent.consume_parent_claim(root, "integrate", fingerprint) is None:
+        raise ConflictError("no fresh trusted parent integration claim matches this command")
+    result = sprint_orchestration.integrate(root, args.run, args.sprint, args.key, integration_authorized=True)
+    return result, "integrated {}".format(args.sprint)
+
+
+def cmd_sprint_run_cancel(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "cancel", args.run, args.sprint or "all")
+    result = sprint_orchestration.cancel(root, args.run, args.sprint)
+    return result, "cancelled {}{}".format(args.run, " / " + args.sprint if args.sprint else "")
+
+
+def cmd_sprint_run_wait(args, emitter):
+    result = sprint_orchestration.wait(_sprint_run_root(args), args.run)
+    return result, "ready: {}; active: {}".format(
+        ", ".join(result["ready"]) or "none", ", ".join(result["active"]) or "none")
+
+
+def cmd_sprint_run_finish(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "finish", args.run, "finish")
+    result = sprint_orchestration.finish(root, args.run)
+    return result, "finished {}".format(args.run)
 
 
 def cmd_insights_report(args, emitter):
@@ -2996,6 +3136,70 @@ def build_parser():
     backlog_prime = leaf(backlog_parser, "prime", help="hook-facing: a short block of the active sprint work, empty when idle")
     backlog_prime.add_argument("--path", help="the project (default: the current directory)")
     backlog_prime.set_defaults(func=cmd_backlog_prime)
+    backlog_graph = leaf(backlog_parser, "graph", help="emit the validated sprint dependency graph and approval revision")
+    backlog_graph.add_argument("scope", nargs="?", help="a scope slug (default: every sprint)")
+    backlog_graph.add_argument("--path", help="the project or worktree (default: the current directory)")
+    backlog_graph.set_defaults(func=cmd_backlog_graph)
+    sprint_run = leaf(
+        sub, "sprint-run", allow_abbrev=False,
+        help="machine-local scheduler record for an approved dependency-driven sprint run",
+    ).add_subparsers(dest="sprint_run_cmd")
+
+    def sprint_leaf(name, **kwargs):
+        return leaf(sprint_run, name, allow_abbrev=False, **kwargs)
+
+    def sprint_path(parser):
+        parser.add_argument("--path", help="the project or worktree (default: the current directory)")
+
+    sr_manifest = sprint_leaf("manifest", help="prepare the immutable execution summary shown in the consent chooser")
+    sprint_path(sr_manifest)
+    sr_manifest.add_argument("--scope", help="the backlog scope (default: every sprint)")
+    sr_manifest.add_argument("--base", required=True, help="the selected local base branch")
+    sr_manifest.add_argument("--max-parallel", type=int, default=3)
+    sr_manifest.add_argument("--budget-hours", type=float, default=8)
+    sr_manifest.set_defaults(func=cmd_sprint_run_manifest)
+    sr_prepare = sprint_leaf("prepare", help="create one bounded orchestration record from a validated sprint graph")
+    sprint_path(sr_prepare)
+    sr_prepare.add_argument("--scope", help="the backlog scope (default: every sprint)")
+    sr_prepare.add_argument("--base", required=True, help="the selected local base branch")
+    sr_prepare.add_argument("--max-parallel", type=int, default=3)
+    sr_prepare.add_argument("--integration-mode", choices=("ask-before-each-merge", "merge-locally-after-quality-gate"), default="ask-before-each-merge")
+    sr_prepare.set_defaults(func=cmd_sprint_run_prepare)
+    sr_status = sprint_leaf("status", help="show one orchestration record")
+    sprint_path(sr_status); sr_status.add_argument("run"); sr_status.set_defaults(func=cmd_sprint_run_status)
+    sr_ready = sprint_leaf("ready", help="compute the current dependency and conflict frontier")
+    sprint_path(sr_ready); sr_ready.add_argument("run"); sr_ready.set_defaults(func=cmd_sprint_run_ready)
+    sr_intent = sprint_leaf("intent", help="record an idempotent native fork, run or merge intent")
+    sprint_path(sr_intent); sr_intent.add_argument("run"); sr_intent.add_argument("sprint")
+    sr_intent.add_argument("--kind", required=True, choices=("fork", "start", "merge")); sr_intent.add_argument("--key", required=True)
+    sr_intent.set_defaults(func=cmd_sprint_run_intent)
+    sr_attach = sprint_leaf("attach", help="attach only a hook-verified native fork result")
+    sprint_path(sr_attach); sr_attach.add_argument("run"); sr_attach.add_argument("sprint")
+    sr_attach.add_argument("--key", required=True)
+    sr_attach.set_defaults(func=cmd_sprint_run_attach)
+    sr_admit = sprint_leaf("admit", help="derive child checkout identity from trusted native capture")
+    sprint_path(sr_admit); sr_admit.add_argument("run"); sr_admit.add_argument("sprint")
+    sr_admit.set_defaults(func=cmd_sprint_run_admit)
+    sr_record = sprint_leaf("record-run", help="record the child autopilot run for an admitted sprint")
+    sprint_path(sr_record); sr_record.add_argument("run"); sr_record.add_argument("sprint")
+    sr_record.add_argument("--admission", required=True); sr_record.add_argument("--child-run", required=True)
+    sr_record.set_defaults(func=cmd_sprint_run_record_run)
+    sr_review = sprint_leaf("review", help="record exact reviewed head and quality evidence")
+    sprint_path(sr_review); sr_review.add_argument("run"); sr_review.add_argument("sprint")
+    sr_review.add_argument("--head", required=True); sr_review.add_argument("--passed", action="store_true")
+    sr_review.add_argument("--evidence", action="append", default=[])
+    sr_review.set_defaults(func=cmd_sprint_run_review)
+    sr_integrate = sprint_leaf("integrate", help="acknowledge a verified local integration result")
+    sprint_path(sr_integrate); sr_integrate.add_argument("run"); sr_integrate.add_argument("sprint")
+    sr_integrate.add_argument("--key", required=True)
+    sr_integrate.set_defaults(func=cmd_sprint_run_integrate)
+    sr_cancel = sprint_leaf("cancel", help="revoke unused orchestration work and preserve existing changes")
+    sprint_path(sr_cancel); sr_cancel.add_argument("run"); sr_cancel.add_argument("--sprint")
+    sr_cancel.set_defaults(func=cmd_sprint_run_cancel)
+    sr_wait = sprint_leaf("wait", help="return one bounded continuation signal without polling")
+    sprint_path(sr_wait); sr_wait.add_argument("run"); sr_wait.set_defaults(func=cmd_sprint_run_wait)
+    sr_finish = sprint_leaf("finish", help="mark a settled orchestration finished")
+    sprint_path(sr_finish); sr_finish.add_argument("run"); sr_finish.set_defaults(func=cmd_sprint_run_finish)
     insights_parser = leaf(
         sub, "insights", help="optimization loop: metrics and suggestions from execution traces (never applied)"
     ).add_subparsers(dest="insights_cmd")

@@ -105,7 +105,8 @@ import unicodedata
 # `python3 -I` drops the script's directory; the CLI package sits beside this file.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from devteam import autopilot  # noqa: E402
+from devteam import autopilot, sprint_consent, sprint_orchestration  # noqa: E402
+from devteam.errors import DevteamError  # noqa: E402
 from devteam.shellwords import shell_words as _shell_words  # noqa: E402
 
 LOG = "[DEVTEAM:AUTOPILOT] Logged as {id}. "
@@ -236,6 +237,11 @@ _PY_LINE = re.compile(r"(?<![\w-])(?:python[0-9.]*|pypy[0-9.]*)(?![\w-])|runpy|i
 #: ``endswith('_arm')`` match, ``charming``, ``alarm``, ``warm`` and ``stopwatch`` do not. ``from_hook`` is here
 #: so ``defer_from_hook`` is caught on a line that does not name autopilot.
 _PY_VERB = re.compile(r"(?<![^\W\d_])(?:arm|pause|prime|stop|from_hook)(?![^\W\d_])", re.I)
+_SPRINT_CONSENT_MUTATOR = re.compile(
+    r"(?:capture_parent_consent|capture_integration_consent|claim_parent_action|consume_parent_claim|"
+    r"bind_orchestration|release_parent_reservation|revoke_orchestration|finish_orchestration|"
+    r"prepare_fork_intent|set_expected_checkout|capture_native_event|authorize_child_checkout|"
+    r"claim_child_start|validate_child_arming_locked|mark_child_started_locked)", re.I)
 #: Anything that can write a file, matched as a word (or a call) anywhere in the line.
 _WRITE_INDICATORS = re.compile(
     r">|(?<![\w.-])(?:tee|cp|mv|ln|install|rsync|dd|touch|truncate|mkdir|rm|unlink|chmod|chown|shutil|os|"
@@ -555,6 +561,8 @@ def _executes_hook_only(command):
     if runs_python:
         if re.search(r"autopilot_guard", text, re.I):
             return "the autopilot guard script"
+        if re.search(r"(?:devteam[./])?sprint_consent", text, re.I) and _SPRINT_CONSENT_MUTATOR.search(text):
+            return "a hook/CLI-only devteam.sprint_consent entry point run by python"
         if _PY_MARKERS.search(text) and _PY_VERBS.search(text):
             return "a hook-only devteam.autopilot entry point run by python"
     return None
@@ -565,23 +573,29 @@ _BRACE_NAMES = re.compile(r"autopilot-[^\s/]*\{|\{[^}\s]*autopilot-")
 #: ``autopilot-`` that a built or globbed name can finish (``'autopilot-'+'runs'``, ``autopilot-$D``, ``${d}runs``,
 #: ``autopilot-r*``): not followed by a character that continues a plain name such as ``autopilot-demo``.
 _BUILT_NAMES = re.compile(r"autopilot-(?!\w)|autopilot-r(?:u(?:n)?)?(?!\w)")
+_SPRINT_BRACE_NAMES = re.compile(r"sprint-orchestration[^\s/]*\{|\{[^}\s]*sprint-orchestration")
+_SPRINT_BUILT_NAMES = re.compile(r"sprint-orchestration(?:s)?(?:[+${}*?\[]|$)")
 
 
 #: ``autopilot-run``/``autopilot-runs`` as a whole path component (or one a quote, backslash or glob still finishes),
 #: not the start or the middle of a longer name such as ``0095-autopilot-runs-are-isolated.md``.
 _RECORDS_WORD = re.compile(r"(?<![\w.-])autopilot-runs?(?![\w.-])")
 _RECORDS_DIR = re.compile(r"(?<![\w.-])autopilot-runs(?![\w.-])")
+_SPRINT_RECORDS_WORD = re.compile(r"(?<![\w.-])sprint-orchestrations(?![\w.-])")
+_SPRINT_RECORDS_DIR = re.compile(r"(?<![\w.-])sprint-orchestrations(?![\w.-])")
 
 
 def _names_records(word):
-    """Whether a path or a glob of one can reach the ``autopilot-runs`` directory."""
+    """Whether a path or a glob can reach a hook/CLI-owned run-record directory."""
     lowered = word.lower()
-    if _RECORDS_WORD.search(lowered) or _BRACE_NAMES.search(lowered) or _BUILT_NAMES.search(lowered):
+    if (_RECORDS_WORD.search(lowered) or _BRACE_NAMES.search(lowered) or _BUILT_NAMES.search(lowered)
+            or _SPRINT_RECORDS_WORD.search(lowered) or _SPRINT_BRACE_NAMES.search(lowered)
+            or _SPRINT_BUILT_NAMES.search(lowered)):
         return True
     for part in re.split(r"[\s/=]", lowered):
-        if part and any(c in part for c in "*?[") and fnmatch.fnmatchcase("autopilot-runs", part) \
-                and len(re.sub(r"[*?\[\]!]", "", part)) >= 3:
-            return True
+        if part and any(c in part for c in "*?[") and len(re.sub(r"[*?\[\]!]", "", part)) >= 3:
+            if fnmatch.fnmatchcase("autopilot-runs", part) or fnmatch.fnmatchcase("sprint-orchestrations", part):
+                return True
     return False
 
 
@@ -638,18 +652,20 @@ def _inside(path, root):
 
 
 def _record_path(path, root, cwd=None):
-    if _names_records(path) and _RECORDS_DIR.search(path.lower()):
+    if _names_records(path) and (_RECORDS_DIR.search(path.lower()) or _SPRINT_RECORDS_DIR.search(path.lower())):
         return True
     if not root:
         return False
     try:
-        runs = str(autopilot.runs_dir(root))
+        records = (str(autopilot.runs_dir(root)),
+                   str(project.state_dir(project.main_checkout(root)) / sprint_consent.DIRECTORY))
     except Exception:  # noqa: BLE001 - an unbound project has no records to protect
         return False
     full = os.path.join(cwd or str(root), path)
     if not _resolves(full):
         return True  # it cannot be shown to lie outside the records
-    return _realpath(full) == _realpath(runs) or _inside(full, runs)
+    return any(_realpath(full) == _realpath(records_dir) or _inside(full, records_dir)
+               for records_dir in records)
 
 
 def _agent_call(command, cwd=None):
@@ -868,11 +884,11 @@ def always_on(kind, payload, root=None):
             text = normalized(command)
             if (_shell_writes(command, _names_records)
                     or (_names_records(text) and _WRITE_INDICATORS.search(_writes_text(text)))):
-                return "a shell write to the autopilot-runs records"
+                return "a shell write to hook/CLI-owned run records"
     elif kind == "edit":
         cwd = _cwd_of(payload)
         if any(_record_path(p, root, cwd) for p in _edit_paths(payload)):
-            return "a file write under autopilot-runs"
+            return "a file write under hook/CLI-owned run records"
     return None
 
 
@@ -1591,6 +1607,90 @@ def _start_refusal(root, payload, claims):
     return None
 
 
+def _claim_sprint_parent_actions(root, payload):
+    """Stamp exact, plain parent scheduler calls; malformed calls receive no authority."""
+    for command in _commands_of(payload):
+        words = _simple_words(command)
+        args = _devteam_args(words) if words else None
+        if not args or len(args) < 2 or args[0] != "sprint-run":
+            continue
+        action, tail = args[1], args[2:]
+        values, positionals, flags, invalid = {}, [], set(), False
+        options = {"--path", "--scope", "--base", "--max-parallel", "--integration-mode", "--kind", "--key",
+                   "--admission", "--child-run", "--head", "--evidence"}
+        options.add("--sprint")
+        i = 0
+        while i < len(tail):
+            word = tail[i]
+            if word == "--passed":
+                if word in flags:
+                    invalid = True
+                flags.add(word); i += 1; continue
+            name = next((name for name in options if word == name or word.startswith(name + "=")), None)
+            if name:
+                if name != "--evidence" and name in values:
+                    invalid = True
+                if word == name:
+                    if i + 1 >= len(tail):
+                        invalid = True; break
+                    value = tail[i + 1]; i += 2
+                else:
+                    value = word[len(name) + 1:]; i += 1
+                values.setdefault(name, []).append(value)
+                continue
+            if word.startswith("-"):
+                invalid = True
+            else:
+                positionals.append(word)
+            i += 1
+        if invalid:
+            continue
+        one = lambda name, default=None: values.get(name, [default])[-1]
+        try:
+            where = _where(tail, payload)
+            project_root = autopilot.project.resolve_root(where)
+            if action == "prepare" and not positionals:
+                fingerprint = sprint_orchestration.parent_fingerprint(
+                    action, project_root, one("--scope"), one("--base"), int(one("--max-parallel", "3")),
+                    one("--integration-mode", "ask-before-each-merge"))
+            elif action == "intent" and len(positionals) == 2:
+                fingerprint = sprint_orchestration.parent_fingerprint(
+                    action, project_root, run_id=positionals[0], fields=(positionals[1], one("--kind"), one("--key")))
+            elif action == "attach" and len(positionals) == 2:
+                fingerprint = sprint_orchestration.parent_fingerprint(
+                    action, project_root, run_id=positionals[0], fields=(positionals[1], one("--key")))
+            elif action == "admit" and len(positionals) == 2:
+                fingerprint = sprint_orchestration.parent_fingerprint(
+                    action, project_root, run_id=positionals[0], fields=(positionals[1],))
+            elif action == "record-run" and len(positionals) == 2:
+                fingerprint = sprint_orchestration.parent_fingerprint(
+                    action, project_root, run_id=positionals[0],
+                    fields=(positionals[1], one("--admission"), one("--child-run")))
+            elif action == "review" and len(positionals) == 2:
+                fingerprint = sprint_orchestration.parent_fingerprint(
+                    action, project_root, run_id=positionals[0], fields=(
+                        positionals[1], one("--head"), "passed" if "--passed" in flags else "failed",
+                        *values.get("--evidence", ())))
+            elif action == "integrate" and len(positionals) == 2:
+                record = sprint_orchestration.get(project_root, positionals[0])
+                sprint = record.get("sprints", {}).get(positionals[1])
+                fingerprint = sprint_orchestration.parent_fingerprint(
+                    action, project_root, base=record["base"]["branch"], run_id=positionals[0],
+                    sprint=positionals[1], operation_key=one("--key"),
+                    reviewed_head=sprint.get("reviewed_head") if isinstance(sprint, dict) else None)
+            elif action == "cancel" and len(positionals) == 1:
+                fingerprint = sprint_orchestration.parent_fingerprint(
+                    action, project_root, run_id=positionals[0], fields=(one("--sprint", "all"),))
+            elif action == "finish" and len(positionals) == 1:
+                fingerprint = sprint_orchestration.parent_fingerprint(
+                    action, project_root, run_id=positionals[0], fields=("finish",))
+            else:
+                continue
+        except (DevteamError, OSError, TypeError, ValueError, KeyError, AttributeError):
+            continue
+        sprint_consent.claim_parent_action(project_root, payload, action, fingerprint)
+
+
 def _logged(root, payload):
     try:
         entry = autopilot.defer_from_hook(root, payload)["id"] if root else None
@@ -1606,7 +1706,16 @@ def pre_tool(root, payload):
     claims = []
     reason = _pre_tool(root, payload, claims)
     if not reason:
+        if root:
+            _claim_sprint_parent_actions(root, payload)
         for where in claims:
+            admission = sprint_consent.claim_child_start(root, payload, where) if root else {"expected": False}
+            if admission.get("expected"):
+                if not admission.get("admitted"):
+                    return "[DEVTEAM:AUTOPILOT] Refused: {}.".format(
+                        admission.get("reason") or "the trusted native child admission could not be verified")
+                if not autopilot.arm_orchestration_child(root, payload, admission["admission"], where).get("armed"):
+                    return "[DEVTEAM:AUTOPILOT] Refused: the trusted native child arming could not be recorded."
             autopilot.claim_start(root, payload, where)
     return reason
 
@@ -1689,6 +1798,27 @@ def prime(root, payload):
     return "\n".join(autopilot.prime(root, payload).get("lines", []))
 
 
+def sprint_stop(root, payload):
+    return sprint_orchestration.parent_stop_check(root, payload).get("reason", "")
+
+
+def sprint_prime(root, payload):
+    return "\n".join(sprint_orchestration.parent_prime(root, payload))
+
+
+def sprint_consent_hook(root, payload):
+    """Capture the parent user's exact orchestration choice; hook output stays silent."""
+    sprint_consent.capture_parent_consent(root, payload)
+    sprint_consent.capture_integration_consent(root, payload)
+    return ""
+
+
+def sprint_native_hook(root, payload):
+    """Capture native fork identity from the provider result chain; hook output stays silent."""
+    sprint_consent.capture_native_event(root, payload)
+    return ""
+
+
 def _arm(seconds, stream):
     """Stop this process with exit status 1 after ``seconds``, dumping the stack to ``stream``. A C thread does it, so
     it works while ``re`` holds the GIL (a signal handler or a Python thread would not run then)."""
@@ -1726,7 +1856,8 @@ def _lenient_output():
 
 
 def main(argv, budget=PRE_TOOL_BUDGET):
-    if len(argv) != 3 or argv[1] not in ("pre-tool", "permission", "stop", "prime", "active", "timed-out"):
+    if len(argv) != 3 or argv[1] not in (
+            "pre-tool", "permission", "stop", "prime", "sprint-stop", "sprint-prime", "active", "timed-out", "sprint-consent", "sprint-native"):
         sys.stderr.write(__doc__)
         return 0
     mode, root = argv[1], argv[2]
@@ -1741,7 +1872,11 @@ def main(argv, budget=PRE_TOOL_BUDGET):
             return 0 if root and _active_run(root, payload) is not None else 1
         if not root and mode != "pre-tool":
             return 0
-        out = {"pre-tool": pre_tool, "permission": permission, "stop": stop, "prime": prime}[mode](root, payload)
+        out = {
+            "pre-tool": pre_tool, "permission": permission, "stop": stop, "prime": prime,
+            "sprint-stop": sprint_stop, "sprint-prime": sprint_prime,
+            "sprint-consent": sprint_consent_hook, "sprint-native": sprint_native_hook,
+        }[mode](root, payload)
         if mode == "pre-tool":
             faulthandler.cancel_dump_traceback_later()
         if out:

@@ -61,6 +61,10 @@ Other directories under `.claude/` created by agents:
 
 **Under v3 layout 2 this directory's contents are split two ways** (ADR-0013). `devteam upgrade` copies `preferences.json` and `session-summary.md` into the portable subtree (`data/projects/<project_id>/`), and `state.json`, every dot-marker, `telemetry-queue.json`, the `tool-runs/` and `workflow-runs/` directories into the machine subtree (`data/machines/<machine-id>/projects/<project_id>/`). The `tool-outputs/` run folders of standalone tools (ADR-0092) sit under `data/machines/<machine-id>/` itself, outside any project, so no project's upgrade moves them. So does `run-history.jsonl` (ADR-0094), the append-only index of every workflow or tool run on this machine: one `start` and one `end` line per run, written under the `run-history` store lock, holding no input path, option value, answer note or file content. `credentials.local.json` stays in the project tree at `.dev-team-agents/credentials.local.json` (ADR-0024); legacy copies are relocated there byte-for-byte by `doctor`, `sync`, `migrate`, and `upgrade`. **No graphify.json migration happens on upgrade or bind** — Graphify was removed (ADR-0075), so `user-data/graphify.json` and `plugin-settings/graphify.json` stay where they are, and `bind`, `sync` and `doctor` report a retired plugin's settings file.
 
+`sprint-orchestrations/` belongs in the machine subtree as well. Its records associate parent and
+child sessions with local worktrees, bounded grants, reviews and confirmed integrations; they are
+written atomically under the CLI's locks and are excluded from portable exports.
+
 ### Integration settings
 
 Integration bindings (GitHub, Jira, Cloudflare) live in `.dev-team-agents/integration-settings/<name>.json` — **committed**, like plugin settings (`paths.PROJECT_OWNED_RECORDS`). Shape: `{ "schema": 1, "config": { "repository": "owner/name" } }`. Only project-scope fields are stored here; the token and the account fields (API URL, site URL, email) are account-level and never enter the project.

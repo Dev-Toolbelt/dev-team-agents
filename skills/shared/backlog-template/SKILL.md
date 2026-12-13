@@ -111,7 +111,9 @@ A task is DONE when ALL of the following are true:
 **Started**: —  <!-- § Time Tracking: set when the sprint's first task starts -->
 **Finished**: —  <!-- set when the sprint is set Done -->
 **Time spent**: —
-**Runs with**: [other sprints that may run at the same time as this one, or "none" — § Sprint Parallelism]
+**Depends on sprints**: [direct predecessor sprint file stems, or "none" — § Sprint Parallelism]
+**Conflicts with**: [sprint file stems that cannot run concurrently, or "none" — symmetric]
+**Runs with**: [derived compatibility mirror for older executors, or "none" — § Sprint Parallelism]
 **Agents**: [list of agents that will act in this sprint — see Agent Assignment table below]
 
 ## Parallel Execution Plan
@@ -314,11 +316,14 @@ Never produce, show or store time estimates — hours, story points, effort size
 
 The sprint is the unit that runs in parallel: each one in its own worktree and infra, its tasks in sequence. Plan sprints so as many as possible can run at the same time:
 
-- **No cross-sprint waits inside a group.** Two sprints run together only when no task of one depends on a task of the other, directly or through another task. A real dependency puts the sprints in sequence.
-- **No shared ground.** Sprints that run together touch disjoint files, schema and migrations, so their branches merge without conflict. Splitting the work by area beats serializing it.
-- **`**Runs with**:` names the group.** List every other sprint, by file stem (`<scope-slug>-sprint-<n>`), that may run at the same time as this one — symmetric: each sprint of a group lists all the others. `none` when the sprint must run alone.
-- **Check before presenting the sprints**: every sprint a `Runs with` lists lists this one back, and no task of a group depends on a task of another sprint in it.
-- `/devteam:sprint` runs several sprints in parallel only when their `Runs with` lists agree; otherwise it recommends running one.
+- **Dependency means required output.** `**Depends on sprints**:` lists only direct predecessor file stems whose integrated result this sprint needs. Use `none` for an empty set. Remove a predecessor already reachable through another predecessor; the graph keeps only the direct chain.
+- **Conflict is not dependency.** `**Conflicts with**:` lists a sprint that needs no output from this one but cannot safely run beside it because the pair still shares files, schema, migrations or non-isolatable infrastructure. It is symmetric. First repartition tasks to remove the collision; declare a conflict only when that cannot be done without inventing a false dependency.
+- **Compatibility stays derivable.** `**Runs with**:` remains the backward-compatible mirror: list every same-scope sprint that is neither reachable in either direction nor conflicting, symmetrically. It is never the source of a dependency or conflict in a newly generated plan.
+- **Lift task edges.** Every task dependency that crosses a sprint boundary must make the producer sprint reachable through `Depends on sprints`. A cross-sprint wait that the sprint graph cannot reach is an error.
+- **Validate the whole graph.** Before presenting sprints, evaluate `scripts/lib/devteam/backlog.py:sprint_graph` for the scope. Fix every error: missing/self references, asymmetric conflicts or `Runs with`, cross-file task edges with no declared reachability, and dependency cycles. Remove redundant dependency warnings. Legacy files that omit the new headers remain `unknown`; explicit `none` is a declared empty set.
+- **Maximize the ready frontier.** At each dependency layer, keep the largest deterministic set of mutually non-conflicting sprints available. The graph's `selected` nodes are a deterministic proposal. They are structurally ready only: execution still verifies that every predecessor was integrated into the current base branch.
+
+`/devteam:sprint` preserves legacy safety: files without the new headers still run together only when their `Runs with` lists agree. New files always write all three headers.
 
 ## Dependency Notation
 

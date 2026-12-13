@@ -69,6 +69,9 @@ scripts/lib/preferences-defaults.json
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
+  "sprint_execution_strategy": "worktree",
+  "sprint_max_parallel": 3,
+  "sprint_progress_mode": "quiet",
   "qa_browser": null,
   "review_gate_mode": "auto",
   "ci_cd_detected": null,
@@ -104,6 +107,9 @@ scripts/lib/preferences-defaults.json
 | `auto_learn_before_commit` | `true` | bool | Executa `/devteam:learn` silenciosamente antes de todo `/devteam:commit`, sem pedir aprovação (`false` = pula por padrão) |
 | `worktree_path` | `".worktrees"` | string | Diretório-raiz onde as worktrees são criadas |
 | `worktree_docker_isolate` | `true` | bool | Se Docker Compose deve ser isolado por worktree |
+| `sprint_execution_strategy` | `"worktree"` | string | Ambiente padrão para uma cadeia de sprints orquestrada explicitamente: `worktree` ou `native-forks` |
+| `sprint_max_parallel` | `3` | number | Máximo de sprints prontas e sem conflito que a orquestração nativa pode executar ao mesmo tempo (`1`–`16`) |
+| `sprint_progress_mode` | `"quiet"` | string | Se a orquestração nativa mantém o progresso rotineiro silencioso ou o relata de forma detalhada no chat principal |
 | `qa_browser` | `null` | string ou null | Navegador preferido quando o browser do app não está disponível — testes de QA e a conferência visual após trabalho de UI |
 | `review_gate_mode` | `"auto"` | string | O que acontece quando um trabalho que alterou código termina: `ask` mostra a escolha de review, `auto` também faz o `/devteam:sprint` aplicar os achados das tarefas sem perguntar e roda o review recomendado sem perguntar, `skip` vai direto para o hand-off de commit/PR |
 | `ci_cd_detected` | `null` | bool ou null | Estado em cache da detecção de CI/CD |
@@ -127,6 +133,18 @@ O comportamento de worktree é guiado principalmente por cinco preferências:
 | `auto_learn_before_commit` | `true` | Executa `/devteam:learn` silenciosamente antes de cada commit — os docs gerados entram nos commits do trabalho; `false` pula por padrão |
 | `worktree_path` | `".worktrees"` | Define onde as worktrees geradas ficam |
 | `worktree_docker_isolate` | `true` | Cria namespace isolado para recursos Docker Compose por worktree quando houver Docker |
+
+### Orquestração de sprints
+
+| Chave | Padrão | Efeito |
+|-----|---------|--------|
+| `sprint_execution_strategy` | `"worktree"` | Mantém o fluxo de worktrees independente do provedor, ou solicita forks nativos de conversa do Codex quando uma execução orquestrada explícita e o ambiente os suportam |
+| `sprint_max_parallel` | `3` | Limita sprints prontas executando em paralelo; a capacidade real do ambiente e dos recursos pode reduzir o valor |
+| `sprint_progress_mode` | `"quiet"` | Mantém o progresso rotineiro nas interfaces nativas, ou usa `"verbose"` para também mostrar atualizações rotineiras no chat principal |
+
+Esses valores nunca são autorização de execução. O usuário ainda precisa iniciar explicitamente uma
+orquestração e escolher sua autorização limitada. Eles não iniciam o Autopilot, não admitem uma
+conversa filha, não aprovam merge, push, PR ou deploy.
 
 ### Entrega de contexto
 

@@ -194,3 +194,19 @@ DEVTEAM_STATE_DIR          # Machine-local state directory for per-plugin observ
 - **"Show me a draft first"** — Claude drafts the entry and shows it before writing, so the user can edit before compaction proceeds
 
 This is a Claude-side response behavior, not a change to the hook script — the script's role stays limited to detection and blocking.
+
+### Native Sprint Orchestration Hooks
+
+`post-tool-use/06-autopilot-consent.sh` captures the bounded root execution choice;
+`post-tool-use/06b-sprint-native-identity.sh` observes successful native fork/read metadata.
+SessionStart supplies independently verified child lineage. `05b-autopilot-guard.sh` checks
+parent action claims and child admission; ordinary Autopilot boundaries still apply.
+The [sprint orchestration contract](../docs/specs/sprint-orchestration-contract.md) owns the
+identity, consent and cancellation rules. Configuration presence alone does not prove hook delivery:
+see the [native smoke evidence](../docs/development/sprint-fork-native-smoke.md). Missing trusted
+events block native execution instead of falling back to repeated child choosers.
+
+`autopilot-prime.sh` and `stop/98-autopilot-continue.sh` route an exact orchestration parent to
+its own recovery and bounded continuation handling before testing for ordinary child Autopilot
+runs. A parent does not inherit the sole remaining child's run. Expired, cancelled and finished
+parent grants do not continue execution.

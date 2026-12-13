@@ -46,3 +46,16 @@ A sprint file (`skills/shared/backlog-template/SKILL.md`) already carries a depe
 | Keep status in the store instead of the sprint file | Two sources of truth; the git history of a sprint would stop telling what was done |
 | Key claims by session id | No provider passes a session id to a shell command; the hook payload has one, the command run by the agent does not |
 | A `PreCompact` hook for the prime | Its output does not reach the context after the compaction on Claude Code, and Codex ignores PreCompact stdout |
+
+## Sprint-level orchestration amendment — 2026-12-12
+
+`backlog.sprint_graph` and `devteam backlog graph` add a sprint-level projection from the same
+Markdown source: direct dependencies, symmetric conflicts, task-edge provenance and conservative
+legacy diagnostics. They validate cross-file cycles and unknown or ambiguous references.
+`approval_revision` excludes execution status/timestamp fields; scope or dependency changes
+invalidate the execution snapshot. Full `revision` still detects every source change.
+
+Structural readiness does not establish integration. The machine-local `sprint-orchestrations/`
+record separately owns native session identity, bounded grants, operation intents and verified Git
+receipts; ordinary task claims keep their existing semantics. The
+[sprint orchestration contract](../../specs/sprint-orchestration-contract.md) defines the boundary.

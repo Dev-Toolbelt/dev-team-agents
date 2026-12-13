@@ -101,6 +101,10 @@ On **approval**: execute steps in order (agents with Execution Strategy Gate ena
 
 ## Progress Reporting
 
+**Native sprint orchestration exception.** A root run admitted through
+`skills/shared/sprint-orchestration/SKILL.md` follows that skill's § Quiet root and native live
+state instead of the per-step messages below. Child sprint task lists still mirror normally.
+
 After finishing each step of an approved plan — whether executed directly or delegated to a subagent — send the user a short status update as its own chat message, in the user's preferred language from `preferences.json` → `language`. Pure markdown, no box-drawing characters, per `skills/shared/output-format/SKILL.md`.
 
 A plan's steps are not only ones the agent drafts on its own: when the user hands over their own itemized list of activities (e.g. "do X, Y, Z"), that list falls under the "Multi-step implementations" trigger in *When a Plan Is Required* above — it still must be formalized into `plan-template.md`'s Steps table before execution, with the user's items becoming the steps. Once formalized and approved, this Progress Reporting rule applies exactly the same regardless of whether the steps originated from the agent's own plan or the user's own checklist.

@@ -45,6 +45,7 @@ from __future__ import annotations
 import calendar
 import datetime
 import functools
+import contextlib
 import hashlib
 import json
 import math
@@ -335,6 +336,15 @@ def _lock(root, timeout=LOCK_TIMEOUT):
     return lock.Lock(str(_state_dir(root) / LOCK_NAME), timeout=timeout, stale_after=30.0)
 
 
+@contextlib.contextmanager
+def _start_locks(root):
+    """Acquire orchestration security before Autopilot state; cancellation uses the same order."""
+    from . import sprint_consent
+    with sprint_consent.admission_lock(root):
+        with _lock(root):
+            yield sprint_consent
+
+
 def _run_dirs(root):
     base = runs_dir(root)
     try:
@@ -456,7 +466,16 @@ def _resolve_hook(root, payload, cwd=None, now=None):
         return mine[0]
     near = _by_worktree(live, cwd)
     if near:
+        # Orchestration children are admitted by exact native session identity.  A parent hook can
+        # legitimately report the child's cwd while coordinating it; cwd must never transfer ownership.
+        if near[0][1].get("orchestration_id") and near[0][1].get("session_id") not in ids:
+            return None, None
         return near[0]
+    # A parent orchestration session must never become the owner of its sole remaining child run.
+    # Native children have an exact captured session id; hooks without that identity may still resolve
+    # them by their verified worktree above, but never by the single-live-run convenience fallback.
+    if len(live) == 1 and live[0][1].get("orchestration_id"):
+        return None, None
     return live[0] if len(live) == 1 else (None, None)
 
 
@@ -495,7 +514,7 @@ def _resolve(root, scope, payload=None, run_id=None, where=None, allow_paused=Tr
             raise _refuse(ConflictError, "{} autopilot runs are live in {}".format(len(live), root), "ambiguous_run",
                           hint="Pass `--run <id>`, or `--path` of the run's worktree.", runs=_live_rows(live))
         else:
-            picked = live[0] if live else (None, None)
+            picked = live[0] if live and not live[0][1].get("orchestration_id") else (None, None)
     run = picked[1]
     if run is None or (run["status"] != "active" and not allow_paused):
         raise _refuse(EnvError, "no autopilot run is active in {}".format(root), "no_active_run",
@@ -688,10 +707,10 @@ def _answer_map(payload):
 def _answers_to(question, answers, text, quoted_ok):
     """What the user answered to ``question`` (one of the asked questions), as strings."""
     found = []
-    for key in (question.get("id"), question.get("question")):
+    for key in (question.get("id"), question.get("question"), question.get("title")):
         if isinstance(key, str) and key in answers:
             found.extend(_answer_values(answers[key]))
-    label = question.get("question")
+    label = question.get("question") or question.get("title")
     if not found and text and quoted_ok and isinstance(label, str) and label:
         for offered in _option_labels(question):
             if '"{}"="{}"'.format(label, offered) in text:
@@ -722,14 +741,18 @@ def _bare_label(label):
     return found.group(1) if found else label
 
 
-def chosen_consent(payload, provider="auto"):
-    """The user's answer, in a PostToolUse of the question tool, to every question that offered autopilot.
+def chosen_consent_for(payload, labels, prefix=CHOSEN_PREFIX, provider="auto"):
+    """The user's answer to a question offering ``prefix``, limited to exact ``labels``.
 
-    Returns ``None`` when the payload is not such an answer or no asked question offered an ``Autopilot…``
-    option; else ``(provider, label)`` where ``label`` is the one ``CHOSEN_LABELS`` entry the user chose,
-    or ``None`` when they chose anything else (which disarms the session).
+    The question-tool payload is trusted only for provenance: the selected label still has to be one
+    the same question offered.  Sprint orchestration uses this parser too, so its one parent grant has
+    exactly the same anti-echo and quoted-text rules as an ordinary Autopilot arming.
+
+    Returns ``None`` when this is not the matching question-tool result, otherwise ``(provider, label)``;
+    ``label`` is ``None`` when the user chose another option or the answer was ambiguous.
     """
-    if not isinstance(payload, dict):
+    labels = set(labels)
+    if not isinstance(payload, dict) or not labels:
         return None
     event = _first(payload, "hook_event_name")
     if event and event != "PostToolUse":
@@ -739,19 +762,17 @@ def chosen_consent(payload, provider="auto"):
     if bare not in QUESTION_TOOLS and tool not in QUESTION_TOOLS:
         return None
     questions = _questions_asked(payload)
-    offered = [q for q in questions if any(o.startswith(CHOSEN_PREFIX) for o in _option_labels(q))]
+    offered = [q for q in questions if any(o.startswith(prefix) for o in _option_labels(q))]
     if not offered:
         return None
     answers, text = _answer_map(payload), _response_text(payload)
-    # The text form is `"<question>"="<answer>"`: a double quote in any question, option label or option
-    # description could fake that shape, and a structured answer map is the only answer when there is one.
     quoted_ok = not answers and not any(_quoted(q) for q in questions)
     chosen = set()
     for question in offered:
-        labels = {_bare_label(o) for o in _option_labels(question)}
+        offered_labels = {_bare_label(o) for o in _option_labels(question)}
         picks = [_bare_label(p) for p in _answers_to(question, answers, text, quoted_ok)]
-        chosen.update(p for p in picks if p in CHOSEN_LABELS and p in labels)
-        if not any(p in CHOSEN_LABELS and p in labels for p in picks):
+        chosen.update(p for p in picks if p in labels and p in offered_labels)
+        if not any(p in labels and p in offered_labels for p in picks):
             chosen.add(None)
     label = chosen.pop() if len(chosen) == 1 else None
     forced = _forced(provider)
@@ -764,6 +785,16 @@ def chosen_consent(payload, provider="auto"):
     else:
         resolved = "claude"
     return resolved, label
+
+
+def chosen_consent(payload, provider="auto"):
+    """The user's answer, in a PostToolUse of the question tool, to every question that offered autopilot.
+
+    Returns ``None`` when the payload is not such an answer or no asked question offered an ``Autopilot…``
+    option; else ``(provider, label)`` where ``label`` is the one ``CHOSEN_LABELS`` entry the user chose,
+    or ``None`` when they chose anything else (which disarms the session).
+    """
+    return chosen_consent_for(payload, CHOSEN_LABELS, CHOSEN_PREFIX, provider)
 
 
 def chosen_activation(payload, provider="auto"):
@@ -842,6 +873,46 @@ def arm(root, payload, provider="auto", now=None):
         result.update(armed=True, source=source)
     except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
         result.update(armed=False)
+    return result
+
+
+def arm_orchestration_child(root, payload, admission, path, now=None):
+    """Hook-only: create a local-only arming for one trusted native sprint child.
+
+    ``admission`` comes from :func:`devteam.sprint_consent.claim_child_start`, which has already
+    matched the hook session id to the native thread id captured from the provider's tool results.
+    The arming carries no remote authorization and is claimed for this exact checkout immediately.
+    """
+    result = {"armed": False}
+    try:
+        session_id = _session_of(payload)
+        if not isinstance(admission, dict) or admission.get("child_session_id") != session_id:
+            return result
+        key = tasks.session_key(session_id)
+        top = checkout_top(path)
+        required = ("admission_id", "orchestration_id", "sprint_id", "parent_session_id")
+        if key is None or not top or not all(isinstance(admission.get(k), str) and admission.get(k) for k in required):
+            return result
+        now = _now() if now is None else now
+        with _lock(root, HOOK_LOCK_TIMEOUT):
+            jsonio.write_json_atomic(_armed_dir(root) / "{}.json".format(key), {
+                "session_id": session_id,
+                "provider": "codex",
+                "source": "sprint-orchestration",
+                "command": "sprint",
+                "label": None,
+                "authorizations": [],
+                "ts": now,
+                "expires_at": now + ARMING_TTL,
+                "claim": {"ts": now, "path": top},
+                "admission_id": _line(admission["admission_id"]),
+                "orchestration_id": _line(admission["orchestration_id"]),
+                "sprint_id": _line(admission["sprint_id"]),
+                "parent_session_id": _line(admission["parent_session_id"]),
+            })
+        result["armed"] = True
+    except (DevteamError, OSError, ValueError, TypeError, KeyError, AttributeError):
+        result["armed"] = False
     return result
 
 
@@ -1289,7 +1360,7 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
     except DevteamError:
         _release_claims(root, now)
         raise
-    with _lock(root):
+    with _start_locks(root) as sprint_security:
         armings = _load_armings(root, now)
         if not armings:
             raise _refuse(EnvError, "this session was not armed for autopilot", "not_armed",
@@ -1310,6 +1381,10 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
                           armed=[{"session_id": a["session_id"], "provider": a.get("provider"),
                                   "command": a.get("command"), "ts": a.get("ts")} for _, a in claimed])
         arming_path, arming = claimed[0]
+        child_admission = sprint_security.validate_child_arming_locked(root, arming, top, now)
+        if arming.get("source") == "sprint-orchestration" and child_admission is None:
+            raise _refuse(EnvError, "the sprint child admission was revoked, expired, or changed",
+                          "sprint_admission_invalid")
         granted = _granted(arming)
         refused = [a for a in allow if a not in granted]
         if refused:
@@ -1375,8 +1450,15 @@ def start(root, plan, command, until=None, hours=None, allow=(), steps=(), branc
             "caps": {"max_continuations": MAX_CONTINUATIONS, "no_progress_stops": NO_PROGRESS_STOPS,
                      "hard_max_hours": HARD_MAX_HOURS},
         }
+        if arming.get("source") == "sprint-orchestration":
+            run["orchestration_id"] = _line(arming.get("orchestration_id")) or None
+            run["sprint_id"] = _line(arming.get("sprint_id")) or None
+            run["admission_id"] = _line(arming.get("admission_id")) or None
+            run["parent_session_id"] = _line(arming.get("parent_session_id")) or None
         run_dir = runs_dir(root) / run_id
         _write_run(run_dir, run)
+        if child_admission is not None:
+            sprint_security.mark_child_started_locked(root, child_admission, run_id, now)
         try:
             os.unlink(str(arming_path))
         except OSError:
@@ -1898,6 +1980,22 @@ def end(root, reason="done", now=None, run_id=None, where=None):
         run_dir, run = _need_run(root, run_id, where, now=now)
         notified = _finish(root, run_dir, run, reason, now)
     return {"run": run, "notified": notified}
+
+
+def revoke_orchestration_runs(root, orchestration_id, sprint_ids=(), now=None):
+    """End active local-only child runs after the consent record has been revoked."""
+    now = _now() if now is None else now
+    targets = set(sprint_ids or ())
+    ended = []
+    with _lock(root):
+        for run_dir, run in _live_runs(root, now, every=True):
+            if run.get("orchestration_id") != orchestration_id:
+                continue
+            if targets and run.get("sprint_id") not in targets:
+                continue
+            _finish(root, run_dir, run, "stopped", now)
+            ended.append(run["run_id"])
+    return ended
 
 
 # ── push, merge and draft-pr: the only ways a run delivers ──────────────────

@@ -23,6 +23,13 @@ MAIN_REPO_ROOT="$(cd "$(git rev-parse --git-common-dir 2>/dev/null)/.." 2>/dev/n
 [ -n "$MAIN_REPO_ROOT" ] || MAIN_REPO_ROOT="$PROJECT_ROOT"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# A native sprint child proves its Codex lineage from the provider-supplied rollout file. This is
+# silent and fail-closed for admission only; an ordinary SessionStart is unaffected.
+if [ -n "${_SS_PAYLOAD:-}" ] && command -v python3 >/dev/null 2>&1; then
+    printf '%s' "$_SS_PAYLOAD" | python3 -I "$SCRIPT_DIR/../lib/autopilot_guard.py" sprint-native "$MAIN_REPO_ROOT" \
+        >/dev/null 2>&1 || true
+fi
+
 # ── Consolidated state (state.json) ────────────────────────────────
 # shellcheck source=scripts/lib/state.sh
 . "${SCRIPT_DIR}/../lib/state.sh"

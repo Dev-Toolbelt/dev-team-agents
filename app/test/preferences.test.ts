@@ -190,6 +190,17 @@ describe('the rules the main process enforces', () => {
     for (const bad of ['AUTO', 'never', '', null, 1]) expect(valueProblem('review_gate_mode', bad), String(bad)).not.toBeNull();
   });
 
+  it('accepts only the listed sprint orchestration values', () => {
+    for (const value of ['worktree', 'native-forks']) expect(valueProblem('sprint_execution_strategy', value), value).toBeNull();
+    for (const value of ['quiet', 'verbose']) expect(valueProblem('sprint_progress_mode', value), value).toBeNull();
+    for (const value of ['fork', 'AUTO', '', null, true]) expect(valueProblem('sprint_execution_strategy', value), String(value)).not.toBeNull();
+    for (const value of ['silent', 'AUTO', '', null, true]) expect(valueProblem('sprint_progress_mode', value), String(value)).not.toBeNull();
+    expect(valueProblem('sprint_max_parallel', 1)).toBeNull();
+    expect(valueProblem('sprint_max_parallel', 16)).toBeNull();
+    expect(valueProblem('sprint_max_parallel', 0)).not.toBeNull();
+    expect(valueProblem('sprint_max_parallel', 17)).not.toBeNull();
+  });
+
   it('refuses text the CLI would read as a literal or as a flag', () => {
     for (const text of ['null', 'None', 'TRUE', '-x', ' padded', 'a'.repeat(201)]) expect(textProblem(text), text).not.toBeNull();
     expect(textProblem('chrome')).toBeNull();

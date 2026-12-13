@@ -16,6 +16,7 @@ oldest released ones are dropped past ``MAX_CLAIMS`` — an open claim is never 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -61,6 +62,7 @@ _SPEC_REF = re.compile(r"docs/specs/[A-Za-z0-9._/-]+\.md")
 _PLAN_HEAD = re.compile(r"^#{1,3}[ \t]+Parallel Execution Plan\b.*$", re.M | re.I)
 _ANY_HEAD = re.compile(r"^#{1,3}[ \t]", re.M)
 _SPRINT_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_SPRINT_STEM = re.compile(r"\b[a-z0-9]+(?:-[a-z0-9]+)*-sprint-[1-9]\d*\b")
 _OWNER = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _SPRINT_SCOPE = re.compile(r"^(?P<scope>.+)-sprint-\d+$")
 
@@ -146,6 +148,31 @@ def parse(text):
     through it too, so the two checks can never disagree on where a task's fields end.
     """
     waves = []
+    # Sprint metadata lives before the task blocks. Presence and value are deliberately separate:
+    # an omitted field is legacy/unknown, while an explicit `none` is a declared empty set.
+    task_head = _TASK_HEAD.search(text)
+    header = text[: task_head.start()] if task_head else text
+    header_fields = {}
+    for field in _FIELD.finditer(header):
+        header_fields.setdefault(field.group("key").strip().lower(), field.group("value").strip())
+
+    def sprint_refs(field):
+        raw = header_fields.get(field)
+        refs = []
+        for ref in _SPRINT_STEM.findall(raw or ""):
+            if ref not in refs:
+                refs.append(ref)
+        return {
+            "state": "declared" if raw is not None else "unknown",
+            "refs": refs,
+            "raw": _safe(raw, 240) if raw is not None else None,
+        }
+
+    metadata = {
+        "depends_on_sprints": sprint_refs("depends on sprints"),
+        "conflicts_with": sprint_refs("conflicts with"),
+        "runs_with": sprint_refs("runs with"),
+    }
     # Only the Parallel Execution Plan's rows name waves; another table that mentions a task
     # (a summary, an agent assignment) is not one. A file without the heading is read whole.
     plan = text
@@ -203,7 +230,7 @@ def parse(text):
                 "packed_fields": [_safe(k, 32) for k in packed if k.lower() not in fields],
             }
         )
-    return {"waves": waves, "tasks": tasks}
+    return {"waves": waves, "tasks": tasks, "metadata": metadata}
 
 
 def sprint_files(root):
@@ -314,6 +341,342 @@ def _cycles(tasks):
                 on_path.add(nxt)
                 iters.append(iter(graph[nxt]))
     return found
+
+
+def _reachable(graph, start, target, skip=None):
+    """Whether ``target`` is reachable from ``start`` in a small adjacency map."""
+    pending, seen = [start], set()
+    while pending:
+        node = pending.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        for nxt in graph.get(node, ()):
+            if skip == (node, nxt):
+                continue
+            if nxt == target:
+                return True
+            if nxt not in seen:
+                pending.append(nxt)
+    return False
+
+
+def _graph_cycles(graph):
+    """Every directed sprint cycle once, with the first node repeated at the end."""
+    done, found, keys = set(), [], set()
+    for start in sorted(graph):
+        if start in done:
+            continue
+        path, on_path, iters = [start], {start}, [iter(sorted(graph.get(start, ()) ))]
+        while iters:
+            nxt = next(iters[-1], None)
+            if nxt is None:
+                node = path.pop()
+                on_path.discard(node)
+                done.add(node)
+                iters.pop()
+                continue
+            if nxt in on_path:
+                cycle = path[path.index(nxt):]
+                key = frozenset(cycle)
+                if key not in keys:
+                    keys.add(key)
+                    found.append(cycle + [nxt])
+            elif nxt in graph and nxt not in done:
+                path.append(nxt)
+                on_path.add(nxt)
+                iters.append(iter(sorted(graph.get(nxt, ()))))
+    return found
+
+
+def _sprint_state(parsed):
+    """Task-derived sprint state. It is structural data, never proof of integration."""
+    states = [task["status"] for task in parsed["tasks"]]
+    if states and all(state == "done" for state in states):
+        return "done"
+    if any(state == "in_progress" for state in states):
+        return "in_progress"
+    return "pending"
+
+
+def _metadata_is_none(item):
+    return bool(item["raw"] is not None and re.match(r"^\W*none\b", item["raw"], re.I))
+
+
+def _sprint_graph_revision(root, paths):
+    """Stable content identity for the exact sprint inputs the graph read."""
+    digest = hashlib.sha256()
+    for path in sorted(paths, key=lambda item: _rel(root, item)):
+        digest.update(_rel(root, path).encode("utf-8"))
+        digest.update(b"\0")
+        digest.update((_read(path) or "").encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+_RUNTIME_SPRINT_FIELD = re.compile(
+    r"^\s*(?:[-*]\s*)?\*\*(?:status|started|finished|time\s+spent)\*\*\s*:", re.I
+)
+
+
+def _sprint_graph_approval_revision(root, paths):
+    """Stable identity for approved scope, excluding execution bookkeeping only."""
+    digest = hashlib.sha256()
+    for path in sorted(paths, key=lambda item: _rel(root, item)):
+        semantic_lines = [
+            line for line in (_read(path) or "").splitlines(keepends=True)
+            if not _RUNTIME_SPRINT_FIELD.match(line)
+        ]
+        digest.update(_rel(root, path).encode("utf-8"))
+        digest.update(b"\0")
+        digest.update("".join(semantic_lines).encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def sprint_graph(root, scope=None):
+    """Return the project-wide sprint dependency and conflict graph.
+
+    ``structurally_ready`` means only that every predecessor sprint has task-derived status
+    ``done``. It deliberately does **not** prove those commits reached the current base branch; an
+    execution scheduler must verify integration independently before starting a selected sprint.
+    Missing dependency/conflict headers are legacy/unknown. An explicit ``none`` is authoritative.
+    """
+    if scope is not None and not (isinstance(scope, str) and _SPRINT_NAME.match(scope)):
+        raise UsageError(
+            "invalid scope {}".format(_safe(scope, 60)),
+            hint="A scope is a lowercase slug such as app-i18n.",
+        )
+    everything = load_all(root)
+    # Parse the whole project even for a scoped request. A scoped graph includes the approved
+    # scope plus its predecessor closure, so cross-scope prerequisites are validated and visible
+    # without becoming work the scheduler may silently start.
+    selected = dict(everything)
+    by_stem = {path.stem: path for path in selected}
+    errors, warnings = [], []
+
+    def problem(bucket, code, sprint, message):
+        bucket.append({"code": code, "sprint": sprint, "message": message})
+
+    nodes = {}
+    for path, parsed in sorted(selected.items(), key=lambda item: item[0].stem):
+        stem = path.stem
+        metadata = parsed["metadata"]
+        modern = all(metadata[key]["state"] == "declared" for key in ("depends_on_sprints", "conflicts_with"))
+        nodes[stem] = {
+            "id": stem,
+            "scope": _scope(path),
+            "in_scope": scope is None or _scope(path) == scope,
+            "path": _rel(root, path),
+            "status": _sprint_state(parsed),
+            "metadata_state": "declared" if modern else "legacy",
+            "metadata": {
+                key: {"state": value["state"], "refs": list(value["refs"])}
+                for key, value in metadata.items()
+            },
+            "prerequisites": [],
+            "blocked_by": [],
+            "dependents": [],
+            "conflicts": [],
+            "structurally_ready": False,
+            "priority": None,
+            "selected": False,
+        }
+        if not modern:
+            problem(
+                warnings, "legacy_metadata", stem,
+                "Depends on sprints / Conflicts with metadata is absent; compatibility remains restricted by legacy Runs with",
+            )
+        for key, label in (("depends_on_sprints", "Depends on sprints"), ("conflicts_with", "Conflicts with"), ("runs_with", "Runs with")):
+            item = metadata[key]
+            if item["state"] == "declared" and not item["refs"] and not _metadata_is_none(item):
+                problem(errors, "invalid_metadata", stem, "{} must name sprint stems or be none".format(label))
+
+    edge_sources = {}
+
+    def edge(source, target, why):
+        edge_sources.setdefault((source, target), set()).add(why)
+
+    # Declared sprint predecessors are the primary graph. Refs are stable file stems.
+    for stem, node in nodes.items():
+        for dependency in node["metadata"]["depends_on_sprints"]["refs"]:
+            if dependency == stem:
+                problem(errors, "self_dependency", stem, "Depends on sprints names itself")
+            elif dependency not in nodes:
+                problem(errors, "missing_sprint", stem, "Depends on sprints names missing {}".format(dependency))
+            else:
+                edge(dependency, stem, "declared")
+
+    # A task reference crossing a sprint boundary is also an edge. Modern sprint metadata must
+    # make that predecessor reachable; legacy files keep working by inference and get a warning.
+    task_owners = {}
+    task_owners_all = {}
+    for path, parsed in selected.items():
+        for task in parsed["tasks"]:
+            task_owners.setdefault((_scope(path), task["id"]), []).append(path.stem)
+            task_owners_all.setdefault(task["id"], []).append(path.stem)
+    task_edges = []
+    for path, parsed in selected.items():
+        consumer = path.stem
+        local = {task["id"] for task in parsed["tasks"]}
+        for task in parsed["tasks"]:
+            for dependency in task["depends_on"]:
+                if dependency in local:
+                    continue
+                owners = task_owners.get((_scope(path), dependency), []) or task_owners_all.get(dependency, [])
+                if len(owners) > 1:
+                    problem(
+                        errors, "ambiguous_task_dependency", consumer,
+                        "{} depends on {}, which is defined by {}".format(task["id"], dependency, ", ".join(sorted(owners))),
+                    )
+                    continue
+                if not owners:
+                    problem(
+                        errors, "missing_task_dependency", consumer,
+                        "{} depends on {}, which no sprint in this graph defines".format(task["id"], dependency),
+                    )
+                    continue
+                provider = owners[0]
+                edge(provider, consumer, "task:{}".format(task["id"]))
+                task_edges.append((provider, consumer, task["id"], dependency))
+
+    declared_graph = {stem: set() for stem in nodes}
+    for (source, target), sources in edge_sources.items():
+        if "declared" in sources:
+            declared_graph[source].add(target)
+    for provider, consumer, task, dependency in task_edges:
+        if nodes[consumer]["metadata"]["depends_on_sprints"]["state"] == "declared" and not _reachable(
+            declared_graph, provider, consumer
+        ):
+            problem(
+                errors, "task_dependency_not_declared", consumer,
+                "{} depends on {} in {}, but Depends on sprints does not make that sprint reachable".format(
+                    task, dependency, provider
+                ),
+            )
+
+    for source, targets in declared_graph.items():
+        for target in sorted(targets):
+            if _reachable(declared_graph, source, target, skip=(source, target)):
+                problem(
+                    warnings, "redundant_dependency", target,
+                    "Depends on sprints names {} transitively; keep only direct predecessors".format(source),
+                )
+
+    graph = {stem: set() for stem in nodes}
+    for source, target in edge_sources:
+        graph[source].add(target)
+    for cycle in _graph_cycles(graph):
+        problem(errors, "dependency_cycle", cycle[0], "sprint dependency cycle: {}".format(" → ".join(cycle)))
+
+    conflict_sources = {}
+
+    def conflict(left, right, why):
+        if left == right:
+            return
+        pair = tuple(sorted((left, right)))
+        conflict_sources.setdefault(pair, set()).add(why)
+
+    for stem, node in nodes.items():
+        conflicts = node["metadata"]["conflicts_with"]
+        runs = node["metadata"]["runs_with"]
+        for other in conflicts["refs"]:
+            if other == stem:
+                problem(errors, "self_conflict", stem, "Conflicts with names itself")
+            elif other not in nodes:
+                problem(errors, "missing_sprint", stem, "Conflicts with names missing {}".format(other))
+            else:
+                conflict(stem, other, "declared")
+                if stem not in nodes[other]["metadata"]["conflicts_with"]["refs"]:
+                    problem(errors, "asymmetric_conflict", stem, "Conflicts with {} is not symmetric".format(other))
+        for other in runs["refs"]:
+            if other == stem:
+                problem(errors, "self_runs_with", stem, "Runs with names itself")
+            elif other not in nodes:
+                problem(errors, "missing_sprint", stem, "Runs with names missing {}".format(other))
+            elif stem not in nodes[other]["metadata"]["runs_with"]["refs"]:
+                problem(errors, "asymmetric_runs_with", stem, "Runs with {} is not symmetric".format(other))
+
+    ordered = sorted(nodes)
+    for index, left in enumerate(ordered):
+        for right in ordered[index + 1:]:
+            if nodes[left]["scope"] != nodes[right]["scope"]:
+                continue
+            # Until both files adopt Conflicts with, retain the old safe rule: a pair runs
+            # together only when each legacy Runs with list names the other.
+            modern_pair = all(
+                nodes[stem]["metadata"]["conflicts_with"]["state"] == "declared"
+                for stem in (left, right)
+            )
+            mutual_legacy = (
+                right in nodes[left]["metadata"]["runs_with"]["refs"]
+                and left in nodes[right]["metadata"]["runs_with"]["refs"]
+            )
+            related = _reachable(graph, left, right) or _reachable(graph, right, left)
+            if mutual_legacy and related:
+                problem(errors, "runs_with_dependency", left, "Runs with names dependency-related {} and {}".format(left, right))
+            if not modern_pair and not mutual_legacy and not related:
+                conflict(left, right, "legacy-runs-with")
+
+    for (left, right), sources in sorted(conflict_sources.items()):
+        if _reachable(graph, left, right) or _reachable(graph, right, left):
+            problem(errors, "dependency_conflict", right, "{} and {} both depend and conflict".format(left, right))
+        if right in nodes[left]["metadata"]["runs_with"]["refs"] or left in nodes[right]["metadata"]["runs_with"]["refs"]:
+            problem(errors, "runs_with_conflict", left, "Runs with contradicts Conflicts with for {} and {}".format(left, right))
+
+    incoming = {stem: set() for stem in nodes}
+    for source, target in edge_sources:
+        incoming[target].add(source)
+
+    relevant = set(nodes) if scope is None else {stem for stem, node in nodes.items() if node["in_scope"]}
+    pending = list(relevant)
+    while pending:
+        target = pending.pop()
+        for predecessor in incoming[target]:
+            if predecessor not in relevant:
+                relevant.add(predecessor)
+                pending.append(predecessor)
+
+    visible_errors = [item for item in errors if item["sprint"] in relevant]
+    visible_warnings = [item for item in warnings if item["sprint"] in relevant]
+    for stem, node in nodes.items():
+        node["prerequisites"] = sorted(incoming[stem])
+        node["blocked_by"] = sorted(dep for dep in incoming[stem] if nodes[dep]["status"] != "done")
+        node["dependents"] = sorted(graph[stem])
+        node["conflicts"] = sorted(other for pair in conflict_sources for other in pair if stem in pair and other != stem)
+        node["structurally_ready"] = node["status"] == "pending" and not node["blocked_by"]
+
+    candidates = [node for node in nodes.values() if node["in_scope"] and node["structurally_ready"]]
+    candidate_ids = {node["id"] for node in candidates}
+    candidates.sort(key=lambda node: (
+        len(candidate_ids.intersection(node["conflicts"])), -len(node["dependents"]), node["id"]
+    ))
+    chosen = []
+    for priority, node in enumerate(candidates, 1):
+        node["priority"] = priority
+        if not visible_errors and all(other not in node["conflicts"] for other in chosen):
+            node["selected"] = True
+            chosen.append(node["id"])
+
+    return {
+        "schema_version": 1,
+        "revision": _sprint_graph_revision(root, [path for path in selected if path.stem in relevant]),
+        "approval_revision": _sprint_graph_approval_revision(
+            root, [path for path in selected if path.stem in relevant]
+        ),
+        "readiness_basis": "structural_only",
+        "nodes": [nodes[stem] for stem in sorted(relevant)],
+        "edges": [
+            {"from": source, "to": target, "sources": sorted(sources)}
+            for (source, target), sources in sorted(edge_sources.items()) if source in relevant and target in relevant
+        ],
+        "conflicts": [
+            {"left": left, "right": right, "sources": sorted(sources)}
+            for (left, right), sources in sorted(conflict_sources.items()) if left in relevant and right in relevant
+        ],
+        "errors": visible_errors,
+        "warnings": visible_warnings,
+    }
 
 
 def analyze(root, path, everything=None, claims=None, now=None):

@@ -77,6 +77,21 @@ Nothing is removed or renamed (ADR-0014).
 
 A typed `/devteam:architect`, `/devteam:sprint` or `/devteam:fullstack` still arms the session (a user decision). A stray arming no longer blocks another session, since `start` consumes only a claimed one, and it expires after 30 minutes.
 
+### 7. Orchestrated children require native identity and an exact checkout
+
+A sprint child cannot use the single-live-run fallback. Its hook session must equal the Codex child identity reconciled from a successful `codex_app` fork result, the child's first `session_meta` record with the expected `forked_from_id`, and a successful parent `read_thread` of the same generated worktree. These observations may arrive in any order. A path, branch, prompt marker, CLI session argument, or another MCP namespace with the same tool suffix is not identity evidence.
+
+Codex native worktree forks may return their child ID only through an errored `wait_threads` result, for which Codex emits no PostToolUse. The parent therefore reads the exact child rollout by ID and only its bounded first regular-file line. Before the child's first turn, the generated linked worktree must reuse the project identity and have its hook, config, and state projection. Missing projection or missing runtime hook receipt blocks admission.
+
+`attach_worktree` is not an execution relocation primitive: a successful attachment did not change the child thread's cwd or Git top-level in the verified Codex Desktop behavior. A same-directory fork plus attachment is therefore not accepted as worktree isolation.
+
+The observed provider behavior and missing native-worktree hook receipt are recorded in [the native smoke record](../sprint-fork-native-smoke.md). A surface without the required hook receipt fails closed.
+
+Admission is revalidated under the sprint-consent lock immediately before `start` creates the run,
+with the Autopilot run lock acquired second. Cancellation takes the same lock order, revokes ready,
+admitted and started children, then ends matching active local-only runs. Thus a child cannot retain
+authority after a cancellation wins the admission/start race.
+
 ### Out of scope
 
 - Docker stacks: already per checkout (ADR-0081, ADR-0085).

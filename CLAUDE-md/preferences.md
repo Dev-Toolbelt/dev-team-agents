@@ -25,6 +25,9 @@ On a v2 install that is not bound yet, all user-level preferences are stored in 
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
+  "sprint_execution_strategy": "worktree",
+  "sprint_max_parallel": 3,
+  "sprint_progress_mode": "quiet",
   "qa_browser": null,
   "review_gate_mode": "auto",
   "ci_cd_detected": null,
@@ -75,6 +78,9 @@ Existing preferences.json files keep the key forever; the backfill does not rein
 | `auto_learn_before_commit` | `true` | When `true`, `/devteam:commit` Step 2.7 runs `/devteam:learn --embedded` silently before grouping the commits — no plan, no approval — so the docs it writes land in the same commit run. Set to `false` to skip it by default (equivalent to always passing `--skip-learn`) | `commands/commit.md` (agent-executed) |
 | `worktree_path` | `".worktrees"` | Directory where worktrees are created (`<path>/<context>/<title>`) | `skills/shared/worktree/SKILL.md` (agent-executed) |
 | `worktree_docker_isolate` | `true` | When `worktree_active` and the project uses Docker Compose, spin up an isolated compose stack per worktree. Gated: no effect unless both conditions hold | `skills/shared/worktree/SKILL.md`, `skills/shared/worktree/references/docker-isolation.md` (agent-executed) |
+| `sprint_execution_strategy` | `"worktree"` | Default environment for an explicitly requested dependency-driven sprint chain: `worktree` uses the existing provider-neutral flow; `native-forks` requests native Codex conversations only when supported | `commands/sprint.md`, `skills/shared/sprint-orchestration/SKILL.md` (agent-executed) |
+| `sprint_max_parallel` | `3` | Maximum concurrent ready, non-conflicting sprints in native orchestration; values are `1`–`16` and actual host/resource capacity can lower the result | `scripts/lib/devteam/sprint_orchestration.py` |
+| `sprint_progress_mode` | `"quiet"` | `quiet` keeps routine native orchestration progress out of root chat; `verbose` also reports routine transitions. Decisions, actionable failures and final results remain visible in both modes | `skills/shared/sprint-orchestration/SKILL.md` (agent-executed) |
 | `qa_browser` | `null` | Preferred browser when the in-app Claude browser is unavailable — used by `qa-specialist` browser testing and by the Visual Check Gate. `null` = ask on first use and offer to save the choice here | `skills/shared/interaction-patterns/SKILL.md` § Visual Check Gate → Browser Choice |
 | `review_gate_mode` | `"auto"` | What the Review Next-Step Gate does when a flow that changed code finishes: `ask` (show the gate), `auto` (run the recommended review without asking; `/devteam:sprint` also applies task findings without asking), or `skip` (go straight to the commit/PR hand-off). Absent or unknown means `ask`. A review a command runs as a mandatory phase is not affected | `skills/shared/interaction-patterns/SKILL.md` § Review Next-Step Gate (agent-executed) |
 | `ci_cd_detected` | `null` | Cached result of the GitHub Actions detection (`.github/workflows/*.yml`/`.yaml` present). `null` = not yet checked; `true`/`false` once checked. A cached `true` is trusted as-is; a cached `false` is always rechecked (cheap, and workflows get added over time) | `skills/shared/github-actions/SKILL.md` (agent-executed) |
@@ -121,6 +127,15 @@ The reachability test is "can we open `/dev/tty`", **not** `[ -t 0 ]`. The docum
 On every session start, `scripts/hooks/session-start.sh` compares `preferences.json` against `scripts/lib/preferences-defaults.json` and writes any **missing** key with its default value. Existing user values are never overwritten; the write is a no-op when the file is already complete. This self-heals installs that predate a new key.
 
 **Consent keys are the exception.** `telemetry`, `auto_update` and `branch_overlap_active` are backfilled as `false`, never as the schema's `true`. The file already existing means its owner never saw a prompt for a field added later, so the backfill must not decide for them. Nothing else is special-cased.
+
+### Sprint orchestration defaults
+
+The three `sprint_*` keys are behavior preferences, not consent. A native-fork orchestration still
+requires an explicit user request and a fresh scoped authorization; children receive only the
+admission that the trusted orchestration flow establishes. These settings do not start Autopilot,
+approve local integration, grant push or PR access, or bypass provider capability checks. `worktree`
+is the compatibility default. `native-forks` falls back only through the explicit runtime flow when
+a provider cannot create native conversations.
 
 ### Language Rule
 

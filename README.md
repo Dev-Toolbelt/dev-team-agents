@@ -161,10 +161,12 @@ Both install for your user only, put `devteam` on your PATH and install the fram
 | Search a project's sessions, turns and agent tree as one graph, including tokens, estimated list-price cost and explicit review dispositions when recorded (the app's Canvas reads the same) | `devteam tasks graph --project <id>` |
 | See which sprint tasks are ready, blocked or claimed, and the waves their dependencies imply | `devteam backlog ready` |
 | Check a sprint file's dependency graph (cycles, unknown ids, out-of-order waves) | `devteam backlog lint` |
+| Inspect dependencies and concurrency conflicts between sprints, including external prerequisites | `devteam backlog graph [<scope>] --json` |
 | See cost and reliability per agent and command, or a project's dashboard aggregates; pair `--trend-from YYYY-MM-DD` and `--trend-to YYYY-MM-DD` for an inclusive UTC chart period | `devteam insights report` · `devteam insights report --project <id>` |
 | See which Docker stacks belong to which checkout, start or take down one stack (a worktree's included), stop this checkout's stacks, and remove orphaned worktree stacks (preview first) | `devteam docker status` · `devteam docker up` (previews; add `--apply` to start, and `--stream` to see Compose's output as it runs) · `devteam docker down` (`--stream` likewise) · `devteam docker stop` · `devteam docker clean --orphans` (previews; add `--apply` to remove; `/devteam:down orphans` runs the same preview) |
 | Read a checkout's worktrees, branches, pull requests, staged and unstaged changes, and commit log (read-only) | `devteam git worktrees` · `devteam git status` · `devteam git branches` · `devteam git log` · `devteam git prs` (each takes `--path`; add `--json` for the app's contract) |
 | Start, resume, stop and review an autopilot run, and read its morning report and decisions log (`--json` for the app's contract) | `devteam autopilot` (`start`, `resume`, `status`, `report`, `list`, `show`, `resolve`; the rest are for the agent and hooks) |
+| Inspect a dependency-driven sprint orchestration and its fork, run, review and integration evidence | `devteam sprint-run status <id> --json` |
 | Create a client site project and run its steps unattended: repository, briefing, SEO guide, content map, logo kit, design system, social share image, layouts, the client's approval, prototype, implementation plan (the app's **New project** does the same) | `devteam workflow run static-site [--option cms=nuvicms]`, then `devteam workflow answer approval --choice <id>` and `run --resume` (`list`, `preflight`, `status`, `artifact`, `export`) |
 | Compare the branch diff with the base branch's ADRs and reuse rules before a PR (`--base <ref>`, `--json`) | `devteam check` |
 | List candidate rules from past corrections and resolved PR review threads (nothing is written) | `devteam mine sessions` · `devteam mine reviews` |
@@ -319,6 +321,16 @@ Implementation commands also take a sprint task (`/devteam:backend TASK-003`): t
 Model-tier resolution, provider rendering, and Codex-specific orchestration details live in [Harness Architecture](docs/harness.md).
 
 ---
+
+### Execute a sprint dependency chain
+
+This route requires observed native hook delivery and trusted consent/identity receipts. The [native smoke test](docs/development/sprint-fork-native-smoke.md) verified fork isolation, but did not observe the required local hooks on the tested Desktop surface; execution remains blocked there until those capabilities are verified.
+
+In Codex Desktop, `$devteam-sprint <scope> --all --orchestrate` runs an approved scope through native conversation forks. The parent checks the sprint graph and available host tools, then collects one bounded execution authorization. Each child gets its own branch, worktree and local-only Autopilot run; a preference or copied prompt cannot authorize it.
+
+The parent integrates each reviewed sprint when local integration was authorized, then starts newly unblocked sprints without waiting for unrelated work. `Depends on sprints` records prerequisites; `Conflicts with` records work that cannot run together. A task marked Done is not proof that its sprint was integrated. Push, PR and deployment permissions are separate.
+
+Conversations are named by sprint and grouped in the sidebar. Quiet mode updates native progress and reports decisions, actionable failures and completion in chat. Native plan rendering varies by Codex surface; detailed state remains in `devteam sprint-run status`. A missing native capability is reported before an alternative is chosen. Existing worktree/subagent execution remains available on all providers.
 
 ## Agents
 

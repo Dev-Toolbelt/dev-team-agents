@@ -68,6 +68,9 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
   "auto_learn_before_commit": true,
   "worktree_path": ".worktrees",
   "worktree_docker_isolate": true,
+  "sprint_execution_strategy": "worktree",
+  "sprint_max_parallel": 3,
+  "sprint_progress_mode": "quiet",
   "qa_browser": null,
   "review_gate_mode": "auto",
   "ci_cd_detected": null,
@@ -103,6 +106,9 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
 | `auto_learn_before_commit` | bool | `true` | Silently run `/devteam:learn` before every commit, its docs committed with the work (`false` = skip by default) |
 | `worktree_path` | string | `".worktrees"` | Directory where worktrees are created |
 | `worktree_docker_isolate` | bool | `true` | Isolated Docker Compose stack per worktree (when Docker present) |
+| `sprint_execution_strategy` | string | `"worktree"` | Default for an explicitly orchestrated sprint chain: `worktree` or `native-forks` |
+| `sprint_max_parallel` | number | `3` | Maximum ready, non-conflicting sprints the orchestrator may execute at once (`1`–`16`) |
+| `sprint_progress_mode` | string | `"quiet"` | Native sprint progress only, or `verbose` routine root-chat updates |
 | `qa_browser` | string or null | `null` | Browser used when the in-app browser is unavailable — `qa-specialist` and the Visual Check Gate (`null` = ask on first use) |
 | `review_gate_mode` | string | `"auto"` | Review Next-Step Gate behavior: `ask`, `auto` (review without asking; `/devteam:sprint` also applies task findings without asking), or `skip` |
 | `ci_cd_detected` | bool or null | `null` | Cached GitHub Actions detection (`null` = unchecked) |
@@ -115,6 +121,10 @@ the user never saw a prompt, and that reads as "no". `devteam prefs list` report
 > For where each field is actually read and applied, see the "Consumed at" column in `CLAUDE-md/preferences.md` — the canonical consumer table, kept current whenever a field's wiring changes.
 
 **Proposing a new value mid-session.** When the user repeatedly corrects the same behavior, `CLAUDE.md` § Correction Pattern Rule governs whether to propose persisting it here. That rule — not this file — owns the trigger (2+ corrections) and the confirmation step; this file only owns the schema the proposal must map to. Never write a field here without the `AskUserQuestion` confirmation that rule requires.
+
+**Sprint orchestration preferences are not consent.** They select the default native-fork strategy,
+concurrency ceiling and chat verbosity only after an explicit orchestration request. They never arm
+Autopilot, grant a child session, approve a merge, push a branch or authorize any other remote action.
 
 ---
 

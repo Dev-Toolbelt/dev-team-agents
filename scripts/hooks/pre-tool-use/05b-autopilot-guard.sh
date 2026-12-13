@@ -52,7 +52,7 @@ elif [[ "$INPUT" =~ $SHELL_RE ]]; then
     NCOMMAND="$DT_TEXT"
     # Always-on: the mode named, or the CLI named with a hook-only verb (or a python split of the name).
     # `from[-_]h` covers both `--from-hook` and python's `defer_from_hook`.
-    if [[ "$NCOMMAND" == *autopilot* ]]; then
+    if [[ "$NCOMMAND" == *autopilot* || "$NCOMMAND" == *sprint-orchestration* || "$NCOMMAND" == *sprint_consent* ]]; then
         ALWAYS=1
     elif [[ "$NCOMMAND" == *devteam* && "$NCOMMAND" =~ (arm|pause|prime|stop|from[-_]h|pilot) ]]; then
         ALWAYS=1
@@ -62,7 +62,7 @@ elif [[ "$INPUT" =~ $SHELL_RE ]]; then
     # shellcheck disable=SC2016 # the literal `$(`, `${` and backtick are what is looked for
     [[ "$NCOMMAND" == *'$('* || "$NCOMMAND" == *'${'* || "$NCOMMAND" == *'`'* ]] && NEED_RUN=1
 elif [[ "$INPUT" =~ $EDIT_RE ]]; then
-    [[ "$INPUT" == *autopilot-run* ]] && ALWAYS=1
+    [[ "$INPUT" == *autopilot-run* || "$INPUT" == *sprint-orchestrations* ]] && ALWAYS=1
     # During a run every file write is checked (.git/config, .git/hooks, the hooks path, a records symlink).
     NEED_RUN=1
 elif [[ "$INPUT" =~ $MCP_RE ]]; then

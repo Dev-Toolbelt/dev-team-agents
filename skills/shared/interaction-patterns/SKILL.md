@@ -5,6 +5,10 @@ description: Quiz-first rule — use AskUserQuestion for any user-facing choice,
 
 # Interaction Patterns — Quiz-first Rule
 
+A verified native sprint-fork run uses `skills/shared/sprint-orchestration/SKILL.md` § Quiet root
+and native live state for what reaches the root chat. Questions and required host notices still
+follow this skill; routine progress does not become a question merely to produce an update.
+
 ## Core Rule
 
 **Whenever you need to ask the user a question that has a finite set of reasonable answers, use the `AskUserQuestion` tool instead of plain text.**

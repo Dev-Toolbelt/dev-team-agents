@@ -724,6 +724,23 @@ is a sprint reference (scope `status`, sprint `<n>`) and arms. The rule lives in
 `SPRINT_NON_ARMING_SUBCOMMANDS` holds the `status` keyword. Section 5 and
 `skills/shared/autopilot/SKILL.md` carry the same rule.
 
+### 22. One bounded parent consent admits local-only sprint children (2026-12-12)
+
+A dependency-driven sprint orchestration is authorized once in the parent. Before the chooser, the CLI writes an immutable manifest containing scope, sprint graph revision, base branch and commit, concurrency, and budget. The selected option must display that manifest's exact summary. The hook records no grant when the description differs.
+
+The grant arms no run in the parent. Each native child receives a one-use, hook-verified admission and an Autopilot arming with no remote authorizations. Parent local integration authority is separate from child permissions. The initial 30-minute expiry bounds unconsumed consent; after consumption, the approved execution budget bounds successor admissions.
+
+The security record under `sprint-orchestrations/` is hook/CLI-owned and receives the same always-on write protection as `autopilot-runs/`. This remains a best-effort same-OS-account defense under section 13.
+
+The always-on prefilter also refuses direct Python calls to the security-record mutators. This
+closes ordinary one-line bypasses but does not turn the text guard into an OS security boundary: a
+determined same-account process can still obscure or invoke code beyond what the hook can classify.
+
+The orchestration parent has its own exact-session Stop/prime path. It continues only for an
+immediately ready frontier or terminal reconciliation, lets the parent stop while children are
+active, and caps both total and repeated no-progress continuations. It never resolves through a
+child's worktree or the ordinary single-live-child fallback.
+
 ## Consequences
 
 ### Positive
