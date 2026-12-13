@@ -82,9 +82,6 @@ const ABOUT_TARGET: RendererTarget = {
   devServerOrigin: DEV_SERVER,
 };
 const ABOUT_PRELOAD = join(__dirname, '..', '..', 'preload', 'about.js');
-const UPDATE_INDEX = join(dirname(RENDERER_INDEX), 'update.html');
-const UPDATE_TARGET: RendererTarget = { indexUrl: pathToFileURL(UPDATE_INDEX).toString(), bundleDir: dirname(RENDERER_INDEX), devServerOrigin: DEV_SERVER };
-const UPDATE_PRELOAD = join(__dirname, '..', '..', 'preload', 'update.js');
 
 // ── diagnostics ───────────────────────────────────────────────────────────────
 
@@ -203,8 +200,6 @@ let aboutWindow: AboutWindow | null = null;
 let appUpdater: AppUpdateService | null = null;
 let integratedUpdater: IntegratedUpdateCoordinator | null = null;
 let integratedRuntime: IntegratedUpdateRuntime | null = null;
-let updateWindow: BrowserWindow | null = null;
-let creatingUpdateWindow = false;
 let aboutResolution: CliResolution | null = null;
 let updateInstallRequested = false;
 let creatingAboutWindow = false;
@@ -467,25 +462,6 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
-function showUpdateWindow(): void {
-  if (updateWindow === null || updateWindow.isDestroyed()) {
-    creatingUpdateWindow = true;
-    try { updateWindow = new BrowserWindow({
-      width: 680, height: 720, minWidth: 560, minHeight: 600, show: false, resizable: true,
-      title: DISPLAY_NAME, backgroundColor: '#1c1c1e',
-      webPreferences: { preload: UPDATE_PRELOAD, ...windowWebPreferences(app.isPackaged) },
-    }); } finally { creatingUpdateWindow = false; }
-    hardenContents(updateWindow.webContents, UPDATE_TARGET);
-    updateWindow.once('ready-to-show', () => updateWindow?.show());
-    updateWindow.on('closed', () => { updateWindow = null; });
-    if (DEV_SERVER !== null) void updateWindow.loadURL(new URL('/update.html', DEV_SERVER).toString());
-    else void updateWindow.loadURL(UPDATE_TARGET.indexUrl);
-  } else {
-    updateWindow.show();
-    updateWindow.focus();
-  }
-}
-
 // Electron's own hardening switch: process-level sandbox for every renderer, not only
 // the ones whose `webPreferences` say so.
 app.enableSandbox();
@@ -672,10 +648,12 @@ function onReady(): void {
     return appUpdater!.snapshot();
   });
   aboutHandle(ABOUT_CHANNELS.downloadUpdate, async () => {
+    openIntent({ kind: 'update' });
     await integratedUpdater?.start();
     return appUpdater!.snapshot();
   });
   aboutHandle(ABOUT_CHANNELS.installUpdate, () => {
+    openIntent({ kind: 'update' });
     void integratedUpdater?.start();
     return appUpdater!.snapshot();
   });
@@ -795,19 +773,19 @@ function onReady(): void {
   integratedUpdater = integratedRuntime.coordinator;
   integratedUpdater.subscribe((snapshot) => {
     for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(UPDATE_CHANNELS.changed, snapshot);
-    if ((snapshot.phase === 'consent-required' || snapshot.phase === 'blocked' || snapshot.phase === 'partial' || snapshot.phase === 'error') || (updateWindow !== null && !updateWindow.isDestroyed() && snapshot.phase !== 'idle' && snapshot.phase !== 'current')) showUpdateWindow();
   });
-  const trustedUpdateSender = (event: Parameters<typeof isTrustedSender>[0]): boolean => isTrustedSender(event, RENDERER_TARGET) || isTrustedSender(event, ABOUT_TARGET) || isTrustedSender(event, UPDATE_TARGET);
-  const updateHandle = (channel: string, action: () => Promise<IntegratedUpdateSnapshot>): void => {
+  const trustedUpdateSender = (event: Parameters<typeof isTrustedSender>[0]): boolean => isTrustedSender(event, RENDERER_TARGET) || isTrustedSender(event, ABOUT_TARGET);
+  const updateHandle = (channel: string, action: () => Promise<IntegratedUpdateSnapshot>, revealMain = false): void => {
     ipcMain.handle(channel, (event) => {
       if (!trustedUpdateSender(event)) throw new Error('Untrusted IPC sender.');
+      if (revealMain && isTrustedSender(event, ABOUT_TARGET)) openIntent({ kind: 'update' });
       return action();
     });
   };
   updateHandle(UPDATE_CHANNELS.snapshot, () => Promise.resolve(integratedUpdater!.current()));
   updateHandle(UPDATE_CHANNELS.check, async () => integratedUpdater!.check());
-  updateHandle(UPDATE_CHANNELS.start, async () => { showUpdateWindow(); return integratedUpdater!.start(); });
-  updateHandle(UPDATE_CHANNELS.retry, async () => { showUpdateWindow(); return integratedUpdater!.start(); });
+  updateHandle(UPDATE_CHANNELS.start, async () => integratedUpdater!.start(), true);
+  updateHandle(UPDATE_CHANNELS.retry, async () => integratedUpdater!.start(), true);
   ipcMain.handle(UPDATE_CHANNELS.setAutomatic, async (event, enabled: unknown) => {
     if (!trustedUpdateSender(event)) throw new Error('Untrusted IPC sender.');
     if (typeof enabled !== 'boolean') throw new Error('update_automatic_invalid');
@@ -1000,7 +978,6 @@ function onReady(): void {
   registerAppLanguageIpc({
     trustedRenderer: RENDERER_TARGET,
     trustedAboutRenderer: ABOUT_TARGET,
-    trustedUpdateRenderer: UPDATE_TARGET,
     userDataDir: app.getPath('userData'),
     onLanguageChanged: () => {
       center?.refreshLanguage();
@@ -1049,5 +1026,5 @@ app.on('window-all-closed', () => {
 // Belt and braces for the "no remote content" rule: if any code path ever tries to
 // create a window this file did not, it still cannot get node integration.
 app.on('web-contents-created', (_event, contents) => {
-  hardenContents(contents, creatingAboutWindow ? ABOUT_TARGET : creatingUpdateWindow ? UPDATE_TARGET : RENDERER_TARGET);
+  hardenContents(contents, creatingAboutWindow ? ABOUT_TARGET : RENDERER_TARGET);
 });

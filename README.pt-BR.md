@@ -56,10 +56,12 @@ do emissor Authenticode configurado. Builds de desenvolvimento, sem assinatura o
 com segurança e pedem uma release manual. Este repositório não afirma ter executado uma release
 assinada de produção até que essas credenciais e artefatos de CI existam.
 
-A janela de atualização usa o logo, as cores compartilhadas e a aparência do sistema do App. Builds
-de desenvolvimento, sem assinatura ou sem a configuração de confiança mostram uma explicação clara;
-os códigos ficam nos detalhes técnicos expansíveis, e bloqueios persistentes de confiança não
-oferecem uma tentativa que não resolveria o problema.
+As atualizações usam o modal reutilizável `AppDialog` dentro do App, com seu logo, suas cores e
+sua aparência. Os demais diálogos adotarão esse componente compartilhado gradualmente.
+Verificações em segundo plano não exibem avisos quando somente restrições de desenvolvimento,
+assinatura ou configuração de confiança impedem a atualização. Uma verificação explícita explica
+essas restrições no modal; os códigos ficam nos detalhes técnicos expansíveis. Fechar o modal
+mantém a atualização em andamento, e falhas reais continuam visíveis.
 
 ### Idioma do app
 

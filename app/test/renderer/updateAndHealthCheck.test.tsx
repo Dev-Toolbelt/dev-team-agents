@@ -7,7 +7,7 @@
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -32,13 +32,65 @@ function deferred<T>() {
 }
 
 describe('UpdateBanner', () => {
+  const blockedTrust = (code: 'update_trust_unavailable' | 'update_cli_trust_unavailable'): IntegratedUpdateSnapshot => ({
+    phase: 'blocked', automaticUpdates: false,
+    versions: { app: { installed: '0.11.0', target: null }, cli: { installed: '2.55.2', target: null }, core: { installed: '2.55.2', target: null } },
+    completed: [], progress: { kind: 'indeterminate' }, errorCode: code, retryable: false,
+    blockedComponents: { cli: code, core: code },
+  });
+
+  it.each(['update_trust_unavailable', 'update_cli_trust_unavailable'] as const)('does not interrupt the app for automatic %s checks with no eligible update', async (errorCode) => {
+    const bridge = fakeBridge({ integratedUpdate: { updateSnapshot: vi.fn(), checkForIntegratedUpdate: vi.fn().mockResolvedValue(blockedTrust(errorCode)), startIntegratedUpdate: vi.fn(), retryIntegratedUpdate: vi.fn(), setAutomaticUpdates: vi.fn(), onIntegratedUpdateChanged: vi.fn(() => () => undefined) } });
+    installBridge(bridge);
+    render(<UpdateBanner environment={environment()} checkNonce={0} />);
+
+    await waitFor(() => expect(bridge.integratedUpdate.checkForIntegratedUpdate).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Update available' })).not.toBeInTheDocument();
+  });
+
+  it('opens a quiet trust restriction only when the user explicitly checks', async () => {
+    const blocked = blockedTrust('update_trust_unavailable');
+    const bridge = fakeBridge();
+    bridge.integratedUpdate.updateSnapshot = vi.fn().mockResolvedValue(blocked);
+    bridge.integratedUpdate.checkForIntegratedUpdate = vi.fn().mockResolvedValue(blocked);
+    installBridge(bridge);
+    const view = render(<UpdateBanner environment={environment()} checkNonce={0} />);
+    await waitFor(() => expect(bridge.integratedUpdate.updateSnapshot).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    view.rerender(<UpdateBanner environment={environment()} checkNonce={1} />);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Automatic updates unavailable')).toBeInTheDocument();
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(within(dialog).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('shows an active attempt without restarting discovery and stays closed on progress', async () => {
+    let emit: (snapshot: IntegratedUpdateSnapshot) => void = () => undefined;
+    const active: IntegratedUpdateSnapshot = { ...blockedTrust('update_trust_unavailable'), phase: 'downloading-cli', errorCode: null, blockedComponents: {} };
+    const bridge = fakeBridge();
+    bridge.integratedUpdate.updateSnapshot = vi.fn().mockResolvedValue(active);
+    bridge.integratedUpdate.checkForIntegratedUpdate = vi.fn();
+    bridge.integratedUpdate.onIntegratedUpdateChanged = vi.fn((listener: (snapshot: IntegratedUpdateSnapshot) => void) => { emit = listener; return () => undefined; });
+    installBridge(bridge);
+    render(<UpdateBanner environment={environment()} checkNonce={1} />);
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByRole('progressbar', { name: 'Downloading the CLI update' });
+    expect(bridge.integratedUpdate.checkForIntegratedUpdate).not.toHaveBeenCalled();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Close' }));
+    act(() => emit({ ...active, phase: 'installing-cli' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(bridge.integratedUpdate.startIntegratedUpdate).not.toHaveBeenCalled();
+  });
+
   it('uses the integrated coordinator and starts only after a click', async () => {
     const available = { phase: 'available', automaticUpdates: true, versions: { app: { installed: '1', target: '2' }, cli: { installed: '1', target: null }, core: { installed: '1', target: null } }, completed: [], progress: { kind: 'indeterminate' as const }, errorCode: null, retryable: false };
     const bridge = fakeBridge({ integratedUpdate: { updateSnapshot: vi.fn(), checkForIntegratedUpdate: vi.fn().mockResolvedValue(available), startIntegratedUpdate: vi.fn().mockResolvedValue(available), retryIntegratedUpdate: vi.fn(), setAutomaticUpdates: vi.fn(), onIntegratedUpdateChanged: vi.fn(() => () => undefined) } });
     installBridge(bridge);
     render(<UpdateBanner environment={environment()} checkNonce={0} />);
-    expect(await screen.findByRole('button', { name: 'Update now' })).toBeEnabled();
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Update now' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Update now' })).toBeEnabled();
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Update now' }));
     expect(bridge.integratedUpdate.startIntegratedUpdate).toHaveBeenCalledOnce();
   });
   it.each(['available', 'consent-required'] as const)('focuses a notification result in %s without letting an older check overwrite it', async (phase) => {
@@ -51,9 +103,34 @@ describe('UpdateBanner', () => {
     render(<UpdateBanner environment={environment()} checkNonce={1} />);
     const next: IntegratedUpdateSnapshot = { phase, automaticUpdates: phase === 'available', versions: { app: { installed: '1.0.0', target: '2.0.0' }, cli: { installed: null, target: null }, core: { installed: null, target: null } }, completed: [], progress: { kind: 'indeterminate' }, errorCode: null, retryable: true };
     act(() => emit(next));
-    await waitFor(() => expect(screen.getByRole('region', { name: 'Update available' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveFocus());
     await act(async () => { pending.resolve({ ...next, phase: 'current' }); await Promise.resolve(); });
-    expect(screen.getByRole('button', { name: phase === 'available' ? 'Update now' : 'Enable automatic updates' })).toBeEnabled();
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: phase === 'available' ? 'Update now' : 'Enable automatic updates' })).toBeEnabled();
+  });
+
+  it('keeps a dismissed update dialog closed for unchanged streamed availability', async () => {
+    let emit: (next: IntegratedUpdateSnapshot) => void = () => undefined;
+    const available: IntegratedUpdateSnapshot = { phase: 'available', automaticUpdates: true, versions: { app: { installed: '1', target: '2' }, cli: { installed: '1', target: null }, core: { installed: '1', target: null } }, completed: [], progress: { kind: 'indeterminate' }, errorCode: null, retryable: false };
+    const bridge = fakeBridge({ integratedUpdate: { updateSnapshot: vi.fn(), checkForIntegratedUpdate: vi.fn().mockResolvedValue(available), startIntegratedUpdate: vi.fn(), retryIntegratedUpdate: vi.fn(), setAutomaticUpdates: vi.fn(), onIntegratedUpdateChanged: vi.fn((listener: (next: IntegratedUpdateSnapshot) => void) => { emit = listener; return () => undefined; }) } });
+    installBridge(bridge);
+    render(<UpdateBanner environment={environment()} checkNonce={1} />);
+
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    act(() => emit(available));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(bridge.integratedUpdate.startIntegratedUpdate).not.toHaveBeenCalled();
+  });
+
+  it('keeps a retryable partial update visible instead of suppressing every update problem', async () => {
+    const partial: IntegratedUpdateSnapshot = { phase: 'partial', automaticUpdates: true, versions: { app: { installed: '1', target: null }, cli: { installed: '1', target: '2' }, core: { installed: '1', target: '2' } }, completed: ['cli'], progress: { kind: 'indeterminate' }, errorCode: 'update_core_failed', retryable: true };
+    const bridge = fakeBridge({ integratedUpdate: { updateSnapshot: vi.fn(), checkForIntegratedUpdate: vi.fn().mockResolvedValue(partial), startIntegratedUpdate: vi.fn(), retryIntegratedUpdate: vi.fn(), setAutomaticUpdates: vi.fn(), onIntegratedUpdateChanged: vi.fn(() => () => undefined) } });
+    installBridge(bridge);
+    render(<UpdateBanner environment={environment()} checkNonce={0} />);
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Try again' })).toBeEnabled();
   });
 
 });

@@ -53,7 +53,7 @@ with a fresh check and skips a component only after re-reading its installed ide
 
 ## IPC boundary
 
-The dedicated sandboxed renderer receives only these operations:
+The sandboxed main App renderer exposes these update operations through its existing preload:
 
 | Channel | Direction | Contract |
 |---|---|---|
@@ -66,7 +66,7 @@ The dedicated sandboxed renderer receives only these operations:
 
 No renderer argument may contain a URL, release, tag, version, digest, path, command, or installer
 option. Duplicate start/retry calls join the coordinator's single in-flight promise. Existing About
-and update-banner actions call the same coordinator rather than retaining a second decision path.
+and in-app modal actions call the same coordinator rather than retaining a second decision path.
 
 `devteam:update-check` always stops after discovery. It returns `consent-required` when the
 machine-local opt-in is false and `available` when it is true; only the separate startup automatic
@@ -74,8 +74,15 @@ attempt or an explicit start/retry may download or mutate.
 
 ## User-facing status
 
-The dedicated update window uses the existing App logo assets, semantic theme colors, system
-appearance, and shared controls. Titles describe the current phase rather than claiming preparation
+One `AppDialog` modal inside the main App uses the existing logo assets, semantic theme colors,
+App appearance, and shared dialog controls. `app/src/components/AppDialog.tsx` owns the reusable
+chrome and accessibility; update state and IPC remain in the feature. No standalone updater BrowserWindow is created.
+Background checks with only trust restrictions and no eligible update show neither a warning
+banner nor a modal. Explicit checks may open the modal to explain the current state. Real failures,
+partial completion, and independently eligible updates remain visible and actionable. Dismissing
+the modal does not cancel the main-owned attempt or reopen it on each snapshot event. Opening
+the modal consumes the current snapshot without starting a second discovery attempt.
+Titles describe the current phase rather than claiming preparation
 while blocked or already current. Build trust restrictions (`update_trust_unavailable` and
 `update_cli_trust_unavailable`) explain that the installed App cannot authorize or verify automatic
 updates and requires an official signed build with the required trust configuration. A retry is not

@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AppDialog } from '../../src/components/AppDialog.js';
 import { UpdateApp } from '../../src/renderer/update/UpdateApp.js';
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
 import type { AppLanguageState } from '../../src/shared/api.js';
@@ -42,7 +43,7 @@ function appLanguage(resolved: AppLanguageState['resolved'] = 'en'): AppLanguage
 function renderUpdate(testBridge: UpdateBridge, language: AppLanguageState['resolved'] = 'en') {
   return render(
     <LanguageProvider initial={appLanguage(language)} subscribe={() => () => undefined}>
-      <UpdateApp bridge={testBridge} />
+      <AppDialog open onOpenChange={() => undefined} title="Update" titleHidden><UpdateApp bridge={testBridge} /></AppDialog>
     </LanguageProvider>,
   );
 }

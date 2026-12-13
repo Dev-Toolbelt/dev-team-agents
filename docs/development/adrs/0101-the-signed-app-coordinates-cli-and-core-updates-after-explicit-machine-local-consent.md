@@ -21,7 +21,10 @@ boolean would be false.
 ## Decision
 
 1. The Electron main process owns one integrated update coordinator. Startup, About, and the main
-   update banner use it; renderers never choose a version, URL, digest, command, or path.
+   in-app update modal use it; renderers never choose a version, URL, digest, command, or path.
+   The main App hosts the only update modal; no standalone update window is created. Background
+   trust-only restrictions stay silent, while explicit checks explain them and real failures remain
+   actionable. Closing the modal does not cancel an active attempt.
 2. Automatic mutation requires explicit machine-local `settings.json → automaticUpdates` consent.
    Absence means false. The harness `auto_update` preference remains separate and unchanged.
 3. The CLI release stamps its own identity. `devteam version --json` adds nullable `cli_version`; it

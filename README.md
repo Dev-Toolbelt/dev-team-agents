@@ -54,9 +54,11 @@ notarized, and Windows installers must have the configured Authenticode publishe
 unsigned, or missing-key builds fail closed and ask for a manual release. This repository does not
 claim a production signed-release run until those CI credentials and artifacts exist.
 
-The update window uses the App’s logo, shared colors, and system appearance. Development, unsigned,
-and missing-trust builds show a plain-language explanation; diagnostic codes stay in expandable
-technical details, and persistent trust restrictions do not offer an ineffective retry.
+Updates use the reusable `AppDialog` modal inside the App, with its logo, shared colors, and
+appearance. Other dialogs will adopt this shared component gradually. Background
+checks stay quiet when only development, unsigned, or missing-trust restrictions prevent updating.
+An explicit check explains those restrictions in the modal; diagnostic codes stay in expandable
+technical details. Closing the modal leaves active updates running, and real failures remain visible.
 
 ### App language
 

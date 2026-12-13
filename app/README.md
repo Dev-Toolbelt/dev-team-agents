@@ -368,15 +368,36 @@ Release's address:
   installer is per-user and asks for no administrator rights. Pick the `x64` or `arm64` installer for
   your machine, or the one without a suffix, which carries both.
 - **Updates depend on the build you installed.** A signed, packaged build coordinates App, managed CLI,
-  and core updates through one window. Enable **Automatic updates** in Settings to allow future
+  and core updates through one modal inside the main App. Enable **Automatic updates** in Settings to allow future
   updates on this machine; existing installations start with that option off. Checks alone do not
   install anything. The updater verifies signed release metadata, waits for active work, updates
   the CLI and core while preserving project pins, then restarts into the prepared App. Custom CLI
-  paths remain manual. The update window shares the App logo, semantic colors, and system appearance.
-  Trust restrictions use localized explanations and collapsed diagnostics instead of a raw error code
-  and an ineffective retry. An unsigned beta keeps installation manual: verify the checksum and install
+  paths remain manual. The modal shares the App logo, semantic colors, and appearance; dismissing it
+  does not cancel an active update. Background trust-only restrictions do not raise a warning or
+  open a modal. Explicit checks explain them with localized guidance and collapsed diagnostics;
+  real failures and partial updates remain actionable. An unsigned beta keeps installation manual: verify the checksum and install
   it from the release page. See the [integrated updater contract](../docs/development/integrated-updater-contract.md)
   for supported channels and partial-failure behavior.
+
+## Shared dialog component
+
+`src/components/AppDialog.tsx` is the reusable branded dialog for new dialogs and gradual migrations.
+It builds on the existing Radix dialog primitives and owns the official light/dark logo, semantic
+colors, spacing, responsive width, scrolling, accessible title/description, close control and focus
+restoration. Feature code supplies controlled `open` / `onOpenChange`, translated `title` and optional
+`description`, `children` and optional `footer`; it owns all requests and business actions.
+
+```tsx
+<AppDialog open={open} onOpenChange={setOpen} title={t('settings.title')}
+  description={t('settings.description')} footer={<Button onClick={save}>{t('save')}</Button>}>
+  <SettingsForm />
+</AppDialog>
+```
+
+The updater uses `titleHidden` because its content has a visible status heading, and `focusContent`
+so opening a status view focuses the dialog. Ordinary forms focus their first reachable control.
+Existing dialogs can migrate individually; the low-level `ui/dialog.tsx` remains available for
+specialized composition. Do not add updater-specific state or IPC to the shared component.
 
 ## Project folders
 

@@ -1,5 +1,4 @@
-import type { AppLanguageState, DevteamBridge } from '../shared/api.js';
-import type { UpdateBridge } from '../shared/update.js';
+import type { DevteamBridge } from '../shared/api.js';
 
 /**
  * The only thing the preload puts on the window. Declared here so the renderer's
@@ -9,9 +8,5 @@ import type { UpdateBridge } from '../shared/update.js';
 declare global {
   interface Window {
     readonly devteam: DevteamBridge;
-    readonly devteamUpdate: UpdateBridge & {
-      appLanguage: () => Promise<AppLanguageState>;
-      onAppLanguageChanged: (listener: (state: AppLanguageState) => void) => () => void;
-    };
   }
 }

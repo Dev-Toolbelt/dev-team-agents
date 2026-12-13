@@ -6,8 +6,6 @@ import type { MessageKey } from '../../shared/i18n/index.js';
 import { Button } from '@/components/ui/button';
 import { UpdateRestrictions } from '../UpdateRestrictions.js';
 import { useT } from '../i18n/LanguageProvider.js';
-import wordmarkLight from '../logo/derived/wordmark-light-720.png';
-import wordmarkDark from '../logo/derived/wordmark-dark-720.png';
 
 function emptySnapshot(): IntegratedUpdateSnapshot {
   return {
@@ -37,13 +35,19 @@ function formatBytes(value: number): string {
   return `${Number(current.toFixed(current >= 10 ? 0 : 1))} ${units[index]}`;
 }
 
-export function UpdateApp({ bridge = window.devteamUpdate }: { readonly bridge?: UpdateBridge }) {
+export function UpdateApp({ bridge = window.devteam.integratedUpdate, snapshot: suppliedSnapshot, onSnapshotChange }: { readonly bridge?: UpdateBridge; readonly snapshot?: IntegratedUpdateSnapshot; readonly onSnapshotChange?: (snapshot: IntegratedUpdateSnapshot) => void }) {
   const t = useT();
-  const [snapshot, setSnapshot] = useState<IntegratedUpdateSnapshot>(emptySnapshot);
+  const [localSnapshot, setSnapshot] = useState<IntegratedUpdateSnapshot>(emptySnapshot);
+  const snapshot = suppliedSnapshot ?? localSnapshot;
+  const latestSnapshot = useRef(snapshot);
+  latestSnapshot.current = snapshot;
   const [requesting, setRequesting] = useState(false);
   const streamRevision = useRef(0);
+  const isMounted = useRef(true);
+  useEffect(() => { isMounted.current = true; return () => { isMounted.current = false; }; }, []);
 
   useEffect(() => {
+    if (suppliedSnapshot !== undefined) return;
     let mounted = true;
     const receive = (next: IntegratedUpdateSnapshot) => {
       if (!mounted) return;
@@ -63,17 +67,20 @@ export function UpdateApp({ bridge = window.devteamUpdate }: { readonly bridge?:
       if (mounted && streamRevision.current === initialRevision) receive({ ...emptySnapshot(), phase: 'error', errorCode: 'update-check-failed', retryable: true });
     });
     return () => { mounted = false; unsubscribe(); };
-  }, [bridge]);
+  }, [bridge, suppliedSnapshot]);
 
   const action = async (run: () => Promise<IntegratedUpdateSnapshot>) => {
     setRequesting(true);
     const revision = streamRevision.current;
     try {
       const next = await run();
-      if (revision === streamRevision.current) setSnapshot(next);
+      if (isMounted.current && revision === streamRevision.current && latestSnapshot.current === snapshot) { setSnapshot(next); onSnapshotChange?.(next); }
     } catch {
-      if (revision === streamRevision.current) setSnapshot((current) => ({ ...current, phase: 'error', progress: { kind: 'indeterminate' }, errorCode: 'update-action-failed', retryable: true }));
-    } finally { setRequesting(false); }
+      if (isMounted.current && revision === streamRevision.current && latestSnapshot.current === snapshot) {
+        const failed: IntegratedUpdateSnapshot = { ...snapshot, phase: 'error', progress: { kind: 'indeterminate' }, errorCode: 'update-action-failed', retryable: true };
+        setSnapshot(failed); onSnapshotChange?.(failed);
+      }
+    } finally { if (isMounted.current) setRequesting(false); }
   };
 
   const progress = snapshot.progress;
@@ -106,12 +113,8 @@ export function UpdateApp({ bridge = window.devteamUpdate }: { readonly bridge?:
       : phase === 'consent-required' ? <ShieldCheck /> : <Download />;
 
   return (
-    <main className="update-window" aria-labelledby="update-title">
+    <div className="update-window" aria-labelledby="update-title">
       <section className="update-card" aria-live="polite">
-        <header className="update-brand" role="img" aria-label={t('update.brand')}>
-          <img src={wordmarkLight} alt="" aria-hidden="true" className="update-logo update-logo-light" />
-          <img src={wordmarkDark} alt="" aria-hidden="true" className="update-logo update-logo-dark" />
-        </header>
         <div className={`update-icon${active ? ' is-active' : ''}`} aria-hidden="true">{statusIcon}</div>
         <div className="update-copy">
           <h1 id="update-title">{title}</h1>
@@ -130,6 +133,6 @@ export function UpdateApp({ bridge = window.devteamUpdate }: { readonly bridge?:
         {(phase === 'ready-to-restart' || phase === 'restarting') ? <footer>{t('update.footer')}</footer> : null}
         {snapshot.errorCode !== null ? <details className="update-technical"><summary>{t('update.technical')}</summary><code>{snapshot.errorCode}</code></details> : null}
       </section>
-    </main>
+    </div>
   );
 }
