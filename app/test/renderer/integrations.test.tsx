@@ -12,7 +12,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { IntegrationField, IntegrationView } from '../../src/shared/api.js';
+import type { IntegrationField, IntegrationPrepareReport, IntegrationView, OperationResult } from '../../src/shared/api.js';
 import { Integrations } from '../../src/renderer/screens/Integrations.js';
 import { ProjectIntegrations } from '../../src/renderer/screens/ProjectIntegrations.js';
 import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
@@ -388,8 +388,8 @@ describe('project mode', () => {
   });
 
   it('prepares a declared GitHub repository on its initial save, keeps the view unchanged until success, and then permits sync again', async () => {
-    let release: (result: ReturnType<typeof ok>) => void = () => undefined;
-    const preparing = vi.fn(() => new Promise<ReturnType<typeof ok>>((resolve) => { release = resolve; }));
+    let release: (result: OperationResult<IntegrationPrepareReport>) => void = () => undefined;
+    const preparing = vi.fn(() => new Promise<OperationResult<IntegrationPrepareReport>>((resolve) => { release = resolve; }));
     const preparable = view({ fields: FIELDS.map((field) => field.key === 'repository' ? { ...field, resource: null, prepare: true } : field), project: {} });
     const { user } = await openProject({ integrationPrepare: preparing }, preparable);
     await user.type(screen.getByLabelText('Repository'), 'acme/app');
@@ -409,11 +409,29 @@ describe('project mode', () => {
     expect(screen.getByRole('button', { name: 'Sync repository' })).toBeDisabled();
   });
 
-  it('shows a safe conflict reason when synchronization fails', async () => {
+  it('shows a safe conflict reason and bounded affected paths when synchronization fails', async () => {
     const preparable = view({ fields: FIELDS.map((field) => field.key === 'repository' ? { ...field, prepare: true } : field) });
-    const { user } = await openProject({ integrationPrepare: vi.fn(() => Promise.resolve(fail('Repository already has uncommitted changes. Resolve the conflict and retry.'))) }, preparable);
+    const { user } = await openProject({ integrationPrepare: vi.fn(() => Promise.resolve(fail('Repository already has uncommitted changes. Resolve the conflict and retry.', { kind: 'conflict', reason: 'dirty_worktree', details: { paths: ['README.md', 'src/local.ts', ...Array.from({ length: 6 }, (_, index) => `extra-${index}.txt`)] } }))) }, preparable);
     await user.click(screen.getByRole('button', { name: 'Sync repository' }));
     expect(await screen.findByText(/Resolve the conflict and retry/)).toBeInTheDocument();
+    expect(screen.getByText('Commit, stash, or discard the local changes, then try again.')).toBeInTheDocument();
+    expect(screen.getByText('Affected paths:')).toBeInTheDocument();
+    expect(screen.getByText('README.md')).toBeInTheDocument();
+    expect(screen.queryByText('extra-5.txt')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['disconnected', view({ connected: false, auth: { kind: 'token', label: 'T', help: null, has_token: false, stale: false, backend: null } })],
+    ['stale', view({ auth: { kind: 'token', label: 'T', help: null, has_token: true, stale: true, backend: 'keychain' } })],
+  ])('withholds initial save and repeat synchronization while the GitHub account is %s', async (_state, unavailable) => {
+    const preparable = view({ ...unavailable, fields: FIELDS.map((field) => field.key === 'repository' ? { ...field, prepare: true } : field), project: {} });
+    await openProject({}, preparable);
+    expect(screen.getByRole('button', { name: 'Load options' })).toBeDisabled();
+    expect(screen.getByText(/Connect it in the Integrations tab first/)).toBeInTheDocument();
+
+    cleanup();
+    await openProject({}, view({ ...unavailable, fields: preparable.fields, project: { repository: 'acme/app' } }));
+    expect(screen.getByRole('button', { name: 'Sync repository' })).toBeDisabled();
   });
 
   it('withholds synchronization when an older CLI does not advertise the command', async () => {

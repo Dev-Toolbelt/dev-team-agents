@@ -150,6 +150,17 @@ switch (scenario) {
     process.exit(4);
     break;
 
+  case 'integration-prepare-conflict':
+    emit({
+      ok: false,
+      error: 'local paths would be overwritten',
+      exit_code: 4,
+      hint: 'Move the conflicting files, then try again.',
+      details: { reason: 'path_collision', paths: ['README.md', 'local/settings.json', 'unsafe\u0000path', ...Array.from({ length: 6 }, (_, index) => `extra-${index}.txt`)], token: 'must-not-reach-the-app' },
+    });
+    process.exit(4);
+    break;
+
   case 'empty-stdout':
     process.exit(0);
     break;

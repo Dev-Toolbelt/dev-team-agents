@@ -59,6 +59,7 @@ const GATED_ARGV: Readonly<Record<string, readonly string[]>> = {
   'skills remove': ['skills', 'remove', 'a', '--root', 'claude'],
   'plugin enable': ['plugin', 'enable', 'demo', '--path', '/p'],
   'plugin disable': ['plugin', 'disable', 'demo', '--path', '/p'],
+  'plugin install': ['plugin', 'install', 'demo', '--path', '/p'],
   'plugin config set': ['plugin', 'config', 'set', 'demo', 'key', 'v', '--path', '/p'],
   'plugin config unset': ['plugin', 'config', 'unset', 'demo', 'key', '--path', '/p'],
   'plugin run': ['plugin', 'run', 'demo', 'detect', '--path', '/p'],

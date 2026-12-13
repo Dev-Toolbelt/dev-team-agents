@@ -1082,6 +1082,13 @@ describe.skipIf(skipOnWindowsWithoutLauncher)('an error document gets the label 
     expect(result.hint).toBe('Run `devteam update`.');
   });
 
+  it('forwards only bounded safe paths from an integration prepare refusal', async () => {
+    const result = await integrationPrepare(fakeContext('integration-prepare-conflict'), '/repo/project-1', 'github', 'repository', 'acme/app');
+    if (result.ok) throw new Error('unreachable');
+    expect(result.reason).toBe('path_collision');
+    expect(result.details).toEqual({ paths: ['README.md', 'local/settings.json', 'extra-0.txt', 'extra-1.txt', 'extra-2.txt'] });
+  });
+
   it('reports a payload arriving with exit 2, 3 or 4 as a breach rather than data', async () => {
     // Nothing in the CLI does this; the point is that the app says so instead of rendering it.
     const result = await listProjects(fakeContext('undocumented-exit'));
