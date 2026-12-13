@@ -87,6 +87,8 @@ import type {
   CredentialsSecureReport,
   CredentialsPatchOp,
   IntegrationConfigWrite,
+  IntegrationPrepareReport,
+  IntegrationPreparationPhase,
   IntegrationConnectReport,
   IntegrationDisconnectReport,
   IntegrationFact,
@@ -276,6 +278,7 @@ export const GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([
   ['integration', 'disconnect'],
   ['integration', 'config', 'set'],
   ['integration', 'config', 'unset'],
+  ['integration', 'prepare'],
   ['integration', 'test'],
   // ADR-0024 § 5: the app's only window onto the local credentials file. `init` writes the
   // template, `patch` applies edits read from stdin. The allowlist widens to exactly these
@@ -445,6 +448,7 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   'integration disconnect': { operands: 1, flags: { '--keep-token': 'bare' } },
   'integration config set': { operands: 3, flags: { '--path': 'value' } },
   'integration config unset': { operands: 2, flags: { '--path': 'value' } },
+  'integration prepare': { operands: 3, flags: { '--path': 'value' } },
   'integration resources': { operands: 2, flags: { '--path': 'value' } },
   // ADR-0024. `patch` takes its ops as JSON on stdin, never argv, and `--expect-hash` is
   // mandatory (checked in `credentialsLocalPatch`) so a stale form cannot overwrite a hand edit.
@@ -550,6 +554,9 @@ export function argvProblem(args: readonly string[]): string | null {
     if (operands > shape.operands) {
       return `\`devteam ${name}\` takes ${shape.operands} operand${shape.operands === 1 ? '' : 's'}, not ${operands}`;
     }
+  }
+  if (name === 'integration prepare' && !args.slice(words).includes('--path')) {
+    return '`devteam integration prepare` requires the registered project `--path`';
   }
   return null;
 }
@@ -2036,6 +2043,22 @@ export function integrationConfigUnset(
   );
 }
 
+export function integrationPrepare(
+  context: CliContext,
+  path: string | null,
+  name: string,
+  key: string,
+  value: string,
+): Promise<OperationResult<IntegrationPrepareReport>> {
+  const problem = path === null ? 'a registered project is required' : integrationNameProblem(name) ?? integrationKeyProblem(key) ?? integrationValueProblem(value);
+  if (problem !== null) return Promise.resolve(refusedIntegration('integration prepare', problem));
+  return run(
+    context,
+    ['integration', 'prepare', name, key, value, ...integrationPath(context, path)],
+    asIntegrationPrepareReport,
+  );
+}
+
 export function integrationResources(
   context: CliContext,
   path: string | null,
@@ -2096,6 +2119,7 @@ function asIntegrationField(raw: unknown): IntegrationField | string {
         ? { key: when['key'], equals: when['equals'] }
         : null,
     binds_token: raw['binds_token'] === true,
+    ...(typeof raw['prepare'] === 'boolean' ? { prepare: raw['prepare'] } : {}),
   };
 }
 
@@ -2223,6 +2247,31 @@ export function asIntegrationConfigWrite(body: Record<string, unknown>): Integra
   if (typeof integration === 'string') return `\`integration\`: ${integration}`;
   if (typeof body['key'] !== 'string') return 'no string `key`';
   return { integration, key: body['key'], ...(typeof body['removed'] === 'boolean' ? { removed: body['removed'] } : {}) };
+}
+
+/** `integration prepare --json`. */
+export function asIntegrationPrepareReport(body: Record<string, unknown>): IntegrationPrepareReport | string {
+  const integration = asIntegrationView(body['integration']);
+  if (typeof integration === 'string') return `\`integration\`: ${integration}`;
+  const preparation = body['preparation'];
+  if (!isRecord(preparation)) return 'no `preparation` object';
+  if (typeof preparation['repository'] !== 'string') return 'no string `preparation.repository`';
+  if (preparation['default_branch'] !== null && typeof preparation['default_branch'] !== 'string') {
+    return 'no nullable string `preparation.default_branch`';
+  }
+  if (preparation['active_branch'] !== null && typeof preparation['active_branch'] !== 'string') {
+    return 'no nullable string `preparation.active_branch`';
+  }
+  if (!Array.isArray(preparation['phases'])) return 'no `preparation.phases` array';
+  const phases: IntegrationPreparationPhase[] = [];
+  for (const phase of preparation['phases']) {
+    if (!isRecord(phase) || typeof phase['id'] !== 'string' || typeof phase['message'] !== 'string') {
+      return 'an invalid `preparation.phases` entry';
+    }
+    if (phase['status'] !== 'done' && phase['status'] !== 'skipped') return 'an invalid `preparation.phases.status`';
+    phases.push({ id: phase['id'], status: phase['status'], message: phase['message'] });
+  }
+  return { integration, preparation: { repository: preparation['repository'], default_branch: preparation['default_branch'], active_branch: preparation['active_branch'], phases } };
 }
 
 /** `integration resources --json`. */

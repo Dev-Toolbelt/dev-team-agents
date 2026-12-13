@@ -285,6 +285,8 @@ const bridge: DevteamBridge = {
     ),
   integrationConfigUnset: (name: string, key: string, projectId: ProjectId | null) =>
     ipcRenderer.invoke(CHANNELS.integrationConfigUnset, String(name), String(key), projectId === null ? null : String(projectId)),
+  integrationPrepare: (name: string, key: string, value: string, projectId: ProjectId | null) =>
+    ipcRenderer.invoke(CHANNELS.integrationPrepare, String(name), String(key), String(value), projectId === null ? null : String(projectId)),
   integrationResources: (name: string, kind: string, projectId: ProjectId | null) =>
     ipcRenderer.invoke(
       CHANNELS.integrationResources,

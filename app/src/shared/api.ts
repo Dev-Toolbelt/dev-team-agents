@@ -831,6 +831,8 @@ export interface IntegrationField {
    * a save that changes it must carry a new token. `false` from a CLI that predates the key.
    */
   readonly binds_token: boolean;
+  /** This project field asks the CLI to prepare the local checkout before persisting it; absent means `false`. */
+  readonly prepare?: boolean;
 }
 
 export interface IntegrationFact {
@@ -920,6 +922,27 @@ export interface IntegrationConfigWrite {
   readonly integration: IntegrationView;
   readonly key: string;
   readonly removed?: boolean;
+}
+
+/** One bounded step the CLI completed while preparing a project integration value. */
+export interface IntegrationPreparationPhase {
+  readonly id: string;
+  readonly status: 'done' | 'skipped';
+  readonly message: string;
+}
+
+/** The local Git state established by `integration prepare`. */
+export interface IntegrationPreparation {
+  readonly repository: string;
+  readonly default_branch: string | null;
+  readonly active_branch: string | null;
+  readonly phases: readonly IntegrationPreparationPhase[];
+}
+
+/** `integration prepare --json`. */
+export interface IntegrationPrepareReport {
+  readonly integration: IntegrationView;
+  readonly preparation: IntegrationPreparation;
 }
 
 /** `integration resources --json`. */
@@ -2129,6 +2152,12 @@ export interface DevteamBridge {
     key: string,
     projectId: ProjectId | null,
   ) => Promise<OperationResult<IntegrationConfigWrite>>;
+  readonly integrationPrepare?: (
+    name: string,
+    key: string,
+    value: string,
+    projectId: ProjectId | null,
+  ) => Promise<OperationResult<IntegrationPrepareReport>>;
   readonly integrationResources: (
     name: string,
     kind: string,
@@ -3622,6 +3651,7 @@ export const CHANNELS = {
   integrationDisconnect: 'devteam:integration-disconnect',
   integrationConfigSet: 'devteam:integration-config-set',
   integrationConfigUnset: 'devteam:integration-config-unset',
+  integrationPrepare: 'devteam:integration-prepare',
   integrationResources: 'devteam:integration-resources',
   authStatus: 'devteam:auth-status',
   authCheck: 'devteam:auth-check',

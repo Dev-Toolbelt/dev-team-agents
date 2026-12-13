@@ -25,7 +25,7 @@ import { Slot } from '../git/Slot.js';
 export type IntegrationMode = 'account' | 'project';
 
 /** What the card last saved, kept as a fact so it reads in the language shown now. */
-type Saved = { readonly kind: 'settings' } | { readonly kind: 'project'; readonly count: number } | { readonly kind: 'disconnected' };
+type Saved = { readonly kind: 'settings' } | { readonly kind: 'project'; readonly count: number } | { readonly kind: 'prepared' } | { readonly kind: 'disconnected' };
 
 type Failure = Extract<OperationResult<never>, { ok: false }>;
 /** A project save is a run of config writes; it stops at the first failure and says which keys landed. */
@@ -110,13 +110,20 @@ export function IntegrationCard({
   );
   const tester = useAction(() => window.devteam.integrationTest(name, projectId));
   const disconnector = useAction(() => window.devteam.integrationDisconnect(name, false));
+  const prepareIntegration = (key: string, value: string) =>
+    window.devteam.integrationPrepare?.(name, key, value, projectId) ?? Promise.resolve(unreachable(new Error('integration prepare is unavailable')));
+  const preparer = useAction(prepareIntegration);
   const writer = useAction(async (changes: Record<string, string>): Promise<WriteOutcome> => {
     let last: IntegrationView | null = null;
     const applied: string[] = [];
-    for (const [key, value] of Object.entries(changes)) {
-      const result = await (value === ''
-        ? window.devteam.integrationConfigUnset(name, key, projectId)
-        : window.devteam.integrationConfigSet(name, key, value, projectId)
+    const preparable = new Set(view.fields.filter((field) => field.prepare).map((field) => field.key));
+    const orderedChanges = Object.entries(changes).sort(([left], [right]) => Number(preparable.has(right)) - Number(preparable.has(left)));
+    for (const [key, value] of orderedChanges) {
+      const result = await (value !== '' && preparable.has(key)
+        ? prepareIntegration(key, value)
+        : value === ''
+          ? window.devteam.integrationConfigUnset(name, key, projectId)
+          : window.devteam.integrationConfigSet(name, key, value, projectId)
       ).catch(unreachable);
       if (!result.ok) return { applied, view: last, failed: { key, problem: result } };
       last = result.data.integration;
@@ -131,13 +138,18 @@ export function IntegrationCard({
   const tokenTyped = isAccount && token !== '';
   const dirtyCount = changedCount + (tokenTyped ? 1 : 0);
   const invalid = states.filter((state) => state.error !== null).length;
+  const hasPreparationChange = !isAccount && states.some((state) => state.field.prepare && state.field.key in changes && changes[state.field.key] !== '');
+  const hasLegacyRepositoryChange = !isAccount && states.some(
+    (state) => state.field.key === 'repository' && state.field.prepare === undefined && state.field.key in changes && changes[state.field.key] !== '',
+  );
 
   useEffect(() => {
     onDirtyChange(name, dirtyCount);
     return () => onDirtyChange(name, 0);
   }, [name, dirtyCount, onDirtyChange]);
 
-  const saving = connector.state.phase === 'pending' || writer.state.phase === 'pending';
+  const preparing = preparer.state.phase === 'pending' || (writer.state.phase === 'pending' && hasPreparationChange);
+  const saving = connector.state.phase === 'pending' || writer.state.phase === 'pending' || preparing;
   const testing = tester.state.phase === 'pending';
   const disconnecting = disconnector.state.phase === 'pending';
   const running = saving || testing || disconnecting;
@@ -146,7 +158,20 @@ export function IntegrationCard({
     return () => onRunningChange(name, 0);
   }, [name, running, onRunningChange]);
 
-  const saveGate = gateFor(environment, isAccount ? [INTEGRATION_COMMANDS.connect] : [INTEGRATION_COMMANDS.configSet, INTEGRATION_COMMANDS.configUnset], t);
+  const preparedField = !isAccount && dirtyCount === 0 ? states.find((state) => state.field.prepare && state.display.trim() !== '') : undefined;
+  const legacyRepositoryField = !isAccount && dirtyCount === 0 ? states.find((state) => state.field.key === 'repository' && state.field.prepare === undefined && state.display.trim() !== '') : undefined;
+  const prepareGate = gateFor(environment, [INTEGRATION_COMMANDS.prepare], t);
+  const saveGate = hasLegacyRepositoryChange
+    ? { withheld: true as const, reason: t('integrations.card.prepareDescriptorRequired') }
+    : gateFor(
+    environment,
+    isAccount
+      ? [INTEGRATION_COMMANDS.connect]
+      : hasPreparationChange
+        ? [INTEGRATION_COMMANDS.prepare, INTEGRATION_COMMANDS.configSet, INTEGRATION_COMMANDS.configUnset]
+        : [INTEGRATION_COMMANDS.configSet, INTEGRATION_COMMANDS.configUnset],
+      t,
+    );
   const testGate = gateFor(environment, [INTEGRATION_COMMANDS.test], t);
   const disconnectGate = gateFor(environment, [INTEGRATION_COMMANDS.disconnect], t);
 
@@ -159,6 +184,7 @@ export function IntegrationCard({
   const needsToken = isAccount && !view.auth.has_token && !tokenTyped;
   const projectUnbound = !isAccount && view.project === null;
   const canSave = dirtyCount > 0 && invalid === 0 && !needsToken && !retypeToken && !saveGate.withheld && !running && !projectUnbound;
+  const canPrepare = preparedField !== undefined && !prepareGate.withheld && !running && !projectUnbound;
   const status =
     invalid > 0
       ? t(invalid === 1 ? 'integrations.common.statusInvalidOne' : 'integrations.common.statusInvalidMany', { count: invalid })
@@ -214,6 +240,16 @@ export function IntegrationCard({
     reportTest(result.data.test);
   }
 
+  async function prepare() {
+    if (!canPrepare || preparedField === undefined) return;
+    setSaved(null);
+    setPartial(null);
+    const result = await preparer.run(preparedField.field.key, preparedField.display.trim());
+    if (!result.ok) return;
+    onView(result.data.integration);
+    setSaved({ kind: 'prepared' });
+  }
+
   async function disconnect() {
     setConfirmDisconnect(false);
     setSaved(null);
@@ -247,6 +283,8 @@ export function IntegrationCard({
         ? t('integrations.card.settingsSaved')
         : saved.kind === 'project'
           ? t(saved.count === 1 ? 'integrations.common.projectSavedOne' : 'integrations.common.projectSavedMany', { count: saved.count })
+          : saved.kind === 'prepared'
+            ? t('integrations.card.projectPrepared')
           : t('integrations.card.disconnected', { title: view.title });
   const shownResult = lastTest;
   const accountReadout = view.status.checked_at !== null || view.status.facts.length > 0 || view.status.summary !== '';
@@ -260,7 +298,7 @@ export function IntegrationCard({
 
   const notices = (
     <p aria-live="polite" className="sr-only">
-      {saving ? t('integrations.card.savingLive') : testing ? t('integrations.card.testingLive') : disconnecting ? t('integrations.card.disconnectingLive') : (savedText ?? status)}
+      {preparing ? t('integrations.card.preparingLive') : saving ? t('integrations.card.savingLive') : testing ? t('integrations.card.testingLive') : disconnecting ? t('integrations.card.disconnectingLive') : (savedText ?? status)}
     </p>
   );
 
@@ -445,7 +483,36 @@ export function IntegrationCard({
               <Problem problem={partial.problem} />
             </div>
           ) : null}
+          {preparer.state.phase === 'done' && !preparer.state.result.ok ? <Problem problem={preparer.state.result} /> : null}
         </div>
+        {!isAccount && preparedField !== undefined ? (
+          <div className="flex items-center justify-end px-5 pb-3">
+            {prepareGate.withheld ? (
+              <Hint content={t('integrations.common.withheld', { reason: prepareGate.reason })}>
+                <span className="inline-flex">
+                  <Button variant="outline" size="sm" disabled>
+                    {t('integrations.card.prepareProject')}
+                  </Button>
+                </span>
+              </Hint>
+            ) : (
+              <Button variant="outline" size="sm" disabled={!canPrepare} onClick={() => void prepare()}>
+                {preparing ? t('integrations.card.preparing') : t('integrations.card.prepareProject')}
+              </Button>
+            )}
+          </div>
+        ) : null}
+        {!isAccount && legacyRepositoryField !== undefined ? (
+          <div className="flex items-center justify-end px-5 pb-3">
+            <Hint content={t('integrations.card.prepareDescriptorRequired')}>
+              <span className="inline-flex">
+                <Button variant="outline" size="sm" disabled>
+                  {t('integrations.card.prepareProject')}
+                </Button>
+              </span>
+            </Hint>
+          </div>
+        ) : null}
         <SaveBar
           inline
           sticky
@@ -455,6 +522,7 @@ export function IntegrationCard({
           invalid={invalid}
           status={status}
           saving={saving}
+          {...(hasPreparationChange ? { savingLabel: t('integrations.card.preparing') } : {})}
           canSave={canSave}
           withheld={saveGate.withheld ? saveGate.reason : null}
           onDiscard={discard}

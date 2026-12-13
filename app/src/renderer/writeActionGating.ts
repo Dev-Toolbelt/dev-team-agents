@@ -40,6 +40,7 @@ export const INTEGRATION_COMMANDS = {
   disconnect: 'integration disconnect',
   configSet: 'integration config set',
   configUnset: 'integration config unset',
+  prepare: 'integration prepare',
   test: 'integration test',
 } as const;
 

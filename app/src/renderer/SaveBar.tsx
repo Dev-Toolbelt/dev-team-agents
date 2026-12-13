@@ -27,6 +27,7 @@ export function SaveBar({
   sticky = false,
   label,
   saveLabel,
+  savingLabel,
   shortcut = true,
 }: {
   dirtyCount: number;
@@ -43,6 +44,7 @@ export function SaveBar({
   sticky?: boolean;
   label?: string;
   saveLabel?: string;
+  savingLabel?: string;
   /** Whether to advertise ⌘S; only the screen that binds the shortcut should. */
   shortcut?: boolean;
 }) {
@@ -51,7 +53,7 @@ export function SaveBar({
   const barLabel = label ?? t('shell.saveBar.label');
   const saveButton = (
     <Button size="sm" disabled={!canSave} onClick={onSave}>
-      {saving ? t('shell.saveBar.saving') : (saveLabel ?? t('shell.saveBar.save'))}
+      {saving ? (savingLabel ?? t('shell.saveBar.saving')) : (saveLabel ?? t('shell.saveBar.save'))}
       {!saving && shortcut ? (
         <kbd className="ml-1 rounded border border-current/30 px-1 font-sans text-[10px] opacity-70">⌘S</kbd>
       ) : null}

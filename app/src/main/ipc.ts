@@ -53,6 +53,7 @@ import {
   CREDENTIALS_HASH,
   integrationConfigSet,
   integrationConfigUnset,
+  integrationPrepare,
   integrationConnect,
   integrationDisconnect,
   integrationFieldsProblem,
@@ -138,6 +139,7 @@ import {
   type OperationResult,
   type PinReport,
   type IntegrationConfigWrite,
+  type IntegrationPrepareReport,
   type IntegrationConnectReport,
   type IntegrationDisconnectReport,
   CREDENTIALS_MAX_SECURE_POINTERS,
@@ -1525,6 +1527,20 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       const gated = await gatedContext('integration config unset');
       if (!gated.ready) return gated.problem;
       return integrationConfigUnset(gated.ctx, resolved.path, name, key);
+    },
+  );
+
+  handle(
+    CHANNELS.integrationPrepare,
+    async (_event, name: unknown, key: unknown, value: unknown, projectId: unknown): Promise<OperationResult<IntegrationPrepareReport>> => {
+      if (typeof name !== 'string' || typeof key !== 'string' || typeof value !== 'string' || typeof projectId !== 'string') {
+        return refusedBadArgument('integration prepare');
+      }
+      const resolved = await integrationProject(projectId);
+      if (!('path' in resolved)) return resolved;
+      const gated = await gatedContext('integration prepare');
+      if (!gated.ready) return gated.problem;
+      return integrationPrepare(gated.ctx, resolved.path, name, key, value);
     },
   );
 
