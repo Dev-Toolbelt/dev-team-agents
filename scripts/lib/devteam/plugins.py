@@ -36,6 +36,7 @@ from .lock import store_lock
 SCHEMA = 1
 PLUGINS_DIR = "plugins"
 SETTINGS_DIR = "plugin-settings"
+SCOPES = ("project", "global")
 MANIFEST = "plugin.json"
 
 #: A plugin that replaced a hand-wired integration reads (and migrates) the old file.
@@ -74,7 +75,7 @@ LINK_KINDS = ("repository", "documentation", "reference")
 COMPATIBILITY_PROVIDERS = ("claude", "codex", "opencode")
 COMPATIBILITY_MODES = ("native", "mcp", "instructions")
 
-_TOP_KEYS = {"schema", "name", "title", "description", "homepage", "category", "tags", "links", "compatibility", "install", "requires", "config",
+_TOP_KEYS = {"schema", "name", "title", "description", "scope", "homepage", "category", "tags", "links", "compatibility", "install", "requires", "config",
              "actions", "status", "hooks", "instructions", "mcp"}
 _MCP_KEYS = ("server", "command", "args", "env")
 _ENV_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
@@ -154,6 +155,8 @@ def validate_manifest(data, dirname=None):
         not isinstance(data["homepage"], str) or not data["homepage"].startswith("https://")
     ):
         problems.append("homepage must be an https:// URL")
+    if "scope" in data and data["scope"] not in SCOPES:
+        problems.append("scope must be one of {}".format(", ".join(SCOPES)))
     _validate_catalog(data, problems)
 
     if "requires" in data:
@@ -1018,9 +1021,23 @@ def _read_status(ctx, plugin, config):
 # ── views ─────────────────────────────────────────────────────────────────────
 
 
-def build_view(ctx, plugin, with_status=True):
+def scope_of(plugin):
+    return plugin.manifest.get("scope", "project")
+
+
+def effective_settings(project_root, plugin):
+    """Explicit global choices override preserved project state; reads never widen scope."""
+    if scope_of(plugin) == "global":
+        from . import global_plugins
+        state = global_plugins.read_settings(plugin.name)
+        if state["exists"]:
+            return state
+    return read_settings(project_root, plugin.name)
+
+
+def build_view(ctx, plugin, with_status=True, state_override=None, settings_file=None):
     """The ``PluginView`` of ADR-0019 § 3."""
-    state = read_settings(ctx.root, plugin.name)
+    state = state_override if state_override is not None else read_settings(ctx.root, plugin.name)
     config = effective_config(plugin, state["config"])
     reqs = requirements(plugin)
     required_keys = [f["key"] for f in plugin.config_fields if f.get("required")]
@@ -1033,6 +1050,7 @@ def build_view(ctx, plugin, with_status=True):
         "title": manifest["title"],
         "description": manifest["description"],
         "homepage": manifest.get("homepage"),
+        "scope": scope_of(plugin),
         "category": manifest.get("category"),
         "tags": manifest.get("tags", []),
         "links": manifest.get("links", []),
@@ -1040,7 +1058,7 @@ def build_view(ctx, plugin, with_status=True):
         "install": manifest.get("install"),
         "enabled": state["enabled"],
         "source": state["source"],
-        "settings_file": settings_rel(plugin.name),
+        "settings_file": settings_file if settings_file is not None else settings_rel(plugin.name),
         "requirements": reqs,
         "ready": all(r["found"] for r in reqs),
         "configured": all(_non_empty(config.get(k)) for k in required_keys),
@@ -1066,7 +1084,15 @@ def build_view(ctx, plugin, with_status=True):
 
 
 def list_views(ctx):
-    return [build_view(ctx, ctx.plugins[name]) for name in sorted(ctx.plugins)]
+    # A project may be pinned to a pre-global catalog core.  The selected machine
+    # core remains authoritative for the catalog scope, so those legacy manifests do
+    # not duplicate a global card in the project view.
+    try:
+        from . import global_plugins
+        globally_declared = global_plugins.declared_names()
+    except Exception:
+        globally_declared = set()
+    return [build_view(ctx, ctx.plugins[name]) for name in sorted(ctx.plugins) if scope_of(ctx.plugins[name]) == "project" and name not in globally_declared]
 
 
 def install(ctx, name):

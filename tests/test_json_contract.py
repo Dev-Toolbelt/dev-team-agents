@@ -31,7 +31,7 @@ from devteam_support import CLI, StoreTestCase, make_git_project
 
 from devteam import bind as bind_module
 from devteam import cli as devteam_cli
-from devteam import compat, creds, errors, integrations, paths, plugins, project, registry
+from devteam import compat, creds, errors, global_plugins, integrations, paths, plugins, project, registry
 
 
 VALID_EXIT_CODES = {
@@ -510,6 +510,7 @@ class CompatContractTest(StoreTestCase):
             "bind_manifest": bind_module.MANIFEST_SCHEMA,
             "credentials": creds.SCHEMA,
             "plugin_settings": plugins.SCHEMA,
+            "global_plugin_settings": global_plugins.SCHEMA,
             "integrations": integrations.SCHEMA,
             "integration_settings": integrations.SETTINGS_SCHEMA,
         }

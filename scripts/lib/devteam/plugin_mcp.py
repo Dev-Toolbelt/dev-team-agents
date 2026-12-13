@@ -69,7 +69,7 @@ def wanted(project_root, plugins):
         if not mcp:
             continue
         try:
-            enabled = plugins_module.read_settings(project_root, plugin.name)["enabled"]
+            enabled = plugins_module.effective_settings(project_root, plugin)["enabled"]
         except Exception:  # an unreadable settings file reads as disabled; doctor reports it
             enabled = False
         if enabled:

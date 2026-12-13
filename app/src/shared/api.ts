@@ -714,6 +714,8 @@ export interface PluginView {
   readonly title: string;
   readonly description: string;
   readonly homepage: string | null;
+  /** Manifest scope. Older cores omit it, which preserves ADR-0019's project default. */
+  readonly scope?: 'project' | 'global' | (string & {});
   /** Optional manifest catalog metadata. Older cores omit these fields. */
   readonly category?: { readonly id: string; readonly label: string } | null;
   readonly tags?: readonly string[];
@@ -753,6 +755,19 @@ export interface PluginList {
   readonly invalid: readonly InvalidPlugin[];
 }
 
+/** `plugin global list --json`. */
+export interface GlobalPluginList extends PluginList {
+  readonly scope: 'global';
+  /** Older project-local settings detected without being migrated or widened. */
+  readonly legacy_project_settings: number;
+}
+
+export interface PluginReconciliation {
+  readonly applied: readonly { readonly project_id: string; readonly path: string; readonly plugins: readonly string[] }[];
+  readonly unsupported: readonly { readonly project_id: string; readonly path: string; readonly reason: string }[];
+  readonly failed: readonly { readonly project_id: string; readonly path: string; readonly error: string }[];
+}
+
 export interface InvalidPlugin {
   readonly name_or_dir: string;
   readonly problem: string;
@@ -765,8 +780,14 @@ export interface PluginToggleReport {
   readonly seeded: boolean;
 }
 
+/** `plugin global enable/disable --json`. */
+export interface GlobalPluginToggleReport extends PluginToggleReport {
+  readonly reconciliation: PluginReconciliation | null;
+}
+
 /** `plugin config set --json` and `plugin config unset --json`. */
 export interface PluginConfigWrite {
+  readonly reconciliation?: PluginReconciliation;
   readonly plugin: PluginView;
   readonly key: string;
   readonly removed?: boolean;
@@ -795,6 +816,8 @@ export interface PluginConfigUpdateReport {
     readonly change: PluginConfigChange;
     readonly problem: Extract<OperationResult<never>, { ok: false }>;
   } | null;
+  /** Present for global edits after the CLI reconciles bound projects. */
+  readonly reconciliation?: PluginReconciliation | null;
 }
 
 // ── integrations ─────────────────────────────────────────────────────────────
@@ -2039,9 +2062,13 @@ export interface DevteamBridge {
 
   /** `plugin list` for one project. Read-only; runs the status script of each enabled plugin. */
   readonly projectPlugins: (projectId: ProjectId) => Promise<OperationResult<PluginList>>;
+  /** Lists global-scope manifests from the store's current core. */
+  readonly globalPlugins?: () => Promise<OperationResult<GlobalPluginList>>;
   /** Opens a manifest link only after main re-reads the project plugin and validates its HTTPS destination. */
   readonly openPluginLink?: (projectId: ProjectId, name: string, url: string) => Promise<OperationResult<Record<string, never>>>;
+  readonly openGlobalPluginLink?: (name: string, url: string) => Promise<OperationResult<Record<string, never>>>;
   readonly installPlugin?: (projectId: ProjectId, name: string) => Promise<OperationResult<PluginInstallReport>>;
+  readonly installGlobalPlugin?: (name: string) => Promise<OperationResult<PluginInstallReport>>;
   /**
    * `plugin enable` / `plugin disable`. Changes a **committed** file in the project. The
    * plugin `name` must be one this project's own `plugin list` answer returned.
@@ -2051,6 +2078,7 @@ export interface DevteamBridge {
     name: string,
     enabled: boolean,
   ) => Promise<OperationResult<PluginToggleReport>>;
+  readonly setGlobalPluginEnabled?: (name: string, enabled: boolean) => Promise<OperationResult<GlobalPluginToggleReport>>;
   /**
    * `plugin config set/unset`, applied in order and stopped at the first failure. Every key
    * must be a `config_fields` entry of that plugin in the project's own `plugin list`
@@ -2061,6 +2089,7 @@ export interface DevteamBridge {
     name: string,
     changes: readonly PluginConfigChange[],
   ) => Promise<OperationResult<PluginConfigUpdateReport>>;
+  readonly updateGlobalPluginConfig?: (name: string, changes: readonly PluginConfigChange[]) => Promise<OperationResult<PluginConfigUpdateReport>>;
   /**
    * `plugin run`. `name` and `actionId` are checked against the project's own `plugin list`
    * answer before anything is spawned; an `output: "config"` action proposes values and
@@ -3655,10 +3684,15 @@ export const CHANNELS = {
   projectPreferences: 'devteam:project-preferences',
   updateProjectPreferences: 'devteam:update-project-preferences',
   projectPlugins: 'devteam:project-plugins',
+  globalPlugins: 'devteam:global-plugins',
   openPluginLink: 'devteam:open-plugin-link',
+  openGlobalPluginLink: 'devteam:open-global-plugin-link',
   installPlugin: 'devteam:install-plugin',
+  installGlobalPlugin: 'devteam:install-global-plugin',
   setPluginEnabled: 'devteam:set-plugin-enabled',
+  setGlobalPluginEnabled: 'devteam:set-global-plugin-enabled',
   updatePluginConfig: 'devteam:update-plugin-config',
+  updateGlobalPluginConfig: 'devteam:update-global-plugin-config',
   runPluginAction: 'devteam:run-plugin-action',
   pickProjectPath: 'devteam:pick-project-path',
   integrationList: 'devteam:integration-list',

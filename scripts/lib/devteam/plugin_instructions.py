@@ -69,7 +69,8 @@ def enabled_names(project_root, plugins):
     found = set()
     for plugin in plugins.values():
         try:
-            if plugins_module.read_settings(project_root, plugin.name)["enabled"]:
+            enabled = plugins_module.effective_settings(project_root, plugin)["enabled"]
+            if enabled:
                 found.add(plugin.name)
         except Exception:  # an unreadable settings file reads as disabled; doctor reports it
             continue

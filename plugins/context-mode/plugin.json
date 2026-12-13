@@ -3,6 +3,7 @@
   "name": "context-mode",
   "title": "Context Mode",
   "description": "Indexes the current project locally and exposes context retrieval through a project MCP server.",
+  "scope": "global",
   "homepage": "https://github.com/mksglu/context-mode",
   "category": { "id": "token-efficiency", "label": "Token efficiency" },
   "tags": ["Context management", "MCP", "Local SQLite index"],

@@ -11,6 +11,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Board } from './screens/Board.js';
 import { Integrations } from './screens/Integrations.js';
+import { GlobalPlugins } from './screens/GlobalPlugins.js';
 import { Projects } from './screens/Projects.js';
 import { RunsProvider } from './runs/RunsProvider.js';
 import { RunDock, RunLiveRegion, RunSegment, RunsToaster } from './runs/RunSurface.js';
@@ -81,6 +82,8 @@ export function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const loadErrorRef = useRef<HTMLDivElement>(null);
   const [tab, setTabState] = useState('projects');
+  const pluginsVisited = useRef(false);
+  if (tab === 'plugins') pluginsVisited.current = true;
   // The tab the person left last, so a screen that is a way in from another one can lead back to it.
   const [previousTab, setPreviousTab] = useState<string | null>(null);
   const tabRef = useRef('projects');
@@ -363,6 +366,7 @@ export function App() {
                   <TabsTrigger value="board">{t('shell.tab.board')}</TabsTrigger>
                   <TabsTrigger value="runs">{t('runs.tab.label')}</TabsTrigger>
                   <TabsTrigger value="integrations">{t('shell.tab.integrations')}</TabsTrigger>
+                  <TabsTrigger value="plugins">{t('shell.tab.plugins')}</TabsTrigger>
                 </TabsList>
               )}
               {/* Kept mounted while another tab is shown: the project settings screen lives
@@ -424,6 +428,11 @@ export function App() {
               <TabsContent value="integrations" forceMount className="pt-4 data-[state=inactive]:hidden">
                 <ErrorBoundary label={t('shell.screen.integrations')}>
                   <Integrations environment={environment} active={tab === 'integrations'} onAccountChanged={onAccountChanged} />
+                </ErrorBoundary>
+              </TabsContent>
+              <TabsContent value="plugins" forceMount className="pt-4 data-[state=inactive]:hidden">
+                <ErrorBoundary label={t('shell.screen.plugins')}>
+                  {pluginsVisited.current ? <GlobalPlugins environment={environment} active={tab === 'plugins'} /> : null}
                 </ErrorBoundary>
               </TabsContent>
             </Tabs>
@@ -516,6 +525,8 @@ function tabLabel(t: Translate, tab: string): string {
       return t('runs.tab.label');
     case 'integrations':
       return t('shell.tab.integrations');
+    case 'plugins':
+      return t('shell.tab.plugins');
     case 'catalog':
       return t('shell.tab.catalog');
     case 'skills':
@@ -534,6 +545,7 @@ function menuItems(t: Translate, settingsShown: boolean): NavMenuItem[] {
     { value: 'board', label: t('shell.tab.board'), tab: true },
     { value: 'runs', label: t('runs.tab.label'), tab: true },
     { value: 'integrations', label: t('shell.tab.integrations'), tab: true },
+    { value: 'plugins', label: t('shell.tab.plugins'), tab: true },
     { value: 'catalog', label: t('shell.tab.catalog') },
     { value: 'skills', label: t('shell.tab.skills') },
     // Only while the launch lock is off: the screen holds nothing else yet (S12).

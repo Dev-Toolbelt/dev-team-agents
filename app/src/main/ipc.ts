@@ -65,6 +65,10 @@ import {
   listSkills,
   pinProblem,
   planUpgrade,
+  globalPluginList,
+  globalPluginInstall,
+  globalPluginToggle,
+  globalPluginConfig,
   pluginConfigSet,
   pluginConfigUnset,
   pluginDisable,
@@ -1287,11 +1291,11 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
   /** The plugin `name` in this project's own list, or the problem to return instead. */
   async function findPlugin(
     ctx: CliContext,
-    path: string,
+    path: string | null,
     name: string,
     command: string,
   ): Promise<{ readonly plugin: PluginView } | OperationResult<never>> {
-    const listing = await pluginList(ctx, path);
+    const listing = await (path === null ? globalPluginList(ctx) : pluginList(ctx, path));
     if (!listing.ok) return listing;
     const plugin = listing.data.plugins.find((entry) => entry.name === name);
     if (plugin === undefined) return refusedPlugin(command, tx('dialog.app.notPlugin', { name }));
@@ -1309,6 +1313,79 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) return invalid;
     return value === `https://${host}${parsed.pathname}${parsed.hash}` ? null : invalid;
   }
+
+  handle(CHANNELS.globalPlugins, async () => {
+    const ctx = await context();
+    return ctx === null ? noCli() : globalPluginList(ctx);
+  });
+
+  handle(CHANNELS.openGlobalPluginLink, async (_event, name: unknown, url: unknown) => {
+    if (typeof name !== 'string' || !PLUGIN_NAME.test(name)) return refusedBadArgument('plugin global link');
+    const problem = pluginLinkProblem(url);
+    if (problem !== null) return refusedRequest('plugin global link', problem);
+    const ctx = await context();
+    if (ctx === null) return noCli();
+    const found = await findPlugin(ctx, null, name, 'plugin global link');
+    if (!('plugin' in found)) return found;
+    const links = [...(found.plugin.links ?? []).map((link) => link.url), found.plugin.homepage];
+    if (!links.includes(url as string)) return refusedRequest('plugin global link', 'the URL is not declared by this plugin');
+    await shell.openExternal(url as string, { activate: true });
+    return { ok: true, outcome: 'success', data: {}, command: 'devteam plugin global link', durationMs: 0 };
+  });
+
+  handle(CHANNELS.installGlobalPlugin, async (_event, name: unknown) => {
+    if (typeof name !== 'string' || !PLUGIN_NAME.test(name)) return refusedBadArgument('plugin global install');
+    const gated = await gatedContext('plugin global install');
+    if (!gated.ready) return gated.problem;
+    const found = await findPlugin(gated.ctx, null, name, 'plugin global install');
+    if (!('plugin' in found)) return found;
+    if (found.plugin.install == null) return refusedRequest('plugin global install', 'this plugin has no managed installer');
+    return globalPluginInstall(gated.ctx, name);
+  });
+
+  handle(CHANNELS.setGlobalPluginEnabled, async (_event, name: unknown, enabled: unknown) => {
+    const command = enabled === false ? 'plugin global disable' : 'plugin global enable';
+    if (typeof name !== 'string' || !PLUGIN_NAME.test(name) || typeof enabled !== 'boolean') return refusedBadArgument(command);
+    const gated = await gatedContext(command);
+    if (!gated.ready) return gated.problem;
+    const found = await findPlugin(gated.ctx, null, name, command);
+    if (!('plugin' in found)) return found;
+    return globalPluginToggle(gated.ctx, name, enabled);
+  });
+
+  handle(CHANNELS.updateGlobalPluginConfig, async (_event, name: unknown, changes: unknown): Promise<OperationResult<PluginConfigUpdateReport>> => {
+    if (typeof name !== 'string' || !PLUGIN_NAME.test(name)) return refusedBadArgument('plugin global config set');
+    const parsed = parsePluginConfigChanges(changes);
+    if (typeof parsed === 'string') return refusedPlugin('plugin global config set', parsed);
+    const gated = await gatedContext('plugin global config set');
+    if (!gated.ready) return gated.problem;
+    if (parsed.some((change) => change.action === 'unset')) {
+      const unsetGate = await gatedContext('plugin global config unset');
+      if (!unsetGate.ready) return unsetGate.problem;
+    }
+    const found = await findPlugin(gated.ctx, null, name, 'plugin global config set');
+    if (!('plugin' in found)) return found;
+    const fields = new Map(found.plugin.config_fields.map((field) => [field.key, field]));
+    for (const change of parsed) {
+      const field = fields.get(change.key);
+      if (field === undefined || !isEditable(field)) return refusedPlugin('plugin global config set', 'unknown or uneditable config field');
+      if (change.action === 'set') {
+        const problem = pluginValueProblem(field, change.value, tx);
+        if (problem !== null) return refusedPlugin('plugin global config set', problem);
+      }
+    }
+    const started = Date.now();
+    const applied: PluginConfigChange[] = [];
+    let reconciliation: PluginConfigUpdateReport['reconciliation'];
+    for (const change of parsed) {
+      const field = fields.get(change.key) as PluginConfigField;
+      const result = await globalPluginConfig(gated.ctx, name, change.key, change.action === 'unset' ? null : serializePluginValue(field, change.value));
+      if (!result.ok) return { ok: true, outcome: 'success', data: { applied, failed: { change, problem: result }, ...(reconciliation ? { reconciliation } : {}) }, command: result.command, durationMs: Date.now() - started };
+      reconciliation = result.data.reconciliation;
+      applied.push(change);
+    }
+    return { ok: true, outcome: 'success', data: { applied, failed: null, ...(reconciliation ? { reconciliation } : {}) }, command: 'devteam plugin global config set', durationMs: Date.now() - started };
+  });
 
   handle(CHANNELS.projectPlugins, async (_event, projectId: unknown): Promise<OperationResult<PluginList>> => {
     if (typeof projectId !== 'string') return refusedBadArgument('plugin list');

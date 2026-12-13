@@ -4,6 +4,7 @@
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
 **Applies to:** `scripts/lib/devteam/plugin_instructions.py`, `plugins/_schema/plugin.schema.json`, `plugins/codegraph/instructions.md`
+**Amended by:** [ADR-0103](0103-global-plugins-use-machine-local-activation-and-reconcile-bound-projects.md) - instruction reconciliation includes globally enabled plugins for each bound project
 
 ## Context
 

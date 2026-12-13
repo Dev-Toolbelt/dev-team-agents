@@ -3,6 +3,7 @@
   "name": "rtk",
   "title": "RTK",
   "description": "Rewrites noisy shell command output locally before it reaches a coding agent, reducing context consumption without a proxy service.",
+  "scope": "global",
   "homepage": "https://github.com/rtk-ai/rtk",
   "category": { "id": "token-efficiency", "label": "Token efficiency" },
   "tags": ["Command output", "Local processing", "Context reduction"],

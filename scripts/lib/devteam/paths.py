@@ -772,6 +772,9 @@ MACHINE_LOCAL_RECORDS = (
     # and `tool-runs/`, the schema of the live record, never deleted or rotated. A directory, so
     # everything under it is machine-local.
     "workflow-runs",
+    # Machine-wide plugin activation/configuration. The selected binary and the set of
+    # local bound checkouts it projects into belong to this host, never to a repository.
+    "global-plugin-settings",
 )
 
 #: Records that belong to the **project**, not to the user's personal memory:

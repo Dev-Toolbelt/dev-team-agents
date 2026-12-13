@@ -265,6 +265,11 @@ class IncompatibleDeclarationRefusesEveryMutatingCommandTest(ClientGateTestCase)
             ("plugin", "config", "set"): ("probe", "key", "value"),
             ("plugin", "config", "unset"): ("probe", "key"),
             ("plugin", "run"): ("probe", "action"),
+            ("plugin", "global", "install",): ("probe",),
+            ("plugin", "global", "enable",): ("probe",),
+            ("plugin", "global", "disable",): ("probe",),
+            ("plugin", "global", "config", "set"): ("probe", "key", "value"),
+            ("plugin", "global", "config", "unset"): ("probe", "key"),
             # `probe` is no integration, so a gate that let these through fails validation
             # (exit 2) before any write or network call.
             ("integration", "connect"): ("probe",),

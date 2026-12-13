@@ -117,6 +117,19 @@ DEVTEAM_CLI_PATH=/absolute/path/to/dev-team-agents/scripts/cli/devteam npm start
 process and leaves nothing to undo, which is why it beats putting `devteam` on `PATH` for
 a one-off run.
 
+The CLI checkout and installed cores are separate. `DEVTEAM_CLI_PATH` changes the executable.
+The top-level **Plugins** catalog reads global manifests from the store's current core; a project's
+**Plugins** tab reads its selected core and shows project-scoped entries. Rebuilding the app alone
+cannot add plugins to an older installed core. For unpublished plugins, install a distinct
+pre-release following [the versioning policy](../CLAUDE-md/versioning.md#builds-ahead-of-a-release-are-pre-releases),
+then select it without overwriting an existing release. `devteam plugin global list --json` and
+`devteam plugin list --path <project> --json` expose the catalogs used by the app.
+
+RTK and Context Mode are managed in the global tab next to Integrations. Their settings apply
+across bound projects on this machine; CodeGraph remains project-scoped. Install, verification,
+success and failure stay visible in the details dialog. Global reconciliation problems are shown
+so an unsupported pinned project is not mistaken for a successfully updated one.
+
 Finding a file named `devteam` is not enough: the app runs `devteam version --json` on
 each candidate and rejects anything that answers without a `compat` block, so another
 program with the same name cannot be mistaken for the CLI.

@@ -3,6 +3,7 @@
 **Date:** 2026-09-30
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
+**Amended by:** [ADR-0103](0103-global-plugins-use-machine-local-activation-and-reconcile-bound-projects.md) - manifests may be global-scoped; project-scoped plugins retain this contract
 
 ## Context
 

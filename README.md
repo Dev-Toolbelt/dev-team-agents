@@ -509,9 +509,19 @@ Claude Code and Codex show a repair or overlap hint right after the tool call. o
 
 ## Plugins
 
-Optional, per-project integrations built on a manifest system. Browse them as categorized cards in
-the desktop app's **Plugins** tab, then open a card for requirements, compatibility, references,
-installation, activation, and configuration. Install and enable are separate actions.
+Optional integrations declared by manifests. The top-level **Plugins** tab, beside **Integrations**,
+manages **RTK** and **Context Mode** globally. Installing downloads the managed tool once; enabling
+or configuring applies across this machine's bound projects, including future binds. **CodeGraph**
+stays in each project's **Plugins** tab. Installation and enablement remain separate actions.
+
+Cards open details with requirements, compatibility, references and controls. Installation shows
+progress, verification and a persistent result; failures remain visible with a retry path. Long
+paths and links wrap inside the dialog.
+
+Global plugins come from the store's current core; project plugins follow the project's selected
+core. Rebuilding the app alone cannot update either catalog. For unpublished plugins, install a
+new development pre-release and select the appropriate core. A project pinned to an older runtime
+can require an update before a global plugin applies; reconciliation reports those projects.
 
 **CodeGraph** — indexes the code into a local graph (`.codegraph/`, ignored by git) and serves it to agents through an MCP server that keeps the index current while a session runs. Enabling it adds the `codegraph` server to every provider the project is bound to (`.mcp.json`, `.opencode/opencode.json`, `.codex/config.toml`), with its telemetry off:
 
@@ -519,20 +529,22 @@ installation, activation, and configuration. Install and enable are separate act
 devteam tools install codegraph         # the pinned, sha256-checked release bundle
 devteam plugin enable codegraph         # writes the MCP server into each bound provider
 devteam plugin run codegraph index      # build the index now
-devteam plugin install rtk               # install the pinned RTK tool, without enabling it
+devteam plugin global install rtk  # install once, without enabling it
+devteam plugin global enable rtk   # apply to all bound projects on this machine
 ```
 
 Enabling it also writes a short CodeGraph section into `CLAUDE.md` and `AGENTS.md`, between `<!-- devteam:plugin codegraph -->` markers, so every agent knows the index is there; disabling removes it. Restart the agent session afterwards so it loads the server. A plugin can declare one MCP server and one instruction file in its manifest, and `bind`, `sync` and `unbind` keep both in step on every provider ([ADR-0075](docs/development/adrs/0075-plugins-declare-mcp-servers-and-codegraph-replaces-graphify.md), [ADR-0083](docs/development/adrs/0083-plugins-declare-an-instruction-block-written-into-each-provider-s-instruction-file.md)).
 
 The Graphify plugin was removed. A project that had it enabled keeps its `plugin-settings/graphify.json` and `graphify-out/`; `bind`, `sync` and `doctor` say so and point at CodeGraph. Once CodeGraph is enabled, the `GRAPHIFY:` line leaves the `## dev-team-agents` section and `graphify.json` moves to quarantine; `graphify-out/` is never touched.
 
-The catalog currently groups RTK and Context Mode under **Token efficiency** and CodeGraph under
-**Code intelligence**. RTK uses reversible project-scoped provider adapters. Context Mode uses
-the canonical MCP and instruction writers; it does not install native session hooks or promise
-session continuity. Both new integrations are optional and remain disabled until enabled for a
-project. `devteam plugin install <name>` installs only the manifest's pinned managed tool and
-never runs an arbitrary manifest command or an upstream global installer. For details on plugin
-system design, authoring, and commands: [plugins/README.md](plugins/README.md) and [ADR-0019](docs/development/adrs/0019-plugins-as-manifest-declared-per-project-integrations.md).
+RTK and Context Mode belong to **Token efficiency**, and CodeGraph to **Code intelligence**.
+Global settings are machine-local. Existing project settings are preserved; reading the catalog
+never promotes an old project enablement to every project. An explicit global setting takes
+precedence. Global changes reuse the canonical provider writers and report projects that could
+not be reconciled, rather than claiming complete success. Context Mode retains a separate context
+for each project; it does not install native session hooks or promise session continuity.
+Managed installation accepts only the manifest's pinned tool, never an arbitrary download command
+or an upstream global installer. See [plugins/README.md](plugins/README.md) for authoring and CLI use.
 
 ---
 

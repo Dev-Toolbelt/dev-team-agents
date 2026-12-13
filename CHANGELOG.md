@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Global plugin catalog.** A top-level Plugins tab next to Integrations manages RTK and
+  Context Mode installation, configuration and enablement across bound projects. CodeGraph
+  remains project-scoped. Plugin dialogs retain accessible installation progress, verification,
+  success and failure feedback. App version: `0.12.0`.
+
 - **Integrated App, CLI, and core updates.** The desktop app now offers one coordinated, measurable
   update flow with explicit machine-local consent, managed Homebrew/macOS `~/.local`/Windows x64
   channels, signed Ed25519 CLI manifests, and automatic restart after the safe handoff. Custom CLI
@@ -18,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a real production signed-release run remains a release prerequisite.
 
 ### Fixed
+
+- **Plugin details stay within the dialog width.** The padding-free details layout no longer
+  inherits negative body margins, and long paths and reference links wrap. Local development
+  instructions clarify that plugin availability follows the installed core, independently of
+  the app build and CLI checkout. App version: `0.11.1`.
 
 - **A screenshot of another site no longer counts as the approved layout preview.** The Layout Preview Gate was skipped when the user gave inspiration images of other products as the target structure. Only a visual made for this screen of this project (an approved layout direction, prototype, design-tool export or earlier preview) skips it; other products' images now feed the preview. `/devteam:relayout` now asks the gate after its plan is approved, so the user sees the references translated into the project's design system before any code (ADR-0096 amendment). Every provider.
 

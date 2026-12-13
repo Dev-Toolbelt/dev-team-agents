@@ -261,7 +261,7 @@ class DiscoveryTest(PluginTestCase):
 
 class ViewShapeTest(PluginTestCase):
     VIEW_KEYS = {
-        "name", "title", "description", "homepage", "enabled", "source", "settings_file",
+        "name", "title", "description", "homepage", "scope", "enabled", "source", "settings_file",
         "requirements", "ready", "configured", "config_fields", "config", "unknown_config",
         "actions", "hooks", "status", "mcp_server", "category", "tags", "links", "compatibility", "install",
     }

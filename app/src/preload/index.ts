@@ -234,6 +234,11 @@ const bridge: DevteamBridge = {
   // Plugins (ADR-0019). Names and ids are coerced to strings and the change list is rebuilt
   // into plain objects, as above; `main/ipc.ts` validates each against the project's own
   // `plugin list` answer regardless.
+  globalPlugins: () => ipcRenderer.invoke(CHANNELS.globalPlugins),
+  openGlobalPluginLink: (name: string, url: string) => ipcRenderer.invoke(CHANNELS.openGlobalPluginLink, name, url),
+  installGlobalPlugin: (name: string) => ipcRenderer.invoke(CHANNELS.installGlobalPlugin, name),
+  setGlobalPluginEnabled: (name: string, enabled: boolean) => ipcRenderer.invoke(CHANNELS.setGlobalPluginEnabled, name, enabled),
+  updateGlobalPluginConfig: (name: string, changes: readonly PluginConfigChange[]) => ipcRenderer.invoke(CHANNELS.updateGlobalPluginConfig, name, changes),
   projectPlugins: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.projectPlugins, String(projectId)),
   openPluginLink: (projectId: ProjectId, name: string, url: string) =>
     ipcRenderer.invoke(CHANNELS.openPluginLink, String(projectId), String(name), String(url)),

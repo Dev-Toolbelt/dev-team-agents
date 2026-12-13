@@ -31,6 +31,15 @@ export const PLUGIN_COMMANDS = {
   run: 'plugin run',
 } as const;
 
+/** Global plugin writes have distinct compatibility command keys. */
+export const GLOBAL_PLUGIN_COMMANDS = {
+  install: 'plugin global install',
+  enable: 'plugin global enable',
+  disable: 'plugin global disable',
+  configSet: 'plugin global config set',
+  configUnset: 'plugin global config unset',
+} as const;
+
 /**
  * The exact subcommand keys the Integrations screens' write buttons run. Saving account
  * fields may run `connect` or `config set`/`config unset`, so callers gate with `isAnyWithheld`.

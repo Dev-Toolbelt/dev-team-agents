@@ -1,6 +1,6 @@
 # Plugin Authoring Guide
 
-A plugin is an optional, per-project integration declared by a manifest. This guide explains how to create one.
+A plugin is an optional global or project-scoped integration declared by a manifest. This guide explains how to create one.
 
 ## Directory Layout
 
@@ -122,7 +122,22 @@ A manifest may name one Markdown file in `instructions`. While the plugin is ena
 
 ## Settings File
 
-A bound project stores plugin configuration in `.dev-team-agents/plugin-settings/<name>.json`:
+The optional manifest `scope` is `project` (default) or `global`. RTK and Context Mode use
+`global`; CodeGraph uses `project`. Global plugins appear in the desktop app's top-level Plugins
+tab beside Integrations, with installation progress and persistent results.
+
+Use `devteam plugin global list`, `show`, `install`, `enable`, `disable` and `config` to manage
+global plugins without choosing a project. Their settings are locked, atomically written and
+machine-local. Explicit global enablement/configuration applies to current and future bound
+projects through the canonical hook, MCP and instruction writers. Global changes report projects
+that could not be reconciled, including unsupported pinned runtimes. Installation remains separate
+from enablement and uses the same pinned managed-tool installer.
+
+Existing project settings are preserved; a catalog read never enables a plugin globally. An
+explicit global setting takes precedence over an older project's setting. Context Mode's data
+and runtime working directory remain specific to each project.
+
+A bound project stores project-scoped plugin configuration in `.dev-team-agents/plugin-settings/<name>.json`:
 
 ```json
 { "schema": 1, "enabled": true, "config": { "key": "value" } }

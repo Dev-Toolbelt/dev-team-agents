@@ -38,7 +38,7 @@ def check(plugin, d):
 
     if not isinstance(d, dict):
         return err("manifest must be a JSON object")
-    allowed = {"schema", "name", "title", "description", "homepage", "category", "tags", "links", "compatibility", "install", "requires", "config", "actions", "status", "hooks", "instructions", "mcp"}
+    allowed = {"schema", "name", "title", "description", "scope", "homepage", "category", "tags", "links", "compatibility", "install", "requires", "config", "actions", "status", "hooks", "instructions", "mcp"}
     for k in d:
         if k not in allowed:
             err(f"unknown top-level key '{k}'")
@@ -62,6 +62,8 @@ def check(plugin, d):
             err(f"{k} must be a string of 1-{mx} chars")
     if "homepage" in d and not (isinstance(d["homepage"], str) and d["homepage"].startswith("https://")):
         err("homepage must start with https://")
+    if "scope" in d and d["scope"] not in {"project", "global"}:
+        err("scope must be 'project' or 'global'")
     category = d.get("category")
     if category is not None and not (isinstance(category, dict) and set(category) == {"id", "label"}
                                  and isinstance(category["id"], str) and re.fullmatch(r"[a-z][a-z0-9-]{1,31}", category["id"])

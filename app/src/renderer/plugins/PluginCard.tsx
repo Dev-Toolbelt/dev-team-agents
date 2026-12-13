@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ExternalLink, GitBranch, Info } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, GitBranch, Info, Loader2 } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -10,6 +10,7 @@ import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, Dia
 import type {
   EnvironmentReport,
   PluginConfigUpdateReport,
+  PluginReconciliation,
   PluginView,
   ProjectRecord,
 } from '../../shared/api.js';
@@ -19,7 +20,7 @@ import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import { SaveBar } from '../SaveBar.js';
 import { useAction } from '../useOperation.js';
-import { PLUGIN_COMMANDS } from '../writeActionGating.js';
+import { PLUGIN_COMMANDS, GLOBAL_PLUGIN_COMMANDS } from '../writeActionGating.js';
 import type { Standing } from '../cards/CardShell.js';
 import { gateFor } from '../cards/gate.js';
 import { StatusFacts } from '../cards/StatusFacts.js';
@@ -47,6 +48,7 @@ export function standingOf(plugin: PluginView, t: Translate = createTranslator('
  */
 export function PluginCard({
   projectId,
+  scope = 'project',
   plugin,
   environment,
   refreshing,
@@ -59,7 +61,9 @@ export function PluginCard({
   onOpenChange,
   lockedReason,
 }: {
-  projectId: ProjectRecord['project_id'];
+  projectId: ProjectRecord['project_id'] | null;
+  /** Global plugins are configured once on this machine and apply to every bound project. */
+  scope?: 'project' | 'global';
   plugin: PluginView;
   environment: EnvironmentReport | null;
   /** The list is being re-read; see the reload effect below. */
@@ -80,6 +84,9 @@ export function PluginCard({
 }) {
   const t = useT();
   const uid = useId();
+  const [installVersion, setInstallVersion] = useState<number | null>(null);
+  const [reconciliation, setReconciliation] = useState<PluginReconciliation | null>(null);
+  const [reconciliationChoice, setReconciliationChoice] = useState<boolean | null>(null);
   const titleId = `${uid}-title`;
   const [drafts, setDrafts] = useState<Drafts>({});
   const [awaiting, setAwaiting] = useState<{ written: ReadonlySet<string>; snapshot: Drafts; before: PluginView; version: number } | null>(null);
@@ -101,11 +108,11 @@ export function PluginCard({
   );
   useEffect(() => () => onRunningChange(plugin.name, 0), [plugin.name, onRunningChange]);
 
-  const toggler = useAction((enabled: boolean) => window.devteam.setPluginEnabled(projectId, plugin.name, enabled));
-  const installer = useAction(() => window.devteam.installPlugin!(projectId, plugin.name));
-  const opener = useAction((url: string) => window.devteam.openPluginLink!(projectId, plugin.name, url));
+  const toggler = useAction((enabled: boolean) => scope === 'global' ? window.devteam.setGlobalPluginEnabled!(plugin.name, enabled) : window.devteam.setPluginEnabled(projectId!, plugin.name, enabled));
+  const installer = useAction(() => scope === 'global' ? window.devteam.installGlobalPlugin!(plugin.name) : window.devteam.installPlugin!(projectId!, plugin.name));
+  const opener = useAction((url: string) => scope === 'global' ? window.devteam.openGlobalPluginLink!(plugin.name, url) : window.devteam.openPluginLink!(projectId!, plugin.name, url));
   const saver = useAction((changes: Parameters<typeof window.devteam.updatePluginConfig>[2]) =>
-    window.devteam.updatePluginConfig(projectId, plugin.name, changes),
+    scope === 'global' ? window.devteam.updateGlobalPluginConfig!(plugin.name, changes) : window.devteam.updatePluginConfig(projectId!, plugin.name, changes),
   );
 
   const batch = useMemo(() => draftBatch(plugin.config_fields, plugin.config, drafts, t), [plugin.config_fields, plugin.config, drafts, t]);
@@ -147,15 +154,17 @@ export function PluginCard({
     }
   }, [awaiting, plugin, refreshing, reloadFailed, listVersion]);
 
-  const toggleGate = gateFor(environment, [plugin.enabled ? PLUGIN_COMMANDS.disable : PLUGIN_COMMANDS.enable], t);
-  const saveGate = gateFor(environment, [PLUGIN_COMMANDS.configSet, PLUGIN_COMMANDS.configUnset], t);
+  const commands = scope === 'global' ? GLOBAL_PLUGIN_COMMANDS : PLUGIN_COMMANDS;
+  const toggleGate = gateFor(environment, [plugin.enabled ? commands.disable : commands.enable], t);
+  const saveGate = gateFor(environment, [commands.configSet, commands.configUnset], t);
   const runGate = gateFor(environment, [PLUGIN_COMMANDS.run], t);
-  const installGate = gateFor(environment, [PLUGIN_COMMANDS.install], t);
+  const installGate = gateFor(environment, [commands.install], t);
 
   const saving = saver.state.phase === 'pending' || (awaiting !== null && !unconfirmed);
   const installing = installer.state.phase === 'pending';
+  const verifyingInstall = installer.state.phase === 'done' && installer.state.result.ok && installVersion !== null && (refreshing || listVersion <= installVersion);
   const toggling = toggler.state.phase === 'pending';
-  const busy = saving || installing || toggling || runningActionCount > 0;
+  const busy = saving || installing || verifyingInstall || toggling || runningActionCount > 0;
   const canSave = unsavedCount > 0 && batch.invalid.length === 0 && !saveGate.withheld && !busy;
 
   // Turning a plugin on needs its requirements; turning it off never does.
@@ -177,6 +186,10 @@ export function PluginCard({
   const missing = plugin.requirements.filter((requirement) => !requirement.found);
   const lastSave = saver.state.phase === 'done' ? saver.state.result : null;
   const lastToggle = toggler.state.phase === 'done' ? toggler.state.result : null;
+  const lastInstall = installer.state.phase === 'done' ? installer.state.result : null;
+  const installResult = verifyingInstall ? 'verifying' : plugin.ready && plugin.install != null && lastInstall?.ok !== false ? 'installed' : lastInstall?.ok !== true ? null : reloadFailed ? 'recheckFailed' : 'notReady';
+  const incomplete = reconciliation !== null && (reconciliation.unsupported.length > 0 || reconciliation.failed.length > 0);
+  useEffect(() => { actionRunning('install-verification', verifyingInstall); return () => actionRunning('install-verification', false); }, [verifyingInstall, actionRunning]);
 
   async function toggle(next: boolean) {
     setToggleNote(null);
@@ -184,6 +197,10 @@ export function PluginCard({
     const result = await toggler.run(next);
     if (!result.ok) return;
     setToggleNote(next ? (result.data.seeded ? 'seeded' : 'on') : 'off');
+    if ('reconciliation' in result.data) {
+      setReconciliation(result.data.reconciliation as PluginReconciliation | null);
+      setReconciliationChoice(next);
+    }
     onChanged();
   }
 
@@ -193,6 +210,8 @@ export function PluginCard({
     const result = await saver.run(batch.changes);
     if (!result.ok) return;
     setSaved(result.data.failed === null ? result.data : null);
+    setReconciliation(result.data.reconciliation ?? null);
+    setReconciliationChoice(plugin.enabled);
     setAwaiting({ written: new Set(result.data.applied.map((change) => change.key)), snapshot: drafts, before, version: listVersion });
     onChanged();
   }
@@ -202,7 +221,7 @@ export function PluginCard({
     actionRunning('install', true);
     try {
       const result = await installer.run();
-      if (result.ok) onChanged();
+      if (result.ok) { setInstallVersion(listVersion); onChanged(); }
     } finally {
       actionRunning('install', false);
     }
@@ -223,6 +242,7 @@ export function PluginCard({
         : '';
 
   function actionReason(action: PluginView['actions'][number]): string | null {
+    if (scope === 'global') return t('integrations.plugin.globalProjectAction');
     if (runGate.withheld) return t('integrations.common.withheld', { reason: runGate.reason });
     if (!plugin.ready) return t('integrations.plugin.missingRequirement');
     if (action.requires_enabled && !plugin.enabled) return t('integrations.plugin.enableFirst');
@@ -234,7 +254,7 @@ export function PluginCard({
     <Switch
       id={`${uid}-enabled`}
       checked={plugin.enabled}
-      disabled={switchReason !== null || toggling}
+      disabled={switchReason !== null || busy}
       aria-describedby={`${uid}-commit`}
       onCheckedChange={(next) => void toggle(next)}
     />
@@ -243,10 +263,10 @@ export function PluginCard({
   const notices = (
     <>
       <p aria-live="polite" className="sr-only">
-        {toggling ? t('integrations.plugin.updating') : saving ? t('integrations.common.saving') : unconfirmed ? t('integrations.plugin.savedNoReload') : (toggleText ?? status)}
+        {installing ? t('integrations.plugin.installing') : installResult === 'verifying' ? t('integrations.plugin.verifyingInstall') : toggling ? t('integrations.plugin.updating') : saving ? t('integrations.common.saving') : unconfirmed ? t('integrations.plugin.savedNoReload') : (installResult === 'installed' ? t('integrations.plugin.installed') : (toggleText ?? status))}
       </p>
 
-      {toggleGate.withheld || (lastToggle !== null && !lastToggle.ok) || toggleText !== null ? (
+      {toggleGate.withheld || (lastToggle !== null && !lastToggle.ok) || toggleText !== null || toggling || saving || installing || installResult !== null ? (
         <div className="space-y-3 px-5 pb-4">
         {toggleGate.withheld ? (
           <p className="text-xs text-muted-foreground">{t('integrations.plugin.changeUnavailable', { reason: toggleGate.reason })}</p>
@@ -261,6 +281,34 @@ export function PluginCard({
             {toggleText}
           </div>
         ) : null}
+        {toggling || saving ? (
+          <div role="status" className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+            {t(toggling ? 'integrations.plugin.updating' : 'integrations.common.saving')}
+          </div>
+        ) : null}
+        {installing ? (
+          <div role="status" className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+            {t('integrations.plugin.installing')}
+          </div>
+        ) : null}
+        {installResult === 'verifying' ? (
+          <div role="status" className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+            <Loader2 className="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+            {t('integrations.plugin.verifyingInstall')}
+          </div>
+        ) : null}
+        {installResult === 'installed' ? (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-md border border-green-600 bg-green-50 px-3 py-2 text-sm text-green-900 dark:border-green-500 dark:bg-green-950 dark:text-green-200"
+          >
+            <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
+            {t('integrations.plugin.installed')}
+          </div>
+        ) : null}
+        {installResult === 'recheckFailed' || installResult === 'notReady' ? <div role="status" className="text-sm text-muted-foreground"><p>{t(installResult === 'recheckFailed' ? 'integrations.plugin.installRecheckFailed' : 'integrations.plugin.installNotReady')}</p><Button variant="outline" size="sm" onClick={onChanged}>{t('integrations.list.tryAgain')}</Button></div> : null}
         </div>
       ) : null}
     </>
@@ -268,7 +316,7 @@ export function PluginCard({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (next || lockedReason === null) onOpenChange(plugin.name, next); }}>
-      <DialogContent className="max-w-3xl gap-0 p-0" data-plugin={plugin.name}>
+      <DialogContent className="w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] gap-0 p-0 sm:max-w-3xl" data-plugin={plugin.name}>
         <DialogHeader className="border-b px-5 py-4 pr-12">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0 space-y-1">
@@ -286,25 +334,37 @@ export function PluginCard({
           </div>
         </DialogHeader>
         {notices}
+        {incomplete && reconciliation !== null ? (
+          <Alert className="mx-5 mb-4 w-auto" variant="destructive" role="status">
+            <AlertTriangle /><AlertTitle>{t('integrations.globalPlugins.partialTitle')}</AlertTitle>
+            <AlertDescription>
+              <p>{t('integrations.globalPlugins.partialBody')}</p>
+              <ul className="max-h-40 overflow-y-auto break-words">{reconciliation.unsupported.map((item) => <li key={item.project_id}>{item.path}: {item.reason}</li>)}{reconciliation.failed.map((item) => <li key={item.project_id}>{item.path}: {item.error}</li>)}</ul>
+              <Button size="sm" variant="outline" disabled={busy || toggleGate.withheld} onClick={() => void toggle(reconciliationChoice ?? plugin.enabled)}>{t('integrations.list.tryAgain')}</Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {lockedReason !== null ? <p role="status" className="px-5 pb-3 text-xs text-muted-foreground">{t('integrations.plugin.closeBlocked')}</p> : null}
-        <DialogBody className="space-y-0">
+        <DialogBody className="mx-0 min-w-0 space-y-0 px-0">
       <div className="space-y-3 border-t px-5 py-4">
-        <p id={`${uid}-commit`} className="flex items-start gap-2 text-xs text-muted-foreground">
+        <p id={`${uid}-commit`} className="flex min-w-0 items-start gap-2 text-xs text-muted-foreground">
           <GitBranch className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <span>
-            <Slot
-              text={t('integrations.plugin.committed')}
-              slots={{ file: <code className="font-mono">{plugin.settings_file}</code> }}
-            />
+          <span className="min-w-0 break-words">
+            {scope === 'global' ? t('integrations.plugin.globalSetting') : (
+              <Slot
+                text={t('integrations.plugin.committed')}
+                slots={{ file: <code className="break-all font-mono">{plugin.settings_file}</code> }}
+              />
+            )}
           </span>
         </p>
         {plugin.source === 'legacy' ? (
-          <p className="flex items-start gap-2 text-xs text-muted-foreground">
+          <p className="flex min-w-0 items-start gap-2 text-xs text-muted-foreground">
             <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span>
+            <span className="min-w-0 break-words">
               <Slot
                 text={t('integrations.plugin.legacyNote')}
-                slots={{ file: <code className="font-mono">{plugin.settings_file}</code> }}
+                slots={{ file: <code className="break-all font-mono">{plugin.settings_file}</code> }}
               />
             </span>
           </p>
@@ -330,7 +390,7 @@ export function PluginCard({
                         {' '}
                         <Slot
                           text={t('integrations.plugin.installWith')}
-                          slots={{ hint: <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">{requirement.install_hint}</code> }}
+                          slots={{ hint: <code className="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs">{requirement.install_hint}</code> }}
                         />
                       </>
                     ) : null}
@@ -350,7 +410,7 @@ export function PluginCard({
             </div>
           </div>
         ) : null}
-        {installer.state.phase === 'done' && !installer.state.result.ok ? <Problem problem={installer.state.result} /> : null}
+        {lastInstall !== null && !lastInstall.ok ? <Problem problem={lastInstall} /> : null}
 
         {plugin.status !== null ? (
           <div className="space-y-2">
@@ -374,7 +434,7 @@ export function PluginCard({
               <ConfigField
                 key={field.key}
                 idPrefix={`${uid}-cfg`}
-                projectId={projectId}
+                projectId={projectId ?? undefined}
                 field={field}
                 state={fieldDraftState(field, plugin.config, drafts, t)}
                 disabled={busy}
@@ -455,7 +515,7 @@ export function PluginCard({
             {plugin.actions.map((action) => (
               <ActionRow
                 key={action.id}
-                projectId={projectId}
+                projectId={projectId!}
                 pluginName={plugin.name}
                 action={action}
                 disabledReason={actionReason(action)}
@@ -484,9 +544,9 @@ export function PluginCard({
       {(plugin.links ?? []).length > 0 || plugin.homepage !== null ? (
         <section className="border-t px-5 py-4">
           <h4 className="text-sm font-medium">{t('integrations.plugin.links')}</h4>
-          <ul className="mt-2 flex flex-wrap gap-2">
+          <ul className="mt-2 flex min-w-0 flex-wrap gap-2">
             {[...(plugin.links ?? []), ...(plugin.homepage === null || (plugin.links ?? []).some((link) => link.url === plugin.homepage) ? [] : [{ kind: 'documentation' as const, label: plugin.homepage, url: plugin.homepage }])].map((link) => (
-              <li key={`${link.kind}-${link.url}`}><Button type="button" variant="outline" size="sm" disabled={opener.state.phase === 'pending'} onClick={() => void opener.run(link.url)}><ExternalLink className="size-3" aria-hidden="true" />{link.label}</Button></li>
+              <li key={`${link.kind}-${link.url}`} className="max-w-full"><Button type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full py-1.5 whitespace-normal break-all text-left" disabled={opener.state.phase === 'pending'} onClick={() => void opener.run(link.url)}><ExternalLink className="size-3 shrink-0" aria-hidden="true" />{link.label}</Button></li>
             ))}
           </ul>
           {opener.state.phase === 'done' && !opener.state.result.ok ? <div className="mt-2"><Problem problem={opener.state.result} /></div> : null}

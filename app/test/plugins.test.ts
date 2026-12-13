@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   argvProblem,
+  asGlobalPluginList,
+  asPluginReconciliation,
   asPluginConfigWrite,
   asPluginInstall,
   asPluginList,
@@ -354,5 +356,20 @@ describe('a config form’s drafts', () => {
 
   it('spells an integer proposal as the text a person would have typed', () => {
     expect(proposalToDrafts(fields, config, { depth: 8 }).drafts).toEqual({ depth: '8' });
+  });
+});
+
+
+describe('global plugin command boundary', () => {
+  it('accepts global scope and preserves reconciliation failures', () => {
+    expect(asGlobalPluginList({ scope: 'global', plugins: [raw({ scope: 'global' })], invalid: [], legacy_project_settings: 2 })).toMatchObject({ scope: 'global', legacy_project_settings: 2 });
+    expect(typeof asGlobalPluginList({ scope: 'global', plugins: [raw()] })).toBe('string');
+    expect(asPluginReconciliation({ applied: [], unsupported: [], failed: [{ project_id: 'p', path: null, error: 'Missing project' }] })).toMatchObject({ failed: [{ error: 'Missing project' }] });
+    expect(typeof asPluginReconciliation({ applied: [] })).toBe('string');
+  });
+  it('allows only the global command operands and refuses renderer paths', () => {
+    expect(argvProblem(['plugin', 'global', 'install', 'rtk'])).toBeNull();
+    expect(argvProblem(['plugin', 'global', 'install', 'rtk', '--path', '/repo'])).not.toBeNull();
+    expect(argvProblem(['plugin', 'global', 'enable', 'rtk', '--force'])).not.toBeNull();
   });
 });

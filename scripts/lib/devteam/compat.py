@@ -69,7 +69,7 @@ import json
 import stat
 from pathlib import Path
 
-from . import bind, creds, integrations, plugins, project, registry
+from . import bind, creds, integrations, plugins, project, registry, global_plugins
 from .errors import ConflictError, EnvError, UsageError
 
 #: Bumped when a released app version stops being able to write this store safely.
@@ -97,6 +97,7 @@ def store_schemas():
         "bind_manifest": bind.MANIFEST_SCHEMA,
         "credentials": creds.SCHEMA,
         "plugin_settings": plugins.SCHEMA,
+        "global_plugin_settings": global_plugins.SCHEMA,
         "integrations": integrations.SCHEMA,
         "integration_settings": integrations.SETTINGS_SCHEMA,
     }
@@ -395,6 +396,11 @@ def client_declaration(flag_value=None, environ=None):
 #: reason beside each entry because several were judgment calls and a bare list invites
 #: the next person to re-decide them from the name alone.
 MUTATING = {
+    ("plugin", "global", "install"): "installs a pinned managed tool",
+    ("plugin", "global", "enable"): "writes global settings and reconciles projects",
+    ("plugin", "global", "disable"): "writes global settings and reconciles projects",
+    ("plugin", "global", "config", "set"): "writes global settings and reconciles projects",
+    ("plugin", "global", "config", "unset"): "writes global settings and reconciles projects",
     ("workflow", "run"): "creates the project folder, binds it, writes client inputs and the run record",
     ("workflow", "answer"): "records the user's answer to an approval step in the run record",
     ("store", "install"): "writes a new version into the core store",
@@ -476,6 +482,9 @@ MUTATING = {
 #: precisely what must keep working — including `compat` itself, or a client that has
 #: fallen behind could not ask how far behind it is.
 READ_ONLY = {
+    ("plugin", "global", "list"): "reads global manifests and machine settings",
+    ("plugin", "global", "show"): "reads one global plugin",
+    ("plugin", "global", "config", "get"): "reads global effective configuration",
     ("workflow", "list"): "reads the workflow definitions",
     ("workflow", "preflight"): "checks whether a run could start; writes nothing",
     ("workflow", "status"): "reads the stored run record (with --all, every registered project's; with --run, a finished run's kept record)",
@@ -666,6 +675,7 @@ STORE_NEUTRAL = {
 #: ``tests/test_client_gate.py`` re-runs that comparison over the whole read-only table,
 #: so a command that starts reading the registry cannot quietly join the wrong side.
 NEEDS_MACHINE_LAYOUT = {
+    ("plugin", "global", "list"): "reads registry-backed legacy project settings",
     ("list",): "reads the registry, which resolves only at the post-split path — on a "
     "pre-split store it reports every bound project as unbound, with exit 0",
     ("notifications", "list"): "finds each project's queue through the registry — on a "

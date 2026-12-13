@@ -390,6 +390,17 @@ switch (command) {
 
   case 'plugin': {
     const verb = args[1];
+    if (verb === 'global') {
+      const action = args[2];
+      const view = { ...pluginView(action === 'enable'), scope: 'global', install: { tool: 'demo', label: 'Install', help: 'Pinned tool' } };
+      const reconciliation = { applied: [], unsupported: [{ project_id: 'old', path: '/old', reason: 'Sync required' }], failed: [] };
+      if (action === 'list') emit({ ok: true, scope: 'global', plugins: [view], invalid: [], legacy_project_settings: 0 });
+      else if (action === 'install') emit({ ok: true, plugin: view, installation: { installed: true } });
+      else if (action === 'config') emit({ ok: true, plugin: view, key: args[5], reconciliation });
+      else emit({ ok: true, plugin: view, changed: true, reconciliation });
+      process.exit(0);
+    }
+
     if (verb === 'list') {
       emit({ ok: true, project_id: PROJECT_ID, plugins: [pluginView(false)], invalid: [{ name_or_dir: 'broken-plugin', problem: 'manifest.json: missing name' }] });
       process.exit(0);

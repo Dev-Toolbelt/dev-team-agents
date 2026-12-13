@@ -101,7 +101,8 @@ export function ProjectPlugins({
   if (list === null) return null;
 
   const reloadProblem = state.phase === 'done' && !state.result.ok ? state.result : null;
-  const categories = [...list.plugins]
+  const projectPlugins = list.plugins.filter((plugin) => plugin.scope !== 'global');
+  const categories = [...projectPlugins]
     .sort((a, b) => (a.category?.label ?? '').localeCompare(b.category?.label ?? '') || a.title.localeCompare(b.title))
     .reduce<ReadonlyMap<string, { readonly label: string; readonly plugins: PluginList['plugins'] }>>((groups, plugin) => {
       const id = plugin.category?.id ?? 'other';
@@ -138,7 +139,7 @@ export function ProjectPlugins({
           </AlertDescription>
         </Alert>
       ) : null}
-      {list.plugins.length === 0 ? (
+      {projectPlugins.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-10 text-center">
           <Puzzle className="size-6 text-muted-foreground" aria-hidden="true" />
           <NoPlugins project={project} />
@@ -153,7 +154,7 @@ export function ProjectPlugins({
               </div>
             </section>
           ))}
-          {list.plugins.map((plugin) => (
+          {projectPlugins.map((plugin) => (
             <PluginCard key={plugin.name} projectId={projectId} plugin={plugin} environment={environment} refreshing={refreshing} reloadFailed={reloadProblem !== null} listVersion={listVersion.current} onChanged={reload} onDirtyChange={cardDirty} onRunningChange={cardRunning} open={openCards[plugin.name] ?? false} onOpenChange={setCardOpen} lockedReason={(dirty[plugin.name] ?? 0) > 0 ? t('integrations.plugin.lockedDirty') : (running[plugin.name] ?? 0) > 0 ? t('integrations.plugin.lockedRunning') : null} />
           ))}
         </>

@@ -8,6 +8,8 @@
 
 **Applies to:** `plugins/**`, `scripts/lib/devteam/plugins.py`, `scripts/lib/devteam/tools.py`, `scripts/lib/devteam/tool-pins.json`, `scripts/hooks/plugin-exec.sh`, `scripts/hooks/pre-tool-use/02d-plugins.sh`, `opencode/plugin/dev-team-agents.ts`, `app/src/renderer/plugins/**`, `app/src/renderer/screens/ProjectPlugins.tsx`
 
+**Amended by:** [ADR-0103](0103-global-plugins-use-machine-local-activation-and-reconcile-bound-projects.md) - RTK and Context Mode move to the global catalog and use machine-local activation
+
 ## Context
 
 ADR-0019 makes a plugin manifest the source of the CLI and desktop app's generic plugin view, but

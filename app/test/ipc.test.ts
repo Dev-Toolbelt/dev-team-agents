@@ -835,7 +835,7 @@ describe('buildInfo reports write actions honestly', () => {
         'plugin config unset',
         'plugin disable',
         'plugin enable',
-        'plugin run',
+        'plugin run', 'plugin global install', 'plugin global enable', 'plugin global disable', 'plugin global config set', 'plugin global config unset',
         'prefs set',
         'prefs unset',
         'skills install',
@@ -897,7 +897,7 @@ describe('environment withholds every gated command when the declaration could n
           'plugin config unset',
           'plugin disable',
           'plugin enable',
-          'plugin run',
+          'plugin run', 'plugin global install', 'plugin global enable', 'plugin global disable', 'plugin global config set', 'plugin global config unset',
           'prefs set',
           'prefs unset',
           'skills install',
@@ -1787,5 +1787,40 @@ describe('integrations are named operations with validated arguments', () => {
     const refused = (await handlers.get(CHANNELS.integrationPrepare)?.(TRUSTED, 'demo', 'repository', 'o/r', null)) as Failure;
     expect(refused.ok).toBe(false);
     expect(refused.durationMs).toBe(0);
+  });
+});
+
+
+describe('global plugin IPC', () => {
+  it.skipIf(skipOnWindowsWithoutLauncher)('lists and writes a global plugin without a project path, retaining partial results', async () => {
+    const { handlers, registerIpc, CHANNELS } = await loadIpc();
+    await registerAgainstFake(registerIpc);
+    const list = await handlers.get(CHANNELS.globalPlugins)!(TRUSTED) as ApiModule.OperationResult<ApiModule.GlobalPluginList>;
+    expect(list.ok).toBe(true);
+    expect(list.command).toContain('plugin global list');
+    expect(list.command).not.toContain('--path');
+    const result = await handlers.get(CHANNELS.setGlobalPluginEnabled)!(TRUSTED, 'demo', true) as ApiModule.OperationResult<ApiModule.GlobalPluginToggleReport>;
+    if (!result.ok) throw new Error(result.message);
+    expect(result.data.reconciliation?.unsupported[0]?.path).toBe('/old');
+    const install = await handlers.get(CHANNELS.installGlobalPlugin)!(TRUSTED, 'demo') as ApiModule.OperationResult<ApiModule.PluginInstallReport>;
+    expect(install.ok).toBe(true);
+    expect(install.command).toContain('plugin global install demo');
+    const config = await handlers.get(CHANNELS.updateGlobalPluginConfig)!(TRUSTED, 'demo', [{ action: 'set', key: 'depth', value: 4 }]) as ApiModule.OperationResult<ApiModule.PluginConfigUpdateReport>;
+    if (!config.ok) throw new Error(config.message);
+    expect(config.data.reconciliation?.unsupported).toHaveLength(1);
+  });
+
+  it.skipIf(skipOnWindowsWithoutLauncher)('refuses unknown names, unlisted links and undeclared config fields', async () => {
+    const { handlers, registerIpc, CHANNELS } = await loadIpc();
+    await registerAgainstFake(registerIpc);
+    for (const [channel, args] of [
+      [CHANNELS.installGlobalPlugin, ['--force']],
+      [CHANNELS.setGlobalPluginEnabled, ['ghost', true]],
+      [CHANNELS.openGlobalPluginLink, ['demo', 'https://evil.example/']],
+      [CHANNELS.updateGlobalPluginConfig, ['demo', [{ action: 'set', key: 'unknown', value: true }]]],
+    ] as const) {
+      const result = await handlers.get(channel)!(TRUSTED, ...args) as ApiModule.OperationResult<unknown>;
+      expect(result.ok).toBe(false);
+    }
   });
 });

@@ -11,6 +11,7 @@
     "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" },
     "title": { "type": "string", "minLength": 1, "maxLength": 40 },
     "description": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "scope": { "enum": ["project", "global"], "default": "project" },
     "homepage": { "type": "string", "pattern": "^https://" },
     "category": { "type": "object", "additionalProperties": false, "required": ["id", "label"], "properties": { "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" }, "label": { "type": "string", "minLength": 1, "maxLength": 40 } } },
     "tags": { "type": "array", "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 40 } },

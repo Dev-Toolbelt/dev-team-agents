@@ -21,7 +21,7 @@ from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
 from . import machine as machine_module
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
 from . import secrets as secrets_module
 from . import sprint_orchestration, sprint_consent
 from .errors import ConflictError, DevteamError, EnvError, UsageError
@@ -1955,6 +1955,53 @@ def cmd_plugin_list(args, emitter):
     return payload, human
 
 
+def _global_plugin_context():
+    return global_plugins.Context()
+
+
+def cmd_global_plugin_list(args, emitter):
+    ctx = _global_plugin_context()
+    views = global_plugins.list_views(ctx)
+    invalid = [{"name_or_dir": item["name"], "problem": "; ".join(item["problems"])} for item in ctx.invalid]
+    return {"scope": "global", "plugins": views, "invalid": invalid, "legacy_project_settings": global_plugins.legacy_count(ctx)}, _table([_plugin_line(v) for v in views], ["PLUGIN", "STATE", "NOTES"])
+
+
+def cmd_global_plugin_show(args, emitter):
+    ctx = _global_plugin_context()
+    view = global_plugins.build_view(ctx, ctx.plugin(args.name))
+    return view, _plugin_human(view)
+
+
+def cmd_global_plugin_install(args, emitter):
+    result = global_plugins.install(_global_plugin_context(), args.name)
+    return result, "{}: {}".format(args.name, "installation verified" if result["plugin"]["ready"] else "installation finished; requirements still missing")
+
+
+def cmd_global_plugin_enable(args, emitter):
+    result = global_plugins.enable(_global_plugin_context(), args.name, force=args.force)
+    return result, "{} {} globally".format("enabled" if result["changed"] else "already enabled", args.name)
+
+
+def cmd_global_plugin_disable(args, emitter):
+    result = global_plugins.disable(_global_plugin_context(), args.name)
+    return result, "{} {} globally".format("disabled" if result["changed"] else "already disabled", args.name)
+
+
+def cmd_global_plugin_config_get(args, emitter):
+    result = global_plugins.config_get(_global_plugin_context(), args.name, args.key)
+    return result, json.dumps(result.get("value", result.get("config")), sort_keys=True)
+
+
+def cmd_global_plugin_config_set(args, emitter):
+    result = global_plugins.config_set(_global_plugin_context(), args.name, args.key, args.value)
+    return result, "{}.{} = {}".format(args.name, args.key, json.dumps(result["value"]))
+
+
+def cmd_global_plugin_config_unset(args, emitter):
+    result = global_plugins.config_unset(_global_plugin_context(), args.name, args.key)
+    return result, "{} {}.{}".format("removed" if result["removed"] else "was not set:", args.name, args.key)
+
+
 def cmd_plugin_show(args, emitter):
     ctx = _plugin_context(args)
     view = plugins.build_view(ctx, ctx.plugin(args.name))
@@ -3246,6 +3293,29 @@ def build_parser():
     insights_dismiss.set_defaults(func=cmd_insights_dismiss)
     plugin_parser = leaf(sub, "plugin", help="per-project integrations declared by the core")
     plugin_sub = plugin_parser.add_subparsers(dest="plugin_cmd")
+    plugin_global = leaf(plugin_sub, "global", help="machine-wide plugins").add_subparsers(dest="global_plugin_cmd")
+    global_list = leaf(plugin_global, "list", help="every global plugin")
+    global_list.set_defaults(func=cmd_global_plugin_list)
+    global_show = leaf(plugin_global, "show", help="one global plugin")
+    global_show.add_argument("name")
+    global_show.set_defaults(func=cmd_global_plugin_show)
+    global_install = leaf(plugin_global, "install", help="install a global plugin's pinned managed tool")
+    global_install.add_argument("name")
+    global_install.set_defaults(func=cmd_global_plugin_install)
+    global_enable = leaf(plugin_global, "enable", help="turn a global plugin on for every bound project")
+    global_enable.add_argument("name")
+    global_enable.add_argument("--force", action="store_true")
+    global_enable.set_defaults(func=cmd_global_plugin_enable)
+    global_disable = leaf(plugin_global, "disable", help="turn a global plugin off for every bound project")
+    global_disable.add_argument("name")
+    global_disable.set_defaults(func=cmd_global_plugin_disable)
+    global_config = leaf(plugin_global, "config", help="read and write global plugin config").add_subparsers(dest="global_plugin_config_cmd")
+    global_config_get = leaf(global_config, "get", help="the effective config, or one key")
+    global_config_get.add_argument("name"); global_config_get.add_argument("key", nargs="?"); global_config_get.set_defaults(func=cmd_global_plugin_config_get)
+    global_config_set = leaf(global_config, "set", help="write one global config key")
+    global_config_set.add_argument("name"); global_config_set.add_argument("key"); global_config_set.add_argument("value"); global_config_set.set_defaults(func=cmd_global_plugin_config_set)
+    global_config_unset = leaf(global_config, "unset", help="drop one global config key")
+    global_config_unset.add_argument("name"); global_config_unset.add_argument("key"); global_config_unset.set_defaults(func=cmd_global_plugin_config_unset)
     plugin_list = leaf(plugin_sub, "list", help="every plugin, its state and status")
     plugin_list.add_argument("--path")
     plugin_list.set_defaults(func=cmd_plugin_list)
@@ -3963,7 +4033,7 @@ def main(argv=None, stdout=None, stderr=None):
             return emitter.fail(UsageError("prefs needs a subcommand: list, get, set, unset"))
         if getattr(args, "command", None) == "plugin":
             return emitter.fail(
-                UsageError("plugin needs a subcommand: list, show, install, enable, disable, config, run")
+                UsageError("plugin needs a subcommand: list, show, install, enable, disable, config, run, global")
             )
         if getattr(args, "command", None) == "integration":
             return emitter.fail(

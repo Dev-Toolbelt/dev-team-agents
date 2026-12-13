@@ -102,6 +102,9 @@ import type {
   PluginAction,
   PluginConfigField,
   PluginConfigWrite,
+  GlobalPluginList,
+  PluginReconciliation,
+  GlobalPluginToggleReport,
   InvalidPlugin,
   PluginList,
   PluginInstallReport,
@@ -177,6 +180,7 @@ export const READ_ONLY_COMMANDS: readonly (readonly string[])[] = Object.freeze(
   ['catalog', 'show'],
   ['prefs', 'list'],
   ['plugin', 'list'],
+  ['plugin', 'global', 'list'],
   // ADR-0023. `resources` reaches the network but writes nothing the store keeps.
   ['integration', 'list'],
   ['integration', 'show'],
@@ -272,6 +276,11 @@ export const GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([
   ['plugin', 'config', 'set'],
   ['plugin', 'config', 'unset'],
   ['plugin', 'run'],
+  ['plugin', 'global', 'install'],
+  ['plugin', 'global', 'enable'],
+  ['plugin', 'global', 'disable'],
+  ['plugin', 'global', 'config', 'set'],
+  ['plugin', 'global', 'config', 'unset'],
   // ADR-0023. `test` writes the machine-local status record, `connect` writes the account
   // config and the token (which arrives on stdin, never argv).
   ['integration', 'connect'],
@@ -432,6 +441,12 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   // is one `main/ipc.ts` resolved from a `project_id`. `--force` (enable anyway) is
   // deliberately absent: the UI has no way to say "I know a requirement is missing".
   'plugin list': { operands: 0, flags: { '--path': 'value' } },
+  'plugin global list': { operands: 0, flags: {} },
+  'plugin global install': { operands: 1, flags: {} },
+  'plugin global enable': { operands: 1, flags: {} },
+  'plugin global disable': { operands: 1, flags: {} },
+  'plugin global config set': { operands: 3, flags: {} },
+  'plugin global config unset': { operands: 2, flags: {} },
   'plugin install': { operands: 1, flags: { '--path': 'value' } },
   'plugin enable': { operands: 1, flags: { '--path': 'value' } },
   'plugin disable': { operands: 1, flags: { '--path': 'value' } },
@@ -1309,6 +1324,68 @@ export function pluginNameProblem(name: unknown): string | null {
   return typeof name === 'string' && PLUGIN_NAME.test(name) ? null : 'a plugin name is lowercase letters, digits and dashes';
 }
 
+export function asPluginReconciliation(raw: unknown): PluginReconciliation | string {
+  if (!isRecord(raw) || !Array.isArray(raw['applied']) || !Array.isArray(raw['unsupported']) || !Array.isArray(raw['failed'])) return 'missing plugin reconciliation result';
+  const applied: PluginReconciliation['applied'][number][] = [];
+  const unsupported: PluginReconciliation['unsupported'][number][] = [];
+  const failed: PluginReconciliation['failed'][number][] = [];
+  for (const item of raw['applied']) {
+    if (!isRecord(item) || typeof item['project_id'] !== 'string' || typeof item['path'] !== 'string' || !Array.isArray(item['plugins'])) return 'invalid applied project';
+    applied.push({ project_id: item['project_id'], path: item['path'], plugins: asStringArray(item['plugins']) });
+  }
+  for (const item of raw['unsupported']) {
+    if (!isRecord(item) || typeof item['project_id'] !== 'string' || typeof item['path'] !== 'string' || typeof item['reason'] !== 'string') return 'invalid unsupported project';
+    unsupported.push({ project_id: item['project_id'], path: item['path'], reason: item['reason'] });
+  }
+  for (const item of raw['failed']) {
+    if (!isRecord(item) || typeof item['project_id'] !== 'string' || typeof item['error'] !== 'string') return 'invalid failed project';
+    failed.push({ project_id: item['project_id'], path: asNullableString(item['path']) ?? item['project_id'], error: item['error'] });
+  }
+  return { applied, unsupported, failed };
+}
+
+export function asGlobalPluginList(body: Record<string, unknown>): GlobalPluginList | string {
+  const list = asPluginList(body);
+  if (typeof list === 'string') return list;
+  if (body['scope'] !== 'global' || list.plugins.some((plugin) => plugin.scope !== 'global')) return 'invalid global plugin scope';
+  return { ...list, scope: 'global', legacy_project_settings: typeof body['legacy_project_settings'] === 'number' ? body['legacy_project_settings'] : 0 };
+}
+
+export function globalPluginList(context: CliContext): Promise<OperationResult<GlobalPluginList>> {
+  return run({ ...context, timeoutMs: PLUGIN_LIST_TIMEOUT_MS }, ['plugin', 'global', 'list'], asGlobalPluginList);
+}
+
+export function globalPluginToggle(context: CliContext, name: string, enabled: boolean): Promise<OperationResult<GlobalPluginToggleReport>> {
+  const command = enabled ? 'enable' : 'disable';
+  const problem = pluginNameProblem(name);
+  if (problem !== null) return Promise.resolve(refusedPlugin(`plugin global ${command}`, problem));
+  return run({ ...context, timeoutMs: PLUGIN_ENABLE_TIMEOUT_MS }, ['plugin', 'global', command, name], (body) => {
+    const report = asPluginToggle(body);
+    if (typeof report === 'string') return report;
+    const reconciliation = asPluginReconciliation(body['reconciliation']);
+    return typeof reconciliation === 'string' ? reconciliation : { ...report, reconciliation };
+  });
+}
+
+export function globalPluginInstall(context: CliContext, name: string): Promise<OperationResult<PluginInstallReport>> {
+  const problem = pluginNameProblem(name);
+  if (problem !== null) return Promise.resolve(refusedPlugin('plugin global install', problem));
+  return run({ ...context, timeoutMs: PLUGIN_ENABLE_TIMEOUT_MS }, ['plugin', 'global', 'install', name], asPluginInstall);
+}
+
+export function globalPluginConfig(context: CliContext, name: string, key: string, value: string | null): Promise<OperationResult<PluginConfigWrite>> {
+  const command = value === null ? 'unset' : 'set';
+  const problem = pluginNameProblem(name) ?? pluginKeyProblem(key) ?? (value === null ? null : pluginArgumentProblem(value));
+  if (problem !== null) return Promise.resolve(refusedPlugin(`plugin global config ${command}`, problem));
+  const args = ['plugin', 'global', 'config', command, name, key, ...(value === null ? [] : [value])];
+  return run({ ...context, timeoutMs: PLUGIN_ENABLE_TIMEOUT_MS }, args, (body) => {
+    const report = asPluginConfigWrite(body);
+    if (typeof report === 'string') return report;
+    const reconciliation = asPluginReconciliation(body['reconciliation']);
+    return typeof reconciliation === 'string' ? reconciliation : { ...report, reconciliation };
+  });
+}
+
 export function pluginListArgs(path: string): readonly string[] {
   return ['plugin', 'list', '--path', path];
 }
@@ -1547,6 +1624,7 @@ export function asPluginView(raw: unknown): PluginView | string {
     title: typeof raw['title'] === 'string' ? raw['title'] : name,
     description: typeof raw['description'] === 'string' ? raw['description'] : '',
     homepage: asNullableString(raw['homepage']),
+    scope: typeof raw['scope'] === 'string' ? raw['scope'] : 'project',
     ...asPluginCatalogMetadata(raw),
     enabled: raw['enabled'] as boolean,
     source: typeof raw['source'] === 'string' ? raw['source'] : 'none',

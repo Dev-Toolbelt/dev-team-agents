@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import './setup.js';
+import '@testing-library/jest-dom/vitest';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import { GlobalPlugins } from '../../src/renderer/screens/GlobalPlugins.js';
+import { ProjectPlugins } from '../../src/renderer/screens/ProjectPlugins.js';
+import type { GlobalPluginList, OperationResult } from '../../src/shared/api.js';
+import { deferred, environment, fail, fakeBridge, installBridge, ok, pluginField, pluginView, project } from './support.js';
+
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const plugin = pluginView({ name: 'rtk', title: 'RTK', scope: 'global', ready: false, actions: [], config_fields: [], install: { tool: 'rtk', label: 'Install RTK', help: 'Pinned tool' } });
+const listing = (ready = false): GlobalPluginList => ({ scope: 'global', project_id: null, plugins: [{ ...plugin, ready }], invalid: [], legacy_project_settings: 0 });
+
+it('keeps checking visible after install until the refreshed global catalog arrives', async () => {
+  const refreshed = deferred<OperationResult<GlobalPluginList>>();
+  const list = vi.fn().mockResolvedValueOnce(ok(listing())).mockReturnValueOnce(refreshed.promise);
+  const installer = vi.fn().mockResolvedValue(ok({ plugin: { ...plugin, ready: true }, installation: {} }));
+  installBridge(fakeBridge({ globalPlugins: list, installGlobalPlugin: installer }));
+  render(<GlobalPlugins environment={environment()} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'View details for RTK' }));
+  await user.click(screen.getByRole('button', { name: 'Install RTK' }));
+  await waitFor(() => expect(within(screen.getByRole('dialog')).getAllByRole('status').some((node) => node.textContent === 'Checking the installation…')).toBe(true));
+  expect(screen.getByRole('switch')).toBeDisabled();
+  await user.keyboard('{Escape}');
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  refreshed.resolve(ok(listing(true)));
+  await waitFor(() => expect(within(screen.getByRole('dialog')).getAllByRole('status').some((node) => node.textContent === 'Installation verified.')).toBe(true));
+  expect(installer).toHaveBeenCalledWith('rtk');
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
+it('shows failed verification and retries the read without installing again', async () => {
+  const list = vi.fn().mockResolvedValueOnce(ok(listing())).mockResolvedValueOnce(fail('read failed')).mockResolvedValueOnce(ok(listing(true)));
+  const installer = vi.fn().mockResolvedValue(ok({ plugin, installation: {} }));
+  installBridge(fakeBridge({ globalPlugins: list, installGlobalPlugin: installer }));
+  render(<GlobalPlugins environment={environment()} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'View details for RTK' }));
+  await user.click(screen.getByRole('button', { name: 'Install RTK' }));
+  expect(await screen.findByText(/Installed, but the plugin could not be checked/)).toBeInTheDocument();
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(within(screen.getByRole('dialog')).getAllByRole('status').some((node) => node.textContent === 'Installation verified.')).toBe(true));
+  expect(installer).toHaveBeenCalledTimes(1);
+});
+
+it('reports partial application and retries the same global choice', async () => {
+  const enabled = { ...plugin, ready: true, enabled: true };
+  const refreshed = deferred<OperationResult<GlobalPluginList>>();
+  const list = vi.fn().mockResolvedValueOnce(ok(listing(true))).mockReturnValue(refreshed.promise);
+  const toggle = vi.fn().mockResolvedValue(ok({ plugin: enabled, changed: true, seeded: false, reconciliation: { applied: [], failed: [], unsupported: [{ project_id: 'p', path: '/old', reason: 'Sync required' }] } }));
+  installBridge(fakeBridge({ globalPlugins: list, setGlobalPluginEnabled: toggle }));
+  render(<GlobalPlugins environment={environment()} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'View details for RTK' }));
+  await user.click(screen.getByRole('switch'));
+  expect(await screen.findByText('/old: Sync required')).toBeInTheDocument();
+  expect(screen.getByRole('switch')).not.toBeChecked();
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' }));
+  expect(toggle.mock.calls).toEqual([['rtk', true], ['rtk', true]]);
+  refreshed.resolve(ok({ ...listing(true), plugins: [enabled] }));
+  await waitFor(() => expect(screen.getByRole('switch')).toBeChecked());
+});
+
+it('edits a global path field without offering a project-only picker', async () => {
+  const configured = { ...plugin, ready: true, config_fields: [pluginField({ key: 'manifest', type: 'string', label: 'Manifest', picker: 'file', required: false, default: '' })], config: { manifest: '' } };
+  const pickProjectPath = vi.fn();
+  installBridge(fakeBridge({ globalPlugins: vi.fn().mockResolvedValue(ok({ ...listing(true), plugins: [configured] })), pickProjectPath }));
+  render(<GlobalPlugins environment={environment()} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'View details for RTK' }));
+  await user.type(screen.getByRole('textbox', { name: 'Manifest' }), '/tmp/config.json');
+  expect(screen.getByRole('textbox', { name: 'Manifest' })).toHaveValue('/tmp/config.json');
+  expect(screen.queryByRole('button', { name: /browse/i })).not.toBeInTheDocument();
+  expect(pickProjectPath).not.toHaveBeenCalled();
+});
+
+it('keeps global plugins out of project cards', async () => {
+  const graph = pluginView({ name: 'codegraph', title: 'CodeGraph', scope: 'project' });
+  installBridge(fakeBridge({ projectPlugins: vi.fn().mockResolvedValue(ok({ project_id: 'p', plugins: [plugin, graph], invalid: [] })) }));
+  render(<ProjectPlugins project={project()} environment={environment()} onDirtyChange={vi.fn()} onRunningChange={vi.fn()} />);
+  expect(await screen.findByRole('button', { name: 'View details for CodeGraph' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'View details for RTK' })).not.toBeInTheDocument();
+});

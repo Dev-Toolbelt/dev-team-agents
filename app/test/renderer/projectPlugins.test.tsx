@@ -15,8 +15,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addListItem } from '../../src/renderer/plugins/ListEditor.js';
 import { Projects } from '../../src/renderer/screens/Projects.js';
 import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
-import type { PluginConfigChange } from '../../src/shared/api.js';
-import { environment, fail, fakeBridge, installBridge, ok, pluginField, pluginList, pluginView, project, runResult } from './support.js';
+import type { OperationResult, PluginConfigChange, PluginInstallReport } from '../../src/shared/api.js';
+import { deferred, environment, fail, fakeBridge, installBridge, ok, pluginField, pluginList, pluginView, project, runResult } from './support.js';
 
 afterEach(() => {
   cleanup();
@@ -269,8 +269,11 @@ describe('the plugin catalog', () => {
 
   it('installs a managed missing requirement, refreshes the catalog, and keeps details open', async () => {
     const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: installable, installation: { installed: true } })));
+    const ready = pluginView({ ...installable, ready: true, requirements: [{ binary: 'indexer', found: true, install_hint: null }] });
     const { bridge, user } = await openPlugins({
-      projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([installable])))),
+      projectPlugins: vi.fn()
+        .mockResolvedValueOnce(ok(pluginList([installable])))
+        .mockResolvedValueOnce(ok(pluginList([ready]))),
       installPlugin,
     });
     await screen.findByRole('heading', { name: 'Indexer' });
@@ -279,6 +282,28 @@ describe('the plugin catalog', () => {
     expect(installPlugin).toHaveBeenCalledWith('proj-1', 'indexer');
     await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(within(card()).getByRole('status')).toHaveTextContent('Installation verified.');
+  });
+
+  it('keeps visible progress and prevents a second install while the installer runs', async () => {
+    const pending = deferred<OperationResult<PluginInstallReport>>();
+    const installPlugin = vi.fn(() => pending.promise);
+    const ready = pluginView({ ...installable, ready: true, requirements: [{ binary: 'indexer', found: true, install_hint: null }] });
+    const { user } = await openPlugins({
+      projectPlugins: vi.fn()
+        .mockResolvedValueOnce(ok(pluginList([installable])))
+        .mockResolvedValueOnce(ok(pluginList([ready]))),
+      installPlugin,
+    });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install Indexer' }));
+    await waitFor(() => expect(within(card()).getAllByRole('status').some((status) => status.textContent === 'Installing…')).toBe(true));
+    expect(within(card()).getByRole('button', { name: 'Installing…' })).toBeDisabled();
+    await user.click(within(card()).getByRole('button', { name: 'Installing…' }));
+    expect(installPlugin).toHaveBeenCalledTimes(1);
+    pending.resolve(ok({ plugin: installable, installation: { installed: true } }));
+    await waitFor(() => expect(within(card()).getAllByRole('status').some((status) => status.textContent === 'Installation verified.')).toBe(true));
   });
 
   it('shows an install failure inline and keeps details open', async () => {

@@ -206,6 +206,11 @@ describe('what this slice is allowed to run', () => {
       'plugin config set',
       'plugin config unset',
       'plugin run',
+      'plugin global install',
+      'plugin global enable',
+      'plugin global disable',
+      'plugin global config set',
+      'plugin global config unset',
       // ADR-0023: connect writes the account config and the token (over stdin), test writes the
       // machine-local status record.
       'integration connect',
