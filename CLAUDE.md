@@ -406,6 +406,8 @@ range filters only the chart projection; full-history KPIs and rankings retain t
 
 → See [`CLAUDE-md/cli.md`](CLAUDE-md/cli.md) for the store layout, bind modes, the command table,
 the `--json` contract and exit codes, and the contributor rules.
+The compatibility gate classifies `backlog status` as read-only and `sprint-run manifest` as
+store-neutral: the latter persists machine-local consent metadata without granting execution.
 **Accounts** ([ADR-0029](docs/development/adrs/0029-mandatory-accounts-owned-by-the-cli-licensed-through-a-signed-offline-entitlement.md)): a signed-in account gates the CLI, `warn` then `enforce`; see [`CLAUDE-md/cli.md`](CLAUDE-md/cli.md) § Account.
 
 ---

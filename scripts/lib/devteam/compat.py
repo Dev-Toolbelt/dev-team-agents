@@ -546,6 +546,7 @@ READ_ONLY = {
     "them for the canvas; writes nothing",
     ("cred", "backends"): "probes which secret stores this machine offers",
     ("backlog", "ready"): "reads the sprint files and the machine-local claims record; writes nothing",
+    ("backlog", "status"): "reads sprint progress, index rows and machine-local claims; writes nothing",
     ("backlog", "lint"): "reads the sprint files; writes nothing",
     ("backlog", "prime"): "reads the sprint files, the claims record and `git worktree list`; writes nothing",
     ("backlog", "graph"): "reads sprint files and emits their validated dependency graph; writes nothing",
@@ -573,6 +574,7 @@ READ_ONLY = {
 #: declared client — a user must always be able to sign in and out, including from a client
 #: that has fallen behind — but they are not called read-only, because they are not.
 STORE_NEUTRAL = {
+    ("sprint-run", "manifest"): "writes the machine-local consent manifest; no declared store shape or execution grant",
     **{
         ("sprint-run", leaf): "writes the machine-local sprint orchestration record; no declared store shape"
         for leaf in ("prepare", "intent", "attach", "admit", "record-run", "review", "integrate", "cancel", "finish")

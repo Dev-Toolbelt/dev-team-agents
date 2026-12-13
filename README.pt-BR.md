@@ -180,6 +180,9 @@ Rodando de um clone no Windows, chame o CLI como `py -3 scripts\cli\devteam …`
 
 `devteam bind` usa `--mode=auto` por padrão, que resolve para **`link`** (symlinks para o store, ou junctions NTFS no Windows sem o Modo de Desenvolvedor) em qualquer sistema de arquivos que suporte um dos dois — o modo recomendado, já que um `devteam update` posterior chega a todo projeto vinculado assim sem nenhum passo extra. `copy` (o fallback para um sistema de arquivos sem symlinks e sem junctions) e o modo opcional `vendored` precisam de um `devteam sync` explícito por projeto após cada atualização para captar a mudança. Se um link sumir — um `git rebase` para um commit que ainda tinha `.dev-team-agents/scripts` vendorizado o remove — o próximo hook refaz o bind do projeto sozinho através do pointer `.dev-team-agents/core-dir`, no Claude Code, no Codex e no opencode.
 
+Clientes que ainda não suportam os schemas do store podem usar `devteam backlog status` (somente leitura) e
+`devteam sprint-run manifest --base <branch>` (grava apenas o consentimento local da máquina; não autoriza execução).
+
 > Layout do store, modos de bind, registro de hooks, contrato `--json` e códigos de saída: [CLAUDE-md/cli.md](CLAUDE-md/cli.md)
 
 ### Integrações — GitHub, Jira e Cloudflare

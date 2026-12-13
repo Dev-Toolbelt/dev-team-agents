@@ -41,7 +41,7 @@ from devteam_support import CLI, StoreTestCase, make_git_project
 # reports full coverage of a classification that is missing a command.
 from test_json_contract import discover_commands
 
-from devteam import compat, errors, paths, project, store
+from devteam import compat, errors, paths, project, sprint_consent, store
 
 
 class ClientGateTestCase(StoreTestCase):
@@ -417,6 +417,35 @@ class NoDeclarationIsUnchangedTest(ClientGateTestCase):
         self.assertEqual(anonymous, with_compatible)
         self.assertEqual(anonymous, with_incompatible)
         self.assertEqual(anonymous[0], 0)
+
+    def test_a_behind_client_can_read_backlog_status_without_changing_the_project(self):
+        root = self.fresh_project()
+        declaration = self.one_behind()
+        before = self.snapshot(root)
+        code, out, err = self.run_in(
+            root, "backlog", "status", "--json", "--client-schemas", str(declaration)
+        )
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(json.loads(out)["sprints"], [])
+        self.assertEqual(self.snapshot(root), before)
+
+    def test_a_behind_client_can_prepare_a_local_manifest_without_granting_execution(self):
+        root = self.fresh_project()
+        base = subprocess.check_output(
+            ["git", "branch", "--show-current"], cwd=root, text=True
+        ).strip()
+        declaration = self.one_behind()
+        code, out, err = self.run_in(
+            root, "sprint-run", "manifest", "--base", base,
+            "--json", "--client-schemas", str(declaration)
+        )
+        self.assertEqual(code, 0, out + err)
+        manifest = json.loads(out)
+        state = json.loads(sprint_consent.security_path(root).read_text())
+        self.assertEqual(state["manifests"][manifest["manifest_id"]]["chooser_text"], manifest["chooser_text"])
+        self.assertEqual(state["grants"], {})
+        self.assertEqual(state["intents"], {})
+        self.assertEqual(state["children"], {})
 
     def test_a_behind_client_can_still_read_a_credential(self):
         # "Degrade to read-only" has to mean read-only *works*. `cred get` is the read
