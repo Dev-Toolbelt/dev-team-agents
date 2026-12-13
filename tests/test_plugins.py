@@ -292,6 +292,15 @@ class ViewShapeTest(PluginTestCase):
             env = plugins._env(self.ctx, plugin, {})
         self.assertEqual(env["PATH"].split(os.pathsep).count(str(tools.bin_dir())), 1)
 
+    def test_requirement_exposes_its_pinned_tool_without_changing_path_readiness(self):
+        plugin = self.ctx.plugin("needy")
+        pin = {"name": "needy-tool", "binary": MISSING_BINARY}
+        with mock.patch.object(tools, "load_pins", return_value=[pin]), \
+                mock.patch.object(tools, "find_existing", return_value="/usr/local/bin/needy"):
+            requirement = plugins.requirements(plugin)[0]
+        self.assertTrue(requirement["found"])
+        self.assertEqual(requirement["managed_tool"], "needy-tool")
+
     def test_picker_reaches_the_config_fields_payload(self):
         _, body, _ = self.cli("show", "demo")
         pickers = {f["key"]: f.get("picker") for f in body["config_fields"]}
@@ -360,6 +369,21 @@ class ViewShapeTest(PluginTestCase):
         (self.root / ".status-fail").unlink()
         _, body, _ = self.cli("show", "demo")
         self.assertIsNone(body["status"])
+
+
+class RequirementInstallTest(PluginTestCase):
+    def test_installs_only_the_pinned_tool_for_a_declared_requirement(self):
+        pin = {"name": "needy-tool", "binary": MISSING_BINARY}
+        payload = {"tools": [{"name": "needy-tool", "status": "installed"}]}
+        with mock.patch.object(tools, "load_pins", return_value=[pin]), \
+                mock.patch.object(tools, "install", return_value=payload) as install:
+            result = plugins.install(self.ctx, "needy", requirement=MISSING_BINARY)
+        install.assert_called_once_with(["needy-tool"], managed_only=True)
+        self.assertIs(result["installation"], payload)
+
+    def test_refuses_a_requirement_not_declared_by_the_plugin(self):
+        with self.assertRaises(UsageError):
+            plugins.install(self.ctx, "needy", requirement="other-tool")
 
 
 class EnableDisableTest(PluginTestCase):

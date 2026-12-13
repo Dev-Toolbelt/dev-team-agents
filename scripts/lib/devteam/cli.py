@@ -2009,7 +2009,7 @@ def cmd_plugin_show(args, emitter):
 
 
 def cmd_plugin_install(args, emitter):
-    result = plugins.install(_plugin_context(args), args.name)
+    result = plugins.install(_plugin_context(args), args.name, requirement=args.requirement)
     entries = result["installation"]["tools"]
     entry = entries[0] if entries else {}
     return result, "{}: {}".format(args.name, entry.get("status", "not installed"))
@@ -3325,6 +3325,7 @@ def build_parser():
     plugin_show.set_defaults(func=cmd_plugin_show)
     plugin_install = leaf(plugin_sub, "install", help="install a plugin's pinned managed tool")
     plugin_install.add_argument("name")
+    plugin_install.add_argument("--requirement")
     plugin_install.add_argument("--path")
     plugin_install.set_defaults(func=cmd_plugin_install)
     plugin_enable = leaf(plugin_sub, "enable", help="turn a plugin on for this project")

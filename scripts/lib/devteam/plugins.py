@@ -652,17 +652,35 @@ def sanitize_proposed(plugin, proposed):
 # ── requirements, running scripts ─────────────────────────────────────────────
 
 
+def _managed_requirement_tool(plugin, binary, pins=None):
+    """Pinned tool for one declared requirement, when exactly one pin owns its binary."""
+    if not any(req["binary"] == binary for req in plugin.manifest.get("requires", [])):
+        return None
+    matches = [tool for tool in (tools.load_pins() if pins is None else pins) if tool["binary"] == binary]
+    return matches[0] if len(matches) == 1 else None
+
+
 def requirements(plugin):
-    pins = {tool["name"]: tool for tool in tools.load_pins()}
+    pin_list = tools.load_pins()
+    pins = {tool["name"]: tool for tool in pin_list}
     managed_tool = (plugin.manifest.get("install") or {}).get("tool")
-    return [
-        {
+    results = []
+    for req in plugin.manifest.get("requires", []):
+        pinned = _managed_requirement_tool(plugin, req["binary"], pin_list)
+        found = (
+            bool(tools.find_managed(pins[managed_tool]))
+            if managed_tool in pins and req["binary"] == pins[managed_tool]["binary"]
+            else bool(tools.find_existing(pinned)) if pinned is not None else shutil.which(req["binary"]) is not None
+        )
+        item = {
             "binary": req["binary"],
-            "found": bool(tools.find_managed(pins[managed_tool])) if managed_tool in pins and req["binary"] == pins[managed_tool]["binary"] else (bool(tools.find_existing(pins[req["binary"]])) if req["binary"] in pins else shutil.which(req["binary"]) is not None),
+            "found": found,
             "install_hint": req["install_hint"],
         }
-        for req in plugin.manifest.get("requires", [])
-    ]
+        if pinned is not None:
+            item["managed_tool"] = pinned["name"]
+        results.append(item)
+    return results
 
 
 def _interpreter(runtime):
@@ -1095,16 +1113,25 @@ def list_views(ctx):
     return [build_view(ctx, ctx.plugins[name]) for name in sorted(ctx.plugins) if scope_of(ctx.plugins[name]) == "project" and name not in globally_declared]
 
 
-def install(ctx, name):
-    """Install only the manifest-selected, pinned tool; enabling stays a separate operation."""
+def install(ctx, name, requirement=None):
+    """Install one pinned plugin tool or one declared pinned requirement, without enabling."""
     plugin = ctx.plugin(name)
-    install_spec = plugin.manifest.get("install")
-    if install_spec is None:
-        raise UsageError("plugin '{}' has no managed installation".format(name))
-    known = {tool["name"] for tool in tools.load_pins()}
-    tool = install_spec["tool"]
-    if tool not in known:
-        raise EnvError("plugin '{}' names unavailable managed tool '{}'".format(name, tool))
+    pin_list = tools.load_pins()
+    known = {tool["name"]: tool for tool in pin_list}
+    if requirement is None:
+        install_spec = plugin.manifest.get("install")
+        if install_spec is None:
+            raise UsageError("plugin '{}' has no managed installation".format(name))
+        tool = install_spec["tool"]
+        if tool not in known:
+            raise EnvError("plugin '{}' names unavailable managed tool '{}'".format(name, tool))
+    else:
+        pinned = _managed_requirement_tool(plugin, requirement, pin_list)
+        if not any(req["binary"] == requirement for req in plugin.manifest.get("requires", [])):
+            raise UsageError("plugin '{}' has no requirement '{}'".format(name, requirement))
+        if pinned is None:
+            raise UsageError("plugin requirement '{}' has no managed installation".format(requirement))
+        tool = pinned["name"]
     payload = tools.install([tool], managed_only=True)
     return {"plugin": build_view(ctx, plugin), "installation": payload}
 
