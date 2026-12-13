@@ -356,6 +356,12 @@ remains `paths.MACHINE_LOCAL_RECORDS`; never infer portability from the JSON fil
 
 → See [`CLAUDE-md/versioning.md`](CLAUDE-md/versioning.md) for the semantic versioning policy, including pre-release names for builds ahead of a release (`2.49.0-dev.1`, never an invented patch), the desktop app's own version line in `app/package.json`, and the signed `app-v*` metadata boundary for application updates.
 
+The desktop app's integrated updater coordinates independent App, CLI, and core identities. Its
+machine-local `automaticUpdates` opt-in is separate from project `auto_update`; signed release
+manifests and build-injected trust keys are required, and unsigned/source builds fail closed. See
+[`docs/development/integrated-updater-contract.md`](docs/development/integrated-updater-contract.md)
+for the state, IPC, ordering, and release-channel contract.
+
 ---
 
 ## Plugins

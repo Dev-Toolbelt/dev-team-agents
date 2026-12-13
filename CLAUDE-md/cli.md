@@ -15,7 +15,8 @@ cascade, memory relocation behind a consented upgrade, `context_paths`, store po
 and M3 (credentials — see § Credentials, [ADR-0010](../docs/development/adrs/0010-credential-values-in-the-os-keychain-with-non-secret-reference-files.md))
 are implemented. **M4 is partially done:** `devteam catalog`, the `compat` block in `version --json`,
 the `--json` contract test sweep, and the client write gate (§ The client write gate) are in place.
-The desktop app, signed release channels (Homebrew, winget), and full M4 are not yet available. The v2
+The desktop app's integrated updater and signed CLI release channel are implemented behind their
+release-signing prerequisites; unsigned or source builds fail closed. The v2
 `install.sh` path keeps working for one deprecation cycle.
 
 ---
@@ -557,11 +558,17 @@ it** (see the write gate below), so an example listing a subset would teach the 
     }
   },
   "core": "/path/to/core",
+  "cli_version": null,
   "current": null,
   "installed": [],
   "ok": true
 }
 ```
+
+`cli_version` is additive and nullable. A release installer writes the immutable `X.Y.Z` stamp;
+source checkouts and legacy installs without that stamp emit `null`. The field is the CLI executable
+identity and must never be inferred from `current` or another core-store version. The desktop
+updater uses it to avoid downgrades and to decide whether the managed CLI needs replacement.
 
 A client (the desktop app, for example) reads this before writing to the store: if it does not
 understand a schema number in `store_schemas`, it downgrades to read-only mode. `min_app_version`

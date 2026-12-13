@@ -4,6 +4,37 @@
 **Owner:** dev-team-agents maintainers
 **Estimated time:** 30–90 minutes per channel, first time; ~10 minutes per channel on a routine release once the manual accounts below are set up
 
+## Integrated updater release channel
+
+The desktop updater coordinates the App, CLI, and shared core. It does not make the legacy
+`devteam update` command replace the CLI executable. The automatic sequence is CLI installation,
+core update/sync, then the prepared App restart. The App requires explicit machine-local opt-in;
+the project's `auto_update` preference is unrelated.
+
+The signed CLI channel publishes an Ed25519 signature over the exact manifest bytes. The App embeds
+the public trust key at signed-build time. The initial managed targets are Homebrew, standard macOS
+`~/.local`, and Windows x64; custom CLI paths remain untouched. Publish macOS App assets only after
+Developer ID signing and notarization; CLI source payloads are authenticated by the signed manifest.
+Publish a Windows executable only after Authenticode verification
+matches the configured `WIN_SIGNER_PUBLISHER`. Development, unsigned, or missing-key builds must
+fail closed and must not publish automatic-update metadata. A real production signed-release run is
+still a release prerequisite, not a result of local tests.
+
+Configure `CLI_UPDATE_SIGNING_PRIVATE_KEY` as an Ed25519 PEM secret in the protected
+`esigner-production` environment and the matching `CLI_UPDATE_PUBLIC_KEY` PEM for release builds. Key-pair verification runs before signing.
+The manifest signer has a read-only repository token and receives the private key only in its
+signing step. A separate publisher receives the completed assets and write permission, with no
+signing credentials. Windows helper paths are resolved through the native
+`\\?\GLOBALROOT\SystemRoot` namespace, never inherited `SystemRoot` or `PATH`. The Windows
+App build runs the native helper-isolation fixture before packaging.
+
+For the first production rollout, publish and verify the signed `app-v0.11.0` containing
+the public trust key before publishing a `v*` CLI manifest with `min_app_version: 0.11.0`.
+Verify the App update feed on each supported platform first. Older installations must install this
+first trusted App through their existing signed App channel or verified manual installer; subsequent
+updates can use the integrated flow. If the required App is unavailable, the coordinator blocks
+CLI/core replacement instead of installing a CLI the current App cannot operate.
+
 ## Overview
 
 This is the operator's guide to the packaging in this directory, produced against

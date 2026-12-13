@@ -46,3 +46,18 @@ framework `v*` release or from `devteam update`. Automatic download and restart 
 metadata that the app release workflow publishes only after the matching platform signature gate
 passes (ADR-0087). An unsigned packaged build may report a newer app release, but installs it only
 through the manual beta path.
+
+### Independent identities for integrated updates
+
+The desktop updater treats the App, CLI executable, and shared core as separate release identities:
+
+- App: `app-v<version>`, installed identity from `app.getVersion()`.
+- CLI: `v<version>`, installed identity from the additive `cli_version` field in `version --json`.
+- Core: the existing `current`/`installed` store versions, updated by `devteam update`.
+
+The signed CLI manifest carries its exact version, minimum supported App version, asset digest and
+Ed25519 signature over the raw manifest bytes. The App embeds the public trust key during the signed
+release build; it is not supplied by runtime environment variables. Automatic mutation is blocked
+when the key or a required platform signature is absent. macOS requires Developer ID signing and
+notarization, and Windows requires the configured Authenticode publisher. Local tests do not claim a
+production signed-release run.

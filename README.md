@@ -35,6 +35,25 @@ In a project's settings, integrations open from cards in a grid. The Git tab can
 
 **Runs** keep going in the background. A tool run or a Static site run can be minimized with **Minimize** while it continues, and several runs can go at once, including two of the same tool; a repeated label gets a " (2)" suffix. The status bar's **Runs** segment (`Cmd+J` on macOS, `Ctrl+J` elsewhere) opens a panel at the bottom right with the live runs, and on the Board tab it appears as a floating pill. A run for a project that is already busy joins that project's queue and starts by itself when the project is free; the queue is cleared when the app quits. The **Runs** screen lists the runs in progress and a history of every run on this computer, including runs started from the CLI, marked "via CLI". A project's **Library** tab lists the files its tool and Static site runs produced, and it appears only when there are such files.
 
+### Integrated updates
+
+The desktop app coordinates updates for the App, CLI, and shared core. In **Settings**, explicitly
+enable automatic updates for this computer; this setting is separate from a project's `auto_update`
+preference. Checks are read-only until you choose **Update now** (or enable the opt-in), and the app
+shows measured download progress before restarting automatically.
+
+Managed channels are Homebrew, the standard per-user `~/.local` install on macOS, and the per-user
+Windows x64 installer. A custom CLI path is never replaced automatically. The order is CLI, then
+`devteam update` for the shared core (including unpinned-provider sync; pins remain), then the
+prepared App handoff. The existing `devteam update` command updates the core store; it does not
+replace the CLI executable.
+
+Automatic updates require a signed release. The App must carry the build-time Ed25519 public trust
+key, the CLI manifest and payload must verify, macOS artifacts must be Developer ID signed and
+notarized, and Windows installers must have the configured Authenticode publisher. Development,
+unsigned, or missing-key builds fail closed and ask for a manual release. This repository does not
+claim a production signed-release run until those CI credentials and artifacts exist.
+
 ### App language
 
 Open **Settings** from the navigation menu, next to Catalog and Global Skills. The screen needs no project. Its **App** group holds **App language**, which is saved as soon as you choose it:

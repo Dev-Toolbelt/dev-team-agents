@@ -367,9 +367,14 @@ Release's address:
   **Unknown publisher**: choose **More info → Run anyway**. If it names any other publisher, stop. The
   installer is per-user and asks for no administrator rights. Pick the `x64` or `arm64` installer for
   your machine, or the one without a suffix, which carries both.
-- **Updates depend on the build you installed.** A signed, packaged build can check, download and
-  restart into a verified update from the About window. An unsigned beta can still show a newer
-  release, but keeps installation manual: verify its checksum and install it from the release page.
+- **Updates depend on the build you installed.** A signed, packaged build coordinates App, managed CLI,
+  and core updates through one window. Enable **Automatic updates** in Settings to allow future
+  updates on this machine; existing installations start with that option off. Checks alone do not
+  install anything. The updater verifies signed release metadata, waits for active work, updates
+  the CLI and core while preserving project pins, then restarts into the prepared App. Custom CLI
+  paths remain manual. An unsigned beta keeps installation manual: verify the checksum and install
+  it from the release page. See the [integrated updater contract](../docs/development/integrated-updater-contract.md)
+  for supported channels and partial-failure behavior.
 
 ## Project folders
 

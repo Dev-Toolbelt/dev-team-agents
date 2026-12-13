@@ -35,6 +35,27 @@ Nas configurações de um projeto, as integrações abrem a partir de cartões e
 
 **Execuções** (Runs) continuam em segundo plano. Uma execução de ferramenta ou de site estático pode ser minimizada com **Minimizar** e segue rodando, e várias execuções podem rodar ao mesmo tempo, inclusive duas da mesma ferramenta; um nome repetido recebe o sufixo " (2)". O segmento **Execuções** da barra de status (`Cmd+J` no macOS, `Ctrl+J` nos demais) abre um painel no canto inferior direito com as execuções ativas, e no Quadro ele aparece como uma pílula flutuante. Uma execução para um projeto já ocupado entra na fila desse projeto e começa sozinha quando o projeto fica livre; a fila é esvaziada ao fechar o app. A tela **Execuções** lista as execuções em andamento e o histórico de todas as execuções deste computador, inclusive as iniciadas pela CLI, marcadas como "via CLI". A aba **Biblioteca** de um projeto lista os arquivos que as execuções de ferramentas e de site estático produziram, e só aparece quando há esses arquivos.
 
+### Atualizações integradas
+
+O app desktop coordena as atualizações do aplicativo, da CLI e do núcleo compartilhado. Em
+**Configurações**, ative explicitamente as atualizações automáticas neste computador; essa opção é
+separada da preferência de projeto `auto_update`. As verificações são somente leitura até você
+escolher **Atualizar agora** (ou ativar a opção), e o app mostra o progresso medido do download antes
+de reiniciar automaticamente.
+
+Os canais gerenciados são Homebrew, a instalação padrão por usuário em `~/.local` no macOS e o
+instalador Windows x64 por usuário. Um caminho personalizado da CLI nunca é substituído
+automaticamente. A ordem é CLI, depois `devteam update` para o núcleo compartilhado (incluindo a
+sincronização dos providers não fixados; pins permanecem), e por fim a entrega do App preparado. O
+comando `devteam update` existente atualiza o store do núcleo; ele não substitui o executável da CLI.
+
+As atualizações automáticas exigem uma release assinada. O App precisa carregar a chave pública
+Ed25519 de confiança injetada no build; o manifesto e o payload da CLI precisam ser verificados; os
+artefatos macOS precisam de assinatura Developer ID e notarização; e os instaladores Windows precisam
+do emissor Authenticode configurado. Builds de desenvolvimento, sem assinatura ou sem chave falham
+com segurança e pedem uma release manual. Este repositório não afirma ter executado uma release
+assinada de produção até que essas credenciais e artefatos de CI existam.
+
 ### Idioma do app
 
 Abra **Configurações** no menu de navegação, ao lado de Catálogo e Skills globais. A tela não precisa de projeto. O grupo **App** traz o **Idioma do app**, que é salvo assim que você escolhe:

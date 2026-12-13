@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Integrated App, CLI, and core updates.** The desktop app now offers one coordinated, measurable
+  update flow with explicit machine-local consent, managed Homebrew/macOS `~/.local`/Windows x64
+  channels, signed Ed25519 CLI manifests, and automatic restart after the safe handoff. Custom CLI
+  paths and unsigned, development, or missing-key builds fail closed. The App version is `0.11.0`;
+  a real production signed-release run remains a release prerequisite.
+
 ### Fixed
 
 - **A screenshot of another site no longer counts as the approved layout preview.** The Layout Preview Gate was skipped when the user gave inspiration images of other products as the target structure. Only a visual made for this screen of this project (an approved layout direction, prototype, design-tool export or earlier preview) skips it; other products' images now feed the preview. `/devteam:relayout` now asks the gate after its plan is approved, so the user sees the references translated into the project's design system before any code (ADR-0096 amendment). Every provider.
