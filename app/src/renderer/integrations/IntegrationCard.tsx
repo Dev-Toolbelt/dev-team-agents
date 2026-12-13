@@ -31,6 +31,7 @@ type Failure = Extract<OperationResult<never>, { ok: false }>;
 /** A project save is a run of config writes; it stops at the first failure and says which keys landed. */
 interface WriteOutcome {
   readonly applied: readonly string[];
+  readonly prepared: boolean;
   readonly view: IntegrationView | null;
   readonly failed: { readonly key: string; readonly problem: Failure } | null;
 }
@@ -116,6 +117,7 @@ export function IntegrationCard({
   const writer = useAction(async (changes: Record<string, string>): Promise<WriteOutcome> => {
     let last: IntegrationView | null = null;
     const applied: string[] = [];
+    let prepared = false;
     const preparable = new Set(view.fields.filter((field) => field.prepare).map((field) => field.key));
     const orderedChanges = Object.entries(changes).sort(([left], [right]) => Number(preparable.has(right)) - Number(preparable.has(left)));
     for (const [key, value] of orderedChanges) {
@@ -125,11 +127,12 @@ export function IntegrationCard({
           ? window.devteam.integrationConfigUnset(name, key, projectId)
           : window.devteam.integrationConfigSet(name, key, value, projectId)
       ).catch(unreachable);
-      if (!result.ok) return { applied, view: last, failed: { key, problem: result } };
+      if (!result.ok) return { applied, prepared, view: last, failed: { key, problem: result } };
       last = result.data.integration;
       applied.push(key);
+      prepared ||= value !== '' && preparable.has(key);
     }
-    return { applied, view: last, failed: null };
+    return { applied, prepared, view: last, failed: null };
   });
 
   const states = useMemo(() => fieldStates(view, mode, drafts, t), [view, mode, drafts, t]);
@@ -228,7 +231,7 @@ export function IntegrationCard({
     if (outcome.view !== null) onView(outcome.view);
     setDrafts((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => !outcome.applied.includes(key))));
     if (outcome.failed !== null) setPartial(outcome.failed);
-    else setSaved({ kind: 'project', count: outcome.applied.length });
+    else setSaved(outcome.prepared ? { kind: 'prepared' } : { kind: 'project', count: outcome.applied.length });
   }
 
   async function test() {
@@ -298,7 +301,7 @@ export function IntegrationCard({
 
   const notices = (
     <p aria-live="polite" className="sr-only">
-      {preparing ? t('integrations.card.preparingLive') : saving ? t('integrations.card.savingLive') : testing ? t('integrations.card.testingLive') : disconnecting ? t('integrations.card.disconnectingLive') : (savedText ?? status)}
+      {preparing ? t('integrations.card.preparingLive') : saving ? t('integrations.card.savingLive') : testing ? t('integrations.card.testingLive') : disconnecting ? t('integrations.card.disconnectingLive') : status}
     </p>
   );
 
