@@ -4,6 +4,7 @@ import { Switch } from '@/components/ui/switch';
 import type { UpdateBridge } from '../../shared/update.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { AppLanguageGroup } from '../preferences/AppLanguageGroup.js';
+import { AutopilotReadiness } from '../settings/AutopilotReadiness.js';
 
 /** The app-level Settings screen: reachable with no project, and what is set here is machine-wide. */
 export function Settings() {
@@ -15,6 +16,7 @@ export function Settings() {
       </h2>
       <AppLanguageGroup />
       <AutomaticUpdatesGroup bridge={(window.devteam as typeof window.devteam & { readonly integratedUpdate: UpdateBridge }).integratedUpdate} />
+      <AutopilotReadiness />
     </section>
   );
 }

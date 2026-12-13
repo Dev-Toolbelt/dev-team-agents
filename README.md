@@ -74,6 +74,22 @@ App language is separate from **Conversation language**, the `language` preferen
 
 Dates and numbers follow the operating system's regional format. Money is always shown in US dollars.
 
+### Auto Pilot
+
+Open **Settings** before starting a long Auto Pilot run. The **Auto Pilot** section has a temporary **Keep this computer awake** switch. It uses the desktop app's in-memory Electron request and starts off after every app restart. It stays active when a window is hidden to the tray and is released when you switch it off or the app quits.
+
+The switch does not change macOS or Windows power plans and does not run `pmset`, `powercfg`, `sudo`, or an administrator command. Keep the computer connected to power. Closing a laptop lid, forced hibernation, shutdown, restart, or a critical battery condition can still stop the run. The desktop app must remain open.
+
+The provider tabs show the preparation required for each tool and copy only the command below. Copying does not start a provider or an Auto Pilot run.
+
+| Provider | Command | Before you leave |
+|---|---|---|
+| OpenAI Codex | `$devteam-autopilot start` | In `/hooks`, review and enable only the devteam hooks. Set `approval_policy = "never"` and keep sandbox access limited to the approved worktree and commands. |
+| Claude Code | `/devteam:autopilot start` | Use `acceptEdits` or `auto` permission mode and allow only commands required by the approved plan. |
+| OpenCode | `/devteam:autopilot start` | Allow edits and the approved plan's commands using the permission syntax of the installed version. The dev-team plugin must be able to re-prompt a stopped turn. |
+
+The app never writes provider configuration, changes provider permissions, or starts the run for you. Use `Run attended` when the required provider setup is not ready.
+
 ### CLI only
 
 ```bash

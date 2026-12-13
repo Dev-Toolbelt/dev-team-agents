@@ -77,6 +77,22 @@ O Idioma do app é separado do **Idioma da conversa**, a preferência `language`
 
 Datas e números seguem o formato regional do sistema operacional. Valores em dinheiro são sempre exibidos em dólares americanos (US$).
 
+### Auto Pilot
+
+Abra **Configurações** antes de iniciar uma execução longa do Auto Pilot. A seção **Auto Pilot** tem o controle temporário **Manter este computador acordado**. Ele usa uma solicitação em memória do app desktop e começa desligado a cada reinício do app. Continua ativo quando uma janela fica oculta na bandeja e é liberado quando você desliga o controle ou encerra o app.
+
+O controle não altera os planos de energia do macOS ou do Windows e não executa `pmset`, `powercfg`, `sudo` nem comandos como administrador. Mantenha o computador conectado à energia. Fechar a tampa do notebook, hibernação forçada, desligamento, reinício ou bateria crítica ainda podem interromper a execução. O app desktop precisa permanecer aberto.
+
+As abas dos provedores mostram a preparação necessária e copiam somente o comando abaixo. Copiar não inicia um provedor nem uma execução do Auto Pilot.
+
+| Provedor | Comando | Antes de sair |
+|---|---|---|
+| OpenAI Codex | `$devteam-autopilot start` | Em `/hooks`, revise e habilite somente os hooks do devteam. Defina `approval_policy = "never"` e limite o sandbox à worktree e aos comandos aprovados. |
+| Claude Code | `/devteam:autopilot start` | Use o modo de permissão `acceptEdits` ou `auto` e permita somente os comandos exigidos pelo plano aprovado. |
+| OpenCode | `/devteam:autopilot start` | Permita edições e os comandos do plano aprovado usando a sintaxe de permissões da versão instalada. O plugin do dev-team precisa conseguir refazer o prompt de um turno parado. |
+
+O app nunca grava a configuração dos provedores, altera permissões deles nem inicia a execução por você. Use `Run attended` quando a preparação do provedor ainda não estiver pronta.
+
 ### Só a linha de comando
 
 ```bash

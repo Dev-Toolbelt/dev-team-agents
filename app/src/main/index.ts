@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { BrowserWindow, Menu, Notification, Tray, app, clipboard, dialog, ipcMain, nativeImage, screen, session, shell } from 'electron';
+import { BrowserWindow, Menu, Notification, Tray, app, clipboard, dialog, ipcMain, nativeImage, powerSaveBlocker, screen, session, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
 
 import { APP_ID, DISPLAY_NAME, type AboutFacts } from './about.js';
@@ -41,6 +41,7 @@ import { NotificationCenter, type NativeNotice } from './notifications.js';
 import { nativeNotificationOptions } from './nativeNotification.js';
 import { registerAppLanguageIpc } from './appLanguageIpc.js';
 import { registerNotificationIpc } from './notificationIpc.js';
+import { KeepAwakeController, registerKeepAwakeIpc, releaseKeepAwakeOnAppQuit, releaseKeepAwakeOnSessionEnd } from './keepAwake.js';
 import { TaskBoard, saveBoardSettings } from './taskBoard.js';
 import { registerTaskBoardIpc } from './taskBoardIpc.js';
 import { TaskGraphRunner } from './taskGraph.js';
@@ -182,6 +183,8 @@ function rebuildNativeMenus(): void {
 
 /** Set once a real quit starts; until then, closing the window only hides it. */
 let quitting = false;
+const keepAwake = new KeepAwakeController(powerSaveBlocker);
+releaseKeepAwakeOnAppQuit(app, keepAwake);
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let center: NotificationCenter | null = null;
@@ -442,6 +445,7 @@ function createWindow(): BrowserWindow {
   });
   // Windows logoff and shutdown do not always emit `before-quit`; without this the
   // `preventDefault` below would hold the session open for a hidden window.
+  releaseKeepAwakeOnSessionEnd(window, keepAwake);
   window.on('session-end', () => {
     quitting = true;
   });
@@ -692,6 +696,12 @@ function onReady(): void {
       void center?.restart();
       void board?.restart();
     },
+  });
+
+  registerKeepAwakeIpc({
+    ipcMain,
+    rendererTarget: RENDERER_TARGET,
+    controller: keepAwake,
   });
 
   let cliManifest: Awaited<ReturnType<CliUpdateInstaller['fetchManifest']>> | null = null;

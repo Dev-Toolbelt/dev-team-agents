@@ -1936,6 +1936,8 @@ export interface GitCleanupSelection {
 
 export interface DevteamBridge {
   readonly integratedUpdate: UpdateBridge;
+  readonly keepAwakeState: () => Promise<KeepAwakeState>;
+  readonly setKeepAwake: (enabled: boolean) => Promise<KeepAwakeAnswer>;
   readonly buildInfo: () => Promise<BuildInfo>;
   readonly environment: () => Promise<EnvironmentReport>;
   readonly resolveCli: () => Promise<CliResolution>;
@@ -3597,6 +3599,18 @@ export type AppLanguageAnswer =
   | { readonly ok: true; readonly state: AppLanguageState }
   | { readonly ok: false; readonly message: string };
 
+export type KeepAwakePlatform = 'darwin' | 'win32' | 'other';
+
+export interface KeepAwakeState {
+  readonly active: boolean;
+  readonly supported: boolean;
+  readonly platform: KeepAwakePlatform;
+}
+
+export type KeepAwakeAnswer =
+  | { readonly ok: true; readonly state: KeepAwakeState }
+  | { readonly ok: false; readonly message: string; readonly state: KeepAwakeState | null };
+
 /** The channel names, shared so main and preload cannot disagree about a string. */
 export const CHANNELS = {
   buildInfo: 'devteam:build-info',
@@ -3620,6 +3634,8 @@ export const CHANNELS = {
   appLanguage: 'devteam:app-language',
   setAppLanguage: 'devteam:set-app-language',
   appLanguageChanged: 'devteam:app-language-changed',
+  keepAwakeState: 'devteam:keep-awake-state',
+  setKeepAwake: 'devteam:set-keep-awake',
   onboardingState: 'devteam:onboarding-state',
   completeOnboarding: 'devteam:complete-onboarding',
   projectNames: 'devteam:project-names',

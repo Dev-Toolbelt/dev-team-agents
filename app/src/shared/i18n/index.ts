@@ -6,6 +6,7 @@
 
 import * as about from './about.js';
 import * as account from './account.js';
+import * as autopilot from './autopilot.js';
 import * as board from './board.js';
 import * as catalog from './catalog.js';
 import * as dialog from './dialog.js';
@@ -29,7 +30,7 @@ export type UiLanguage = 'en' | 'pt-BR';
 export const APP_LANGUAGE_ENABLED = true;
 
 type EnglishTables =
-  & typeof about.en & typeof account.en & typeof board.en & typeof catalog.en
+  & typeof about.en & typeof account.en & typeof autopilot.en & typeof board.en & typeof catalog.en
   & typeof dialog.en & typeof git.en & typeof integrations.en & typeof menu.en
   & typeof notification.en & typeof onboarding.en & typeof preferences.en
   & typeof projects.en & typeof runs.en & typeof shell.en & typeof tray.en
@@ -70,7 +71,7 @@ interface AreaTables {
 }
 
 const AREAS: readonly AreaTables[] = [
-  about, account, board, catalog, dialog, git, integrations, menu,
+  about, account, autopilot, board, catalog, dialog, git, integrations, menu,
   notification, onboarding, preferences, projects, runs, shell, tray,
   update,
 ];

@@ -274,6 +274,19 @@ A PR/MR created in another bound project's checkout (`cd ../other && gh pr creat
 | Codex | `PreToolUse` on `request_user_input` / `request_user_input_async` | `PermissionRequest` | `codex_hooks_merge.MANAGED_EVENTS`; a new project hook runs only once approved in `/hooks` |
 | opencode | `tool.execute.before` on `question` (sent as `AskUserQuestion`) | bus event `permission.asked` (`permission.v2.asked` too), read from the 1.18 runtime; `permission.ask` is the plugin hook autopilot uses to deny (below) | the plugin's `event` handler; an ask in a child session is named after its parent |
 
+**Desktop preparation.** The desktop app's Settings screen provides a temporary keep-awake switch
+backed by Electron's `prevent-app-suspension` request. It is memory-only, starts off after restart,
+survives close-to-tray, and is released when the app quits. It does not run `pmset`, `powercfg`,
+change OS power plans, write provider configuration, or start a run. The user must keep the app open
+and account for lid closure, forced hibernation, shutdown, restart, and critical battery conditions.
+The provider tabs copy only the exact `start` command. Review the project's hooks before trusting them.
+
+| Provider | Command | Preparation |
+|---|---|---|
+| Codex | `$devteam-autopilot start` | In `/hooks`, review and enable only the devteam hooks. Use `approval_policy = "never"`. Limit the sandbox to the approved worktree and commands. |
+| Claude Code | `/devteam:autopilot start` | Use `acceptEdits` or `auto`. Allow only commands needed by the approved plan. |
+| opencode | `/devteam:autopilot start` | Allow edits and plan commands using the installed version's permission syntax. The plugin must support re-prompting a stopped turn. |
+
 **Autopilot (ADR-0089 § 10).** An autopilot run denies approval prompts and logs them; it never approves one. Each provider wires the same hook logic (`autopilot-permission.sh`):
 
 | Provider | Approval prompt during a run | Status | Fallback |

@@ -55,6 +55,7 @@ import {
   type WorkflowQueueEntry,
   type WorkflowRequest,
   type WorkflowRunRef,
+  type KeepAwakeAnswer,
 } from '../shared/api.js';
 import type { FileOpenMode } from '../shared/fileKinds.js';
 import { UPDATE_CHANNELS, type IntegratedUpdateSnapshot, type UpdateBridge } from '../shared/update.js';
@@ -139,6 +140,8 @@ const workflowName = (value: unknown): string | null => (typeof value === 'strin
 
 const bridge: DevteamBridge = {
   integratedUpdate: updateBridge(),
+  keepAwakeState: () => ipcRenderer.invoke(CHANNELS.keepAwakeState),
+  setKeepAwake: (enabled: boolean): Promise<KeepAwakeAnswer> => ipcRenderer.invoke(CHANNELS.setKeepAwake, { enabled }),
   buildInfo: () => ipcRenderer.invoke(CHANNELS.buildInfo),
   environment: () => ipcRenderer.invoke(CHANNELS.environment),
   resolveCli: () => ipcRenderer.invoke(CHANNELS.resolveCli),

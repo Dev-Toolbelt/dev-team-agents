@@ -36,6 +36,19 @@ describe('preload bridge — setBoardSettings', () => {
   });
 });
 
+describe('preload bridge — keep awake', () => {
+  it('sends the requested boolean inside the named payload without coercion', async () => {
+    await exposed!.setKeepAwake(true);
+    const call = (invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS.setKeepAwake)!;
+    expect(call).toEqual([CHANNELS.setKeepAwake, { enabled: true }]);
+  });
+
+  it('reads the confirmed state through its own named channel', async () => {
+    await exposed!.keepAwakeState();
+    expect((invoke.mock.calls as unknown[][]).find((args) => args[0] === CHANNELS.keepAwakeState)).toEqual([CHANNELS.keepAwakeState]);
+  });
+});
+
 describe('preload bridge — credentialsLocalPatch', () => {
   it('keeps `from` on a move, and main accepts the payload', async () => {
     const hash = 'a'.repeat(64);

@@ -511,6 +511,8 @@ export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridg
       setAutomaticUpdates: vi.fn((automaticUpdates: boolean) => Promise.resolve({ ...update, automaticUpdates })),
       onIntegratedUpdateChanged: vi.fn(() => () => undefined),
     } satisfies UpdateBridge,
+    keepAwakeState: vi.fn(() => Promise.resolve({ active: false, supported: true, platform: 'darwin' as const })),
+    setKeepAwake: vi.fn((enabled: boolean) => Promise.resolve({ ok: true as const, state: { active: enabled, supported: true, platform: 'darwin' as const } })),
     buildInfo: vi.fn(() => Promise.resolve(buildInfo())),
     environment: vi.fn(() => Promise.resolve(environment())),
     resolveCli: vi.fn(() => Promise.resolve(cliResolutionFound())),

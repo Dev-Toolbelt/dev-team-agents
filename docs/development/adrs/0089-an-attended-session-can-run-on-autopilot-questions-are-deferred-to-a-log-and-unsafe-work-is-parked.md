@@ -215,6 +215,16 @@ the user chose (section 5). `--attended` in the command's arguments
 skips the pre-flight and keeps today's behavior. There is no preference key for this: the default is
 per command, and the opt-out is per run.
 
+**Amended 2026-12-12.** The desktop app's global Settings screen may satisfy the keep-awake part of
+the pre-flight with one temporary Electron `prevent-app-suspension` request. The app owns one blocker
+identifier, reports its live state through trusted IPC, releases it only when the user switches it off
+or the application actually quits, and never persists the choice. Closing a window to the tray does
+not release it. The app does not run `pmset`, `powercfg`, or another privileged command, does not edit
+provider configuration, and does not claim to override lid closure, forced hibernation, shutdown,
+restart, or critical-battery behavior. Its provider cards copy the exact entry command and explain
+the permission mode required by this section; copying starts nothing. The pre-flight still confirms
+that the machine will remain awake for the run budget.
+
 Sprint folds the pre-flight into its Step 3, architect into its post-approval strategy step,
 fullstack before its Phase 1.
 
