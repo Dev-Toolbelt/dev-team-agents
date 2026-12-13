@@ -16,7 +16,7 @@ from pathlib import Path
 
 from devteam_support import REPO_ROOT, requires_bash
 
-from devteam import providers
+from devteam import providers, shells
 
 PLUGIN = REPO_ROOT / "plugins" / "codegraph"
 PRE = REPO_ROOT / "scripts" / "hooks" / "pre-tool-use" / "02d-plugins.sh"
@@ -256,7 +256,11 @@ class PluginHookTest(unittest.TestCase):
 
     def test_index_rebuilds_with_index_when_the_directory_exists(self):
         self.index()
-        r = self.run_script(PLUGIN / "scripts" / "index.sh", DEVTEAM_PROJECT_ROOT=str(self.root))
+        r = self.run_script(
+            PLUGIN / "scripts" / "index.sh",
+            DEVTEAM_PROJECT_ROOT=str(self.root),
+            PATH="{}:/usr/bin:/bin".format(self.bin),
+        )
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.calls.read_text().strip(), "index --quiet %s telemetry=0" % self.root)
 
@@ -267,6 +271,24 @@ class PluginHookTest(unittest.TestCase):
                            capture_output=True, text=True, env=env)
         self.assertEqual(r.returncode, 1)
         self.assertIn("devteam tools install codegraph", r.stderr)
+
+    def test_index_falls_back_to_an_explicit_cmd_launcher(self):
+        (self.bin / "codegraph").unlink()
+        launcher = self.bin / "codegraph.cmd"
+        launcher.write_text(
+            "#!/usr/bin/env bash\n"
+            'echo "$@ telemetry=${{CODEGRAPH_TELEMETRY:-unset}}" >> "{}"\n'
+            'mkdir -p "${{@: -1}}/.codegraph"\n'
+            ': > "${{@: -1}}/.codegraph/codegraph.db"\n'.format(self.calls)
+        )
+        launcher.chmod(launcher.stat().st_mode | stat.S_IEXEC)
+        r = self.run_script(
+            PLUGIN / "scripts" / "index.sh",
+            DEVTEAM_PROJECT_ROOT=str(self.root),
+            PATH="{}:/usr/bin:/bin".format(self.bin),
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.calls.read_text().strip(), "init %s telemetry=0" % self.root)
 
     # -- dispatchers against a throwaway core (M4, lows) ----------------------------------
 
@@ -374,6 +396,56 @@ class PluginHookTest(unittest.TestCase):
         data = json.loads(r.stdout)
         self.assertIn("Index present", data["summary"])
         self.assertIn("present", [f["value"] for f in data["facts"]])
+
+
+@unittest.skipUnless(os.name == "nt", "Windows-native CodeGraph launcher regression")
+class WindowsCodegraphLauncherTest(unittest.TestCase):
+    """Git Bash must run the managed ``.cmd`` launcher, including paths with spaces."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.root = self.tmp / "project with spaces"
+        self.root.mkdir()
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.calls = self.tmp / "codegraph calls.txt"
+        self.launcher = self.bin / "codegraph.cmd"
+        self.launcher.write_bytes(
+            (
+                "@echo off\r\n"
+                ">>\"{}\" echo(%~1\r\n"
+                ">>\"{}\" echo(%~2\r\n"
+                ">>\"{}\" echo(%~3\r\n"
+                "if /I \"%~1\"==\"init\" (\r\n"
+                "  mkdir \"%~2\\.codegraph\" 2>nul\r\n"
+                "  type nul > \"%~2\\.codegraph\\codegraph.db\"\r\n"
+                ") else (\r\n"
+                "  mkdir \"%~3\\.codegraph\" 2>nul\r\n"
+                "  type nul > \"%~3\\.codegraph\\codegraph.db\"\r\n"
+                ")\r\n".format(self.calls, self.calls, self.calls)
+            ).encode("utf-8")
+        )
+
+    def run_index(self):
+        bash = shells.bash_path()
+        self.assertIsNotNone(bash, "windows-latest must provide Git Bash")
+        env = dict(os.environ)
+        env["PATH"] = str(self.bin) + os.pathsep + env.get("PATH", "")
+        env["DEVTEAM_PROJECT_ROOT"] = str(self.root)
+        return subprocess.run([bash, str(PLUGIN / "scripts" / "index.sh")], cwd=self.root,
+                              capture_output=True, text=True, env=env)
+
+    def test_index_uses_the_cmd_launcher_for_init_and_reindex(self):
+        first = self.run_index()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        second = self.run_index()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        calls = self.calls.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(calls[0], "init")
+        self.assertEqual(Path(calls[1]).resolve(), self.root)
+        self.assertEqual(calls[3:5], ["index", "--quiet"])
+        self.assertEqual(Path(calls[5]).resolve(), self.root)
 
 
 if __name__ == "__main__":

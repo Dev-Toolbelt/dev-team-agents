@@ -9,15 +9,16 @@ export CODEGRAPH_TELEMETRY=0
 ROOT="${DEVTEAM_PROJECT_ROOT:-$PWD}"
 cd "$ROOT"
 
-if ! command -v codegraph >/dev/null 2>&1; then
+codegraph_bin="$(command -v codegraph 2>/dev/null || command -v codegraph.cmd 2>/dev/null || true)"
+if [ -z "$codegraph_bin" ]; then
   echo "codegraph is not installed - run: devteam tools install codegraph" >&2
   exit 1
 fi
 
 # stdin closed: nothing here may wait on a prompt.
 if [ -d "$ROOT/.codegraph" ]; then
-  codegraph index --quiet "$ROOT" </dev/null
+  "$codegraph_bin" index --quiet "$ROOT" </dev/null
 else
-  codegraph init "$ROOT" </dev/null
+  "$codegraph_bin" init "$ROOT" </dev/null
 fi
 echo "CodeGraph index ready in .codegraph/"
