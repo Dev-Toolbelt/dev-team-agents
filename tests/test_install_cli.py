@@ -69,6 +69,17 @@ class InstallCliTest(unittest.TestCase):
         self.assertEqual(self._install().returncode, 0)
         self.assertTrue((self.tmp / "cli" / "scripts" / "lib" / "auth-config.json").is_file())
 
+    def test_cli_only_installs_a_release_stamped_launcher_without_mutating_core_or_tools(self):
+        result = subprocess.run(
+            ["bash", str(SCRIPT), "--from", str(REPO_ROOT), "--version", "v1.2.3", "--cli-only"],
+            env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=300,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(os.access(str(self.bin), os.X_OK))
+        self.assertEqual((self.tmp / "cli" / "scripts" / "lib" / "cli-version.json").read_text(), '{"version":"1.2.3"}\n')
+        self.assertFalse((self.tmp / "home" / "core").exists())
+        self.assertNotIn("tools install", result.stdout)
+
     def test_the_installed_cli_lists_every_workflow_without_the_framework_tree(self):
         from packaged_cli_support import assert_packaged_cli
 

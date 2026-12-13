@@ -102,6 +102,9 @@ def cmd_version(args, emitter):
     # it writes, and degrades to read-only when the store carries one it does not
     # understand. It lives on `version` because that is the call a client makes first.
     payload = {
+        # The executable release identity deliberately differs from `current`, which is
+        # the mutable core-store selection. Old and development installs report null.
+        "cli_version": _cli_version(),
         "current": versions.current(),
         "installed": versions.installed(),
         "core": str(paths.core_dir()),
@@ -119,6 +122,16 @@ def cmd_version(args, emitter):
         ]
     )
     return payload, human
+
+
+def _cli_version():
+    """The installer stamps this file beside the Python package; source trees do not."""
+    stamp = Path(__file__).resolve().parent.parent / "cli-version.json"
+    try:
+        value = json.loads(stamp.read_text(encoding="utf-8")).get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, str) and versions.parse_semver(value) is not None else None
 
 
 def cmd_compat(args, emitter):

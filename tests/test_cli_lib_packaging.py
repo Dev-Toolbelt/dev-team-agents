@@ -25,6 +25,10 @@ SIBLING_READS = (
     re.compile(r'os\.path\.join\(_LIB, "([^"]+)"\)'),
 )
 
+# Release payloads generate this file from their immutable release version. It must
+# remain absent from a source checkout so development executables identify as unknown.
+RELEASE_GENERATED_READS = {"cli-version.json"}
+
 
 def _sibling_reads():
     names = set()
@@ -64,8 +68,8 @@ class CliLibPackagingTest(unittest.TestCase):
         for name in ("auth-config.json", "doc-layouts.json", "stack-signals.json", "commands.json"):
             self.assertIn(name, reads)
 
-    def test_every_sibling_read_exists_in_the_checkout(self):
-        for name in sorted(_sibling_reads()):
+    def test_every_non_generated_sibling_read_exists_in_the_checkout(self):
+        for name in sorted(_sibling_reads() - RELEASE_GENERATED_READS):
             self.assertTrue((LIB / name).is_file(), name)
 
     def test_every_installer_ships_every_sibling_read(self):
@@ -76,7 +80,7 @@ class CliLibPackagingTest(unittest.TestCase):
             ("scripts/install-cli.sh", _install_cli_list()),
         ):
             with self.subTest(installer=installer):
-                self.assertEqual(sorted(reads - shipped), [], "add these to " + installer)
+                self.assertEqual(sorted((reads - RELEASE_GENERATED_READS) - shipped), [], "add these to " + installer)
 
     def test_the_three_installers_ship_the_same_list(self):
         self.assertEqual(sorted(_windows_list()), sorted(_homebrew_list()))

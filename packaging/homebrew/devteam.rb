@@ -120,6 +120,7 @@ class Devteam < Formula
     (libexec/"scripts/lib").install "scripts/lib/first-task.json"
     (libexec/"scripts/lib").install "scripts/lib/global-skill-roots.json"
     (libexec/"scripts/lib").install "scripts/lib/stack-signals.json"
+    (libexec/"scripts/lib/cli-version.json").write "{\"version\":\"#{version}\"}\n"
 
     # The few core files the CLI reads from a framework tree (the workflow project step's routing
     # template, rule blocks and agent roster). The release tarball has the whole tree, but the CLI

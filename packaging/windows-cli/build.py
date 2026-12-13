@@ -92,7 +92,7 @@ def committed_tree(destination):
             tar.extractall(str(destination))
 
 
-def stage(arch, tree, pins, root):
+def stage(arch, version, tree, pins, root):
     """Lay out exactly what the installer copies: python\\ cli\\ launcher\\ payload\\ postinstall.py."""
     root.mkdir(parents=True)
 
@@ -120,6 +120,7 @@ def stage(arch, tree, pins, root):
     )
     for name in CLI_LIB_FILES:
         shutil.copy2(str(tree / "scripts" / "lib" / name), str(cli / "lib" / name))
+    (cli / "lib" / "cli-version.json").write_text(json.dumps({"version": version}) + "\n", encoding="utf-8")
 
     # The few core files the CLI reads from a framework tree (the workflow project step's routing
     # template, rule blocks and agent roster): a packaged CLI has no tree around it, so
@@ -167,7 +168,7 @@ def find_makensis(explicit):
 
 def build(arch, version, tree, pins, out, makensis, work):
     staged = work / arch
-    stage(arch, tree, pins, staged)
+    stage(arch, version, tree, pins, staged)
     installer = out / "devteam-setup-{}-{}.exe".format(version, arch)
     command = [
         makensis,
