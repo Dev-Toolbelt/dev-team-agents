@@ -372,7 +372,9 @@ Release's address:
   updates on this machine; existing installations start with that option off. Checks alone do not
   install anything. The updater verifies signed release metadata, waits for active work, updates
   the CLI and core while preserving project pins, then restarts into the prepared App. Custom CLI
-  paths remain manual. An unsigned beta keeps installation manual: verify the checksum and install
+  paths remain manual. The update window shares the App logo, semantic colors, and system appearance.
+  Trust restrictions use localized explanations and collapsed diagnostics instead of a raw error code
+  and an ineffective retry. An unsigned beta keeps installation manual: verify the checksum and install
   it from the release page. See the [integrated updater contract](../docs/development/integrated-updater-contract.md)
   for supported channels and partial-failure behavior.
 

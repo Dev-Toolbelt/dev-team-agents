@@ -472,7 +472,7 @@ function showUpdateWindow(): void {
     creatingUpdateWindow = true;
     try { updateWindow = new BrowserWindow({
       width: 680, height: 720, minWidth: 560, minHeight: 600, show: false, resizable: true,
-      title: DISPLAY_NAME, backgroundColor: '#081426',
+      title: DISPLAY_NAME, backgroundColor: '#1c1c1e',
       webPreferences: { preload: UPDATE_PRELOAD, ...windowWebPreferences(app.isPackaged) },
     }); } finally { creatingUpdateWindow = false; }
     hardenContents(updateWindow.webContents, UPDATE_TARGET);

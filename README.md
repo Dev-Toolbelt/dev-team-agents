@@ -54,6 +54,10 @@ notarized, and Windows installers must have the configured Authenticode publishe
 unsigned, or missing-key builds fail closed and ask for a manual release. This repository does not
 claim a production signed-release run until those CI credentials and artifacts exist.
 
+The update window uses the App’s logo, shared colors, and system appearance. Development, unsigned,
+and missing-trust builds show a plain-language explanation; diagnostic codes stay in expandable
+technical details, and persistent trust restrictions do not offer an ineffective retry.
+
 ### App language
 
 Open **Settings** from the navigation menu, next to Catalog and Global Skills. The screen needs no project. Its **App** group holds **App language**, which is saved as soon as you choose it:

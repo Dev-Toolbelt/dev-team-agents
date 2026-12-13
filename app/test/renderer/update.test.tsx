@@ -7,6 +7,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { UpdateApp } from '../../src/renderer/update/UpdateApp.js';
+import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
+import type { AppLanguageState } from '../../src/shared/api.js';
 import type { IntegratedUpdateSnapshot, UpdateBridge } from '../../src/shared/update.js';
 
 afterEach(cleanup);
@@ -31,6 +33,18 @@ function bridge(initial: IntegratedUpdateSnapshot) {
     onIntegratedUpdateChanged: vi.fn((listener: Parameters<UpdateBridge['onIntegratedUpdateChanged']>[0]) => { emit = listener; return () => undefined; }),
   };
   return { methods, emit: (next: IntegratedUpdateSnapshot) => act(() => emit(next)) };
+}
+
+function appLanguage(resolved: AppLanguageState['resolved'] = 'en'): AppLanguageState {
+  return { choice: resolved, resolved, systemLanguage: resolved, regionalLocale: resolved, enabled: true };
+}
+
+function renderUpdate(testBridge: UpdateBridge, language: AppLanguageState['resolved'] = 'en') {
+  return render(
+    <LanguageProvider initial={appLanguage(language)} subscribe={() => () => undefined}>
+      <UpdateApp bridge={testBridge} />
+    </LanguageProvider>,
+  );
 }
 
 function deferred<Value>() {
@@ -85,13 +99,15 @@ describe('integrated updater', () => {
       checked.resolve(snapshot({ phase: 'current' }));
       await Promise.resolve();
     });
-    expect(await screen.findByText('Code: streamed-error')).toBeVisible();
+    expect((await screen.findAllByText(/could not finish the update/i))[0]).toBeVisible();
+    expect(screen.queryByText('Code: streamed-error')).not.toBeInTheDocument();
   });
   it('explains withheld components while allowing an eligible App update', async () => {
     const testBridge = bridge(snapshot({ phase: 'available', automaticUpdates: true, blockedComponents: { cli: 'update_cli_custom_path_blocked', core: 'update_cli_custom_path_blocked' } }));
     render(<UpdateApp bridge={testBridge.methods} />);
     expect(await screen.findByRole('list', { name: 'Updates requiring attention' })).toBeVisible();
-    expect(screen.getAllByText(/This custom CLI installation must be updated manually/)).toHaveLength(2);
+    expect(screen.getAllByText(/This custom CLI installation must be updated manually/)).toHaveLength(1);
+    expect(screen.getByRole('list')).toHaveTextContent('CLI, shared core');
     await userEvent.setup().click(screen.getByRole('button', { name: 'Update now' }));
     expect(testBridge.methods.startIntegratedUpdate).toHaveBeenCalledOnce();
   });
@@ -101,6 +117,44 @@ describe('integrated updater', () => {
     render(<UpdateApp bridge={testBridge.methods} />);
     expect(await screen.findByText('Restart the app before attempting another update.')).toBeVisible();
     expect(screen.queryByRole('button', { name: /Try again|Update now/ })).not.toBeInTheDocument();
+  });
+
+  it('uses the product logo and explains an unsigned or development build without a technical code', async () => {
+    const testBridge = bridge(snapshot({
+      phase: 'blocked', errorCode: 'update_trust_unavailable', retryable: true,
+      blockedComponents: { cli: 'update_trust_unavailable', core: 'update_trust_unavailable' },
+    }));
+    renderUpdate(testBridge.methods);
+
+    expect(await screen.findByRole('img', { name: 'Dev Team Agents' })).toBeVisible();
+    expect(screen.getByText(/development or unsigned build, so automatic updates are unavailable/i)).toBeVisible();
+    expect(screen.queryByText('Code: update_trust_unavailable')).not.toBeInTheDocument();
+    expect(screen.getByText('Technical details')).not.toHaveAttribute('open');
+    expect(screen.queryByText('We are preparing the latest verified update.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('explains the CLI trust boundary in Portuguese without offering a retry that cannot succeed', async () => {
+    const testBridge = bridge(snapshot({
+      phase: 'blocked', errorCode: 'update_cli_trust_unavailable', retryable: true,
+      blockedComponents: { cli: 'update_cli_trust_unavailable', core: 'update_cli_trust_unavailable' },
+    }));
+    renderUpdate(testBridge.methods, 'pt-BR');
+
+    expect((await screen.findAllByText(/esta versão do app não consegue verificar atualizações da CLI/i))[0]).toBeVisible();
+    expect(screen.queryByText('Código: update_cli_trust_unavailable')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tentar novamente' })).not.toBeInTheDocument();
+  });
+
+  it('keeps an eligible App update actionable when CLI and core trust are withheld', async () => {
+    const testBridge = bridge(snapshot({
+      phase: 'available', automaticUpdates: true, retryable: true,
+      blockedComponents: { cli: 'update_cli_trust_unavailable', core: 'update_cli_trust_unavailable' },
+    }));
+    renderUpdate(testBridge.methods);
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Update now' }));
+    expect(testBridge.methods.startIntegratedUpdate).toHaveBeenCalledOnce();
   });
 
 });

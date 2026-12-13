@@ -360,7 +360,9 @@ The desktop app's integrated updater coordinates independent App, CLI, and core 
 machine-local `automaticUpdates` opt-in is separate from project `auto_update`; signed release
 manifests and build-injected trust keys are required, and unsigned/source builds fail closed. See
 [`docs/development/integrated-updater-contract.md`](docs/development/integrated-updater-contract.md)
-for the state, IPC, ordering, and release-channel contract.
+for the state, IPC, ordering, and release-channel contract. The updater UI uses the existing App
+brand assets and semantic theme tokens; trust restrictions have localized guidance, collapsed
+diagnostics, and no ineffective retry action.
 
 ---
 

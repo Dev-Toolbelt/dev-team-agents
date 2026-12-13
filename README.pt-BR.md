@@ -56,6 +56,11 @@ do emissor Authenticode configurado. Builds de desenvolvimento, sem assinatura o
 com segurança e pedem uma release manual. Este repositório não afirma ter executado uma release
 assinada de produção até que essas credenciais e artefatos de CI existam.
 
+A janela de atualização usa o logo, as cores compartilhadas e a aparência do sistema do App. Builds
+de desenvolvimento, sem assinatura ou sem a configuração de confiança mostram uma explicação clara;
+os códigos ficam nos detalhes técnicos expansíveis, e bloqueios persistentes de confiança não
+oferecem uma tentativa que não resolveria o problema.
+
 ### Idioma do app
 
 Abra **Configurações** no menu de navegação, ao lado de Catálogo e Skills globais. A tela não precisa de projeto. O grupo **App** traz o **Idioma do app**, que é salvo assim que você escolhe:

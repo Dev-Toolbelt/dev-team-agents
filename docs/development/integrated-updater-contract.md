@@ -72,6 +72,17 @@ and update-banner actions call the same coordinator rather than retaining a seco
 machine-local opt-in is false and `available` when it is true; only the separate startup automatic
 attempt or an explicit start/retry may download or mutate.
 
+## User-facing status
+
+The dedicated update window uses the existing App logo assets, semantic theme colors, system
+appearance, and shared controls. Titles describe the current phase rather than claiming preparation
+while blocked or already current. Build trust restrictions (`update_trust_unavailable` and
+`update_cli_trust_unavailable`) explain that the installed App cannot authorize or verify automatic
+updates and requires an official signed build with the required trust configuration. A retry is not
+offered for those persistent restrictions; an independently eligible App update remains actionable.
+Technical codes are available in collapsed diagnostics, not as the primary explanation. These UI
+rules do not change signature checks or the coordinator's mutation boundary.
+
 ## Consent and scheduling
 
 `settings.json → automaticUpdates` is machine-local App state. Missing, malformed, and legacy values
