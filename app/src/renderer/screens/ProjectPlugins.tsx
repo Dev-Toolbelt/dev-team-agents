@@ -7,6 +7,7 @@ import type { EnvironmentReport, PluginList, ProjectRecord } from '../../shared/
 import { useT } from '../i18n/LanguageProvider.js';
 import { Slot } from '../git/Slot.js';
 import { PluginCard } from '../plugins/PluginCard.js';
+import { PluginCatalogCard } from '../plugins/PluginCatalogCard.js';
 import { Empty, Loading, Problem } from '../Problem.js';
 import { useOperation } from '../useOperation.js';
 
@@ -100,6 +101,14 @@ export function ProjectPlugins({
   if (list === null) return null;
 
   const reloadProblem = state.phase === 'done' && !state.result.ok ? state.result : null;
+  const categories = [...list.plugins]
+    .sort((a, b) => (a.category?.label ?? '').localeCompare(b.category?.label ?? '') || a.title.localeCompare(b.title))
+    .reduce<ReadonlyMap<string, { readonly label: string; readonly plugins: PluginList['plugins'] }>>((groups, plugin) => {
+      const id = plugin.category?.id ?? 'other';
+      const previous = groups.get(id);
+      const next = previous === undefined ? { label: plugin.category?.label ?? t('integrations.plugin.otherCategory'), plugins: [plugin] } : { ...previous, plugins: [...previous.plugins, plugin] };
+      return new Map(groups).set(id, next);
+    }, new Map());
 
   return (
     <div className="space-y-5">
@@ -135,29 +144,19 @@ export function ProjectPlugins({
           <NoPlugins project={project} />
         </div>
       ) : (
-        list.plugins.map((plugin) => (
-          <PluginCard
-            key={plugin.name}
-            projectId={projectId}
-            plugin={plugin}
-            environment={environment}
-            refreshing={refreshing}
-            reloadFailed={reloadProblem !== null}
-            listVersion={listVersion.current}
-            onChanged={reload}
-            onDirtyChange={cardDirty}
-            onRunningChange={cardRunning}
-            open={openCards[plugin.name] ?? false}
-            onOpenChange={setCardOpen}
-            lockedReason={
-              (dirty[plugin.name] ?? 0) > 0
-                ? t('integrations.plugin.lockedDirty')
-                : (running[plugin.name] ?? 0) > 0
-                  ? t('integrations.plugin.lockedRunning')
-                  : null
-            }
-          />
-        ))
+        <>
+          {[...categories.entries()].map(([id, group]) => (
+            <section key={id} aria-labelledby={`plugin-category-${id}`} className="space-y-3">
+              <h3 id={`plugin-category-${id}`} className="text-sm font-semibold tracking-wide text-muted-foreground">{group.label}</h3>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {group.plugins.map((plugin) => <PluginCatalogCard key={plugin.name} plugin={plugin} onOpen={() => setCardOpen(plugin.name, true)} />)}
+              </div>
+            </section>
+          ))}
+          {list.plugins.map((plugin) => (
+            <PluginCard key={plugin.name} projectId={projectId} plugin={plugin} environment={environment} refreshing={refreshing} reloadFailed={reloadProblem !== null} listVersion={listVersion.current} onChanged={reload} onDirtyChange={cardDirty} onRunningChange={cardRunning} open={openCards[plugin.name] ?? false} onOpenChange={setCardOpen} lockedReason={(dirty[plugin.name] ?? 0) > 0 ? t('integrations.plugin.lockedDirty') : (running[plugin.name] ?? 0) > 0 ? t('integrations.plugin.lockedRunning') : null} />
+          ))}
+        </>
       )}
     </div>
   );

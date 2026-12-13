@@ -23,6 +23,7 @@ export function isWithheld(entries: EnvironmentReport['withheld'], command: stri
  * when either is (`isAnyWithheld`).
  */
 export const PLUGIN_COMMANDS = {
+  install: 'plugin install',
   enable: 'plugin enable',
   disable: 'plugin disable',
   configSet: 'plugin config set',

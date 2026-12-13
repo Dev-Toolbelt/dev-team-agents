@@ -1948,6 +1948,13 @@ def cmd_plugin_show(args, emitter):
     return view, _plugin_human(view)
 
 
+def cmd_plugin_install(args, emitter):
+    result = plugins.install(_plugin_context(args), args.name)
+    entries = result["installation"]["tools"]
+    entry = entries[0] if entries else {}
+    return result, "{}: {}".format(args.name, entry.get("status", "not installed"))
+
+
 def _reconcile_plugin_mcp(ctx, result, emitter):
     """Write or remove the plugin's MCP server and instruction block in every bound provider (ADR-0075, ADR-0083)."""
     outcome = plugin_mcp.reconcile(ctx.root, plugin_mcp.bound_providers(ctx.project_id), ctx.plugins)
@@ -3222,6 +3229,10 @@ def build_parser():
     plugin_show.add_argument("name")
     plugin_show.add_argument("--path")
     plugin_show.set_defaults(func=cmd_plugin_show)
+    plugin_install = leaf(plugin_sub, "install", help="install a plugin's pinned managed tool")
+    plugin_install.add_argument("name")
+    plugin_install.add_argument("--path")
+    plugin_install.set_defaults(func=cmd_plugin_install)
     plugin_enable = leaf(plugin_sub, "enable", help="turn a plugin on for this project")
     plugin_enable.add_argument("name")
     plugin_enable.add_argument("--force", action="store_true", help="enable although a requirement is missing")
@@ -3923,7 +3934,7 @@ def main(argv=None, stdout=None, stderr=None):
             return emitter.fail(UsageError("prefs needs a subcommand: list, get, set, unset"))
         if getattr(args, "command", None) == "plugin":
             return emitter.fail(
-                UsageError("plugin needs a subcommand: list, show, enable, disable, config, run")
+                UsageError("plugin needs a subcommand: list, show, install, enable, disable, config, run")
             )
         if getattr(args, "command", None) == "integration":
             return emitter.fail(

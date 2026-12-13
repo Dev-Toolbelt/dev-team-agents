@@ -260,6 +260,7 @@ class IncompatibleDeclarationRefusesEveryMutatingCommandTest(ClientGateTestCase)
             # No such suggestion: a gate that let it through fails the id lookup before any write.
             ("insights", "dismiss"): ("no-such-suggestion",),
             ("plugin", "enable"): ("probe",),
+            ("plugin", "install"): ("probe",),
             ("plugin", "disable"): ("probe",),
             ("plugin", "config", "set"): ("probe", "key", "value"),
             ("plugin", "config", "unset"): ("probe", "key"),

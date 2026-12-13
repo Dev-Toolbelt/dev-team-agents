@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "name": "context-mode",
+  "title": "Context Mode",
+  "description": "Indexes the current project locally and exposes context retrieval through a project MCP server.",
+  "homepage": "https://github.com/mksglu/context-mode",
+  "category": { "id": "token-efficiency", "label": "Token efficiency" },
+  "tags": ["Context management", "MCP", "Local SQLite index"],
+  "links": [
+    { "kind": "repository", "label": "Context Mode repository", "url": "https://github.com/mksglu/context-mode" },
+    { "kind": "documentation", "label": "Context Mode engine installation", "url": "https://contextmode.ai/docs/engine/install" },
+    { "kind": "reference", "label": "Context Mode agents", "url": "https://contextmode.ai/docs/agents" }
+  ],
+  "compatibility": [
+    { "provider": "claude", "mode": "mcp", "note": "Project MCP server and instructions" },
+    { "provider": "codex", "mode": "mcp", "note": "Project MCP server and instructions" },
+    { "provider": "opencode", "mode": "mcp", "note": "Project MCP server and instructions" }
+  ],
+  "install": { "tool": "context-mode", "label": "Install Context Mode", "help": "Downloads the pinned self-contained Context Mode package; Node 24.15+ with node:sqlite is required." },
+  "requires": [
+    { "binary": "context-mode", "install_hint": "Use the Install action for this plugin." }
+  ],
+  "status": { "runtime": "bash", "script": "scripts/status.sh", "timeout_seconds": 10 },
+  "instructions": "instructions.md",
+  "mcp": {
+    "server": "context-mode",
+    "command": "bash",
+    "args": [".dev-team-agents/scripts/hooks/plugin-exec.sh", "--pin-version", "2.2.17", "context-mode-mcp"]
+  }
+}

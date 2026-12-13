@@ -33,14 +33,14 @@ async function openPlugins(overrides: Parameters<typeof fakeBridge>[0] = {}, env
   return { bridge, user, onBack };
 }
 
-const card = (title = 'Indexer') => screen.getByRole('region', { name: title });
+const card = (title = 'Indexer') => screen.queryByRole('dialog') ?? screen.getByRole('button', { name: `View details for ${title}` });
 
 /** Cards start collapsed; open one the way a person does, through its trigger. */
 async function expand(title = 'Indexer') {
-  await userEvent.setup().click(screen.getByRole('button', { name: `Show ${title} details` }));
+  await userEvent.setup().click(screen.getByRole('button', { name: `View details for ${title}` }));
+  await screen.findByRole('dialog');
 }
-const trigger = (title = 'Indexer') => within(card(title)).getByRole('button', { name: new RegExp(`^(Show|Hide) ${title} details$`) });
-const body = (title = 'Indexer') => card(title).querySelector<HTMLElement>('[data-slot="collapsible-content"]') as HTMLElement;
+const trigger = (title = 'Indexer') => screen.getByRole('button', { name: `View details for ${title}` });
 
 describe('the project screen’s tabs', () => {
   it('shows Metrics first and loads plugins only when the tab is opened', async () => {
@@ -219,10 +219,11 @@ describe('a plugin card', () => {
   it('enables through the bridge and says what happened', async () => {
     const { bridge, user } = await openPlugins();
     await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
     await user.click(within(card()).getByRole('switch', { name: /Enable/ }));
     expect(bridge.setPluginEnabled).toHaveBeenCalledWith('proj-1', 'indexer', true);
     expect(await within(card()).findByRole('status')).toHaveTextContent(/is on for this project/);
-    expect(trigger()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
   });
 
@@ -240,6 +241,98 @@ describe('a plugin card', () => {
     expect(within(card()).getByRole('button', { name: 'Detect paths' })).toBeDisabled();
     expect(within(card()).getAllByText(/Withheld: the store is ahead of this app/)).toHaveLength(2);
     expect(within(card()).getByText(/Changing this plugin is unavailable right now: the store is ahead of this app/)).toBeInTheDocument();
+  });
+});
+
+describe('the plugin catalog', () => {
+  const installable = pluginView({
+    ready: false,
+    requirements: [{ binary: 'indexer', found: false, install_hint: null }],
+    install: { tool: 'indexer', label: 'Install Indexer', help: 'Install the indexer tool for this project.' },
+  });
+
+  it('groups cards by manifest category and opens generic plugin details', async () => {
+    const codegraph = pluginView({
+      name: 'codegraph',
+      title: 'CodeGraph',
+      category: { id: 'code-intelligence', label: 'Code intelligence' },
+    });
+    const indexer = pluginView({ category: { id: 'token-efficiency', label: 'Token efficiency' } });
+    const { user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([codegraph, indexer])))) });
+
+    expect(await screen.findByRole('heading', { name: 'Code intelligence' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Token efficiency' })).toBeInTheDocument();
+    await user.click(trigger('CodeGraph'));
+    expect(await screen.findByRole('dialog')).toHaveAttribute('data-plugin', 'codegraph');
+    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'CodeGraph' })).toBeInTheDocument();
+  });
+
+  it('installs a managed missing requirement, refreshes the catalog, and keeps details open', async () => {
+    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: installable, installation: { installed: true } })));
+    const { bridge, user } = await openPlugins({
+      projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([installable])))),
+      installPlugin,
+    });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install Indexer' }));
+    expect(installPlugin).toHaveBeenCalledWith('proj-1', 'indexer');
+    await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('shows an install failure inline and keeps details open', async () => {
+    const installPlugin = vi.fn(() => Promise.resolve(fail('installer failed')));
+    const { user } = await openPlugins({
+      projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([installable])))),
+      installPlugin,
+    });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install Indexer' }));
+    expect(await within(card()).findByText('installer failed')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('does not offer installation when a missing requirement has no managed installer', async () => {
+    await openPlugins({
+      projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([pluginView({ ready: false, requirements: [{ binary: 'indexer', found: false, install_hint: null }], install: null })])))),
+    });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    expect(within(card()).queryByRole('button', { name: /Install/ })).not.toBeInTheDocument();
+  });
+
+  it('uses the managed link bridge and does not duplicate a homepage already declared as a link', async () => {
+    const openPluginLink = vi.fn(() => Promise.resolve(ok({})));
+    const links = [
+      { kind: 'documentation' as const, label: 'Documentation', url: 'https://example.test/docs' },
+      { kind: 'repository' as const, label: 'Repository', url: 'https://example.test/repo' },
+    ];
+    await openPlugins({
+      projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([pluginView({ links, homepage: 'https://example.test/docs' })])))),
+      openPluginLink,
+    });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    const scope = within(card());
+    expect(scope.getAllByRole('button', { name: /Documentation|Repository/ })).toHaveLength(2);
+    await userEvent.setup().click(scope.getByRole('button', { name: 'Documentation' }));
+    await userEvent.setup().click(scope.getByRole('button', { name: 'Repository' }));
+    expect(openPluginLink).toHaveBeenNthCalledWith(1, 'proj-1', 'indexer', 'https://example.test/docs');
+    expect(openPluginLink).toHaveBeenNthCalledWith(2, 'proj-1', 'indexer', 'https://example.test/repo');
+  });
+
+  it('withholds a managed install when the installed store disallows plugin installation', async () => {
+    await openPlugins(
+      { projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([installable])))) },
+      environment({ withheld: [{ command: 'plugin install', reason: 'the store is ahead of this app' }] }),
+    );
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    const scope = within(card());
+    expect(scope.getByRole('button', { name: 'Install Indexer' })).toBeDisabled();
+    expect(scope.getByText(/Withheld: the store is ahead of this app/)).toBeInTheDocument();
   });
 });
 
@@ -307,8 +400,8 @@ describe('the config form', () => {
     const scope = within(card());
     await user.click(scope.getByRole('switch', { name: /Refresh at session end/ }));
     await user.click(scope.getByRole('button', { name: /Save changes/ }));
+    // A list failure belongs to the catalog, outside the modal's focus-trapped subtree.
     expect(await screen.findByText('reload exploded')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     expect(scope.getByRole('switch', { name: /Refresh at session end/ })).toBeChecked();
     expect(await scope.findByText(/could not be read back/)).toBeInTheDocument();
   });
@@ -550,23 +643,27 @@ describe('actions', () => {
     expect(within(card()).queryByText(/matches the current settings/)).not.toBeInTheDocument();
   });
 
-  it('warns before leaving while an action is still running', async () => {
+  it('does not let a running action be bypassed by closing its details', async () => {
     let finish: (value: unknown) => void = () => {};
     const runPluginAction = vi.fn(() => new Promise((resolve) => (finish = resolve)));
     const { user, onBack } = await openPlugins({ runPluginAction: runPluginAction as never });
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/still running/)).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByText(/Save or discard changes and wait for running actions before closing/)).toBeInTheDocument();
     expect(onBack).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole('button', { name: 'Leave' }));
-    expect(onBack).toHaveBeenCalled();
     finish(ok(runResult()));
+    await waitFor(() => expect(within(dialog).queryByText(/Save or discard changes and wait for running actions before closing/)).not.toBeInTheDocument());
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
+    expect(onBack).toHaveBeenCalled();
   });
 
-  it('keeps the settings open across a tab switch while an action is running', async () => {
+  it('keeps the plugin details mounted while an action is running', async () => {
     let finish: (value: unknown) => void = () => {};
     const runPluginAction = vi.fn(() => new Promise((resolve) => (finish = resolve)));
     installBridge(
@@ -583,10 +680,13 @@ describe('actions', () => {
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
+    await waitFor(() => expect(within(screen.getByRole('dialog')).getByText(/Save or discard changes and wait for running actions before closing/)).toBeInTheDocument());
 
+    const dialog = screen.getByRole('dialog');
     view.rerender(<Projects environment={env} active={false} />);
     view.rerender(<Projects environment={env} active />);
-    expect(screen.getByRole('heading', { name: /project-1 · Settings/ })).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByText(/Save or discard changes and wait for running actions before closing/)).toBeInTheDocument();
     finish(ok(runResult()));
   });
 
@@ -594,7 +694,7 @@ describe('actions', () => {
   // this screen mounted (`forceMount` in App.tsx), so a running action and its result
   // survive it; closing the window hides it (background mode). The one other route is a
   // notification asking for a different project, which `Projects` defers until Back.
-  it('does not let a notification for another project bypass the running-action warning', async () => {
+  it('does not let a notification for another project bypass the running-action modal guard', async () => {
     let finish: (value: unknown) => void = () => {};
     const runPluginAction = vi.fn(() => new Promise((resolve) => (finish = resolve)));
     installBridge(
@@ -616,12 +716,10 @@ describe('actions', () => {
 
     view.rerender(<Projects environment={env} openRequest={{ projectId: 'proj-2', nonce: 1 }} />);
     expect(await screen.findByText(/A notification asked to open/)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /project-1 · Settings/ })).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    expect(within(await screen.findByRole('dialog')).getByText(/still running/)).toBeInTheDocument();
-    // The open modal hides the whole screen from assistive tech, so the heading's own name is empty to
-    // a role query; its text is what proves the screen is still the same project's.
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByText(/Save or discard changes and wait for running actions before closing/)).toBeInTheDocument();
     expect(document.getElementById('settings-heading')).toHaveTextContent(/project-1 · Settings/);
     finish(ok(runResult()));
   });
@@ -666,92 +764,81 @@ describe('actions', () => {
   });
 });
 
-describe('collapsing a card', () => {
+describe('catalog card details', () => {
   const rich = pluginView({ enabled: true, configured: true });
   const withRich = () => ({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([rich])))) });
 
-  it('starts collapsed, expands on click and collapses again, keeping the content mounted', async () => {
+  it('opens a catalog card in an accessible dialog and closes it again', async () => {
     const { user } = await openPlugins();
     await screen.findByRole('heading', { name: 'Indexer' });
-    expect(trigger()).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger()).toHaveAccessibleName('Show Indexer details');
-    expect(body()).toHaveAttribute('data-state', 'closed');
-    expect(body()).toHaveAttribute('hidden');
-    expect(body()).toHaveClass('data-[state=closed]:hidden');
-    expect(within(body()).getByRole('textbox', { name: 'Source paths', hidden: true })).toBeInTheDocument();
+    expect(trigger()).toHaveAccessibleName('View details for Indexer');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
     await user.click(trigger());
-    expect(trigger()).toHaveAttribute('aria-expanded', 'true');
-    expect(trigger()).toHaveAccessibleName('Hide Indexer details');
-    expect(trigger()).toHaveAttribute('aria-controls', body().id);
-    expect(body()).toHaveAttribute('data-state', 'open');
-    expect(body()).not.toHaveAttribute('hidden');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByRole('textbox', { name: 'Source paths' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('switch', { name: /Enable/ })).toBeInTheDocument();
 
-    await user.click(trigger());
-    expect(trigger()).toHaveAttribute('aria-expanded', 'false');
-    expect(body()).toHaveAttribute('data-state', 'closed');
-    expect(trigger()).toHaveFocus();
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('keeps the header, standing and switch visible while collapsed, and the switch does not expand the card', async () => {
-    const { bridge, user } = await openPlugins();
+  it('keeps summary information on the catalog card and interactions in its details', async () => {
+    const { user } = await openPlugins();
     await screen.findByRole('heading', { name: 'Indexer' });
-    expect(body()).not.toContainElement(screen.getByRole('heading', { name: 'Indexer' }));
-    expect(body()).not.toContainElement(within(card()).getByRole('switch', { name: /Enable/ }));
-    await user.click(within(card()).getByRole('switch', { name: /Enable/ }));
-    expect(bridge.setPluginEnabled).toHaveBeenCalledWith('proj-1', 'indexer', true);
-    expect(trigger()).toHaveAttribute('aria-expanded', 'false');
-    expect(body()).toHaveAttribute('data-state', 'closed');
+    expect(within(trigger()).getByText('Disabled', { selector: '[data-slot="badge"]' })).toBeInTheDocument();
+    expect(screen.queryByRole('switch', { name: /Enable/ })).not.toBeInTheDocument();
+    await user.click(trigger());
+    expect(within(screen.getByRole('dialog')).getByRole('switch', { name: /Enable/ })).toBeInTheDocument();
   });
 
-  it('is forced open by a draft, cannot collapse until it is discarded, and keeps the draft', async () => {
+  it('keeps a draft in its guarded modal until it is discarded', async () => {
     const { user } = await openPlugins(withRich());
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
-    await user.type(within(card()).getByRole('textbox', { name: 'Source paths' }), 'lib');
-    await user.click(within(card()).getByRole('switch', { name: /Refresh at session end/ }));
-    await waitFor(() => expect(trigger()).toBeDisabled());
-    expect(trigger()).toHaveAttribute('title', 'Save or discard changes first');
-    expect(body()).toHaveAttribute('data-state', 'open');
-    expect(within(card()).getByRole('textbox', { name: 'Source paths' })).toHaveValue('lib');
+    const dialog = screen.getByRole('dialog');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Source paths' }), 'lib');
+    await user.click(within(dialog).getByRole('switch', { name: /Refresh at session end/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByText(/Save or discard changes and wait for running actions before closing/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: 'Source paths' })).toHaveValue('lib');
 
-    await user.click(within(card()).getByRole('button', { name: 'Discard' }));
-    await waitFor(() => expect(trigger()).toBeEnabled());
-    expect(body()).toHaveAttribute('data-state', 'open');
-    await user.click(trigger());
-    expect(body()).toHaveAttribute('data-state', 'closed');
+    await user.click(within(dialog).getByRole('button', { name: 'Discard' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('keeps the form mounted, and its typed text, across collapsing and expanding', async () => {
+  it('keeps the form mounted across a blocked close attempt', async () => {
     const { user } = await openPlugins(withRich());
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
-    const input = within(card()).getByRole('textbox', { name: 'Source paths' });
-    await user.type(input, 'draft-in-input');
-    await user.clear(input);
-    await user.type(input, 'kept');
-    expect(trigger()).toBeEnabled();
-    await user.click(trigger());
-    await user.click(trigger());
-    expect(within(card()).getByRole('textbox', { name: 'Source paths' })).toBe(input);
-    expect(input).toHaveValue('kept');
+    const dialog = screen.getByRole('dialog');
+    const input = within(dialog).getByRole('textbox', { name: 'Source paths' });
+    await user.type(input, 'kept{Enter}');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByRole('list', { name: 'Source paths' })).toHaveTextContent('kept');
   });
 
-  it('stays open while an action runs, and cannot be collapsed', async () => {
+  it('stays open while an action runs and can close after it finishes', async () => {
     let finish: (value: unknown) => void = () => {};
     const runPluginAction = vi.fn(() => new Promise((resolve) => (finish = resolve)));
     const { user } = await openPlugins({ runPluginAction: runPluginAction as never });
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
-    await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
-    await waitFor(() => expect(trigger()).toBeDisabled());
-    expect(trigger()).toHaveAttribute('title', 'An action is running');
-    expect(body()).toHaveAttribute('data-state', 'open');
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Detect paths' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByText(/Save or discard changes and wait for running actions before closing/)).toBeInTheDocument();
     finish(ok(runResult()));
-    await waitFor(() => expect(trigger()).toBeEnabled());
+    await waitFor(() => expect(within(dialog).queryByText(/Save or discard changes and wait for running actions before closing/)).not.toBeInTheDocument());
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('remembers which cards are open across a reload of the list after a save', async () => {
+  it('keeps the details open across a reload of the list after a save', async () => {
     const { bridge, user } = await openPlugins(withRich());
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
@@ -759,39 +846,36 @@ describe('collapsing a card', () => {
     await user.click(within(card()).getByRole('button', { name: /Save changes/ }));
     await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
     expect(await within(card()).findByText(/Saved 1 change/)).toBeInTheDocument();
-    await waitFor(() => expect(trigger()).toBeEnabled());
-    expect(trigger()).toHaveAttribute('aria-expanded', 'true');
-    expect(body()).toHaveAttribute('data-state', 'open');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
-  it('signals a plugin that needs attention in the header while collapsed', async () => {
+  it('signals a plugin that needs attention on its catalog card', async () => {
     await openPlugins({
       projectPlugins: vi.fn(() =>
         Promise.resolve(ok(pluginList([pluginView({ ready: false, requirements: [{ binary: 'indexer', found: false, install_hint: null }] })]))),
       ),
     });
     await screen.findByRole('heading', { name: 'Indexer' });
-    const badge = within(card()).getByText('Missing requirements', { selector: '[data-slot="badge"]' });
-    expect(body()).not.toContainElement(badge);
+    expect(within(trigger()).getByText('Missing requirements', { selector: '[data-slot="badge"]' })).toBeInTheDocument();
   });
 });
 
 describe('leaving with unsaved plugin edits', () => {
-  it('asks first, counts the plugin edits, and keeps them across a tab switch', async () => {
+  it('keeps edits in the modal until the user discards them, then allows navigation', async () => {
     const { user, onBack } = await openPlugins();
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('switch', { name: /Refresh at session end/ }));
 
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(within(dialog).getByText(/Save or discard changes and wait for running actions before closing/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('switch', { name: /Refresh at session end/ })).toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: 'Discard' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await user.click(screen.getByRole('tab', { name: /Preferences/ }));
-    await user.click(screen.getByRole('tab', { name: /Plugins/ }));
-    expect(within(card()).getByRole('switch', { name: /Refresh at session end/ })).toBeChecked();
-
     await user.click(screen.getByRole('button', { name: 'Back to Projects' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/1 change to project-1 will be lost/)).toBeInTheDocument();
-    expect(onBack).not.toHaveBeenCalled();
-    await user.click(within(dialog).getByRole('button', { name: 'Discard and leave' }));
     expect(onBack).toHaveBeenCalled();
   });
 

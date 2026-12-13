@@ -4,6 +4,17 @@
   "title": "CodeGraph",
   "description": "Indexes the codebase into a local code graph and serves it to agents over MCP, kept current as files change.",
   "homepage": "https://github.com/colbymchenry/codegraph",
+  "category": { "id": "code-intelligence", "label": "Code intelligence" },
+  "tags": ["Code graph", "MCP", "Local index"],
+  "links": [
+    { "kind": "repository", "label": "CodeGraph repository", "url": "https://github.com/colbymchenry/codegraph" },
+    { "kind": "documentation", "label": "CodeGraph documentation", "url": "https://github.com/colbymchenry/codegraph" }
+  ],
+  "compatibility": [
+    { "provider": "claude", "mode": "mcp", "note": "Project MCP server" },
+    { "provider": "codex", "mode": "mcp", "note": "Project MCP server" },
+    { "provider": "opencode", "mode": "mcp", "note": "Project MCP server" }
+  ],
   "requires": [
     { "binary": "codegraph", "install_hint": "devteam tools install codegraph" }
   ],

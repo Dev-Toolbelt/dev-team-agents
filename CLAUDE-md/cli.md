@@ -947,8 +947,9 @@ Per-project plugin settings live in `.dev-team-agents/plugin-settings/<name>.jso
 
 | Command | What it does | Flags |
 |---------|------|-------|
-| `devteam plugin list` | Every plugin shipped in the core, its enable status, requirements, and config | `--path`, `--json` |
+| `devteam plugin list` | Every plugin shipped in the core, its catalog metadata, enable status, requirements, and config | `--path`, `--json` |
 | `devteam plugin show <name>` | One plugin's full details | `--path`, `--json` |
+| `devteam plugin install <name>` | Install the plugin's pinned managed tool without enabling or configuring the plugin | `--path`, `--json` |
 | `devteam plugin enable <name> [--force]` | Enable and optionally seed config via detect action; `--force` enables despite missing requirements | `--path`, `--json` |
 | `devteam plugin disable <name>` | Disable and keep config and artifacts | `--path`, `--json` |
 | `devteam plugin config get <name> [<key>]` | Read effective config (defaults merged) or one value | `--path`, `--json` |
@@ -959,6 +960,14 @@ Per-project plugin settings live in `.dev-team-agents/plugin-settings/<name>.jso
 Behaviour worth knowing before calling it:
 
 - `plugin list` also returns `invalid: [{name_or_dir, problem}]` — a manifest that fails validation is reported, never silently dropped (human mode prints a `warning:` line each).
+- `plugin install` accepts only a manifest's named entry in the pinned managed-tools registry. It
+  never executes a command from the manifest, uses an upstream global installer, enables the
+  plugin, or writes provider configuration. Missing runtime prerequisites are returned as an
+  actionable environment error.
+- Catalog metadata is additive: `category`, `tags`, typed `links`, provider `compatibility`, and
+  an optional managed `install` reference. The desktop Plugins tab renders these fields as
+  category cards and a shared detail dialog; links are opened only after the app validates their
+  HTTPS destination.
 - Every settings write (`enable`, `disable`, `config set/unset`) holds the `plugin-settings` lock across the whole read-modify-write. `enable` and `disable` then reconcile the plugin's MCP server (if its manifest declares one) in every bound provider's config, under the `plugin-mcp` lock, and report it as `mcp: {changes, problems}` (ADR-0075). `config set` refuses values over 64 KiB, oversized integers and over-deep JSON with exit 2.
 - `plugin run` starts the script in its own process group and stops that group on timeout (exit 124) and when the CLI itself receives SIGTERM/SIGINT — SIGTERM first so the script's own cleanup runs, SIGKILL after a 3 s grace — so an app timeout or quit never orphans it. The app cancels only `plugin run` on quit; in-flight writes get up to 5 s to finish.
 

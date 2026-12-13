@@ -463,7 +463,10 @@ Claude Code e Codex mostram a dica de reparo ou de sobreposição logo após a c
 
 ## Plugins
 
-Integrações opcionais, por projeto, construídas sobre um sistema de manifests. Ative-as com os comandos `devteam plugin` — o app desktop também tem uma aba **Plugins** na tela de cada projeto.
+Integrações opcionais, por projeto, construídas sobre um sistema de manifests. Navegue por elas
+como cards categorizados na aba **Plugins** do app desktop e abra um card para ver requisitos,
+compatibilidade, referências, instalação, ativação e configuração. Instalação e ativação são ações
+separadas.
 
 **CodeGraph** — indexa o código num grafo local (`.codegraph/`, ignorado pelo git) e o serve aos agentes por um servidor MCP que mantém o índice atualizado enquanto a sessão roda. Ativá-lo adiciona o servidor `codegraph` em todo provedor ao qual o projeto está vinculado (`.mcp.json`, `.opencode/opencode.json`, `.codex/config.toml`), com a telemetria desligada:
 
@@ -471,13 +474,20 @@ Integrações opcionais, por projeto, construídas sobre um sistema de manifests
 devteam tools install codegraph         # o bundle de release fixado e conferido pelo sha256
 devteam plugin enable codegraph         # escreve o servidor MCP em cada provedor vinculado
 devteam plugin run codegraph index      # constrói o índice agora
+devteam plugin install rtk               # instala o RTK fixado, sem ativá-lo
 ```
 
 Ativá-lo também grava uma seção curta do CodeGraph no `CLAUDE.md` e no `AGENTS.md`, entre marcadores `<!-- devteam:plugin codegraph -->`, para todo agente saber que o índice existe; desativar remove essa seção. Reinicie a sessão do agente depois, para ela carregar o servidor. Um plugin pode declarar um servidor MCP e um arquivo de instruções no manifest, e `bind`, `sync` e `unbind` mantêm os dois em dia em todos os provedores ([ADR-0075](docs/development/adrs/0075-plugins-declare-mcp-servers-and-codegraph-replaces-graphify.md), [ADR-0083](docs/development/adrs/0083-plugins-declare-an-instruction-block-written-into-each-provider-s-instruction-file.md)).
 
 O plugin Graphify foi removido. Um projeto que o tinha ativado mantém o `plugin-settings/graphify.json` e o `graphify-out/`; `bind`, `sync` e `doctor` avisam e apontam para o CodeGraph. Quando o CodeGraph é ativado, a linha `GRAPHIFY:` sai da seção `## dev-team-agents` e o `graphify.json` vai para a quarentena; o `graphify-out/` nunca é tocado.
 
-Todos os plugins vêm no core — sem instalação remota, sem integrações de terceiros. Para detalhes de design, autoria e comandos: [plugins/README.md](plugins/README.md) e [ADR-0019](docs/development/adrs/0019-plugins-as-manifest-declared-per-project-integrations.md).
+O catálogo atualmente agrupa RTK e Context Mode em **Economia de tokens** e CodeGraph em
+**Inteligência de código**. O RTK usa adaptadores reversíveis por projeto. O Context Mode usa os
+escritores canônicos de MCP e instruções; ele não instala hooks nativos de sessão nem promete
+continuidade de sessão. As duas integrações são opcionais e permanecem desativadas até serem
+ativadas no projeto. `devteam plugin install <nome>` instala apenas a ferramenta gerenciada fixada
+no manifest e nunca executa um comando arbitrário dele ou um instalador global do upstream. Para
+detalhes de design, autoria e comandos: [plugins/README.md](plugins/README.md) e [ADR-0019](docs/development/adrs/0019-plugins-as-manifest-declared-per-project-integrations.md).
 
 ---
 

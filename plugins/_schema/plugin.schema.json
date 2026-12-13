@@ -12,6 +12,11 @@
     "title": { "type": "string", "minLength": 1, "maxLength": 40 },
     "description": { "type": "string", "minLength": 1, "maxLength": 200 },
     "homepage": { "type": "string", "pattern": "^https://" },
+    "category": { "type": "object", "additionalProperties": false, "required": ["id", "label"], "properties": { "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" }, "label": { "type": "string", "minLength": 1, "maxLength": 40 } } },
+    "tags": { "type": "array", "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 40 } },
+    "links": { "type": "array", "maxItems": 8, "items": { "type": "object", "additionalProperties": false, "required": ["kind", "label", "url"], "properties": { "kind": { "enum": ["repository", "documentation", "reference"] }, "label": { "type": "string", "minLength": 1, "maxLength": 80 }, "url": { "type": "string", "pattern": "^https://" } } } },
+    "compatibility": { "type": "array", "maxItems": 3, "items": { "type": "object", "additionalProperties": false, "required": ["provider", "mode", "note"], "properties": { "provider": { "enum": ["claude", "codex", "opencode"] }, "mode": { "enum": ["native", "mcp", "instructions"] }, "note": { "type": "string", "minLength": 1, "maxLength": 200 } } } },
+    "install": { "type": "object", "additionalProperties": false, "required": ["tool", "label", "help"], "properties": { "tool": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,31}$" }, "label": { "type": "string", "minLength": 1, "maxLength": 80 }, "help": { "type": "string", "minLength": 1, "maxLength": 200 } } },
     "requires": {
       "type": "array",
       "items": {

@@ -116,6 +116,22 @@ const SESSION_LOOKUP_RETRY_MS = 30_000
 
 type HookResult = { code: number; stdout: string; stderr: string; timedOut?: boolean }
 
+const updatedBashInput = (stdout: string): Record<string, string> | undefined => {
+  try {
+    const payload: unknown = JSON.parse(stdout)
+    if (!payload || typeof payload !== "object") return undefined
+    const specific = (payload as { hookSpecificOutput?: unknown; hook_specific_output?: unknown }).hookSpecificOutput
+      ?? (payload as { hookSpecificOutput?: unknown; hook_specific_output?: unknown }).hook_specific_output
+    if (!specific || typeof specific !== "object") return undefined
+    const input = (specific as { updatedInput?: unknown; updated_input?: unknown }).updatedInput
+      ?? (specific as { updatedInput?: unknown; updated_input?: unknown }).updated_input
+    if (!input || typeof input !== "object" || typeof (input as { command?: unknown }).command !== "string") return undefined
+    return { command: (input as { command: string }).command }
+  } catch {
+    return undefined
+  }
+}
+
 // opencode tool id -> the Claude Code name the guards' payload gate matches, the inverse of
 // `providers.opencode.tool_rewrites` in scripts/lib/tool-map.json (its `_unchanged` names are
 // the same word capitalized). `task` and `todowrite` are left out on purpose: the task board
@@ -702,6 +718,10 @@ export const DevTeamAgents: Plugin = async ({ client, directory }) => {
       const r = await runHook(`${hooksDir()}/pre-tool-use.sh`, payload, PRE_TOOL_HOOK_TIMEOUT_MS)
       if (r.timedOut) throw new Error(PRE_TOOL_TIMED_OUT_MESSAGE)
       if (r.code === 2) throw new Error(r.stderr.trim() || r.stdout.trim() || "blocked by a dev-team-agents PreToolUse hook")
+      if (r.code === 0 && input.tool === "bash") {
+        const updated = updatedBashInput(r.stdout.trim())
+        if (updated) output.args = { ...output.args, ...updated }
+      }
     },
 
     "tool.execute.after": async (input, output) => {

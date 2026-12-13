@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -312,6 +313,29 @@ class ShippedCodegraphTest(unittest.TestCase):
         self.assertEqual(plugins.validate_manifest(manifest, dirname="codegraph"), [])
         self.assertIn("--no-telemetry", manifest["mcp"]["args"])
         self.assertEqual(manifest["mcp"]["env"].get("CODEGRAPH_TELEMETRY"), "0")
+
+    def test_codegraph_keeps_its_legacy_mcp_command_for_every_provider(self):
+        manifest = json.loads((Path(__file__).resolve().parent.parent / "plugins" / "codegraph" / "plugin.json")
+                              .read_text())
+        self.assertEqual(manifest["mcp"]["command"], "codegraph")
+        self.assertEqual(manifest["mcp"]["args"], ["serve", "--mcp", "--no-telemetry"])
+        self.assertNotIn("PATH", manifest["mcp"].get("env", {}))
+
+    def test_codegraph_legacy_command_is_reconciled_for_claude_codex_and_opencode(self):
+        manifest_path = Path(__file__).resolve().parent.parent / "plugins" / "codegraph" / "plugin.json"
+        manifest = json.loads(manifest_path.read_text())
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".dev-team-agents").mkdir()
+            plugin = plugins.Plugin(manifest_path.parent, manifest)
+            plugins.write_settings(root, plugin, True, {})
+            result = plugin_mcp.reconcile(root, providers.ALL_PROVIDERS, {"codegraph": plugin})
+            self.assertEqual(result["problems"], [])
+            for rel in plugin_mcp.FILES.values():
+                text = (root / rel).read_text()
+                self.assertNotIn("plugin-exec.sh", text)
+                self.assertIn("codegraph", text)
+                self.assertNotIn("DEVTEAM_TOOLS_BIN", text)
 
 
 #: What each provider's installer needs, as in tests/test_provider_ownership.py.

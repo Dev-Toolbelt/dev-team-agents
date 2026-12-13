@@ -19,7 +19,7 @@
 import { realpath } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
 
-import { dialog, ipcMain, type NativeImage } from 'electron';
+import { dialog, ipcMain, shell, type NativeImage } from 'electron';
 
 import { currentMainTranslator } from './mainTranslator.js';
 import type { Translate } from '../shared/i18n/index.js';
@@ -67,6 +67,7 @@ import {
   pluginConfigUnset,
   pluginDisable,
   pluginEnable,
+  pluginInstall,
   pluginList,
   pluginRun,
   preferenceArgumentProblem,
@@ -150,6 +151,7 @@ import {
   type PluginConfigUpdateReport,
   type PluginConfigValue,
   type PluginList,
+  type PluginInstallReport,
   type PluginRunResult,
   type PluginToggleReport,
   type PluginView,
@@ -1278,6 +1280,18 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     return { plugin };
   }
 
+  function pluginLinkProblem(value: unknown): string | null {
+    const invalid = tx('dialog.app.pluginLinkInvalid');
+    if (typeof value !== 'string' || value.length === 0 || value.length > 2_048) return invalid;
+    let parsed: URL;
+    try { parsed = new URL(value); } catch { return invalid; }
+    if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '' || parsed.port !== '' || parsed.search !== '') return invalid;
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'localhost' || host.endsWith('.localhost') || host === 'metadata.google.internal' || /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')) return invalid;
+    if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) return invalid;
+    return value === `https://${host}${parsed.pathname}${parsed.hash}` ? null : invalid;
+  }
+
   handle(CHANNELS.projectPlugins, async (_event, projectId: unknown): Promise<OperationResult<PluginList>> => {
     if (typeof projectId !== 'string') return refusedBadArgument('plugin list');
     const resolved = await resolveProject(projectId);
@@ -1285,6 +1299,34 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     const ctx = await context();
     if (ctx === null) return noCli();
     return pluginList(ctx, resolved.path);
+  });
+
+  handle(CHANNELS.openPluginLink, async (_event, projectId: unknown, name: unknown, url: unknown): Promise<OperationResult<Record<string, never>>> => {
+    if (typeof projectId !== 'string' || typeof name !== 'string') return refusedBadArgument('plugin link');
+    const problem = pluginLinkProblem(url);
+    if (problem !== null) return refusedRequest('plugin link', problem);
+    const resolved = await resolveProject(projectId);
+    if (!('path' in resolved)) return resolved;
+    const ctx = await context();
+    if (ctx === null) return noCli();
+    const found = await findPlugin(ctx, resolved.path, name, 'plugin link');
+    if (!('plugin' in found)) return found;
+    const links = [...(found.plugin.links ?? []).map((link) => link.url), found.plugin.homepage].filter((link): link is string => link !== null);
+    if (!links.includes(url as string)) return refusedRequest('plugin link', 'the URL is not declared by this plugin');
+    await shell.openExternal(url as string, { activate: true });
+    return { ok: true, outcome: 'success', data: {}, command: 'devteam plugin link', durationMs: 0 };
+  });
+
+  handle(CHANNELS.installPlugin, async (_event, projectId: unknown, name: unknown): Promise<OperationResult<PluginInstallReport>> => {
+    if (typeof projectId !== 'string' || typeof name !== 'string' || !PLUGIN_NAME.test(name)) return refusedBadArgument('plugin install');
+    const resolved = await resolveProject(projectId);
+    if (!('path' in resolved)) return resolved;
+    const gated = await gatedContext('plugin install');
+    if (!gated.ready) return gated.problem;
+    const found = await findPlugin(gated.ctx, resolved.path, name, 'plugin install');
+    if (!('plugin' in found)) return found;
+    if (found.plugin.install === null || found.plugin.install === undefined) return refusedRequest('plugin install', 'this plugin has no managed installer');
+    return pluginInstall(gated.ctx, resolved.path, name);
   });
 
   handle(

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   argvProblem,
   asPluginConfigWrite,
+  asPluginInstall,
   asPluginList,
   asPluginRunResult,
   asPluginToggle,
@@ -15,6 +16,7 @@ import {
   pluginConfigUnset,
   pluginDisable,
   pluginEnable,
+  pluginInstall,
   pluginRun,
   pluginRunTimeoutMs,
   type CliContext,
@@ -53,6 +55,30 @@ describe('parsing a PluginView', () => {
       { label: 'Nodes', value: '12', tone: null },
       { label: 'Files', value: '3', tone: null },
     ]);
+  });
+
+  it('keeps additive catalog metadata while accepting an older response without it', () => {
+    // Arrange
+    const catalog = raw({
+      category: { id: 'token-efficiency', label: 'Token efficiency' },
+      tags: ['MCP'],
+      links: [{ kind: 'documentation', label: 'Docs', url: 'https://example.test/docs' }],
+      compatibility: [{ provider: 'codex', mode: 'mcp', note: 'Project server' }],
+      install: { tool: 'context-mode', label: 'Install', help: 'Pinned bundle.' },
+    });
+
+    // Act
+    const parsed = asPluginView(catalog);
+    const older = asPluginView(raw({ category: undefined, tags: undefined, links: undefined, compatibility: undefined, install: undefined }));
+
+    // Assert
+    if (typeof parsed === 'string') throw new Error(parsed);
+    if (typeof older === 'string') throw new Error(older);
+    expect(parsed.category?.id).toBe('token-efficiency');
+    expect(parsed.links).toEqual([{ kind: 'documentation', label: 'Docs', url: 'https://example.test/docs' }]);
+    expect(parsed.install?.tool).toBe('context-mode');
+    expect(older.category).toBeNull();
+    expect(older.install).toBeNull();
   });
 
   it('reads a fact tone and a field picker, and drops values it does not know without failing the list', () => {
@@ -142,6 +168,8 @@ describe('parsing a PluginView', () => {
 
     const ran = asPluginRunResult({ plugin: 'indexer', action: 'detect', ok: true, exit_code: 0, duration_ms: 5, output: { a: 1 }, log_tail: 'x' });
     expect(ran).toMatchObject({ ok: true, output: { a: 1 }, log_tail: 'x' });
+
+    expect(asPluginInstall({ plugin: raw(), installation: { tools: [] } })).toMatchObject({ installation: { tools: [] } });
   });
 
   it.each([
@@ -198,6 +226,7 @@ describe('the plugin operations refuse before spawning', () => {
       pluginConfigUnset(NO_SPAWN, '/p', 'indexer', '--all'),
       pluginRun(NO_SPAWN, '/p', 'indexer', '--x', 60),
       pluginRun(NO_SPAWN, '/p', '../etc', 'detect', 60),
+      pluginInstall(NO_SPAWN, '/p', '--not-a-plugin'),
     ]);
     for (const result of results) {
       expect(result.ok).toBe(false);

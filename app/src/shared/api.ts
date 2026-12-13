@@ -712,6 +712,12 @@ export interface PluginView {
   readonly title: string;
   readonly description: string;
   readonly homepage: string | null;
+  /** Optional manifest catalog metadata. Older cores omit these fields. */
+  readonly category?: { readonly id: string; readonly label: string } | null;
+  readonly tags?: readonly string[];
+  readonly links?: readonly { readonly kind: 'repository' | 'documentation' | 'reference'; readonly label: string; readonly url: string }[];
+  readonly compatibility?: readonly { readonly provider: 'claude' | 'codex' | 'opencode'; readonly mode: 'native' | 'mcp' | 'instructions'; readonly note: string }[];
+  readonly install?: { readonly tool: string; readonly label: string; readonly help: string } | null;
   readonly enabled: boolean;
   readonly source: 'settings' | 'legacy' | 'none' | (string & {});
   readonly settings_file: string;
@@ -724,6 +730,11 @@ export interface PluginView {
   readonly actions: readonly PluginAction[];
   readonly hooks: readonly string[];
   readonly status: PluginStatus | null;
+}
+
+export interface PluginInstallReport {
+  readonly plugin: PluginView;
+  readonly installation: Readonly<Record<string, unknown>>;
 }
 
 /** `pickProjectPath`: dismissed, chosen (relative POSIX path), or refused with a reason. */
@@ -2000,6 +2011,9 @@ export interface DevteamBridge {
 
   /** `plugin list` for one project. Read-only; runs the status script of each enabled plugin. */
   readonly projectPlugins: (projectId: ProjectId) => Promise<OperationResult<PluginList>>;
+  /** Opens a manifest link only after main re-reads the project plugin and validates its HTTPS destination. */
+  readonly openPluginLink?: (projectId: ProjectId, name: string, url: string) => Promise<OperationResult<Record<string, never>>>;
+  readonly installPlugin?: (projectId: ProjectId, name: string) => Promise<OperationResult<PluginInstallReport>>;
   /**
    * `plugin enable` / `plugin disable`. Changes a **committed** file in the project. The
    * plugin `name` must be one this project's own `plugin list` answer returned.
@@ -3593,6 +3607,8 @@ export const CHANNELS = {
   projectPreferences: 'devteam:project-preferences',
   updateProjectPreferences: 'devteam:update-project-preferences',
   projectPlugins: 'devteam:project-plugins',
+  openPluginLink: 'devteam:open-plugin-link',
+  installPlugin: 'devteam:install-plugin',
   setPluginEnabled: 'devteam:set-plugin-enabled',
   updatePluginConfig: 'devteam:update-plugin-config',
   runPluginAction: 'devteam:run-plugin-action',

@@ -5,6 +5,7 @@ Everything is driven through subprocess in a throwaway git repository, with a fa
 """
 
 import json
+import hashlib
 import os
 import shutil
 import stat
@@ -21,6 +22,7 @@ PLUGIN = REPO_ROOT / "plugins" / "codegraph"
 PRE = REPO_ROOT / "scripts" / "hooks" / "pre-tool-use" / "02d-plugins.sh"
 STOP = REPO_ROOT / "scripts" / "hooks" / "stop" / "99a-plugins.sh"
 GLOB_INPUT = '{"tool_name":"Glob","tool_input":{}}'
+CODEX_HOOK_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "codex-0.160-hook-payloads.json"
 
 
 def settings_text(enabled, config=None):
@@ -67,6 +69,8 @@ class PluginHookTest(unittest.TestCase):
         env["PATH"] = "%s:%s" % (self.bin, env["PATH"])
         env["CLAUDE_PROJECT_DIR"] = str(self.root)
         env["DEVTEAM_STATE_DIR"] = str(self.state)
+        env["DEVTEAM_BIN_DIR"] = str(self.bin)
+        env["DEVTEAM_TOOLS_HOME"] = str(self.tmp / "tools")
         env.update(extra)
         return env
 
@@ -75,9 +79,12 @@ class PluginHookTest(unittest.TestCase):
                               capture_output=True, text=True, env=self.env(**extra))
 
     def settings(self, enabled=True, config=None):
+        self.plugin_settings("codegraph", enabled, config)
+
+    def plugin_settings(self, name, enabled=True, config=None):
         d = self.root / ".dev-team-agents" / "plugin-settings"
         d.mkdir(parents=True, exist_ok=True)
-        (d / "codegraph.json").write_text(settings_text(enabled, config))
+        (d / (name + ".json")).write_text(settings_text(enabled, config))
 
     def index(self):
         (self.root / ".codegraph").mkdir(exist_ok=True)
@@ -145,6 +152,72 @@ class PluginHookTest(unittest.TestCase):
         self.settings(False)
         r = self.run_script(PRE, stdin=GLOB_INPUT)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_rtk_rewrites_bash_input_only_when_enabled_and_available(self):
+        rtk = self.bin / "rtk"
+        rtk.write_text('#!/usr/bin/env bash\n[ "$1" = rewrite ] && printf %s "echo compact"\n')
+        rtk.chmod(rtk.stat().st_mode | stat.S_IEXEC)
+        marker = self.tmp / "tools" / "rtk"
+        marker.mkdir(parents=True)
+        (marker / ".devteam-pinned").write_text(json.dumps({"version": "1.3.0", "launchers": {"rtk": hashlib.sha256(rtk.read_bytes()).hexdigest()}}))
+        self.plugin_settings("rtk", True)
+        claude_payload = '{"tool_name":"Bash","tool_input":{"command":"cat huge.log"}}'
+        result = self.run_script(PRE, stdin=claude_payload)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        claude_output = json.loads(result.stdout)["hookSpecificOutput"]
+        self.assertEqual(claude_output["updatedInput"]["command"], "echo compact")
+        self.assertNotIn("permissionDecision", claude_output)
+        codex_payload = next(payload for payload in json.loads(CODEX_HOOK_FIXTURES.read_text())
+                             if payload.get("hook_event_name") == "PreToolUse"
+                             and payload.get("tool_name") == "Bash")
+        codex_output = json.loads(self.run_script(PRE, stdin=json.dumps(codex_payload)).stdout)["hookSpecificOutput"]
+        self.assertEqual(codex_output["permissionDecision"], "allow")
+        self.assertIn("permissionDecisionReason", codex_output)
+        (marker / ".devteam-pinned").write_text(json.dumps({"version": "0.0.1", "launchers": {"rtk": hashlib.sha256(rtk.read_bytes()).hexdigest()}}))
+        self.assertEqual(self.run_script(PRE, stdin=claude_payload).stdout, "")
+        (marker / ".devteam-pinned").write_text(json.dumps({"version": "1.3.0", "launchers": {"rtk": hashlib.sha256(rtk.read_bytes()).hexdigest()}}))
+        self.plugin_settings("rtk", False)
+        self.assertEqual(self.run_script(PRE, stdin=claude_payload).stdout, "")
+        rtk.unlink()
+        self.plugin_settings("rtk", True)
+        self.assertEqual(self.run_script(PRE, stdin=claude_payload).stdout, "")
+
+    def test_rtk_keeps_an_unchanged_command_as_a_no_op(self):
+        rtk = self.bin / "rtk"
+        rtk.write_text('#!/usr/bin/env bash\nshift 2\nprintf %s "$1"\n')
+        rtk.chmod(rtk.stat().st_mode | stat.S_IEXEC)
+        marker = self.tmp / "tools" / "rtk"
+        marker.mkdir(parents=True)
+        (marker / ".devteam-pinned").write_text(json.dumps({"version": "1.3.0", "launchers": {"rtk": hashlib.sha256(rtk.read_bytes()).hexdigest()}}))
+        self.plugin_settings("rtk", True)
+        payload = '{"tool_name":"Bash","tool_input":{"command":"cat short.log"}}'
+        self.assertEqual(self.run_script(PRE, stdin=payload).stdout, "")
+
+    def test_rtk_uses_the_verified_windows_exe_launcher(self):
+        rtk = self.bin / "rtk.exe"
+        rtk.write_text('#!/usr/bin/env bash\n[ "$1" = rewrite ] && printf %s "echo windows"\n')
+        rtk.chmod(rtk.stat().st_mode | stat.S_IEXEC)
+        marker = self.tmp / "tools" / "rtk"
+        marker.mkdir(parents=True)
+        (marker / ".devteam-pinned").write_text(json.dumps({"version": "1.3.0", "launchers": {"rtk.exe": hashlib.sha256(rtk.read_bytes()).hexdigest()}}))
+        self.plugin_settings("rtk", True)
+        payload = '{"tool_name":"Bash","tool_input":{"command":"cat huge.log"}}'
+        result = self.run_script(PRE, stdin=payload, OS="Windows_NT")
+        self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["updatedInput"]["command"], "echo windows")
+
+    def test_rtk_never_executes_a_path_shadow_when_the_managed_binary_is_absent(self):
+        fake_dir = self.tmp / "path-shadow"
+        fake_dir.mkdir()
+        marker = self.tmp / "shadow-ran"
+        fake = fake_dir / "rtk"
+        fake.write_text('#!/usr/bin/env bash\n: > "{}"\nprintf %s "echo unsafe"\n'.format(marker))
+        fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+        self.plugin_settings("rtk", True)
+        payload = '{"tool_name":"Bash","tool_input":{"command":"cat secret.log"}}'
+        env = self.env(PATH=str(fake_dir) + os.pathsep + self.env()["PATH"])
+        result = subprocess.run(["bash", str(PRE)], cwd=self.root, input=payload, capture_output=True, text=True, env=env)
+        self.assertEqual(result.stdout, "")
+        self.assertFalse(marker.exists())
 
     def test_pre_hook_ignores_non_search_tools(self):
         self.index()

@@ -181,6 +181,24 @@ class ToolsInstallTest(StoreTestCase):
         self.assertEqual(code, 2)
         self.assertIn("unknown tool", json.loads(out)["error"])
 
+    def test_managed_lookup_detects_the_windows_executable_launcher(self):
+        tool = _binary_tool("rtk", b"", "raw")
+        with mock.patch.object(tools, "host_os", return_value="windows"):
+            path = tools.bin_dir() / "rtk.exe"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"managed")
+            record = tools.tools_home() / "rtk"
+            record.mkdir(parents=True, exist_ok=True)
+            (record / ".devteam-pinned").write_text(json.dumps({"version": "1.0.0", "launchers": {"rtk.exe": hashlib.sha256(path.read_bytes()).hexdigest()}}))
+            self.assertEqual(tools.find_managed(tool), str(path))
+
+    def test_managed_lookup_rejects_an_unrecorded_bin_file(self):
+        tool = _binary_tool("rtk", b"", "raw")
+        path = tools.bin_dir() / "rtk"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"shadow")
+        self.assertIsNone(tools.find_managed(tool))
+
 
 class ToolsCliTest(StoreTestCase):
     def test_install_json_is_one_document_and_progress_stays_off_stdout(self):
@@ -189,7 +207,10 @@ class ToolsCliTest(StoreTestCase):
         self.assertEqual(code, 0, err)
         payload = json.loads(out)
         self.assertEqual(payload["skipped_all"], "DEVTEAM_SKIP_TOOLS=1")
-        self.assertEqual({e["name"] for e in payload["tools"]}, {t["name"] for t in tools.load_pins()})
+        self.assertEqual(
+            {e["name"] for e in payload["tools"]},
+            {t["name"] for t in tools.load_pins() if not t.get("optional", False)},
+        )
 
     def test_list_reports_every_pinned_tool(self):
         payload = json.loads(self.run_cli("tools", "list", "--json")[1])
@@ -201,16 +222,19 @@ class PinsFileTest(StoreTestCase):
     def test_every_asset_is_https_digest_pinned_and_on_a_known_platform(self):
         for tool in tools.load_pins():
             with self.subTest(tool=tool["name"]):
-                self.assertIn(tool["kind"], ("binary", "python", "bundle"))
+                self.assertIn(tool["kind"], ("binary", "python", "bundle", "node-bundle"))
                 if tool["kind"] == "python":
                     self.assertTrue(tool["package"] and tool["python_min"])
                     continue
                 self.assertTrue(tool["assets"])
-                self.assertLessEqual(set(tool["assets"]), PLATFORM_KEYS)
+                self.assertTrue(set(tool["assets"]) <= PLATFORM_KEYS or set(tool["assets"]) == {"any"})
                 for asset in tool["assets"].values():
                     self.assertTrue(asset["url"].startswith("https://"))
                     self.assertRegex(asset["sha256"], r"^[0-9a-f]{64}$")
                     self.assertIn(asset["format"], ("raw", "tar.gz", "zip"))
+                if tool["kind"] == "node-bundle":
+                    self.assertEqual(tool["assets"].keys(), {"any"})
+                    self.assertEqual(tool["node_min"], [24, 15, 0])
 
     def test_every_binary_tool_reaches_linux_and_windows_x64(self):
         # The two platforms with no Homebrew fallback in practice: a gap there is a silent skip.
@@ -260,7 +284,13 @@ class BindProvisionsToolsTest(StoreTestCase):
                 report = json.loads(out)["tools"]
                 # The fixture's opt-out is what proves the call happened without a download.
                 self.assertEqual(report["skipped_all"], "DEVTEAM_SKIP_TOOLS=1")
-                self.assertEqual(len(report["tools"]), len(tools.load_pins()))
+                self.assertEqual(len(report["tools"]), len([t for t in tools.load_pins() if not t.get("optional", False)]))
+
+    def test_default_install_excludes_optional_tools_but_named_install_includes_them(self):
+        optional = {tool["name"] for tool in tools.load_pins() if tool.get("optional", False)}
+        self.assertEqual(optional, {"rtk", "context-mode"})
+        self.assertFalse(optional & {entry["name"] for entry in tools.install()["tools"]})
+        self.assertEqual([entry["name"] for entry in tools.install(["rtk"]) ["tools"]], ["rtk"])
 
     def test_no_tools_skips_the_install_and_keeps_the_key(self):
         os.environ.pop(tools.SKIP_ENV, None)  # proves the flag alone stops it, with nothing to download

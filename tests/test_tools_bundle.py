@@ -7,6 +7,7 @@ import os
 import sys
 import tarfile
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 
@@ -154,6 +155,49 @@ class CodegraphPinTest(unittest.TestCase):
 
     def test_graphify_is_no_longer_pinned(self):
         self.assertNotIn("graphify", [t["name"] for t in PINS["tools"]])
+
+
+class NodeBundleTest(StoreTestCase):
+    def setUp(self):
+        super().setUp()
+        os.environ[tools.TOOLS_HOME_ENV] = str(self.tmp / "tools-home")
+        os.environ[tools.BIN_DIR_ENV] = str(self.tmp / "bin")
+        self.tool = {"name": "context-mode", "binary": "context-mode", "version": "2.2.17", "purpose": "p", "kind": "node-bundle"}
+        self.real_download = tools._download
+        self.addCleanup(setattr, tools, "_download", self.real_download)
+
+    def archive(self, cli="cli", sums=None):
+        files = {"package/package.json": '{"name":"context-mode","version":"2.2.17"}', "package/cli.mjs": cli, "package/server.mjs": "server"}
+        if sums is None:
+            sums = "\n".join("{}  {}".format(hashlib.sha256(body.encode()).hexdigest(), name[8:]) for name, body in files.items())
+        files["package/SHA256SUMS"] = sums
+        return _tar([(name, "file", body) for name, body in files.items()])
+
+    def install(self, data):
+        tools._download = lambda url: data
+        asset = {"url": "https://example.invalid/context.tgz", "sha256": hashlib.sha256(data).hexdigest(), "format": "tar.gz", "entry": "cli.mjs", "launchers": {"context-mode-mcp": "server.mjs"}}
+        return tools._install_node_bundle(self.tool, asset, "/absolute/node")
+
+    def test_integrity_and_absolute_node_launchers(self):
+        self.assertEqual(self.install(self.archive())["status"], tools.INSTALLED)
+        self.assertIn("/absolute/node", (self.tmp / "bin" / "context-mode").read_text())
+        self.assertTrue((self.tmp / "bin" / "context-mode-mcp").is_file())
+        bad = self.install(self.archive(sums="0" * 64 + "  cli.mjs"))
+        self.assertEqual(bad["status"], tools.FAILED)
+
+    def test_failed_launcher_publish_restores_previous_payload(self):
+        self.assertEqual(self.install(self.archive("old"))["status"], tools.INSTALLED)
+        original = tools.os.replace
+        def fail(source, target):
+            if Path(source).name.startswith(".context-mode-mcp.new-") and Path(target).name == "context-mode-mcp":
+                raise OSError("publish failed")
+            return original(source, target)
+        with mock.patch.object(tools.os, "replace", side_effect=fail):
+            with self.assertRaises(OSError):
+                self.install(self.archive("new"))
+        self.assertEqual((self.tmp / "tools-home" / "context-mode" / "2.2.17" / "cli.mjs").read_text(), "old")
+        self.assertTrue((self.tmp / "bin" / "context-mode").is_file())
+        self.assertTrue((self.tmp / "bin" / "context-mode-mcp").is_file())
 
 
 if __name__ == "__main__":

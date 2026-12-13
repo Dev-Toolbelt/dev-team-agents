@@ -147,6 +147,14 @@ The canonical procedure is [sprint-orchestration](../skills/shared/sprint-orches
 
 **Hooks stay shared.** `scripts/hooks/{session-start,pre-tool-use,pre-compact,post-tool-use,session-end,stop}.sh` are the same bash scripts across providers (so is `backlog-prime.sh`, which `session-start.sh` runs after a compaction or resume on Claude Code and Codex and the opencode plugin runs from `experimental.session.compacting`, ADR-0044) (`post-tool-use.sh` is wired for Claude Code, Codex and, through the plugin, opencode; `session-end.sh` for Claude Code and Codex — opencode has no session-end event). Only the *binding* differs: Claude uses `.claude/settings.json`, opencode uses a TS plugin, Codex uses `.codex/hooks.json` with its own event set. Todo capture for Codex and opencode goes through the `PreToolUse` path (`pre-tool-use/04-task-board.sh`); Claude Code's todo tools come through `PostToolUse`. The read-only docs guard (`pre-tool-use/05-readonly-docs-guard.sh`, gated layout only) sees each provider's own edit tools through the same `PreToolUse` binding — Claude Code `Edit`/`MultiEdit`/`Write`/`NotebookEdit`, opencode `edit`/`write`/`multiedit`/`patch`, Codex `apply_patch` — so no matcher needed widening: Claude Code registers `.*` and Codex `*` for this event, and the opencode plugin forwards every tool. The In Review column (below) additionally binds `UserPromptSubmit` (Claude Code, Codex; opencode via the plugin's `chat.message`), `PostToolUse` (Claude `Agent`/`Task`, Codex `wait_agent`, `spawn_agent` and `close_agent` — Codex registers the matcher `.*(wait_agent|spawn_agent|close_agent)` — Claude `PostToolUseFailure` on `Agent`/`Task` for a launch that failed, and opencode `tool.execute.after` for `task`) and, for Codex, `SessionEnd`.
 
+The optional RTK plugin uses this shared pre-tool hook path for project-scoped command rewriting.
+Claude Code and Codex apply the hook's updated command input directly. The opencode bridge applies
+the same successful `updatedInput` result in `tool.execute.before` while preserving refusal and
+permission handling. RTK is installed from the pinned managed-tools registry; the project never
+runs RTK's global installer. Context Mode uses the manifest MCP and instruction writers instead of
+provider-native session hooks. Disabling either plugin removes the project-owned integration and
+does not change another project or a user's global provider configuration.
+
 ### Interactive compaction checkpoints
 
 Every attended compact prepares one pending checkpoint regardless of Git or date. The native

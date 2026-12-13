@@ -30,6 +30,11 @@ Key fields:
 | `name` | string | Lowercase identifier, 2–32 chars, matches directory name. Pattern: `^[a-z][a-z0-9-]{1,31}$` |
 | `title` | string | Display name, max 40 chars |
 | `description` | string | One-line summary, max 200 chars |
+| `category` | object | Catalog grouping with an `id` and display `label` |
+| `tags` | array | Short catalog filters and capability labels |
+| `links` | array | Typed HTTPS links (`repository`, `documentation`, or `reference`) shown in the app |
+| `compatibility` | array | Provider integration modes such as `native`, `mcp`, or `instructions` |
+| `install` | object | Optional reference to a pinned managed tool; it contains no shell command or download URL |
 | `requires` | array | Binaries needed (e.g., `codegraph`, `jq`). Each has `binary` name and `install_hint` (command to install) |
 | `config` | array | Configurable fields users can set via `devteam plugin config set` |
 | `actions` | array | Named operations (e.g., `detect`, `index`) that users can trigger |
@@ -37,6 +42,16 @@ Key fields:
 | `hooks` | object | Optional `pre_tool_use` and `stop` hook scripts |
 | `instructions` | string | Optional Markdown file (relative path, at most 2048 bytes) written into the agents' instruction files while the plugin is enabled. See [Instructions](#instructions) |
 | `mcp` | object | Optional MCP server the plugin provides: `server`, `command`, `args`, `env`. See [MCP Server](#mcp-server) |
+
+Catalog plugins can expose an installation action through `install`. Run `devteam plugin install
+<name>` to install the referenced, integrity-checked managed tool. Installation is separate from
+enabling and configuring a plugin. A plugin must not put an installer command, package-manager
+expression, or arbitrary URL in its manifest.
+
+The current catalog groups RTK and Context Mode under **Token efficiency** and CodeGraph under
+**Code intelligence**. RTK uses project-scoped provider adapters. Context Mode uses the canonical
+MCP and instruction writers and does not claim native session hooks or session continuity. Both
+optional integrations remain disabled until the project enables them.
 
 ## Config Field Types
 

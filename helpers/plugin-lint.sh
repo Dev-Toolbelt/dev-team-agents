@@ -38,7 +38,7 @@ def check(plugin, d):
 
     if not isinstance(d, dict):
         return err("manifest must be a JSON object")
-    allowed = {"schema", "name", "title", "description", "homepage", "requires", "config", "actions", "status", "hooks", "instructions", "mcp"}
+    allowed = {"schema", "name", "title", "description", "homepage", "category", "tags", "links", "compatibility", "install", "requires", "config", "actions", "status", "hooks", "instructions", "mcp"}
     for k in d:
         if k not in allowed:
             err(f"unknown top-level key '{k}'")
@@ -62,6 +62,30 @@ def check(plugin, d):
             err(f"{k} must be a string of 1-{mx} chars")
     if "homepage" in d and not (isinstance(d["homepage"], str) and d["homepage"].startswith("https://")):
         err("homepage must start with https://")
+    category = d.get("category")
+    if category is not None and not (isinstance(category, dict) and set(category) == {"id", "label"}
+                                 and isinstance(category["id"], str) and re.fullmatch(r"[a-z][a-z0-9-]{1,31}", category["id"])
+                                 and isinstance(category["label"], str) and 1 <= len(category["label"]) <= 40):
+        err("category must be {id, label}")
+    if "tags" in d and not (isinstance(d["tags"], list) and len(d["tags"]) <= 8 and all(isinstance(v, str) and v for v in d["tags"])):
+        err("tags must be an array of at most 8 non-empty strings")
+    links = d.get("links", [])
+    if not isinstance(links, list) or len(links) > 8:
+        err("links must be an array of at most 8 entries")
+        links = []
+    for i, link in enumerate(links):
+        if not (isinstance(link, dict) and set(link) == {"kind", "label", "url"} and link.get("kind") in {"repository", "documentation", "reference"} and isinstance(link.get("label"), str) and link["label"] and isinstance(link.get("url"), str) and link["url"].startswith("https://")):
+            err(f"links[{i}] must be a HTTPS repository, documentation or reference link")
+    compatible = d.get("compatibility", [])
+    if not isinstance(compatible, list) or len(compatible) > 3:
+        err("compatibility must be an array of at most 3 entries")
+        compatible = []
+    for i, item in enumerate(compatible):
+        if not (isinstance(item, dict) and set(item) == {"provider", "mode", "note"} and item.get("provider") in {"claude", "codex", "opencode"} and item.get("mode") in {"native", "mcp", "instructions"} and isinstance(item.get("note"), str) and item["note"]):
+            err(f"compatibility[{i}] must identify a provider, mode and note")
+    install = d.get("install")
+    if install is not None and not (isinstance(install, dict) and set(install) == {"tool", "label", "help"} and isinstance(install.get("tool"), str) and re.fullmatch(r"[a-z][a-z0-9-]{1,31}", install["tool"]) and all(isinstance(install.get(key), str) and install[key] for key in ("label", "help"))):
+        err("install must be {tool, label, help}")
 
     scripts = []
 

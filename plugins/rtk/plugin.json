@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "name": "rtk",
+  "title": "RTK",
+  "description": "Rewrites noisy shell command output locally before it reaches a coding agent, reducing context consumption without a proxy service.",
+  "homepage": "https://github.com/rtk-ai/rtk",
+  "category": { "id": "token-efficiency", "label": "Token efficiency" },
+  "tags": ["Command output", "Local processing", "Context reduction"],
+  "links": [
+    { "kind": "repository", "label": "RTK repository", "url": "https://github.com/rtk-ai/rtk" },
+    { "kind": "documentation", "label": "RTK supported agents", "url": "https://www.rtk-ai.app/docs/getting-started/supported-agents/" },
+    { "kind": "reference", "label": "RTK installation", "url": "https://www.rtk-ai.app/docs/getting-started/installation/" }
+  ],
+  "compatibility": [
+    { "provider": "claude", "mode": "native", "note": "Project PreToolUse adapter for shell commands" },
+    { "provider": "codex", "mode": "native", "note": "Project PreToolUse adapter for shell commands" },
+    { "provider": "opencode", "mode": "native", "note": "Project hook adapter updates shell command input" }
+  ],
+  "install": { "tool": "rtk", "label": "Install RTK", "help": "Downloads the pinned RTK binary for this platform." },
+  "requires": [
+    { "binary": "rtk", "install_hint": "Use the Install action for this plugin." }
+  ],
+  "status": { "runtime": "bash", "script": "scripts/status.sh", "timeout_seconds": 10 },
+  "hooks": { "pre_tool_use": "hooks/pre-tool-use.sh" },
+  "instructions": "instructions.md"
+}

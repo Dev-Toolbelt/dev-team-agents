@@ -198,6 +198,7 @@ describe('what this slice is allowed to run', () => {
       'migrate',
       'prefs set',
       'prefs unset',
+      'plugin install',
       'plugin enable',
       'plugin disable',
       'plugin config set',

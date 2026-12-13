@@ -18,11 +18,12 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from devteam_support import CLI, REPO_ROOT, StoreTestCase, requires_posix_modes
 
-from devteam import bind, plugins, project
+from devteam import bind, plugins, project, tools
 from devteam.errors import ConflictError, EnvError, UsageError
 
 MISSING_BINARY = "definitely-not-installed-xyz"
@@ -262,7 +263,7 @@ class ViewShapeTest(PluginTestCase):
     VIEW_KEYS = {
         "name", "title", "description", "homepage", "enabled", "source", "settings_file",
         "requirements", "ready", "configured", "config_fields", "config", "unknown_config",
-        "actions", "hooks", "status", "mcp_server",
+        "actions", "hooks", "status", "mcp_server", "category", "tags", "links", "compatibility", "install",
     }
 
     def test_list_payload_shape(self):
@@ -273,6 +274,23 @@ class ViewShapeTest(PluginTestCase):
         self.assertEqual([p["name"] for p in body["plugins"]], ["alpha", "demo", "needy"])
         for view in body["plugins"]:
             self.assertEqual(set(view), self.VIEW_KEYS)
+
+    def test_plugin_processes_receive_the_managed_tools_bin_on_path(self):
+        # Arrange
+        plugin = self.ctx.plugin("demo")
+
+        # Act
+        env = plugins._env(self.ctx, plugin, {})
+
+        # Assert
+        self.assertEqual(env["DEVTEAM_TOOLS_BIN"], str(tools.bin_dir()))
+        self.assertEqual(env["PATH"].split(os.pathsep)[0], str(tools.bin_dir()))
+
+    def test_plugin_processes_do_not_duplicate_the_managed_tools_bin(self):
+        plugin = self.ctx.plugin("demo")
+        with mock.patch.dict(os.environ, {"PATH": str(tools.bin_dir()) + os.pathsep + "/usr/bin"}):
+            env = plugins._env(self.ctx, plugin, {})
+        self.assertEqual(env["PATH"].split(os.pathsep).count(str(tools.bin_dir())), 1)
 
     def test_picker_reaches_the_config_fields_payload(self):
         _, body, _ = self.cli("show", "demo")

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, GitBranch, Info } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ExternalLink, GitBranch, Info } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Hint } from '@/components/ui/tooltip';
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type {
   EnvironmentReport,
   PluginConfigUpdateReport,
@@ -18,7 +20,7 @@ import { Problem } from '../Problem.js';
 import { SaveBar } from '../SaveBar.js';
 import { useAction } from '../useOperation.js';
 import { PLUGIN_COMMANDS } from '../writeActionGating.js';
-import { CardShell, type Standing } from '../cards/CardShell.js';
+import type { Standing } from '../cards/CardShell.js';
 import { gateFor } from '../cards/gate.js';
 import { StatusFacts } from '../cards/StatusFacts.js';
 import { ActionRow, type ProposalNotice } from './ActionRow.js';
@@ -87,10 +89,12 @@ export function PluginCard({
   // the values that were written, until a list that actually arrives replaces them.
   const [unconfirmed, setUnconfirmed] = useState(false);
   const runningActions = useRef(new Set<string>());
+  const [runningActionCount, setRunningActionCount] = useState(0);
   const actionRunning = useCallback(
     (actionId: string, running: boolean) => {
       if (running) runningActions.current.add(actionId);
       else runningActions.current.delete(actionId);
+      setRunningActionCount(runningActions.current.size);
       onRunningChange(plugin.name, runningActions.current.size);
     },
     [plugin.name, onRunningChange],
@@ -98,6 +102,8 @@ export function PluginCard({
   useEffect(() => () => onRunningChange(plugin.name, 0), [plugin.name, onRunningChange]);
 
   const toggler = useAction((enabled: boolean) => window.devteam.setPluginEnabled(projectId, plugin.name, enabled));
+  const installer = useAction(() => window.devteam.installPlugin!(projectId, plugin.name));
+  const opener = useAction((url: string) => window.devteam.openPluginLink!(projectId, plugin.name, url));
   const saver = useAction((changes: Parameters<typeof window.devteam.updatePluginConfig>[2]) =>
     window.devteam.updatePluginConfig(projectId, plugin.name, changes),
   );
@@ -144,10 +150,12 @@ export function PluginCard({
   const toggleGate = gateFor(environment, [plugin.enabled ? PLUGIN_COMMANDS.disable : PLUGIN_COMMANDS.enable], t);
   const saveGate = gateFor(environment, [PLUGIN_COMMANDS.configSet, PLUGIN_COMMANDS.configUnset], t);
   const runGate = gateFor(environment, [PLUGIN_COMMANDS.run], t);
+  const installGate = gateFor(environment, [PLUGIN_COMMANDS.install], t);
 
   const saving = saver.state.phase === 'pending' || (awaiting !== null && !unconfirmed);
-  const busy = saving;
+  const installing = installer.state.phase === 'pending';
   const toggling = toggler.state.phase === 'pending';
+  const busy = saving || installing || toggling || runningActionCount > 0;
   const canSave = unsavedCount > 0 && batch.invalid.length === 0 && !saveGate.withheld && !busy;
 
   // Turning a plugin on needs its requirements; turning it off never does.
@@ -187,6 +195,17 @@ export function PluginCard({
     setSaved(result.data.failed === null ? result.data : null);
     setAwaiting({ written: new Set(result.data.applied.map((change) => change.key)), snapshot: drafts, before, version: listVersion });
     onChanged();
+  }
+
+  async function install() {
+    if (busy || installGate.withheld || plugin.install == null) return;
+    actionRunning('install', true);
+    try {
+      const result = await installer.run();
+      if (result.ok) onChanged();
+    } finally {
+      actionRunning('install', false);
+    }
   }
 
   function fillFromProposal(output: Readonly<Record<string, unknown>>): ProposalNotice {
@@ -248,38 +267,27 @@ export function PluginCard({
   );
 
   return (
-    <CardShell
-      titleId={titleId}
-      title={plugin.title}
-      description={plugin.description}
-      standing={standing}
-      badges={
-        plugin.source === 'legacy' ? (
-          <Badge variant="outline" className="font-normal text-muted-foreground">
-            {t('integrations.plugin.legacyBadge')}
-          </Badge>
-        ) : null
-      }
-      headerEnd={
-        <>
-          <label htmlFor={`${uid}-enabled`} className="text-sm font-medium">
-            {t('integrations.plugin.enable')}<span className="sr-only"> {plugin.title}</span>
-          </label>
-          {switchReason !== null ? (
-            <Hint content={switchReason}>
-              <span className="inline-flex">{switchNode}</span>
-            </Hint>
-          ) : (
-            switchNode
-          )}
-        </>
-      }
-      notices={notices}
-      dataAttr={{ 'data-plugin': plugin.name }}
-      open={open}
-      onOpenChange={(next) => onOpenChange(plugin.name, next)}
-      lockedReason={lockedReason}
-    >
+    <Dialog open={open} onOpenChange={(next) => { if (next || lockedReason === null) onOpenChange(plugin.name, next); }}>
+      <DialogContent className="max-w-3xl gap-0 p-0" data-plugin={plugin.name}>
+        <DialogHeader className="border-b px-5 py-4 pr-12">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 space-y-1">
+              <DialogTitle id={titleId}>{plugin.title}</DialogTitle>
+              <DialogDescription>{plugin.description}</DialogDescription>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Badge variant={standing.variant} className={standing.className}>{standing.label}</Badge>
+              {plugin.source === 'legacy' ? <Badge variant="outline" className="font-normal text-muted-foreground">{t('integrations.plugin.legacyBadge')}</Badge> : null}
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-3 pt-2">
+            <label htmlFor={`${uid}-enabled`} className="text-sm font-medium">{t('integrations.plugin.enable')}{' '}<span className="sr-only">{plugin.title}</span></label>
+            {switchReason !== null ? <Hint content={switchReason}><span className="inline-flex">{switchNode}</span></Hint> : switchNode}
+          </div>
+        </DialogHeader>
+        {notices}
+        {lockedReason !== null ? <p role="status" className="px-5 pb-3 text-xs text-muted-foreground">{t('integrations.plugin.closeBlocked')}</p> : null}
+        <DialogBody className="space-y-0">
       <div className="space-y-3 border-t px-5 py-4">
         <p id={`${uid}-commit`} className="flex items-start gap-2 text-xs text-muted-foreground">
           <GitBranch className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
@@ -332,6 +340,17 @@ export function PluginCard({
             </AlertDescription>
           </Alert>
         ) : null}
+
+        {!plugin.ready && plugin.install != null ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/30 p-3">
+            <p className="text-sm text-muted-foreground">{plugin.install.help}</p>
+            <div className="space-y-1 text-right">
+              <Button size="sm" disabled={busy || installGate.withheld} onClick={() => void install()}>{installing ? t('integrations.plugin.installing') : plugin.install.label || t('integrations.plugin.install')}</Button>
+              {installGate.withheld ? <p className="text-xs text-muted-foreground">{t('integrations.common.withheld', { reason: installGate.reason })}</p> : null}
+            </div>
+          </div>
+        ) : null}
+        {installer.state.phase === 'done' && !installer.state.result.ok ? <Problem problem={installer.state.result} /> : null}
 
         {plugin.status !== null ? (
           <div className="space-y-2">
@@ -454,6 +473,27 @@ export function PluginCard({
           {t('integrations.plugin.hooks', { hooks: plugin.hooks.join(', ') })}
         </p>
       ) : null}
-    </CardShell>
+      {(plugin.compatibility ?? []).length > 0 ? (
+        <section className="border-t px-5 py-4">
+          <h4 className="text-sm font-medium">{t('integrations.plugin.compatibility')}</h4>
+          <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
+            {(plugin.compatibility ?? []).map((entry) => <li key={`${entry.provider}-${entry.mode}`}><span className="font-medium text-foreground">{entry.provider}</span> · {entry.mode} — {entry.note}</li>)}
+          </ul>
+        </section>
+      ) : null}
+      {(plugin.links ?? []).length > 0 || plugin.homepage !== null ? (
+        <section className="border-t px-5 py-4">
+          <h4 className="text-sm font-medium">{t('integrations.plugin.links')}</h4>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {[...(plugin.links ?? []), ...(plugin.homepage === null || (plugin.links ?? []).some((link) => link.url === plugin.homepage) ? [] : [{ kind: 'documentation' as const, label: plugin.homepage, url: plugin.homepage }])].map((link) => (
+              <li key={`${link.kind}-${link.url}`}><Button type="button" variant="outline" size="sm" disabled={opener.state.phase === 'pending'} onClick={() => void opener.run(link.url)}><ExternalLink className="size-3" aria-hidden="true" />{link.label}</Button></li>
+            ))}
+          </ul>
+          {opener.state.phase === 'done' && !opener.state.result.ok ? <div className="mt-2"><Problem problem={opener.state.result} /></div> : null}
+        </section>
+      ) : null}
+        </DialogBody>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -62,6 +62,26 @@ test("a PreToolUse refusal (exit 2) blocks the tool by throwing the reason", asy
   )
 })
 
+test("a successful RTK-style hook response updates only the Bash command", async () => {
+  const dir = makeProject()
+  control(dir, "pre-tool-use", { out: '{"hookSpecificOutput":{"updatedInput":{"command":"echo compact"}}}' })
+  const { plugin } = await load(dir)
+  const output = { args: { command: "cat huge.log", keep: "value" } }
+  await plugin["tool.execute.before"]({ tool: "bash", sessionID: "s1", callID: "c1" }, output)
+  assert.deepEqual(output.args, { command: "echo compact", keep: "value" })
+})
+
+test("malformed or unrelated successful hook output leaves Bash arguments alone", async () => {
+  for (const out of ["not json", '{"hookSpecificOutput":{"updatedInput":{"path":"nope"}}}']) {
+    const dir = makeProject()
+    control(dir, "pre-tool-use", { out })
+    const { plugin } = await load(dir)
+    const output = { args: { command: "ls", keep: "value" } }
+    await plugin["tool.execute.before"]({ tool: "bash", sessionID: "s1", callID: "c1" }, output)
+    assert.deepEqual(output.args, { command: "ls", keep: "value" })
+  }
+})
+
 // The timer a hook run is given is the only place its budget shows; the stub exits at once, so no test waits for it.
 const timersOf = async (run) => {
   const delays = []

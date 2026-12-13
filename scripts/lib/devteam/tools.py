@@ -135,10 +135,26 @@ def find_existing(tool):
     return None
 
 
+def find_managed(tool):
+    """Pinned launcher under devteam's managed bin directory, never an arbitrary PATH copy."""
+    record = tools_home() / tool["name"] / ".devteam-pinned"
+    try:
+        receipt = json.loads(record.read_text(encoding="utf-8"))
+        if receipt.get("version") != tool["version"]:
+            return None
+    except OSError:
+        return None
+    for name in (tool["binary"],) + ALIASES.get(tool["name"], ()):
+        for candidate in (bin_dir() / _exe(name), bin_dir() / (name + ".cmd")):
+            if candidate.is_file() and receipt.get("launchers", {}).get(candidate.name) == hashlib.sha256(candidate.read_bytes()).hexdigest():
+                return str(candidate)
+    return None
+
+
 def _select(names):
     pins = load_pins()
     if not names:
-        return pins
+        return [tool for tool in pins if not tool.get("optional", False)]
     known = {tool["name"]: tool for tool in pins}
     unknown = [name for name in names if name not in known]
     if unknown:
@@ -366,6 +382,121 @@ def _install_bundle(tool, asset):
     return _entry(tool, INSTALLED, method="download", path=str(_link_into_bin(tool, final / asset["entry"])))
 
 
+def _node_version(executable):
+    try:
+        raw = subprocess.run([executable, "--version"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             universal_newlines=True, timeout=20).stdout.strip().lstrip("v").split(".")
+        return tuple(int(part) for part in raw[:3])
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def find_node(minimum):
+    for candidate in (shutil.which("node"),):
+        if candidate and (_node_version(candidate) or (0, 0, 0)) >= tuple(minimum):
+            try:
+                probe = subprocess.run([candidate, "-e", "require('node:sqlite')"], stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, timeout=20)
+                if probe.returncode == 0:
+                    return candidate
+            except (OSError, subprocess.SubprocessError):
+                pass
+    return None
+
+
+def _install_node_bundle(tool, asset, node):
+    data = _download(asset["url"])
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != asset["sha256"].lower():
+        return _entry(tool, FAILED, method="download", reason="sha256 mismatch — nothing installed")
+    home = tools_home() / tool["name"]
+    final = home / tool["version"]
+    staging = home / ".staging-{}".format(os.getpid())
+    if staging.exists():
+        _move_aside(staging)
+    try:
+        _extract_bundle(data, asset["format"], staging)
+        entry = staging / asset["entry"]
+        if not entry.is_file():
+            raise ValueError("{} is not in the bundle".format(asset["entry"]))
+        package = staging / "package.json"
+        if not package.is_file():
+            raise ValueError("node bundle has no package.json")
+        package_data = json.loads(package.read_text(encoding="utf-8"))
+        if package_data.get("name") != tool["name"] or package_data.get("version") != tool["version"]:
+            raise ValueError("node bundle package identity does not match its pin")
+        sums = staging / "SHA256SUMS"
+        if not sums.is_file():
+            raise ValueError("node bundle has no SHA256SUMS")
+        package_root = staging.resolve()
+        for line in sums.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            expected, rel = line.split("  ", 1)
+            if len(expected) != 64 or any(char not in "0123456789abcdef" for char in expected.lower()):
+                raise ValueError("invalid SHA256SUMS entry")
+            target = (package_root / rel).resolve()
+            if package_root not in target.parents or not target.is_file() or target.is_symlink():
+                raise ValueError("unsafe SHA256SUMS entry")
+            if hashlib.sha256(target.read_bytes()).hexdigest() != expected.lower():
+                raise ValueError("SHA256SUMS mismatch for {}".format(rel))
+        if any(path.is_symlink() for path in staging.rglob("*")):
+            raise ValueError("node bundle contains a symbolic link")
+    except (ValueError, tarfile.TarError, zipfile.BadZipFile) as exc:
+        shutil.rmtree(str(staging), ignore_errors=True)
+        return _entry(tool, FAILED, method="download", reason="{} — nothing linked".format(exc))
+    launcher_specs = [(tool["binary"], asset["entry"])] + list(asset.get("launchers", {}).items())
+    launcher_dir = bin_dir()
+    prepared, previous, published = [], [], []
+    final_backup = None
+    promoted = False
+    try:
+        for name, entry_path in launcher_specs:
+            target = final / entry_path
+            launcher = launcher_dir / (name + (".cmd" if host_os() == "windows" else ""))
+            temporary = launcher.with_name(".{}.new-{}".format(launcher.name, os.getpid()))
+            if host_os() == "windows":
+                _write_executable(temporary, '@"{}" "{}" %*\r\n'.format(node, target).encode("utf-8"))
+            else:
+                _write_executable(temporary, '#!/usr/bin/env sh\nexec "{}" "{}" "$@"\n'.format(node, target).encode("utf-8"))
+            prepared.append((launcher, temporary))
+        if final.exists():
+            final_backup = final.with_name(".{}.previous-{}".format(final.name, os.getpid()))
+            os.replace(str(final), str(final_backup))
+        os.replace(str(staging), str(final))
+        promoted = True
+        for launcher, temporary in prepared:
+            backup = launcher.with_name(".{}.previous-{}".format(launcher.name, os.getpid()))
+            if os.path.lexists(str(launcher)):
+                os.replace(str(launcher), str(backup))
+                previous.append((launcher, backup))
+            os.replace(str(temporary), str(launcher))
+            published.append(launcher)
+        path = prepared[0][0]
+    except (OSError, ValueError):
+        for launcher, temporary in prepared:
+            if os.path.lexists(str(temporary)):
+                os.unlink(str(temporary))
+        for launcher in published:
+            if os.path.lexists(str(launcher)):
+                os.unlink(str(launcher))
+        for launcher, backup in previous:
+            if os.path.lexists(str(backup)):
+                os.replace(str(backup), str(launcher))
+        if promoted and final.exists():
+            _move_aside(final)
+        if final_backup and final_backup.exists():
+            os.replace(str(final_backup), str(final))
+        shutil.rmtree(str(staging), ignore_errors=True)
+        raise
+    for _, backup in previous:
+        if os.path.lexists(str(backup)):
+            os.unlink(str(backup))
+    if final_backup and final_backup.exists():
+        shutil.rmtree(str(final_backup), ignore_errors=True)
+    return _entry(tool, INSTALLED, method="download", path=str(path))
+
+
 # ── python tools ─────────────────────────────────────────────────────────────
 
 
@@ -478,8 +609,8 @@ def _brew_usable(tool):
 # ── install ──────────────────────────────────────────────────────────────────
 
 
-def _install_one(tool, done):
-    found = find_existing(tool)
+def _install_one(tool, done, managed_only=False):
+    found = find_managed(tool) if managed_only else find_existing(tool)
     if found:
         return _entry(tool, PRESENT, path=found)
     # A requirement installed earlier in this run, or already on the machine when it was not selected.
@@ -501,6 +632,15 @@ def _install_one(tool, done):
         if _brew_usable(tool):
             return _install_brew(tool)
         return _entry(tool, SKIPPED, reason="no pinned build for {}".format(host_platform() or "this CPU"))
+
+    if tool["kind"] == "node-bundle":
+        node = find_node(tool["node_min"])
+        if not node:
+            return _entry(tool, SKIPPED, reason="needs Node {}.{}+ with node:sqlite".format(*tool["node_min"][:2]))
+        asset = tool["assets"].get("any")
+        if not asset:
+            return _entry(tool, FAILED, reason="node bundle has no pinned archive")
+        return _install_node_bundle(tool, asset, node)
 
     interpreter = find_python(tool["python_min"])
     if interpreter:
@@ -538,7 +678,7 @@ def format_entry(entry):
     return "  {:<18} — {:<48} {}".format(label, entry["purpose"], status)
 
 
-def install(names=None, progress=None):
+def install(names=None, progress=None, managed_only=False):
     """Install every missing pinned tool (or only ``names``); never raises for a tool that fails.
 
     ``progress`` is called with each finished entry, so a caller can show the list as
@@ -571,7 +711,18 @@ def install(names=None, progress=None):
         done = {}
         for tool in selected:
             try:
-                entry = _install_one(tool, done)
+                entry = _install_one(tool, done, managed_only=managed_only)
+                if entry["status"] == INSTALLED:
+                    record = tools_home() / tool["name"] / ".devteam-pinned"
+                    record.parent.mkdir(parents=True, exist_ok=True)
+                    launchers = [tool["binary"]]
+                    if tool["kind"] == "node-bundle":
+                        launchers += list(tool["assets"]["any"].get("launchers", {}))
+                    receipt = {"version": tool["version"], "launchers": {}}
+                    for name in launchers:
+                        candidate = bin_dir() / (name + (".cmd" if host_os() == "windows" else ""))
+                        receipt["launchers"][candidate.name] = hashlib.sha256(candidate.read_bytes()).hexdigest()
+                    _write_executable(record, (json.dumps(receipt, sort_keys=True) + "\n").encode("utf-8"))
             except Exception as exc:  # noqa: BLE001 - one tool never stops the others, nor the caller
                 entry = _failure(tool, exc)
             done[tool["name"]] = entry["status"]

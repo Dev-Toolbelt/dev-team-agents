@@ -102,6 +102,7 @@ import type {
   PluginConfigWrite,
   InvalidPlugin,
   PluginList,
+  PluginInstallReport,
   PluginRequirement,
   PluginRunResult,
   PluginStatus,
@@ -260,6 +261,7 @@ export const GATED_COMMANDS: readonly (readonly string[])[] = Object.freeze([
   ['prefs', 'unset'],
   // ADR-0019. `plugin run` is listed here although only some actions write: the framework
   // cannot know which, and the app has no way to tell the gate a script is harmless.
+  ['plugin', 'install'],
   ['plugin', 'enable'],
   ['plugin', 'disable'],
   ['plugin', 'config', 'set'],
@@ -424,6 +426,7 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   // is one `main/ipc.ts` resolved from a `project_id`. `--force` (enable anyway) is
   // deliberately absent: the UI has no way to say "I know a requirement is missing".
   'plugin list': { operands: 0, flags: { '--path': 'value' } },
+  'plugin install': { operands: 1, flags: { '--path': 'value' } },
   'plugin enable': { operands: 1, flags: { '--path': 'value' } },
   'plugin disable': { operands: 1, flags: { '--path': 'value' } },
   'plugin config set': { operands: 3, flags: { '--path': 'value' } },
@@ -1296,6 +1299,12 @@ export function pluginDisable(context: CliContext, path: string, name: string): 
   return run(context, ['plugin', 'disable', name, '--path', path], asPluginToggle);
 }
 
+export function pluginInstall(context: CliContext, path: string, name: string): Promise<OperationResult<PluginInstallReport>> {
+  const problem = pluginNameProblem(name);
+  if (problem !== null) return Promise.resolve(refusedPlugin('plugin install', problem));
+  return run({ ...context, timeoutMs: PLUGIN_ENABLE_TIMEOUT_MS }, ['plugin', 'install', name, '--path', path], asPluginInstall);
+}
+
 /** `value` is already the CLI's spelling — see `serializePluginValue`. */
 export function pluginConfigSet(
   context: CliContext,
@@ -1438,6 +1447,34 @@ function asPluginStatus(raw: unknown): PluginStatus | null {
   return { summary: raw['summary'], facts };
 }
 
+function asPluginCatalogMetadata(raw: Record<string, unknown>): Pick<PluginView, 'category' | 'tags' | 'links' | 'compatibility' | 'install'> {
+  const category = isRecord(raw['category']) && typeof raw['category']['id'] === 'string' && typeof raw['category']['label'] === 'string'
+    ? { id: raw['category']['id'], label: raw['category']['label'] }
+    : null;
+  const tags = asStringArray(raw['tags']);
+  const links: NonNullable<PluginView['links']> = Array.isArray(raw['links'])
+    ? raw['links'].flatMap((link) => {
+        if (!isRecord(link) || typeof link['label'] !== 'string' || typeof link['url'] !== 'string') return [];
+        const kind = link['kind'];
+        if (kind !== 'repository' && kind !== 'documentation' && kind !== 'reference') return [];
+        return [{ kind, label: link['label'], url: link['url'] }];
+      })
+    : [];
+  const compatibility: NonNullable<PluginView['compatibility']> = Array.isArray(raw['compatibility'])
+    ? raw['compatibility'].flatMap((entry) => {
+        if (!isRecord(entry) || typeof entry['note'] !== 'string') return [];
+        const provider = entry['provider'];
+        const mode = entry['mode'];
+        if ((provider !== 'claude' && provider !== 'codex' && provider !== 'opencode') || (mode !== 'native' && mode !== 'mcp' && mode !== 'instructions')) return [];
+        return [{ provider, mode, note: entry['note'] }];
+      })
+    : [];
+  const install = isRecord(raw['install']) && typeof raw['install']['tool'] === 'string' && typeof raw['install']['label'] === 'string' && typeof raw['install']['help'] === 'string'
+    ? { tool: raw['install']['tool'], label: raw['install']['label'], help: raw['install']['help'] }
+    : null;
+  return { category, tags, links, compatibility, install };
+}
+
 /** One `PluginView`: `plugin show`, and each entry of `plugin list`'s `plugins`. */
 export function asPluginView(raw: unknown): PluginView | string {
   if (!isRecord(raw)) return 'a plugin entry is not an object';
@@ -1480,6 +1517,7 @@ export function asPluginView(raw: unknown): PluginView | string {
     title: typeof raw['title'] === 'string' ? raw['title'] : name,
     description: typeof raw['description'] === 'string' ? raw['description'] : '',
     homepage: asNullableString(raw['homepage']),
+    ...asPluginCatalogMetadata(raw),
     enabled: raw['enabled'] as boolean,
     source: typeof raw['source'] === 'string' ? raw['source'] : 'none',
     settings_file: typeof raw['settings_file'] === 'string' ? raw['settings_file'] : `.dev-team-agents/plugin-settings/${name}.json`,
@@ -1527,6 +1565,13 @@ export function asPluginToggle(body: Record<string, unknown>): PluginToggleRepor
   if (typeof plugin === 'string') return `\`plugin\`: ${plugin}`;
   if (typeof body['changed'] !== 'boolean') return 'no boolean `changed`';
   return { plugin, changed: body['changed'], seeded: body['seeded'] === true };
+}
+
+export function asPluginInstall(body: Record<string, unknown>): PluginInstallReport | string {
+  const plugin = asPluginView(body['plugin']);
+  if (typeof plugin === 'string') return `\`plugin\`: ${plugin}`;
+  if (!isRecord(body['installation'])) return 'no installation object';
+  return { plugin, installation: { ...body['installation'] } };
 }
 
 /** `plugin config set --json` and `plugin config unset --json`. */

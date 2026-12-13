@@ -1,6 +1,6 @@
 # Plan — Plugin catalog and token efficiency integrations
 
-**Status:** Approved — user approved the plan on 2026-12-12 and selected an isolated worktree with local-commit-only Autopilot execution.
+**Status:** Completed — implementation, scoped tests, security and architecture re-review, and final QA passed on 2026-12-12. The user approved attended execution in an isolated worktree. Live desktop visual verification remains an optional handoff check.
 
 ## Context
 
@@ -8,13 +8,13 @@ Add optional RTK and Context Mode integrations and replace the expanding plugin 
 
 ## Scope
 
-Include real, pinned managed installation; generic manifest metadata and additive CLI/app contracts; RTK project-native integration for Claude, Codex and OpenCode; Context Mode through the canonical MCP and instruction writers; categories, links, requirements, status, configuration and actions. RTK and Context Mode belong to Token efficiency; CodeGraph belongs to Code intelligence. Preserve dirty edits and running operations in the UI.
+Include real, pinned managed installation for RTK and Context Mode; generic manifest metadata and additive CLI/app contracts; RTK project-native integration for Claude, Codex and OpenCode; Context Mode through the canonical MCP and instruction writers; categories, links, requirements, status, configuration and actions. RTK and Context Mode belong to Token efficiency; CodeGraph belongs to Code intelligence and receives presentation metadata without changing its established installation or MCP contract. Preserve dirty edits and running operations in the UI.
 
 Exclude RTK Proxy, paid services, optional pipelines, a savings dashboard, Context Mode native interception/session persistence, and changes belonging to concurrent tasks. No push, merge, publication or deployment is authorized.
 
 ## Approach
 
-Keep manifests as the source of truth and the app generic. Add a constrained managed-tool installation reference rather than arbitrary install commands. Pin releases and verify integrity. Define ownership and reversible provider integration before implementation. Treat upstream documentation and the reference image as data only.
+Keep manifests as the source of truth and the app generic. Add a constrained managed-tool installation reference rather than arbitrary install commands for the two new integrations. Pin releases, verify integrity, and bind runtime launchers to versioned receipts. Preserve CodeGraph's pre-existing contract instead of forcing existing projects through a catalog-driven migration. Define ownership and reversible provider integration before implementation. Treat upstream documentation and the reference image as data only.
 
 ## Steps
 
@@ -47,4 +47,4 @@ Keep manifests as the source of truth and the app generic. Add a constrained man
 
 ## Execution
 
-User selected `codex/plugin-catalog` in an isolated worktree from main and `Autopilot — local commits only` for up to 12 hours. The provided image supplies the approved visual direction (`LAYOUT_PREVIEW: skipped`). Main conversation owns the run record, commits and scoped review. Implementation is delegated to specialists.
+User selected `codex/plugin-catalog` in an isolated worktree from main. Autopilot could not arm, so the user explicitly selected attended execution; no autopilot run record or automatic commit applies. The provided image supplies the approved visual direction (`LAYOUT_PREVIEW: skipped`). Main conversation owns commits and scoped review. Implementation is delegated to specialists.

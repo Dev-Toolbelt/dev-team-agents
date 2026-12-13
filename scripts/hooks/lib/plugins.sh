@@ -81,6 +81,14 @@ devteam_plugin_export_env() {
     export DEVTEAM_PLUGIN_DIR="$plugin_dir"
     export DEVTEAM_PLUGIN_SETTINGS="$settings"
     export DEVTEAM_STATE_DIR="$_DEVTEAM_PLUGIN_STATE_DIR"
+    if [ "${OS:-}" = "Windows_NT" ]; then
+        export DEVTEAM_TOOLS_BIN="${DEVTEAM_BIN_DIR:-${LOCALAPPDATA:-$HOME/AppData/Local}/Programs/devteam/bin}"
+        export DEVTEAM_TOOLS_HOME="${DEVTEAM_TOOLS_HOME:-${LOCALAPPDATA:-$HOME/AppData/Local}/devteam/tools}"
+    else
+        export DEVTEAM_TOOLS_BIN="${DEVTEAM_BIN_DIR:-$HOME/.local/bin}"
+        export DEVTEAM_TOOLS_HOME="${DEVTEAM_TOOLS_HOME:-${DEVTEAM_CLI_HOME:-$HOME/.local/share/devteam}/tools}"
+    fi
+    export PATH="$DEVTEAM_TOOLS_BIN:$PATH"
 }
 
 # Manifest defaults merged with the settings file's config, as compact JSON.
