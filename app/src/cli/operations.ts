@@ -447,7 +447,7 @@ export const COMMAND_SHAPES: Readonly<Record<string, CommandShape>> = Object.fre
   'plugin global disable': { operands: 1, flags: {} },
   'plugin global config set': { operands: 3, flags: {} },
   'plugin global config unset': { operands: 2, flags: {} },
-  'plugin install': { operands: 1, flags: { '--path': 'value' } },
+  'plugin install': { operands: 1, flags: { '--requirement': 'value', '--path': 'value' } },
   'plugin enable': { operands: 1, flags: { '--path': 'value' } },
   'plugin disable': { operands: 1, flags: { '--path': 'value' } },
   'plugin config set': { operands: 3, flags: { '--path': 'value' } },
@@ -1406,10 +1406,13 @@ export function pluginDisable(context: CliContext, path: string, name: string): 
   return run(context, ['plugin', 'disable', name, '--path', path], asPluginToggle);
 }
 
-export function pluginInstall(context: CliContext, path: string, name: string): Promise<OperationResult<PluginInstallReport>> {
+export function pluginInstall(context: CliContext, path: string, name: string, requirement?: string): Promise<OperationResult<PluginInstallReport>> {
   const problem = pluginNameProblem(name);
   if (problem !== null) return Promise.resolve(refusedPlugin('plugin install', problem));
-  return run({ ...context, timeoutMs: PLUGIN_ENABLE_TIMEOUT_MS }, ['plugin', 'install', name, '--path', path], asPluginInstall);
+  const args = ['plugin', 'install', name];
+  if (requirement !== undefined) args.push('--requirement', requirement);
+  args.push('--path', path);
+  return run({ ...context, timeoutMs: PLUGIN_ENABLE_TIMEOUT_MS }, args, asPluginInstall);
 }
 
 /** `value` is already the CLI's spelling — see `serializePluginValue`. */
@@ -1616,6 +1619,7 @@ export function asPluginView(raw: unknown): PluginView | string {
         // direction, since it only ever withholds a switch.
         found: entry['found'] === true,
         install_hint: asNullableString(entry['install_hint']),
+        managed_tool: asNullableString(entry['managed_tool']),
       });
     }
   }
@@ -1679,7 +1683,9 @@ export function asPluginInstall(body: Record<string, unknown>): PluginInstallRep
   const plugin = asPluginView(body['plugin']);
   if (typeof plugin === 'string') return `\`plugin\`: ${plugin}`;
   if (!isRecord(body['installation'])) return 'no installation object';
-  return { plugin, installation: { ...body['installation'] } };
+  const installation = asToolsReport(body['installation']);
+  if (typeof installation === 'string') return `\`installation\`: ${installation}`;
+  return { plugin, installation };
 }
 
 /** `plugin config set --json` and `plugin config unset --json`. */

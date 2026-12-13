@@ -56,8 +56,12 @@ function pluginView(enabled) {
     enabled,
     source: enabled ? 'settings' : 'none',
     settings_file: '.dev-team-agents/plugin-settings/demo.json',
-    requirements: [{ binary: 'demo-bin', found: true, install_hint: '/devteam:install demo' }],
-    ready: true,
+    requirements: [
+      { binary: 'demo-bin', found: true, install_hint: '/devteam:install demo', managed_tool: 'demo-tool' },
+      { binary: 'external-bin', found: false, install_hint: 'Install externally.' },
+    ],
+    install: { tool: 'demo-tool', label: 'Install Demo', help: 'Install the demo tool.' },
+    ready: false,
     configured: false,
     config_fields: [
       { key: 'paths', type: 'string_list', label: 'Paths', required: true, default: [] },
@@ -395,7 +399,7 @@ switch (command) {
       const view = { ...pluginView(action === 'enable'), scope: 'global', install: { tool: 'demo', label: 'Install', help: 'Pinned tool' } };
       const reconciliation = { applied: [], unsupported: [{ project_id: 'old', path: '/old', reason: 'Sync required' }], failed: [] };
       if (action === 'list') emit({ ok: true, scope: 'global', plugins: [view], invalid: [], legacy_project_settings: 0 });
-      else if (action === 'install') emit({ ok: true, plugin: view, installation: { installed: true } });
+      else if (action === 'install') emit({ ok: true, plugin: view, installation: { bin_dir: '/home/u/.local/bin', platform: 'linux-x86_64', skipped_all: null, on_path: true, tools: [{ name: 'demo', version: '1.0.0', purpose: 'Demo', status: 'installed', method: 'download', path: '/home/u/.local/bin/demo', reason: null }] } });
       else if (action === 'config') emit({ ok: true, plugin: view, key: args[5], reconciliation });
       else emit({ ok: true, plugin: view, changed: true, reconciliation });
       process.exit(0);
@@ -407,6 +411,20 @@ switch (command) {
     }
     if (verb === 'enable' || verb === 'disable') {
       emit({ ok: true, plugin: pluginView(verb === 'enable'), changed: true, seeded: false });
+      process.exit(0);
+    }
+    if (verb === 'install') {
+      emit({
+        ok: true,
+        plugin: pluginView(false),
+        installation: {
+          bin_dir: '/home/u/.local/bin',
+          platform: 'linux-x86_64',
+          skipped_all: null,
+          on_path: true,
+          tools: [{ name: 'demo-tool', version: '1.0.0', purpose: 'Demo', status: 'installed', method: 'download', path: '/home/u/.local/bin/demo-bin', reason: null }],
+        },
+      });
       process.exit(0);
     }
     if (verb === 'config') {

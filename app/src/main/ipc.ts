@@ -1412,14 +1412,19 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     return { ok: true, outcome: 'success', data: {}, command: 'devteam plugin link', durationMs: 0 };
   });
 
-  handle(CHANNELS.installPlugin, async (_event, projectId: unknown, name: unknown): Promise<OperationResult<PluginInstallReport>> => {
-    if (typeof projectId !== 'string' || typeof name !== 'string' || !PLUGIN_NAME.test(name)) return refusedBadArgument('plugin install');
+  handle(CHANNELS.installPlugin, async (_event, projectId: unknown, name: unknown, requirement: unknown): Promise<OperationResult<PluginInstallReport>> => {
+    if (typeof projectId !== 'string' || typeof name !== 'string' || !PLUGIN_NAME.test(name) || (requirement !== undefined && typeof requirement !== 'string')) return refusedBadArgument('plugin install');
     const resolved = await resolveProject(projectId);
     if (!('path' in resolved)) return resolved;
     const gated = await gatedContext('plugin install');
     if (!gated.ready) return gated.problem;
     const found = await findPlugin(gated.ctx, resolved.path, name, 'plugin install');
     if (!('plugin' in found)) return found;
+    if (typeof requirement === 'string') {
+      const declared = found.plugin.requirements.find((entry) => entry.binary === requirement);
+      if (declared === undefined || declared.managed_tool === null || declared.managed_tool === undefined) return refusedRequest('plugin install', 'this requirement has no managed installer');
+      return pluginInstall(gated.ctx, resolved.path, name, requirement);
+    }
     if (found.plugin.install === null || found.plugin.install === undefined) return refusedRequest('plugin install', 'this plugin has no managed installer');
     return pluginInstall(gated.ctx, resolved.path, name);
   });

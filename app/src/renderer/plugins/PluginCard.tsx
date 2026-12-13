@@ -11,7 +11,9 @@ import type {
   EnvironmentReport,
   PluginConfigUpdateReport,
   PluginReconciliation,
+  PluginRequirement,
   PluginView,
+  ToolsReport,
   ProjectRecord,
 } from '../../shared/api.js';
 import { createTranslator, type Translate } from '../../shared/i18n/index.js';
@@ -92,6 +94,7 @@ export function PluginCard({
   const [awaiting, setAwaiting] = useState<{ written: ReadonlySet<string>; snapshot: Drafts; before: PluginView; version: number } | null>(null);
   const [saved, setSaved] = useState<PluginConfigUpdateReport | null>(null);
   const [toggleNote, setToggleNote] = useState<'seeded' | 'on' | 'off' | null>(null);
+  const [installNotice, setInstallNotice] = useState<RequirementInstallResult | null>(null);
   // The write landed but the list that would confirm it did not arrive: the drafts stay, as
   // the values that were written, until a list that actually arrives replaces them.
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -108,8 +111,20 @@ export function PluginCard({
   );
   useEffect(() => () => onRunningChange(plugin.name, 0), [plugin.name, onRunningChange]);
 
+  useEffect(() => {
+    if (installNotice === null || installNotice.ok) return;
+    if (plugin.requirements.some((requirement) => requirement.binary === installNotice.binary && requirement.found)) {
+      setInstallNotice(null);
+    }
+  }, [installNotice, plugin.requirements]);
+
   const toggler = useAction((enabled: boolean) => scope === 'global' ? window.devteam.setGlobalPluginEnabled!(plugin.name, enabled) : window.devteam.setPluginEnabled(projectId!, plugin.name, enabled));
-  const installer = useAction(() => scope === 'global' ? window.devteam.installGlobalPlugin!(plugin.name) : window.devteam.installPlugin!(projectId!, plugin.name));
+  const installer = useAction((requirement?: string) => {
+    if (scope === 'global') return window.devteam.installGlobalPlugin!(plugin.name);
+    return requirement === undefined
+      ? window.devteam.installPlugin!(projectId!, plugin.name)
+      : window.devteam.installPlugin!(projectId!, plugin.name, requirement);
+  });
   const opener = useAction((url: string) => scope === 'global' ? window.devteam.openGlobalPluginLink!(plugin.name, url) : window.devteam.openPluginLink!(projectId!, plugin.name, url));
   const saver = useAction((changes: Parameters<typeof window.devteam.updatePluginConfig>[2]) =>
     scope === 'global' ? window.devteam.updateGlobalPluginConfig!(plugin.name, changes) : window.devteam.updatePluginConfig(projectId!, plugin.name, changes),
@@ -184,10 +199,14 @@ export function PluginCard({
           { title: plugin.title },
         );
   const missing = plugin.requirements.filter((requirement) => !requirement.found);
+  const hasManagedTool = (requirement: PluginRequirement) => requirement.managed_tool !== null && requirement.managed_tool !== undefined;
+  // A per-requirement repair runs `plugin install --requirement` in the project; global plugins install through their own declared tool only.
+  const requirementRepairable = (requirement: PluginRequirement) => scope === 'project' && hasManagedTool(requirement) && requirement.managed_tool !== plugin.install?.tool;
+  const managedRepairAvailable = scope === 'project' && missing.some(hasManagedTool);
   const lastSave = saver.state.phase === 'done' ? saver.state.result : null;
   const lastToggle = toggler.state.phase === 'done' ? toggler.state.result : null;
   const lastInstall = installer.state.phase === 'done' ? installer.state.result : null;
-  const installResult = verifyingInstall ? 'verifying' : plugin.ready && plugin.install != null && lastInstall?.ok !== false ? 'installed' : lastInstall?.ok !== true ? null : reloadFailed ? 'recheckFailed' : 'notReady';
+  const installResult = verifyingInstall ? 'verifying' : plugin.ready && (plugin.install != null || lastInstall?.ok === true) && lastInstall?.ok !== false ? 'installed' : lastInstall?.ok !== true ? null : reloadFailed ? 'recheckFailed' : 'notReady';
   const incomplete = reconciliation !== null && (reconciliation.unsupported.length > 0 || reconciliation.failed.length > 0);
   useEffect(() => { actionRunning('install-verification', verifyingInstall); return () => actionRunning('install-verification', false); }, [verifyingInstall, actionRunning]);
 
@@ -216,14 +235,36 @@ export function PluginCard({
     onChanged();
   }
 
-  async function install() {
-    if (busy || installGate.withheld || plugin.install == null) return;
-    actionRunning('install', true);
+  async function install(requirement?: PluginRequirement) {
+    const installSpec = plugin.install;
+    if (busy || installGate.withheld) return;
+    let target: PluginRequirement;
+    if (requirement !== undefined) {
+      target = requirement;
+    } else {
+      if (installSpec == null) return;
+      target = plugin.requirements.find((entry) => entry.managed_tool === installSpec.tool)
+        ?? { binary: installSpec.tool, found: false, install_hint: null, managed_tool: installSpec.tool };
+    }
+    setInstallNotice(null);
+    actionRunning(`install-${requirement?.binary ?? 'plugin'}`, true);
     try {
-      const result = await installer.run();
-      if (result.ok) { setInstallVersion(listVersion); onChanged(); }
+      const result = requirement === undefined ? await installer.run() : await installer.run(requirement.binary);
+      if (result.ok) {
+        setInstallVersion(listVersion);
+        const outcome = installationResult(result.data.installation, target, t('integrations.plugin.installResultUnknown'));
+        const refreshed = result.data.plugin.requirements.find(
+          (entry) => entry.binary === target.binary || entry.managed_tool === target.managed_tool,
+        );
+        setInstallNotice(
+          outcome.ok && refreshed?.found === true
+            ? outcome
+            : { ok: false, binary: target.binary, reason: outcome.ok ? t('integrations.plugin.installResultStillMissing') : outcome.reason },
+        );
+      }
+      onChanged();
     } finally {
-      actionRunning('install', false);
+      actionRunning(`install-${requirement?.binary ?? 'plugin'}`, false);
     }
   }
 
@@ -385,7 +426,14 @@ export function PluginCard({
                       text={t('integrations.plugin.requirementMissing')}
                       slots={{ binary: <code className="font-mono">{requirement.binary}</code> }}
                     />
-                    {requirement.install_hint !== null ? (
+                    {requirementRepairable(requirement) ? (
+                      <div className="mt-2 space-y-1">
+                        <Button size="sm" disabled={busy || installGate.withheld} onClick={() => void install(requirement)}>
+                          {installing ? t('integrations.plugin.installing') : t('integrations.plugin.installRequirement', { binary: requirement.binary })}
+                        </Button>
+                        {installGate.withheld ? <p className="text-xs text-muted-foreground">{t('integrations.common.withheld', { reason: installGate.reason })}</p> : null}
+                      </div>
+                    ) : requirement.install_hint !== null && (!hasManagedTool(requirement) || (scope === 'global' && requirement.managed_tool !== plugin.install?.tool)) ? (
                       <>
                         {' '}
                         <Slot
@@ -411,6 +459,13 @@ export function PluginCard({
           </div>
         ) : null}
         {lastInstall !== null && !lastInstall.ok ? <Problem problem={lastInstall} /> : null}
+        {installNotice !== null ? (
+          installNotice.ok ? (
+            <p role="status" className="text-sm text-muted-foreground">{t('integrations.plugin.requirementInstalled', { binary: installNotice.binary })}</p>
+          ) : (
+            <p role="status" className="text-sm text-destructive">{t('integrations.plugin.requirementInstallFailed', { binary: installNotice.binary, reason: installNotice.reason })}</p>
+          )
+        ) : null}
 
         {plugin.status !== null ? (
           <div className="space-y-2">
@@ -514,11 +569,12 @@ export function PluginCard({
           <div className="divide-y">
             {plugin.actions.map((action) => (
               <ActionRow
-                key={action.id}
+                key={`${action.id}-${managedRepairAvailable ? 'repair' : 'ready'}`}
                 projectId={projectId!}
                 pluginName={plugin.name}
                 action={action}
                 disabledReason={actionReason(action)}
+                managedRepairAvailable={managedRepairAvailable}
                 onProposal={fillFromProposal}
                 onRan={onChanged}
                 onRunningChange={actionRunning}
@@ -556,4 +612,17 @@ export function PluginCard({
       </DialogContent>
     </Dialog>
   );
+}
+
+type RequirementInstallResult =
+  | { readonly ok: true; readonly binary: string }
+  | { readonly ok: false; readonly binary: string; readonly reason: string };
+
+function installationResult(installation: ToolsReport, requirement: PluginRequirement, unknownResult: string): RequirementInstallResult {
+  if (requirement.managed_tool === null || requirement.managed_tool === undefined) return { ok: false, binary: requirement.binary, reason: unknownResult };
+  if (installation.skipped_all !== null) return { ok: false, binary: requirement.binary, reason: installation.skipped_all };
+  const tool = installation.tools.find((entry) => entry.name === requirement.managed_tool);
+  if (tool === undefined) return { ok: false, binary: requirement.binary, reason: unknownResult };
+  if (tool.status === 'present' || tool.status === 'installed') return { ok: true, binary: requirement.binary };
+  return { ok: false, binary: requirement.binary, reason: tool.reason ?? tool.status };
 }

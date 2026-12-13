@@ -46,6 +46,7 @@ export function ActionRow({
   pluginName,
   action,
   disabledReason,
+  managedRepairAvailable,
   onProposal,
   onRan,
   onRunningChange,
@@ -55,6 +56,8 @@ export function ActionRow({
   action: PluginAction;
   /** Why the button cannot be used right now, or `null`. */
   disabledReason: string | null;
+  /** A missing requirement has an in-app repair, so stale terminal advice stays out of the way. */
+  managedRepairAvailable: boolean;
   /** Fill the form with a `config` action's answer; returns what it did, for the sentence to show. */
   onProposal: (output: Readonly<Record<string, unknown>>) => ProposalNotice;
   /** The action may have changed what the card shows (status, built files); reload it. */
@@ -77,7 +80,10 @@ export function ActionRow({
   async function click() {
     setNotice(null);
     const answer = await runner.run();
-    if (!answer.ok) return;
+    if (!answer.ok) {
+      onRan();
+      return;
+    }
     if (action.output === 'config' && answer.data.ok) {
       setNotice(
         answer.data.output === null || isEmptyProposal(answer.data.output)
@@ -122,7 +128,7 @@ export function ActionRow({
       </p>
 
       {result !== null && !result.ok ? <Problem problem={result} /> : null}
-      {result !== null && result.ok ? <Outcome action={action} run={result.data} /> : null}
+      {result !== null && result.ok ? <Outcome action={action} run={result.data} hideFailureOutput={managedRepairAvailable} /> : null}
       {notice !== null ? (
         <div role="status" className="flex items-start gap-2 rounded-md border bg-muted/50 px-3 py-2 text-sm">
           <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -140,10 +146,10 @@ function isEmptyProposal(output: Readonly<Record<string, unknown>>): boolean {
   );
 }
 
-function Outcome({ action, run }: { action: PluginAction; run: PluginRunResult }) {
+function Outcome({ action, run, hideFailureOutput }: { action: PluginAction; run: PluginRunResult; hideFailureOutput: boolean }) {
   const t = useT();
   const json = action.output === 'json' && run.output !== null ? JSON.stringify(run.output, null, 2) : null;
-  const text = json ?? run.log_tail;
+  const text = hideFailureOutput && !run.ok ? '' : json ?? run.log_tail;
   const summary = json !== null ? t('integrations.action.result') : t('integrations.action.output');
   return (
     <div className="space-y-1.5 text-sm">

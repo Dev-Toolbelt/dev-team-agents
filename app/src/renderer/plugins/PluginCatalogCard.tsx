@@ -15,7 +15,8 @@ export function PluginCatalogCard({ plugin, onOpen }: { plugin: PluginView; onOp
   const t = useT();
   const art = categoryArt[plugin.category?.id as keyof typeof categoryArt] ?? { Icon: Puzzle, className: 'from-slate-500/20 via-slate-400/10 to-transparent text-slate-700 dark:text-slate-300' };
   const standing = standingOf(plugin, t);
-  const action = !plugin.ready && plugin.install != null ? t('integrations.plugin.install') : !plugin.enabled ? t('integrations.plugin.enable') : !plugin.configured ? t('integrations.plugin.configure') : t('integrations.plugin.manage');
+  const hasInstallableRequirement = plugin.requirements.some((requirement) => !requirement.found && requirement.managed_tool !== null && requirement.managed_tool !== undefined);
+  const action = !plugin.ready && (plugin.install != null || hasInstallableRequirement) ? t('integrations.plugin.install') : !plugin.enabled ? t('integrations.plugin.enable') : !plugin.configured ? t('integrations.plugin.configure') : t('integrations.plugin.manage');
 
   return (
     <button

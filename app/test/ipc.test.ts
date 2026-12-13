@@ -934,7 +934,7 @@ describe('environment withholds every gated command when the declaration could n
 // ── plugins (ADR-0019) — names checked against this project's own `plugin list` ──
 
 describe('plugins are read, toggled, configured and run only as the project’s own list declares them', () => {
-  type Failure = { readonly ok: false; readonly kind: string; readonly message: string; readonly durationMs: number };
+  type Failure = { readonly ok: false; readonly kind: string; readonly message: string; readonly command: string; readonly durationMs: number };
 
   it.skipIf(skipOnWindowsWithoutLauncher)('lists against the resolved path, never a renderer path', async () => {
     const { handlers, registerIpc, CHANNELS } = await loadIpc();
@@ -964,6 +964,36 @@ describe('plugins are read, toggled, configured and run only as the project’s 
 
     const off = (await handlers.get(CHANNELS.setPluginEnabled)?.(TRUSTED, 'proj-1', 'demo', false)) as ApiModule.OperationResult<ApiModule.PluginToggleReport>;
     expect(off.command).toContain('plugin disable demo --path /repo/project-1 --json');
+  });
+
+  it.skipIf(skipOnWindowsWithoutLauncher)('installs only a declared managed requirement', async () => {
+    const { handlers, registerIpc, CHANNELS } = await loadIpc();
+    await registerAgainstFake(registerIpc);
+
+    const result = (await handlers.get(CHANNELS.installPlugin)?.(TRUSTED, 'proj-1', 'demo', 'demo-bin')) as ApiModule.OperationResult<ApiModule.PluginInstallReport>;
+    if (!result.ok) throw new Error(result.message);
+    expect(result.command).toContain('plugin install demo --requirement demo-bin --path /repo/project-1 --json');
+    expect(result.data.installation.tools).toMatchObject([{ name: 'demo-tool', status: 'installed' }]);
+    expect(result.data.plugin.ready).toBe(false);
+
+    const legacy = (await handlers.get(CHANNELS.installPlugin)?.(TRUSTED, 'proj-1', 'demo')) as ApiModule.OperationResult<ApiModule.PluginInstallReport>;
+    if (!legacy.ok) throw new Error(legacy.message);
+    expect(legacy.command).toContain('plugin install demo --path /repo/project-1 --json');
+    expect(legacy.command).not.toContain('--requirement');
+  });
+
+  it.skipIf(skipOnWindowsWithoutLauncher)('refuses unknown and unmanaged requirements before plugin install reaches argv', async () => {
+    const { handlers, registerIpc, CHANNELS } = await loadIpc();
+    await registerAgainstFake(registerIpc);
+    const install = handlers.get(CHANNELS.installPlugin)!;
+
+    for (const requirement of ['arbitrary-tool', 'external-bin']) {
+      const result = (await install(TRUSTED, 'proj-1', 'demo', requirement)) as Failure;
+      expect(result.ok).toBe(false);
+      expect(result.kind).toBe('refused');
+      expect(result.command).toBe('devteam plugin install');
+      expect(result.command).not.toContain(requirement);
+    }
   });
 
   it.skipIf(skipOnWindowsWithoutLauncher)('refuses a plugin the project’s list does not return, and a malformed name, before writing', async () => {

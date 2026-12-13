@@ -679,6 +679,8 @@ export interface PluginRequirement {
   readonly binary: string;
   readonly found: boolean;
   readonly install_hint: string | null;
+  /** Pinned tool name when this declared requirement can be installed by devteam. */
+  readonly managed_tool?: string | null;
 }
 
 export type PluginActionOutput = 'config' | 'json' | 'log' | (string & {});
@@ -738,7 +740,7 @@ export interface PluginView {
 
 export interface PluginInstallReport {
   readonly plugin: PluginView;
-  readonly installation: Readonly<Record<string, unknown>>;
+  readonly installation: ToolsReport;
 }
 
 /** `pickProjectPath`: dismissed, chosen (relative POSIX path), or refused with a reason. */
@@ -2067,7 +2069,7 @@ export interface DevteamBridge {
   /** Opens a manifest link only after main re-reads the project plugin and validates its HTTPS destination. */
   readonly openPluginLink?: (projectId: ProjectId, name: string, url: string) => Promise<OperationResult<Record<string, never>>>;
   readonly openGlobalPluginLink?: (name: string, url: string) => Promise<OperationResult<Record<string, never>>>;
-  readonly installPlugin?: (projectId: ProjectId, name: string) => Promise<OperationResult<PluginInstallReport>>;
+  readonly installPlugin?: (projectId: ProjectId, name: string, requirement?: string) => Promise<OperationResult<PluginInstallReport>>;
   readonly installGlobalPlugin?: (name: string) => Promise<OperationResult<PluginInstallReport>>;
   /**
    * `plugin enable` / `plugin disable`. Changes a **committed** file in the project. The

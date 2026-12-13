@@ -242,7 +242,7 @@ const bridge: DevteamBridge = {
   projectPlugins: (projectId: ProjectId) => ipcRenderer.invoke(CHANNELS.projectPlugins, String(projectId)),
   openPluginLink: (projectId: ProjectId, name: string, url: string) =>
     ipcRenderer.invoke(CHANNELS.openPluginLink, String(projectId), String(name), String(url)),
-  installPlugin: (projectId: ProjectId, name: string) => ipcRenderer.invoke(CHANNELS.installPlugin, String(projectId), String(name)),
+  installPlugin: (projectId: ProjectId, name: string, requirement?: string) => ipcRenderer.invoke(CHANNELS.installPlugin, String(projectId), String(name), requirement === undefined ? undefined : String(requirement)),
   setPluginEnabled: (projectId: ProjectId, name: string, enabled: boolean) =>
     ipcRenderer.invoke(CHANNELS.setPluginEnabled, String(projectId), String(name), enabled === true),
   updatePluginConfig: (projectId: ProjectId, name: string, changes: readonly PluginConfigChange[]) =>

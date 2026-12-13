@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addListItem } from '../../src/renderer/plugins/ListEditor.js';
 import { Projects } from '../../src/renderer/screens/Projects.js';
 import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
-import type { OperationResult, PluginConfigChange, PluginInstallReport } from '../../src/shared/api.js';
+import type { OperationResult, PluginConfigChange, PluginInstallReport, ToolsReport } from '../../src/shared/api.js';
 import { deferred, environment, fail, fakeBridge, installBridge, ok, pluginField, pluginList, pluginView, project, runResult } from './support.js';
 
 afterEach(() => {
@@ -36,6 +36,9 @@ async function openPlugins(overrides: Parameters<typeof fakeBridge>[0] = {}, env
 const card = (title = 'Indexer') => screen.queryByRole('dialog') ?? screen.getByRole('button', { name: `View details for ${title}` });
 
 /** Cards start collapsed; open one the way a person does, through its trigger. */
+/** Some status line in the card says `text`; an install shows its tool result next to the verification line. */
+const hasStatus = (text: string) => waitFor(() => expect(within(card()).getAllByRole('status').some((node) => node.textContent?.includes(text))).toBe(true));
+
 async function expand(title = 'Indexer') {
   await userEvent.setup().click(screen.getByRole('button', { name: `View details for ${title}` }));
   await screen.findByRole('dialog');
@@ -250,6 +253,27 @@ describe('the plugin catalog', () => {
     requirements: [{ binary: 'indexer', found: false, install_hint: null }],
     install: { tool: 'indexer', label: 'Install Indexer', help: 'Install the indexer tool for this project.' },
   });
+  const requirementInstallable = pluginView({
+    ready: false,
+    requirements: [{ binary: 'codegraph', found: false, install_hint: 'devteam tools install codegraph', managed_tool: 'codegraph' }],
+    install: null,
+  });
+  const requirementInstalled = pluginView({
+    ready: true,
+    requirements: [{ binary: 'codegraph', found: true, install_hint: 'devteam tools install codegraph', managed_tool: 'codegraph' }],
+    install: null,
+  });
+  const installation = (status: ToolsReport['tools'][number]['status'], reason: string | null = null): ToolsReport => ({
+    bin_dir: '/tools/bin',
+    platform: 'windows-x64',
+    skipped_all: null,
+    on_path: true,
+    tools: [{ name: 'codegraph', version: '1.0.0', purpose: 'Code graph', status, method: 'download', path: null, reason }],
+  });
+  const pluginInstallation = (status: ToolsReport['tools'][number]['status'], reason: string | null = null): ToolsReport => ({
+    ...installation(status, reason),
+    tools: [{ name: 'indexer', version: '1.0.0', purpose: 'Indexer', status, method: 'download', path: null, reason }],
+  });
 
   it('groups cards by manifest category and opens generic plugin details', async () => {
     const codegraph = pluginView({
@@ -268,7 +292,7 @@ describe('the plugin catalog', () => {
   });
 
   it('installs a managed missing requirement, refreshes the catalog, and keeps details open', async () => {
-    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: installable, installation: { installed: true } })));
+    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: installable, installation: pluginInstallation('installed') })));
     const ready = pluginView({ ...installable, ready: true, requirements: [{ binary: 'indexer', found: true, install_hint: null }] });
     const { bridge, user } = await openPlugins({
       projectPlugins: vi.fn()
@@ -302,8 +326,50 @@ describe('the plugin catalog', () => {
     expect(within(card()).getByRole('button', { name: 'Installing…' })).toBeDisabled();
     await user.click(within(card()).getByRole('button', { name: 'Installing…' }));
     expect(installPlugin).toHaveBeenCalledTimes(1);
-    pending.resolve(ok({ plugin: installable, installation: { installed: true } }));
+    pending.resolve(ok({ plugin: installable, installation: pluginInstallation('installed') }));
     await waitFor(() => expect(within(card()).getAllByRole('status').some((status) => status.textContent === 'Installation verified.')).toBe(true));
+  });
+
+  it('offers a generic install action for a missing pinned requirement and refreshes the catalog', async () => {
+    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: requirementInstalled, installation: installation('installed') })));
+    const projectPlugins = vi.fn()
+      .mockResolvedValueOnce(ok(pluginList([requirementInstallable])))
+      .mockResolvedValue(ok(pluginList([requirementInstalled])));
+    const { bridge, user } = await openPlugins({ projectPlugins, installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    expect(trigger()).toHaveTextContent('Install');
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    expect(installPlugin).toHaveBeenCalledWith('proj-1', 'indexer', 'codegraph');
+    await hasStatus('codegraph is ready.');
+    await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
+    expect(within(card()).queryByRole('button', { name: 'Install codegraph' })).not.toBeInTheDocument();
+  });
+
+  it('keeps an inner failed installation actionable and refreshes before retrying', async () => {
+    const installPlugin = vi.fn()
+      .mockResolvedValueOnce(ok({ plugin: requirementInstallable, installation: installation('failed', 'download failed') }))
+      .mockResolvedValueOnce(ok({ plugin: requirementInstalled, installation: installation('installed') }));
+    const { bridge, user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([requirementInstallable])))), installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    const button = within(card()).getByRole('button', { name: 'Install codegraph' });
+    await user.click(button);
+    await hasStatus('Could not install codegraph: download failed. Try again.');
+    await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
+    await user.click(button);
+    await waitFor(() => expect(installPlugin).toHaveBeenCalledTimes(2));
+    await hasStatus('codegraph is ready.');
+  });
+
+  it('refreshes after a bridge failure so stale requirements do not persist', async () => {
+    const installPlugin = vi.fn(() => Promise.resolve(fail('installer unavailable')));
+    const { bridge, user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([requirementInstallable])))), installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    expect(await within(card()).findByText('installer unavailable')).toBeInTheDocument();
+    await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
   });
 
   it('shows an install failure inline and keeps details open', async () => {
@@ -317,6 +383,50 @@ describe('the plugin catalog', () => {
     await user.click(within(card()).getByRole('button', { name: 'Install Indexer' }));
     expect(await within(card()).findByText('installer failed')).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('keeps a failed plugin-level installation actionable inside a successful CLI response', async () => {
+    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: installable, installation: pluginInstallation('skipped', 'unsupported platform') })));
+    const { user } = await openPlugins({
+      projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([installable])))),
+      installPlugin,
+    });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install Indexer' }));
+    await hasStatus('Could not install indexer: unsupported platform. Try again.');
+    expect(within(card()).getByRole('button', { name: 'Install Indexer' })).toBeEnabled();
+  });
+
+  it('reports the requirement binary after a plugin-level install whose tool name differs', async () => {
+    const missing = pluginView({
+      ready: false,
+      requirements: [{ binary: 'codegraph.cmd', found: false, install_hint: null, managed_tool: 'codegraph' }],
+      install: { tool: 'codegraph', label: 'Install CodeGraph', help: 'Install CodeGraph.' },
+    });
+    const ready = pluginView({
+      ready: true,
+      requirements: [{ binary: 'codegraph.cmd', found: true, install_hint: null, managed_tool: 'codegraph' }],
+      install: missing.install ?? null,
+    });
+    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: ready, installation: installation('installed') })));
+    const { user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([missing])))), installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install CodeGraph' }));
+    await hasStatus('codegraph.cmd is ready.');
+  });
+
+  it('explains why a requirement-backed install is withheld', async () => {
+    await openPlugins(
+      { projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([requirementInstallable])))) },
+      environment({ withheld: [{ command: 'plugin install', reason: 'the store is ahead of this app' }] }),
+    );
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    const scope = within(card());
+    expect(scope.getByRole('button', { name: 'Install codegraph' })).toBeDisabled();
+    expect(scope.getByText(/Withheld: the store is ahead of this app/)).toBeInTheDocument();
   });
 
   it('does not offer installation when a missing requirement has no managed installer', async () => {
@@ -786,6 +896,57 @@ describe('actions', () => {
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Detect paths' }));
     expect(await within(card()).findByText('indexer declares no action detect')).toBeInTheDocument();
+  });
+
+  it('replaces stale manual repair output with the managed install action', async () => {
+    const actions = [{ id: 'build', label: 'Build index', help: null, output: 'log' as const, requires_enabled: false, writes: false, timeout_seconds: null }];
+    const beforeFailure = pluginView({
+      ready: true,
+      enabled: true,
+      requirements: [{ binary: 'codegraph', found: true, install_hint: null, managed_tool: 'codegraph' }],
+      install: null,
+      actions,
+    });
+    const repaired = pluginView({
+      ready: true,
+      enabled: true,
+      requirements: [{ binary: 'codegraph', found: true, install_hint: null, managed_tool: 'codegraph' }],
+      install: null,
+      actions,
+    });
+    const missing = pluginView({
+      ready: false,
+      enabled: true,
+      requirements: [{ binary: 'codegraph', found: false, install_hint: 'devteam tools install codegraph', managed_tool: 'codegraph' }],
+      install: null,
+      actions,
+    });
+    const projectPlugins = vi.fn()
+      .mockResolvedValueOnce(ok(pluginList([beforeFailure])))
+      .mockResolvedValueOnce(ok(pluginList([missing])))
+      .mockResolvedValue(ok(pluginList([repaired])));
+    const runPluginAction = vi.fn(() => Promise.resolve(ok(runResult({ ok: false, exit_code: 1, log_tail: 'codegraph is not installed - run: devteam tools install codegraph' }))));
+    const repairedInstallation: ToolsReport = {
+      bin_dir: '/tools/bin',
+      platform: 'windows-x64',
+      skipped_all: null,
+      on_path: true,
+      tools: [{ name: 'codegraph', version: '1.0.0', purpose: 'Code graph', status: 'installed', method: 'download', path: null, reason: null }],
+    };
+    const installPlugin = vi.fn(() => Promise.resolve(ok({
+      plugin: repaired,
+      installation: repairedInstallation,
+    })));
+    const { bridge, user } = await openPlugins({ projectPlugins, runPluginAction, installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Build index' }));
+    await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
+    expect(within(card()).getByRole('button', { name: 'Install codegraph' })).toBeEnabled();
+    expect(within(card()).queryByText(/devteam tools install codegraph/)).not.toBeInTheDocument();
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(3));
+    expect(within(card()).queryByText(/devteam tools install codegraph/)).not.toBeInTheDocument();
   });
 });
 
