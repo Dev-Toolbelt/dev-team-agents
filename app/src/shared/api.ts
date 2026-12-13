@@ -15,6 +15,7 @@ import type { ProjectFolders, ProjectFoldersAnswer } from './projectFolders.js';
 import type { Provider } from './providers.js';
 import type { FileOpenMode } from './fileKinds.js';
 import type { AuthGateMode, AuthProvider } from './accountRules.js';
+import type { UpdateBridge } from './update.js';
 import { createTranslator, type AppLanguageChoice, type Translate, type UiLanguage } from './i18n/index.js';
 
 export type { ProjectFolders, ProjectFoldersAnswer, AuthGateMode, AuthProvider };
@@ -97,6 +98,7 @@ export interface CliIdentity {
   readonly source: CliSource;
   readonly sourceDetail: string;
   readonly storeVersion: string | null;
+  readonly cliVersion: string | null;
   readonly jsonContract: number | null;
   readonly minAppVersion: string | null;
   readonly storeSchemas: Readonly<Record<string, number>>;
@@ -1910,6 +1912,7 @@ export interface GitCleanupSelection {
 }
 
 export interface DevteamBridge {
+  readonly integratedUpdate: UpdateBridge;
   readonly buildInfo: () => Promise<BuildInfo>;
   readonly environment: () => Promise<EnvironmentReport>;
   readonly resolveCli: () => Promise<CliResolution>;

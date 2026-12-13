@@ -15,7 +15,7 @@
  *
  * This fixture reads the subcommand out of argv instead, and needs no environment
  * variable at all. It knows one project, `proj-1` at `/repo/project-1`, and answers
- * `version`, `compat`, `list`, `bind`, `unbind`, `sync`, `pin`, `upgrade` and `prefs
+ * `version`, `compat`, `list`, `update`, `bind`, `unbind`, `sync`, `pin`, `upgrade` and `prefs
  * list/set/unset`, `plugin list/enable/disable/config set/config unset/run` and
  * `skills list/show/install/remove` each with a
  * shape real enough for their own validators in `cli/operations.ts` to accept — so
@@ -189,6 +189,17 @@ switch (command) {
       actions: [],
     });
     process.exit(1);
+    break;
+
+  case 'update':
+    emit({
+      ok: true,
+      version: '3.1.0',
+      integrity: { verified: true },
+      synced: 1,
+      problems: [],
+    });
+    process.exit(0);
     break;
 
   case 'bind': {

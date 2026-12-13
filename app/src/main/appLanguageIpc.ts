@@ -35,6 +35,7 @@ export interface AppLanguageIpcDeps {
   readonly trustedRenderer: Target;
   /** The About window: may read it only. */
   readonly trustedAboutRenderer: Target;
+  readonly trustedUpdateRenderer?: Target;
   readonly userDataDir: string;
 }
 
@@ -65,7 +66,7 @@ export function registerAppLanguageIpc(deps: AppLanguageIpcDeps): void {
   });
 
   ipcMain.handle(CHANNELS.appLanguage, async (event: Parameters<typeof isTrustedSender>[0]) => {
-    if (!isTrustedSender(event, deps.trustedRenderer) && !isTrustedSender(event, deps.trustedAboutRenderer)) {
+    if (!isTrustedSender(event, deps.trustedRenderer) && !isTrustedSender(event, deps.trustedAboutRenderer) && (deps.trustedUpdateRenderer === undefined || !isTrustedSender(event, deps.trustedUpdateRenderer))) {
       throw new Error("IPC call refused: the sender is not this app's renderer.");
     }
     return stateFor((await readSettings(deps.userDataDir)).appLanguage);

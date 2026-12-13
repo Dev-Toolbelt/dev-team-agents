@@ -10,6 +10,7 @@ import { AboutApp } from '../../src/renderer/about/AboutApp.js';
 import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
 import type { AppLanguageState } from '../../src/shared/api.js';
 import type { AboutBridge, AboutFactsView, AboutUpdateState } from '../../src/shared/about.js';
+import type { IntegratedUpdateSnapshot } from '../../src/shared/update.js';
 
 afterEach(cleanup);
 
@@ -23,18 +24,40 @@ const FACTS = {
   mutatingCommandsRun: [],
 } as unknown as AboutFactsView;
 
-function setup(state: AboutUpdateState, options: { fail?: 'check' | 'download' | 'install' | 'service' } = {}) {
-  let emitState: (s: AboutUpdateState) => void = () => undefined;
+function integrated(state: AboutUpdateState): IntegratedUpdateSnapshot {
+  const phase = state.kind === 'downloading' ? 'downloading-cli' : state.kind === 'ready' ? 'ready-to-restart' : state.kind === 'unsupported' ? 'blocked' : state.kind;
+  const version = 'version' in state ? state.version : '0.8.0';
+  return {
+    phase, automaticUpdates: true,
+    versions: { app: { installed: '0.7.0', target: version }, cli: { installed: null, target: null }, core: { installed: null, target: null } },
+    completed: [], retryable: state.kind === 'error',
+    errorCode: state.kind === 'unsupported' ? 'update_trust_unavailable' : state.kind === 'error' ? state.message : null,
+    progress: state.kind === 'downloading' && state.percent !== null
+      ? { kind: 'determinate', transferred: state.percent, total: 100, percent: state.percent, bytesPerSecond: 1, etaSeconds: null }
+      : { kind: 'indeterminate' },
+  };
+}
+
+function setup(state: AboutUpdateState, options: { fail?: 'check' | 'download' | 'install' | 'service'; unsigned?: boolean } = {}) {
+  let emitState: (s: IntegratedUpdateSnapshot) => void = () => undefined;
   let emitLanguage: (s: AppLanguageState) => void = () => undefined;
   const rejection = () => Promise.reject(new Error('x'));
   const bridge: AboutBridge = {
-    facts: () => (options.fail === 'service' ? rejection() : Promise.resolve(FACTS)),
+    integratedUpdate: {
+      updateSnapshot: () => Promise.resolve(integrated(state)),
+      checkForIntegratedUpdate: () => options.fail === 'check' ? rejection() : Promise.resolve(integrated(state)),
+      retryIntegratedUpdate: () => Promise.resolve(integrated(state)),
+      startIntegratedUpdate: () => options.fail === 'download' || options.fail === 'install' ? rejection() : Promise.resolve(integrated(state)),
+      setAutomaticUpdates: () => Promise.resolve(integrated(state)),
+      onIntegratedUpdateChanged: (next) => { emitState = next; return () => undefined; },
+    },
+    facts: () => (options.fail === 'service' ? rejection() : Promise.resolve({ ...FACTS, codeSigned: !options.unsigned })),
     updateState: () => Promise.resolve(state),
     checkForAppUpdate: () => (options.fail === 'check' ? rejection() : Promise.resolve(state)),
     downloadAppUpdate: () => (options.fail === 'download' ? rejection() : Promise.resolve(state)),
     installAppUpdate: () => (options.fail === 'install' ? rejection() : Promise.resolve(state)),
     openLink: vi.fn().mockResolvedValue(undefined),
-    onUpdateState: (next) => { emitState = next; return () => undefined; },
+    onUpdateState: () => () => undefined,
     appLanguage: () => Promise.resolve(lang('en')),
     onAppLanguageChanged: (next) => { emitLanguage = next; return () => undefined; },
   };
@@ -43,7 +66,7 @@ function setup(state: AboutUpdateState, options: { fail?: 'check' | 'download' |
       <AboutApp bridge={bridge} />
     </LanguageProvider>,
   );
-  return { bridge, view, emitState: (s: AboutUpdateState) => act(() => emitState(s)), emitLanguage: (s: AppLanguageState) => act(() => emitLanguage(s)) };
+  return { bridge, view, emitState: (s: AboutUpdateState) => act(() => emitState(integrated(s))), emitLanguage: (s: AppLanguageState) => act(() => emitLanguage(s)) };
 }
 
 describe('About window texts [spec:app-native-surfaces-translation#S3]', () => {
@@ -88,7 +111,7 @@ describe('About window texts [spec:app-native-surfaces-translation#S3]', () => {
 
 describe('About update states in Portuguese [spec:app-native-surfaces-translation#S3]', () => {
   it('translates each state while the actions keep working', async () => {
-    const { view, emitState, bridge } = setup({ kind: 'current', version: '0.7.0' });
+    const { view, emitState, bridge } = setup({ kind: 'current', version: '0.7.0' }, { unsigned: true });
     view(lang('pt-BR'));
     await screen.findByText('O app está atualizado');
 

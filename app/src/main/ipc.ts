@@ -1,3 +1,4 @@
+import { withMutationReservation } from './mutationGate.js';
 /**
  * The IPC handlers: one per named operation in `shared/api.ts`.
  *
@@ -342,6 +343,10 @@ export interface IpcDependencies {
   readonly launchTerminal?: (cwd: string, argv: readonly string[]) => Promise<LaunchFirstTaskAnswer>;
   /** Where a copied credentials secret goes (`secretClipboard.ts`); absent means copying is unsupported. */
   readonly secretClipboard?: SecretClipboard;
+  /** Main-owned updater lease: no unrelated mutating command may start during a swap. */
+  readonly mutationBlocked?: () => boolean;
+  /** Acquires a normal-operation token until its returned release is called. */
+  readonly enterMutation?: (continuation?: boolean) => (() => void) | null;
 }
 
 /** The translator of the language resolved now: each message below is built when it is refused. */
@@ -392,6 +397,9 @@ export interface IpcHandle {
   readonly gatedContext: (command: string) => Promise<CliContext | null>;
   /** The app's name for a project, else its directory's basename — never the UUID. */
   readonly projectName: (projectId: string) => Promise<string>;
+  readonly refreshCli: () => Promise<CliContext | null>;
+  readonly applyCoreUpdate: () => Promise<OperationResult<UpdateReport>>;
+  readonly cliIdentity: () => Promise<{ readonly cliVersion: string | null; readonly storeVersion: string | null; readonly source: 'configured' | 'path' | 'homebrew' | 'winget' | 'installer' } | null>;
 }
 
 /** Folders a plugin path setting must never point into: version control and the harness's own state. */
@@ -421,7 +429,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
   // The one door to `ipcMain.handle`: every channel in this file goes through it, so a new
   // handler cannot forget the sender check by being written the plain way.
   const handle = (channel: string, listener: Parameters<typeof trustedHandler>[1]): void =>
-    ipcMain.handle(channel, trustedHandler(deps.trustedRenderer, listener));
+    ipcMain.handle(channel, trustedHandler(deps.trustedRenderer, (...args) => withMutationReservation(deps.enterMutation, () => listener(...args))));
 
   let resolution: Resolution | null = null;
   let declaration: DeclarationState | null = null;
@@ -503,6 +511,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     return {
       binary: resolved.cli.path,
       cwd: workingDirectory,
+      ...(deps.enterMutation !== undefined ? { enterMutation: deps.enterMutation } : {}),
       ...(declared.state === 'written' ? { declarationFile: declared.path } : {}),
     };
   }
@@ -525,8 +534,11 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
    */
   async function gatedContext(
     command: string,
+    allowUpdateLease = false,
   ): Promise<{ readonly ready: true; readonly ctx: CliContext } | { readonly ready: false; readonly problem: OperationResult<never> }> {
+    if (!allowUpdateLease && command !== 'workflow answer' && deps.mutationBlocked?.() === true) return { ready: false, problem: undeclaredRefusal(command, 'an integrated update is applying') };
     const ctx = await context();
+    if (!allowUpdateLease && command !== 'workflow answer' && deps.mutationBlocked?.() === true) return { ready: false, problem: undeclaredRefusal(command, 'an integrated update is applying') };
     if (ctx === null) return { ready: false, problem: noCli() };
     if (ctx.declarationFile === undefined) {
       const declared = await ensureDeclaration();
@@ -598,6 +610,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
           source: resolved.cli.source,
           sourceDetail: resolved.cli.sourceDetail,
           storeVersion: resolved.cli.storeVersion,
+          cliVersion: resolved.cli.cliVersion,
           jsonContract: resolved.cli.compat.jsonContract,
           minAppVersion: resolved.cli.compat.minAppVersion,
           storeSchemas: resolved.cli.compat.storeSchemas,
@@ -670,10 +683,12 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
   // running rather than opening a second wizard.
   let installing: Promise<CliInstallResult> | null = null;
   handle(CHANNELS.installCli, async (): Promise<CliInstallResult> => {
-    if (deps.installCli === undefined) {
-      return { outcome: 'unsupported', message: tx('dialog.app.cliInstallUnsupported') };
-    }
-    installing ??= deps.installCli().finally(() => {
+    if (installing !== null) return installing;
+    if (deps.installCli === undefined) return { outcome: 'unsupported', message: tx('dialog.app.cliInstallUnsupported') };
+    const release = deps.enterMutation?.();
+    if ((deps.enterMutation !== undefined && release === null) || (deps.enterMutation === undefined && deps.mutationBlocked?.() === true)) return { outcome: 'unsupported', message: tx('dialog.app.cliInstallUnsupported') };
+    installing = Promise.resolve().then(() => deps.installCli!()).finally(() => {
+      release?.();
       installing = null;
     });
     return installing;
@@ -831,11 +846,7 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
     return checkForUpdate(gated.ctx);
   });
 
-  handle(CHANNELS.applyUpdate, async (): Promise<OperationResult<UpdateReport>> => {
-    const gated = await gatedContext('update');
-    if (!gated.ready) return gated.problem;
-    return applyUpdate(gated.ctx);
-  });
+  handle(CHANNELS.applyUpdate, (): Promise<OperationResult<UpdateReport>> => Promise.resolve(refusedPreferences(tx('dialog.app.cliInstallUnsupported'))));
 
   handle(CHANNELS.runMachineFix, async (_event, index: unknown): Promise<MachineFixAnswer> => {
     if (typeof index !== 'number' || !Number.isInteger(index)) return { ran: false, message: tx('dialog.app.fixNotOffered') };
@@ -844,8 +855,13 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       return { ran: false, message: tx('dialog.app.fixNotOffered') };
     }
     if (deps.runFix === undefined) return { ran: false, message: tx('dialog.app.fixUnavailable') };
-    const resolved = await ensureResolution();
-    return deps.runFix(entry.fix, resolved.found ? resolved.cli.path : null);
+    const release = deps.enterMutation?.();
+    if (deps.mutationBlocked?.() === true || (deps.enterMutation !== undefined && release === null)) return { ran: false, message: tx('dialog.app.fixUnavailable') };
+    try {
+      const resolved = await ensureResolution();
+      if (deps.mutationBlocked?.() === true) return { ran: false, message: tx('dialog.app.fixUnavailable') };
+      return await deps.runFix(entry.fix, resolved.found ? resolved.cli.path : null);
+    } finally { release?.(); }
   });
 
   handle(CHANNELS.detectProject, async (_event, path: unknown): Promise<OperationResult<DetectReport>> => {
@@ -1717,6 +1733,26 @@ export function registerIpc(deps: IpcDependencies): IpcHandle {
       if (named !== undefined) return named;
       const path = (await projectPaths()).get(projectId);
       return path !== undefined ? basename(path) : tx('dialog.app.boundProject');
+    },
+    refreshCli: async () => {
+      generation += 1;
+      resolution = null;
+      resolving = null;
+      handshake = null;
+      return context();
+    },
+    applyCoreUpdate: async () => {
+      const gated = await gatedContext('update', true);
+      if (!gated.ready) return gated.problem;
+      // This one update is the exclusive coordinator's own operation. Normal contexts
+      // retain their execution guard, including contexts resolved before the lease.
+      const { enterMutation, ...exclusiveContext } = gated.ctx;
+      void enterMutation;
+      return applyUpdate(exclusiveContext);
+    },
+    cliIdentity: async () => {
+      const resolved = await ensureResolution();
+      return resolved.found ? { cliVersion: resolved.cli.cliVersion, storeVersion: resolved.cli.storeVersion, source: resolved.cli.source } : null;
     },
   };
 }

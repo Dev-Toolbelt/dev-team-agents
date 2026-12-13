@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 
 import { AboutApp } from './AboutApp.js';
 import type { AboutBridge, AboutUpdateState } from '../../shared/about.js';
+import type { IntegratedUpdateSnapshot } from '../../shared/update.js';
 
 const previews: Record<string, AboutUpdateState> = {
   checking: { kind: 'checking' },
@@ -19,7 +20,9 @@ const previews: Record<string, AboutUpdateState> = {
 export function AboutPreview({ state: name }: { state: string }) {
   const bridge = useMemo<AboutBridge>(() => {
     const state = previews[name] ?? previews.current!;
+    const integrated: IntegratedUpdateSnapshot = { phase: state.kind === 'current' ? 'current' : state.kind === 'ready' ? 'ready-to-restart' : state.kind === 'restarting' ? 'restarting' : state.kind === 'available' ? 'idle' : state.kind === 'error' || state.kind === 'unsupported' ? 'error' : 'checking', automaticUpdates: false, versions: { app: { installed: '0.7.0', target: state.kind === 'available' || state.kind === 'downloading' || state.kind === 'ready' || state.kind === 'restarting' ? state.version : null }, cli: { installed: '0.7.0', target: null }, core: { installed: '0.7.0', target: null } }, completed: [], progress: state.kind === 'downloading' && state.percent !== null ? { kind: 'determinate', transferred: state.percent, total: 100, bytesPerSecond: 0, etaSeconds: null, percent: state.percent } : { kind: 'indeterminate' }, errorCode: state.kind === 'error' ? 'preview-error' : null, retryable: state.kind === 'error' };
     return {
+      integratedUpdate: { updateSnapshot: () => Promise.resolve(integrated), checkForIntegratedUpdate: () => Promise.resolve(integrated), startIntegratedUpdate: () => Promise.resolve(integrated), retryIntegratedUpdate: () => Promise.resolve(integrated), setAutomaticUpdates: () => Promise.resolve(integrated), onIntegratedUpdateChanged: () => () => undefined },
       facts: () => Promise.resolve({
         appVersion: '0.7.0', electronVersion: '44.5.1', packaged: true, codeSigned: true,
         cli: { state: 'found', path: '/usr/local/bin/devteam', source: 'Homebrew', storeVersion: '2.4.0', jsonContract: 1 },

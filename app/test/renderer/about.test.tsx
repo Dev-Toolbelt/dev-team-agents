@@ -6,103 +6,88 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { AboutPreview } from '../../src/renderer/about/Preview.js';
-import { AboutApp, UpdateCard } from '../../src/renderer/about/AboutApp.js';
-import type { AboutBridge, AboutFactsView, AboutUpdateState } from '../../src/shared/about.js';
+import { AboutApp } from '../../src/renderer/about/AboutApp.js';
+import type { AboutBridge, AboutFactsView } from '../../src/shared/about.js';
+import type { IntegratedUpdateSnapshot } from '../../src/shared/update.js';
 
 afterEach(cleanup);
 
-function deferred<Value>() {
-  let resolve!: (value: Value) => void;
-  return { promise: new Promise<Value>((next) => { resolve = next; }), resolve };
+function snapshot(phase: IntegratedUpdateSnapshot['phase'], over: Partial<IntegratedUpdateSnapshot> = {}): IntegratedUpdateSnapshot {
+  return { phase, automaticUpdates: false, versions: { app: { installed: '0.7.0', target: phase === 'available' ? '0.8.0' : null }, cli: { installed: null, target: null }, core: { installed: null, target: null } }, completed: [], progress: { kind: 'indeterminate' }, errorCode: null, retryable: false, ...over };
 }
 
-describe('About preview', () => {
-  it('renders a deterministic available-update state without an IPC bridge', async () => {
-    render(<AboutPreview state="available" />);
+function bridge(initial: IntegratedUpdateSnapshot) {
+  let emit: (next: IntegratedUpdateSnapshot) => void = () => undefined;
+  const integratedUpdate = { updateSnapshot: vi.fn().mockResolvedValue(initial), checkForIntegratedUpdate: vi.fn().mockResolvedValue(initial), startIntegratedUpdate: vi.fn().mockResolvedValue(initial), retryIntegratedUpdate: vi.fn().mockResolvedValue(initial), setAutomaticUpdates: vi.fn().mockResolvedValue(initial), onIntegratedUpdateChanged: vi.fn((next: (snapshot: IntegratedUpdateSnapshot) => void) => { emit = next; return () => undefined; }) };
+  const value = { integratedUpdate, facts: vi.fn().mockResolvedValue({ appVersion: '0.7.0', electronVersion: '44.5.1', packaged: true, codeSigned: true }), updateState: vi.fn(), checkForAppUpdate: vi.fn(), downloadAppUpdate: vi.fn(), installAppUpdate: vi.fn(), openLink: vi.fn().mockResolvedValue(undefined), onUpdateState: vi.fn(), appLanguage: vi.fn().mockResolvedValue({ choice: 'auto', resolved: 'en', systemLanguage: 'en-US', regionalLocale: 'en-US', enabled: false }), onAppLanguageChanged: vi.fn(() => () => undefined) } as unknown as AboutBridge;
+  return { value, integratedUpdate, emit: (next: IntegratedUpdateSnapshot) => act(() => emit(next)) };
+}
 
-    expect(await screen.findByRole('heading', { name: 'Version 0.8.0 is available' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Update now' })).toBeEnabled();
-    expect(screen.getByText('Dev Team Agents 0.7.0')).toBeVisible();
+describe('About integrated updates', () => {
+  it('shows an available coordinator update and starts it only after a click', async () => {
+    const fixture = bridge(snapshot('available'));
+    render(<AboutApp bridge={fixture.value} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Update now' }));
+    expect(fixture.integratedUpdate.startIntegratedUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a fresher streamed error instead of an older initial snapshot', async () => {
+    const fixture = bridge(snapshot('current'));
+    let resolve!: (next: IntegratedUpdateSnapshot) => void;
+    fixture.integratedUpdate.updateSnapshot.mockReturnValue(new Promise<IntegratedUpdateSnapshot>((settle) => { resolve = settle; }));
+    render(<AboutApp bridge={fixture.value} />);
+    fixture.emit(snapshot('error', { errorCode: 'manifest-invalid', retryable: true }));
+    expect(await screen.findByText('manifest-invalid')).toBeVisible();
+    await act(async () => { resolve(snapshot('current')); await Promise.resolve(); });
+    expect(screen.getByText('manifest-invalid')).toBeVisible();
+    expect(fixture.integratedUpdate.checkForIntegratedUpdate).not.toHaveBeenCalled();
+  });
+
+  it('offers retry for a partial coordinator outcome', async () => {
+    const fixture = bridge(snapshot('partial', { errorCode: 'core-failed', retryable: true }));
+    render(<AboutApp bridge={fixture.value} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(fixture.integratedUpdate.retryIntegratedUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('uses the coordinator retry operation after an integrated error', async () => {
+    const fixture = bridge(snapshot('error', { errorCode: 'network', retryable: true }));
+    render(<AboutApp bridge={fixture.value} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Try again' }));
+    expect(fixture.integratedUpdate.retryIntegratedUpdate).toHaveBeenCalledOnce();
+  });
+
+  it('offers the allowlisted release page when signed update trust is unavailable', async () => {
+    const fixture = bridge(snapshot('blocked', { errorCode: 'update_trust_unavailable' }));
+    render(<AboutApp bridge={fixture.value} />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Open release' }));
+    expect(fixture.value.openLink).toHaveBeenCalledWith('release');
+  });
+  it.each([
+    [false, false, 'Automatic updates are unavailable in a development build.'],
+    [true, false, 'This unsigned build can only be updated manually from its release page.'],
+  ])('explains build eligibility from facts (%s/%s)', async (packaged, codeSigned, detail) => {
+    const fixture = bridge(snapshot('blocked', { errorCode: 'update_trust_unavailable' }));
+    fixture.value.facts = vi.fn().mockResolvedValue({ appVersion: '0.7.0', electronVersion: '44.5.1', packaged, codeSigned });
+    render(<AboutApp bridge={fixture.value} />);
+    expect(await screen.findByText(detail)).toBeVisible();
+    expect(fixture.integratedUpdate.startIntegratedUpdate).not.toHaveBeenCalled();
+  });
+
+  it('preserves technical facts and allowlisted footer link actions', async () => {
+    const fixture = bridge(snapshot('current'));
+    const facts: AboutFactsView = { appVersion: '0.7.0', electronVersion: '44.5.1', packaged: true, codeSigned: true, cli: { state: 'found', path: '/usr/local/bin/devteam', source: 'Homebrew', storeVersion: '3.1.0', jsonContract: 2 }, mutatingCommandsRun: ['skills sync'] };
+    fixture.value.facts = vi.fn().mockResolvedValue(facts);
+    render(<AboutApp bridge={fixture.value} />);
+    await screen.findByText('Dev Team Agents 0.7.0');
     await userEvent.setup().click(screen.getByText('Technical details'));
-    expect(screen.getByText('Homebrew')).toBeVisible();
     expect(screen.getByText('Found: /usr/local/bin/devteam')).toBeVisible();
+    expect(screen.getByText('Homebrew')).toBeVisible();
     expect(screen.getByText('skills sync')).toBeVisible();
+    for (const [label, kind] of [['Release notes', 'release'], ['Acknowledgments', 'acknowledgments'], ['Privacy', 'privacy']] as const) {
+      await userEvent.setup().click(screen.getByRole('button', { name: label }));
+      expect(fixture.value.openLink).toHaveBeenLastCalledWith(kind);
+    }
   });
 
-  it('renders the unsigned fallback with a release action', async () => {
-    render(<AboutPreview state="unsigned" />);
-
-    expect(await screen.findByText('Automatic updates are unavailable')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Open release' })).toBeEnabled();
-  });
-});
-
-describe('About update actions', () => {
-  it('keeps a pushed update state when the initial snapshot resolves later', async () => {
-    const facts = deferred<AboutFactsView>();
-    const snapshot = deferred<AboutUpdateState>();
-    let emit: (state: AboutUpdateState) => void = () => undefined;
-    const bridge: AboutBridge = {
-      facts: () => facts.promise,
-      updateState: () => snapshot.promise,
-      checkForAppUpdate: () => Promise.resolve({ kind: 'current', version: '0.7.0' }),
-      downloadAppUpdate: () => Promise.resolve({ kind: 'current', version: '0.7.0' }),
-      installAppUpdate: () => Promise.resolve({ kind: 'current', version: '0.7.0' }),
-      openLink: () => Promise.resolve(),
-      onUpdateState: (next) => { emit = next; return () => undefined; },
-      appLanguage: () => Promise.resolve({ choice: 'auto', resolved: 'en', systemLanguage: 'en-US', regionalLocale: 'en-US', enabled: false }),
-      onAppLanguageChanged: () => () => undefined,
-    };
-    render(<AboutApp bridge={bridge} />);
-    act(() => emit({ kind: 'available', version: '0.8.0' }));
-    expect(await screen.findByRole('heading', { name: 'Version 0.8.0 is available' })).toBeVisible();
-    await act(async () => {
-      facts.resolve({ appVersion: '0.7.0', electronVersion: '44.5.1', packaged: true, codeSigned: true });
-      snapshot.resolve({ kind: 'current', version: '0.7.0' });
-      await Promise.resolve();
-    });
-    expect(screen.getByRole('heading', { name: 'Version 0.8.0 is available' })).toBeVisible();
-  });
-
-  it('requires an explicit click before asking the bridge to download', async () => {
-    const user = userEvent.setup();
-    const download = vi.fn().mockResolvedValue(undefined);
-    const card = { current: null };
-
-    render(
-      <UpdateCard
-        ref={card}
-        state={{ kind: 'available', version: '0.8.0' }}
-        action={null}
-        onCheck={vi.fn().mockResolvedValue(undefined)}
-        onDownload={download}
-        onInstall={vi.fn().mockResolvedValue(undefined)}
-        onRelease={vi.fn().mockResolvedValue(undefined)}
-      />,
-    );
-
-    expect(download).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Update now' }));
-    expect(download).toHaveBeenCalledOnce();
-  });
-
-  it('opens only allowlisted footer links through the bridge', async () => {
-    const user = userEvent.setup();
-    const openLink = vi.fn().mockResolvedValue(undefined);
-    render(
-      <AboutApp bridge={{
-        facts: () => Promise.resolve({ appVersion: '0.7.0', electronVersion: '44.5.1', packaged: true, codeSigned: true }),
-        updateState: () => Promise.resolve({ kind: 'current', version: '0.7.0' } as const),
-        checkForAppUpdate: () => Promise.resolve({ kind: 'current', version: '0.7.0' } as const),
-        downloadAppUpdate: vi.fn(), installAppUpdate: vi.fn(), openLink,
-        onUpdateState: () => () => undefined,
-        appLanguage: () => Promise.resolve({ choice: 'auto', resolved: 'en', systemLanguage: 'en-US', regionalLocale: 'en-US', enabled: false }),
-        onAppLanguageChanged: () => () => undefined,
-      }} />,
-    );
-    await screen.findByText('App is up to date');
-    await user.click(screen.getByRole('button', { name: 'Privacy' }));
-    expect(openLink).toHaveBeenCalledWith('privacy');
-  });
 });

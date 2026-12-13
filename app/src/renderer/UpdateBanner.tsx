@@ -1,134 +1,89 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CircleArrowUp, CircleCheck, Loader2 } from 'lucide-react';
+import { AlertTriangle, CircleArrowUp, Loader2, ShieldCheck } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Problem } from './Problem.js';
+import { UpdateRestrictions } from './UpdateRestrictions.js';
 import { useT } from './i18n/LanguageProvider.js';
-import { unreachable } from './useOperation.js';
-import { WriteButton } from './WriteButton.js';
-import type { EnvironmentReport, OperationResult, UpdateCheck, UpdateReport } from '../shared/api.js';
+import type { IntegratedUpdateSnapshot, UpdateBridge } from '../shared/update.js';
 
-/**
- * "Version X available" with an Update button (ADR-0078), on every screen while a newer
- * release than the active core exists.
- *
- * Asks the read-only `update --check` once on start, and again whenever `checkNonce` changes —
- * a click on the `update.available` notification bumps it, so the banner reflects the release
- * that notice named and takes focus. Nothing installs until the button is pressed.
- */
-export function UpdateBanner({ environment, checkNonce }: { environment: EnvironmentReport | null; checkNonce: number }) {
+const EMPTY: IntegratedUpdateSnapshot = { phase: 'checking', automaticUpdates: false, versions: { app: { installed: '', target: null }, cli: { installed: null, target: null }, core: { installed: null, target: null } }, completed: [], progress: { kind: 'indeterminate' }, errorCode: null, retryable: false };
+
+function hasTarget(snapshot: IntegratedUpdateSnapshot) {
+  return snapshot.versions.app.target !== null || snapshot.versions.cli.target !== null || snapshot.versions.core.target !== null;
+}
+
+export function UpdateBanner({ checkNonce }: { environment: unknown; checkNonce: number }) {
   const t = useT();
-  const [check, setCheck] = useState<UpdateCheck | null>(null);
-  const [updating, setUpdating] = useState(false);
-  const [outcome, setOutcome] = useState<OperationResult<UpdateReport> | null>(null);
-  const [dismissed, setDismissed] = useState(false);
+  const bridge: UpdateBridge = window.devteam.integratedUpdate;
+  const [snapshot, setSnapshot] = useState(EMPTY);
+  const [acting, setActing] = useState(false);
   const banner = useRef<HTMLDivElement>(null);
-  const generation = useRef(0);
-  // Focus is moved after the banner renders: on the first click the banner does not exist yet
-  // when the check answers, so focusing in that callback would land nowhere.
   const [focusWanted, setFocusWanted] = useState(false);
+  const streamRevision = useRef(0);
 
   useEffect(() => {
-    const mine = ++generation.current;
-    window.devteam
-      .checkForUpdate()
-      .then((result) => {
-        if (mine !== generation.current) return;
-        // A failed check (offline, rate-limited) shows nothing: the notification already
-        // told the user, and a banner saying "could not check" on every start is noise.
-        setCheck(result.ok ? result.data : null);
-        if (checkNonce > 0 && result.ok && result.data.available) setFocusWanted(true);
-      })
-      .catch(() => undefined);
-  }, [checkNonce]);
+    let active = true;
+    let focusPending = checkNonce > 0;
+    const receive = (next: IntegratedUpdateSnapshot) => {
+      if (!active) return;
+      setSnapshot(next);
+      if (focusPending && (next.phase === 'available' || next.phase === 'consent-required')) {
+        focusPending = false;
+        setFocusWanted(true);
+      }
+    };
+    const unsubscribe = bridge.onIntegratedUpdateChanged((next) => {
+      streamRevision.current += 1;
+      receive(next);
+    });
+    const revision = streamRevision.current;
+    void bridge.checkForIntegratedUpdate().then((next) => {
+      if (revision === streamRevision.current) receive(next);
+    }).catch(() => {
+      if (revision === streamRevision.current) receive({ ...EMPTY, phase: 'error', errorCode: 'update-check-failed', retryable: true });
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [bridge, checkNonce]);
 
-  const shown = check !== null && check.available;
+  const phase = snapshot.phase;
+  const attention = phase === 'blocked' || phase === 'error' || phase === 'partial';
+  const consent = phase === 'consent-required';
+  const active = phase === 'checking' || phase === 'preparing-app' || phase === 'downloading-cli' || phase === 'waiting-for-idle' || phase === 'installing-cli' || phase === 'updating-core' || phase === 'ready-to-restart' || phase === 'restarting';
+  const shown = phase !== 'current' && (hasTarget(snapshot) || attention || consent || active || phase === 'available');
   useEffect(() => {
     if (!focusWanted || !shown) return;
     banner.current?.focus();
     setFocusWanted(false);
   }, [focusWanted, shown]);
-
-  const update = async () => {
-    setUpdating(true);
-    setOutcome(null);
-    setDismissed(false);
-    // A rejection means IPC itself failed: shown like any other failure, with the button back.
-    const result = await window.devteam.applyUpdate().catch((error: unknown) => unreachable(error));
-    setUpdating(false);
-    setOutcome(result);
-    if (result.ok) setCheck((previous) => (previous === null ? null : { ...previous, current: result.data.version, available: false }));
+  const action = async () => {
+    setActing(true);
+    const revision = streamRevision.current;
+    try {
+      const next = consent ? (await bridge.setAutomaticUpdates(true), await bridge.startIntegratedUpdate()) : attention ? await bridge.retryIntegratedUpdate() : await bridge.startIntegratedUpdate();
+      if (revision === streamRevision.current) setSnapshot(next);
+    } catch {
+      if (revision === streamRevision.current) setSnapshot((current) => ({ ...current, phase: 'error', retryable: true, errorCode: 'update-action-failed' }));
+    } finally { setActing(false); }
   };
 
-  if (outcome !== null && outcome.ok) {
-    if (dismissed) return null;
-    const { version, synced, problems, integrityVerified } = outcome.data;
-    return (
-      <Alert role="status" variant={problems.length > 0 ? 'destructive' : 'default'} className="mb-4">
-        {problems.length > 0 ? <AlertTriangle aria-hidden="true" /> : <CircleCheck aria-hidden="true" />}
-        <AlertTitle>{t('shell.update.done', { version })}</AlertTitle>
-        <AlertDescription>
-          <p>
-            {problems.length > 0
-              ? t(problems.length === 1 ? 'shell.update.problemsOne' : 'shell.update.problemsMany', {
-                  count: problems.length,
-                  errors: problems.map((problem) => problem.error).join('; '),
-                })
-              : synced === 0
-                ? t('shell.update.noneMoved')
-                : t(synced === 1 ? 'shell.update.syncedOne' : 'shell.update.syncedMany', { count: synced })}
-          </p>
-          {integrityVerified === false ? (
-            <p className="text-muted-foreground">{t('shell.update.unverified')}</p>
-          ) : null}
-          <Button variant="outline" size="sm" onClick={() => setDismissed(true)}>
-            {t('shell.update.dismiss')}
-          </Button>
-        </AlertDescription>
-      </Alert>
-    );
-  }
   if (!shown) return null;
-
+  const label = consent ? t('update.enable') : attention ? t('update.retry') : t('update.start');
+  const detail = consent ? t('update.bannerConsent') : attention ? t(snapshot.retryable ? 'update.bannerRetry' : 'update.restartRequired') : t('update.bannerDetail');
   return (
-    <div
-      ref={banner}
-      tabIndex={-1}
-      role="region"
-      aria-label={t('shell.update.region')}
-      className="mb-4 space-y-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <Alert>
-        <CircleArrowUp aria-hidden="true" />
-        <AlertTitle>{t('shell.update.title', { version: check.latest_version })}</AlertTitle>
+    <div ref={banner} tabIndex={-1} role="region" aria-label={t('shell.update.region')} className="mb-4 space-y-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <Alert variant={attention ? 'destructive' : 'default'}>
+        {attention ? <AlertTriangle aria-hidden="true" /> : consent ? <ShieldCheck aria-hidden="true" /> : <CircleArrowUp aria-hidden="true" />}
+        <AlertTitle>{t(attention ? 'update.error' : consent ? 'update.consent' : 'update.title')}</AlertTitle>
         <AlertDescription>
-          <p>
-            {check.current === null ? t('shell.update.noActive') : t('shell.update.machineRuns', { version: check.current })}{' '}
-            {t('shell.update.explain', { version: check.latest_version })}
-          </p>
-          <WriteButton
-            command="update"
-            environment={environment}
-            size="sm"
-            onClick={() => void update()}
-            disabled={updating}
-          >
-            {updating ? (
-              <>
-                <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
-                {t('shell.update.updating')}
-              </>
-            ) : (
-              t('shell.update.now')
-            )}
-          </WriteButton>
-          <p role="status" className="sr-only">
-            {updating ? t('shell.update.updating') : ''}
-          </p>
+          <p>{detail}</p>
+          <UpdateRestrictions blocked={snapshot.blockedComponents} />
+          {active ? <p role="status">{t('update.indeterminate')}</p> : <Button size="sm" onClick={() => void action()} disabled={acting || (attention && !snapshot.retryable)}>
+            {acting ? <><Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />{t('update.indeterminate')}</> : label}
+          </Button>}
+          <p role="status" className="sr-only">{acting ? t('update.indeterminate') : ''}</p>
         </AlertDescription>
       </Alert>
-      {outcome !== null && !outcome.ok ? <Problem problem={outcome} /> : null}
     </div>
   );
 }

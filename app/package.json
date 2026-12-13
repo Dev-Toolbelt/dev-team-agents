@@ -1,7 +1,7 @@
 {
   "name": "dev-team-agents-app",
   "productName": "Dev Team Agents",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "description": "Desktop client for the dev-team-agents multi-agent development harness (ADR-0011)",
   "license": "MIT",
@@ -18,7 +18,7 @@
     "test:watch": "vitest",
     "build:node": "tsc -p tsconfig.node.json",
     "build:renderer": "vite build",
-    "build": "npm run clean && npm run build:node && npm run build:preload && npm run build:about-preload && npm run build:renderer",
+    "build": "npm run clean && npm run build:node && npm run build:preload && npm run build:about-preload && npm run build:update-preload && npm run build:renderer",
     "verify": "npm run typecheck && npm run lint && npm run test",
     "dev:renderer": "vite",
     "dev:app": "node scripts/dev-app.mjs",
@@ -29,7 +29,8 @@
     "dist:beta": "node scripts/release-guard.mjs && npm run dist:all",
     "checksums": "node scripts/checksums.mjs",
     "build:preload": "vite build -c vite.preload.config.mts",
-    "build:about-preload": "vite build -c vite.about-preload.config.mts"
+    "build:about-preload": "vite build -c vite.about-preload.config.mts",
+    "build:update-preload": "vite build -c vite.update-preload.config.mts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

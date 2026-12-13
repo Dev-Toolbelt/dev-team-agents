@@ -32,6 +32,7 @@ export default defineConfig({
       input: {
         main: fileURLToPath(new URL('./src/renderer/index.html', import.meta.url)),
         about: fileURLToPath(new URL('./src/renderer/about.html', import.meta.url)),
+        update: fileURLToPath(new URL('./src/renderer/update.html', import.meta.url)),
       },
       output: {
         // Vendor code changes on a dependency bump, app code on every commit: separate

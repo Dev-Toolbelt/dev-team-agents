@@ -57,6 +57,11 @@ import {
   type WorkflowRunRef,
 } from '../shared/api.js';
 import type { FileOpenMode } from '../shared/fileKinds.js';
+import { UPDATE_CHANNELS, type IntegratedUpdateSnapshot, type UpdateBridge } from '../shared/update.js';
+
+function updateBridge(): UpdateBridge {
+  return { updateSnapshot: () => ipcRenderer.invoke(UPDATE_CHANNELS.snapshot), checkForIntegratedUpdate: () => ipcRenderer.invoke(UPDATE_CHANNELS.check), startIntegratedUpdate: () => ipcRenderer.invoke(UPDATE_CHANNELS.start), retryIntegratedUpdate: () => ipcRenderer.invoke(UPDATE_CHANNELS.retry), setAutomaticUpdates: (enabled) => ipcRenderer.invoke(UPDATE_CHANNELS.setAutomatic, enabled), onIntegratedUpdateChanged: (listener) => { const handler = (_event: Electron.IpcRendererEvent, snapshot: IntegratedUpdateSnapshot) => listener(snapshot); ipcRenderer.on(UPDATE_CHANNELS.changed, handler); return () => ipcRenderer.removeListener(UPDATE_CHANNELS.changed, handler); } };
+}
 
 function migrateRequest(request: MigrateRequest): Record<string, unknown> {
   return {
@@ -133,6 +138,7 @@ function runRef(ref: WorkflowRunRef): Record<string, unknown> {
 const workflowName = (value: unknown): string | null => (typeof value === 'string' ? value : null);
 
 const bridge: DevteamBridge = {
+  integratedUpdate: updateBridge(),
   buildInfo: () => ipcRenderer.invoke(CHANNELS.buildInfo),
   environment: () => ipcRenderer.invoke(CHANNELS.environment),
   resolveCli: () => ipcRenderer.invoke(CHANNELS.resolveCli),

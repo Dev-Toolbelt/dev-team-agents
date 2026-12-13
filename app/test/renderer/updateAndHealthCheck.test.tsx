@@ -7,14 +7,15 @@
 import './setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { UpdateBanner } from '../../src/renderer/UpdateBanner.js';
 import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
-import type { DoctorReport, OperationResult, UpdateReport } from '../../src/shared/api.js';
-import { doctorReport, environment, fail, fakeBridge, installBridge, ok, project } from './support.js';
+import type { IntegratedUpdateSnapshot } from '../../src/shared/update.js';
+import type { DoctorReport, OperationResult } from '../../src/shared/api.js';
+import { doctorReport, environment, fakeBridge, installBridge, ok, project } from './support.js';
 
 afterEach(() => {
   cleanup();
@@ -31,99 +32,30 @@ function deferred<T>() {
 }
 
 describe('UpdateBanner', () => {
-  it('shows nothing while the active core is the newest release', async () => {
+  it('uses the integrated coordinator and starts only after a click', async () => {
+    const available = { phase: 'available', automaticUpdates: true, versions: { app: { installed: '1', target: '2' }, cli: { installed: '1', target: null }, core: { installed: '1', target: null } }, completed: [], progress: { kind: 'indeterminate' as const }, errorCode: null, retryable: false };
+    const bridge = fakeBridge({ integratedUpdate: { updateSnapshot: vi.fn(), checkForIntegratedUpdate: vi.fn().mockResolvedValue(available), startIntegratedUpdate: vi.fn().mockResolvedValue(available), retryIntegratedUpdate: vi.fn(), setAutomaticUpdates: vi.fn(), onIntegratedUpdateChanged: vi.fn(() => () => undefined) } });
+    installBridge(bridge);
+    render(<UpdateBanner environment={environment()} checkNonce={0} />);
+    expect(await screen.findByRole('button', { name: 'Update now' })).toBeEnabled();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Update now' }));
+    expect(bridge.integratedUpdate.startIntegratedUpdate).toHaveBeenCalledOnce();
+  });
+  it.each(['available', 'consent-required'] as const)('focuses a notification result in %s without letting an older check overwrite it', async (phase) => {
+    const pending = deferred<IntegratedUpdateSnapshot>();
+    let emit: (next: IntegratedUpdateSnapshot) => void = () => undefined;
     const bridge = fakeBridge();
+    bridge.integratedUpdate.checkForIntegratedUpdate = vi.fn(() => pending.promise);
+    bridge.integratedUpdate.onIntegratedUpdateChanged = vi.fn((listener: (next: IntegratedUpdateSnapshot) => void) => { emit = listener; return () => undefined; });
     installBridge(bridge);
-    render(<UpdateBanner environment={environment()} checkNonce={0} />);
-    await waitFor(() => expect(bridge.checkForUpdate).toHaveBeenCalled());
-    expect(screen.queryByText(/available/)).not.toBeInTheDocument();
-  });
-
-  it('offers a newer release, and installs it only when the button is pressed, with a loading state', async () => {
-    const user = userEvent.setup();
-    const pending = deferred<OperationResult<UpdateReport>>();
-    const bridge = fakeBridge({
-      checkForUpdate: vi.fn(() => Promise.resolve(ok({ latest_version: '2.51.0', current: '2.50.3', available: true }))),
-      applyUpdate: vi.fn(() => pending.promise),
-    });
-    installBridge(bridge);
-    render(<UpdateBanner environment={environment()} checkNonce={0} />);
-
-    expect(await screen.findByText('Version 2.51.0 available')).toBeInTheDocument();
-    expect(bridge.applyUpdate).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole('button', { name: 'Update now' }));
-    expect(bridge.applyUpdate).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: /Updating/ })).toBeDisabled();
-
-    pending.resolve(ok({ version: '2.51.0', integrityVerified: true, synced: 3, problems: [] }));
-    expect(await screen.findByText('Updated to 2.51.0')).toBeInTheDocument();
-    expect(screen.getByText('3 projects now run the new version.')).toBeInTheDocument();
-  });
-
-  it('keeps the button when the update fails, and says why', async () => {
-    const user = userEvent.setup();
-    installBridge(
-      fakeBridge({
-        checkForUpdate: vi.fn(() => Promise.resolve(ok({ latest_version: '2.51.0', current: '2.50.3', available: true }))),
-        applyUpdate: vi.fn(() => Promise.resolve(fail('could not reach GitHub'))),
-      }),
-    );
-    render(<UpdateBanner environment={environment()} checkNonce={0} />);
-    await user.click(await screen.findByRole('button', { name: 'Update now' }));
-    expect(await screen.findByText('could not reach GitHub')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Update now' })).toBeEnabled();
-  });
-
-  it('shows why when the update could not even be started, and gives the button back', async () => {
-    const user = userEvent.setup();
-    installBridge(
-      fakeBridge({
-        checkForUpdate: vi.fn(() => Promise.resolve(ok({ latest_version: '2.51.0', current: '2.50.3', available: true }))),
-        applyUpdate: vi.fn(() => Promise.reject(new Error('IPC is gone'))),
-      }),
-    );
-    render(<UpdateBanner environment={environment()} checkNonce={0} />);
-    await user.click(await screen.findByRole('button', { name: 'Update now' }));
-    expect(await screen.findByText(/IPC is gone/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Update now' })).toBeEnabled();
-  });
-
-  it('says when the download was not checked against a digest, and can be dismissed', async () => {
-    const user = userEvent.setup();
-    installBridge(
-      fakeBridge({
-        checkForUpdate: vi.fn(() => Promise.resolve(ok({ latest_version: '2.51.0', current: '2.50.3', available: true }))),
-        applyUpdate: vi.fn(() => Promise.resolve(ok({ version: '2.51.0', integrityVerified: false, synced: 0, problems: [] }))),
-      }),
-    );
-    render(<UpdateBanner environment={environment()} checkNonce={0} />);
-    await user.click(await screen.findByRole('button', { name: 'Update now' }));
-    expect(await screen.findByText(/checksum was not verified/)).toBeInTheDocument();
-    expect(screen.getByText(/No project was moved/)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByText('Updated to 2.51.0')).not.toBeInTheDocument();
-  });
-
-  it('a notification click moves focus to the banner once it is on screen', async () => {
-    installBridge(
-      fakeBridge({
-        checkForUpdate: vi.fn(() => Promise.resolve(ok({ latest_version: '2.51.0', current: '2.50.3', available: true }))),
-      }),
-    );
     render(<UpdateBanner environment={environment()} checkNonce={1} />);
-    const region = await screen.findByRole('region', { name: 'Update available' });
-    await waitFor(() => expect(document.activeElement).toBe(region));
+    const next: IntegratedUpdateSnapshot = { phase, automaticUpdates: phase === 'available', versions: { app: { installed: '1.0.0', target: '2.0.0' }, cli: { installed: null, target: null }, core: { installed: null, target: null } }, completed: [], progress: { kind: 'indeterminate' }, errorCode: null, retryable: true };
+    act(() => emit(next));
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Update available' })).toHaveFocus());
+    await act(async () => { pending.resolve({ ...next, phase: 'current' }); await Promise.resolve(); });
+    expect(screen.getByRole('button', { name: phase === 'available' ? 'Update now' : 'Enable automatic updates' })).toBeEnabled();
   });
 
-  it('checks again when a notification click bumps the nonce', async () => {
-    const bridge = fakeBridge();
-    installBridge(bridge);
-    const { rerender } = render(<UpdateBanner environment={environment()} checkNonce={0} />);
-    await waitFor(() => expect(bridge.checkForUpdate).toHaveBeenCalledTimes(1));
-    rerender(<UpdateBanner environment={environment()} checkNonce={1} />);
-    await waitFor(() => expect(bridge.checkForUpdate).toHaveBeenCalledTimes(2));
-  });
 });
 
 function renderSettings(nonce: number, overrides: Parameters<typeof fakeBridge>[0] = {}) {

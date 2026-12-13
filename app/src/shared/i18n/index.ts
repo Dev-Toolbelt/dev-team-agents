@@ -19,6 +19,7 @@ import * as projects from './projects.js';
 import * as runs from './runs.js';
 import * as shell from './shell.js';
 import * as tray from './tray.js';
+import * as update from './update.js';
 
 export type AppLanguageChoice = 'auto' | 'en' | 'pt-BR';
 export const APP_LANGUAGE_CHOICES: readonly AppLanguageChoice[] = ['auto', 'en', 'pt-BR'];
@@ -31,7 +32,8 @@ type EnglishTables =
   & typeof about.en & typeof account.en & typeof board.en & typeof catalog.en
   & typeof dialog.en & typeof git.en & typeof integrations.en & typeof menu.en
   & typeof notification.en & typeof onboarding.en & typeof preferences.en
-  & typeof projects.en & typeof runs.en & typeof shell.en & typeof tray.en;
+  & typeof projects.en & typeof runs.en & typeof shell.en & typeof tray.en
+  & typeof update.en;
 
 /**
  * The language of the areas that were translated before the setting existed (Account, agent
@@ -70,6 +72,7 @@ interface AreaTables {
 const AREAS: readonly AreaTables[] = [
   about, account, board, catalog, dialog, git, integrations, menu,
   notification, onboarding, preferences, projects, runs, shell, tray,
+  update,
 ];
 
 /** Key to the area that owns it. A key in two areas is a mistake, caught when the module loads. */

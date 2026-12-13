@@ -17,9 +17,16 @@ import { autoUpdater } from 'electron-updater';
 import { APP_ID, DISPLAY_NAME, type AboutFacts } from './about.js';
 import { AboutWindow } from './aboutWindow.js';
 import { AppUpdateService } from './appUpdater.js';
+import type { IntegratedUpdateCoordinator} from './integratedUpdateCoordinator.js';
+import { type IntegratedUpdatePlan } from './integratedUpdateCoordinator.js';
+import { createIntegratedUpdateRuntime, managedChannel, type IntegratedUpdateRuntime } from './integratedUpdateRuntime.js';
+import { UPDATE_CHANNELS, type IntegratedUpdateSnapshot } from '../shared/update.js';
+import { CLI_UPDATE_PUBLIC_KEY, WINDOWS_CLI_SIGNER_SUBJECT } from './updateTrustKey.js';
+import { compareSemver } from './integratedUpdateSecurity.js';
 import { installAfterSafeShutdown } from './updateInstall.js';
 import { hasPendingWrites, settleInFlight, terminateInFlight } from '../cli/invoke.js';
-import { GATED_COMMANDS, ackNotification, collectOldVersions, listTasks, projectMetrics, taskGraph, watchNotifications, watchTasks } from '../cli/operations.js';
+import { GATED_COMMANDS, ackNotification, checkForUpdate, collectOldVersions, listTasks, projectMetrics, taskGraph, watchNotifications, watchTasks } from '../cli/operations.js';
+import { CliUpdateInstaller, installLocalCliArchive, runWindowsNsisInstaller, upgradeHomebrewCli, verifyWindowsAuthenticode } from './cliUpdateInstaller.js';
 import { registerIpc } from './ipc.js';
 import { createSecretClipboard, settleSecretClipboard } from './secretClipboard.js';
 import { installCli, runBrewProcess, runInstallerProcess } from './cliInstaller.js';
@@ -27,7 +34,7 @@ import { parseProjectMetricsRequest } from './projectMetricsRequest.js';
 import { launchInTerminal, startDetached } from './firstTaskLauncher.js';
 import { runMachineFix } from './machineFix.js';
 import { windowSize } from './windowSize.js';
-import { hardenContents, hardenSession, resolveDevServer, trustedHandler, windowWebPreferences, type RendererTarget } from './security.js';
+import { hardenContents, hardenSession, isTrustedSender, resolveDevServer, trustedHandler, windowWebPreferences, type RendererTarget } from './security.js';
 import { createFileLog, describeError, type FileLog } from './logFile.js';
 import { CODE_SIGNED } from './build-info.js';
 import { NotificationCenter, type NativeNotice } from './notifications.js';
@@ -48,7 +55,7 @@ import { StoreGcScheduler, readStoreGcLastRun, writeStoreGcLastRun } from './sto
 import { loginItemOptions, loginItemState, shouldHideOnClose, trayTitle, trayTooltip } from './background.js';
 import { currentMainTranslator, mainTranslator } from './mainTranslator.js';
 import { applicationMenuTemplate, trayMenuTemplate } from './menuTemplates.js';
-import { readSettings, writeBoardSettings, writeOpenAtLogin } from './settings.js';
+import { readSettings, writeAutomaticUpdates, writeBoardSettings, writeOpenAtLogin } from './settings.js';
 import { CHANNELS, CREDENTIALS_CLIPBOARD_CLEAR_SECONDS, type AppIntent, type BackgroundSettings, type CliResolution, type NotificationFeed, type ProjectId } from '../shared/api.js';
 import { ABOUT_CHANNELS, type AboutFactsView, type AboutLinkKind } from '../shared/about.js';
 
@@ -75,6 +82,9 @@ const ABOUT_TARGET: RendererTarget = {
   devServerOrigin: DEV_SERVER,
 };
 const ABOUT_PRELOAD = join(__dirname, '..', '..', 'preload', 'about.js');
+const UPDATE_INDEX = join(dirname(RENDERER_INDEX), 'update.html');
+const UPDATE_TARGET: RendererTarget = { indexUrl: pathToFileURL(UPDATE_INDEX).toString(), bundleDir: dirname(RENDERER_INDEX), devServerOrigin: DEV_SERVER };
+const UPDATE_PRELOAD = join(__dirname, '..', '..', 'preload', 'update.js');
 
 // ── diagnostics ───────────────────────────────────────────────────────────────
 
@@ -191,6 +201,10 @@ let quitPrompting = false;
 let storeGc: StoreGcScheduler | null = null;
 let aboutWindow: AboutWindow | null = null;
 let appUpdater: AppUpdateService | null = null;
+let integratedUpdater: IntegratedUpdateCoordinator | null = null;
+let integratedRuntime: IntegratedUpdateRuntime | null = null;
+let updateWindow: BrowserWindow | null = null;
+let creatingUpdateWindow = false;
 let aboutResolution: CliResolution | null = null;
 let updateInstallRequested = false;
 let creatingAboutWindow = false;
@@ -453,6 +467,25 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
+function showUpdateWindow(): void {
+  if (updateWindow === null || updateWindow.isDestroyed()) {
+    creatingUpdateWindow = true;
+    try { updateWindow = new BrowserWindow({
+      width: 680, height: 720, minWidth: 560, minHeight: 600, show: false, resizable: true,
+      title: DISPLAY_NAME, backgroundColor: '#081426',
+      webPreferences: { preload: UPDATE_PRELOAD, ...windowWebPreferences(app.isPackaged) },
+    }); } finally { creatingUpdateWindow = false; }
+    hardenContents(updateWindow.webContents, UPDATE_TARGET);
+    updateWindow.once('ready-to-show', () => updateWindow?.show());
+    updateWindow.on('closed', () => { updateWindow = null; });
+    if (DEV_SERVER !== null) void updateWindow.loadURL(new URL('/update.html', DEV_SERVER).toString());
+    else void updateWindow.loadURL(UPDATE_TARGET.indexUrl);
+  } else {
+    updateWindow.show();
+    updateWindow.focus();
+  }
+}
+
 // Electron's own hardening switch: process-level sandbox for every renderer, not only
 // the ones whose `webPreferences` say so.
 app.enableSandbox();
@@ -542,7 +575,7 @@ if (!primaryInstance) {
         settleClipboard: () => settleSecretClipboard(secretClipboard, CLIPBOARD_SETTLE_MS),
         install: () => appUpdater?.install().kind === 'restarting',
         onHandoff: disposeForQuit,
-        onRejected: () => { quitting = false; },
+        onRejected: () => { integratedUpdater?.releaseAfterRejectedHandoff(); quitting = false; },
       }).finally(() => {
         writesSettled = true;
         clipboardSettled = true;
@@ -628,23 +661,22 @@ function onReady(): void {
   });
   appUpdater.subscribe((state) => {
     aboutWindow?.send(state);
-    if (state.kind === 'ready' && appUpdater?.shouldInstallAfterDownload() && !updateInstallRequested) {
-      updateInstallRequested = true;
-      quitForReal();
-    }
   });
   installMenu();
   const aboutHandle = (channel: string, listener: Parameters<typeof trustedHandler>[1]): void =>
     ipcMain.handle(channel, trustedHandler(ABOUT_TARGET, listener));
   aboutHandle(ABOUT_CHANNELS.facts, () => aboutFacts());
   aboutHandle(ABOUT_CHANNELS.updateState, () => appUpdater!.snapshot());
-  aboutHandle(ABOUT_CHANNELS.checkForUpdate, () => appUpdater!.check());
-  aboutHandle(ABOUT_CHANNELS.downloadUpdate, () => appUpdater!.download());
+  aboutHandle(ABOUT_CHANNELS.checkForUpdate, async () => {
+    await integratedUpdater?.check();
+    return appUpdater!.snapshot();
+  });
+  aboutHandle(ABOUT_CHANNELS.downloadUpdate, async () => {
+    await integratedUpdater?.start();
+    return appUpdater!.snapshot();
+  });
   aboutHandle(ABOUT_CHANNELS.installUpdate, () => {
-    if (appUpdater!.snapshot().kind === 'ready') {
-      updateInstallRequested = true;
-      quitForReal();
-    }
+    void integratedUpdater?.start();
     return appUpdater!.snapshot();
   });
   ipcMain.handle(ABOUT_CHANNELS.openLink, trustedHandler<[AboutLinkKind], Promise<void>>(ABOUT_TARGET, (_event, kind) => {
@@ -672,6 +704,8 @@ function onReady(): void {
       }),
     runFix: (fix, cliPath) => runMachineFix({ platform: process.platform, env: process.env, cliPath }, fix),
     secretClipboard,
+    mutationBlocked: () => integratedRuntime?.mutationBlocked() ?? false,
+    enterMutation: (continuation) => integratedRuntime === null ? () => undefined : integratedRuntime.tryEnterMutation(continuation),
     launchTerminal: (cwd, argv) =>
       launchInTerminal({ platform: process.platform, tempDir: app.getPath('temp'), start: startDetached }, cwd, argv),
     onResolved: (resolution) => {
@@ -681,6 +715,106 @@ function onReady(): void {
       void board?.restart();
     },
   });
+
+  let cliManifest: Awaited<ReturnType<CliUpdateInstaller['fetchManifest']>> | null = null;
+  const cliInstaller = new CliUpdateInstaller({
+    tempDir: app.getPath('temp'), platform: process.platform, arch: process.arch,
+    publicKeyPem: CLI_UPDATE_PUBLIC_KEY, fetch: globalThis.fetch,
+    channel: async () => {
+      await ipc.refreshCli();
+      const identity = await ipc.cliIdentity();
+      return identity === null ? 'custom' : managedChannel(process.platform, identity.source);
+    },
+    runBrew: upgradeHomebrewCli,
+    installLocalArchive: (archive, version) => installLocalCliArchive(archive, version, app.getPath('temp')),
+    verifyWindowsSigner: async (installer) => WINDOWS_CLI_SIGNER_SUBJECT === undefined
+      ? false
+      : verifyWindowsAuthenticode(installer, WINDOWS_CLI_SIGNER_SUBJECT),
+    runWindowsNsis: runWindowsNsisInstaller,
+    stage: (stage) => integratedUpdater?.reportCliStage(stage),
+    progress: (transferred, total, bytesPerSecond) => integratedUpdater?.reportCliProgress(transferred, total, bytesPerSecond),
+  });
+  const emptyUpdatePlan = (blockedReason?: string): IntegratedUpdatePlan => ({
+    versions: { app: { installed: facts.appVersion, target: null }, cli: { installed: aboutResolution?.found ? aboutResolution.cli.cliVersion : null, target: null }, core: { installed: aboutResolution?.found ? aboutResolution.cli.storeVersion : null, target: null } },
+    cliNeedsUpdate: false, coreNeedsUpdate: false, appNeedsUpdate: false, minAppVersion: null,
+    ...(blockedReason === undefined ? {} : { blockedReason }),
+  });
+  integratedRuntime = createIntegratedUpdateRuntime({
+    automaticUpdates: async () => (await readSettings(app.getPath('userData'))).automaticUpdates,
+    discover: async () => {
+      cliManifest = null;
+      // App releases have their own signed channel. A missing or custom CLI must not
+      // strand an otherwise eligible App update.
+      const appState = await appUpdater!.check();
+      const appTarget = appState.kind === 'available' || appState.kind === 'ready' ? appState.version : null;
+      const appPlan = emptyUpdatePlan();
+      const restricted = (reason: string): IntegratedUpdatePlan => ({
+        ...appPlan, versions: { ...appPlan.versions, app: { installed: facts.appVersion, target: appTarget } },
+        appNeedsUpdate: appTarget !== null && CODE_SIGNED && app.isPackaged,
+        blockedReason: reason, blockedComponents: { cli: reason, core: reason },
+      });
+      if (!CODE_SIGNED || !app.isPackaged) return restricted('update_trust_unavailable');
+      if (CLI_UPDATE_PUBLIC_KEY === undefined) return restricted('update_cli_trust_unavailable');
+      const context = await ipc.context();
+      const identity = await ipc.cliIdentity();
+      if (context === null || identity === null) return restricted('update_cli_unavailable');
+      if (identity.source === 'configured' || identity.source === 'path') return restricted('update_cli_custom_path_blocked');
+      const core = await checkForUpdate(context);
+      if (!core.ok) return restricted('update_core_check_failed');
+      const tag = `v${core.data.latest_version}`;
+      try {
+        cliManifest = await cliInstaller.fetchManifest(
+          `https://github.com/Dev-Toolbelt/dev-team-agents/releases/download/${tag}/devteam-cli-update-v1.json`,
+          `https://github.com/Dev-Toolbelt/dev-team-agents/releases/download/${tag}/devteam-cli-update-v1.json.sig`,
+        );
+      } catch { return restricted('update_manifest_unavailable'); }
+      if (cliManifest.tag !== tag) return restricted('update_manifest_release_mismatch');
+      if (identity.source !== 'homebrew' && cliManifest.assets[`${process.platform}-${process.arch}`] === undefined) return restricted('update_cli_asset_unavailable');
+      if (appState.kind === 'error' || appState.kind === 'unsupported') return restricted('update_app_check_failed');
+      const cliTarget = cliManifest.version;
+      return {
+        versions: { app: { installed: facts.appVersion, target: appTarget }, cli: { installed: identity.cliVersion, target: cliTarget }, core: { installed: core.data.current, target: core.data.latest_version } },
+        appNeedsUpdate: appTarget !== null,
+        cliNeedsUpdate: identity.cliVersion === null ? true : compareSemver(cliTarget, identity.cliVersion) > 0,
+        coreNeedsUpdate: core.data.available,
+        minAppVersion: cliManifest.minAppVersion,
+      };
+    },
+    prepareApp: async () => { const state = await appUpdater!.download(); return state.kind === 'ready' ? state.version : null; },
+    waitForIdle: async () => { while (hasRunsToLose() || hasPendingWrites() || secretClipboard.hasPending()) await new Promise<void>((resolve) => setTimeout(resolve, 250)); },
+    isIdle: () => !hasRunsToLose() && !hasPendingWrites() && !secretClipboard.hasPending(),
+    installCli: async () => { if (cliManifest === null) throw new Error('update_manifest_missing'); await cliInstaller.install(cliManifest); },
+    rereadCliVersion: async () => { await ipc.refreshCli(); return (await ipc.cliIdentity())?.cliVersion ?? null; },
+    updateCore: async () => { const result = await ipc.applyCoreUpdate(); if (!result.ok || result.data.version === '') throw new Error('update_core_failed'); return { version: result.data.version, hasProblems: result.data.problems.length > 0 }; },
+    restartApp: () => {
+      updateInstallRequested = true;
+      quitForReal();
+      return Promise.resolve();
+    },
+  });
+  integratedUpdater = integratedRuntime.coordinator;
+  integratedUpdater.subscribe((snapshot) => {
+    for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(UPDATE_CHANNELS.changed, snapshot);
+    if ((snapshot.phase === 'consent-required' || snapshot.phase === 'blocked' || snapshot.phase === 'partial' || snapshot.phase === 'error') || (updateWindow !== null && !updateWindow.isDestroyed() && snapshot.phase !== 'idle' && snapshot.phase !== 'current')) showUpdateWindow();
+  });
+  const trustedUpdateSender = (event: Parameters<typeof isTrustedSender>[0]): boolean => isTrustedSender(event, RENDERER_TARGET) || isTrustedSender(event, ABOUT_TARGET) || isTrustedSender(event, UPDATE_TARGET);
+  const updateHandle = (channel: string, action: () => Promise<IntegratedUpdateSnapshot>): void => {
+    ipcMain.handle(channel, (event) => {
+      if (!trustedUpdateSender(event)) throw new Error('Untrusted IPC sender.');
+      return action();
+    });
+  };
+  updateHandle(UPDATE_CHANNELS.snapshot, () => Promise.resolve(integratedUpdater!.current()));
+  updateHandle(UPDATE_CHANNELS.check, async () => integratedUpdater!.check());
+  updateHandle(UPDATE_CHANNELS.start, async () => { showUpdateWindow(); return integratedUpdater!.start(); });
+  updateHandle(UPDATE_CHANNELS.retry, async () => { showUpdateWindow(); return integratedUpdater!.start(); });
+  ipcMain.handle(UPDATE_CHANNELS.setAutomatic, async (event, enabled: unknown) => {
+    if (!trustedUpdateSender(event)) throw new Error('Untrusted IPC sender.');
+    if (typeof enabled !== 'boolean') throw new Error('update_automatic_invalid');
+    await writeAutomaticUpdates(app.getPath('userData'), enabled);
+    return integratedUpdater!.setAutomaticUpdates(enabled);
+  });
+  void integratedUpdater.automatic();
 
   center = new NotificationCenter({
     translate: currentMainTranslator,
@@ -825,6 +959,7 @@ function onReady(): void {
   });
   storeGc.start();
   const workflowHandlers = registerWorkflowIpc({
+    enterMutation: (continuation) => integratedRuntime === null ? () => undefined : integratedRuntime.tryEnterMutation(continuation),
     trustedRenderer: RENDERER_TARGET,
     context: () => ipc.context(),
     gatedContext: (command) => ipc.gatedContext(command),
@@ -865,6 +1000,7 @@ function onReady(): void {
   registerAppLanguageIpc({
     trustedRenderer: RENDERER_TARGET,
     trustedAboutRenderer: ABOUT_TARGET,
+    trustedUpdateRenderer: UPDATE_TARGET,
     userDataDir: app.getPath('userData'),
     onLanguageChanged: () => {
       center?.refreshLanguage();
@@ -913,5 +1049,5 @@ app.on('window-all-closed', () => {
 // Belt and braces for the "no remote content" rule: if any code path ever tries to
 // create a window this file did not, it still cannot get node integration.
 app.on('web-contents-created', (_event, contents) => {
-  hardenContents(contents, creatingAboutWindow ? ABOUT_TARGET : RENDERER_TARGET);
+  hardenContents(contents, creatingAboutWindow ? ABOUT_TARGET : creatingUpdateWindow ? UPDATE_TARGET : RENDERER_TARGET);
 });

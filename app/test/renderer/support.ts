@@ -8,6 +8,7 @@
  * shape a test wants to assert on.
  */
 import { vi } from 'vitest';
+import type { IntegratedUpdateSnapshot, UpdateBridge } from '../../src/shared/update.js';
 
 import type {
   AuthProfile,
@@ -127,6 +128,7 @@ export function cliResolutionFound(overrides: {
       source: 'path',
       sourceDetail: 'PATH',
       storeVersion: '2.48.0',
+      cliVersion: null,
       jsonContract: 1,
       minAppVersion: null,
       storeSchemas: {},
@@ -495,7 +497,20 @@ export function authProfile(overrides: Partial<AuthProfile> = {}): AuthProfile {
 
 /** A fake bridge with every method stubbed to a benign default; tests override per case. */
 export function fakeBridge(overrides: Partial<DevteamBridge> = {}): DevteamBridge {
+  const update: IntegratedUpdateSnapshot = {
+    phase: 'current', automaticUpdates: false,
+    versions: { app: { installed: '0.11.0', target: null }, cli: { installed: '1.0.0', target: null }, core: { installed: '1.0.0', target: null } },
+    completed: [], progress: { kind: 'indeterminate' }, errorCode: null, retryable: false,
+  };
   return {
+    integratedUpdate: {
+      updateSnapshot: vi.fn(() => Promise.resolve(update)),
+      checkForIntegratedUpdate: vi.fn(() => Promise.resolve(update)),
+      startIntegratedUpdate: vi.fn(() => Promise.resolve(update)),
+      retryIntegratedUpdate: vi.fn(() => Promise.resolve(update)),
+      setAutomaticUpdates: vi.fn((automaticUpdates: boolean) => Promise.resolve({ ...update, automaticUpdates })),
+      onIntegratedUpdateChanged: vi.fn(() => () => undefined),
+    } satisfies UpdateBridge,
     buildInfo: vi.fn(() => Promise.resolve(buildInfo())),
     environment: vi.fn(() => Promise.resolve(environment())),
     resolveCli: vi.fn(() => Promise.resolve(cliResolutionFound())),

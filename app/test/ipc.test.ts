@@ -55,6 +55,27 @@ const skipOnWindowsWithoutLauncher = skipOnWindows && !launcherAvailable;
 
 let dir: string;
 
+describe('ordinary IPC lifetime versus updater exclusivity', () => {
+  it('keeps the reservation across an awaited dialog and refuses new local writes', async () => {
+    const { MutationGate } = await import('../src/main/mutationGate.js');
+    const gate = new MutationGate();
+    const { handlers, registerIpc, showOpenDialog, CHANNELS } = await loadIpc();
+    let finish!: (answer: { canceled: boolean; filePaths: string[] }) => void;
+    const dialogAnswer = new Promise<{ canceled: boolean; filePaths: string[] }>((resolve) => { finish = resolve; });
+    showOpenDialog.mockReturnValue(dialogAnswer);
+    registerIpc({ userDataDir: dir, appVersion: '0.0.0-test', electronVersion: '39.8.10', packaged: false, trustedRenderer: TRUSTED_RENDERER, enterMutation: () => gate.tryEnter() });
+    const choosing = handlers.get(CHANNELS.chooseProjectDirectory)!(TRUSTED);
+    let exclusive = false;
+    const drain = gate.acquireExclusive().then(() => { exclusive = true; });
+    expect(exclusive).toBe(false);
+    await expect(handlers.get(CHANNELS.saveProjectFolders)!(TRUSTED, { folders: [], membership: {} })).rejects.toThrow('update_mutation_busy');
+    finish({ canceled: true, filePaths: [] });
+    await choosing;
+    await drain;
+    expect(exclusive).toBe(true);
+  });
+});
+
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'devteam-app-ipc-'));
 });
@@ -227,6 +248,61 @@ describe('validateBindRequest', () => {
 // ── chooseProjectDirectory and the offered set it feeds ─────────────────────────────
 
 describe('chooseProjectDirectory and the offered-directory set', () => {
+  it('refuses an offered external bind while an integrated update holds its mutation lease', async () => {
+    // Arrange
+    const { handlers, showOpenDialog, registerIpc, CHANNELS } = await loadIpc();
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['/chosen/dir'] });
+    await writeFile(join(dir, 'settings.json'), JSON.stringify({ cliPath: FAKE_BINARY }), 'utf8');
+    registerIpc({
+      userDataDir: dir,
+      appVersion: '0.0.0-test',
+      electronVersion: '39.8.10',
+      packaged: false,
+      trustedRenderer: TRUSTED_RENDERER,
+      mutationBlocked: () => true,
+    });
+    await handlers.get(CHANNELS.chooseProjectDirectory)?.(TRUSTED);
+
+    // Act
+    const result = (await handlers.get(CHANNELS.bindProject)?.(TRUSTED, { path: '/chosen/dir' })) as {
+      readonly ok: boolean;
+      readonly kind: string;
+      readonly command: string;
+      readonly durationMs: number;
+    };
+
+    // Assert
+    expect(result).toMatchObject({ ok: false, kind: 'refused', command: 'devteam bind', durationMs: 0 });
+  });
+
+  it.skipIf(skipOnWindowsWithoutLauncher)('allows the coordinator-owned core update through its own lease while refusing external writes', async () => {
+    // Arrange
+    const { handlers, showOpenDialog, registerIpc, CHANNELS } = await loadIpc();
+    showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['/chosen/dir'] });
+    await writeFile(join(dir, 'settings.json'), JSON.stringify({ cliPath: FAKE_BINARY }), 'utf8');
+    const ipc = registerIpc({
+      userDataDir: dir,
+      appVersion: '0.0.0-test',
+      electronVersion: '39.8.10',
+      packaged: false,
+      trustedRenderer: TRUSTED_RENDERER,
+      mutationBlocked: () => true,
+    });
+    await handlers.get(CHANNELS.chooseProjectDirectory)?.(TRUSTED);
+
+    // Act
+    const external = await handlers.get(CHANNELS.bindProject)?.(TRUSTED, { path: '/chosen/dir' }) as {
+      readonly ok: boolean;
+      readonly durationMs: number;
+    };
+    const internal = await ipc.applyCoreUpdate();
+
+    // Assert
+    expect(external).toMatchObject({ ok: false, durationMs: 0 });
+    expect(internal).toMatchObject({ ok: true, data: { version: '3.1.0', integrityVerified: true, synced: 1, problems: [] } });
+    expect(internal.command).toContain('update --json');
+  });
+
   it('records a chosen directory and returns it', async () => {
     const { handlers, showOpenDialog, registerIpc, CHANNELS } = await loadIpc();
     showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ['/chosen/dir'] });

@@ -65,6 +65,8 @@ export interface AppSettings {
   readonly onboardingCompleted: boolean;
   /** The interface language the user picked; anything unusable reads as auto and is never a problem. */
   readonly appLanguage: AppLanguageChoice;
+  /** App-local update consent. A missing value from an existing install means no. */
+  readonly automaticUpdates: boolean;
 }
 
 export const DEFAULT_BOARD_SETTINGS: BoardSettings = Object.freeze({
@@ -140,16 +142,17 @@ export async function readSettings(userDataDir: string): Promise<AppSettings> {
       projectFolders: NO_FOLDERS,
       onboardingCompleted: false,
       appLanguage: 'auto',
+      automaticUpdates: false,
     };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    return { cliPath: undefined, path, problem: `is not valid JSON: ${String(error)}`, projectNames: NO_NAMES, openAtLogin: false, board: DEFAULT_BOARD_SETTINGS, projectFolders: NO_FOLDERS, onboardingCompleted: false, appLanguage: 'auto' };
+    return { cliPath: undefined, path, problem: `is not valid JSON: ${String(error)}`, projectNames: NO_NAMES, openAtLogin: false, board: DEFAULT_BOARD_SETTINGS, projectFolders: NO_FOLDERS, onboardingCompleted: false, appLanguage: 'auto', automaticUpdates: false };
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { cliPath: undefined, path, problem: 'is not a JSON object', projectNames: NO_NAMES, openAtLogin: false, board: DEFAULT_BOARD_SETTINGS, projectFolders: NO_FOLDERS, onboardingCompleted: false, appLanguage: 'auto' };
+    return { cliPath: undefined, path, problem: 'is not a JSON object', projectNames: NO_NAMES, openAtLogin: false, board: DEFAULT_BOARD_SETTINGS, projectFolders: NO_FOLDERS, onboardingCompleted: false, appLanguage: 'auto', automaticUpdates: false };
   }
   const record = parsed as Record<string, unknown>;
   // Read independently of the `cliPath` checks below, so a bad `cliPath` never costs the
@@ -163,13 +166,14 @@ export async function readSettings(userDataDir: string): Promise<AppSettings> {
   const onboardingCompleted = record['onboardingCompleted'] === true;
 
   const appLanguage = readAppLanguage(record['appLanguage']);
+  const automaticUpdates = record['automaticUpdates'] === true;
 
   const value = record['cliPath'];
-  if (value === undefined) return { cliPath: undefined, path, problem: undefined, projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage };
+  if (value === undefined) return { cliPath: undefined, path, problem: undefined, projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage, automaticUpdates };
   if (typeof value !== 'string' || value.trim() === '') {
-    return { cliPath: undefined, path, problem: '`cliPath` is not a non-empty string', projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage };
+    return { cliPath: undefined, path, problem: '`cliPath` is not a non-empty string', projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage, automaticUpdates };
   }
-  return { cliPath: value.trim(), path, problem: undefined, projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage };
+  return { cliPath: value.trim(), path, problem: undefined, projectNames, openAtLogin, board, projectFolders, onboardingCompleted, appLanguage, automaticUpdates };
 }
 
 /**
@@ -226,6 +230,11 @@ export async function writeAppLanguage(userDataDir: string, appLanguage: AppLang
   await writeSettings(userDataDir, () => ({ appLanguage }));
 }
 
+/** Store explicit App-local consent without touching harness preferences. */
+export async function writeAutomaticUpdates(userDataDir: string, automaticUpdates: boolean): Promise<void> {
+  await writeSettings(userDataDir, () => ({ automaticUpdates }));
+}
+
 /** Record the board's thresholds. The caller validates with `boardSettingsProblem` first. */
 export async function writeBoardSettings(userDataDir: string, board: BoardSettings): Promise<void> {
   await writeSettings(userDataDir, () => ({ board }));
@@ -256,7 +265,7 @@ let writeChain: Promise<unknown> = Promise.resolve();
  */
 function writeSettings(
   userDataDir: string,
-  patchFrom: (current: AppSettings) => Partial<Pick<AppSettings, 'projectNames' | 'openAtLogin' | 'board' | 'projectFolders' | 'onboardingCompleted' | 'appLanguage'>>,
+  patchFrom: (current: AppSettings) => Partial<Pick<AppSettings, 'projectNames' | 'openAtLogin' | 'board' | 'projectFolders' | 'onboardingCompleted' | 'appLanguage' | 'automaticUpdates'>>,
 ): Promise<void> {
   const run = writeChain.then(() => writeSettingsNow(userDataDir, patchFrom));
   // The chain continues past a failure; the failure itself still reaches this caller.
@@ -266,7 +275,7 @@ function writeSettings(
 
 async function writeSettingsNow(
   userDataDir: string,
-  patchFrom: (current: AppSettings) => Partial<Pick<AppSettings, 'projectNames' | 'openAtLogin' | 'board' | 'projectFolders' | 'onboardingCompleted' | 'appLanguage'>>,
+  patchFrom: (current: AppSettings) => Partial<Pick<AppSettings, 'projectNames' | 'openAtLogin' | 'board' | 'projectFolders' | 'onboardingCompleted' | 'appLanguage' | 'automaticUpdates'>>,
 ): Promise<void> {
   const path = join(userDataDir, SETTINGS_FILE_NAME);
   const current = await readSettings(userDataDir);
@@ -293,6 +302,8 @@ async function writeSettingsNow(
   setOrDrop('onboardingCompleted', patch.onboardingCompleted ?? current.onboardingCompleted, true);
   const appLanguage = patch.appLanguage ?? current.appLanguage;
   setOrDrop('appLanguage', appLanguage !== 'auto', appLanguage);
+  // Keep an explicit opt-out: a missing key means "not opted in", never consent.
+  if (patch.automaticUpdates !== undefined) setOrDrop('automaticUpdates', true, patch.automaticUpdates);
 
   await replaceFile(path, `${JSON.stringify(payload, null, 2)}\n`);
 }

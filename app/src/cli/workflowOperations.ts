@@ -1100,6 +1100,9 @@ export function startWorkflowRun(
     DEVTEAM_RUN_ORIGIN: 'app',
     ...(invocation.label !== undefined && invocation.resume !== true ? { DEVTEAM_RUN_LABEL: invocation.label } : {}),
   };
+  const release = context.enterMutation?.();
+  if (context.enterMutation !== undefined && release === null) return 'An integrated update is applying.';
+  try {
   return spawnStream({
     binary: context.binary,
     cwd: context.cwd,
@@ -1117,9 +1120,13 @@ export function startWorkflowRun(
       else handlers.onEvent(event);
     },
     // Appended, not swapped in: the end is told by the last stderr line, and a real stderr stays above it.
-    onEnd: (end) =>
-      handlers.onEnd(streamError !== null && end.kind === 'exited' ? { ...end, stderr: [end.stderr.trimEnd(), streamError].filter((part) => part !== '').join('\n') } : end),
+    onEnd: (end) => {
+      try {
+        handlers.onEnd(streamError !== null && end.kind === 'exited' ? { ...end, stderr: [end.stderr.trimEnd(), streamError].filter((part) => part !== '').join('\n') } : end);
+      } finally { release?.(); }
+    },
   });
+  } catch (error) { release?.(); throw error; }
 }
 
 /** The one-line sentence of the stream's terminal `error` event: its error, then its hint. */

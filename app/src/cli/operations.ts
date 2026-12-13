@@ -153,7 +153,10 @@ import type {
  * CLI's own switch for "check the store only, ignoring the cwd".
  */
 export type CliContext = Required<Pick<InvokeOptions, 'binary' | 'cwd'>> &
-  Pick<InvokeOptions, 'env' | 'timeoutMs' | 'declarationFile' | 'cancelOnQuit' | 'cancelKey'>;
+  Pick<InvokeOptions, 'env' | 'timeoutMs' | 'declarationFile' | 'cancelOnQuit' | 'cancelKey'> & {
+    /** Main-owned reservation, acquired atomically at execution, never by a renderer. */
+    readonly enterMutation?: (continuation?: boolean) => (() => void) | null;
+  };
 // `secretStdin` is deliberately not part of `CliContext`: a context is reused and may be
 // logged, a secret belongs to one invocation only.
 
@@ -698,18 +701,27 @@ export async function run<T>(
   const timeoutMs =
     context.timeoutMs ??
     (isToolsInstallArgv(args) ? TOOLS_INSTALL_TIMEOUT_MS : isGatedArgv(args) ? GATED_TIMEOUT_MS : undefined);
-  return toOperationResult(
-    await invokeDevteam({
-      ...context,
-      args,
-      ...(timeoutMs !== undefined ? { timeoutMs } : {}),
-      // For this one call only; a `CliContext` is reused and may be logged.
-      ...(secretStdin !== undefined ? { secretStdin } : {}),
-      ...(redactAlso !== undefined && redactAlso.length > 0 ? { redactAlso } : {}),
-      ...(redactOnFailure !== undefined && redactOnFailure.length > 0 ? { redactOnFailure } : {}),
-    }),
-    validate,
-  );
+  // Protect the actual execution, not the earlier async context lookup. A context can
+  // have been resolved before the updater reserved exclusivity. Finite read calls also
+  // drain because replacing the CLI may replace modules they have not imported yet.
+  const release = context.enterMutation?.(args[0] === 'workflow' && args[1] === 'answer');
+  if (context.enterMutation !== undefined && release === null) {
+    return { ok: false, kind: 'refused', message: 'An integrated update is applying.', exitCode: null, command: `devteam ${args.join(' ')}`, durationMs: 0 };
+  }
+  try {
+    return toOperationResult(
+      await invokeDevteam({
+        ...context,
+        args,
+        ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+        // For this one call only; a `CliContext` is reused and may be logged.
+        ...(secretStdin !== undefined ? { secretStdin } : {}),
+        ...(redactAlso !== undefined && redactAlso.length > 0 ? { redactAlso } : {}),
+        ...(redactOnFailure !== undefined && redactOnFailure.length > 0 ? { redactOnFailure } : {}),
+      }),
+      validate,
+    );
+  } finally { release?.(); }
 }
 
 /**

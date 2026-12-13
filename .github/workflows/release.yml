@@ -432,6 +432,8 @@ jobs:
       WIN_ESIGNER_PASSWORD: ${{ secrets.WIN_ESIGNER_PASSWORD }}
       WIN_ESIGNER_CREDENTIAL_ID: ${{ secrets.WIN_ESIGNER_CREDENTIAL_ID }}
       WIN_ESIGNER_TOTP_SECRET: ${{ secrets.WIN_ESIGNER_TOTP_SECRET }}
+      CLI_UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.CLI_UPDATE_SIGNING_PRIVATE_KEY }}
+      CLI_UPDATE_PUBLIC_KEY: ${{ secrets.CLI_UPDATE_PUBLIC_KEY }}
 
   # The winget manifests for the CLI at this release's real version, URLs and digests,
   # validated, as a workflow artifact. Submission to microsoft/winget-pkgs is manual.
@@ -688,6 +690,13 @@ jobs:
         if: needs.app-prepare.outputs.mac_sign == 'true'
         run: node .github/scripts/release/stamp-code-signed.cjs app/src/main/build-info.ts
 
+      - name: Inject the Ed25519 CLI update trust key for a signed build
+        if: needs.app-prepare.outputs.mac_sign == 'true'
+        env:
+          CLI_UPDATE_PUBLIC_KEY: ${{ secrets.CLI_UPDATE_PUBLIC_KEY }}
+          WIN_SIGNER_PUBLISHER: ${{ vars.WIN_SIGNER_PUBLISHER }}
+        run: node .github/scripts/release/stamp-cli-update-key.cjs app/src/main/updateTrustKey.ts
+
       - name: Install dependencies
         working-directory: app
         run: npm ci
@@ -749,11 +758,22 @@ jobs:
         if: needs.app-prepare.outputs.win_sign == 'true'
         run: node .github/scripts/release/stamp-code-signed.cjs app/src/main/build-info.ts
 
+      - name: Inject the Ed25519 CLI update trust key for a signed build
+        if: needs.app-prepare.outputs.win_sign == 'true'
+        env:
+          CLI_UPDATE_PUBLIC_KEY: ${{ secrets.CLI_UPDATE_PUBLIC_KEY }}
+          WIN_SIGNER_PUBLISHER: ${{ vars.WIN_SIGNER_PUBLISHER }}
+        run: node .github/scripts/release/stamp-cli-update-key.cjs app/src/main/updateTrustKey.ts
+
       - name: Install dependencies
         working-directory: app
         run: npm ci
 
       # The JS build runs every bundler and plugin dependency, so it gets no credentials.
+      - name: Verify Windows updater helper isolation
+        working-directory: app
+        run: npx vitest run test/trustedUpdateProcess.test.ts
+
       - name: Build
         working-directory: app
         run: npm run build

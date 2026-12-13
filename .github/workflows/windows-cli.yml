@@ -31,6 +31,10 @@ on:
         required: false
       WIN_ESIGNER_TOTP_SECRET:
         required: false
+      CLI_UPDATE_SIGNING_PRIVATE_KEY:
+        required: false
+      CLI_UPDATE_PUBLIC_KEY:
+        required: false
   pull_request:
     paths:
       - "packaging/windows-cli/**"
@@ -186,14 +190,19 @@ jobs:
       - name: Verify the Authenticode signature of both installers
         if: ${{ steps.esigner.outputs.sign == 'true' }}
         shell: pwsh
+        env:
+          EXPECTED_PUBLISHER: ${{ vars.WIN_SIGNER_PUBLISHER }}
         run: |
           $ErrorActionPreference = 'Stop'
+          if ([string]::IsNullOrWhiteSpace($env:EXPECTED_PUBLISHER)) { throw 'WIN_SIGNER_PUBLISHER is required for an automatic Windows update artifact.' }
           foreach ($arch in 'x64', 'arm64') {
             $path = "dist\devteam-setup-$env:VERSION-$arch.exe"
             $sig = Get-AuthenticodeSignature -LiteralPath $path
             Write-Host "$path : $($sig.Status)"
             if ($sig.Status -ne 'Valid') { throw "$path has no valid Authenticode signature after signing" }
+            if ($sig.SignerCertificate.Subject -cne $env:EXPECTED_PUBLISHER) { throw "$path signer subject did not match WIN_SIGNER_PUBLISHER" }
           }
+          Set-Content -LiteralPath 'dist/windows-x64-authenticode-verified.txt' -Value 'valid' -NoNewline
 
       - name: Smoke-test a silent install of the x64 installer
         shell: pwsh
@@ -268,15 +277,114 @@ jobs:
             dist/devteam-setup-*-x64.exe
             dist/devteam-setup-*-arm64.exe
             dist/SHA256SUMS.txt
+            dist/windows-x64-authenticode-verified.txt
           if-no-files-found: error
           retention-days: 1
 
   # A dispatch runs the workflow file of the ref it was started from, so attaching
   # from one is allowed only on main: a branch cannot rewrite a release's assets.
-  attach:
-    name: Attach the Windows CLI installers to the release
+  macos-cli-payloads:
+    name: Package macOS CLI payloads
     needs: windows-cli-installer
     if: ${{ inputs.attach && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.windows-cli-installer.outputs.tag }}
+          persist-credentials: false
+      - name: Build and validate CLI payloads
+        env:
+          VERSION: ${{ needs.windows-cli-installer.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir dist source
+          git archive --format=tar HEAD | tar -xf - -C source
+          for arch in arm64 x64; do
+            tar -czf "dist/devteam-cli-${VERSION}-darwin-${arch}.tar.gz" -C source scripts skills templates agents
+            python3 -c "import sys,tarfile; t=tarfile.open(sys.argv[1]); m=t.getmembers(); assert any(x.name == 'scripts/install-cli.sh' and x.isfile() for x in m); assert all(x.isfile() or x.isdir() for x in m)" "dist/devteam-cli-${VERSION}-darwin-${arch}.tar.gz"
+          done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: macos-cli-payloads
+          path: dist/devteam-cli-*-darwin-*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-update-manifest:
+    name: Sign the CLI update manifest
+    environment: esigner-production
+    needs: [windows-cli-installer, macos-cli-payloads]
+    if: ${{ inputs.attach && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ needs.windows-cli-installer.outputs.tag }}
+      VERSION: ${{ needs.windows-cli-installer.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.windows-cli-installer.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: windows-cli-installers
+          path: dist
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: macos-cli-payloads
+          path: dist
+
+      - name: Create the signed automatic-update manifest when the signing key is configured
+        env:
+          REPO: ${{ github.repository }}
+          CLI_UPDATE_SIGNING_PRIVATE_KEY: ${{ secrets.CLI_UPDATE_SIGNING_PRIVATE_KEY }}
+          CLI_UPDATE_PUBLIC_KEY: ${{ secrets.CLI_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLI_UPDATE_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo 'No CLI update signing key: publishing installers without an automatic-update manifest.'
+            exit 0
+          fi
+          node .github/scripts/release/verify-cli-update-key-pair.cjs
+          umask 077
+          KEY="$RUNNER_TEMP/devteam-cli-update-key.pem"
+          MIN_APP_VERSION="$(node -p "require('./app/package.json').version")"
+          if ! printf '%s' "$MIN_APP_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo '::error::app/package.json version is not a stable semver minimum.'
+            exit 1
+          fi
+          printf '%s' "$CLI_UPDATE_SIGNING_PRIVATE_KEY" > "$KEY"
+          trap 'rm -f "$KEY"' EXIT
+          node .github/scripts/release/write-cli-update-manifest.mjs \
+            --tag "$TAG" --min-app "$MIN_APP_VERSION" --private-key "$KEY" --out dist \
+            --asset "darwin-arm64=dist/devteam-cli-${VERSION}-darwin-arm64.tar.gz=https://github.com/${REPO}/releases/download/${TAG}/devteam-cli-${VERSION}-darwin-arm64.tar.gz" \
+            --asset "darwin-x64=dist/devteam-cli-${VERSION}-darwin-x64.tar.gz=https://github.com/${REPO}/releases/download/${TAG}/devteam-cli-${VERSION}-darwin-x64.tar.gz"
+          if [ -f dist/windows-x64-authenticode-verified.txt ]; then
+            node .github/scripts/release/write-cli-update-manifest.mjs \
+              --tag "$TAG" --min-app "$MIN_APP_VERSION" --private-key "$KEY" --out dist \
+              --asset "darwin-arm64=dist/devteam-cli-${VERSION}-darwin-arm64.tar.gz=https://github.com/${REPO}/releases/download/${TAG}/devteam-cli-${VERSION}-darwin-arm64.tar.gz" \
+              --asset "darwin-x64=dist/devteam-cli-${VERSION}-darwin-x64.tar.gz=https://github.com/${REPO}/releases/download/${TAG}/devteam-cli-${VERSION}-darwin-x64.tar.gz" \
+              --asset "win32-x64=dist/devteam-setup-${VERSION}-x64.exe=https://github.com/${REPO}/releases/download/${TAG}/devteam-setup-${VERSION}-x64.exe"
+          fi
+
+      - name: Hand signed release assets to the publisher
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: signed-cli-release-assets
+          path: dist
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish the CLI release assets
+    needs: [sign-update-manifest, windows-cli-installer]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -289,7 +397,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: windows-cli-installers
+          name: signed-cli-release-assets
           path: dist
 
       # Draft first, publish after the assets are in: with the repository's immutable
@@ -306,11 +414,11 @@ jobs:
             gh release create "$TAG" --draft --verify-tag --title "$TAG" \
               --notes "See [CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/CHANGELOG.md). Windows: devteam-setup-${VERSION}-<arch>.exe installs the devteam CLI with its own Python (ADR-0028); check it against SHA256SUMS.txt."
           fi
-          gh release upload "$TAG" \
-            "dist/devteam-setup-${VERSION}-x64.exe" \
-            "dist/devteam-setup-${VERSION}-arm64.exe" \
-            dist/SHA256SUMS.txt \
-            --clobber
+          assets=("dist/devteam-setup-${VERSION}-x64.exe" "dist/devteam-setup-${VERSION}-arm64.exe" dist/SHA256SUMS.txt "dist/devteam-cli-${VERSION}-darwin-arm64.tar.gz" "dist/devteam-cli-${VERSION}-darwin-x64.tar.gz")
+          if [ -f dist/devteam-cli-update-v1.json ] && [ -f dist/devteam-cli-update-v1.json.sig ]; then
+            assets+=(dist/devteam-cli-update-v1.json dist/devteam-cli-update-v1.json.sig)
+          fi
+          gh release upload "$TAG" "${assets[@]}" --clobber
           # A draft just created can answer "release not found" for a few seconds when
           # looked up by tag; a lookup that fails must not be read as "already published",
           # which is how v2.50.2 was left a draft. Retry, then fail loudly.

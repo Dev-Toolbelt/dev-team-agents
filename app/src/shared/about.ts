@@ -1,6 +1,7 @@
 /** The deliberately small IPC contract of the standalone About window. */
 
 import type { AppLanguageState } from './api.js';
+import type { UpdateBridge } from './update.js';
 
 export type AboutUpdateState =
   | { readonly kind: 'checking' }
@@ -28,6 +29,7 @@ export interface AboutFactsView {
 }
 
 export interface AboutBridge {
+  readonly integratedUpdate: UpdateBridge;
   facts: () => Promise<AboutFactsView>;
   updateState: () => Promise<AboutUpdateState>;
   checkForAppUpdate: () => Promise<AboutUpdateState>;

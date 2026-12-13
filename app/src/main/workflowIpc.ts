@@ -1,3 +1,4 @@
+import { withMutationReservation } from './mutationGate.js';
 /**
  * The IPC channels for project workflows (ADR-0073).
  *
@@ -138,6 +139,7 @@ export interface SaveDialogOptions {
 export interface WorkflowIpcDeps {
   /** Who may call these channels; see `trustedHandler` in `security.ts`. */
   readonly trustedRenderer: Pick<RendererTarget, 'indexUrl' | 'devServerOrigin'>;
+  readonly enterMutation?: (continuation?: boolean) => (() => void) | null;
   readonly context: () => Promise<CliContext | null>;
   /** `context()` for a command in `compat.MUTATING`, or `null` when it must not run ungated. */
   readonly gatedContext: (command: string) => Promise<CliContext | null>;
@@ -945,6 +947,9 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
     if (held === null && !lockHeld && !queue.hasEntries(folder)) return null;
     const project = await listedProjectOf(ctx, folder);
     if (project === null) return { started: false, message: tx('dialog.runs.notListedProject') };
+    const release = ctx.enterMutation?.();
+    if (ctx.enterMutation !== undefined && release === null) return { started: false, message: tx('dialog.workflow.runWithheld') };
+    try {
     const entry = queue.enqueue({
       request,
       projectPath: folder,
@@ -954,6 +959,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
       external: held === null && lockHeld,
     });
     return { started: false, queued: true, entry };
+    } finally { release?.(); }
   }
 
   /** Remembers the folders a page of the history named, and what is needed to run one of its runs again. */
@@ -1631,7 +1637,7 @@ export function createWorkflowHandlers(deps: WorkflowIpcDeps): WorkflowHandlers 
 export function registerWorkflowIpc(deps: WorkflowIpcDeps): WorkflowHandlers {
   const handlers = createWorkflowHandlers(deps);
   const handle = (channel: string, listener: Parameters<typeof trustedHandler>[1]): void =>
-    ipcMain.handle(channel, trustedHandler(deps.trustedRenderer, listener));
+    ipcMain.handle(channel, trustedHandler(deps.trustedRenderer, (...args) => withMutationReservation(deps.enterMutation, () => listener(...args), channel === CHANNELS.workflowAnswer || channel === CHANNELS.workflowStop)));
   handle(CHANNELS.workflowList, (_event, kind: unknown) => handlers.workflowList(kind));
   handle(CHANNELS.chooseWorkflowFolder, () => handlers.chooseWorkflowFolder());
   handle(CHANNELS.offerWorkflowProject, (_event, projectId: unknown) => handlers.offerWorkflowProject(projectId));

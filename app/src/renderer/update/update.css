@@ -1,0 +1,33 @@
+:root { background: #06152f; }
+body { min-height: 100vh; }
+.update-window { min-height: 100vh; display: grid; place-items: center; overflow: auto; padding: clamp(20px, 5vw, 72px); background: radial-gradient(circle at 50% 22%, #164ba6 0, #0a2863 26%, #06152f 68%); color: #f8fbff; }
+.update-card { position: relative; width: min(100%, 930px); overflow: hidden; border: 1px solid color-mix(in srgb, #8fcaff 58%, transparent); border-radius: 30px; padding: clamp(28px, 6vw, 72px); box-shadow: 0 30px 80px rgb(0 0 0 / 34%), inset 0 1px 0 rgb(255 255 255 / 12%); background: linear-gradient(145deg, rgb(15 60 149 / 90%), rgb(6 26 72 / 92%)); }
+.update-card::before { position: absolute; inset: 0; z-index: 0; opacity: .24; background-image: radial-gradient(#b5e0ff 1px, transparent 1px); background-size: 28px 28px; content: ''; pointer-events: none; }
+.update-card > * { position: relative; z-index: 1; }
+.update-brand { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
+.update-brand svg { width: 24px; height: 24px; color: #6fe9ff; }
+.update-orbit { position: relative; display: grid; width: 166px; height: 142px; place-items: center; margin: clamp(32px, 7vw, 80px) auto 22px; }
+.update-orbit-ring { position: absolute; width: 168px; height: 74px; border: 3px solid #9ceeff; border-radius: 50%; transform: rotate(-15deg); box-shadow: 0 0 20px rgb(81 223 255 / 58%); }
+.update-orbit-ring::after { position: absolute; right: 12px; bottom: -7px; width: 13px; height: 13px; border-radius: 50%; background: #b7f9ff; box-shadow: 0 0 20px #b7f9ff; content: ''; }
+.update-orbit-core { display: grid; width: 104px; height: 104px; place-items: center; border: 1px solid rgb(126 223 255 / 74%); border-radius: 50%; background: radial-gradient(circle at 36% 30%, #258cf7, #0e49c0); box-shadow: inset 0 0 25px rgb(154 240 255 / 40%), 0 0 44px rgb(37 146 255 / 70%); }
+.update-orbit-core svg { width: 48px; height: 48px; }
+.update-copy { text-align: center; }
+.update-copy h1 { margin: 0; font-size: clamp(30px, 5vw, 53px); line-height: 1.04; letter-spacing: -.05em; }
+.update-copy p { margin: 16px 0 0; color: #d2e5ff; font-size: clamp(16px, 2.5vw, 21px); }
+.update-stage { margin-top: clamp(34px, 5vw, 64px); }
+.update-stage-heading, .update-metrics { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.update-stage-heading { font-size: clamp(16px, 2.4vw, 22px); }
+.update-stage-heading span { font-variant-numeric: tabular-nums; }
+.update-progress { height: 14px; overflow: hidden; margin: 16px 0; border-radius: 999px; background: rgb(128 179 255 / 30%); box-shadow: inset 0 1px 3px rgb(0 0 0 / 28%); }
+.update-progress span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #2182ff, #54e6ff); box-shadow: 0 0 18px rgb(84 230 255 / 70%); transition: width .25s ease; }
+.update-progress span.is-indeterminate { width: 35%; animation: update-progress 1.25s ease-in-out infinite alternate; }
+.update-metrics { color: #d6e6ff; font-size: clamp(14px, 2.1vw, 18px); font-variant-numeric: tabular-nums; }
+.update-spinner { width: 21px; height: 21px; animation: update-spin .9s linear infinite; }
+.update-note { margin: 24px 0 0; color: #d9eaff; text-align: center; }
+.update-action { display: flex; width: min(100%, 330px); margin: 30px auto 0; background: #eaf6ff; color: #08235c; }
+.update-action:hover { background: white; }
+.update-card footer { margin-top: clamp(30px, 5vw, 56px); color: #d3e3ff; text-align: center; font-size: 14px; }
+@keyframes update-progress { from { transform: translateX(-110%); } to { transform: translateX(310%); } }
+@keyframes update-spin { to { transform: rotate(360deg); } }
+@media (max-width: 520px) { .update-card { border-radius: 22px; } .update-metrics { align-items: flex-start; flex-direction: column; } }
+@media (prefers-reduced-motion: reduce) { .update-card *, .update-card *::before, .update-card *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } }

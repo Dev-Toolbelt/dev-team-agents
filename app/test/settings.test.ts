@@ -12,7 +12,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SETTINGS_FILE_NAME, clearProjectName, readSettings, writeOpenAtLogin, writeProjectFolders, writeProjectName } from '../src/main/settings.js';
+import { SETTINGS_FILE_NAME, clearProjectName, readSettings, writeAutomaticUpdates, writeOpenAtLogin, writeProjectFolders, writeProjectName } from '../src/main/settings.js';
 
 let dir: string;
 
@@ -37,6 +37,22 @@ describe('readSettings — missing file and empty-but-valid file are not problem
     const result = await readSettings(dir);
     expect(result.problem).toBeUndefined();
     expect(result.cliPath).toBeUndefined();
+  });
+
+  it('treats absent update consent as disabled', async () => {
+    await writeFile(join(dir, SETTINGS_FILE_NAME), JSON.stringify({ cliPath: '/usr/local/bin/devteam' }), 'utf8');
+    await expect(readSettings(dir)).resolves.toMatchObject({ automaticUpdates: false });
+  });
+});
+
+describe('automatic update consent', () => {
+  it('persists explicit opt-in and opt-out without touching cliPath', async () => {
+    await writeFile(join(dir, SETTINGS_FILE_NAME), JSON.stringify({ cliPath: '/usr/local/bin/devteam' }), 'utf8');
+    await writeAutomaticUpdates(dir, true);
+    await expect(readSettings(dir)).resolves.toMatchObject({ cliPath: '/usr/local/bin/devteam', automaticUpdates: true });
+    await writeAutomaticUpdates(dir, false);
+    await expect(readSettings(dir)).resolves.toMatchObject({ cliPath: '/usr/local/bin/devteam', automaticUpdates: false });
+    await expect(readFile(join(dir, SETTINGS_FILE_NAME), 'utf8')).resolves.toContain('"automaticUpdates": false');
   });
 });
 

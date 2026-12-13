@@ -3,24 +3,43 @@ import { CheckCircle2, ChevronDown, CircleAlert, Download, ExternalLink, LoaderC
 
 import { Button } from '@/components/ui/button';
 import logo from '../logo/logo-principal-dark-mono-branca.png';
+import { UpdateRestrictions } from '../UpdateRestrictions.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { DISPLAY_NAME as APP_NAME, type AboutBridge, type AboutFactsView, type AboutUpdateState } from '../../shared/about.js';
 import type { Translate } from '../../shared/i18n/index.js';
+import type { IntegratedUpdateSnapshot } from '../../shared/update.js';
 
 type LocalError = 'about.errorService' | 'about.errorCheck' | 'about.errorDownload' | 'about.errorInstall';
 
 type Action = 'check' | 'download' | 'install' | 'link' | null;
 type AboutLink = 'release' | 'acknowledgments' | 'privacy';
 
+function integratedAboutState(snapshot: IntegratedUpdateSnapshot, facts: AboutFactsView | null = null): AboutUpdateState {
+  const version = (snapshot.versions.app.target ?? snapshot.versions.cli.target ?? snapshot.versions.core.target ?? snapshot.versions.app.installed) || '—';
+  if (snapshot.phase === 'current') return { kind: 'current', version };
+  if (snapshot.phase === 'ready-to-restart') return { kind: 'ready', version };
+  if (snapshot.phase === 'restarting') return { kind: 'restarting', version };
+  if (snapshot.phase === 'blocked' && snapshot.errorCode === 'update_trust_unavailable') {
+    const reason = facts?.packaged === false ? 'development' : facts?.codeSigned === false ? 'unsigned' : 'release';
+    return { kind: 'unsupported', reason, releaseUrl: 'release' };
+  }
+  if (snapshot.phase === 'error' || snapshot.phase === 'blocked' || snapshot.phase === 'partial') return { kind: 'error', message: snapshot.errorCode ?? 'integrated-update-failed' };
+  if (snapshot.phase === 'idle' || snapshot.phase === 'available' || snapshot.phase === 'consent-required') return { kind: 'available', version };
+  if (snapshot.phase === 'downloading-cli') return { kind: 'downloading', version, percent: snapshot.progress.kind === 'determinate' ? snapshot.progress.percent : null };
+  return { kind: 'checking' };
+}
+
 export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutBridge }).devteamAbout }: { bridge?: AboutBridge } = {}) {
   const t = useT();
   const heading = useRef<HTMLHeadingElement>(null);
   const updateCard = useRef<HTMLElement>(null);
   const [facts, setFacts] = useState<AboutFactsView | null>(null);
-  const [updateState, setUpdateState] = useState<AboutUpdateState>({ kind: 'checking' });
+  const [snapshot, setSnapshot] = useState<IntegratedUpdateSnapshot | null>(null);
+  const updateState: AboutUpdateState = snapshot === null ? { kind: 'checking' } : integratedAboutState(snapshot, facts);
+  const streamRevision = useRef(0);
   const [localError, setLocalError] = useState<LocalError | null>(null);
   const state: AboutUpdateState = localError === null ? updateState : { kind: 'error', message: t(localError) };
-  const setState = (next: AboutUpdateState) => { setLocalError(null); setUpdateState(next); };
+  const setState = (next: IntegratedUpdateSnapshot) => { setLocalError(null); setSnapshot(next); };
   const [action, setAction] = useState<Action>(null);
   const [announceError, setAnnounceError] = useState(false);
   const requestedCheck = useRef(false);
@@ -30,19 +49,23 @@ export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutB
     let active = true;
     let receivedUpdateEvent = false;
     heading.current?.focus();
-    const unsubscribe = bridge.onUpdateState((next) => {
+    const unsubscribe = bridge.integratedUpdate.onIntegratedUpdateChanged((next) => {
+      if (!active) return;
       receivedUpdateEvent = true;
+      streamRevision.current += 1;
+      const integrated = integratedAboutState(next);
       setState(next);
-      if (requestedCheck.current && next.kind === 'available') updateCard.current?.focus();
-      if (next.kind !== 'checking') requestedCheck.current = false;
+      if (requestedCheck.current && integrated.kind === 'available') updateCard.current?.focus();
+      if (integrated.kind !== 'checking') requestedCheck.current = false;
     });
-    void Promise.all([bridge.facts(), bridge.updateState()])
+    void Promise.all([bridge.facts(), bridge.integratedUpdate.updateSnapshot()])
       .then(([nextFacts, nextState]) => {
         if (!active) return;
         setFacts(nextFacts);
         if (receivedUpdateEvent) return;
+        const integrated = integratedAboutState(nextState, nextFacts);
         setState(nextState);
-        if (nextState.kind !== 'downloading' && nextState.kind !== 'ready' && nextState.kind !== 'restarting') void check();
+        if (integrated.kind !== 'downloading' && integrated.kind !== 'ready' && integrated.kind !== 'restarting') void check();
       })
       .catch(() => {
         if (active && !receivedUpdateEvent) setLocalError('about.errorService');
@@ -59,11 +82,15 @@ export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutB
     setAction('check');
     setAnnounceError(false);
     requestedCheck.current = true;
+    const revision = streamRevision.current;
     try {
-      setState(await bridge.checkForAppUpdate());
+      const next = await (userInitiated && updateState.kind === 'error' ? bridge.integratedUpdate.retryIntegratedUpdate() : bridge.integratedUpdate.checkForIntegratedUpdate());
+      if (revision === streamRevision.current) setState(next);
     } catch {
-      setAnnounceError(userInitiated);
-      setLocalError('about.errorCheck');
+      if (revision === streamRevision.current) {
+        setAnnounceError(userInitiated);
+        setLocalError('about.errorCheck');
+      }
     } finally {
       setAction(null);
     }
@@ -73,7 +100,7 @@ export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutB
     setAction('download');
     setAnnounceError(false);
     try {
-      setState(await bridge.downloadAppUpdate());
+      setState(await bridge.integratedUpdate.startIntegratedUpdate());
     } catch {
       setAnnounceError(true);
       setLocalError('about.errorDownload');
@@ -86,7 +113,7 @@ export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutB
     setAction('install');
     setAnnounceError(false);
     try {
-      setState(await bridge.installAppUpdate());
+      setState(await bridge.integratedUpdate.startIntegratedUpdate());
     } catch {
       setAnnounceError(true);
       setLocalError('about.errorInstall');
@@ -124,7 +151,8 @@ export function AboutApp({ bridge = (window as unknown as { devteamAbout: AboutB
           </div>
           <TechnicalDetails facts={facts ?? { appVersion, electronVersion: t('about.unknown'), packaged: false, codeSigned: false }} />
         </section>
-        <UpdateCard ref={updateCard} state={state} action={action} announceError={announceError} onCheck={() => check(true)} onDownload={download} onInstall={install} onRelease={() => openLink('release')} />
+        <UpdateRestrictions blocked={snapshot?.blockedComponents} />
+        <UpdateCard ref={updateCard} retryable={localError !== null || snapshot?.retryable === true} state={state} action={action} announceError={announceError} onCheck={() => check(true)} onDownload={download} onInstall={install} onRelease={() => openLink('release')} />
       </main>
 
       <footer className="about-footer">
@@ -167,8 +195,8 @@ function Diagnostic({ label, value }: { label: string; value: string }) {
   return <div><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
-export const UpdateCard = ({ state, action, announceError = false, onCheck, onDownload, onInstall, onRelease, ref }: {
-  state: AboutUpdateState; action: Action; announceError?: boolean; onCheck: () => Promise<void>; onDownload: () => Promise<void>; onInstall: () => Promise<void>; onRelease: () => Promise<void>; ref: RefObject<HTMLElement | null>;
+export const UpdateCard = ({ state, action, retryable = true, announceError = false, onCheck, onDownload, onInstall, onRelease, ref }: {
+  state: AboutUpdateState; action: Action; retryable?: boolean; announceError?: boolean; onCheck: () => Promise<void>; onDownload: () => Promise<void>; onInstall: () => Promise<void>; onRelease: () => Promise<void>; ref: RefObject<HTMLElement | null>;
 }) => {
   const t = useT();
   const content = stateCopy(state, t);
@@ -186,7 +214,7 @@ export const UpdateCard = ({ state, action, announceError = false, onCheck, onDo
       <div className="about-update-action">
         {state.kind === 'available' ? <Button size="lg" onClick={() => void onDownload()} disabled={busy}>{action === 'download' ? t('about.downloading') : <><Download />{t('about.updateNow')}</>}</Button> : null}
         {state.kind === 'ready' ? <Button size="lg" onClick={() => void onInstall()} disabled={busy}>{t('about.restartInstall')}</Button> : null}
-        {state.kind === 'current' || state.kind === 'error' ? <Button variant="outline" onClick={() => void onCheck()} disabled={busy}><RefreshCw />{state.kind === 'error' ? t('about.tryAgain') : t('about.checkAgain')}</Button> : null}
+        {state.kind === 'current' || (state.kind === 'error' && retryable) ? <Button variant="outline" onClick={() => void onCheck()} disabled={busy}><RefreshCw />{state.kind === 'error' ? t('about.tryAgain') : t('about.checkAgain')}</Button> : null}
         {state.kind === 'unsupported' && state.releaseUrl !== null ? <Button variant="outline" onClick={() => void onRelease()} disabled={busy}><ExternalLink />{t('about.openRelease')}</Button> : null}
         {(state.kind === 'checking' || state.kind === 'downloading' || state.kind === 'restarting') ? <Button variant="outline" disabled><LoaderCircle className="animate-spin" />{state.kind === 'downloading' && state.percent !== null ? `${state.percent}%` : t('about.wait')}</Button> : null}
       </div>

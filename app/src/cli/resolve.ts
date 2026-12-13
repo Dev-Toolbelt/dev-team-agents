@@ -74,6 +74,8 @@ export interface ResolvedCli {
   readonly sourceDetail: string;
   /** `current` from `devteam version --json`; null when no version is installed. */
   readonly storeVersion: string | null;
+  /** Release identity of this executable. Never infer it from the core version. */
+  readonly cliVersion: string | null;
   /** The `compat` block the probe returned, so the UI can show it without a second call. */
   readonly compat: {
     readonly jsonContract: number | null;
@@ -308,6 +310,7 @@ async function probe(path: string, source: ResolutionSource, sourceDetail: strin
     source,
     sourceDetail,
     storeVersion: typeof body['current'] === 'string' ? body['current'] : null,
+    cliVersion: typeof body['cli_version'] === 'string' ? body['cli_version'] : null,
     compat: {
       jsonContract: typeof block['json_contract'] === 'number' ? block['json_contract'] : null,
       minAppVersion: typeof block['min_app_version'] === 'string' ? block['min_app_version'] : null,
