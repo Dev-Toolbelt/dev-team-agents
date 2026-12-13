@@ -1,4 +1,4 @@
-**Status:** Approved — 2026-12-12, by the user, for autopilot execution with local commits only. The plan commit lands on `main` before an isolated worktree is created.
+**Status:** In progress — implementation on branch `codex/github-project-sync`; approved 2026-12-12 by the user for local commits only. The plan commit landed on `main` before the isolated worktree was created.
 
 ## Plan — Prepare a project's local Git state when connecting GitHub
 

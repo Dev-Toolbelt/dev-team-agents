@@ -402,7 +402,12 @@ and its one named CLI exception in `skills/shared/setup-health-check/SKILL.md` â
 that **every store mutation is locked and written atomically**.
 
 The CLI's `--json` output is the desktop app's public API (ADR-0011); an output shape change is a
-breaking change. The contract is swept across every subcommand by `tests/test_json_contract.py`,
+breaking change. GitHub project preparation uses the gated local-write `devteam integration prepare`
+operation documented in
+[`CLAUDE-md/cli.md`](CLAUDE-md/cli.md) and ADR-0100. It prepares local Git before persisting a
+binding, requires only read access to the existing GitHub repository, and never creates a GitHub
+repository, commits, pushes, creates a merge commit, rebases or replaces an existing origin.
+The contract is swept across every subcommand by `tests/test_json_contract.py`,
 discovering commands from the real parser rather than a hardcoded list.
 
 Project cost estimates, their coverage states and the bounded desktop projection are defined in

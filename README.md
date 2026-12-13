@@ -224,12 +224,14 @@ Each prompt reads the token from stdin only — never from the command line, whi
 
 Then, in each project, bind the integration to your repository or project:
 ```bash
-devteam integration config set github repository owner/repo-name
+devteam integration prepare github repository owner/repo-name --path /path/to/project
 devteam integration config set jira project_key PROJ
 devteam integration config set cloudflare zone_id <zone-id>
 ```
 
-Or discover them interactively from the desktop app's **Integrations** tab, or with `devteam integration resources github repos`, `devteam integration resources jira projects` and `devteam integration resources cloudflare zones`.
+`integration prepare` requires read access to an existing GitHub repository. It initializes or prepares local Git, restores bind exclusions after a late initialization, fetches all remote branches, and checks out, tracks or fast-forwards a safe default when the histories are compatible. It is safe to retry and preserves non-overlapping local files. It never creates a GitHub repository, commits, pushes, creates a merge commit, rebases, or replaces an existing origin. If a conflict is found after initialization or fetch, that safe setup may remain for the next retry, but local files are not overwritten. Private-repository authentication is used only by the fetch process.
+
+In the desktop app, open **Project → Integrations → GitHub**, then choose **Save** for the first setup or **Sync repository** to retry it. You can also use `devteam integration resources github repos`, `devteam integration resources jira projects` and `devteam integration resources cloudflare zones`.
 
 **Agents can execute Cloudflare API calls** (DNS records, cache purge, WAF and cache rules, Pages rollbacks, Workers/R2/KV/D1 inspection) through `devteam integration call cloudflare <METHOD> <endpoint>` ([ADR-0031](docs/development/adrs/0031-agents-call-integration-apis-through-a-cli-proxy-that-holds-the-token.md)). The CLI makes the request with the stored token, so the token never reaches the agent, the chat or the environment. Reads run freely; every write (`POST`/`PUT`/`PATCH`/`DELETE`) needs `--allow-write`, which agents pass only after you confirm the exact change. On top of that, `devteam bind` writes each provider's own approval rule ([ADR-0032](docs/development/adrs/0032-bind-writes-provider-native-ask-rules-for-integration-writes.md)), so Claude Code, opencode and Codex prompt you themselves before any write runs — a prompt the agent cannot answer for you (Codex applies it once you trust the project; `devteam doctor` tells you). Endpoints whose response is a credential are refused outright, and every call is recorded in the credential audit log.
 

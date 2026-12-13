@@ -214,6 +214,7 @@ mode.
 | `devteam prefs list \| get <key> \| set <key> <value> [--scope project] \| unset <key>` | Read and write the preference layers; `list` names the layer each value came from |
 | `devteam plugin list \| show <name> \| enable <name> [--force] \| disable <name> \| config get <name> [<key>] \| config set <name> <key> <value> \| config unset <name> <key> \| run <name> <action>` | Manage plugins; see § Plugins below |
 | `devteam integration list \| show <name> \| connect <name> [--field k=v]… \| test <name> \| disconnect <name> [--keep-token] \| config get <name> [<key>] \| config set <name> <key> <value> \| config unset <name> <key> \| resources <name> <kind> \| call <name> <METHOD> <endpoint> [--query k=v]… [--data J \| --data-file F] [--allow-write]` | Account-level GitHub, Jira and Cloudflare connections, and the agents' API proxy; see § Integrations below |
+| `devteam integration prepare <name> <key> <value> --path <project> [--json]` | Prepare an existing GitHub repository and safely initialize or synchronize the project's local Git state before persisting its binding; read access only, no create/commit/push/merge/rebase or remote replacement |
 | `devteam cred list \| get <key> \| set <key> \| unset <key> \| import <file> \| check \| backends` | Manage credential references and values; see § Credentials below |
 | `devteam cred local show \| init \| patch --expect-hash <H> \| secure [--apply] \| exec <P> -- <cmd>` | Manage `.dev-team-agents/credentials.local.json` for agents and the app; see § Local Credentials File below |
 | `devteam qa auth <P> [--interactive] \| qa auth clean` | Sign in for release QA without a person typing a password: a Playwright storageState for the credentials group at `<P>` (ADR-0054 § 3); see § Local Credentials File below |
@@ -909,6 +910,8 @@ then the token, then the new origin and a fresh `token_generation`: a failure in
 token stale. `test` and `resources` re-read the account file after reading the token and refuse when
 it changed. A reference whose value is not on this machine makes `test` answer `not_connected`.
 `connect` checks the required account fields before it prompts for a token.
+
+**Project GitHub preparation.** `devteam integration prepare github repository <owner>/<repo> --path <project> [--json]` is the app-facing gated local-write operation for selecting an existing repository. It requires only read access to GitHub and prepares local Git before persisting the project binding. It fetches all remote branches, selects a safe default checkout/upstream, and fast-forwards only a clean compatible branch. It restores bind exclusions after a late `git init`, preserves non-overlapping local files, and is idempotent on retry. It refuses origin mismatches, divergent or dirty history, path collisions, enclosing repositories, and remote machine-local artifacts. It never creates a GitHub repository, commits, pushes, creates a merge commit, rebases, or replaces an existing origin. A late refusal may leave the safe initialization or fetched refs in place for the next retry. Private authentication is process-scoped to the fetch.
 Read-modify-write of the account and binding files, and `disconnect`, hold the `integrations` lock
 (outer; `creds`' lock nests inside it); no lock is held across a network call.
 
