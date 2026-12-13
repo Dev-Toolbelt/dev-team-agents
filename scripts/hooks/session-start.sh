@@ -388,6 +388,16 @@ case "$_SS_SOURCE" in
         ;;
 esac
 
+# Settle a compact checkpoint after Claude Code or Codex restores this session.
+# The helper accepts only its bounded marker in the provider transcript; a
+# missing marker is recorded as incomplete and never reconstructed from history.
+if [ "$_SS_SOURCE" = "compact" ]; then
+    _ss_checkpoint="${SCRIPT_DIR}/lib/session-summary-checkpoint.py"
+    if [ -f "$_ss_checkpoint" ] && command -v python3 >/dev/null 2>&1; then
+        printf '%s' "${_SS_PAYLOAD:-}" | python3 "$_ss_checkpoint" settle >/dev/null 2>&1 || true
+    fi
+fi
+
 # ── Autopilot run after a compaction or resume (ADR-0089) ─────────
 # The same two events lose what an autopilot run told the agent (never ask, log, park). The run's own
 # re-prime lines (`devteam autopilot prime`, at most five) go on the context-hints channel, delivered

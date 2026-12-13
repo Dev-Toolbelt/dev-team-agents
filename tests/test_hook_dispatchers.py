@@ -208,20 +208,26 @@ class UnattendedRunTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
                 self.assertIn("msg-summary", result.stderr)
 
-    def test_pre_compact_waits_for_a_summary_only_in_an_attended_session(self):
+    def test_pre_compact_prepares_an_attended_checkpoint_and_skips_unattended_workflows(self):
         git = shutil.which("git")
         if not git:
             self.skipTest("git is not installed")
         subprocess.run([git, "init", "-q", str(self.work)], check=True)
-        (self.work / ".dev-team-agents" / "user-data").mkdir(parents=True)
-        (self.work / "changed.txt").write_text("x")
+        state = self.tmp / "checkpoint-state"
+        dta = self.work / ".dev-team-agents"
+        dta.mkdir()
+        (dta / "state-dir").write_text(str(state) + "\n", encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if k != "DEVTEAM_UNATTENDED_RUN"}
+        env["DEVTEAM_PROVIDER"] = "codex"
         script = ["bash", str(HOOKS / "pre-compact.sh")]
-        attended = subprocess.run(script, input="{}", capture_output=True, text=True, cwd=self.work, env=env)
-        self.assertEqual(attended.returncode, 2, attended.stderr)
+        payload = json.dumps({"session_id": "attended", "cwd": str(self.work), "hook_event_name": "PreCompact"})
+        attended = subprocess.run(script, input=payload, capture_output=True, text=True, cwd=self.work, env=env)
+        self.assertEqual(attended.returncode, 0, attended.stderr)
+        self.assertEqual(len(list((state / ".compact-checkpoints").glob("*.json"))), 1)
         env["DEVTEAM_UNATTENDED_RUN"] = "1"
-        unattended = subprocess.run(script, input="{}", capture_output=True, text=True, cwd=self.work, env=env)
+        unattended = subprocess.run(script, input=payload.replace("attended", "unattended"), capture_output=True, text=True, cwd=self.work, env=env)
         self.assertEqual(unattended.returncode, 0, unattended.stderr)
+        self.assertEqual(len(list((state / ".compact-checkpoints").glob("*.json"))), 1)
 
     def test_every_provider_has_a_wiring_case(self):
         self.assertEqual(set(_session_close_wiring()), set(ALL_PROVIDERS))

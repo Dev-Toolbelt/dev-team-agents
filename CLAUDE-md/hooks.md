@@ -185,15 +185,18 @@ DEVTEAM_STATE_DIR          # Machine-local state directory for per-plugin observ
 
 **Stop hooks** receive `--quiet` from `99a-plugins.sh` (unless `DEVTEAM_HOOK_DEBUG` is set — `stop.sh` itself passes no arguments to sub-scripts) and must honour `DEVTEAM_NO_CHANGES=1`. They may do expensive work, so a plugin that does should make it opt-in. A non-zero exit is reported as `[devteam:plugin:<name>] stop hook exited N`; `99a-plugins.sh` itself always exits 0, so one plugin never fails the Stop.
 
-### PreCompact Block — Ask, Don't Just Comply
+### PreCompact Block — Structured Checkpoint
 
-`pre-compact.sh` can only emit plain text on stdout — it has no way to render an interactive prompt. When its "SESSION SUMMARY REQUIRED" block appears, Claude must not silently write the entry (nor sit idle waiting on the user to notice). Instead, use `AskUserQuestion` with:
-
-- **"Generate and write it automatically" (recommended)** — Claude drafts the entry from the session's own changes and writes it immediately
-- **"I'll write it myself"** — wait for the user's own text, then write it verbatim
-- **"Show me a draft first"** — Claude drafts the entry and shows it before writing, so the user can edit before compaction proceeds
-
-This is a Claude-side response behavior, not a change to the hook script — the script's role stays limited to detection and blocking.
+Every attended compact prepares a pending checkpoint without a Git/date gate. The native compact
+summary must include the marked six-field block from the installed pre-compact instruction. The
+writer persists it after compaction; malformed or missing output is recorded as an incomplete
+occurrence and never presented as a successful hand-off. Claude settles through
+`SessionStart(source=compact)`. Codex local compaction can settle plaintext. Remote-v2 first gets one
+bounded auxiliary Codex generation from redacted public user/assistant messages; it runs without
+tools, hooks, MCP servers or web search and writes only validated six-field output through the shared
+writer. The extra call fails open to native capture and an explicit incomplete occurrence. OpenCode drains its `session.compacted`
+event and SDK messages on a best-effort, version-sensitive basis. Unattended workflow sessions
+remain exempt (ADR-0073).
 
 ### Native Sprint Orchestration Hooks
 

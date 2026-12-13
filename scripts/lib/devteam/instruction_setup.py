@@ -5,7 +5,8 @@ run never reaches ``/devteam:setup``. This module writes, create-if-absent, what
 
 * the ``## dev-team-agents`` routing section into the file each bound provider loads (``CLAUDE.md``
   for Claude, ``AGENTS.md`` for opencode and Codex; one section when a link makes them one file);
-* only in the file Claude loads, the ``pre-compact-auto-summary`` and ``commit-rule`` blocks.
+* the ``pre-compact-auto-summary`` block in every provider's instruction file, and the
+  ``commit-rule`` block only in the file Claude loads.
 
 Every byte is rendered by the CLI from the core tree it runs: the routing section from the first
 fenced block of ``skills/shared/auto-routing/SKILL.md`` § Instruction-File Template, the two rule
@@ -36,6 +37,10 @@ ROUTING_SKILL = ("skills", "shared", "auto-routing", "SKILL.md")
 BLOCKS_DIR = ("templates", "instruction-blocks")
 ROUTING = "routing"
 RULE_BLOCKS = ("pre-compact-auto-summary", "commit-rule")
+COMPACT_RULE = "pre-compact-auto-summary"
+CLAUDE_RULES = frozenset(("commit-rule",))
+LEGACY_COMPACT_HEADING = "# Pre-compact Hook — Auto Session Summary"
+LEGACY_COMPACT_END = "Do not ask for confirmation. Do not wait for user input. Write and notify immediately."
 AGENTS_KEY = "INACTIVE_AGENTS"
 EXCLUDED_AGENTS = frozenset(("orchestrator",))
 
@@ -45,7 +50,9 @@ EXCLUDED_AGENTS = frozenset(("orchestrator",))
 PACKAGED_CORE = "core"
 
 
-def _resolve_core_root():
+def _resolve_core_root(core_root=None):
+    if core_root is not None:
+        return Path(core_root)
     here = Path(__file__).resolve()
     packaged = here.parents[2] / PACKAGED_CORE
     # A source checkout, a core-store tree and a vendored project have no ``scripts/core``: the
@@ -217,7 +224,63 @@ def _append(lines, chunk, newline):
     return lines + ([newline] if lines else []) + [part + newline for part in chunk.split("\n")]
 
 
-def _configure_file(project_root, path, rel, wants_rules, section, blocks):
+def sync_compact_rule(project_root, path, template_path):
+    """Install the canonical compact rule, replacing only the shipped legacy block."""
+    path = Path(path)
+    template = Path(template_path).read_text(encoding="utf-8").rstrip("\n")
+    marker = block_marker(COMPACT_RULE)
+    if path.is_symlink():
+        return "rejected"
+    before = pi.file_stamp(path)
+    text = path.read_text(encoding="utf-8") if before is not None else ""
+    if marker not in text:
+        prefix = text.rstrip("\n")
+        updated, result = (prefix + "\n\n" if prefix else "") + template + "\n", "inserted"
+    else:
+        start = text.find(marker)
+        heading = text.find(LEGACY_COMPACT_HEADING, start)
+        end = text.find(LEGACY_COMPACT_END, heading) if heading >= 0 else -1
+        if heading < 0 or end < 0:
+            return "preserved"
+        end += len(LEGACY_COMPACT_END)
+        while end < len(text) and text[end] == "\n":
+            end += 1
+        updated, result = text[:start] + template + "\n" + text[end:], "migrated"
+    from .bind import require_inside
+
+    require_inside(path, project_root, what="instruction file")
+    if pi.file_stamp(path) != before:
+        return "changed"
+    mode = jsonio.PROJECT_FILE_MODE if before is None else stat.S_IMODE(path.stat().st_mode)
+    jsonio.write_bytes_atomic(path, updated.encode("utf-8"), mode=mode, dir_mode=None)
+    return result
+
+
+def ensure_compact_rules(project_root, providers, core_root=None):
+    """Ensure each bound provider receives the canonical compact rule without replacing overrides."""
+    root = Path(project_root)
+    template = _resolve_core_root(core_root).joinpath(*BLOCKS_DIR, COMPACT_RULE + ".md")
+    result = {"written": [], "skipped": [], "problems": []}
+    with store_lock(LOCK_NAME):
+        for path, rel, _targets, error in pi.files_for(root, set(providers)):
+            if error:
+                result["problems"].append({"path": rel, "error": error})
+                continue
+            try:
+                action = sync_compact_rule(root, path, template)
+            except (OSError, DevteamError) as exc:
+                result["problems"].append({"path": rel, "error": str(exc)})
+                continue
+            if action in ("inserted", "migrated"):
+                result["written"].append({"path": rel, "action": action})
+            elif action in ("rejected", "changed"):
+                result["problems"].append({"path": rel, "error": action})
+            else:
+                result["skipped"].append({"path": rel, "reason": action})
+    return result
+
+
+def _configure_file(project_root, path, rel, wanted_rules, section, blocks):
     """``(added, problem)`` for one file: the block names appended, or why nothing was."""
     before = pi.file_stamp(path)
     try:
@@ -230,8 +293,10 @@ def _configure_file(project_root, path, rel, wants_rules, section, blocks):
     chunks = []
     if pi.section_span(lines) is None:
         chunks.append((ROUTING, section))
-    if wants_rules:
-        chunks.extend((name, text) for name, text in blocks if not _has_marker(lines, block_marker(name)))
+    chunks.extend(
+        (name, text) for name, text in blocks
+        if name in wanted_rules and not _has_marker(lines, block_marker(name))
+    )
     if not chunks:
         return [], None
     if pi.code_fences(lines)[1]:
@@ -271,7 +336,10 @@ def configure(project_root, providers, values, core_root=None):
                 result["problems"].append({"path": rel, "error": error})
                 continue
             try:
-                added, problem = _configure_file(project_root, path, rel, "claude" in targets, section, blocks)
+                wanted_rules = {COMPACT_RULE}
+                if "claude" in targets:
+                    wanted_rules.update(CLAUDE_RULES)
+                added, problem = _configure_file(project_root, path, rel, wanted_rules, section, blocks)
             except (OSError, DevteamError) as exc:
                 added, problem = [], {"path": rel, "error": getattr(exc, "message", None) or str(exc)}
             if problem:

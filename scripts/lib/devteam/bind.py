@@ -19,7 +19,7 @@ import tempfile
 from pathlib import Path
 
 from . import plugin_instructions, plugin_mcp, plugins as plugins_module
-from . import credentials_local, default_agent, gitignore, hooks, jsonio, paths, prefs, project, providers, quarantine, registry, versions
+from . import credentials_local, default_agent, gitignore, hooks, instruction_setup, jsonio, paths, prefs, project, providers, quarantine, registry, versions
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 
 MODES = ("auto", "link", "copy", "vendored")
@@ -1369,6 +1369,8 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None, wo
             "commit the removal: git rm -r --cached {}".format(len(tracked), " ".join(tracked))
         )
 
+    compact_instructions = instruction_setup.ensure_compact_rules(project_root, selected, version_dir)
+
     return {
         "credentials_local": (
             {"path": None, "created": False, "skipped": "workspace", "error": None}
@@ -1392,6 +1394,7 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None, wo
         "preferences_import": preferences_import,
         "plugin_mcp": mcp_result,
         "plugin_instructions": instructions_result,
+        "compact_instructions": compact_instructions,
     }
 
 

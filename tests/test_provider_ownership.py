@@ -63,6 +63,15 @@ LEDGERS = {
 
 TOOLS = {"claude": (), "opencode": ("bash", "python3", "jq"), "codex": ("bash", "python3")}
 
+#: The public instruction file each provider receives during bind and sync.  This
+#: map deliberately includes the Claude identity path: `bind` owns its install
+#: while delegated providers also run their standalone installers.
+COMPACT_INSTRUCTION_FILE = {
+    "claude": "CLAUDE.md",
+    "opencode": "AGENTS.md",
+    "codex": "AGENTS.md",
+}
+
 #: The directory an installer run by hand must leave as it is while a workflow runs in the
 #: project (ADR-0073 section 3). Claude has no case: its installer, `install.sh`, refuses
 #: every bound project, with or without a run (ADR-0071, test_bound_project_update_guard.py).
@@ -119,6 +128,7 @@ class ProviderOwnershipTest(StoreTestCase):
         self.assertEqual(set(V2_OUTPUT), set(providers.ALL_PROVIDERS))
         self.assertEqual(set(LEDGERS), set(providers.ALL_PROVIDERS))
         self.assertEqual(set(TOOLS), set(providers.ALL_PROVIDERS))
+        self.assertEqual(set(COMPACT_INSTRUCTION_FILE), set(providers.ALL_PROVIDERS))
         self.assertEqual(set(UNDER_A_RUN), set(providers.ALL_PROVIDERS))
         self.assertEqual(
             {name for name, case in UNDER_A_RUN.items() if case is not None},
@@ -154,6 +164,47 @@ class ProviderOwnershipTest(StoreTestCase):
                 for rel in own:
                     self.assertEqual((root / rel).read_text(encoding="utf-8"), "mine\n", rel)
                     self.assertNotIn(rel, moved)
+
+    def test_bind_and_sync_install_or_preserve_the_compact_checkpoint_rule(self):
+        template = (REPO_ROOT / "templates" / "instruction-blocks" /
+                    "pre-compact-auto-summary.md").read_text(encoding="utf-8").strip()
+        marker = "<!-- dev-team-agents: pre-compact-auto-summary -->"
+        legacy = (
+            marker + "\n# Pre-compact Hook — Auto Session Summary\n"
+            "When `/compact` is blocked by the `pre-compact.sh` hook with the message "
+            "\"SESSION SUMMARY REQUIRED (pre-compact)\", do the following **automatically, without asking the user**:\n\n"
+            "Do not ask for confirmation. Do not wait for user input. Write and notify immediately.\n"
+        )
+        for provider in self._providers():
+            with self.subTest(provider=provider):
+                root = self.new_project("compact-rule-" + provider)
+                first = bind.bind(root, provider_names=[provider], mode="link")
+                instruction = root / COMPACT_INSTRUCTION_FILE[provider]
+                self.assertIn(template, instruction.read_text(encoding="utf-8"))
+
+                instruction.write_text("# Project instructions\n\n" + legacy, encoding="utf-8")
+                synced = bind.sync_project(first["project_id"])
+                text = instruction.read_text(encoding="utf-8")
+                self.assertEqual(synced["compact_instructions"]["problems"], [])
+                self.assertIn("# Project instructions", text)
+                self.assertIn(template + "\n", text)
+                self.assertNotIn("# Pre-compact Hook — Auto Session Summary", text)
+                self.assertEqual(text.count(marker), 1)
+                canonical = instruction.read_bytes()
+                second = bind.sync_project(first["project_id"])
+                self.assertEqual(second["compact_instructions"]["problems"], [])
+                self.assertEqual(instruction.read_bytes(), canonical)
+
+                custom = marker + "\n# Project-owned compact rule\n"
+                instruction.write_text(custom, encoding="utf-8")
+                custom_sync = bind.sync_project(first["project_id"])
+                text = instruction.read_text(encoding="utf-8")
+                self.assertEqual(custom_sync["compact_instructions"]["problems"], [])
+                self.assertIn(custom, text)
+                self.assertNotIn(template, text)
+                preserved = instruction.read_bytes()
+                bind.sync_project(first["project_id"])
+                self.assertEqual(instruction.read_bytes(), preserved)
 
     def test_migrate_refused_by_any_provider_moves_nothing(self):
         # `migrate` used to quarantine the v2 tree before the bind's checks ran, so a

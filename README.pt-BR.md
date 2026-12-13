@@ -430,7 +430,7 @@ Agentes iniciam cada sessão sem memória das anteriores. Cinco camadas minimiza
 | Camada | Onde | Guarda | Vida útil |
 |--------|------|--------|-----------|
 | Estrutural | `docs/project.md`, `docs/development/` | Stack, arquitetura, padrões | Reescrita — sempre descreve o agora |
-| Episódica | `<memory-dir>/session-summary.md` (pointer em `.dev-team-agents/memory-dir`) | O que aconteceu, em ordem | Expira em ~30 dias |
+| Episódica | `<memory-dir>/session-summary.md` (pointer em `.dev-team-agents/memory-dir`) | O que aconteceu, em ordem; compactações interativas acrescentam checkpoints limitados de seis campos; Codex remote-v2 usa uma chamada isolada somente com conteúdo público e registra uma ocorrência incompleta se ela falhar | Expira em ~30 dias; entradas legadas continuam legíveis |
 | Semântica | `docs/wiki/` | O que não dá para deduzir do código | Permanente; substituída, nunca apagada |
 | Decisional | `docs/development/adrs/` | Por que uma escolha difícil de reverter foi feita | Permanente e imutável |
 | Mecânica | `.codegraph/` (plugin CodeGraph) | Onde as coisas estão no código | Regenerada |

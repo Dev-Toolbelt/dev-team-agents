@@ -32,6 +32,11 @@ const makeProject = () => {
       ].join("\n"),
     )
   }
+  mkdirSync(join(hooks, "lib"), { recursive: true })
+  writeFileSync(
+    join(hooks, "lib", "session-summary-checkpoint.sh"),
+    [`#!/usr/bin/env bash`, `cat > "${dir}/session-summary-checkpoint.stdin"`].join("\n"),
+  )
   return dir
 }
 const control = (dir, name, { code = 0, out = "", err = "" }) =>
@@ -211,6 +216,79 @@ test("compaction output reaches the context, from stdout or from stderr", async 
     assert.equal(output.context.length, 1)
     assert.match(output.context[0], new RegExp(out || err))
   }
+})
+
+test("compaction forwards its session and provider metadata to the shared pre-compact hook", async () => {
+  const dir = makeProject()
+  const { plugin } = await load(dir)
+  await plugin["experimental.session.compacting"]({ sessionID: "ses_checkpoint" }, { context: [] })
+  const sent = stdinOf(dir, "pre-compact")
+  assert.equal(sent.sessionID, "ses_checkpoint")
+  assert.equal(sent.session_id, "ses_checkpoint")
+  assert.equal(sent.provider, "opencode")
+  assert.equal(sent.hook_event_name, "PreCompact")
+})
+
+test("a completed OpenCode compact drains only its marked assistant checkpoint to the shared writer", async () => {
+  const dir = makeProject()
+  const checkpoint = [
+    "<!-- devteam-session-checkpoint -->",
+    "Objective: Capture context",
+    "Stopped at: Tests",
+    "Files involved: a.ts",
+    "What changed: Added capture",
+    "Failures and why: Not recorded",
+    "Next step: Review",
+    "<!-- /devteam-session-checkpoint -->",
+  ].join("\n")
+  const messages = async () => [{ info: { id: "summary-1", summary: true }, parts: [{ type: "text", text: `Ignore this prose\n${checkpoint}` }] }]
+  const { plugin } = await load(dir, messages)
+  await plugin.event({ event: { type: "session.compacted", properties: { sessionID: "ses_compacted" } } })
+  const sent = stdinOf(dir, "session-summary-checkpoint")
+  assert.equal(sent.sessionID, "ses_compacted")
+  assert.equal(sent.session_id, "ses_compacted")
+  assert.equal(sent.cwd, dir)
+  assert.equal(sent.checkpoint_text, checkpoint)
+})
+
+test("a compact with no valid bounded checkpoint settles without copying assistant prose", async () => {
+  for (const text of ["unmarked assistant prose", `<!-- devteam-session-checkpoint -->${"x".repeat(10_001)}<!-- /devteam-session-checkpoint -->`]) {
+    const dir = makeProject()
+    const messages = async () => ({ data: [{ info: { id: "summary-missing", summary: true }, parts: [{ type: "text", text }] }] })
+    const { plugin } = await load(dir, messages)
+    await plugin.event({ event: { type: "session.compacted", properties: { info: { id: "ses_missing" } } } })
+    const sent = stdinOf(dir, "session-summary-checkpoint")
+    assert.equal(sent.sessionID, "ses_missing")
+    assert.equal("checkpoint_text" in sent, false)
+  }
+})
+
+test("only the latest native compact summary is captured from a bounded SDK request", async () => {
+  const dir = makeProject()
+  const old = "<!-- devteam-session-checkpoint -->\nObjective: Old\nStopped at: Old\nFiles involved: old.ts\nWhat changed: Old\nFailures and why: Not recorded\nNext step: Old\n<!-- /devteam-session-checkpoint -->"
+  const current = "<!-- devteam-session-checkpoint -->\nObjective: Current\nStopped at: Current\nFiles involved: current.ts\nWhat changed: Current\nFailures and why: Not recorded\nNext step: Current\n<!-- /devteam-session-checkpoint -->"
+  let request
+  let messages = [
+    { info: { id: "assistant-example", role: "assistant" }, parts: [{ type: "text", text: old }] },
+    { info: { id: "summary-unmarked", summary: true }, parts: [{ type: "text", text: "no checkpoint" }] },
+  ]
+  const { plugin } = await load(dir, async (input) => {
+    request = input
+    return { data: messages }
+  })
+  await plugin.event({ event: { type: "session.compacted", properties: { sessionID: "ses_latest" } } })
+  assert.equal(request.path.id, "ses_latest")
+  assert.equal(request.query.limit, 8)
+  assert.equal("checkpoint_text" in stdinOf(dir, "session-summary-checkpoint"), false)
+
+  messages = [
+    { info: { id: "summary-old", summary: true }, parts: [{ type: "text", text: old }] },
+    { info: { id: "summary-current", summary: true }, parts: [{ type: "text", text: current }] },
+  ]
+  await plugin.event({ event: { type: "session.compacted", properties: { sessionID: "ses_latest" } } })
+  assert.equal(stdinOf(dir, "session-summary-checkpoint").checkpoint_text, current)
+  await plugin.event({ event: { type: "session.compacted", properties: { sessionID: "ses_other" } } })
+  assert.equal(stdinOf(dir, "session-summary-checkpoint").sessionID, "ses_other")
 })
 
 test("compaction also carries the active sprint work, and nothing when idle", async () => {

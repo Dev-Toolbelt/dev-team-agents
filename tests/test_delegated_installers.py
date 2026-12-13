@@ -43,6 +43,15 @@ INSTALLERS = {
     },
 }
 
+#: Direct installers exist only for delegated providers.  The Claude identity
+#: case is covered by `devteam bind` in test_provider_ownership; keeping it in
+#: this parity map makes a later provider addition choose its public path.
+COMPACT_INSTRUCTION = {
+    "claude": None,
+    "opencode": "AGENTS.md",
+    "codex": "AGENTS.md",
+}
+
 
 @requires_bash()
 class DelegatedInstallerTest(StoreTestCase):
@@ -70,6 +79,49 @@ class DelegatedInstallerTest(StoreTestCase):
 
     def test_every_provider_has_a_case(self):
         self.assertEqual(set(INSTALLERS), set(providers.ALL_PROVIDERS))
+        self.assertEqual(set(COMPACT_INSTRUCTION), set(providers.ALL_PROVIDERS))
+
+    def test_standalone_installers_add_the_canonical_compact_checkpoint_rule(self):
+        template = (REPO_ROOT / "templates" / "instruction-blocks" /
+                    "pre-compact-auto-summary.md").read_text(encoding="utf-8").strip()
+        for provider in providers.ALL_PROVIDERS:
+            case = INSTALLERS[provider]
+            instruction = COMPACT_INSTRUCTION[provider]
+            if case is None:
+                self.assertIsNone(instruction)
+                continue
+            missing = [tool for tool in case["tools"] if shutil.which(tool) is None]
+            if missing:
+                self.skipTest("{} needs {}".format(provider, ", ".join(missing)))
+            with self.subTest(provider=provider):
+                root = self.new_project("compact-rule-" + provider)
+                result = self._install(root, case)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(template, (root / instruction).read_text(encoding="utf-8"))
+
+    def test_standalone_installers_never_follow_an_instruction_symlink(self):
+        marker = "outside instructions\n"
+        for provider in providers.ALL_PROVIDERS:
+            case = INSTALLERS[provider]
+            instruction = COMPACT_INSTRUCTION[provider]
+            if case is None:
+                self.assertIsNone(instruction)
+                continue
+            missing = [tool for tool in case["tools"] if shutil.which(tool) is None]
+            if missing:
+                self.skipTest("{} needs {}".format(provider, ", ".join(missing)))
+            with self.subTest(provider=provider):
+                root = self.new_project("compact-symlink-" + provider)
+                outside = self.tmp / (provider + "-outside.md")
+                outside.write_text(marker, encoding="utf-8")
+                try:
+                    (root / instruction).symlink_to(outside)
+                except (OSError, NotImplementedError):
+                    self.skipTest("cannot create symlinks here")
+
+                result = self._install(root, case)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(outside.read_text(encoding="utf-8"), marker)
 
     def test_a_malformed_codex_hooks_file_is_refused_and_preserved(self):
         if shutil.which("python3") is None:
@@ -109,6 +161,20 @@ class DelegatedInstallerTest(StoreTestCase):
         merged = json.loads(hooks.read_text(encoding="utf-8"))
         self.assertEqual(merged["note"], "mine")
         self.assertIn("Stop", merged["hooks"])
+
+    def test_codex_compact_budget_preserves_separate_user_hooks_on_reinstall(self):
+        custom = {"type": "command", "command": "custom-compact", "timeout": 123}
+        existing = {"hooks": {"PreCompact": [{"matcher": "*", "hooks": [custom]}]}}
+        groups = codex_hooks_merge.managed_groups(".dev-team-agents/scripts/hooks", windows=False)
+        merged = codex_hooks_merge.merge(existing, groups)
+        first = repr(merged)
+        merged = codex_hooks_merge.merge(merged, groups)
+        self.assertEqual(repr(merged), first)
+        handlers = [hook for group in merged["hooks"]["PreCompact"] for hook in group["hooks"]]
+        self.assertIn(custom, handlers)
+        managed = [hook for hook in handlers if codex_hooks_merge.MANAGED_MARKER in hook.get("statusMessage", "")]
+        self.assertEqual(len(managed), 1)
+        self.assertEqual(managed[0]["timeout"], 60)
 
     def test_the_windows_hook_command_walks_to_the_root_through_an_absolute_bash(self):
         bash = "C:\\Program Files\\Git\\bin\\bash.exe"

@@ -246,7 +246,9 @@ if [[ $DRY_RUN -eq 0 ]]; then
   TARGET_AGENTS_MD="$PROJECT_ROOT/AGENTS.md"
   DTA_CODEX_BANNER_MARKER="<!-- dev-team-agents: codex-session-banner -->"
 
-  if ! grep -qF "$DTA_CODEX_BANNER_MARKER" "$TARGET_AGENTS_MD" 2>/dev/null; then
+  if [[ -L "$TARGET_AGENTS_MD" ]]; then
+    echo "  + skipped AGENTS.md: symlink targets are not modified by the installer" >&2
+  elif ! grep -qF "$DTA_CODEX_BANNER_MARKER" "$TARGET_AGENTS_MD" 2>/dev/null; then
     cat >> "$TARGET_AGENTS_MD" <<'AGENTSEOF'
 
 <!-- dev-team-agents: codex-session-banner -->
@@ -279,6 +281,12 @@ PYEOF
   else
     echo "  + Codex session-banner echo rule already present in AGENTS.md"
   fi
+  PYTHONPATH="$SOURCE_DIR/scripts/lib${PYTHONPATH:+:$PYTHONPATH}" python3 - "$PROJECT_ROOT" "$TARGET_AGENTS_MD" "$SOURCE_DIR/templates/instruction-blocks/pre-compact-auto-summary.md" <<'PYEOF'
+import sys
+from devteam.instruction_setup import sync_compact_rule
+
+print(sync_compact_rule(*sys.argv[1:]))
+PYEOF
 fi
 
 if [[ $DRY_RUN -eq 0 && -z "$OWNED_FILE" ]]; then

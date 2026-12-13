@@ -138,6 +138,7 @@ def managed_groups(hooks_dir, windows=None, bash_path=None):
                         "type": "command",
                         "command": command_for(hooks_dir, script, windows, bash_path),
                         "statusMessage": "dev-team-agents {} hook {}".format(event.lower(), MANAGED_MARKER),
+                        **({"timeout": 60} if event == "PreCompact" else {}),
                     }
                     for script in ALONGSIDE.get(event, ()) + (SCRIPTS[event],)
                 ],

@@ -28,11 +28,12 @@ STATIC_SITE = {
 ROUTING = setup.ROUTING
 PRE, COMMIT = setup.RULE_BLOCKS
 
-#: {provider: (file, block names written into an empty project)}; claude alone gets the rule blocks.
+#: {provider: (file, block names written into an empty project)}; every provider gets the
+#: compaction checkpoint rule, while the commit rule remains Claude-only.
 EXPECTED = {
     "claude": ("CLAUDE.md", [ROUTING, PRE, COMMIT]),
-    "opencode": ("AGENTS.md", [ROUTING]),
-    "codex": ("AGENTS.md", [ROUTING]),
+    "opencode": ("AGENTS.md", [ROUTING, PRE]),
+    "codex": ("AGENTS.md", [ROUTING, PRE]),
 }
 
 
@@ -84,7 +85,7 @@ class EmptyProjectTest(InstructionCase):
         result = self.configure(list(providers.ALL_PROVIDERS))
         self.assertEqual(result["problems"], [])
         self.assertEqual({w["path"]: w["blocks"] for w in result["written"]},
-                         {"CLAUDE.md": [ROUTING, PRE, COMMIT], "AGENTS.md": [ROUTING]})
+                         {"CLAUDE.md": [ROUTING, PRE, COMMIT], "AGENTS.md": [ROUTING, PRE]})
         for rel in ("CLAUDE.md", "AGENTS.md"):
             self.assertEqual(self.text(rel).count(pi.SECTION_HEADING + "\n"), 1)
 
@@ -101,11 +102,25 @@ class EmptyProjectTest(InstructionCase):
         self.assertIsNone(re.search(r"^[A-Z_]+: \[[^\]]*\|[^\]]*\]$", text, re.M))
 
     def test_block_files_are_appended_verbatim(self):
-        self.configure(["claude"])
-        text = self.text("CLAUDE.md")
-        for name in setup.RULE_BLOCKS:
-            shipped = (REPO_ROOT / "templates" / "instruction-blocks" / (name + ".md")).read_text().strip("\n")
-            self.assertIn(shipped, text)
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.root = self.tmp / ("blocks-" + provider)
+                self.root.mkdir()
+                self.configure([provider])
+                filename, names = EXPECTED[provider]
+                text = self.text(filename)
+                for name in names:
+                    if name == ROUTING:
+                        continue
+                    shipped = (REPO_ROOT / "templates" / "instruction-blocks" / (name + ".md")).read_text().strip("\n")
+                    self.assertIn(shipped, text)
+
+    def test_compact_rule_is_provider_parity_while_commit_rule_is_claude_only(self):
+        self.configure(list(providers.ALL_PROVIDERS))
+        self.assertIn(setup.block_marker(PRE), self.text("CLAUDE.md"))
+        self.assertIn(setup.block_marker(COMMIT), self.text("CLAUDE.md"))
+        self.assertIn(setup.block_marker(PRE), self.text("AGENTS.md"))
+        self.assertNotIn(setup.block_marker(COMMIT), self.text("AGENTS.md"))
 
 
 class IdempotencyTest(InstructionCase):
@@ -117,6 +132,53 @@ class IdempotencyTest(InstructionCase):
         self.assertEqual(result["problems"], [])
         self.assertEqual({s["path"] for s in result["skipped"]}, {"CLAUDE.md", "AGENTS.md"})
         self.assertEqual(self.snapshot(), before)
+
+
+class CompactRuleMigrationTest(InstructionCase):
+    def setUp(self):
+        super().setUp()
+        self.template = REPO_ROOT / "templates" / "instruction-blocks" / (PRE + ".md")
+
+    def test_a_new_install_uses_the_shipped_compact_template(self):
+        target = self.root / "CLAUDE.md"
+        self.assertEqual(setup.sync_compact_rule(self.root, target, self.template), "inserted")
+        self.assertEqual(target.read_text(), self.template.read_text().strip("\n") + "\n")
+
+    def test_only_the_exact_legacy_rule_is_migrated(self):
+        legacy = """# User heading
+
+<!-- dev-team-agents: pre-compact-auto-summary -->
+# Pre-compact Hook — Auto Session Summary
+When `/compact` is blocked by the `pre-compact.sh` hook with the message "SESSION SUMMARY REQUIRED (pre-compact)", do the following **automatically, without asking the user**:
+
+Do not ask for confirmation. Do not wait for user input. Write and notify immediately.
+
+<!-- dev-team-agents: commit-rule -->
+# User commit text
+"""
+        target = self.root / "CLAUDE.md"
+        target.write_text(legacy)
+        self.assertEqual(setup.sync_compact_rule(self.root, target, self.template), "migrated")
+        text = target.read_text()
+        self.assertIn("# User heading", text)
+        self.assertIn("<!-- dev-team-agents: commit-rule -->\n# User commit text", text)
+        self.assertIn(self.template.read_text().strip("\n"), text)
+        self.assertNotIn("# Pre-compact Hook — Auto Session Summary", text)
+
+    def test_an_unknown_marker_block_is_preserved(self):
+        target = self.root / "CLAUDE.md"
+        original = "<!-- dev-team-agents: pre-compact-auto-summary -->\n# User override\n"
+        target.write_text(original)
+        self.assertEqual(setup.sync_compact_rule(self.root, target, self.template), "preserved")
+        self.assertEqual(target.read_text(), original)
+
+    def test_a_symlinked_instruction_file_is_rejected_without_touching_its_target(self):
+        outside = self.tmp / "outside.md"
+        outside.write_text("outside\n")
+        target = self.root / "CLAUDE.md"
+        os.symlink(outside, target)
+        self.assertEqual(setup.sync_compact_rule(self.root, target, self.template), "rejected")
+        self.assertEqual(outside.read_text(), "outside\n")
 
 
 class ExistingContentTest(InstructionCase):
@@ -141,7 +203,7 @@ class ExistingContentTest(InstructionCase):
     def test_a_heading_inside_a_code_fence_does_not_count(self):
         self.put("AGENTS.md", "# Doc\n\n```markdown\n## dev-team-agents\n```\n")
         result = self.configure(["codex"])
-        self.assertEqual(result["written"], [{"path": "AGENTS.md", "blocks": [ROUTING]}])
+        self.assertEqual(result["written"], [{"path": "AGENTS.md", "blocks": [ROUTING, PRE]}])
         self.assertEqual(self.text("AGENTS.md").count("\n## dev-team-agents\n"), 2)
 
     def test_a_plugin_block_is_untouched_and_the_section_follows_it(self):

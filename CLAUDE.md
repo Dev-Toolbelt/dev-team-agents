@@ -434,6 +434,16 @@ Three mechanisms work together to minimize context loss between sessions. All th
 
 ### Session Summary Rule
 
+Interactive compaction is a separate per-event checkpoint. It is independent of Git state and
+date, and uses the six-field native block (`Objective`, `Stopped at`, `Files involved`, `What
+changed`, `Failures and why`, `Next step`). The pre-compact hook prepares a pending cycle; the
+provider continuation persists it after compaction. Retries are idempotent and concurrent sessions
+are locked. An invalid block is recorded as incomplete and the next context load uses the newest
+complete checkpoint from the current branch only. Unattended workflow sessions remain exempt.
+Codex remote-v2 first attempts one bounded auxiliary Codex generation from redacted public messages,
+with tools, hooks, MCP servers and web search disabled. The extra call fails open; an unavailable or
+invalid result falls back to native capture and may remain incomplete rather than claiming success.
+
 **At the end of any session where files were created or modified**, write a new entry at the top of the session summary file. Read `.dev-team-agents/memory-dir` (a one-line pointer) to find the absolute path; on layout 1 it resolves to `.dev-team-agents/user-data/session-summary.md`, and on layout 2 to `data/projects/<project_id>/session-summary.md` in the global store. Write the entry in the format:
 
 ```
@@ -602,21 +612,22 @@ When the user writes any prompt matching the intent of setting up the project wi
 `dev-team-agents` is the base layer. Any rule in the target project's CLAUDE.md, README.md, AGENTS.md, or `.agents/` always takes precedence over these base standards. Agents must load and respect project context before acting on any task. This principle must be reinforced in every agent and command.
 
 <!-- dev-team-agents: pre-compact-auto-summary -->
-# Pre-compact Hook — Auto Session Summary
-When `/compact` is blocked by the `pre-compact.sh` hook with the message "SESSION SUMMARY REQUIRED (pre-compact)", do the following **automatically, without asking the user**:
+# Pre-compact Session Checkpoint
+Whenever this session is compacted, include one concise, marked checkpoint in the native compact
+summary before context is discarded. Write it in English using exactly these headings:
 
-1. Read `.dev-team-agents/memory-dir` to find the session summary path (resolves to `.dev-team-agents/user-data/session-summary.md` on layout 1, `data/projects/<project_id>/session-summary.md` on layout 2). Write a new entry at the top using this format:
-   ```
-   ## YYYY-MM-DD HH:MM:SS | [brief task title]
-   **Done**: what was implemented or changed
+```markdown
+<!-- devteam-session-checkpoint -->
+Objective: ...
+Stopped at: ...
+Files involved: ...
+What changed: ...
+Failures and why: ...
+Next step: ...
+<!-- /devteam-session-checkpoint -->
+```
 
-   **Decisions**: key choices made and why
-
-   **Next**: what remains or is recommended next
-
-   ---
-   ```
-   - Use today's date and current time
-   - Base the content on the current conversation context
-   - Always write in English
-2. After writing, tell the user, in their configured language, that the session summary was written and to run `/compact` again to proceed.
+Use only facts from the current conversation. Put decisions that affect later work under `What
+changed`. Write `Not recorded` for a fact that is unavailable; never infer a failure cause, copy a
+full transcript or command output, or include credentials, tokens or secret-looking values. This
+checkpoint is compact context, not a request to write project files during compaction.

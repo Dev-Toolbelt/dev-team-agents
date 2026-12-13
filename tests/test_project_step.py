@@ -324,8 +324,8 @@ SETUP = {"routing": {
 #: One entry per provider in `ALL_PROVIDERS`; the guard test fails when a provider has no case.
 CONFIGURE_EXPECTED = {
     "claude": ("CLAUDE.md", ("routing", "pre-compact-auto-summary", "commit-rule")),
-    "opencode": ("AGENTS.md", ("routing",)),
-    "codex": ("AGENTS.md", ("routing",)),
+    "opencode": ("AGENTS.md", ("routing", "pre-compact-auto-summary")),
+    "codex": ("AGENTS.md", ("routing", "pre-compact-auto-summary")),
 }
 BLOCK_MARKERS = {"pre-compact-auto-summary": "dev-team-agents: pre-compact-auto-summary",
                  "commit-rule": "dev-team-agents: commit-rule"}

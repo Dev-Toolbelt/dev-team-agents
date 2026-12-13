@@ -147,6 +147,20 @@ The canonical procedure is [sprint-orchestration](../skills/shared/sprint-orches
 
 **Hooks stay shared.** `scripts/hooks/{session-start,pre-tool-use,pre-compact,post-tool-use,session-end,stop}.sh` are the same bash scripts across providers (so is `backlog-prime.sh`, which `session-start.sh` runs after a compaction or resume on Claude Code and Codex and the opencode plugin runs from `experimental.session.compacting`, ADR-0044) (`post-tool-use.sh` is wired for Claude Code, Codex and, through the plugin, opencode; `session-end.sh` for Claude Code and Codex — opencode has no session-end event). Only the *binding* differs: Claude uses `.claude/settings.json`, opencode uses a TS plugin, Codex uses `.codex/hooks.json` with its own event set. Todo capture for Codex and opencode goes through the `PreToolUse` path (`pre-tool-use/04-task-board.sh`); Claude Code's todo tools come through `PostToolUse`. The read-only docs guard (`pre-tool-use/05-readonly-docs-guard.sh`, gated layout only) sees each provider's own edit tools through the same `PreToolUse` binding — Claude Code `Edit`/`MultiEdit`/`Write`/`NotebookEdit`, opencode `edit`/`write`/`multiedit`/`patch`, Codex `apply_patch` — so no matcher needed widening: Claude Code registers `.*` and Codex `*` for this event, and the opencode plugin forwards every tool. The In Review column (below) additionally binds `UserPromptSubmit` (Claude Code, Codex; opencode via the plugin's `chat.message`), `PostToolUse` (Claude `Agent`/`Task`, Codex `wait_agent`, `spawn_agent` and `close_agent` — Codex registers the matcher `.*(wait_agent|spawn_agent|close_agent)` — Claude `PostToolUseFailure` on `Agent`/`Task` for a launch that failed, and opencode `tool.execute.after` for `task`) and, for Codex, `SessionEnd`.
 
+### Interactive compaction checkpoints
+
+Every attended compact prepares one pending checkpoint regardless of Git or date. The native
+summary contains `Objective`, `Stopped at`, `Files involved`, `What changed`, `Failures and why`,
+and `Next step`. Claude Code persists through `SessionStart(source=compact)`. Codex local compaction
+can persist marked plaintext. Before Codex remote-v2 compacts, one approved bounded auxiliary Codex
+generation uses only redacted public user/assistant text, has no tools, hooks, MCP servers or web
+search, and sends validated six-field JSON to the same writer. It adds one model call and fails open:
+an unavailable or invalid auxiliary result falls back to native capture and may become an explicit
+incomplete occurrence. OpenCode injects the format during `experimental.session.compacting`
+and drains the marked block from the completed assistant message on `session.compacted` using
+`client.session.messages` (best-effort because this API is versioned). Missing or malformed output
+is an explicit incomplete occurrence, not invented content or a transcript copy.
+
 **Context-window notification payload is provider-specific — by design, not oversight.** `stop/04-notifier.sh` estimates context usage from whatever JSON its stdin's `transcript_path` points at, and divides it by the running model's window (ADR-0074, `CLAUDE-md/notifications.md`). Each provider's stdin comes from a different source:
 - **Claude Code** passes its own transcript JSONL directly: `message.usage` (`input_tokens` + `cache_read_input_tokens` + `cache_creation_input_tokens`) and `message.model`, whose window comes from `scripts/lib/model-context.json`.
 - **Codex** points `transcript_path` at its rollout. Usage is not under a `usage` key there: the notifier reads `payload.info.last_token_usage.input_tokens` from `token_count` events (that count already includes the cached tokens) and the window from `payload.info.model_context_window`, with the model on `turn_context`.

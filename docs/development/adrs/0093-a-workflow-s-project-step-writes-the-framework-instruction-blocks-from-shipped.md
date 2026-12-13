@@ -30,8 +30,9 @@ against prompt injection: no command a workflow runs writes any of them. A healt
    - It writes the `## dev-team-agents` routing section into each bound provider's instruction file:
      `CLAUDE.md` for Claude, `AGENTS.md` for Codex and opencode. When `CLAUDE.md` links to `AGENTS.md`
      inside the project, the section is written once.
-   - Only when Claude is bound, it writes the `<!-- dev-team-agents: pre-compact-auto-summary -->` and
-     `<!-- dev-team-agents: commit-rule -->` blocks into `CLAUDE.md`.
+   - It writes the `<!-- dev-team-agents: pre-compact-auto-summary -->` block into every bound
+     provider's loaded instruction file. It writes the `<!-- dev-team-agents: commit-rule -->` block
+     only when Claude is bound, into `CLAUDE.md`.
    - It never rewrites an existing section or block. After creation the routing section stays owned by
      `/devteam:setup`, and marker upgrades stay with the health check (ADR-0065).
 3. **Trust boundary.** Every written byte is rendered by the CLI from the core version it runs.
@@ -77,6 +78,14 @@ installer, Homebrew formula, `install-cli.sh`) has no framework tree around it, 
 `instruction_setup.packaged_files` under `scripts/core`, and `CORE_ROOT` prefers that directory when it exists. A
 source checkout, a core-store tree and a vendored project have none and keep resolving the tree three levels up.
 `scripts/` is the one directory every installer owns outright.
+
+## Amendment 2026-12-12: compact checkpoint instructions
+
+ADR-0099 changes the pre-compact template from a Claude-only follow-up instruction into the native
+summary format every provider needs before context is discarded. The project step therefore appends
+that template to each bound provider's loaded instruction file, including `AGENTS.md` for Codex and
+opencode. The commit rule remains Claude-only. The same-file/symlink case still writes each marker
+once.
 
 ## Alternatives Considered
 

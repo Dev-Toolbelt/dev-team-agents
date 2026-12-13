@@ -1045,38 +1045,29 @@ if command -v python3 >/dev/null 2>&1 && [ -f "$INSTALL_DIR/scripts/lib/default_
     fi
 fi
 
-# ── Step 8: Inject pre-compact auto-summary rule into project CLAUDE.md ──────
+# ── Step 8: Install the canonical pre-compact checkpoint rule in CLAUDE.md ──
 _TARGET_CLAUDE_MD="$PROJECT_ROOT/CLAUDE.md"
 _DTA_MARKER="<!-- dev-team-agents: pre-compact-auto-summary -->"
+_DTA_COMPACT_TEMPLATE="$INSTALL_DIR/templates/instruction-blocks/pre-compact-auto-summary.md"
 
-if ! grep -qF "$_DTA_MARKER" "$_TARGET_CLAUDE_MD" 2>/dev/null; then
-    cat >> "$_TARGET_CLAUDE_MD" <<'CLAUDEEOF'
+if [ ! -f "$_DTA_COMPACT_TEMPLATE" ]; then
+    echo "→ NOTE: canonical pre-compact checkpoint template is unavailable (skipped)." >&2
+elif command -v python3 >/dev/null 2>&1; then
+    _DTA_COMPACT_RESULT="$(PYTHONPATH="$INSTALL_DIR/scripts/lib${PYTHONPATH:+:$PYTHONPATH}" python3 - "$PROJECT_ROOT" "$_TARGET_CLAUDE_MD" "$_DTA_COMPACT_TEMPLATE" <<'PYEOF'
+import sys
+from devteam.instruction_setup import sync_compact_rule
 
-<!-- dev-team-agents: pre-compact-auto-summary -->
-# Pre-compact Hook — Auto Session Summary
-When `/compact` is blocked by the `pre-compact.sh` hook with the message "SESSION SUMMARY REQUIRED (pre-compact)", do the following **automatically, without asking the user**:
-
-1. Write the session summary entry at the top of `.dev-team-agents/user-data/session-summary.md` using the format:
-   ```
-   ## YYYY-MM-DD HH:MM:SS | [brief task title]
-   **Done**: what was implemented or changed
-
-   **Decisions**: key choices made and why
-
-   **Next**: what remains or is recommended next
-
-   ---
-   ```
-   - Use today's date and current time
-   - Base the content on the current conversation context
-   - Always write in English
-2. After writing, tell the user: "Session summary written. Run `/compact` again to proceed."
-
-Do not ask for confirmation. Do not wait for user input. Write and notify immediately.
-CLAUDEEOF
-    echo "→ Injected pre-compact auto-summary rule into CLAUDE.md"
+print(sync_compact_rule(sys.argv[1], sys.argv[2], sys.argv[3]))
+PYEOF
+)"
+    case "$_DTA_COMPACT_RESULT" in
+        inserted) echo "→ Injected pre-compact session checkpoint rule into CLAUDE.md" ;;
+        migrated) echo "→ Migrated pre-compact session checkpoint rule in CLAUDE.md" ;;
+        rejected|changed) echo "→ NOTE: pre-compact session checkpoint rule was not updated safely." >&2 ;;
+        *) echo "→ Pre-compact session checkpoint rule already present in CLAUDE.md (preserved)" ;;
+    esac
 else
-    echo "→ Pre-compact auto-summary rule already present in CLAUDE.md (skipped)"
+    echo "→ NOTE: Python is required to update the pre-compact session checkpoint rule safely (skipped)." >&2
 fi
 
 # ── Step 8b: Inject Commit Rule into project CLAUDE.md ───────────────────────
