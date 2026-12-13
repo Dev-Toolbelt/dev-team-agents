@@ -1,4 +1,4 @@
-"""Safe, retryable local preparation for a GitHub project binding (ADR-0100)."""
+"""Safe, retryable local preparation for a GitHub project binding (ADR-0102)."""
 from __future__ import annotations
 
 import os
@@ -6,27 +6,57 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import bind, gitignore, paths
+from . import bind, gitignore, paths, provider_binary
 from .errors import ConflictError, EnvError
 from .integrations import github as github_module
+from .integrations import http as integration_http
 from .project_step import _auth_env, _origin_points_at, _remote_url, _scrub
 
 
-def _run(root, *args, env=None):
+def _run(root, *args, env=None, avoid=()):
     base = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
     if env:
         base.update(env)
-    command = ["git", "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false", "-c", "credential.helper=", "-c", "http.followRedirects=false", "-c", "core.autocrlf=false", *args]
+    avoided = (str(root), *(str(path) for path in avoid))
+    prefix, missing = provider_binary.resolve("git", cwd=str(root), avoid=avoided)
+    if not prefix or missing:
+        return subprocess.CompletedProcess(["git", *args], 127, "", "git is unavailable")
+    command = [*prefix, "--no-pager", "-c", "core.hooksPath=" + os.devnull, "-c", "core.fsmonitor=false", "-c", "credential.helper=", "-c", "http.followRedirects=false", "-c", "core.autocrlf=false", "-c", "protocol.allow=never", "-c", "submodule.recurse=false", "-c", "fetch.recurseSubmodules=false", "-c", "remote.origin.promisor=false", "-c", "remote.origin.partialclonefilter=", "-c", "filter.lfs.required=false", *args]
     try:
         return subprocess.run(command, cwd=str(root), text=True, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                              env={"PATH": os.environ.get("PATH", ""), **base}, timeout=120)
+                              env=provider_binary.with_filtered_path({"PATH": os.environ.get("PATH", ""), **base}, avoid=avoided, cwd=str(root)), timeout=120)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(command, 124, "", "timed out")
 
 
 def _gitdir(root):
     return (root / ".git").exists()
+
+
+def _assert_safe_git_layout(root):
+    """Refuse a gitdir or hygiene destination which could escape the project."""
+    dotgit = root / ".git"
+    if dotgit.is_symlink() or (dotgit.exists() and not dotgit.is_dir()):
+        raise ConflictError("project Git directory is not a local directory", details={"reason": "enclosing_repository"})
+    if not dotgit.exists():
+        return
+    info = dotgit / "info"
+    exclude = info / "exclude"
+    if info.is_symlink() or exclude.is_symlink() or (info.exists() and not info.is_dir()):
+        raise ConflictError("Git hygiene destination is not a local directory", details={"reason": "path_collision"})
+
+
+def _assert_safe_repository_config(root):
+    """Repository configuration must not redirect transport or execute project programs."""
+    configured = _run(root, "config", "--local", "--includes", "--list")
+    if configured.returncode not in (0, 1):
+        raise EnvError("cannot inspect local Git configuration", details={"reason": "git_failed"})
+    unsafe = ("include.", "includeif.", "url.", "protocol.", "filter.", "merge.", "diff.")
+    for line in configured.stdout.splitlines():
+        key = line.partition("=")[0].lower()
+        if key.startswith(unsafe) or key.endswith(".uploadpack") or key.endswith(".receivepack"):
+            raise ConflictError("local Git configuration blocks safe preparation", details={"reason": "git_failed"})
 
 
 def _assert_owned_repository(root):
@@ -92,10 +122,6 @@ def _is_remote_machine_local_path(relative):
     return len(candidate.parts) > 1 and paths.path_is_machine_local(Path(*candidate.parts[1:]))
 
 
-def _remote_has_ref(root, branch):
-    return _run(root, "show-ref", "--verify", "--quiet", "refs/remotes/origin/" + branch).returncode == 0
-
-
 def _remote_tree(root, branch):
     """Return remote tree paths after rejecting an unsafe .gitignore symlink."""
     result = _run(root, "ls-tree", "-rz", "origin/" + branch)
@@ -124,6 +150,19 @@ def _remote_tree(root, branch):
     return paths
 
 
+def _local_path_collision(root, relative):
+    """Return a blocking local file or link on a remote path's ancestry."""
+    target = root / relative
+    for candidate in (target, *target.parents):
+        if candidate == root:
+            break
+        if not candidate.exists() and not candidate.is_symlink():
+            continue
+        if candidate == target or candidate.is_symlink() or not candidate.is_dir():
+            return candidate.relative_to(root).as_posix()
+    return None
+
+
 def _checkout_collisions(root, branch, project_id):
     collisions = []
     managed_ignore = False
@@ -136,7 +175,8 @@ def _checkout_collisions(root, branch, project_id):
             raise ConflictError("remote tracks a managed bind artifact", details={
                 "reason": "tracked_managed_artifact", "paths": [relative],
             })
-        if not path.exists() and not path.is_symlink():
+        collision = _local_path_collision(root, relative)
+        if collision is None:
             continue
         if relative == ".gitignore":
             try:
@@ -145,7 +185,7 @@ def _checkout_collisions(root, branch, project_id):
                     continue
             except OSError:
                 pass
-        collisions.append(relative)
+        collisions.append(collision)
         if len(collisions) == 20:
             break
     if collisions:
@@ -155,23 +195,30 @@ def _checkout_collisions(root, branch, project_id):
 
 def _secure_fetch(root, url, auth, token, basic):
     """Fetch credentials only in a new bare repository, never in project config."""
+    if not isinstance(url, str) or not url.startswith("https://"):
+        raise EnvError("refused non-HTTPS Git transport", details={"reason": "git_failed"})
     with tempfile.TemporaryDirectory(prefix="devteam-git-fetch-") as directory:
         bare = Path(directory) / "remote.git"
-        made = _run(Path(directory), "init", "--bare", str(bare))
+        made = _run(Path(directory), "init", "--bare", str(bare), avoid=(root,))
         if made.returncode:
-            raise EnvError("cannot create isolated Git transport: " + _scrub(made.stderr))
-        added = _run(bare, "remote", "add", "origin", url)
+            raise EnvError("cannot create isolated Git transport", details={"reason": "git_failed"})
+        added = _run(bare, "remote", "add", "origin", url, avoid=(root,))
         if added.returncode:
-            raise EnvError("cannot configure isolated Git transport: " + _scrub(added.stderr, token, basic))
-        fetched = _run(bare, "fetch", "--no-tags", "origin", "+refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*", env=auth)
+            raise EnvError("cannot configure isolated Git transport", details={"reason": "git_failed"})
+        fetched = _run(bare, "-c", "protocol.https.allow=always", "fetch", "--no-tags", "origin", "+refs/heads/*:refs/heads/*", "refs/tags/*:refs/tags/*", env=auth, avoid=(root,))
         if fetched.returncode:
-            raise EnvError("git fetch failed: " + _scrub(fetched.stderr, token, basic))
-        imported = _run(root, "fetch", "--no-tags", str(bare), "+refs/heads/*:refs/remotes/origin/*")
+            raise EnvError("git fetch failed", details={"reason": "git_failed"})
+        branches = _run(bare, "for-each-ref", "--format=%(refname:strip=2)", "refs/heads/", avoid=(root,))
+        if branches.returncode:
+            raise EnvError("cannot inspect fetched branches", details={"reason": "git_failed"})
+        fresh_branches = {line.strip() for line in branches.stdout.splitlines() if line.strip()}
+        imported = _run(root, "-c", "protocol.file.allow=always", "fetch", "--no-tags", str(bare), "+refs/heads/*:refs/remotes/origin/*")
         if imported.returncode:
-            raise EnvError("cannot import fetched branches: " + _scrub(imported.stderr))
-        imported_tags = _run(root, "fetch", "--no-tags", str(bare), "refs/tags/*:refs/tags/*")
+            raise EnvError("cannot import fetched branches", details={"reason": "git_failed"})
+        imported_tags = _run(root, "-c", "protocol.file.allow=always", "fetch", "--no-tags", str(bare), "refs/tags/*:refs/tags/*")
         if imported_tags.returncode and "would clobber existing tag" not in imported_tags.stderr:
-            raise EnvError("cannot import fetched tags: " + _scrub(imported_tags.stderr))
+            raise EnvError("cannot import fetched tags", details={"reason": "git_failed"})
+        return fresh_branches
 
 
 def _without_managed_block(text):
@@ -220,17 +267,57 @@ def _fast_forward_collisions(root, branch, project_id):
             raise ConflictError("remote tracks a managed bind artifact", details={
                 "reason": "tracked_managed_artifact", "paths": [relative],
             })
-        path = root / relative
-        if not path.exists() and not path.is_symlink():
+        collision = _local_path_collision(root, relative)
+        if collision is None:
             continue
         if relative == ".gitignore" and _managed_only_ignore_change(root):
             continue
         if relative not in tracked:
-            collisions.append(relative)
+            collisions.append(collision)
             if len(collisions) == 20:
                 break
     if collisions:
         raise ConflictError("remote files collide with local files", details={"reason": "path_collision", "paths": collisions})
+
+
+def _prepare_managed_ignore_for_fast_forward(root, target):
+    """Temporarily remove only bind-owned ignore text before an incoming edit."""
+    changed = _run(root, "diff", "--quiet", "HEAD", target, "--", ".gitignore")
+    if changed.returncode == 0:
+        return None
+    if changed.returncode not in (0, 1):
+        raise EnvError("cannot inspect incoming .gitignore", details={"reason": "git_failed"})
+    ignore_path = root / ".gitignore"
+    if ignore_path.is_symlink():
+        raise ConflictError("refusing managed ignore through a symbolic link", details={"reason": "path_collision", "paths": [".gitignore"]})
+    if not _managed_only_ignore_change(root):
+        return None
+    staged = _run(root, "diff", "--cached", "--quiet", "--", ".gitignore")
+    if staged.returncode == 1:
+        raise ConflictError("staged .gitignore changes block safe preparation", details={"reason": "dirty_worktree", "paths": [".gitignore"]})
+    if staged.returncode:
+        raise EnvError("cannot inspect staged .gitignore", details={"reason": "git_failed"})
+    original = ignore_path.read_bytes() if ignore_path.exists() else None
+    head = _run(root, "cat-file", "-e", "HEAD:.gitignore")
+    if head.returncode == 0:
+        restored = _run(root, "checkout", "HEAD", "--", ".gitignore")
+        if restored.returncode:
+            raise EnvError("cannot restore tracked .gitignore", details={"reason": "git_failed"})
+    elif head.returncode in (1, 128):
+        try:
+            ignore_path.unlink(missing_ok=True)
+        except OSError as exc:
+            raise ConflictError("cannot safely replace managed .gitignore", details={"reason": "path_collision"}) from exc
+    else:
+        raise EnvError("cannot inspect tracked .gitignore", details={"reason": "git_failed"})
+    return original
+
+
+def _restore_ignore_bytes(root, original):
+    if original is None:
+        (root / ".gitignore").unlink(missing_ok=True)
+    else:
+        (root / ".gitignore").write_bytes(original)
 
 
 def _dirty(root, project_id):
@@ -253,21 +340,30 @@ def _dirty(root, project_id):
 def prepare(project_root, project_id, adapter, account, token, repository):
     root = Path(project_root).resolve()
     owner, name = repository.split("/", 1)
-    existing = adapter.get_repository(account, token, owner, name)
+    executable, unavailable = provider_binary.resolve("git", cwd=str(root), avoid=(str(root),))
+    if not executable or unavailable:
+        raise EnvError("Git is unavailable", details={"reason": "git_unavailable"})
+    try:
+        existing = adapter.get_repository(account, token, owner, name)
+    except integration_http.FetchError as exc:
+        raise EnvError("cannot read the selected repository", details={"reason": "repository_unreadable"}) from exc
     if existing is None:
         raise ConflictError("{} does not exist or cannot be read".format(repository), details={"reason": "repository_not_found"})
     phases = []
+    _assert_safe_git_layout(root)
     if not _gitdir(root):
         enclosing = _run(root, "rev-parse", "--show-toplevel")
         if enclosing.returncode == 0:
             raise ConflictError("the project is inside another repository", details={"reason": "enclosing_repository"})
         made = _run(root, "init")
         if made.returncode:
-            raise EnvError("git init failed: " + _scrub(made.stderr))
+            raise EnvError("git init failed", details={"reason": "git_failed"})
         _phase(phases, "git-init", "done", "initialized Git")
     else:
         _assert_owned_repository(root)
         _phase(phases, "git-init", "skipped", "Git already initialized")
+    _assert_safe_git_layout(root)
+    _assert_safe_repository_config(root)
     _assert_safe_hygiene_paths(root)
     _hygiene(root, project_id)
     _phase(phases, "bind-exclusions", "done", "restored managed bind exclusions")
@@ -279,24 +375,31 @@ def prepare(project_root, project_id, adapter, account, token, repository):
     if not needs_origin:
         _phase(phases, "origin", "skipped", "origin already matches")
     auth, basic = _auth_env(account, token)
-    _secure_fetch(root, _remote_url(account, owner, name), auth, token, basic)
+    fresh_branches = _secure_fetch(root, _remote_url(account, owner, name), auth, token, basic)
     _phase(phases, "fetch", "done", "fetched remote branches and tags")
-    head = _run(root, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")
-    default = head.stdout.strip().rsplit("/", 1)[-1] if head.returncode == 0 else (existing.get("default_branch") if isinstance(existing, dict) else None)
-    if not default or not _remote_has_ref(root, default):
+    declared_default = existing.get("default_branch") if isinstance(existing, dict) else None
+    default = declared_default if isinstance(declared_default, str) else None
+    if not default or default not in fresh_branches:
+        if fresh_branches:
+            raise ConflictError("the remote default branch cannot be found", details={"reason": "default_branch_missing"})
         if needs_origin:
             added = _run(root, "remote", "add", "origin", _remote_url(account, owner, name))
             if added.returncode:
-                raise EnvError("git remote add failed: " + _scrub(added.stderr, token))
+                raise EnvError("git remote add failed", details={"reason": "git_failed"})
             _phase(phases, "origin", "done", "configured origin")
         return {"repository": repository, "default_branch": None, "active_branch": None, "phases": phases}
     has_head = _run(root, "rev-parse", "--verify", "-q", "HEAD").returncode == 0
     if needs_origin and has_head:
         branch_for_check = _run(root, "symbolic-ref", "--short", "HEAD").stdout.strip() or default
-        remote_ref = "origin/" + (branch_for_check if _remote_has_ref(root, branch_for_check) else default)
+        remote_ref = "origin/" + (branch_for_check if branch_for_check in fresh_branches else default)
         compatible = _run(root, "merge-base", "--is-ancestor", "HEAD", remote_ref)
-        if compatible.returncode:
+        reverse = _run(root, "merge-base", "--is-ancestor", remote_ref, "HEAD")
+        if compatible.returncode and reverse.returncode:
             raise ConflictError("local history is unrelated to the selected repository", details={"reason": "diverged"})
+        if compatible.returncode == 0 and _run(root, "rev-parse", "HEAD").stdout.strip() != _run(root, "rev-parse", remote_ref).stdout.strip():
+            dirty = _dirty(root, project_id)
+            if dirty:
+                raise ConflictError("worktree has local changes", details={"reason": "dirty_worktree", "paths": dirty})
     if needs_origin:
         added = _run(root, "remote", "add", "origin", _remote_url(account, owner, name))
         if added.returncode:
@@ -313,42 +416,57 @@ def prepare(project_root, project_id, adapter, account, token, repository):
                 ignore_path.unlink()
             except OSError as exc:
                 raise ConflictError("cannot safely replace managed .gitignore", details={"reason": "path_collision"}) from exc
-        checkout = _run(root, "checkout", "--track", "-b", default, "origin/" + default)
-        if checkout.returncode:
+        try:
+            checkout = _run(root, "checkout", "--no-overwrite-ignore", "--track", "-b", default, "origin/" + default)
+            if checkout.returncode:
+                raise ConflictError("checkout would overwrite local files", details={"reason": "path_collision"})
+            _hygiene(root, project_id)
+        except Exception:
             if saved_ignore is not None:
                 (root / ".gitignore").write_text(saved_ignore, encoding="utf-8")
-            raise ConflictError("checkout would overwrite local files", details={"reason": "path_collision"})
-        _hygiene(root, project_id)
+            raise
         _phase(phases, "checkout", "done", "checked out remote default branch")
     branch = _run(root, "symbolic-ref", "--short", "HEAD").stdout.strip()
     upstream = _run(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
     has_upstream = upstream.returncode == 0
-    if branch and upstream.returncode:
-        if _remote_has_ref(root, branch):
-            tracked = _run(root, "branch", "--set-upstream-to=origin/" + branch, branch)
-            if tracked.returncode:
-                raise EnvError("cannot configure branch upstream: " + _scrub(tracked.stderr))
-            _phase(phases, "upstream", "done", "configured branch upstream")
-            has_upstream = True
-    elif branch and upstream.stdout.strip() != "origin/" + branch:
+    target = None
+    if branch and upstream.returncode and branch in fresh_branches:
+        target = "origin/" + branch
+    elif branch and has_upstream and upstream.stdout.strip() != "origin/" + branch:
         raise ConflictError("active branch tracks a different upstream", details={"reason": "diverged"})
-    if branch and has_upstream and _run(root, "rev-parse", "--verify", "-q", "HEAD").returncode == 0:
-        dirty = _dirty(root, project_id)
-        if dirty:
-            raise ConflictError("worktree has local changes", details={"reason": "dirty_worktree", "paths": dirty})
-        else:
-            current = _run(root, "rev-parse", "HEAD").stdout.strip()
-            remote = _run(root, "rev-parse", "@{u}").stdout.strip()
-            if current != remote:
-                _assert_no_local_execution_config(root)
-                ancestor = _run(root, "merge-base", "--is-ancestor", "HEAD", "@{u}")
-                if ancestor.returncode:
-                    raise ConflictError("local and remote history diverged", details={"reason": "diverged"})
+    elif branch and has_upstream and branch in fresh_branches:
+        target = upstream.stdout.strip()
+    if branch and target and _run(root, "rev-parse", "--verify", "-q", "HEAD").returncode == 0:
+        current = _run(root, "rev-parse", "HEAD").stdout.strip()
+        remote = _run(root, "rev-parse", target).stdout.strip()
+        if current != remote:
+            _assert_no_local_execution_config(root)
+            ancestor = _run(root, "merge-base", "--is-ancestor", "HEAD", target)
+            reverse = _run(root, "merge-base", "--is-ancestor", target, "HEAD")
+            if ancestor.returncode and reverse.returncode:
+                raise ConflictError("local and remote history diverged", details={"reason": "diverged"})
+            if ancestor.returncode == 0:
+                dirty = _dirty(root, project_id)
+                if dirty:
+                    raise ConflictError("worktree has local changes", details={"reason": "dirty_worktree", "paths": dirty})
                 _fast_forward_collisions(root, branch, project_id)
-                ff = _run(root, "merge", "--ff-only", "@{u}")
-                if ff.returncode:
-                    raise ConflictError("local and remote history diverged", details={"reason": "diverged"})
+                saved_ignore = _prepare_managed_ignore_for_fast_forward(root, target)
+                try:
+                    ff = _run(root, "merge", "--ff-only", "--no-overwrite-ignore", target)
+                    if ff.returncode:
+                        raise EnvError("git fast-forward failed", details={"reason": "git_failed"})
+                    if saved_ignore is not None:
+                        _hygiene(root, project_id)
+                except Exception:
+                    if saved_ignore is not None:
+                        _restore_ignore_bytes(root, saved_ignore)
+                    raise
                 _phase(phases, "fast-forward", "done", "fast-forwarded active branch")
-            else:
-                _phase(phases, "fast-forward", "skipped", "active branch is current")
+        else:
+            _phase(phases, "fast-forward", "skipped", "active branch is current")
+        if not has_upstream:
+            tracked = _run(root, "branch", "--set-upstream-to=" + target, branch)
+            if tracked.returncode:
+                raise EnvError("cannot configure branch upstream", details={"reason": "git_failed"})
+            _phase(phases, "upstream", "done", "configured branch upstream")
     return {"repository": repository, "default_branch": default, "active_branch": branch or None, "phases": phases}

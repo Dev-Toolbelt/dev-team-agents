@@ -1360,16 +1360,7 @@ def bind(root=None, provider_names=None, mode="auto", pin=None, emitter=None, wo
     exclude_action = "skipped" if workspace else exclude_action
     if not workspace:
         exclude_file = _local_exclude_file(project_root)
-    if exclude_file is not None and resolved_mode != "vendored":
-        # Machine-local kinds only — the same allowlist `tracked_artifacts` reports
-        # on, so "what bind hides from git" and "what doctor says must not be in git"
-        # are one rule. Every path used to go in, `.claude/settings.json` included:
-        # on a project that had not committed it yet, `git add -A` skipped the file
-        # the hooks live in, and no teammate ever received them.
-        entries = sorted(
-            {item["path"] for item in artifacts if item.get("kind") in MACHINE_LOCAL_KINDS}
-        )
-    elif exclude_file is None and emitter and not workspace:
+    if exclude_file is None and emitter and not workspace:
         emitter.warn(
             "not a git repository: bind artifacts were not added to any ignore file"
         )
