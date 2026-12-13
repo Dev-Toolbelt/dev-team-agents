@@ -550,7 +550,7 @@ explícita tem precedência. Mudanças globais reutilizam os escritores canônic
 informam os projetos que não puderam ser reconciliados, sem anunciar sucesso completo. O Context
 Mode mantém um contexto separado por projeto; não instala hooks nativos nem promete continuidade
 de sessão. A instalação gerenciada aceita apenas a ferramenta fixada no manifest, nunca um comando
-arbitrário de download ou um instalador global do upstream. Veja [plugins/README.md](plugins/README.md)
+arbitrário de download ou um instalador global do upstream. Um requisito ausente que a CLI associe a uma ferramenta fixada pode ser reparado com `devteam plugin install <nome> --requirement <binário>`, inclusive pelo app desktop. O app nunca executa o texto de `install_hint`. Resultados `failed`, `skipped` ou `missing` continuam sendo falhas e podem ser tentados novamente. Corrigir um requisito não deixa o plugin pronto enquanto outro estiver ausente. Cópias existentes do CodeGraph encontradas no `PATH` continuam válidas. A ação de índice trata o launcher `.cmd` do Windows, sem exigir a troca para PowerShell. Veja [plugins/README.md](plugins/README.md)
 para autoria e uso da CLI.
 
 ---

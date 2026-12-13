@@ -546,7 +546,7 @@ precedence. Global changes reuse the canonical provider writers and report proje
 not be reconciled, rather than claiming complete success. Context Mode retains a separate context
 for each project; it does not install native session hooks or promise session continuity.
 Managed installation accepts only the manifest's pinned tool, never an arbitrary download command
-or an upstream global installer. See [plugins/README.md](plugins/README.md) for authoring and CLI use.
+or an upstream global installer. A missing requirement that the CLI maps to a pinned tool can be repaired with `devteam plugin install <name> --requirement <binary>`, including from the desktop app. The app never executes `install_hint` text. Failed, skipped, or missing tool results remain failures and can be retried, and repairing one requirement does not make the plugin ready while another is missing. Existing CodeGraph copies found on `PATH` remain valid. Its index action handles the Windows `.cmd` launcher, so rebuilding does not require switching to PowerShell. See [plugins/README.md](plugins/README.md) for authoring and CLI use.
 
 ---
 

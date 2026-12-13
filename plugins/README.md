@@ -35,7 +35,7 @@ Key fields:
 | `links` | array | Typed HTTPS links (`repository`, `documentation`, or `reference`) shown in the app |
 | `compatibility` | array | Provider integration modes such as `native`, `mcp`, or `instructions` |
 | `install` | object | Optional reference to a pinned managed tool; it contains no shell command or download URL |
-| `requires` | array | Binaries needed (e.g., `codegraph`, `jq`). Each has `binary` name and `install_hint` (command to install) |
+| `requires` | array | Binaries needed (e.g., `codegraph`, `jq`). Each has a `binary` and an `install_hint` for unmanaged prerequisites. The CLI may add `managed_tool` when that binary maps uniquely to its pinned registry; authors do not put this field in the manifest |
 | `config` | array | Configurable fields users can set via `devteam plugin config set` |
 | `actions` | array | Named operations (e.g., `detect`, `index`) that users can trigger |
 | `status` | object | Optional script that prints `{ "summary": str, "facts": [{ "label": str, "value": str, "tone"?: "positive"\|"warning"\|"neutral" }] }`. `tone` is optional; the app renders it as a badge, and any other value is dropped |
@@ -44,14 +44,23 @@ Key fields:
 | `mcp` | object | Optional MCP server the plugin provides: `server`, `command`, `args`, `env`. See [MCP Server](#mcp-server) |
 
 Catalog plugins can expose an installation action through `install`. Run `devteam plugin install
-<name>` to install the referenced, integrity-checked managed tool. Installation is separate from
-enabling and configuring a plugin. A plugin must not put an installer command, package-manager
-expression, or arbitrary URL in its manifest.
+<name>` to install the referenced, integrity-checked managed tool. A missing requirement that maps
+to the pinned tool registry can also be repaired with `devteam plugin install <name> --requirement
+<binary>`. The desktop app uses this typed operation and never executes an `install_hint`. A tool
+report with `failed`, `skipped`, or `missing` remains a failure and can be retried. Installing one
+requirement does not imply that every requirement is ready. Installation is separate from enabling
+and configuring a plugin. A plugin must not put an installer command, package-manager expression,
+or arbitrary URL in its manifest.
 
 The current catalog groups RTK and Context Mode under **Token efficiency** and CodeGraph under
 **Code intelligence**. RTK uses project-scoped provider adapters. Context Mode uses the canonical
 MCP and instruction writers and does not claim native session hooks or session continuity. Both
 optional integrations remain disabled until the project enables them.
+
+CodeGraph remains requirement-backed rather than install-backed, so an existing working
+`codegraph` found on `PATH` stays valid. Its index action resolves the Windows `codegraph.cmd`
+launcher from the managed tools directory inside the app and CLI flow. Users do not need to switch
+to PowerShell to rebuild an index.
 
 ## Config Field Types
 

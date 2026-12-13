@@ -1,6 +1,20 @@
 # Install missing plugin requirements in the desktop app
 
-**Status:** Approved — maintainer approval on 2026-12-12 for local implementation from main.
+**Status:** Implemented and reviewed locally on `codex/fix-plugin-install` after approval on 2026-12-12.
+
+## Local verification
+
+- `ecc15d0` covers the Windows launcher for the first index and later rebuilds.
+  Both paths passed with a simulated launcher on macOS. The native Windows test awaits Windows CI.
+- `3014bfb` adds the pinned requirement installer. The scoped Python suite had
+  176 passes and one Windows-only skip. A local archive test exercised a failed
+  checksum, a successful retry and a repeat install without changing plugin settings.
+- `470d92d` adds the in-app action and retry. All 352 scoped app tests, type checks
+  and lint passed. A local browser fixture confirmed the Portuguese prompt and retry state.
+  The broader translation suite still has five updater failures reproduced on the base commit.
+
+See [ADR-0106](adrs/0106-missing-plugin-requirements-install-through-pinned-tool-actions.md)
+for the trust and compatibility decisions.
 
 ## Context and scope
 
