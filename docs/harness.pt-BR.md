@@ -113,8 +113,10 @@ A resolução funciona assim:
 | Etapa | Resultado |
 |-------|-----------|
 | O command ou agent declara um tier | A intenção é expressa de forma neutra ao provedor |
-| `tiers.json` mapeia o tier por provedor | O provedor recebe um modelo concreto |
+| `tiers.json` mapeia o tier por provedor para uma lista ordenada de prioridades | O renderizador escolhe o primeiro modelo que o catálogo local reporta como disponível |
 | A renderização/instalação aplica as convenções do provedor | O artefato final carrega a informação correta de modelo |
+
+Quando nenhuma entrada está disponível (ou o catálogo não pode ser lido), o índice 0 é usado com um aviso. Veja [docs/providers.md](providers.md#tier--model-id) para as sondagens e os modelos primários atuais.
 
 É assim que um mesmo comportamento pode mapear para modelos concretos diferentes em Claude Code, opencode e Codex sem editar o corpo de cada prompt.
 
