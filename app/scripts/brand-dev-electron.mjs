@@ -19,9 +19,17 @@
  * derived from its checkout's path (`BUNDLE_ID`). macOS asks for notification permission once
  * per identifier, so once per checkout.
  *
+ * The same bare start is what a Dock, Finder or `open` launch does. A bundle with no `app`
+ * folder runs Electron's default app, which wants a path argument, so it would show that window
+ * there too. So the bundle also gets a small entry (`Contents/Resources/app/`, see
+ * `dev-bundle-entry.mjs`) that appends this checkout's `app/` to argv when none was given and
+ * hands over to the default app: a bare start then behaves exactly like `electron .`. It says
+ * "run `npm start`" when `dist/` has not been built. `electron .` and `electron <path>` are
+ * untouched.
+ *
  * So the copy in `node_modules` is rewritten in place — the three plist keys, the icon from
- * `build/icon.icns`, then an ad-hoc re-sign, because the edit breaks the bundle's seal and
- * Apple Silicon refuses to launch an invalid one — and then renamed to `<NAME>.app`, with the
+ * `build/icon.icns`, the entry, then an ad-hoc re-sign, because the edit breaks the bundle's
+ * seal and Apple Silicon refuses to launch an invalid one — and then renamed to `<NAME>.app`, with the
  * `electron` package's `path.txt` pointed at it (that file is how `electron .` finds its
  * binary). The executable inside keeps its name, and so do the helper apps: Electron looks for
  * `Electron Helper` first, so nothing else has to move. A rename does not touch the seal.
@@ -34,9 +42,10 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { entryIsCurrent, installEntry } from './dev-bundle-entry.mjs';
 
 const NAME = 'Dev Team Agents';
 const APP_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -68,16 +77,17 @@ function plistValue(bundle, key) {
   }
 }
 
-/** The plist keys and the icon, then the re-sign the edit makes necessary. Nothing when already done. */
+/** The plist keys, the icon and the app entry, then the re-sign the edit makes necessary. Nothing when already done. */
 function brandContents(bundle) {
   const plist = join(bundle, 'Contents', 'Info.plist');
   const icon = join(bundle, 'Contents', 'Resources', 'electron.icns');
   const iconCurrent = existsSync(icon) && readFileSync(icon).equals(readFileSync(BRAND_ICON));
   const wanted = { CFBundleName: NAME, CFBundleDisplayName: NAME, CFBundleIdentifier: BUNDLE_ID };
   const current = Object.entries(wanted).every(([key, value]) => plistValue(bundle, key) === value);
-  if (current && iconCurrent) return false;
+  if (current && iconCurrent && entryIsCurrent(bundle, APP_DIR)) return false;
   for (const [key, value] of Object.entries(wanted)) run('/usr/bin/plutil', ['-replace', key, '-string', value, plist]);
   copyFileSync(BRAND_ICON, icon);
+  installEntry(bundle, APP_DIR);
   run('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', bundle]);
   return true;
 }
@@ -149,8 +159,23 @@ function brand() {
   }
 }
 
-try {
-  brand();
-} catch (error) {
-  warn(`branding failed (${error instanceof Error ? error.message.split('\n')[0] : String(error)}).`);
+/**
+ * Whether this module is the script node was started with. Real paths on both sides: the ESM
+ * loader resolves symlinks in `import.meta.url`, `process.argv[1]` is as typed.
+ */
+export function isMain(metaUrl, argv1) {
+  if (argv1 === undefined || argv1 === '') return false;
+  try {
+    return realpathSync(argv1) === realpathSync(fileURLToPath(metaUrl));
+  } catch {
+    return false;
+  }
+}
+
+if (isMain(import.meta.url, process.argv[1])) {
+  try {
+    brand();
+  } catch (error) {
+    warn(`branding failed (${error instanceof Error ? error.message.split('\n')[0] : String(error)}).`);
+  }
 }
