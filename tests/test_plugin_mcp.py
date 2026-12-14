@@ -15,7 +15,7 @@ from pathlib import Path
 
 from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
 
-from devteam import bind, plugin_mcp, plugins, providers, versions
+from devteam import bind, global_plugins, plugin_instructions, plugin_mcp, plugins, providers, versions
 
 MCP = {
     "server": "sample-graph",
@@ -93,6 +93,29 @@ class PluginMcpTestCase(StoreTestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
         return path
+
+
+#: What each provider reads after a `plugin install`: its MCP config and its instruction file.
+INSTALL_TARGETS = {
+    "claude": (".mcp.json", "CLAUDE.md"),
+    "opencode": (".opencode/opencode.json", "AGENTS.md"),
+    "codex": (".codex/config.toml", "AGENTS.md"),
+}
+
+NOTHING_DONE = {"mcp": {"changes": [], "problems": []},
+                "instructions": {"changes": [], "problems": [], "retired": []}}
+
+
+def _snapshot(root):
+    """``{relative path: bytes or link target}`` for everything in the project but git's own."""
+    found = {}
+    for base, dirs, files in os.walk(str(root)):
+        dirs[:] = [d for d in dirs if d != ".git"]
+        for name in files + [d for d in dirs if os.path.islink(os.path.join(base, d))]:
+            path = Path(base) / name
+            rel = str(path.relative_to(root))
+            found[rel] = os.readlink(str(path)) if path.is_symlink() else path.read_bytes()
+    return found
 
 
 class ParityTest(unittest.TestCase):
@@ -376,6 +399,92 @@ class BindLifecycleTest(StoreTestCase):
                 bind.unbind(root)
                 if (root / rel).exists():
                     self.assertNotIn("--no-telemetry", (root / rel).read_text())
+
+
+@requires_bash()
+class PluginInstallTest(StoreTestCase):
+    """`devteam plugin install` where enablement arrived (a `git pull`) with no sync after it.
+
+    Tool downloads are off (`DEVTEAM_SKIP_TOOLS`), so every install here reports `skipped`.
+    """
+
+    def setUp(self):
+        super().setUp()
+        versions.install_from_tree(REPO_ROOT, version="9.9.9", force=True, make_current=True)
+        saved = os.environ.get("HOME")
+        fake_home = self.tmp / "fake-home"
+        fake_home.mkdir()
+        os.environ["HOME"] = str(fake_home)
+        self.addCleanup(lambda: os.environ.__setitem__("HOME", saved) if saved else os.environ.pop("HOME", None))
+
+    def bound(self, provider):
+        missing = [tool for tool in TOOLS[provider] if shutil.which(tool) is None]
+        if missing:
+            self.skipTest("{} needs {}".format(provider, ", ".join(missing)))
+        root = self.new_project("install-{}".format(provider))
+        bind.bind(root, provider_names=[provider], mode="link")
+        return root
+
+    def pull_enablement(self, root, name="codegraph"):
+        settings = root / ".dev-team-agents" / "plugin-settings" / "{}.json".format(name)
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text('{"schema": 1, "enabled": true, "config": {}}\n')
+
+    def install(self, root, *args):
+        code, out, err = self.run_cli("plugin", "install", *args, "--path", str(root), "--json")
+        self.assertEqual(code, 0, err + out)
+        body = json.loads(out)
+        return body.get("data", body)
+
+    def test_an_enabled_plugin_is_configured_on_every_provider(self):
+        self.assertEqual(set(INSTALL_TARGETS), set(providers.ALL_PROVIDERS))
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                root = self.bound(provider)
+                self.pull_enablement(root)
+                mcp_file, instruction_file = INSTALL_TARGETS[provider]
+
+                result = self.install(root, "codegraph", "--requirement", "codegraph")
+
+                self.assertEqual([e["status"] for e in result["installation"]["tools"]], ["skipped"])
+                self.assertIn("--no-telemetry", (root / mcp_file).read_text())
+                self.assertIn(plugin_instructions.start_marker("codegraph"), (root / instruction_file).read_text())
+                self.assertEqual(result["mcp"]["changes"], [
+                    {"file": mcp_file, "server": "codegraph", "action": "added", "provider": provider}])
+                self.assertEqual(result["mcp"]["problems"], [])
+                self.assertEqual(result["instructions"]["changes"], [
+                    {"file": instruction_file, "plugin": "codegraph", "action": "added", "providers": [provider]}])
+                again = self.install(root, "codegraph", "--requirement", "codegraph")
+                self.assertEqual({key: again[key] for key in NOTHING_DONE}, NOTHING_DONE)
+
+    def test_a_disabled_plugin_leaves_the_project_untouched_on_every_provider(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                root = self.bound(provider)
+                before = _snapshot(root)
+
+                result = self.install(root, "codegraph", "--requirement", "codegraph")
+
+                self.assertEqual(_snapshot(root), before)
+                self.assertEqual({key: result[key] for key in NOTHING_DONE}, NOTHING_DONE)
+                self.assertFalse(result["plugin"]["enabled"])
+
+    def test_the_managed_install_form_follows_a_global_enablement(self):
+        # No --requirement, and enablement held in the machine-local global settings.
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                root = self.bound(provider)
+                settings = global_plugins.settings_path("context-mode")
+                settings.parent.mkdir(parents=True, exist_ok=True)
+                settings.write_text('{"schema": 1, "enabled": true, "config": {}}\n')
+                mcp_file, instruction_file = INSTALL_TARGETS[provider]
+
+                self.install(root, "context-mode")
+
+                self.assertIn("context-mode-mcp", (root / mcp_file).read_text())
+                self.assertIn(plugin_instructions.start_marker("context-mode"),
+                              (root / instruction_file).read_text())
+                settings.unlink()
 
 
 if __name__ == "__main__":

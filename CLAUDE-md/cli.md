@@ -963,7 +963,7 @@ Per-project plugin settings live in `.dev-team-agents/plugin-settings/<name>.jso
 |---------|------|-------|
 | `devteam plugin list` | Every plugin shipped in the core, its catalog metadata, enable status, requirements, and config | `--path`, `--json` |
 | `devteam plugin show <name>` | One plugin's full details | `--path`, `--json` |
-| `devteam plugin install <name> [--requirement <binary>]` | Install the plugin's pinned managed tool without enabling or configuring the plugin. With `--requirement`, install only the declared requirement mapped to the pinned registry | `--path`, `--json` |
+| `devteam plugin install <name> [--requirement <binary>]` | Install the plugin's pinned managed tool without enabling the plugin. With `--requirement`, install only the declared requirement mapped to the pinned registry | `--path`, `--json` |
 | `devteam plugin enable <name> [--force]` | Enable and optionally seed config via detect action; `--force` enables despite missing requirements | `--path`, `--json` |
 | `devteam plugin disable <name>` | Disable and keep config and artifacts | `--path`, `--json` |
 | `devteam plugin config get <name> [<key>]` | Read effective config (defaults merged) or one value | `--path`, `--json` |
@@ -977,7 +977,9 @@ Behaviour worth knowing before calling it:
 - `plugin install` accepts only a manifest's named entry in the pinned managed-tools registry. Its
   optional `--requirement <binary>` form accepts only a declared requirement that maps to exactly
   one pinned tool. It never executes a command or `install_hint` from the manifest, uses an
-  upstream global installer, enables the plugin, or writes provider configuration. The desktop app
+  upstream global installer, or enables the plugin. When the plugin is already enabled, it also
+  configures its MCP server and instruction block in every bound provider, whatever the tool result,
+  and reports them as `mcp` and `instructions` (both empty for a disabled plugin). The desktop app
   offers this repair in the plugin detail when available. `present` and `installed` are successful
   tool states; `failed`, `skipped`, and `missing` remain failures even when the JSON command
   envelope succeeds. Installing one of several requirements does not make the plugin ready until

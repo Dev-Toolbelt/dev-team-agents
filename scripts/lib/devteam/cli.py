@@ -2009,10 +2009,20 @@ def cmd_plugin_show(args, emitter):
 
 
 def cmd_plugin_install(args, emitter):
-    result = plugins.install(_plugin_context(args), args.name, requirement=args.requirement)
+    ctx = _plugin_context(args)
+    result = plugins.install(ctx, args.name, requirement=args.requirement)
     entries = result["installation"]["tools"]
     entry = entries[0] if entries else {}
-    return result, "{}: {}".format(args.name, entry.get("status", "not installed"))
+    human = "{}: {}".format(args.name, entry.get("status", "not installed"))
+    # Installing never enables. A plugin already enabled (e.g. pulled, never synced) gets its
+    # config whatever the tool result: it follows enablement, as on bind and sync (ADR-0075).
+    if args.name in plugin_instructions.enabled_names(ctx.root, ctx.plugins):
+        for line in _reconcile_plugin_mcp(ctx, result, emitter):
+            human += "\n  " + line
+    else:
+        result["mcp"] = {"changes": [], "problems": []}
+        result["instructions"] = {"changes": [], "problems": [], "retired": []}
+    return result, human
 
 
 def _reconcile_plugin_mcp(ctx, result, emitter):

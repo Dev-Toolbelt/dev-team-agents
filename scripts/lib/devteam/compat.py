@@ -420,7 +420,8 @@ MUTATING = {
     ("plugin", "enable"): "writes plugin-settings/<name>.json, and may run a config-output "
     "action to seed it",
     ("plugin", "disable"): "rewrites plugin-settings/<name>.json",
-    ("plugin", "install"): "downloads one manifest-selected pinned managed tool into the user's tool directory",
+    ("plugin", "install"): "downloads one manifest-selected pinned managed tool into the user's tool "
+    "directory, and writes the provider MCP and instruction files of a plugin already enabled",
     ("plugin", "config", "set"): "writes a value into plugin-settings/<name>.json",
     ("plugin", "config", "unset"): "drops a key from plugin-settings/<name>.json",
     ("plugin", "run"): "runs a script the manifest declares, and most actions write "

@@ -1114,7 +1114,10 @@ def list_views(ctx):
 
 
 def install(ctx, name, requirement=None):
-    """Install one pinned plugin tool or one declared pinned requirement, without enabling."""
+    """Install one pinned plugin tool or one declared pinned requirement, without enabling.
+
+    Provider config is the CLI's step after this one (``cmd_plugin_install``).
+    """
     plugin = ctx.plugin(name)
     pin_list = tools.load_pins()
     known = {tool["name"]: tool for tool in pin_list}

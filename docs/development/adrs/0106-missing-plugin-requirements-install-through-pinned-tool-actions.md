@@ -39,8 +39,9 @@ This ADR covers project-scope repair only.
    install through `devteam plugin global install` and their own declared tool, because that
    command has no `--requirement` option. The `managed_tool` key is reported in both scopes, since
    the global view reuses `plugins.requirements()`.
-3. Installing a requirement changes machine-level tool state only. It never enables or configures
-   the plugin. The app reports the selected requirement as installed only when its tool result is
+3. Installing a requirement never enables a plugin. It changes machine-level tool state, and for a
+   plugin the project already has enabled it also reconciles the provider MCP and instruction files
+   (ADR-0075, ADR-0083), as bind and sync do, whatever the tool result. The app reports the selected requirement as installed only when its tool result is
    `present` or `installed`. It then refreshes the plugin view without claiming the plugin is ready,
    because other requirements may remain missing. `failed`, `skipped`, and `missing` remain visible,
    actionable failures with retry available even when the command envelope is OK.
