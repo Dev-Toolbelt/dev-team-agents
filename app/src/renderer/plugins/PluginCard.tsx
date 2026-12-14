@@ -96,6 +96,8 @@ export function PluginCard({
   const [saved, setSaved] = useState<PluginConfigUpdateReport | null>(null);
   const [toggleNote, setToggleNote] = useState<'seeded' | 'on' | 'off' | null>(null);
   const [installNotice, setInstallNotice] = useState<RequirementInstallResult | null>(null);
+  // What the last install was asked for (undefined: the plugin-level one), so a retry repeats it.
+  const [attempted, setAttempted] = useState<PluginRequirement | undefined>(undefined);
   // Outlives the reload that finds the binary: the list cannot say whether the agent will find it.
   const [offPathDir, setOffPathDir] = useState<string | null>(null);
   // The write landed but the list that would confirm it did not arrive: the drafts stay, as
@@ -208,7 +210,11 @@ export function PluginCard({
   const lastSave = saver.state.phase === 'done' ? saver.state.result : null;
   const lastToggle = toggler.state.phase === 'done' ? toggler.state.result : null;
   const lastInstall = installer.state.phase === 'done' ? installer.state.result : null;
-  const installResult = verifyingInstall ? 'verifying' : plugin.ready && (plugin.install != null || lastInstall?.ok === true) && lastInstall?.ok !== false ? 'installed' : lastInstall?.ok !== true ? null : reloadFailed ? 'recheckFailed' : 'notReady';
+  const installRefused = lastInstall !== null && !lastInstall.ok ? lastInstall : null;
+  const installFailure = installNotice?.ok === false ? installNotice : null;
+  const installFailed = installRefused !== null || installFailure !== null;
+  // The envelope is `ok` even when the tool failed (ADR-0106): only the tool's own outcome may claim an install finished.
+  const installResult = verifyingInstall ? 'verifying' : installFailed ? null : plugin.ready && (plugin.install != null || lastInstall?.ok === true) ? 'installed' : installNotice === null ? null : reloadFailed ? 'recheckFailed' : 'notReady';
   const incomplete = reconciliation !== null && (reconciliation.unsupported.length > 0 || reconciliation.failed.length > 0);
   useEffect(() => { actionRunning('install-verification', verifyingInstall); return () => actionRunning('install-verification', false); }, [verifyingInstall, actionRunning]);
 
@@ -248,6 +254,7 @@ export function PluginCard({
       target = plugin.requirements.find((entry) => entry.managed_tool === installSpec.tool)
         ?? { binary: installSpec.tool, found: false, install_hint: null, managed_tool: installSpec.tool };
     }
+    setAttempted(requirement);
     setInstallNotice(null);
     setOffPathDir(null);
     actionRunning(`install-${requirement?.binary ?? 'plugin'}`, true);
@@ -468,13 +475,17 @@ export function PluginCard({
             </div>
           </div>
         ) : null}
-        {lastInstall !== null && !lastInstall.ok ? <Problem problem={lastInstall} /> : null}
-        {installNotice !== null ? (
-          installNotice.ok ? (
-            <p role="status" className="text-sm text-muted-foreground">{t('integrations.plugin.requirementInstalled', { binary: installNotice.binary })}</p>
-          ) : (
-            <p role="alert" className="text-sm text-destructive">{t('integrations.plugin.requirementInstallFailed', { binary: installNotice.binary, reason: installNotice.reason })}</p>
-          )
+        {installFailed ? (
+          <div className="space-y-2">
+            {installRefused !== null ? <Problem problem={installRefused} /> : null}
+            {installFailure !== null ? (
+              <p role="alert" className="text-sm text-destructive">{t('integrations.plugin.requirementInstallFailed', { binary: installFailure.binary, reason: installFailure.reason })}</p>
+            ) : null}
+            <Button variant="outline" size="sm" disabled={busy || installGate.withheld} onClick={() => void install(attempted)}>{t('integrations.list.tryAgain')}</Button>
+          </div>
+        ) : null}
+        {installNotice?.ok === true ? (
+          <p role="status" className="text-sm text-muted-foreground">{t('integrations.plugin.requirementInstalled', { binary: installNotice.binary })}</p>
         ) : null}
 
         {offPathDir !== null ? (

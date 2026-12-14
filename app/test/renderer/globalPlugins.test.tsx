@@ -6,17 +6,26 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { GlobalPlugins } from '../../src/renderer/screens/GlobalPlugins.js';
 import { ProjectPlugins } from '../../src/renderer/screens/ProjectPlugins.js';
-import type { GlobalPluginList, OperationResult } from '../../src/shared/api.js';
+import type { GlobalPluginList, OperationResult, ToolsReport } from '../../src/shared/api.js';
 import { deferred, environment, fail, fakeBridge, installBridge, ok, pluginField, pluginView, project } from './support.js';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-const plugin = pluginView({ name: 'rtk', title: 'RTK', scope: 'global', ready: false, actions: [], config_fields: [], install: { tool: 'rtk', label: 'Install RTK', help: 'Pinned tool' } });
-const listing = (ready = false): GlobalPluginList => ({ scope: 'global', project_id: null, plugins: [{ ...plugin, ready }], invalid: [], legacy_project_settings: 0 });
+const requirement = (found: boolean) => ({ binary: 'rtk', found, install_hint: null, managed_tool: 'rtk' });
+const plugin = pluginView({ name: 'rtk', title: 'RTK', scope: 'global', ready: false, requirements: [requirement(false)], actions: [], config_fields: [], install: { tool: 'rtk', label: 'Install RTK', help: 'Pinned tool' } });
+const readyPlugin = { ...plugin, ready: true, requirements: [requirement(true)] };
+const listing = (ready = false): GlobalPluginList => ({ scope: 'global', project_id: null, plugins: [ready ? readyPlugin : plugin], invalid: [], legacy_project_settings: 0 });
+const report = (status: ToolsReport['tools'][number]['status'], reason: string | null = null): ToolsReport => ({
+  bin_dir: '/home/u/.local/bin',
+  platform: 'linux-x86_64',
+  skipped_all: null,
+  on_path: true,
+  tools: [{ name: 'rtk', version: '1.0.0', purpose: 'Output filter', status, method: 'download', path: null, reason }],
+});
 
 it('keeps checking visible after install until the refreshed global catalog arrives', async () => {
   const refreshed = deferred<OperationResult<GlobalPluginList>>();
   const list = vi.fn().mockResolvedValueOnce(ok(listing())).mockReturnValueOnce(refreshed.promise);
-  const installer = vi.fn().mockResolvedValue(ok({ plugin: { ...plugin, ready: true }, installation: {} }));
+  const installer = vi.fn().mockResolvedValue(ok({ plugin: readyPlugin, installation: report('installed') }));
   installBridge(fakeBridge({ globalPlugins: list, installGlobalPlugin: installer }));
   render(<GlobalPlugins environment={environment()} />);
   const user = userEvent.setup();
@@ -33,21 +42,8 @@ it('keeps checking visible after install until the refreshed global catalog arri
 });
 
 it('keeps the PATH notice after a global install outside PATH', async () => {
-  const missing = { ...plugin, requirements: [{ binary: 'rtk', found: false, install_hint: null, managed_tool: 'rtk' }] };
-  const ready = { ...missing, ready: true, requirements: [{ binary: 'rtk', found: true, install_hint: null, managed_tool: 'rtk' }] };
-  const list = vi.fn()
-    .mockResolvedValueOnce(ok({ ...listing(), plugins: [missing] }))
-    .mockResolvedValue(ok({ ...listing(true), plugins: [ready] }));
-  const installer = vi.fn().mockResolvedValue(ok({
-    plugin: ready,
-    installation: {
-      bin_dir: '/home/u/.local/bin',
-      platform: 'linux-x86_64',
-      skipped_all: null,
-      on_path: false,
-      tools: [{ name: 'rtk', version: '1.0.0', purpose: 'Output filter', status: 'installed', method: 'download', path: null, reason: null }],
-    },
-  }));
+  const list = vi.fn().mockResolvedValueOnce(ok(listing())).mockResolvedValue(ok(listing(true)));
+  const installer = vi.fn().mockResolvedValue(ok({ plugin: readyPlugin, installation: { ...report('installed'), on_path: false } }));
   installBridge(fakeBridge({ globalPlugins: list, installGlobalPlugin: installer }));
   render(<GlobalPlugins environment={environment()} />);
   const user = userEvent.setup();
@@ -58,9 +54,33 @@ it('keeps the PATH notice after a global install outside PATH', async () => {
   expect(list).toHaveBeenCalledTimes(2);
 });
 
+it('retries a failed global install and clears the failure once it succeeds', async () => {
+  const list = vi.fn().mockResolvedValueOnce(ok(listing())).mockResolvedValueOnce(ok(listing())).mockResolvedValue(ok(listing(true)));
+  const installer = vi.fn()
+    .mockResolvedValueOnce(ok({ plugin, installation: report('failed', 'download failed') }))
+    .mockResolvedValueOnce(ok({ plugin: readyPlugin, installation: report('installed') }));
+  installBridge(fakeBridge({ globalPlugins: list, installGlobalPlugin: installer }));
+  render(<GlobalPlugins environment={environment()} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'View details for RTK' }));
+  await user.click(screen.getByRole('button', { name: 'Install RTK' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Try again' })).toBeEnabled());
+  expect(dialog.getByText('Could not install rtk: download failed. Try again.')).toHaveAttribute('role', 'alert');
+  expect(dialog.queryByText(/installation finished/i)).not.toBeInTheDocument();
+  expect(dialog.queryByText('Installation verified.', { selector: '[role="status"]' })).not.toBeInTheDocument();
+
+  await user.click(dialog.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(dialog.getAllByRole('status').some((node) => node.textContent === 'Installation verified.')).toBe(true));
+  expect(installer.mock.calls).toEqual([['rtk'], ['rtk']]);
+  expect(dialog.queryByText(/Could not install/)).not.toBeInTheDocument();
+  expect(dialog.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+});
+
 it('shows failed verification and retries the read without installing again', async () => {
   const list = vi.fn().mockResolvedValueOnce(ok(listing())).mockResolvedValueOnce(fail('read failed')).mockResolvedValueOnce(ok(listing(true)));
-  const installer = vi.fn().mockResolvedValue(ok({ plugin, installation: {} }));
+  const installer = vi.fn().mockResolvedValue(ok({ plugin: readyPlugin, installation: report('installed') }));
   installBridge(fakeBridge({ globalPlugins: list, installGlobalPlugin: installer }));
   render(<GlobalPlugins environment={environment()} />);
   const user = userEvent.setup();
@@ -73,7 +93,7 @@ it('shows failed verification and retries the read without installing again', as
 });
 
 it('reports partial application and retries the same global choice', async () => {
-  const enabled = { ...plugin, ready: true, enabled: true };
+  const enabled = { ...readyPlugin, enabled: true };
   const refreshed = deferred<OperationResult<GlobalPluginList>>();
   const list = vi.fn().mockResolvedValueOnce(ok(listing(true))).mockReturnValue(refreshed.promise);
   const toggle = vi.fn().mockResolvedValue(ok({ plugin: enabled, changed: true, seeded: false, reconciliation: { applied: [], failed: [], unsupported: [{ project_id: 'p', path: '/old', reason: 'Sync required' }] } }));

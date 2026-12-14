@@ -468,6 +468,106 @@ describe('the plugin catalog', () => {
     await hasStatus('codegraph is ready.');
   });
 
+  /** Waits out the install and the list re-read that follows it, so an absence assertion means something. */
+  async function failedInstallSettled(projectPlugins: ReturnType<typeof vi.fn>, reads = 2) {
+    await waitFor(() => expect(projectPlugins).toHaveBeenCalledTimes(reads));
+    await waitFor(() => expect(within(card()).getByRole('button', { name: 'Try again' })).toBeEnabled());
+  }
+
+  function expectNoSuccessClaim() {
+    expect(within(card()).queryByText(/installation finished/i)).not.toBeInTheDocument();
+    expect(within(card()).queryByText('Installation verified.', { selector: '[role="status"]' })).not.toBeInTheDocument();
+    expect(within(card()).queryByText(/is ready\./)).not.toBeInTheDocument();
+  }
+
+  const failures: readonly (readonly [string, (report: ToolsReport) => ToolsReport])[] = [
+    ['failed', (report) => ({ ...report, tools: [{ ...report.tools[0]!, status: 'failed', reason: 'download failed' }] })],
+    ['skipped', (report) => ({ ...report, tools: [{ ...report.tools[0]!, status: 'skipped', reason: 'unsupported platform' }] })],
+    ['missing', (report) => ({ ...report, tools: [{ ...report.tools[0]!, status: 'missing' }] })],
+    ['skipped altogether', (report) => ({ ...report, skipped_all: 'another install is running' })],
+  ];
+
+  it.each(failures)('retries the same requirement install after a tool is %s, then clears the failure', async (_case, broken) => {
+    const installPlugin = vi.fn()
+      .mockResolvedValueOnce(ok({ plugin: requirementInstallable, installation: broken(installation('installed')) }))
+      .mockResolvedValueOnce(ok({ plugin: requirementInstalled, installation: installation('installed') }));
+    const projectPlugins = vi.fn()
+      .mockResolvedValueOnce(ok(pluginList([requirementInstallable])))
+      .mockResolvedValueOnce(ok(pluginList([requirementInstallable])))
+      .mockResolvedValue(ok(pluginList([requirementInstalled])));
+    const { user } = await openPlugins({ projectPlugins, installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    await failedInstallSettled(projectPlugins);
+    await hasAlert('Could not install codegraph');
+    expectNoSuccessClaim();
+
+    await user.click(within(card()).getByRole('button', { name: 'Try again' }));
+    await hasStatus('codegraph is ready.');
+    await hasStatus('Installation verified.');
+    expect(installPlugin.mock.calls).toEqual([['proj-1', 'indexer', 'codegraph'], ['proj-1', 'indexer', 'codegraph']]);
+    expect(within(card()).queryByText(/Could not install/)).not.toBeInTheDocument();
+    expect(within(card()).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it.each(failures)('retries the plugin-level install after its tool is %s', async (_case, broken) => {
+    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: installable, installation: broken(pluginInstallation('installed')) })));
+    const projectPlugins = vi.fn(() => Promise.resolve(ok(pluginList([installable]))));
+    const { user } = await openPlugins({ projectPlugins, installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install Indexer' }));
+    await failedInstallSettled(projectPlugins);
+    await hasAlert('Could not install indexer');
+    expectNoSuccessClaim();
+
+    await user.click(within(card()).getByRole('button', { name: 'Try again' }));
+    await failedInstallSettled(projectPlugins, 3);
+    expect(installPlugin.mock.calls).toEqual([['proj-1', 'indexer'], ['proj-1', 'indexer']]);
+  });
+
+  it('retries a refused install command with the same arguments', async () => {
+    const installPlugin = vi.fn()
+      .mockResolvedValueOnce(fail('installer unavailable'))
+      .mockResolvedValueOnce(ok({ plugin: requirementInstalled, installation: installation('installed') }));
+    const projectPlugins = vi.fn()
+      .mockResolvedValueOnce(ok(pluginList([requirementInstallable])))
+      .mockResolvedValueOnce(ok(pluginList([requirementInstallable])))
+      .mockResolvedValue(ok(pluginList([requirementInstalled])));
+    const { user } = await openPlugins({ projectPlugins, installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    await failedInstallSettled(projectPlugins);
+    await hasAlert('installer unavailable');
+    expectNoSuccessClaim();
+
+    await user.click(within(card()).getByRole('button', { name: 'Try again' }));
+    await hasStatus('codegraph is ready.');
+    expect(installPlugin.mock.calls).toEqual([['proj-1', 'indexer', 'codegraph'], ['proj-1', 'indexer', 'codegraph']]);
+    expect(within(card()).queryByText('installer unavailable')).not.toBeInTheDocument();
+  });
+
+  it('keeps a truthful message when another requirement is still missing, and only re-reads', async () => {
+    const other = { binary: 'rg', found: false, install_hint: 'devteam tools install ripgrep', managed_tool: 'ripgrep' };
+    const before = pluginView({ ...requirementInstallable, requirements: [...requirementInstallable.requirements, other] });
+    const after = pluginView({ ...before, requirements: [requirementInstalled.requirements[0]!, other] });
+    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: after, installation: installation('installed') })));
+    const projectPlugins = vi.fn().mockResolvedValueOnce(ok(pluginList([before]))).mockResolvedValue(ok(pluginList([after])));
+    const { user } = await openPlugins({ projectPlugins, installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    await hasStatus('The installation finished, but this plugin is still missing a requirement.');
+    await hasStatus('codegraph is ready.');
+    expect(within(card()).queryByText(/Could not install/)).not.toBeInTheDocument();
+
+    await user.click(within(card()).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(projectPlugins).toHaveBeenCalledTimes(3));
+    expect(installPlugin).toHaveBeenCalledTimes(1);
+  });
+
   it('refreshes after a bridge failure so stale requirements do not persist', async () => {
     const installPlugin = vi.fn(() => Promise.resolve(fail('installer unavailable')));
     const { bridge, user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([requirementInstallable])))), installPlugin });
