@@ -12,8 +12,11 @@ const handlers = { onEvent: vi.fn(), onInvalid: vi.fn(), onEnd: vi.fn() };
 describe('updater mutation reservation at the execution boundary', () => {
   it('drains an already executing CLI command and refuses a stale context before spawning', async () => {
     const gate = new MutationGate();
-    const context: CliContext = { binary, cwd: '/', enterMutation: () => gate.tryEnter() };
+    let entered!: () => void;
+    const enteredPromise = new Promise<void>((resolve) => { entered = resolve; });
+    const context: CliContext = { binary, cwd: '/', enterMutation: () => { const release = gate.tryEnter(); entered(); return release; } };
     const first = run(context, ['version'], (body) => body);
+    await enteredPromise;
     let exclusive = false;
     const acquired = gate.acquireExclusive().then((value) => { exclusive = value; });
     expect(exclusive).toBe(false);
