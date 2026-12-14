@@ -35,10 +35,10 @@ async function openPlugins(overrides: Parameters<typeof fakeBridge>[0] = {}, env
 
 const card = (title = 'Indexer') => screen.queryByRole('dialog') ?? screen.getByRole('button', { name: `View details for ${title}` });
 
-/** Cards start collapsed; open one the way a person does, through its trigger. */
 /** Some status line in the card says `text`; an install shows its tool result next to the verification line. */
 const hasStatus = (text: string) => waitFor(() => expect(within(card()).getAllByRole('status').some((node) => node.textContent?.includes(text))).toBe(true));
 
+/** Cards start collapsed; open one the way a person does, through its trigger. */
 async function expand(title = 'Indexer') {
   await userEvent.setup().click(screen.getByRole('button', { name: `View details for ${title}` }));
   await screen.findByRole('dialog');
@@ -353,11 +353,11 @@ describe('the plugin catalog', () => {
     const { bridge, user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([requirementInstallable])))), installPlugin });
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
-    const button = within(card()).getByRole('button', { name: 'Install codegraph' });
-    await user.click(button);
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
     await hasStatus('Could not install codegraph: download failed. Try again.');
     await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
-    await user.click(button);
+    await waitFor(() => expect(within(card()).getByRole('button', { name: 'Install codegraph' })).toBeEnabled());
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
     await waitFor(() => expect(installPlugin).toHaveBeenCalledTimes(2));
     await hasStatus('codegraph is ready.');
   });
@@ -395,7 +395,7 @@ describe('the plugin catalog', () => {
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Install Indexer' }));
     await hasStatus('Could not install indexer: unsupported platform. Try again.');
-    expect(within(card()).getByRole('button', { name: 'Install Indexer' })).toBeEnabled();
+    await waitFor(() => expect(within(card()).getByRole('button', { name: 'Install Indexer' })).toBeEnabled());
   });
 
   it('reports the requirement binary after a plugin-level install whose tool name differs', async () => {
