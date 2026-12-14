@@ -90,6 +90,26 @@ it('reports partial application and retries the same global choice', async () =>
   await waitFor(() => expect(screen.getByRole('switch')).toBeChecked());
 });
 
+it('confirms a global toggle for all projects, not for this project', async () => {
+  const off = { ...plugin, ready: true, enabled: false };
+  const on = { ...off, enabled: true };
+  const list = vi.fn()
+    .mockResolvedValueOnce(ok({ ...listing(true), plugins: [off] }))
+    .mockResolvedValueOnce(ok({ ...listing(true), plugins: [on] }))
+    .mockResolvedValue(ok({ ...listing(true), plugins: [off] }));
+  const toggle = vi.fn().mockImplementation((_name: string, enabled: boolean) => Promise.resolve(ok({ plugin: enabled ? on : off, changed: true, seeded: false, reconciliation: null })));
+  installBridge(fakeBridge({ globalPlugins: list, setGlobalPluginEnabled: toggle }));
+  render(<GlobalPlugins environment={environment()} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'View details for RTK' }));
+  const confirmation = () => within(screen.getByRole('dialog')).getAllByRole('status').map((node) => node.textContent);
+  await user.click(screen.getByRole('switch'));
+  await waitFor(() => expect(confirmation()).toContain('RTK is on for all projects.'));
+  await waitFor(() => expect(screen.getByRole('switch')).toBeChecked());
+  await user.click(screen.getByRole('switch'));
+  await waitFor(() => expect(confirmation()).toContain('RTK is off for all projects. Its settings are kept.'));
+});
+
 it('edits a global path field without offering a project-only picker', async () => {
   const configured = { ...plugin, ready: true, config_fields: [pluginField({ key: 'manifest', type: 'string', label: 'Manifest', picker: 'file', required: false, default: '' })], config: { manifest: '' } };
   const pickProjectPath = vi.fn();

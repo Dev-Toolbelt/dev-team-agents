@@ -194,13 +194,12 @@ export function PluginCard({
       : null;
 
   const standing = standingOf(plugin, t);
-  const toggleText =
-    toggleNote === null
-      ? null
-      : t(
-          toggleNote === 'seeded' ? 'integrations.plugin.toggleSeeded' : toggleNote === 'on' ? 'integrations.plugin.toggleOn' : 'integrations.plugin.toggleOff',
-          { title: plugin.title },
-        );
+  // `plugin global enable` reports no `seeded`, so the machine-wide switch only says on or off.
+  const toggleKey =
+    scope === 'global'
+      ? toggleNote === 'off' ? 'integrations.plugin.toggleOffGlobal' : 'integrations.plugin.toggleOnGlobal'
+      : toggleNote === 'seeded' ? 'integrations.plugin.toggleSeeded' : toggleNote === 'on' ? 'integrations.plugin.toggleOn' : 'integrations.plugin.toggleOff';
+  const toggleText = toggleNote === null ? null : t(toggleKey, { title: plugin.title });
   const missing = plugin.requirements.filter((requirement) => !requirement.found);
   const hasManagedTool = (requirement: PluginRequirement) => requirement.managed_tool !== null && requirement.managed_tool !== undefined;
   // A per-requirement repair runs `plugin install --requirement` in the project; global plugins install through their own declared tool only.
