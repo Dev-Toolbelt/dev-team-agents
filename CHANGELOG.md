@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The tag name check moved into `release.yml`.** The `Tag name convention` job is now the first job of `release.yml` (`tag-name`, read-only, and `ci-passed` needs it) and `tag-name.yml` is deleted. The trigger stays `v*.*.*` / `app-v*.*.*`, so a tag outside that glob is no longer checked by anything, while a malformed name inside it (`v.1.4.0`) still fails `tag-name` and nothing builds.
 
+- **Contributor authoring standards are no longer loaded on every task.** `## Authoring Standards` moved from `CLAUDE.md` to `CLAUDE-md/authoring-standards.md`; the always-loaded file drops from 81,271 to 41,425 bytes (672 to 497 lines) while the two User-Invocable tables stay inline for `helpers/orphan-skill-scan.sh`. The existing CLAUDE.md line ratchet is now warn 520 / fail 560, and `AGENTS.md` describes the two reading layers and no longer claims 62 KB. See ADR-0104. Every provider.
+
 ---
 
 ## [2.55.2] - 2026-12-10
