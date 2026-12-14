@@ -250,14 +250,14 @@ describe('the plugin cards [spec:app-interface-translation#S5]', () => {
     expect(await screen.findByRole('heading', { name: 'Indexer' })).toBeInTheDocument();
     expect(screen.getByText('Builds an index of the codebase.')).toBeInTheDocument();
     expect(screen.queryAllByText('Missing requirements')).toEqual([]);
-    expect(screen.queryByRole('button', { name: 'Show Indexer details' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'View details for Indexer' })).not.toBeInTheDocument();
   });
 
   it('translates the opened card and keeps the manifest labels and the install hint as received', async () => {
     const user = userEvent.setup();
     installBridge(fakeBridge({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([pluginView()])))) }));
     const { switchTo } = inLanguage('en', <ProjectPlugins project={project()} environment={environment()} onDirtyChange={vi.fn()} onRunningChange={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'Show Indexer details' }));
+    await user.click(await screen.findByRole('button', { name: 'View details for Indexer' }));
     expect(screen.getByRole('heading', { name: 'Actions' })).toBeInTheDocument();
 
     switchTo('pt-BR');
@@ -271,7 +271,7 @@ describe('the plugin cards [spec:app-interface-translation#S5]', () => {
     const user = userEvent.setup();
     installBridge(fakeBridge({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([pluginView()])))) }));
     inLanguage('en', <ProjectPlugins project={project()} environment={environment()} onDirtyChange={vi.fn()} onRunningChange={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'Show Indexer details' }));
+    await user.click(await screen.findByRole('button', { name: 'View details for Indexer' }));
 
     expect(screen.getByRole('heading', { name: 'Actions' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument();

@@ -15,7 +15,7 @@
 import '../renderer/setup.js';
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -37,10 +37,11 @@ import { runToolsInstall } from '../../src/renderer/toolsInstall.js';
 import { UpdateBanner } from '../../src/renderer/UpdateBanner.js';
 import { WriteButton } from '../../src/renderer/WriteButton.js';
 import type { AppLanguageState, CliInstallResult, OperationResult, ToolsReport } from '../../src/shared/api.js';
+import type { IntegratedUpdateSnapshot } from '../../src/shared/update.js';
 import { createTranslator } from '../../src/shared/i18n/index.js';
 import productNames from '../../src/shared/i18n/productNames.json';
 import { en, ptBR } from '../../src/shared/i18n/shell.js';
-import { environment, fail, fakeBridge, installBridge, ok } from '../renderer/support.js';
+import { environment, fail, fakeBridge, installBridge } from '../renderer/support.js';
 
 afterEach(() => {
   cleanup();
@@ -293,38 +294,54 @@ describe('toasts [spec:app-interface-translation#S8]', () => {
 });
 
 describe('the update banner [spec:app-interface-translation#S8]', () => {
-  const check = { available: true, current: '2.1.0', latest_version: '2.2.0' };
+  const snapshot = (phase: IntegratedUpdateSnapshot['phase'] = 'available'): IntegratedUpdateSnapshot => ({
+    phase, automaticUpdates: true,
+    versions: { app: { installed: '2.1.0', target: '2.2.0' }, cli: { installed: '1.0.0', target: null }, core: { installed: '1.0.0', target: null } },
+    completed: [], progress: { kind: 'indeterminate' }, errorCode: null, retryable: false,
+  });
+  const bridgeFor = (next: IntegratedUpdateSnapshot) => fakeBridge({
+    integratedUpdate: {
+      updateSnapshot: vi.fn(() => Promise.resolve(next)),
+      checkForIntegratedUpdate: vi.fn(() => Promise.resolve(next)),
+      startIntegratedUpdate: vi.fn(() => Promise.resolve(next)),
+      retryIntegratedUpdate: vi.fn(() => Promise.resolve(next)),
+      setAutomaticUpdates: vi.fn((automaticUpdates: boolean) => Promise.resolve({ ...next, automaticUpdates })),
+      onIntegratedUpdateChanged: vi.fn(() => () => undefined),
+    },
+  });
 
-  it('offers the update in Portuguese with versions as given', async () => {
-    installBridge(fakeBridge({ checkForUpdate: vi.fn(() => Promise.resolve(ok(check))) }));
+  it('offers the update in Portuguese through the integrated coordinator', async () => {
+    const bridge = bridgeFor(snapshot());
+    installBridge(bridge);
     inLanguage('pt-BR', <UpdateBanner environment={environment()} checkNonce={0} />);
-    expect((await screen.findAllByText(/2\.2\.0/)).length).toBeGreaterThan(0);
-    expect(screen.getByRole('region', { name: /Atualização disponível/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Atualizar agora/ })).toBeInTheDocument();
-    expect(body()).not.toMatch(/available|Update now|This machine runs/);
-    expect(body()).toContain('2.1.0');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Suas ferramentas estão ficando melhores.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('region', { name: 'Há uma atualização disponível' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Atualizar agora' })).toBeInTheDocument();
+    expect(body()).not.toMatch(/Your tools are getting better|An update is available|Update now/);
+    expect(bridge.integratedUpdate.updateSnapshot).toHaveBeenCalledOnce();
   });
 
   it('keeps the English banner unchanged [spec:app-interface-translation#S11]', async () => {
-    installBridge(fakeBridge({ checkForUpdate: vi.fn(() => Promise.resolve(ok(check))) }));
+    installBridge(bridgeFor(snapshot()));
     inLanguage('en', <UpdateBanner environment={environment()} checkNonce={0} />);
-    expect(await screen.findByText('Version 2.2.0 available')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Update now' })).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Your tools are getting better.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Update now' })).toBeInTheDocument();
   });
 
-  it('reports the result in Portuguese with counts in the right number', async () => {
+  it('reports the result in Portuguese with translated component names', async () => {
     const user = userEvent.setup();
-    installBridge(
-      fakeBridge({
-        checkForUpdate: vi.fn(() => Promise.resolve(ok(check))),
-        applyUpdate: vi.fn(() => Promise.resolve(ok({ version: '2.2.0', synced: 1, problems: [], integrityVerified: true }))),
-      }),
-    );
+    const bridge = bridgeFor(snapshot());
+    bridge.integratedUpdate.startIntegratedUpdate = vi.fn(() => Promise.resolve({
+      ...snapshot('partial'), retryable: true, completed: ['cli', 'core'] as const,
+    }));
+    installBridge(bridge);
     inLanguage('pt-BR', <UpdateBanner environment={environment()} checkNonce={0} />);
-    await user.click(await screen.findByRole('button', { name: /Atualizar agora/ }));
-    await waitFor(() => expect(body()).toMatch(/2\.2\.0/));
-    expect(await screen.findByRole('button', { name: 'Dispensar' })).toBeInTheDocument();
-    expect(body()).not.toMatch(/Updated to|Dismiss|now run/);
+    await user.click(await screen.findByRole('button', { name: 'Atualizar agora' }));
+    await waitFor(() => expect(body()).toMatch(/Concluído: CLI, núcleo compartilhado/));
+    expect(bridge.integratedUpdate.startIntegratedUpdate).toHaveBeenCalledOnce();
+    expect(body()).not.toMatch(/Completed:|shared core/);
   });
 });
 
