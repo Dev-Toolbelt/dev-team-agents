@@ -14,7 +14,6 @@
 set -euo pipefail
 
 ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
-SETTINGS_DIR="$ROOT/.dev-team-agents/plugin-settings"
 
 HERE="${BASH_SOURCE[0]%/*}"
 # shellcheck source=scripts/hooks/lib/plugins.sh

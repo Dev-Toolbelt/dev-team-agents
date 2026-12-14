@@ -13,7 +13,6 @@ QUIET="--quiet"
 [ "${DEVTEAM_NO_CHANGES:-0}" = "1" ] && exit 0
 
 ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
-SETTINGS_DIR="$ROOT/.dev-team-agents/plugin-settings"
 
 HERE="${BASH_SOURCE[0]%/*}"
 # shellcheck source=scripts/hooks/lib/plugins.sh
