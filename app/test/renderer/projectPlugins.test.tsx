@@ -38,6 +38,9 @@ const card = (title = 'Indexer') => screen.queryByRole('dialog') ?? screen.getBy
 /** Some status line in the card says `text`; an install shows its tool result next to the verification line. */
 const hasStatus = (text: string) => waitFor(() => expect(within(card()).getAllByRole('status').some((node) => node.textContent?.includes(text))).toBe(true));
 
+/** Some alert in the card says `text`; a failed install reports its reason this way. */
+const hasAlert = (text: string) => waitFor(() => expect(within(card()).getAllByRole('alert').some((node) => node.textContent?.includes(text))).toBe(true));
+
 /** Cards start collapsed; open one the way a person does, through its trigger. */
 async function expand(title = 'Indexer') {
   await userEvent.setup().click(screen.getByRole('button', { name: `View details for ${title}` }));
@@ -354,7 +357,7 @@ describe('the plugin catalog', () => {
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
-    await hasStatus('Could not install codegraph: download failed. Try again.');
+    await hasAlert('Could not install codegraph: download failed. Try again.');
     await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(within(card()).getByRole('button', { name: 'Install codegraph' })).toBeEnabled());
     await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
@@ -394,7 +397,7 @@ describe('the plugin catalog', () => {
     await screen.findByRole('heading', { name: 'Indexer' });
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Install Indexer' }));
-    await hasStatus('Could not install indexer: unsupported platform. Try again.');
+    await hasAlert('Could not install indexer: unsupported platform. Try again.');
     await waitFor(() => expect(within(card()).getByRole('button', { name: 'Install Indexer' })).toBeEnabled());
   });
 
@@ -415,6 +418,24 @@ describe('the plugin catalog', () => {
     await expand();
     await user.click(within(card()).getByRole('button', { name: 'Install CodeGraph' }));
     await hasStatus('codegraph.cmd is ready.');
+  });
+
+  it('judges an install by the requirement that was installed when two share a managed tool', async () => {
+    const both = (first: boolean, second: boolean) => pluginView({
+      ready: first && second,
+      requirements: [
+        { binary: 'codegraph', found: first, install_hint: null, managed_tool: 'codegraph' },
+        { binary: 'codegraph.cmd', found: second, install_hint: null, managed_tool: 'codegraph' },
+      ],
+      install: null,
+    });
+    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: both(true, false), installation: installation('installed') })));
+    const { user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([both(false, false)])))), installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph.cmd' }));
+    await hasAlert('Could not install codegraph.cmd');
+    expect(within(card()).queryByText('codegraph.cmd is ready.')).not.toBeInTheDocument();
   });
 
   it('explains why a requirement-backed install is withheld', async () => {

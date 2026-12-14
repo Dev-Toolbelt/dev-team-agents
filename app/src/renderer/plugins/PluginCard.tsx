@@ -253,9 +253,9 @@ export function PluginCard({
       if (result.ok) {
         setInstallVersion(listVersion);
         const outcome = installationResult(result.data.installation, target, t('integrations.plugin.installResultUnknown'));
-        const refreshed = result.data.plugin.requirements.find(
-          (entry) => entry.binary === target.binary || entry.managed_tool === target.managed_tool,
-        );
+        const refreshedRequirements = result.data.plugin.requirements;
+        const refreshed = refreshedRequirements.find((entry) => entry.binary === target.binary)
+          ?? (target.managed_tool != null ? refreshedRequirements.find((entry) => entry.managed_tool === target.managed_tool) : undefined);
         setInstallNotice(
           outcome.ok && refreshed?.found === true
             ? outcome
@@ -463,7 +463,7 @@ export function PluginCard({
           installNotice.ok ? (
             <p role="status" className="text-sm text-muted-foreground">{t('integrations.plugin.requirementInstalled', { binary: installNotice.binary })}</p>
           ) : (
-            <p role="status" className="text-sm text-destructive">{t('integrations.plugin.requirementInstallFailed', { binary: installNotice.binary, reason: installNotice.reason })}</p>
+            <p role="alert" className="text-sm text-destructive">{t('integrations.plugin.requirementInstallFailed', { binary: installNotice.binary, reason: installNotice.reason })}</p>
           )
         ) : null}
 
