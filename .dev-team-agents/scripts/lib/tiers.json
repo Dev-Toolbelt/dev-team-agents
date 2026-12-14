@@ -1,37 +1,157 @@
 {
   "$schema": "internal://tiers.json",
-  "_comment": "Canonical tier → provider model id map. To add a new provider, add a column to each tier entry (and an effort entry if applicable). Source agents/commands only declare their tier; the renderer looks the model id up here.",
-  "_claude_note": "The `claude` column holds Claude Code model ALIASES (opus/sonnet/haiku), not pinned model ids. Claude Code resolves an alias to the current model of that family, so the column never goes stale on a model launch — pinned ids did, which is why they were replaced. This value is mirrored into each agent's `model:` frontmatter key and into its run-banner row; helpers/agent-lint.sh fails on any drift between the three.",
-  "_claude_resolves_to": "As of 2026-11-03: opus → Claude Opus 5.5 ($4/$20 per MTok) · sonnet → Claude Sonnet 5.5 ($2/$10) · haiku → Claude Haiku 5.5 ($0.10/$0.50 up to 100K-token prompts). All three have a 1M context window; Claude Haiku 4.5, the haiku before 5.5, had 200K. The context-window notifier does not rely on this note: it reads the model id from the transcript (scripts/lib/model-context.json).",
+  "_comment": "Canonical tier -> provider ordered model priority list. Index 0 is the primary model; subsequent entries define the fallback chain in priority order.",
+  "_priority_note": "resolve_model() picks the first model in the list that the provider's local catalog reports as available. 'Available' means listed by `opencode models` / `codex debug models`, or one of the known Claude aliases — not a guarantee of auth or quota. A single string stays valid and means a one-item priority list. When no entry is available, or the catalog probe fails, the renderer uses index 0 and emits a warning (fail-open); runtime fallback remains the provider's own concern.",
+  "_claude_note": "The `claude` column holds ordered Claude Code model ALIASES (opus/sonnet/haiku) so pinned IDs never go stale on model launches. Index 0 is rendered into each agent's `model:` frontmatter key and run-banner row.",
+  "_claude_resolves_to": "As of 2026-11-03: opus -> Claude Opus 5.5 ($4/$20 per MTok) | sonnet -> Claude Sonnet 5.5 ($2/$10) | haiku -> Claude Haiku 5.5 ($0.10/$0.50 up to 100K-token prompts). All three have a 1M context window.",
   "tiers": {
     "reasoning": {
-      "_roles": "architecture, planning, refactoring, security analysis, onboarding decisions",
-      "claude": "opus",
-      "codex": "openai/gpt-5.6-sol",
-      "opencode": "opencode-go/qwen3.7-plus"
+      "_roles": "architecture, planning, refactoring, security analysis, onboarding decisions (Plan Mode)",
+      "claude": [
+        "opus",
+        "sonnet"
+      ],
+      "codex": [
+        "openai/gpt-6.2-sol",
+        "openai/gpt-6.2-astra",
+        "openai/gpt-6.1-sol",
+        "openai/gpt-5.6-sol"
+      ],
+      "opencode": [
+        "opencode/deepseek-v4.1-flash-free",
+        "opencode/nemotron-3.5-super-vl-free",
+        "opencode/big-pickle",
+        "opencode/subq-savant-1.4-free",
+        "kiro/claude-sonnet-4-5-thinking",
+        "kiro/deepseek-3.2",
+        "github-models/openai/o4-mini",
+        "github-models/deepseek/DeepSeek-R1",
+        "mistral/mistral-large-latest",
+        "mistral/deepseek-v4-1-flash-1017",
+        "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
+        "nvidia/mistralai/mistral-large-4-1t-a52b",
+        "cohere/command-a-plus-05-2026",
+        "cohere/command-a-reasoning-08-2025",
+        "cloudflare-workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+        "cloudflare-workers-ai/@cf/openai/gpt-oss-120b",
+        "cloudflare-workers-ai/@cf/zai-org/glm-5.3",
+        "groq/openai/gpt-oss-120b",
+        "groq/qwen/qwen3.8-27b",
+        "google/gemini-3.8-flash",
+        "google/gemma-4-31b-it",
+        "sambanova/DeepSeek-R1-Distill-Llama-70B",
+        "huggingface/deepseek-ai/DeepSeek-R1",
+        "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free",
+        "kilo/kilo-auto/free",
+        "pollinations/deepseek"
+      ]
     },
     "backend-exec": {
-      "_roles": "backend implementation, backend review, code review, database, devops, qa, mobile, backend tests",
-      "claude": "sonnet",
-      "codex": "openai/gpt-5.6-terra",
-      "opencode": "opencode-go/kimi-k2.7-code"
+      "_roles": "backend implementation, backend review, code review, database, devops, qa, mobile, backend tests (Build Mode)",
+      "claude": [
+        "sonnet",
+        "haiku"
+      ],
+      "codex": [
+        "openai/gpt-6.3-astra",
+        "openai/gpt-6.1-terra",
+        "openai/gpt-6-astra",
+        "openai/gpt-5.6-terra"
+      ],
+      "opencode": [
+        "opencode/hy4-flash-free",
+        "opencode/flint-v1.1-free",
+        "opencode/mimo-v2.6-flash-free",
+        "opencode/iceman-free",
+        "opencode/tidepool-alpha-free",
+        "kiro/claude-sonnet-4-5",
+        "kiro/qwen3-coder-next",
+        "github-models/openai/gpt-4.1",
+        "groq/qwen/qwen3.8-27b",
+        "groq/openai/gpt-oss-120b",
+        "cohere/north-mini-code-1.0",
+        "cohere/command-a-03-2025",
+        "cloudflare-workers-ai/@cf/qwen/qwen3.8-27b",
+        "cloudflare-workers-ai/@cf/qwen/qwen2.5-coder-32b-instruct",
+        "cloudflare-workers-ai/@cf/zai-org/glm-4.7-flash",
+        "mistral/mistral-large-latest",
+        "mistral/mistral-small-2603",
+        "nvidia/z-ai/glm-5.3-flash",
+        "nvidia/minimaxai/minimax-m3.1-flash",
+        "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "google/gemini-3.8-flash",
+        "sambanova/Meta-Llama-3.3-70B-Instruct",
+        "huggingface/Qwen/Qwen2.5-Coder-32B-Instruct",
+        "openrouter/recursive/flint-v1.1:free",
+        "openrouter/scaledown/toolcall:free",
+        "kilo/kilo-auto/free",
+        "pollinations/qwen-coder",
+        "pollinations/openai"
+      ]
     },
     "frontend": {
-      "_roles": "frontend implementation, frontend review, frontend tests, ui/ux design",
-      "claude": "sonnet",
-      "codex": "openai/gpt-5.6-terra",
-      "opencode": "opencode-go/kimi-k2.6"
+      "_roles": "frontend implementation, frontend review, frontend tests, ui/ux design (Build Mode)",
+      "claude": [
+        "sonnet",
+        "haiku"
+      ],
+      "codex": [
+        "openai/gpt-6.3-astra",
+        "openai/gpt-6.1-terra",
+        "openai/gpt-6-astra",
+        "openai/gpt-5.6-terra"
+      ],
+      "opencode": [
+        "opencode/hy4-flash-free",
+        "opencode/nemotron-3.5-super-vl-free",
+        "opencode/mimo-v2.6-flash-free",
+        "opencode/flint-v1.1-free",
+        "kiro/claude-sonnet-4-5",
+        "kiro/qwen3-coder-next",
+        "github-models/openai/gpt-4.1",
+        "google/gemini-3.8-flash",
+        "groq/qwen/qwen3.8-27b",
+        "cohere/north-mini-code-1.0",
+        "cloudflare-workers-ai/@cf/qwen/qwen3.8-27b",
+        "mistral/mistral-large-latest",
+        "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b",
+        "sambanova/Meta-Llama-3.3-70B-Instruct",
+        "huggingface/Qwen/Qwen2.5-Coder-32B-Instruct",
+        "kilo/kilo-auto/free",
+        "pollinations/qwen-coder"
+      ]
     },
     "repetitive": {
       "_roles": "doc generation, changelogs, release notes, boilerplate, high-volume low-judgment tasks",
-      "claude": "haiku",
-      "codex": "openai/gpt-5.6-luna",
-      "opencode": "opencode-go/kimi-k2.5"
+      "claude": [
+        "haiku",
+        "sonnet"
+      ],
+      "codex": [
+        "openai/gpt-6-luna",
+        "openai/gpt-5.6-luna",
+        "openai/gpt-6.1-terra"
+      ],
+      "opencode": [
+        "opencode/hy4-flash-free",
+        "opencode/mimo-v2.6-flash-free",
+        "kiro/claude-haiku-4-5",
+        "groq/qwen/qwen3.8-27b",
+        "google/gemini-3.8-flash",
+        "google/gemma-4-31b-it",
+        "cloudflare-workers-ai/@cf/zai-org/glm-4.7-flash",
+        "mistral/mistral-small-2603",
+        "nvidia/minimaxai/minimax-m3.1-flash",
+        "cohere/north-mini-code-1.0",
+        "openrouter/scaledown/toolcall:free",
+        "kilo/kilo-auto/free",
+        "pollinations/openai"
+      ]
     }
   },
   "effort": {
     "_comment": "Per-tier per-provider effort/variant value injected into the provider's native effort field. An omitted provider key means that tier does not set effort for that provider.",
-    "_claude_note": "Claude Code DOES support a per-subagent `effort:` frontmatter key (low/medium/high/xhigh/max) — an earlier revision of this file wrongly claimed it had no effort concept. It is set deliberately for `repetitive` only: that tier is bounded, low-judgment work where `low` is a clear win. The other tiers omit it on purpose, because the key OVERRIDES the session's effort level — setting it everywhere would silently undo a user who lowered effort for cost or latency. Omitted = inherits the session, which is the right default.",
+    "_claude_note": "Claude Code DOES support a per-subagent `effort:` frontmatter key (low/medium/high/xhigh/max). It is set deliberately for `repetitive` only so other tiers inherit the session effort.",
     "reasoning": {
       "codex": "high",
       "opencode": "high"
@@ -51,9 +171,9 @@
     }
   },
   "agent_effort": {
-    "_comment": "Per-agent effort override, keyed by agent name then provider. Takes precedence over the tier-level `effort` map above, on every provider listed in the entry. Exists because effort tracks how much a role needs to REASON, which does not always follow the tier that picks its model: the five agents below carry detailed instructions and work largely to spec, so the extra exploration a higher level buys does not pay for itself. A provider omitted from an entry falls back to its tier level.",
-    "_why_not_security_specialist": "security-specialist is deliberately absent. Low effort means fewer, more consolidated tool calls and less exploration before answering — in a security audit that exploration is the product, and cutting it is how a vulnerability goes unreported. Do not add it here without a specific reason.",
-    "_why_qa_specialist": "qa-specialist IS here, and the contrast with the reviewers and security-specialist above is the point — the line is not 'does this role inspect code', it is 'is the target of the inspection already stated'. QA validates observable behavior against acceptance criteria that were written before it ran: the target is given, and the work is checking reality against it. Code review and security audit have the opposite shape — what they are looking for is precisely what nobody wrote down, so the exploration low effort cuts is the deliverable itself. Use that test before adding any agent below: if the agent is handed what to check, low is safe; if the agent's job is to discover what should have been checked, it is not.",
+    "_comment": "Per-agent effort override, keyed by agent name then provider. Takes precedence over the tier-level `effort` map above.",
+    "_why_not_security_specialist": "security-specialist is deliberately absent because exploration is the deliverable.",
+    "_why_qa_specialist": "qa-specialist validates observable behavior against written acceptance criteria, so low effort is safe.",
     "backend-test-specialist": { "claude": "low", "codex": "low", "opencode": "low" },
     "frontend-test-specialist": { "claude": "low", "codex": "low", "opencode": "low" },
     "database-specialist": { "claude": "low", "codex": "low", "opencode": "low" },

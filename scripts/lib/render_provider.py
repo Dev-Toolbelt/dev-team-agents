@@ -40,6 +40,14 @@ import sys
 from pathlib import Path
 from textwrap import dedent
 
+# Running as a script puts this file's directory on sys.path already; importing
+# render_provider from a test does not. Insert it explicitly so both routes can
+# reach the shared model-priority resolver.
+_LIB_DIR = os.path.dirname(os.path.abspath(__file__))
+if _LIB_DIR not in sys.path:
+    sys.path.insert(0, _LIB_DIR)
+from devteam.model_availability import resolve_priority, warn as warn_model  # noqa: E402
+
 
 REQUIRED_AGENT_TIERS = ("reasoning", "backend-exec", "frontend", "repetitive")
 VALID_PROVIDERS = ("claude", "opencode", "codex")
@@ -1015,9 +1023,12 @@ def resolve_model(tiers_lib, provider, tier):
         die(f"unknown tier '{tier}' (expected one of {REQUIRED_AGENT_TIERS})")
     tier_entry = tiers_lib["tiers"][tier]
     if provider not in tier_entry:
-        die(f"tier '{tier}' has no model id for provider '{provider}' "
+        die(f"tier '{tier}' has no model priority list for provider '{provider}' "
             f"— add a column to scripts/lib/tiers.json")
-    return tier_entry[provider]
+    try:
+        return resolve_priority(tier_entry[provider], provider, warn_fn=warn_model)
+    except ValueError as exc:
+        die(f"tier '{tier}' provider '{provider}': {exc}")
 
 
 def resolve_effort(tiers_lib, provider, tier, agent=None):
