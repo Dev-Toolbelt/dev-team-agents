@@ -53,9 +53,12 @@ and configuring a plugin. A plugin must not put an installer command, package-ma
 or arbitrary URL in its manifest.
 
 The current catalog groups RTK and Context Mode under **Token efficiency** and CodeGraph under
-**Code intelligence**. RTK uses project-scoped provider adapters. Context Mode uses the canonical
-MCP and instruction writers and does not claim native session hooks or session continuity. Both
-optional integrations remain disabled until the project enables them.
+**Code intelligence**. RTK and Context Mode are global plugins with machine-local activation:
+the first explicit global enable applies them to current and future bound projects, and CodeGraph
+stays project-scoped (ADR-0103). Context Mode uses the canonical MCP and instruction writers and
+does not claim native session hooks or session continuity. A fresh install activates nothing until
+the user enables it; an existing per-project RTK or Context Mode setting keeps working until a
+global choice is written (ADR-0103).
 
 CodeGraph remains requirement-backed rather than install-backed, so an existing working
 `codegraph` found on `PATH` stays valid. Its index action resolves the Windows `codegraph.cmd`
