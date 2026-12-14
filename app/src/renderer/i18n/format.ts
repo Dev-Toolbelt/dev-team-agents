@@ -52,6 +52,16 @@ export function formatNumber(
   return new Intl.NumberFormat(locale, options).format(value);
 }
 
+/** Byte sizes with the region's decimal separator, for download and rate readouts. */
+export function formatBytes(value: number, locale: string = regionalLocale()): string {
+  if (value < 1024) return `${formatNumber(value, locale, { maximumFractionDigits: 0 })} B`;
+  const units = ['KB', 'MB', 'GB'];
+  let current = value / 1024;
+  let index = 0;
+  while (current >= 1024 && index < units.length - 1) { current /= 1024; index += 1; }
+  return `${formatNumber(current, locale, { maximumFractionDigits: current >= 10 ? 0 : 1 })} ${units[index]}`;
+}
+
 /** US dollars with the regional separators: two decimals, or up to `maximumFractionDigits` when more is asked. */
 export function formatUsd(value: number, locale: string, options?: { readonly maximumFractionDigits?: number }): string {
   const maximum = options?.maximumFractionDigits ?? 2;

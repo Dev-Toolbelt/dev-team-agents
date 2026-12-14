@@ -57,7 +57,7 @@ export const en = {
   'update.bannerRetry': 'The update needs attention. You can safely try again.',
 };
 
-export const ptBR = {
+export const ptBR: Record<keyof typeof en, string> = {
   'update.brand': 'Dev Team Agents',
   'update.restrictions': 'Atualizações que precisam de atenção',
   'update.customPath': 'Esta instalação personalizada da CLI deve ser atualizada manualmente.',

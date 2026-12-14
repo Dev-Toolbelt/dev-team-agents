@@ -5,6 +5,7 @@ import type { IntegratedUpdatePhase, IntegratedUpdateSnapshot, UpdateBridge } fr
 import type { MessageKey } from '../../shared/i18n/index.js';
 import { Button } from '@/components/ui/button';
 import { UpdateRestrictions } from '../UpdateRestrictions.js';
+import { formatBytes } from '../i18n/format.js';
 import { useT } from '../i18n/LanguageProvider.js';
 
 function emptySnapshot(): IntegratedUpdateSnapshot {
@@ -25,15 +26,6 @@ const phaseText: Record<IntegratedUpdatePhase, MessageKey> = {
 
 const MUTATING = new Set<IntegratedUpdatePhase>(['preparing-app', 'downloading-cli', 'waiting-for-idle', 'installing-cli', 'updating-core', 'ready-to-restart', 'restarting']);
 const TRUST_ERRORS = new Set(['update_trust_unavailable', 'update_cli_trust_unavailable']);
-
-function formatBytes(value: number): string {
-  if (value < 1024) return `${value} B`;
-  const units = ['KB', 'MB', 'GB'];
-  let current = value / 1024;
-  let index = 0;
-  while (current >= 1024 && index < units.length - 1) { current /= 1024; index += 1; }
-  return `${Number(current.toFixed(current >= 10 ? 0 : 1))} ${units[index]}`;
-}
 
 export function UpdateApp({ bridge = window.devteam.integratedUpdate, snapshot: suppliedSnapshot, onSnapshotChange }: { readonly bridge?: UpdateBridge; readonly snapshot?: IntegratedUpdateSnapshot; readonly onSnapshotChange?: (snapshot: IntegratedUpdateSnapshot) => void }) {
   const t = useT();

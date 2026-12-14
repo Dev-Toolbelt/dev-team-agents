@@ -720,7 +720,7 @@ export interface PluginView {
   readonly category?: { readonly id: string; readonly label: string } | null;
   readonly tags?: readonly string[];
   readonly links?: readonly { readonly kind: 'repository' | 'documentation' | 'reference'; readonly label: string; readonly url: string }[];
-  readonly compatibility?: readonly { readonly provider: 'claude' | 'codex' | 'opencode'; readonly mode: 'native' | 'mcp' | 'instructions'; readonly note: string }[];
+  readonly compatibility?: readonly { readonly provider: Provider; readonly mode: 'native' | 'mcp' | 'instructions'; readonly note: string }[];
   readonly install?: { readonly tool: string; readonly label: string; readonly help: string } | null;
   readonly enabled: boolean;
   readonly source: 'settings' | 'legacy' | 'none' | (string & {});
