@@ -549,6 +549,35 @@ describe('the plugin catalog', () => {
     expect(within(card()).queryByText('installer unavailable')).not.toBeInTheDocument();
   });
 
+  it('moves focus to where a retry ends, and leaves it alone after the Install button', async () => {
+    const failed = () => ok({ plugin: requirementInstallable, installation: installation('failed', 'download failed') });
+    const installPlugin = vi.fn()
+      .mockResolvedValueOnce(failed())
+      .mockResolvedValueOnce(failed())
+      .mockResolvedValueOnce(ok({ plugin: requirementInstalled, installation: installation('installed') }));
+    const projectPlugins = vi.fn()
+      .mockResolvedValueOnce(ok(pluginList([requirementInstallable])))
+      .mockResolvedValueOnce(ok(pluginList([requirementInstallable])))
+      .mockResolvedValueOnce(ok(pluginList([requirementInstallable])))
+      .mockResolvedValue(ok(pluginList([requirementInstalled])));
+    const { user } = await openPlugins({ projectPlugins, installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    const retry = () => within(card()).getByRole('button', { name: 'Try again' });
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    await failedInstallSettled(projectPlugins);
+    expect(retry()).not.toHaveFocus();
+
+    retry().focus();
+    await user.keyboard('{Enter}');
+    await failedInstallSettled(projectPlugins, 3);
+    await waitFor(() => expect(retry()).toHaveFocus());
+
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(within(card()).getByText('codegraph is ready.')).toHaveFocus());
+    expect(installPlugin).toHaveBeenCalledTimes(3);
+  });
+
   it('keeps a truthful message when another requirement is still missing, and only re-reads', async () => {
     const other = { binary: 'rg', found: false, install_hint: 'devteam tools install ripgrep', managed_tool: 'ripgrep' };
     const before = pluginView({ ...requirementInstallable, requirements: [...requirementInstallable.requirements, other] });

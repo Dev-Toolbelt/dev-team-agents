@@ -98,6 +98,10 @@ export function PluginCard({
   const [installNotice, setInstallNotice] = useState<RequirementInstallResult | null>(null);
   // What the last install was asked for (undefined: the plugin-level one), so a retry repeats it.
   const [attempted, setAttempted] = useState<PluginRequirement | undefined>(undefined);
+  // Set only by "Try again", whose button unmounts while the install it started runs.
+  const retryFocus = useRef(false);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const readyStatus = useRef<HTMLParagraphElement>(null);
   // Outlives the reload that finds the binary: the list cannot say whether the agent will find it.
   const [offPathDir, setOffPathDir] = useState<string | null>(null);
   // The write landed but the list that would confirm it did not arrive: the drafts stay, as
@@ -217,6 +221,12 @@ export function PluginCard({
   const installResult = verifyingInstall ? 'verifying' : installFailed ? null : plugin.ready && (plugin.install != null || lastInstall?.ok === true) ? 'installed' : installNotice === null ? null : reloadFailed ? 'recheckFailed' : 'notReady';
   const incomplete = reconciliation !== null && (reconciliation.unsupported.length > 0 || reconciliation.failed.length > 0);
   useEffect(() => { actionRunning('install-verification', verifyingInstall); return () => actionRunning('install-verification', false); }, [verifyingInstall, actionRunning]);
+  // Waits out `busy`: a disabled button cannot take focus. Focus the user moved elsewhere meanwhile stays there.
+  useEffect(() => {
+    if (!retryFocus.current || busy) return;
+    retryFocus.current = false;
+    if (document.activeElement?.matches('body, [role="dialog"]')) (installFailed ? retryButton.current : readyStatus.current)?.focus();
+  }, [busy, installFailed]);
 
   async function toggle(next: boolean) {
     setToggleNote(null);
@@ -481,11 +491,11 @@ export function PluginCard({
             {installFailure !== null ? (
               <p role="alert" className="text-sm text-destructive">{t('integrations.plugin.requirementInstallFailed', { binary: installFailure.binary, reason: installFailure.reason })}</p>
             ) : null}
-            <Button variant="outline" size="sm" disabled={busy || installGate.withheld} onClick={() => void install(attempted)}>{t('integrations.list.tryAgain')}</Button>
+            <Button ref={retryButton} variant="outline" size="sm" disabled={busy || installGate.withheld} onClick={() => { retryFocus.current = true; void install(attempted); }}>{t('integrations.list.tryAgain')}</Button>
           </div>
         ) : null}
         {installNotice?.ok === true ? (
-          <p role="status" className="text-sm text-muted-foreground">{t('integrations.plugin.requirementInstalled', { binary: installNotice.binary })}</p>
+          <p ref={readyStatus} tabIndex={-1} role="status" className="text-sm text-muted-foreground">{t('integrations.plugin.requirementInstalled', { binary: installNotice.binary })}</p>
         ) : null}
 
         {offPathDir !== null ? (
