@@ -37,7 +37,7 @@ if [ -f "$CLAUDE_MD" ]; then
         if [[ "$line" =~ ^\|[[:space:]]*\`([a-zA-Z0-9_-]+)\`[[:space:]]*\| ]]; then
             USER_INVOCABLE+=("${BASH_REMATCH[1]}")
         fi
-    done < <(awk '/User-Invocable Skills/{found=1} found && /^\|/{print} found && /^### /{found=0}' "$CLAUDE_MD")
+    done < <(awk '/User-Invocable Skills/{found=1} found && /^\|/{print} found && /^(##|###) /{found=0}' "$CLAUDE_MD")
 fi
 
 is_user_invocable() {
