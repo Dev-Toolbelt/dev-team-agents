@@ -22,6 +22,10 @@ inside a successful JSON command envelope, so transport success alone cannot mea
 success. On Windows, CodeGraph's managed launcher is `codegraph.cmd`, which a bare lookup inside
 Git Bash does not find as `codegraph`.
 
+The related decision for plugins installed at machine scope is
+[ADR-0103](0103-global-plugins-use-machine-local-activation-and-reconcile-bound-projects.md).
+This ADR covers project-scope repair only.
+
 ## Decision
 
 1. The CLI will add an optional managed-tool identity to a plugin requirement when its binary maps
@@ -30,7 +34,11 @@ Git Bash does not find as `codegraph`.
 2. The desktop app may request one declared requirement through the existing typed plugin-install
    bridge. `devteam plugin install <plugin> --requirement <binary>` resolves that binary from the
    plugin's manifest to the pinned registry before installation. No renderer or manifest value
-   becomes a command, URL, package name, or shell fragment.
+   becomes a command, URL, package name, or shell fragment. Per-requirement repair is project scope
+   only: the app enables the button only when `scope === 'project'`. Global plugins (ADR-0103)
+   install through `devteam plugin global install` and their own declared tool, because that
+   command has no `--requirement` option. The `managed_tool` key is reported in both scopes, since
+   the global view reuses `plugins.requirements()`.
 3. Installing a requirement changes machine-level tool state only. It never enables or configures
    the plugin. The app reports the selected requirement as installed only when its tool result is
    `present` or `installed`. It then refreshes the plugin view without claiming the plugin is ready,
