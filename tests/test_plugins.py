@@ -385,6 +385,51 @@ class RequirementInstallTest(PluginTestCase):
         with self.assertRaises(UsageError):
             plugins.install(self.ctx, "needy", requirement="other-tool")
 
+    def test_refuses_a_declared_requirement_that_no_pin_owns(self):
+        pin = {"name": "other-tool", "binary": "other-binary"}
+        with mock.patch.object(tools, "load_pins", return_value=[pin]), \
+                mock.patch.object(tools, "install") as install:
+            with self.assertRaises(UsageError):
+                plugins.install(self.ctx, "needy", requirement=MISSING_BINARY)
+            entry = plugins.requirements(self.ctx.plugin("needy"))[0]
+        install.assert_not_called()
+        self.assertNotIn("managed_tool", entry)
+
+    def test_two_pins_sharing_a_binary_resolve_to_none(self):
+        pins = [{"name": "tool-a", "binary": MISSING_BINARY}, {"name": "tool-b", "binary": MISSING_BINARY}]
+        with mock.patch.object(tools, "load_pins", return_value=pins), \
+                mock.patch.object(tools, "install") as install:
+            entry = plugins.requirements(self.ctx.plugin("needy"))[0]
+            with self.assertRaises(UsageError):
+                plugins.install(self.ctx, "needy", requirement=MISSING_BINARY)
+        install.assert_not_called()
+        self.assertNotIn("managed_tool", entry)
+
+
+GLOBAL_NEEDY = {
+    "schema": 1,
+    "scope": "global",
+    "name": "gneedy",
+    "title": "Global needy",
+    "description": "Global plugin needing a binary nobody has.",
+    "requires": [{"binary": MISSING_BINARY, "install_hint": "install it"}],
+}
+
+
+class GlobalPluginRequirementInstallTest(PluginTestCase):
+    extra_plugin_files = {"gneedy/plugin.json": json.dumps(GLOBAL_NEEDY, indent=2) + "\n"}
+
+    def test_project_install_of_a_global_plugin_requirement_touches_no_global_settings(self):
+        from devteam import global_plugins
+        pin = {"name": "needy-tool", "binary": MISSING_BINARY}
+        payload = {"tools": [{"name": "needy-tool", "status": "installed"}]}
+        with mock.patch.object(tools, "load_pins", return_value=[pin]), \
+                mock.patch.object(tools, "install", return_value=payload) as install:
+            plugins.install(self.ctx, "gneedy", requirement=MISSING_BINARY)
+        install.assert_called_once_with(["needy-tool"], managed_only=True)
+        self.assertFalse(global_plugins.settings_path("gneedy").exists())
+        self.assertFalse(self.settings_file("gneedy").exists())
+
 
 class EnableDisableTest(PluginTestCase):
     def test_enable_refuses_without_the_binary_and_names_every_hint(self):

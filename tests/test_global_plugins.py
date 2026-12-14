@@ -31,6 +31,21 @@ class GlobalPluginsTest(StoreTestCase):
         self.assertEqual(json.loads(out)['plugins'][0]['scope'], 'global')
         self.assertFalse(global_plugins.settings_path('sample').exists())
 
+    def test_global_view_carries_managed_tool_for_a_uniquely_owned_requirement(self):
+        manifest_path = self.source / 'plugins' / 'sample' / 'plugin.json'
+        manifest = json.loads(manifest_path.read_text())
+        manifest['requires'] = [{'binary': 'no-such-binary-xyz', 'install_hint': 'install it'}]
+        manifest_path.write_text(json.dumps(manifest))
+        self.install_version('3.0.1', activate=True)
+        ctx = global_plugins.Context()
+        pin = {'name': 'sample-tool', 'binary': 'no-such-binary-xyz'}
+        with mock.patch.object(plugins.tools, 'load_pins', return_value=[pin]):
+            view = global_plugins.build_view(ctx, ctx.plugin('sample'))
+        self.assertEqual(view['requirements'], [{
+            'binary': 'no-such-binary-xyz', 'found': False,
+            'install_hint': 'install it', 'managed_tool': 'sample-tool',
+        }])
+
     def test_explicit_disable_overrides_legacy_without_deleting_it(self):
         plugins.write_settings(self.root, self.plugin, True, {'flag': True})
         self.assertTrue(plugins.effective_settings(self.root, self.plugin)['enabled'])
