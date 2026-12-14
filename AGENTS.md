@@ -2,9 +2,9 @@
 
 ## Contributor Rules
 
-The contributor rules for this repository live in `CLAUDE.md`, the single source. It is not copied here: it is about 62 KB against Codex's 32 KiB project-doc cap, and two copies would drift.
+The contributor rules for this repository live in `CLAUDE.md`, the single source. It is not copied here: it is about 41 KB against Codex's 32 KiB project-doc cap, and two copies would drift.
 
-- **Before any task**, read `CLAUDE.md` in full — plus the `CLAUDE-md/` companion sections it links when the task touches them — and follow it as if it were written in this file.
+- **Before any task**, read `CLAUDE.md` in full — the always-loaded layer of invariants and triggers — plus the `CLAUDE-md/` companion sections it links when the task touches them; load `CLAUDE-md/authoring-standards.md` in full whenever the task edits `agents/`, `skills/`, `commands/`, `templates/` or `scripts/`. Follow what you load as if it were written in this file.
 - Where `CLAUDE.md` names a Claude Code tool (`AskUserQuestion`, `Task`), use your provider's equivalent from `scripts/lib/tool-map.json`.
 - Never write a contributor rule in this file: add it to `CLAUDE.md`. The block below is maintained by `scripts/install-codex.sh`; change it there, never here.
 
