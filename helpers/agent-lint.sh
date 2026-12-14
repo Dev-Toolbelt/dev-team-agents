@@ -40,14 +40,32 @@ if [ -f "$TIERS_JSON" ] && command -v python3 >/dev/null 2>&1; then
   if ! TIER_MODEL_MAP=$(python3 -c '
 import json, sys
 with open(sys.argv[1]) as fh:
-    for tier, entry in json.load(fh)["tiers"].items():
-        model = entry.get("claude")
-        if model:
-            print(tier + "\t" + model)
+    tiers = json.load(fh)["tiers"]
+for tier, entry in tiers.items():
+    for prov in ("claude", "codex", "opencode"):
+        value = entry.get(prov)
+        if isinstance(value, list):
+            ok = bool(value) and all(isinstance(x, str) and x.strip() for x in value)
+        else:
+            ok = isinstance(value, str) and bool(value.strip())
+        if not ok:
+            print("BAD\t" + tier + "\t" + prov)
+    model = entry.get("claude")
+    if isinstance(model, list):
+        model = model[0] if model else None
+    if model:
+        print(tier + "\t" + str(model))
 ' "$TIERS_JSON" 2>/dev/null) || [ -z "$TIER_MODEL_MAP" ]; then
     TIER_MAP_BROKEN=true
     TIER_MODEL_MAP=""
   fi
+fi
+
+# Priority lists are validated above; keep BAD rows out of the tier lookup.
+TIER_SHAPE_BAD=""
+if [ "$TIER_MAP_BROKEN" = false ] && [ -n "$TIER_MODEL_MAP" ]; then
+  TIER_SHAPE_BAD=$(printf '%s\n' "$TIER_MODEL_MAP" | awk -F'\t' '$1 == "BAD"')
+  TIER_MODEL_MAP=$(printf '%s\n' "$TIER_MODEL_MAP" | awk -F'\t' '$1 != "BAD"')
 fi
 
 # "<tier><TAB><claude effort>" for tiers that set one. Claude Code supports a
@@ -163,7 +181,7 @@ check_agent() {
     fi
   fi
 
-  # ── model: must mirror tiers.json[tier].claude ─────────────────────────────
+  # ── model: must mirror tiers.json[tier].claude[0] (the primary alias) ──────
   local model expected
   model=$(echo "$frontmatter" | grep -E "^model:" | head -1 | sed 's/^model:[[:space:]]*//' | tr -d '\r' | sed 's/[[:space:]]*$//')
   expected=$(claude_model_for_tier "$tier")
@@ -580,6 +598,11 @@ SEPARATOR="━━━━━━━━━━━━━━━━━━━━━━━
 
 if [ "$TIER_MAP_BROKEN" = true ]; then
   ERRORS+=("  · scripts/lib/tiers.json: present but no tier → claude model could be read (agent model checks skipped)")
+fi
+if [ -n "$TIER_SHAPE_BAD" ]; then
+  while IFS=$'\t' read -r _ bad_tier bad_provider; do
+    ERRORS+=("  · scripts/lib/tiers.json: tier '${bad_tier}' provider '${bad_provider}' has an invalid model priority value (expected a non-empty string or a non-empty list of strings)")
+  done <<< "$TIER_SHAPE_BAD"
 fi
 
 for agent_file in agents/*.md; do
