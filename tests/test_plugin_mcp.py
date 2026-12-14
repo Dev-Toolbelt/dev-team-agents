@@ -5,6 +5,7 @@ One writer covers all providers, so every case runs once per provider in
 without its own reader, foreign entry and unreadable-file fixture.
 """
 
+import argparse
 import json
 import os
 import re
@@ -12,10 +13,11 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
 
-from devteam import bind, global_plugins, plugin_instructions, plugin_mcp, plugins, providers, versions
+from devteam import bind, cli, global_plugins, lock, plugin_instructions, plugin_mcp, plugins, providers, versions
 
 MCP = {
     "server": "sample-graph",
@@ -116,6 +118,9 @@ def _snapshot(root):
             rel = str(path.relative_to(root))
             found[rel] = os.readlink(str(path)) if path.is_symlink() else path.read_bytes()
     return found
+
+
+NOT_UTF8 = b"\xff\xfenot utf-8\n"
 
 
 class ParityTest(unittest.TestCase):
@@ -289,6 +294,26 @@ class ReconcileTest(PluginMcpTestCase):
         result = plugin_mcp.reconcile(self.root, ["claude"], self.plugins)
         self.assertEqual(result["problems"], [])
         self.assertIsNotNone(_read_claude(self.root))
+
+
+class UndecodableFileTest(PluginMcpTestCase):
+    def test_a_file_that_is_not_utf8_is_reported_and_never_rewritten(self):
+        self.enable()
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                rel = plugin_mcp.FILES[provider]
+                path = self.write(rel, "")
+                path.write_bytes(NOT_UTF8)
+
+                outcome = plugin_mcp.reconcile(self.root, [provider], self.plugins)
+
+                self.assertEqual(outcome, {"changes": [], "problems": [
+                    {"file": rel, "error": plugin_mcp.NOT_UTF8, "provider": provider}]})
+                self.assertEqual([m["file"] for m in plugin_mcp.missing(self.root, [provider], self.plugins)], [rel])
+                # Nothing of ours is in it, so an unbind has nothing to say.
+                self.assertEqual(plugin_mcp.remove_all(self.root, [provider], self.plugins),
+                                 {"changes": [], "problems": []})
+                self.assertEqual(path.read_bytes(), NOT_UTF8)
 
 
 class ManifestValidationTest(unittest.TestCase):
@@ -468,6 +493,53 @@ class PluginInstallTest(StoreTestCase):
                 self.assertEqual(_snapshot(root), before)
                 self.assertEqual({key: result[key] for key in NOTHING_DONE}, NOTHING_DONE)
                 self.assertFalse(result["plugin"]["enabled"])
+
+    def test_files_that_are_not_utf8_are_reported_and_the_install_still_succeeds(self):
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                root = self.bound(provider)
+                self.pull_enablement(root)
+                mcp_file, instruction_file = INSTALL_TARGETS[provider]
+                for rel in INSTALL_TARGETS[provider]:
+                    (root / rel).parent.mkdir(parents=True, exist_ok=True)
+                    (root / rel).write_bytes(NOT_UTF8)
+
+                result = self.install(root, "codegraph", "--requirement", "codegraph")
+
+                self.assertEqual([e["status"] for e in result["installation"]["tools"]], ["skipped"])
+                self.assertEqual(result["mcp"]["problems"], [
+                    {"file": mcp_file, "error": plugin_mcp.NOT_UTF8, "provider": provider}])
+                self.assertEqual([p["file"] for p in result["instructions"]["problems"]], [instruction_file])
+                for rel in INSTALL_TARGETS[provider]:
+                    self.assertEqual((root / rel).read_bytes(), NOT_UTF8)
+
+    def test_a_held_lock_is_a_problem_and_the_installation_report_survives(self):
+        def impatient(name):
+            return lock.store_lock(name, timeout=0.1)
+
+        for provider in providers.ALL_PROVIDERS:
+            with self.subTest(provider=provider):
+                root = self.bound(provider)
+                self.pull_enablement(root)
+                mcp_file, instruction_file = INSTALL_TARGETS[provider]
+                args = argparse.Namespace(path=str(root), name="codegraph", requirement="codegraph")
+                emitter = mock.Mock()
+                before = _snapshot(root)
+
+                with lock.store_lock(plugin_mcp.LOCK_NAME), lock.store_lock(plugin_instructions.LOCK_NAME), \
+                        mock.patch.object(plugin_mcp, "store_lock", impatient), \
+                        mock.patch.object(plugin_instructions, "store_lock", impatient):
+                    result, _ = cli.cmd_plugin_install(args, emitter)
+
+                self.assertEqual([e["status"] for e in result["installation"]["tools"]], ["skipped"])
+                [mcp_problem] = result["mcp"]["problems"]
+                self.assertEqual((mcp_problem["file"], mcp_problem["provider"]), (mcp_file, provider))
+                [problem] = result["instructions"]["problems"]
+                self.assertEqual((problem["file"], problem["providers"]), (instruction_file, [provider]))
+                for item in (mcp_problem, problem):
+                    self.assertIn("run `devteam sync`", item["error"])
+                self.assertEqual(emitter.warn.call_count, 2)
+                self.assertEqual(_snapshot(root), before)
 
     def test_the_managed_install_form_follows_a_global_enablement(self):
         # No --requirement, and enablement held in the machine-local global settings.

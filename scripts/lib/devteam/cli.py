@@ -2017,7 +2017,7 @@ def cmd_plugin_install(args, emitter):
     # Installing never enables. A plugin already enabled (e.g. pulled, never synced) gets its
     # config whatever the tool result: it follows enablement, as on bind and sync (ADR-0075).
     if args.name in plugin_instructions.enabled_names(ctx.root, ctx.plugins):
-        for line in _reconcile_plugin_mcp(ctx, result, emitter):
+        for line in _reconcile_plugin_mcp(ctx, result, emitter, keep_going=True):
             human += "\n  " + line
     else:
         result["mcp"] = {"changes": [], "problems": []}
@@ -2025,16 +2025,40 @@ def cmd_plugin_install(args, emitter):
     return result, human
 
 
-def _reconcile_plugin_mcp(ctx, result, emitter):
-    """Write or remove the plugin's MCP server and instruction block in every bound provider (ADR-0075, ADR-0083)."""
-    outcome = plugin_mcp.reconcile(ctx.root, plugin_mcp.bound_providers(ctx.project_id), ctx.plugins)
+def _reconcile_plugin_mcp(ctx, result, emitter, keep_going=False):
+    """Write or remove the plugin's MCP server and instruction block in every bound provider (ADR-0075, ADR-0083).
+
+    ``keep_going`` is for install, whose tool report must reach the caller: a step that cannot
+    run (a held lock) is listed in ``problems`` instead of failing the command.
+    """
+    selected = plugin_mcp.bound_providers(ctx.project_id)
+    unfinished = "{}; run `devteam sync` to finish the configuration"
+    try:
+        outcome = plugin_mcp.reconcile(ctx.root, selected, ctx.plugins)
+    except DevteamError as exc:
+        if not keep_going:
+            raise
+        outcome = {"changes": [], "problems": [
+            {"file": plugin_mcp.FILES[provider], "provider": provider, "error": unfinished.format(exc.message)}
+            for provider in selected
+        ]}
     for item in outcome["problems"]:
         emitter.warn(plugin_mcp.describe(item))
     result["mcp"] = outcome
     lines = [plugin_mcp.describe(item) for item in outcome["changes"]]
     # The plugin's instruction block in CLAUDE.md / AGENTS.md follows the same switch (ADR-0083).
-    written = plugin_instructions.reconcile(ctx.root, plugin_mcp.bound_providers(ctx.project_id), ctx.plugins,
-                                            project_id=ctx.project_id)
+    try:
+        written = plugin_instructions.reconcile(ctx.root, selected, ctx.plugins, project_id=ctx.project_id)
+    except DevteamError as exc:
+        if not keep_going:
+            raise
+        files = {}
+        for provider in selected:
+            files.setdefault(plugin_instructions.FILES[provider], []).append(provider)
+        written = {"changes": [], "retired": [], "problems": [
+            {"file": rel, "providers": names, "error": unfinished.format(exc.message)}
+            for rel, names in files.items()
+        ]}
     for item in written["problems"]:
         emitter.warn(plugin_instructions.describe(item))
     result["instructions"] = written
