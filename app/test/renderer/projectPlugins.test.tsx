@@ -12,10 +12,13 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
 import { addListItem } from '../../src/renderer/plugins/ListEditor.js';
 import { Projects } from '../../src/renderer/screens/Projects.js';
+import { ProjectPlugins } from '../../src/renderer/screens/ProjectPlugins.js';
 import { ProjectSettings } from '../../src/renderer/screens/ProjectSettings.js';
-import type { OperationResult, PluginConfigChange, PluginInstallReport, ToolsReport } from '../../src/shared/api.js';
+import type { AppLanguageState, OperationResult, PluginConfigChange, PluginInstallReport, ToolsReport } from '../../src/shared/api.js';
+import { createTranslator } from '../../src/shared/i18n/index.js';
 import { deferred, environment, fail, fakeBridge, installBridge, ok, pluginField, pluginList, pluginView, project, runResult } from './support.js';
 
 afterEach(() => {
@@ -576,6 +579,109 @@ describe('the plugin catalog', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(within(card()).getByText('codegraph is ready.')).toHaveFocus());
     expect(installPlugin).toHaveBeenCalledTimes(3);
+  });
+
+  const CONFIG_SENTENCE = 'The provider configuration could not be finished.';
+  const clean = { mcp: { problems: [] }, instructions: { problems: [] } };
+  const configWarning = () => within(card()).getByText(CONFIG_SENTENCE).closest<HTMLElement>('[role="alert"]')!;
+
+  /** Installs `codegraph` with the CLI answering `report`, and waits for the re-read list to show it found. */
+  async function installWithConfiguration(...reports: Partial<PluginInstallReport>[]) {
+    const installPlugin = vi.fn();
+    for (const report of reports) installPlugin.mockResolvedValueOnce(ok({ plugin: requirementInstalled, installation: installation('installed'), ...report }));
+    const projectPlugins = vi.fn()
+      .mockResolvedValueOnce(ok(pluginList([requirementInstallable])))
+      .mockResolvedValue(ok(pluginList([requirementInstalled])));
+    const opened = await openPlugins({ projectPlugins, installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await opened.user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    await waitFor(() => expect(within(card()).queryByRole('button', { name: 'Install codegraph' })).not.toBeInTheDocument());
+    await hasStatus('Installation verified.');
+    return { ...opened, installPlugin, projectPlugins };
+  }
+
+  it.each([
+    ['mcp', { mcp: { problems: [{ file: '.mcp.json', error: 'not valid JSON, left untouched' }] }, instructions: { problems: [] } }, '.mcp.json: not valid JSON, left untouched'],
+    ['instructions', { mcp: { problems: [] }, instructions: { problems: [{ file: 'CLAUDE.md', error: 'is not UTF-8' }] } }, 'CLAUDE.md: is not UTF-8'],
+  ] as const)('warns beside the success when the %s configuration cannot be written, after the list reload', async (_block, report, line) => {
+    await installWithConfiguration(report);
+    expect(within(configWarning()).getByRole('listitem')).toHaveTextContent(line);
+    expect(within(card()).queryByText(/Could not install/)).not.toBeInTheDocument();
+    expect(within(card()).getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+  });
+
+  it('says one reason once for every file it blocks', async () => {
+    const error = 'another devteam process holds the lock';
+    await installWithConfiguration({ mcp: { problems: [{ file: '.mcp.json', error }, { file: 'opencode.json', error }] }, instructions: { problems: [{ file: 'AGENTS.md', error }] } });
+    expect(within(configWarning()).getByRole('listitem')).toHaveTextContent(`.mcp.json, opencode.json, AGENTS.md: ${error}`);
+  });
+
+  it.each([['both blocks are clean', clean], ['an older core sends neither block', {}]] as const)('adds no configuration warning when %s', async (_case, report) => {
+    await installWithConfiguration(report);
+    expect(within(card()).queryByText(CONFIG_SENTENCE)).not.toBeInTheDocument();
+    expect(within(card()).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('retries the same install from the warning, which a clean run clears', async () => {
+    const broken = { mcp: { problems: [{ file: '.mcp.json', error: 'held lock' }] } };
+    const { user, installPlugin } = await installWithConfiguration(broken, broken, clean);
+    const retry = () => within(configWarning()).getByRole('button', { name: 'Try again' });
+    await waitFor(() => expect(retry()).toBeEnabled());
+
+    retry().focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(installPlugin).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(retry()).toHaveFocus());
+
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(within(card()).getByText('codegraph is ready.')).toHaveFocus());
+    expect(within(card()).queryByText(CONFIG_SENTENCE)).not.toBeInTheDocument();
+    expect(installPlugin.mock.calls).toEqual(Array(3).fill(['proj-1', 'indexer', 'codegraph']));
+  });
+
+  it('drops the configuration warning when the dialog is closed', async () => {
+    const { user } = await installWithConfiguration({ mcp: { problems: [{ file: '.mcp.json', error: 'held lock' }] } });
+    await waitFor(() => expect(within(card()).getByRole('button', { name: 'Try again' })).toBeEnabled());
+    await user.click(within(card()).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await expand();
+    expect(within(card()).queryByText(CONFIG_SENTENCE)).not.toBeInTheDocument();
+  });
+
+  it('offers one retry when the tool fails and the configuration does too', async () => {
+    const installPlugin = vi.fn(() => Promise.resolve(ok({
+      plugin: requirementInstallable,
+      installation: installation('failed', 'download failed'),
+      mcp: { problems: [{ file: '.mcp.json', error: 'held lock' }] },
+    })));
+    const projectPlugins = vi.fn(() => Promise.resolve(ok(pluginList([requirementInstallable]))));
+    const { user } = await openPlugins({ projectPlugins, installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    await failedInstallSettled(projectPlugins);
+    await hasAlert('Could not install codegraph');
+    expect(configWarning()).not.toHaveTextContent('Could not install');
+    expect(within(card()).getAllByRole('button', { name: 'Try again' })).toHaveLength(1);
+  });
+
+  it('words the configuration warning in Portuguese', async () => {
+    const t = createTranslator('pt-BR');
+    const language: AppLanguageState = { choice: 'pt-BR', resolved: 'pt-BR', systemLanguage: 'pt-BR', regionalLocale: 'pt-BR', enabled: true };
+    installBridge(fakeBridge({
+      projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([requirementInstallable])))),
+      installPlugin: vi.fn(() => Promise.resolve(ok({ plugin: requirementInstallable, installation: installation('installed'), mcp: { problems: [{ file: '.mcp.json', error: 'held lock' }] } }))),
+    }));
+    render(
+      <LanguageProvider initial={language} subscribe={() => () => undefined}>
+        <ProjectPlugins project={project()} environment={environment()} onDirtyChange={vi.fn()} onRunningChange={vi.fn()} />
+      </LanguageProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: t('integrations.plugin.openDetails', { title: 'Indexer' }) }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: t('integrations.plugin.installRequirement', { binary: 'codegraph' }) }));
+    expect(await within(screen.getByRole('dialog')).findByText('Não foi possível concluir a configuração dos provedores.')).toBeInTheDocument();
   });
 
   it('keeps a truthful message when another requirement is still missing, and only re-reads', async () => {

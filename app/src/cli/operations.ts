@@ -101,6 +101,8 @@ import type {
   IntegrationView,
   PluginAction,
   PluginConfigField,
+  PluginConfigOutcome,
+  PluginConfigProblem,
   PluginConfigWrite,
   GlobalPluginList,
   PluginReconciliation,
@@ -1679,13 +1681,30 @@ export function asPluginToggle(body: Record<string, unknown>): PluginToggleRepor
   return { plugin, changed: body['changed'], seeded: body['seeded'] === true };
 }
 
+function asPluginConfigOutcome(raw: unknown): PluginConfigOutcome | string {
+  if (!isRecord(raw) || !Array.isArray(raw['problems'])) return 'no `problems` array';
+  const problems: PluginConfigProblem[] = [];
+  for (const item of raw['problems']) {
+    if (!isRecord(item) || typeof item['file'] !== 'string' || typeof item['error'] !== 'string') return 'a problem without string `file` and `error`';
+    problems.push({ file: item['file'], error: item['error'] });
+  }
+  return { problems };
+}
+
 export function asPluginInstall(body: Record<string, unknown>): PluginInstallReport | string {
   const plugin = asPluginView(body['plugin']);
   if (typeof plugin === 'string') return `\`plugin\`: ${plugin}`;
   if (!isRecord(body['installation'])) return 'no installation object';
   const installation = asToolsReport(body['installation']);
   if (typeof installation === 'string') return `\`installation\`: ${installation}`;
-  return { plugin, installation };
+  const configuration: { mcp?: PluginConfigOutcome; instructions?: PluginConfigOutcome } = {};
+  for (const key of ['mcp', 'instructions'] as const) {
+    if (body[key] === undefined) continue;
+    const outcome = asPluginConfigOutcome(body[key]);
+    if (typeof outcome === 'string') return `\`${key}\`: ${outcome}`;
+    configuration[key] = outcome;
+  }
+  return { plugin, installation, ...configuration };
 }
 
 /** `plugin config set --json` and `plugin config unset --json`. */

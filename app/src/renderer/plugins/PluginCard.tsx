@@ -9,6 +9,7 @@ import { Hint } from '@/components/ui/tooltip';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import type {
   EnvironmentReport,
+  PluginConfigProblem,
   PluginConfigUpdateReport,
   PluginReconciliation,
   PluginRequirement,
@@ -104,6 +105,8 @@ export function PluginCard({
   const readyStatus = useRef<HTMLParagraphElement>(null);
   // Outlives the reload that finds the binary: the list cannot say whether the agent will find it.
   const [offPathDir, setOffPathDir] = useState<string | null>(null);
+  // Outlives the reload too: the plugin view says nothing about the provider files.
+  const [configProblems, setConfigProblems] = useState<readonly PluginConfigProblem[]>([]);
   // The write landed but the list that would confirm it did not arrive: the drafts stay, as
   // the values that were written, until a list that actually arrives replaces them.
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -217,6 +220,7 @@ export function PluginCard({
   const installRefused = lastInstall !== null && !lastInstall.ok ? lastInstall : null;
   const installFailure = installNotice?.ok === false ? installNotice : null;
   const installFailed = installRefused !== null || installFailure !== null;
+  const retryable = installFailed || configProblems.length > 0;
   // The envelope is `ok` even when the tool failed (ADR-0106): only the tool's own outcome may claim an install finished.
   const installResult = verifyingInstall ? 'verifying' : installFailed ? null : plugin.ready && (plugin.install != null || lastInstall?.ok === true) ? 'installed' : installNotice === null ? null : reloadFailed ? 'recheckFailed' : 'notReady';
   const incomplete = reconciliation !== null && (reconciliation.unsupported.length > 0 || reconciliation.failed.length > 0);
@@ -225,8 +229,8 @@ export function PluginCard({
   useEffect(() => {
     if (!retryFocus.current || busy) return;
     retryFocus.current = false;
-    if (document.activeElement?.matches('body, [role="dialog"]')) (installFailed ? retryButton.current : readyStatus.current)?.focus();
-  }, [busy, installFailed]);
+    if (document.activeElement?.matches('body, [role="dialog"]')) (retryable ? retryButton.current : readyStatus.current)?.focus();
+  }, [busy, retryable]);
 
   async function toggle(next: boolean) {
     setToggleNote(null);
@@ -267,11 +271,14 @@ export function PluginCard({
     setAttempted(requirement);
     setInstallNotice(null);
     setOffPathDir(null);
+    setConfigProblems([]);
     actionRunning(`install-${requirement?.binary ?? 'plugin'}`, true);
     try {
       const result = requirement === undefined ? await installer.run() : await installer.run(requirement.binary);
       if (result.ok) {
         setInstallVersion(listVersion);
+        // Reported whatever the tool did: configuration follows enablement, not the tool result.
+        setConfigProblems([...(result.data.mcp?.problems ?? []), ...(result.data.instructions?.problems ?? [])]);
         const outcome = installationResult(result.data.installation, target, t('integrations.plugin.installResultUnknown'));
         const refreshedRequirements = result.data.plugin.requirements;
         const refreshed = refreshedRequirements.find((entry) => entry.binary === target.binary)
@@ -313,6 +320,11 @@ export function PluginCard({
     if (busy) return t('integrations.plugin.waitForSave');
     return null;
   }
+
+  // One retry for the whole install: beside the tool failure when there is one, else in the warning.
+  const retryControl = (
+    <Button ref={retryButton} variant="outline" size="sm" disabled={busy || installGate.withheld} onClick={() => { retryFocus.current = true; void install(attempted); }}>{t('integrations.list.tryAgain')}</Button>
+  );
 
   const switchNode = (
     <Switch
@@ -381,7 +393,10 @@ export function PluginCard({
   return (
     <Dialog open={open} onOpenChange={(next) => {
       if (!next && lockedReason !== null) return;
-      if (!next) setOffPathDir(null);
+      if (!next) {
+        setOffPathDir(null);
+        setConfigProblems([]);
+      }
       onOpenChange(plugin.name, next);
     }}>
       <DialogContent className="w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] gap-0 p-0 sm:max-w-3xl" data-plugin={plugin.name}>
@@ -402,6 +417,20 @@ export function PluginCard({
           </div>
         </DialogHeader>
         {notices}
+        {configProblems.length > 0 ? (
+          <Alert className="mx-5 mb-4 w-auto border-amber-500/60 text-amber-800 dark:text-amber-300">
+            <AlertTriangle />
+            <AlertDescription className="min-w-0 text-amber-800 dark:text-amber-300">
+              <p className="font-medium">{t('integrations.plugin.configProblem')}</p>
+              <ul className="max-h-40 w-full overflow-y-auto break-words">
+                {filesByReason(configProblems).map(([reason, files]) => (
+                  <li key={reason}><code className="break-all font-mono">{files.join(', ')}</code>: {reason}</li>
+                ))}
+              </ul>
+              {installFailed ? null : retryControl}
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {incomplete && reconciliation !== null ? (
           <Alert className="mx-5 mb-4 w-auto" variant="destructive" role="status">
             <AlertTriangle /><AlertTitle>{t('integrations.globalPlugins.partialTitle')}</AlertTitle>
@@ -491,7 +520,7 @@ export function PluginCard({
             {installFailure !== null ? (
               <p role="alert" className="text-sm text-destructive">{t('integrations.plugin.requirementInstallFailed', { binary: installFailure.binary, reason: installFailure.reason })}</p>
             ) : null}
-            <Button ref={retryButton} variant="outline" size="sm" disabled={busy || installGate.withheld} onClick={() => { retryFocus.current = true; void install(attempted); }}>{t('integrations.list.tryAgain')}</Button>
+            {retryControl}
           </div>
         ) : null}
         {installNotice?.ok === true ? (
@@ -650,6 +679,17 @@ export function PluginCard({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** One entry per CLI reason, so a lock that blocks every provider file is said once. */
+function filesByReason(problems: readonly PluginConfigProblem[]): readonly (readonly [string, readonly string[]])[] {
+  const grouped = new Map<string, string[]>();
+  for (const { file, error } of problems) {
+    const files = grouped.get(error) ?? [];
+    if (!files.includes(file)) files.push(file);
+    grouped.set(error, files);
+  }
+  return [...grouped];
 }
 
 type RequirementInstallResult =

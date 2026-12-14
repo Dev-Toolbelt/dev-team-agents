@@ -28,8 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   brought in an enabled plugin with no `devteam sync`, `devteam plugin install` left Claude Code,
   opencode and Codex without its MCP server and instruction block. It now writes them in every bound
   provider, and lists a file it cannot write in `problems` instead of failing, including one that is
-  not UTF-8. A failed tool install gives a readable reason instead of a Python error, and the
-  desktop app offers to run the same install again instead of reporting it as finished.
+  not UTF-8, which the desktop app now shows in the plugin dialog. A failed tool install gives a
+  readable reason instead of a Python error, and the desktop app offers to run the same install again
+  instead of reporting it as finished.
 
 - **The branded development bundle starts the app when launched with no path.** On macOS, starting `Dev Team Agents.app` from `node_modules` by the Dock, Finder, `open`, a relaunch or a notification click showed Electron's "To run a local app" window, because the bundle had no app to run. Branding now installs a small entry into the bundle that runs this checkout's app exactly like `electron .` (same profile and single-instance lock), and says to run `npm start` when `dist/` is not built. `electron .` and `npm start` are unchanged. Development only; packaged builds are not affected. Claude, OpenCode and Codex are unaffected (desktop app only).
 

@@ -738,9 +738,23 @@ export interface PluginView {
   readonly status: PluginStatus | null;
 }
 
+/** A provider configuration file the CLI could not finish; `error` is its own reason, shown as received. */
+export interface PluginConfigProblem {
+  readonly file: string;
+  readonly error: string;
+}
+
+export interface PluginConfigOutcome {
+  readonly problems: readonly PluginConfigProblem[];
+}
+
 export interface PluginInstallReport {
   readonly plugin: PluginView;
   readonly installation: ToolsReport;
+  /** MCP server configuration (ADR-0075). Absent from older cores and from `plugin global install`. */
+  readonly mcp?: PluginConfigOutcome;
+  /** `CLAUDE.md` / `AGENTS.md` instruction blocks (ADR-0083). Absent like `mcp`. */
+  readonly instructions?: PluginConfigOutcome;
 }
 
 /** `pickProjectPath`: dismissed, chosen (relative POSIX path), or refused with a reason. */

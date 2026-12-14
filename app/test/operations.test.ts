@@ -17,6 +17,7 @@ import { WORKFLOW_STORE_NEUTRAL_COMMANDS } from '../src/cli/workflowCommands.js'
 import {
   asUpdateCheck,
   asUpdateReport,
+  asPluginInstall,
   isNewerVersion,
   ALLOWED_COMMANDS,
   credentialsOpsProblem,
@@ -1453,6 +1454,38 @@ describe('asToolsReport (ADR-0060)', () => {
     expect(asToolsReport({})).toMatch(/tools/);
     expect(asToolsReport({ tools: [{ status: 'present' }] })).toMatch(/name/);
     expect(asToolsReport({ tools: [{ ...tool, status: 'weird' }] })).toMatch(/status/);
+  });
+});
+
+describe('asPluginInstall: the provider configuration blocks', () => {
+  const body = {
+    plugin: { name: 'codegraph', enabled: true, ready: true, configured: true, config_fields: [], actions: [] },
+    installation: { bin_dir: '/b', platform: 'darwin-arm64', skipped_all: null, on_path: true, tools: [] },
+  };
+
+  it('reads the problems of both blocks beside the installation', () => {
+    const report = asPluginInstall({
+      ...body,
+      mcp: { changes: [], problems: [{ file: '.mcp.json', error: 'held lock', provider: 'claude' }] },
+      instructions: { changes: [], retired: [], problems: [{ file: 'AGENTS.md', error: 'is not UTF-8', providers: ['codex', 'opencode'] }] },
+    });
+    expect(report).toMatchObject({
+      installation: { bin_dir: '/b' },
+      mcp: { problems: [{ file: '.mcp.json', error: 'held lock' }] },
+      instructions: { problems: [{ file: 'AGENTS.md', error: 'is not UTF-8' }] },
+    });
+  });
+
+  it('accepts a core that answers without the blocks', () => {
+    const report = asPluginInstall(body);
+    expect(report).toMatchObject({ installation: { bin_dir: '/b' } });
+    expect(report).not.toHaveProperty('mcp');
+    expect(report).not.toHaveProperty('instructions');
+  });
+
+  it('refuses a block that does not have the problems it promises', () => {
+    expect(asPluginInstall({ ...body, mcp: {} })).toMatch(/mcp.*problems/);
+    expect(asPluginInstall({ ...body, instructions: { problems: [{ file: 'CLAUDE.md' }] } })).toMatch(/instructions.*error/);
   });
 });
 
