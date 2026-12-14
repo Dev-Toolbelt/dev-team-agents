@@ -8,6 +8,7 @@ turn every case into "already present".
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -16,6 +17,7 @@ import shutil
 import subprocess
 import tarfile
 import unittest
+import urllib.error
 import zipfile
 from unittest import mock
 
@@ -130,6 +132,20 @@ class ToolsInstallTest(StoreTestCase):
         statuses = [e["status"] for e in tools.install()["tools"]]
         self.assertEqual(statuses, ["failed", "installed"])
 
+    def test_a_file_in_place_of_a_tool_folder_is_reported_without_python_jargon(self):
+        data = _tar("codegraph-1.0/bin/codegraph", b"cg-bin")
+        tool = self._offer(_binary_tool("codegraph", data, "tar.gz", kind="bundle"), data)
+        tool["assets"]["linux-x64"]["entry"] = "bin/codegraph"
+        self._pins(tool)
+        blocker = tools.tools_home() / "codegraph"
+        blocker.parent.mkdir(parents=True, exist_ok=True)
+        blocker.write_text("in the way")
+        reason = tools.install()["tools"][0]["reason"]
+        self.assertTrue(reason.startswith("cannot create a folder at "), reason)
+        self.assertIn("{}codegraph because a file is there; move or remove it".format(os.sep), reason)
+        for jargon in ("Error", "Errno", "Traceback", ".staging"):
+            self.assertNotIn(jargon, reason)
+
     def test_the_opt_out_installs_nothing(self):
         data = b"jq-bin"
         self._pins(self._offer(_binary_tool("jq", data, "raw"), data))
@@ -198,6 +214,46 @@ class ToolsInstallTest(StoreTestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"shadow")
         self.assertIsNone(tools.find_managed(tool))
+
+
+class FailureReasonTest(unittest.TestCase):
+    def reason(self, exc):
+        return tools._failure({"name": "t", "version": "1", "purpose": "p"}, exc)["reason"]
+
+    def test_an_os_error_names_the_path_and_the_cause(self):
+        self.assertEqual(self.reason(PermissionError(13, "Permission denied", "/x/tools")),
+                         "cannot read or write /x/tools: permission denied")
+        self.assertEqual(self.reason(OSError(18, "Cross-device link", "/a/from", None, "/b/to")),
+                         "cannot read or write /b/to: cross-device link")
+        self.assertEqual(self.reason(OSError("offline")), "offline")
+
+    def test_a_long_path_keeps_its_end(self):
+        path = "/start/" + "d" * 300 + "/tools/codegraph"
+        reason = self.reason(PermissionError(13, "Permission denied", path))
+        self.assertEqual(len(reason), tools.REASON_LIMIT)
+        self.assertTrue(reason.startswith("cannot read or write …"), reason)
+        self.assertTrue(reason.endswith("/tools/codegraph: permission denied"), reason)
+
+    def test_network_errors_read_as_a_download_failure(self):
+        offline = urllib.error.URLError(OSError(8, "nodename nor servname provided, or not known"))
+        self.assertEqual(self.reason(offline), "download failed: nodename nor servname provided, or not known")
+        missing = urllib.error.HTTPError("https://example.test/x", 404, "Not Found", {}, io.BytesIO())
+        self.addCleanup(missing.close)
+        self.assertEqual(self.reason(missing), "download failed: HTTP 404 Not Found")
+        self.assertEqual(self.reason(http.client.IncompleteRead(b"x")),
+                         "download failed: the connection ended before the file was complete")
+
+    def test_other_errors_give_the_message_alone(self):
+        self.assertEqual(self.reason(ValueError("refusing a non-HTTPS URL")), "refusing a non-HTTPS URL")
+        self.assertEqual(self.reason(RuntimeError()), "the install failed without an error message")
+        self.assertEqual(self.reason(subprocess.TimeoutExpired(["pip"], 300)), "timed out after 300 seconds")
+        long = self.reason(ValueError("/a/" + "b" * 300 + "/codegraph exists"))
+        self.assertEqual(len(long), tools.REASON_LIMIT)
+        self.assertTrue(long.endswith("/codegraph exists"), long)
+
+    def test_a_failed_command_still_reports_its_last_stderr_line(self):
+        exc = subprocess.CalledProcessError(1, ["pip"], stderr=b"noise\nERROR: no wheel\n")
+        self.assertEqual(self.reason(exc), "ERROR: no wheel")
 
 
 class ToolsCliTest(StoreTestCase):

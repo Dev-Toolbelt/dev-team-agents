@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -43,6 +44,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -63,6 +65,7 @@ PIP_TIMEOUT = 1800
 BREW_TIMEOUT = 1800
 LOCK_TIMEOUT = 2.0
 LOCK_STALE_AFTER = 3600.0
+REASON_LIMIT = 200
 
 PRESENT = "present"
 INSTALLED = "installed"
@@ -656,14 +659,65 @@ def _install_one(tool, done, managed_only=False):
     return _entry(tool, SKIPPED, reason="needs Python {}.{}+".format(*tool["python_min"]))
 
 
+def _clip(text, limit=REASON_LIMIT):
+    """``text`` within ``limit`` characters, cut in the middle: a path's end is the useful part."""
+    if len(text) <= limit:
+        return text
+    tail = (limit - 1) * 2 // 3
+    return text[:limit - 1 - tail] + "…" + text[-tail:]
+
+
+def _blocking_file(path):
+    """The file standing where ``path`` needs a folder, or ``None``."""
+    for candidate in (Path(path),) + tuple(Path(path).parents):
+        if os.path.lexists(str(candidate)):
+            return None if os.path.isdir(str(candidate)) else str(candidate)
+    return None
+
+
+def _os_reason(exc):
+    # A rename or a link carries two paths; the second is the one being written.
+    path = exc.filename2 if exc.filename2 is not None else exc.filename
+    cause = (exc.strerror or str(exc)).strip()
+    cause = cause[:1].lower() + cause[1:]
+    if not isinstance(path, (str, bytes, os.PathLike)):
+        return _clip(cause or "a file operation failed")
+    path = os.fsdecode(path)
+    template = "cannot read or write {}: " + (cause or "the operation failed")
+    if isinstance(exc, NotADirectoryError) or (isinstance(exc, FileExistsError) and exc.filename2 is None):
+        blocker = _blocking_file(path)
+        if blocker:
+            path, template = blocker, "cannot create a folder at {} because a file is there; move or remove it"
+    room = REASON_LIMIT - len(template.format(""))
+    if len(path) > room > 1:
+        path = "…" + path[1 - room:]
+    return _clip(template.format(path))
+
+
+def _reason(exc):
+    """One readable line for the person installing: no class name, errno or traceback."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return _clip("download failed: HTTP {} {}".format(exc.code, exc.reason))
+    if isinstance(exc, urllib.error.URLError):
+        return _clip("download failed: {}".format(getattr(exc.reason, "strerror", None) or exc.reason))
+    if isinstance(exc, http.client.IncompleteRead):
+        return "download failed: the connection ended before the file was complete"
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return "timed out after {:g} seconds".format(exc.timeout)
+    if isinstance(exc, OSError):
+        return _os_reason(exc)
+    message = " ".join(line.strip() for line in str(exc).splitlines() if line.strip())
+    return _clip(message or "the install failed without an error message")
+
+
 def _failure(tool, exc):
     if isinstance(exc, subprocess.CalledProcessError):
         detail = (exc.stderr or b"")
         detail = detail.decode("utf-8", "replace") if isinstance(detail, bytes) else detail
         lines = [line for line in detail.strip().splitlines() if line.strip()]
-        reason = lines[-1][:200] if lines else "exit {}".format(exc.returncode)
+        reason = lines[-1][:REASON_LIMIT] if lines else "exit {}".format(exc.returncode)
     else:
-        reason = "{}: {}".format(type(exc).__name__, exc)[:200]
+        reason = _reason(exc)
     return _entry(tool, FAILED, reason=reason)
 
 
@@ -704,7 +758,7 @@ def install(names=None, progress=None, managed_only=False):
                 Lock(tools_home() / ".install.lock", timeout=LOCK_TIMEOUT, stale_after=LOCK_STALE_AFTER)
             )
         except (ConflictError, OSError) as exc:
-            reason = "another tools install is running" if isinstance(exc, ConflictError) else str(exc)
+            reason = "another tools install is running" if isinstance(exc, ConflictError) else _reason(exc)
             payload["skipped_all"] = reason
             payload["tools"] = [_entry(tool, SKIPPED, reason=reason) for tool in selected]
             return payload
