@@ -5,6 +5,7 @@
 **Deciders:** dev-team-agents maintainers
 **Applies to:** `scripts/lib/devteam/plugin_mcp.py`, `plugins/_schema/plugin.schema.json`, `plugins/codegraph/**`
 **Amended by:** [ADR-0103](0103-global-plugins-use-machine-local-activation-and-reconcile-bound-projects.md) - MCP reconciliation includes globally enabled plugins for each bound project
+**Amended by:** [ADR-0107](0107-plugin-install-reconciles-provider-files-of-an-already-enabled-plugin-whatever.md) - `plugin install` of an already-enabled plugin is a reconcile point
 
 ## Context
 

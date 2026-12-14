@@ -12,6 +12,8 @@
 
 **Amended by:** [ADR-0106](0106-missing-plugin-requirements-install-through-pinned-tool-actions.md) - a declared requirement mapped to the pinned registry can be installed with `--requirement`
 
+**Amended by:** [ADR-0107](0107-plugin-install-reconciles-provider-files-of-an-already-enabled-plugin-whatever.md) - "configure" in § 2 means plugin settings; `plugin install` of an already-enabled plugin reconciles provider files, which follow enablement
+
 ## Context
 
 ADR-0019 makes a plugin manifest the source of the CLI and desktop app's generic plugin view, but

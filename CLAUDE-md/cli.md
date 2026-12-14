@@ -979,7 +979,7 @@ Behaviour worth knowing before calling it:
   one pinned tool. It never executes a command or `install_hint` from the manifest, uses an
   upstream global installer, enables the plugin, or writes plugin settings. When the plugin is
   already enabled, it also reconciles the MCP servers and instruction blocks of every enabled plugin
-  in each bound provider, as `sync` does, whatever the tool result, and reports them as `mcp` and
+  in each bound provider, as `sync` does, whatever the tool result (ADR-0107), and reports them as `mcp` and
   `instructions` (both empty for a disabled plugin). A file or step it cannot reconcile is listed in
   their `problems` and the command still succeeds; `devteam sync` finishes a step that could not
   run, while a file problem needs a hand fix first. The desktop app
