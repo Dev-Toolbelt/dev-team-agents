@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The branded development bundle starts the app when launched with no path.** On macOS, starting `Dev Team Agents.app` from `node_modules` by the Dock, Finder, `open`, a relaunch or a notification click showed Electron's "To run a local app" window, because the bundle had no app to run. Branding now installs a small entry into the bundle that runs this checkout's app exactly like `electron .` (same profile and single-instance lock), and says to run `npm start` when `dist/` is not built. `electron .` and `npm start` are unchanged. Development only; packaged builds are not affected. Claude, OpenCode and Codex are unaffected (desktop app only).
+
 - **Plugin details stay within the dialog width.** The padding-free details layout no longer
   inherits negative body margins, and long paths and reference links wrap. Local development
   instructions clarify that plugin availability follows the installed core, independently of

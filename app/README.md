@@ -44,6 +44,12 @@ script. A fresh `npm ci` restores the stock bundle and the next start brands it 
 script leaves a bundle alone while an app is running from it: if the Dock still shows
 "Electron" or the old icon, quit the app and start it again.
 
+The branded bundle also carries a small entry (`Contents/Resources/app/`) that makes a bare
+start, with no app path (the Dock, Finder, `open`, a macOS relaunch, a notification click),
+run this checkout's app exactly like `electron .`, instead of Electron's "To run a local app"
+window. It is specific to the checkout that branded it, and it asks you to run `npm start`
+when `dist/` has not been built yet.
+
 ## First-Run Wizard (ADR-0030)
 
 When the app opens for the first time, or when no projects are bound yet, it walks through the first-run setup:
