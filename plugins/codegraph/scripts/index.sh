@@ -15,10 +15,12 @@ if [ -z "$codegraph_bin" ]; then
   exit 1
 fi
 
+# Relative path: the shell is already in the root, and a Windows `codegraph.cmd` runs through
+# cmd.exe, which would re-interpret `&` or `^` in an absolute project path.
 # stdin closed: nothing here may wait on a prompt.
 if [ -d "$ROOT/.codegraph" ]; then
-  "$codegraph_bin" index --quiet "$ROOT" </dev/null
+  "$codegraph_bin" index --quiet . </dev/null
 else
-  "$codegraph_bin" init "$ROOT" </dev/null
+  "$codegraph_bin" init . </dev/null
 fi
 echo "CodeGraph index ready in .codegraph/"

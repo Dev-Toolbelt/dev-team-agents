@@ -251,7 +251,7 @@ class PluginHookTest(unittest.TestCase):
         r = self.run_script(PLUGIN / "scripts" / "index.sh", DEVTEAM_PROJECT_ROOT=str(self.root),
                             CODEGRAPH_TELEMETRY="1")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.calls.read_text().strip(), "init %s telemetry=0" % self.root)
+        self.assertEqual(self.calls.read_text().strip(), "init . telemetry=0")
         self.assertTrue((self.root / ".codegraph" / "codegraph.db").exists())
 
     def test_index_rebuilds_with_index_when_the_directory_exists(self):
@@ -262,7 +262,17 @@ class PluginHookTest(unittest.TestCase):
             PATH="{}:/usr/bin:/bin".format(self.bin),
         )
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.calls.read_text().strip(), "index --quiet %s telemetry=0" % self.root)
+        self.assertEqual(self.calls.read_text().strip(), "index --quiet . telemetry=0")
+
+    def test_index_builds_in_the_project_root_whatever_the_launch_directory(self):
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        env = self.env(DEVTEAM_PROJECT_ROOT=str(self.root))
+        r = subprocess.run(["bash", str(PLUGIN / "scripts" / "index.sh")], cwd=elsewhere,
+                           capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue((self.root / ".codegraph" / "codegraph.db").exists())
+        self.assertFalse((elsewhere / ".codegraph").exists())
 
     def test_index_fails_with_the_install_command_when_the_binary_is_missing(self):
         (self.bin / "codegraph").unlink()
@@ -288,7 +298,7 @@ class PluginHookTest(unittest.TestCase):
             PATH="{}:/usr/bin:/bin".format(self.bin),
         )
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.calls.read_text().strip(), "init %s telemetry=0" % self.root)
+        self.assertEqual(self.calls.read_text().strip(), "init . telemetry=0")
 
     # -- dispatchers against a throwaway core (M4, lows) ----------------------------------
 
@@ -443,9 +453,9 @@ class WindowsCodegraphLauncherTest(unittest.TestCase):
         self.assertEqual(second.returncode, 0, second.stderr)
         calls = self.calls.read_text(encoding="utf-8").splitlines()
         self.assertEqual(calls[0], "init")
-        self.assertEqual(Path(calls[1]).resolve(), self.root)
+        self.assertEqual(calls[1], ".")
         self.assertEqual(calls[3:5], ["index", "--quiet"])
-        self.assertEqual(Path(calls[5]).resolve(), self.root)
+        self.assertEqual(calls[5], ".")
 
 
 if __name__ == "__main__":
