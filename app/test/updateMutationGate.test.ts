@@ -10,7 +10,9 @@ const invocation: WorkflowInvocation = { workflow: 'static-site', path: '/projec
 const handlers = { onEvent: vi.fn(), onInvalid: vi.fn(), onEnd: vi.fn() };
 
 describe('updater mutation reservation at the execution boundary', () => {
-  it('drains an already executing CLI command and refuses a stale context before spawning', async () => {
+  // Windows launches a non-.exe through the Python shim in launch.ts, so the `.mjs`
+  // fixture cannot be used as the child here. The other cases need no real spawn.
+  it.skipIf(process.platform === 'win32')('drains an already executing CLI command and refuses a stale context before spawning', async () => {
     const gate = new MutationGate();
     let entered!: () => void;
     const enteredPromise = new Promise<void>((resolve) => { entered = resolve; });
