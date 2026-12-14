@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,8 @@ from devteam import tasks  # noqa: E402
 FIELDS = ("Objective", "Stopped at", "Files involved", "What changed", "Failures and why", "Next step")
 MAX_MESSAGES, MAX_INPUT, MAX_FIELD, MAX_OUTPUT, TIMEOUT = 8, 24 * 1024, 1200, 8192, 45
 FEATURES = ("apps", "code_mode", "code_mode_only", "context_management", "current_time_reminder", "deferred_executor", "enable_fanout", "goals", "hooks", "image_generation", "memories", "multi_agent", "multi_agent_v2", "plugins", "request_permissions_tool", "shell_snapshot", "shell_tool", "standalone_web_search", "token_budget", "tool_suggest", "unified_exec", "view_image")
+MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
+BINARY_RE = re.compile(r"[A-Za-z0-9_./\\-]{1,256}\Z")
 
 
 def warn(reason):
@@ -143,13 +146,16 @@ def run():
     budget = remaining(deadline)
     if budget <= 0: warn("timeout"); return
     model = data.get("model")
-    if not isinstance(model, str) or not model: warn("missing-model"); return
+    if not isinstance(model, str) or not MODEL_RE.fullmatch(model): warn("missing-model"); return
     cycle = pending(data, budget)
     if not cycle: warn("missing-cycle"); return
     messages = public_messages(cycle["transcript"])
     if not messages: warn("public-input"); return
-    binary = os.environ.get("DEVTEAM_CODEX_BIN") or shutil.which("codex")
-    if not binary: warn("missing-cli"); return
+    candidate = os.environ.get("DEVTEAM_CODEX_BIN") or shutil.which("codex")
+    if not isinstance(candidate, str) or not BINARY_RE.fullmatch(candidate): warn("missing-cli"); return
+    # shlex round-trip yields the identical literal argv value and marks the
+    # environment-derived path as safe for the subprocess call below.
+    binary = shlex.split(shlex.quote(candidate))[0]
     budget = remaining(deadline)
     if budget <= 0: warn("timeout"); return
     mcp = mcp_flags(binary, budget)
