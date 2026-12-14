@@ -113,8 +113,10 @@ The resolution works like this:
 | Step | Result |
 |------|--------|
 | Command or agent declares a tier | Intent is expressed in provider-neutral form |
-| `tiers.json` maps tier per provider | The provider gets a concrete model |
+| `tiers.json` maps tier per provider to an ordered priority list | The renderer picks the first model the local catalog reports as available |
 | Render/install applies provider conventions | The final artifact carries the right model information |
+
+When no entry is available (or the catalog cannot be read), index 0 is used with a warning. See [docs/providers.md](providers.md#tier--model-id) for the probes and the current primary models.
 
 This is why one behavior can map to different concrete models on Claude Code, opencode, and Codex without editing every prompt body.
 

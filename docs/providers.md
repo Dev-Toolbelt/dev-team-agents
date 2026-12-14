@@ -7,7 +7,7 @@ Supported providers:
 | Provider | CLI | Install script | Agent file form | Command invocation | Hook binding |
 | --- | --- | --- | --- | --- | --- |
 | **claude** | Claude Code | `scripts/install.sh` (existing) | `agents/*.md` symlinked to `.claude/agents/dev-team/` | `/devteam:<name>` (subdir-derived) | `.claude/settings.json` (existing) |
-| **opencode** | opencode TUI/CLI | `scripts/install-opencode.sh` | `.opencode/agents/<name>.md` (mode: subagent) | `/devteam:<name>` (inline in `.opencode/opencode.json` `command` object — NOT file-based, see note below) | `.opencode/plugins/dev-team-agents.ts` → `scripts/hooks/*.sh` |
+| **opencode** | opencode TUI/CLI | `scripts/install-opencode.sh` | `.opencode/agents/<name>.md` (`mode: all`; `orchestrator` is `mode: primary`) | `/devteam:<name>` (inline in `.opencode/opencode.json` `command` object — NOT file-based, see note below) | `.opencode/plugins/dev-team-agents.ts` → `scripts/hooks/*.sh` |
 | **codex** | OpenAI Codex CLI | `scripts/install-codex.sh` | `.codex/agents/<name>.toml` | `$devteam-<name>` | `.codex/hooks.json` → `scripts/hooks/*.sh` |
 
 The slash-command UX is preserved across providers where possible:
@@ -24,14 +24,24 @@ Codex does not preserve the `/devteam:<name>` slash namespace. The harness there
 
 ## Tier → model id
 
-Every agent and command declares one of four tiers. Each tier is resolved to a concrete model id per provider via `scripts/lib/tiers.json`.
+Every agent and command declares one of four tiers. Each tier maps to an **ordered model priority list** per provider in `scripts/lib/tiers.json`. The table below shows index 0 (the primary model); the full fallback chain lives in the file.
 
-| tier | role | claude | opencode | codex |
+| tier | role | claude (primary) | opencode (primary) | codex (primary) |
 | --- | --- | --- | --- | --- |
-| `reasoning` | architecture, planning, big refactors | `opus` (effort: none — banner shows `session-default`) | `opencode-go/qwen3.7-plus` (effort: high) | `openai/gpt-5.6-sol` (effort: high) |
-| `backend-exec` | backend implementation, review, database, devops, qa, mobile, backend tests | `sonnet` (effort: none — banner shows `session-default`) | `opencode-go/kimi-k2.7-code` (effort: default) | `openai/gpt-5.6-terra` (effort: medium) |
-| `frontend` | frontend implementation, review, design, frontend tests | `sonnet` (effort: none — banner shows `session-default`) | `opencode-go/kimi-k2.6` (effort: default) | `openai/gpt-5.6-terra` (effort: medium) |
-| `repetitive` | docs, changelogs, release notes, high-volume low-judgment | `haiku` (effort: low) | `opencode-go/kimi-k2.5` (effort: low) | `openai/gpt-5.6-luna` (effort: low) |
+| `reasoning` | architecture, planning, big refactors (Plan Mode) | `opus` (effort: none — banner shows `session-default`) | `opencode/deepseek-v4.1-flash-free` (effort: high) | `openai/gpt-6.2-sol` (effort: high) |
+| `backend-exec` | backend implementation, review, database, devops, qa, mobile, backend tests (Build Mode) | `sonnet` (effort: none — banner shows `session-default`) | `opencode/hy4-flash-free` (effort: default) | `openai/gpt-6.3-astra` (effort: medium) |
+| `frontend` | frontend implementation, review, design, frontend tests (Build Mode) | `sonnet` (effort: none — banner shows `session-default`) | `opencode/hy4-flash-free` (effort: default) | `openai/gpt-6.3-astra` (effort: medium) |
+| `repetitive` | docs, changelogs, release notes, high-volume low-judgment | `haiku` (effort: low) | `opencode/hy4-flash-free` (effort: low) | `openai/gpt-6-luna` (effort: low) |
+
+`resolve_model()` walks the list and picks the **first model the provider's local catalog reports as available**. A single string stays valid and means a one-item list.
+
+| provider | Availability probe | Note |
+| --- | --- | --- |
+| `opencode` | `opencode models` | Compares full ids (`provider/model`). |
+| `codex` | `codex debug models` | Compares `models[].slug`; the `openai/` prefix is stripped. |
+| `claude` | known aliases only | No local catalog exists; `opus`, `sonnet` and `haiku` are treated as available. |
+
+"Available" means *listed by the provider's local catalog*, not authenticated or within quota. When the probe fails or no entry matches, the renderer uses index 0 and emits a warning (fail-open), so an offline or partially configured machine still installs. `DEVTEAM_MODEL_AVAILABILITY=off` disables probing. Runtime fallback on a failed request remains the provider's own concern (on opencode, `opencode-runtime-fallback`). Re-running install/sync re-evaluates the lists; the chosen id is written into the rendered agent and command artifacts.
 
 Claude Code **does** support a per-subagent `effort:` key (`low` … `max`) — an earlier revision of this document claimed it had no effort concept, which was wrong. It is applied sparingly, because the key overrides the session's effort level and setting it everywhere would silently undo a user who lowered effort deliberately.
 
@@ -50,7 +60,7 @@ The per-agent level exists because effort tracks how much a role needs to *reaso
 
 The `claude` column holds **aliases**, not pinned model ids: Claude Code resolves `opus` / `sonnet` / `haiku` to the current model of that family, so the column does not go stale when a new model ships. It previously held pinned ids (`claude-opus-4-7`, `claude-sonnet-4-6`) and had drifted a generation behind. As of 2026-11-03 the aliases resolve to Claude Opus 5.5 ($4/$20 per MTok), Claude Sonnet 5.5 ($2/$10) and Claude Haiku 5.5 ($0.10/$0.50 up to 100K-token prompts), all with a 1M context window (Claude Haiku 4.5, the previous haiku, had 200K).
 
-**`tier:` is the single source of truth.** `scripts/lib/tiers.json` maps it to a model per provider. Agents also carry a `model:` frontmatter key, but it is a *checked mirror* of `tiers.json[<tier>].claude`, not an independent value — see the claude row below for why it has to exist. To change a model, edit `tiers.json` and update the mirror; `helpers/agent-lint.sh` fails on any divergence between the three copies (`tiers.json`, `model:`, run-banner row).
+**`tier:` is the single source of truth.** `scripts/lib/tiers.json` maps it to a model priority list per provider. Agents also carry a `model:` frontmatter key, but it is a *checked mirror* of `tiers.json[<tier>].claude[0]` (index 0), not an independent value — see the claude row below for why it has to exist. To change a model, edit `tiers.json` and update the mirror; `helpers/agent-lint.sh` fails on any divergence between the three copies (`tiers.json[].claude[0]`, `model:`, run-banner row).
 
 How the resolved id reaches the CLI differs by provider:
 
@@ -430,17 +440,17 @@ opencode/kimi-k2.7-code          → Kimi K2.7 Code
 
 ### Tier → Model Mapping in This Framework
 
-`scripts/lib/tiers.json` is the canonical source. Current mapping (using `opencode-go` models):
+`scripts/lib/tiers.json` is the canonical source. Index 0 of each ordered priority list (the primary model) is:
 
-| Tier | opencode-go (default, from `tiers.json`) | opencode-zen (premium alternative) |
-|------|----------------------|----------------------|
-| `reasoning` | `opencode-go/qwen3.7-plus` | `opencode/claude-opus-4-7` |
-| `backend-exec` | `opencode-go/kimi-k2.7-code` | `opencode/gpt-5.6-terra` |
-| `frontend` | `opencode-go/kimi-k2.6` | `opencode/gpt-5.6-terra` |
-| `repetitive` | `opencode-go/kimi-k2.5` | `opencode/gpt-5.6-luna` |
+| Tier | opencode | codex | claude |
+|------|----------------------|----------------------|----------------------|
+| `reasoning` | `opencode/deepseek-v4.1-flash-free` | `openai/gpt-6.2-sol` | `opus` |
+| `backend-exec` | `opencode/hy4-flash-free` | `openai/gpt-6.3-astra` | `sonnet` |
+| `frontend` | `opencode/hy4-flash-free` | `openai/gpt-6.3-astra` | `sonnet` |
+| `repetitive` | `opencode/hy4-flash-free` | `openai/gpt-6-luna` | `haiku` |
 
-Only the first column is read by the renderer. The premium column is a suggested
-substitution — changing it here changes nothing; edit `tiers.json` to change what ships.
+The renderer picks the first available entry from the full list in `tiers.json` — see
+[§ Tier → model id](#tier--model-id). Changing a table here changes nothing; edit `tiers.json`.
 
 ### All opencode-go Models (alphabetical)
 

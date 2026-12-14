@@ -51,12 +51,14 @@ bash <(curl -sSL https://raw.githubusercontent.com/Dev-Toolbelt/dev-team-agents/
 
 ## Model tier → id map
 
-| tier | opencode model id | effort |
-|------|------------------|--------|
-| reasoning | `opencode-go/glm-5.2` | (not configurable in opencode) |
-| backend-exec | `opencode-go/deepseek-v4-flash` | — |
-| frontend | `opencode-go/kimi-k2.6` | — |
-| repetitive | `opencode-go/minimax-m3` | — |
+Each tier has an ordered priority list in `scripts/lib/tiers.json`; the renderer writes the first model the local `opencode models` catalog reports as available. The table shows index 0 (the primary).
 
-> Effort is not currently settable per-agent in opencode. The tier map above is the design target; actual runtime behaviour depends on the provider's model default.
+| tier | opencode model id (primary) | effort |
+|------|------------------------------|--------|
+| reasoning | `opencode/deepseek-v4.1-flash-free` | `high` |
+| backend-exec | `opencode/hy4-flash-free` | `default` |
+| frontend | `opencode/hy4-flash-free` | `default` |
+| repetitive | `opencode/hy4-flash-free` | `low` |
+
+> If the catalog cannot be read or no listed model is available, the primary is used with a warning. Set `DEVTEAM_MODEL_AVAILABILITY=off` to skip probing. Re-run the install to re-evaluate the list.
 > Full reference: [docs/providers.md](../docs/providers.md)

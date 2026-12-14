@@ -101,11 +101,13 @@ If the project already has `.dev-team-agents/`, re-running the bundled installer
 
 ## Model tier → id map
 
-| tier | Codex model id | reasoning effort |
-|------|----------------|------------------|
-| reasoning | `openai/gpt-5.6-sol` | `high` |
-| backend-exec | `openai/gpt-5.6-terra` | `medium` |
-| frontend | `openai/gpt-5.6-terra` | `medium` |
-| repetitive | `openai/gpt-5.6-luna` | `low` |
+Each tier has an ordered priority list in `scripts/lib/tiers.json`; the renderer writes the first model the local `codex debug models` catalog reports as available.
 
-> Full reference: [docs/providers.md](../docs/providers.md)
+| tier | Codex model id (primary) | reasoning effort |
+|------|------------------------------|-----------------|
+| reasoning | `openai/gpt-6.2-sol` | `high` |
+| backend-exec | `openai/gpt-6.3-astra` | `medium` |
+| frontend | `openai/gpt-6.3-astra` | `medium` |
+| repetitive | `openai/gpt-6-luna` | `low` |
+
+> If the catalog cannot be read or no listed model is available, the primary is used with a warning. Full reference: [docs/providers.md](../docs/providers.md)

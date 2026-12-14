@@ -134,6 +134,8 @@ Run the command from your **project root**. The Claude installer asks for your p
 
 > Full model-tier map, known limitations, and adding a new provider: [docs/providers.md](docs/providers.md)
 
+Each tier carries an ordered model priority list, resolved to the first model your provider reports as available on this machine (with fail-open to the primary entry when nothing matches).
+
 After Claude install, start the setup flow by typing:
 
 ```

@@ -137,6 +137,8 @@ Execute o comando a partir da **raiz do seu projeto**. O instalador Claude pergu
 
 > Mapa tier → modelo completo, limitações conhecidas e como adicionar um novo provider: [docs/providers.md](docs/providers.md)
 
+Cada tier agora tem uma lista ordenada de prioridade de modelos, resolvida para o primeiro modelo que o provider indica como disponível nesta máquina (com fallback para a entrada primária quando nada corresponde).
+
 Após instalar o Claude, inicie o fluxo de setup:
 
 ```
