@@ -387,7 +387,7 @@ describe('project mode', () => {
     expect(unset).toHaveBeenCalledWith('github', 'repository', 'proj-1');
   });
 
-  it('prepares a declared GitHub repository on its initial save, keeps the view unchanged until success, and then permits sync again', async () => {
+  it('[spec:github-project-sync#S14] prepares a declared GitHub repository on its initial save, keeps the view unchanged until success, and then permits sync again', async () => {
     let release: (result: OperationResult<IntegrationPrepareReport>) => void = () => undefined;
     const preparing = vi.fn(() => new Promise<OperationResult<IntegrationPrepareReport>>((resolve) => { release = resolve; }));
     const preparable = view({ fields: FIELDS.map((field) => field.key === 'repository' ? { ...field, resource: null, prepare: true } : field), project: {} });
@@ -397,13 +397,14 @@ describe('project mode', () => {
     expect(preparing).toHaveBeenCalledWith('github', 'repository', 'acme/app', 'proj-1');
     expect(screen.getByRole('button', { name: 'Preparing…' })).toBeDisabled();
     expect(screen.queryByText('Repository synchronized and ready to use.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sync repository' })).not.toBeInTheDocument();
     release(ok({ integration: view({ fields: preparable.fields, project: { repository: 'acme/app' } }), preparation: { repository: 'acme/app', default_branch: 'main', active_branch: 'main', phases: [] } }));
     expect(await screen.findByText('Repository synchronized and ready to use.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Sync repository' }));
     expect(preparing).toHaveBeenCalledTimes(2);
   });
 
-  it('withholds legacy GitHub repository descriptors that do not declare preparation capability', async () => {
+  it('[spec:github-project-sync#S15] withholds legacy GitHub repository descriptors that do not declare preparation capability', async () => {
     const legacy = view({ fields: FIELDS.map((field) => field.key === 'repository' ? Object.fromEntries(Object.entries(field).filter(([key]) => key !== 'prepare')) as IntegrationField : field) });
     await openProject({}, legacy);
     expect(screen.getByRole('button', { name: 'Sync repository' })).toBeDisabled();
@@ -434,10 +435,49 @@ describe('project mode', () => {
     expect(screen.getByRole('button', { name: 'Sync repository' })).toBeDisabled();
   });
 
-  it('withholds synchronization when an older CLI does not advertise the command', async () => {
+  it('[spec:github-project-sync#S15] withholds synchronization when an older CLI does not advertise the command', async () => {
     const preparable = view({ fields: FIELDS.map((field) => field.key === 'repository' ? { ...field, prepare: true } : field) });
     await openProject({}, preparable, withheldEnv('integration prepare'));
     expect(screen.getByRole('button', { name: 'Sync repository' })).toBeDisabled();
+  });
+
+  it('[spec:github-project-sync#S14] shows an actionable conflict when the initial save cannot prepare, and never shows the persisted integration view', async () => {
+    const conflict = fail('Repository already has uncommitted changes. Resolve the conflict and retry.', { kind: 'conflict', reason: 'dirty_worktree', details: { paths: ['README.md'] } });
+    const preparing = vi.fn(() => Promise.resolve(conflict));
+    const preparable = view({ fields: FIELDS.map((field) => field.key === 'repository' ? { ...field, resource: null, prepare: true } : field), project: {} });
+    const { user } = await openProject({ integrationPrepare: preparing }, preparable);
+    await user.type(screen.getByLabelText('Repository'), 'acme/app');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(preparing).toHaveBeenCalledWith('github', 'repository', 'acme/app', 'proj-1');
+    expect(await screen.findByText(/Resolve the conflict and retry/)).toBeInTheDocument();
+    expect(screen.getByText('Commit, stash, or discard the local changes, then try again.')).toBeInTheDocument();
+    expect(screen.getByText('README.md')).toBeInTheDocument();
+    expect(screen.queryByText('Repository synchronized and ready to use.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sync repository' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Repository')).toHaveValue('acme/app');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+
+  it('[spec:github-project-sync#S15] withholds the preparing save with its capability explanation when the CLI does not advertise preparation', async () => {
+    const preparable = view({ fields: FIELDS.map((field) => field.key === 'repository' ? { ...field, resource: null, prepare: true } : field), project: {} });
+    const prepare = vi.fn();
+    const { user } = await openProject({ integrationPrepare: prepare }, preparable, withheldEnv('integration prepare'));
+    await user.type(screen.getByLabelText('Repository'), 'acme/app');
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    await user.hover(save.parentElement as HTMLElement);
+    expect(await screen.findAllByText('Withheld: CLI too old')).not.toHaveLength(0);
+    expect(prepare).not.toHaveBeenCalled();
+  });
+
+  it('[spec:github-project-sync#S15] withholds the save of a legacy repository descriptor with its update explanation', async () => {
+    const legacy = view({ fields: FIELDS.map((field) => field.key === 'repository' ? Object.fromEntries(Object.entries({ ...field, resource: null }).filter(([key]) => key !== 'prepare')) as unknown as IntegrationField : field), project: {} });
+    const { user } = await openProject({}, legacy);
+    await user.type(screen.getByLabelText('Repository'), 'acme/app');
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    await user.hover(save.parentElement as HTMLElement);
+    expect(await screen.findAllByText(/Update dev-team-agents before saving this repository/)).not.toHaveLength(0);
   });
 
   it('says why the committed binding reads as empty when it cannot be parsed', async () => {
