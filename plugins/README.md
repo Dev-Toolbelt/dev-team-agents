@@ -49,8 +49,9 @@ to the pinned tool registry can also be repaired with `devteam plugin install <n
 <binary>`. The desktop app uses this typed operation and never executes an `install_hint`. A tool
 report with `failed`, `skipped`, or `missing` remains a failure and can be retried. Installing one
 requirement does not imply that every requirement is ready. Installation is separate from enabling
-and configuring a plugin. A plugin must not put an installer command, package-manager expression,
-or arbitrary URL in its manifest.
+and configuring a plugin: it writes no plugin settings, but for a plugin already enabled it
+reconciles the provider MCP and instruction files. A plugin must not put an installer command,
+package-manager expression, or arbitrary URL in its manifest.
 
 The current catalog groups RTK and Context Mode under **Token efficiency** and CodeGraph under
 **Code intelligence**. RTK and Context Mode are global plugins with machine-local activation:
