@@ -349,6 +349,109 @@ describe('the plugin catalog', () => {
     expect(within(card()).queryByRole('button', { name: 'Install codegraph' })).not.toBeInTheDocument();
   });
 
+  const PATH_HINT = 'Add /tools/bin to your PATH to use them.';
+  const offPath = (report: ToolsReport): ToolsReport => ({ ...report, on_path: false });
+
+  /** Installs the missing `codegraph` requirement and waits for the re-read list to show it found. */
+  async function installRequirement(report: ToolsReport) {
+    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: requirementInstalled, installation: report })));
+    const projectPlugins = vi.fn()
+      .mockResolvedValueOnce(ok(pluginList([requirementInstallable])))
+      .mockResolvedValue(ok(pluginList([requirementInstalled])));
+    const opened = await openPlugins({ projectPlugins, installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await opened.user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    await waitFor(() => expect(within(card()).queryByRole('button', { name: 'Install codegraph' })).not.toBeInTheDocument());
+    await hasStatus('Installation verified.');
+    return opened;
+  }
+
+  it.each(['installed', 'present'] as const)(
+    'keeps the PATH notice after the list reload when a %s requirement is off PATH',
+    async (status) => {
+      await installRequirement(offPath(installation(status)));
+      expect(within(card()).getByText(PATH_HINT).closest('[role="status"]')).not.toBeNull();
+      expect(within(card()).queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ['the bin directory is on PATH', { on_path: true }],
+    ['PATH was not checked', { on_path: null }],
+    ['there is no bin directory', { on_path: false, bin_dir: null }],
+  ] as const)('adds no PATH notice when %s', async (_case, overrides) => {
+    await installRequirement({ ...installation('installed'), ...overrides });
+    await hasStatus('codegraph is ready.');
+    expect(within(card()).queryByText(/to your PATH/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['the tool failed', { ...installation('failed', 'download failed'), on_path: false }],
+    ['the tool was skipped', { ...installation('skipped', 'unsupported platform'), on_path: false }],
+    ['every install was skipped', { ...installation('installed'), on_path: false, skipped_all: 'DEVTEAM_SKIP_TOOLS=1' }],
+  ] as const)('adds no PATH notice when %s', async (_case, report) => {
+    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: requirementInstallable, installation: report })));
+    const { user } = await openPlugins({ projectPlugins: vi.fn(() => Promise.resolve(ok(pluginList([requirementInstallable])))), installPlugin });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    await hasAlert('Could not install codegraph');
+    expect(within(card()).queryByText(/to your PATH/)).not.toBeInTheDocument();
+  });
+
+  it('shows the PATH notice after a plugin-level install', async () => {
+    const ready = pluginView({ ...installable, ready: true, requirements: [{ binary: 'indexer', found: true, install_hint: null }] });
+    const installPlugin = vi.fn(() => Promise.resolve(ok({ plugin: ready, installation: offPath(pluginInstallation('installed')) })));
+    const { bridge, user } = await openPlugins({
+      projectPlugins: vi.fn()
+        .mockResolvedValueOnce(ok(pluginList([installable])))
+        .mockResolvedValue(ok(pluginList([ready]))),
+      installPlugin,
+    });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install Indexer' }));
+    await waitFor(() => expect(bridge.projectPlugins).toHaveBeenCalledTimes(2));
+    await hasStatus('Installation verified.');
+    await hasStatus(PATH_HINT);
+  });
+
+  it('drops the PATH notice when the dialog is closed', async () => {
+    const { user } = await installRequirement(offPath(installation('installed')));
+    await user.click(within(card()).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await expand();
+    expect(within(card()).queryByText(PATH_HINT)).not.toBeInTheDocument();
+  });
+
+  it('drops the PATH notice when another install starts', async () => {
+    const pending = deferred<OperationResult<PluginInstallReport>>();
+    const missing = pluginView({
+      ...requirementInstallable,
+      requirements: [
+        ...requirementInstallable.requirements,
+        { binary: 'rg', found: false, install_hint: 'devteam tools install ripgrep', managed_tool: 'ripgrep' },
+      ],
+    });
+    const afterFirst = pluginView({ ...missing, requirements: [requirementInstalled.requirements[0]!, missing.requirements[1]!] });
+    const installPlugin = vi.fn()
+      .mockResolvedValueOnce(ok({ plugin: afterFirst, installation: offPath(installation('installed')) }))
+      .mockReturnValueOnce(pending.promise);
+    const { user } = await openPlugins({
+      projectPlugins: vi.fn().mockResolvedValueOnce(ok(pluginList([missing]))).mockResolvedValue(ok(pluginList([afterFirst]))),
+      installPlugin,
+    });
+    await screen.findByRole('heading', { name: 'Indexer' });
+    await expand();
+    await user.click(within(card()).getByRole('button', { name: 'Install codegraph' }));
+    await hasStatus(PATH_HINT);
+    await waitFor(() => expect(within(card()).getByRole('button', { name: 'Install rg' })).toBeEnabled());
+    await user.click(within(card()).getByRole('button', { name: 'Install rg' }));
+    await waitFor(() => expect(within(card()).queryByText(PATH_HINT)).not.toBeInTheDocument());
+    expect(installPlugin).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps an inner failed installation actionable and refreshes before retrying', async () => {
     const installPlugin = vi.fn()
       .mockResolvedValueOnce(ok({ plugin: requirementInstallable, installation: installation('failed', 'download failed') }))

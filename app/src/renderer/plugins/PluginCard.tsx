@@ -17,6 +17,7 @@ import type {
   ProjectRecord,
 } from '../../shared/api.js';
 import { createTranslator, type Translate } from '../../shared/i18n/index.js';
+import { offPathBinDir } from '../../shared/toolsSummary.js';
 import { Slot } from '../git/Slot.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
@@ -95,6 +96,8 @@ export function PluginCard({
   const [saved, setSaved] = useState<PluginConfigUpdateReport | null>(null);
   const [toggleNote, setToggleNote] = useState<'seeded' | 'on' | 'off' | null>(null);
   const [installNotice, setInstallNotice] = useState<RequirementInstallResult | null>(null);
+  // Outlives the reload that finds the binary: the list cannot say whether the agent will find it.
+  const [offPathDir, setOffPathDir] = useState<string | null>(null);
   // The write landed but the list that would confirm it did not arrive: the drafts stay, as
   // the values that were written, until a list that actually arrives replaces them.
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -247,6 +250,7 @@ export function PluginCard({
         ?? { binary: installSpec.tool, found: false, install_hint: null, managed_tool: installSpec.tool };
     }
     setInstallNotice(null);
+    setOffPathDir(null);
     actionRunning(`install-${requirement?.binary ?? 'plugin'}`, true);
     try {
       const result = requirement === undefined ? await installer.run() : await installer.run(requirement.binary);
@@ -256,11 +260,14 @@ export function PluginCard({
         const refreshedRequirements = result.data.plugin.requirements;
         const refreshed = refreshedRequirements.find((entry) => entry.binary === target.binary)
           ?? (target.managed_tool != null ? refreshedRequirements.find((entry) => entry.managed_tool === target.managed_tool) : undefined);
+        const succeeded = outcome.ok && refreshed?.found === true;
         setInstallNotice(
-          outcome.ok && refreshed?.found === true
+          succeeded
             ? outcome
             : { ok: false, binary: target.binary, reason: outcome.ok ? t('integrations.plugin.installResultStillMissing') : outcome.reason },
         );
+        // Plugin installs are managed-only, so `present` is also the copy in the bin directory.
+        setOffPathDir(succeeded ? offPathBinDir(result.data.installation) : null);
       }
       onChanged();
     } finally {
@@ -356,7 +363,11 @@ export function PluginCard({
   );
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (next || lockedReason === null) onOpenChange(plugin.name, next); }}>
+    <Dialog open={open} onOpenChange={(next) => {
+      if (!next && lockedReason !== null) return;
+      if (!next) setOffPathDir(null);
+      onOpenChange(plugin.name, next);
+    }}>
       <DialogContent className="w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] gap-0 p-0 sm:max-w-3xl" data-plugin={plugin.name}>
         <DialogHeader className="border-b px-5 py-4 pr-12">
           <div className="flex items-start justify-between gap-4">
@@ -465,6 +476,13 @@ export function PluginCard({
           ) : (
             <p role="alert" className="text-sm text-destructive">{t('integrations.plugin.requirementInstallFailed', { binary: installNotice.binary, reason: installNotice.reason })}</p>
           )
+        ) : null}
+
+        {offPathDir !== null ? (
+          <div role="status" className="flex items-center gap-2 rounded-md border border-amber-500/60 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
+            <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{t('shell.tools.addToPath', { dir: offPathDir })}</span>
+          </div>
         ) : null}
 
         {plugin.status !== null ? (

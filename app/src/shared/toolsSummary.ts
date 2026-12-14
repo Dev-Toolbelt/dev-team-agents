@@ -19,6 +19,11 @@ function names(tools: readonly ToolRecord[]): string {
   return tools.map((tool) => tool.name).join(', ');
 }
 
+/** The bin directory the user still has to add to PATH, or `null` when it is there or unknown. */
+export function offPathBinDir(report: ToolsReport): string | null {
+  return report.on_path === false ? report.bin_dir : null;
+}
+
 export function summarizeTools(report: ToolsReport, t: Translate = createTranslator('en')): ToolsOutcome {
   const installed = report.tools.filter((tool) => tool.status === 'installed');
   const failed = report.tools.filter((tool) => tool.status === 'failed');
@@ -36,7 +41,8 @@ export function summarizeTools(report: ToolsReport, t: Translate = createTransla
     return { kind: 'problem', title, detail: lines.join('\n') };
   }
   if (installed.length > 0) {
-    const onPath = report.on_path === false && report.bin_dir !== null ? ` ${t('shell.tools.addToPath', { dir: report.bin_dir })}` : '';
+    const dir = offPathBinDir(report);
+    const onPath = dir === null ? '' : ` ${t('shell.tools.addToPath', { dir })}`;
     return { kind: 'installed', title: `${t('shell.tools.installed', { names: names(installed) })}${onPath}` };
   }
   return { kind: 'quiet' };

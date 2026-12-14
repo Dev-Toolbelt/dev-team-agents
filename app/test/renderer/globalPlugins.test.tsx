@@ -32,6 +32,32 @@ it('keeps checking visible after install until the refreshed global catalog arri
   expect(list).toHaveBeenCalledTimes(2);
 });
 
+it('keeps the PATH notice after a global install outside PATH', async () => {
+  const missing = { ...plugin, requirements: [{ binary: 'rtk', found: false, install_hint: null, managed_tool: 'rtk' }] };
+  const ready = { ...missing, ready: true, requirements: [{ binary: 'rtk', found: true, install_hint: null, managed_tool: 'rtk' }] };
+  const list = vi.fn()
+    .mockResolvedValueOnce(ok({ ...listing(), plugins: [missing] }))
+    .mockResolvedValue(ok({ ...listing(true), plugins: [ready] }));
+  const installer = vi.fn().mockResolvedValue(ok({
+    plugin: ready,
+    installation: {
+      bin_dir: '/home/u/.local/bin',
+      platform: 'linux-x86_64',
+      skipped_all: null,
+      on_path: false,
+      tools: [{ name: 'rtk', version: '1.0.0', purpose: 'Output filter', status: 'installed', method: 'download', path: null, reason: null }],
+    },
+  }));
+  installBridge(fakeBridge({ globalPlugins: list, installGlobalPlugin: installer }));
+  render(<GlobalPlugins environment={environment()} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'View details for RTK' }));
+  await user.click(screen.getByRole('button', { name: 'Install RTK' }));
+  await waitFor(() => expect(within(screen.getByRole('dialog')).getAllByRole('status').some((node) => node.textContent === 'Installation verified.')).toBe(true));
+  expect(screen.getByText('Add /home/u/.local/bin to your PATH to use them.')).toBeInTheDocument();
+  expect(list).toHaveBeenCalledTimes(2);
+});
+
 it('shows failed verification and retries the read without installing again', async () => {
   const list = vi.fn().mockResolvedValueOnce(ok(listing())).mockResolvedValueOnce(fail('read failed')).mockResolvedValueOnce(ok(listing(true)));
   const installer = vi.fn().mockResolvedValue(ok({ plugin, installation: {} }));
