@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [2.56.0] - 2026-12-15
+
 ### Added
 
 - **Global plugin catalog.** A top-level Plugins tab next to Integrations manages RTK and
@@ -21,6 +25,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   channels, signed Ed25519 CLI manifests, and automatic restart after the safe handoff. Custom CLI
   paths and unsigned, development, or missing-key builds fail closed. The App version is `0.11.0`;
   a real production signed-release run remains a release prerequisite.
+
+- **Saving a GitHub repository integration prepares the project's local Git state.** Selecting an existing GitHub repository in the desktop app initializes Git for a project that has none, points `origin` at the selection and, when the remote has commits, fetches every branch and checks out its default branch with upstream tracking. Local files that do not overlap the remote stay untouched, a path that exists on both sides with different content is refused, and nothing is committed or pushed.
+
+- **Local Git preparation before binding a GitHub repository.** `devteam integration prepare` sets up the local Git state a GitHub project needs before its binding is saved. It needs only read access to the existing repository. It never creates a GitHub repository, commits, pushes, rebases, or replaces an existing `origin`, and a retry is safe. See ADR-0102.
+
+- **Auto Pilot readiness settings.** Settings has an Auto Pilot section with a switch that keeps the computer awake on macOS and Windows while the app is open, leaving display sleep available. The request is released when the switch is turned off or the app exits. Tabs for Codex, Claude Code and OpenCode give provider-specific setup guidance with copyable commands, in English and Portuguese. A closed lid, forced hibernation, restart or a critical battery level are not prevented.
+
+- **Structured checkpoints on compaction.** Each interactive compaction records a six-field session checkpoint (`Objective`, `Stopped at`, `Files involved`, `What changed`, `Failures and why`, `Next step`). The next context load uses the newest complete checkpoint from the current branch. An invalid block is recorded as incomplete. See ADR-0099. Every provider.
+
+- **Ordered model priority with availability fallback.** A model tier can list several models in priority order. The first available model is used, and resolution falls back to the next one when a model is unavailable. Resolution fails open when availability cannot be determined. See ADR-0105. Every provider.
+
+- **Plugin requirements install from pinned tools.** `devteam plugin install <name> --requirement <binary>` installs a plugin's declared requirement from the pinned tool set. The desktop app offers installation and retry for missing plugin tools. See ADR-0106.
 
 ### Fixed
 
@@ -40,6 +56,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the app build and CLI checkout. App version: `0.11.1`.
 
 - **A screenshot of another site no longer counts as the approved layout preview.** The Layout Preview Gate was skipped when the user gave inspiration images of other products as the target structure. Only a visual made for this screen of this project (an approved layout direction, prototype, design-tool export or earlier preview) skips it; other products' images now feed the preview. `/devteam:relayout` now asks the gate after its plan is approved, so the user sees the references translated into the project's design system before any code (ADR-0096 amendment). Every provider.
+
+- **A plugin tool installed outside PATH shows a warning.** The plugin dialog reported a plugin as ready even when its managed bin directory was not on `PATH`, so CodeGraph's MCP server could fail inside the agent session. The dialog now shows the same PATH notice as the Tools screen.
+
+- **CodeGraph indexes on Windows from any working directory.** The Windows `codegraph.cmd` launcher is resolved for indexing. The launcher receives a relative path to the project root, so a project path containing `&` or `^` is no longer read by `cmd.exe`. A test proves the index is built in the project root whatever directory the script is launched from.
 
 ### Changed
 
@@ -2762,7 +2782,8 @@ Large refactor/performance release focused on reducing per-session and per-spawn
 - `templates/plan-template.md`
 - `CLAUDE.md` authoring standards
 
-[Unreleased]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.52.0...HEAD
+[Unreleased]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.56.0...HEAD
+[2.56.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.55.2...v2.56.0
 [2.52.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.51.0...v2.52.0
 [2.51.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.3...v2.51.0
 [2.50.3]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.2...v2.50.3
