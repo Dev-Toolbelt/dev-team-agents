@@ -1,7 +1,8 @@
 # ADR-0097: The Python CI legs run as four module shards behind one gate job
 
 **Date:** 2026-12-09
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0108
+**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (decision 1: two shards, run in parallel; decision 2: timings per operating system)
 **Deciders:** dev-team-agents maintainers; `devops-specialist`
 **Applies to:** `.github/workflows/ci.yml`, `.github/scripts/ci/03-python.sh`, `.github/scripts/ci/python_shards.py`, `.github/scripts/ci/python-timings.json`, `tests/test_python_shards.py`
 
@@ -21,6 +22,7 @@ CI run and its jobs, never a job name.
    `tests/test*.py` module, assigns it to exactly one of four shards with a deterministic
    longest-processing-time split, and runs one shard per matrix job. It fails when a module is in no
    shard or in two, and it exits nonzero when any test fails or errors.
+   > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** Two shards per leg, modules run in parallel inside a shard.
 2. **Durations come from the suite itself.** Each shard writes per-module seconds to a JSON file
    and uploads it as an artifact. `python-timings.json` is the committed copy the balancer reads and
    starts as `{}`. With no times, modules are split by count in name order (round-robin), so the
@@ -46,6 +48,7 @@ CI run and its jobs, never a job name.
 
 ### Negative
 - Sixteen Python jobs instead of four, and about 30 seconds of set-up repeated in each.
+  > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** Eight Python jobs since the ADR-0108 change.
 - The job names change (`Python 3.x (windows-latest, shard 1/4)`). No ruleset or required check
   names them, and `wait-green` and `ci-retry` read job conclusions only.
 - The shard jobs, not `python-gate`, carry the verdict; no required check may point at the gate.

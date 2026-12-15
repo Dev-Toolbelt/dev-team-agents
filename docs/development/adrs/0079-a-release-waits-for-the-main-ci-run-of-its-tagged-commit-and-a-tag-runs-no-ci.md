@@ -1,7 +1,8 @@
 # ADR-0079: A release waits for the main CI run of its tagged commit, and a tag runs no CI
 
 **Date:** 2026-11-30
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0108
+**Amended by:** [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md) (section 5: the macOS provider contract is a step of Python shard 1; section 7: `python` and `provider-contracts` wait for `app-linux` only; Consequences: macOS runner requests per run)
 **Deciders:** dev-team-agents maintainers; `software-architect`
 **Applies to:** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/ci-retry.yml`, `.github/scripts/ci/ci_runs.py`, `tests/test_ci_runs.py`
 
@@ -41,6 +42,7 @@ Releasing `v2.51.0` and `app-v0.2.0` took most of a day. Little of it was testin
 5. **One macOS job runs the provider contracts.** Linux keeps one job per provider (each on a clean
    machine); macOS runs every provider in turn, each with a `HOME` of its own, and fails at the end
    naming the failed ones. `tests/test_ci_runs.py` checks both lists against `ALL_PROVIDERS`.
+   > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** The macOS run is now the last step of Python shard 1, through `provider/run-contracts.sh`; there is no macOS job of its own.
 6. **The decisions live in a tested script, not in YAML.** `ci_runs.py` holds them as pure functions
    over the GitHub API's JSON; the workflows only call it.
 
@@ -53,6 +55,7 @@ the last after a 74-minute queue. A lint failure still started all of them.
   `security-scan`, `slim-bootstrap`, `packaging`, `edge-functions`, `supabase-db`; each about 1 min 15 s
   or less) are the gates. `python`, `app` and `provider-contracts` each `need` all six, so a cheap
   failure never starts a Windows or macOS leg. A green run pays about one minute for it.
+  > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** The gates are unchanged; `python` and `provider-contracts` now `need` `app-linux` and the six gates.
 - **The app matrix is a second stage.** `python` and
   `provider-contracts` also `need` `app`, which keeps needing only the six gates. A failing desktop-app
   leg now keeps the Python and provider-contract legs from starting. Trade-off: on a green run they
@@ -75,6 +78,7 @@ the last after a 74-minute queue. A lint failure still started all of them.
   are the jobs with no `needs:`, each an ubuntu job with no job-level `if:`, no matrix job is a gate,
   every job with `needs:` lists every gate in an inline list, every matrix sets `fail-fast: true`, and
   `python` and `provider-contracts` need `app`, which needs neither.
+  > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** `app` is split into `app-linux` and `app-cross`; `python` and `provider-contracts` need `app-linux`, and each of the two needs exactly the gates.
 
 ### 8. The tag name is checked inside the release (2026-12-10)
 
@@ -88,6 +92,7 @@ The per-job tag validation inside the release jobs stays as a second check that 
 ## Consequences
 
 - One full CI run per release less, and three macOS runner requests per CI run instead of five.
+  > **Amended 2026-12-15 by [ADR-0108](0108-ci-runs-the-python-suite-in-parallel-two-shard-legs-with-per-os-timings-and-a-linux-only-app-gate.md).** Three macOS runner requests per run now means two Python shards and one app leg.
 - Coverage is unchanged: the commit a release publishes is the one CI tested, now required to be green.
   The release is stricter than before, since it can no longer publish beside a red CI.
 - A burst of merges runs one full CI per commit, macOS included, because no `main` run is cancelled.
