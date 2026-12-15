@@ -81,6 +81,12 @@ Get an overview first (find, grep for classes/functions), read structure only, t
 ### 12. Use Subagents for Broad Exploration
 Spawn an Explore subagent for broad codebase searches. Saves 70–80% tokens vs. direct multi-file exploration.
 
+### 13. Keep Every Blocking Wait Under About 270 Seconds
+A sub-agent's prompt cache expires after 5 minutes without a request, and the next request then re-writes the whole context at the cache-write price instead of reading it at a tenth of the input price. The cap is per call, not per task:
+- A foreground command's timeout stays at or under about 270 s. A test suite, build or CI watch that can take longer starts in the background (`run_in_background` on Claude Code) and is checked in waits of at most about 270 s each (`Monitor` on Claude Code), with other work done in between when there is any.
+- No single `sleep` exceeds that cap, and a poll loop checks in at least that often.
+- Where the provider has no background command, split the run (one package or test file per call) so each call stays under the cap.
+
 ---
 
 ## Optional CLI Tools

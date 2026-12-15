@@ -97,6 +97,8 @@ On **rejection**: acknowledge the feedback, adjust the plan, re-present the whol
 
 On **approval**: execute steps in order (agents with Execution Strategy Gate enabled MUST present the gate before executing). Report progress after each step per the **Progress Reporting** rule below. If execution reveals a problem that changes the plan, **stop and replan** before continuing.
 
+A spawned sub-agent never waits at this gate: it returns the plan and stops (`skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay), and after approval the orchestrator continues the work per `skills/architecture/orchestration/SKILL.md` § Continuation After a Gate.
+
 ---
 
 ## Progress Reporting

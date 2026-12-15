@@ -87,9 +87,8 @@ created the worktree or branch.
    echo "worktree=<yes|no> branch=<branch>" > .dev-team-agents/.worktree-session
    ```
 
-3. **Spawn subagents with worktree context** — every Task prompt MUST carry `WORKTREE_PATH=<path>`,
-   `BRANCH=<branch>`, and: "All file operations MUST target the WORKTREE_PATH. Do NOT write files
-   in the main repo root."
+3. **Spawn subagents with worktree context** — every Task prompt ends with § Spawn Prompt Economy
+   → Fixed tail, which carries `WORKTREE_PATH`, `BRANCH` and the write boundary.
 
 4. **Scoped test execution** — never instruct a subagent to run the project's full test suite, and
    never pass "run the tests" unqualified. Each subagent runs the tests covering what it touched,
@@ -308,6 +307,9 @@ same stalled-looking pile as an un-followed-up subagent.
   answer is needed before continuing) or call `Monitor` so its completion produces a notification.
   Starting it and moving on without either is the Bash-side version of the gap Spawn Integrity
   check 5 closes for subagents.
+- **No single blocking wait over about 270 s.** `skills/shared/token-efficiency/SKILL.md` rule 13
+  owns the cap and its reason: long test suites, builds and CI watches start in the background and
+  are checked within it.
 
 ---
 
@@ -377,6 +379,49 @@ If the plan was only ever presented in-conversation and never written to disk, i
 relevant excerpt is the fallback — but prefer writing it to a file first when the round has more
 than one or two parallel spawns.
 
+### Fixed tail
+
+Every spawn prompt ends with the same block, after the task text. One line per field; leave a line
+out only when its condition does not hold.
+
+```text
+PLAN_APPROVED: <where the user approved it>        (only when a plan was approved)
+WORKTREE_PATH=<path> BRANCH=<branch>
+Docs: <architecture, tech-stack, code-standards paths that exist> · ADRs: <ids bearing on this slice>
+Read the docs above first. Write only inside WORKTREE_PATH.
+<the Subagent Report Economy closing line, verbatim>
+```
+
+The tail asks for no model-identity load: the agent's own `<!-- run-banner -->` block announces the
+model, and the closing line requires the banner in the final report.
+
+---
+
+## Continuation After a Gate
+
+A sub-agent's prompt cache expires after about 5 minutes without a request. Resuming it later
+re-writes its whole context at the cache-write price, a median of about 155K tokens per resume, and
+a gap spent waiting on the user (plan approval, an Open Decisions answer, a review round) is the
+usual cause.
+
+- **A gate ends the sub-agent.** At an approval gate, an `## Open Decisions` block or a review
+  round, the sub-agent returns its report and stops
+  (`skills/shared/interaction-patterns/SKILL.md` § Sub-agent Question Relay). Nothing keeps it
+  waiting.
+- **Note when it returned.** The gap runs from that return to the moment the answers, the approval
+  or the findings are ready to send.
+- **Gap under about 4 minutes:** continue the same sub-agent with the provider's continuation
+  mechanism (`SendMessage` on Claude Code).
+- **Gap of about 4 minutes or more, or no continuation mechanism:** spawn a fresh agent of the same
+  type. Its prompt is the hand-off: the plan or findings file path and the step or rows it owns, the
+  answered decisions, the files the earlier agent reported touching, then the Fixed tail. When the
+  plan or findings exist only in the returned message, write them to a file first (the plan location
+  the command uses, else the scratchpad) and pass the path. The fresh agent reads what the hand-off
+  names instead of repeating the investigation.
+- **Not a gate:** the stalled-agent nudge of Spawn Integrity check 5 and the SubagentStop send-back
+  of check 3 (ADR-0062) keep using the continuation mechanism. Under autopilot, Decision Policy
+  answers without waiting for the user, so the gap is usually short; the same threshold applies.
+
 ---
 
 ## Orchestration Flow
@@ -396,13 +441,9 @@ than one or two parallel spawns.
 
    If the scope is unclear, ask the user which areas to delegate.
 
-2. **Spawn via the Task tool.** Each prompt must include: the task description from the closed
-   scope; `PLAN_APPROVED: <where the user approved it>` when the user approved the plan
-   (`skills/shared/plan-mode/SKILL.md`); `WORKTREE_PATH=<path>` and `BRANCH=<branch>`; references to `docs/development/`
-   (`architecture.md`, `tech-stack.md`, `code-standards.md`) and any relevant ADR; and the
-   instruction: "Read the architecture documents before implementing, then load
-   `skills/shared/model-identity/SKILL.md` and announce your model. All file operations MUST target
-   WORKTREE_PATH — never write files outside this directory."
+2. **Spawn via the Task tool.** Each prompt carries the task description from the closed scope and
+   ends with § Spawn Prompt Economy → Fixed tail (`PLAN_APPROVED` per
+   `skills/shared/plan-mode/SKILL.md`).
 
 3. **Spawning rules:**
    - Agents with no dependency on each other MUST be spawned in **parallel**

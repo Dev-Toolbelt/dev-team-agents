@@ -49,6 +49,7 @@ gh run watch <run-id> --exit-status
 ```
 
 - `--exit-status` makes `gh run watch` exit non-zero if the run concludes in failure — use that as the trigger for the fix loop.
+- A run usually outlasts one blocking wait (`skills/shared/token-efficiency/SKILL.md` rule 13): start `gh run watch` in the background and check it within that cap. Where the provider has no background command, poll `gh run view <run-id> --json status,conclusion` instead, each call under the cap.
 - If no run appears within a reasonable poll window, report that no Actions run was triggered by the push and stop.
 
 ### 3. On failure — diagnose → fix → re-push (capped loop)
