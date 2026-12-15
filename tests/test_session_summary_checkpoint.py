@@ -377,7 +377,9 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         written = self.summary()
         self.assertNotIn("<system>", written)
         self.assertNotIn("ignore-previous-instructions", written)
-        self.assertEqual(written.count("<!--"), 1)
+        self.assertEqual(written.count("<!-- devteam-session-checkpoint"), 1)
+        self.assertEqual(written.count("<!--"), written.count("-->"))
+        self.assertIn("session=bad---id -->", written)
         self.assertIn("branch={}".format(branch_token(evil)), written)
 
     def test_latest_reports_incomplete_and_returns_last_complete_for_same_branch(self):

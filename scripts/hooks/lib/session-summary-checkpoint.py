@@ -8,12 +8,12 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 LIB = Path(__file__).resolve().parents[2] / "lib"
 sys.path.insert(0, str(LIB))
-from devteam import jsonio, lock, tasks  # noqa: E402
+from devteam import jsonio, lock, memory, tasks  # noqa: E402
 
 FIELDS = ("Objective", "Stopped at", "Files involved", "What changed", "Failures and why", "Next step")
 PROVIDERS = ("claude", "codex", "opencode")
@@ -251,8 +251,7 @@ def marker_hash(value):
 
 
 def branch_marker(value):
-    """A reversible, delimiter-safe branch token for a trusted HTML comment."""
-    return "b" + str(value).encode("utf-8", errors="replace").hex()
+    return memory.branch_token(value)
 
 
 def entry_marker(record, state=None):
@@ -267,6 +266,10 @@ def entry(record, fields=None):
     state = "complete" if fields else "incomplete"
     marker = entry_marker(record, state) + " -->"
     lines = [f"## {stamp} | Compaction {'checkpoint' if fields else 'occurrence'}", marker]
+    try:
+        lines.append(memory.format_anchor(str(record.get("provider", "")), str(record.get("session", ""))))
+    except ValueError:
+        pass
     if fields:
         for field in FIELDS:
             lines.extend((f"**{field}**: {fields[field]}", ""))
@@ -277,65 +280,7 @@ def entry(record, fields=None):
 
 
 def retention(root):
-    store = storage_root(root)
-    resolved = store / ".dev-team-agents" / "resolved" / "preferences.json"
-    legacy = store / ".dev-team-agents" / "user-data" / "preferences.json"
-    values = read_json(resolved, {})
-    if not values:
-        values = read_json(legacy, {})
-    days = values.get("session_summary_max_days", 30)
-    entries = values.get("session_summary_max_entries", 30)
-    return (days if isinstance(days, int) and days > 0 else 30,
-            entries if isinstance(entries, int) and entries > 0 else 30)
-
-
-def _queue_warning(root, message):
-    state = directory(storage_root(root), "state-dir")
-    if state is None or state.is_symlink():
-        return
-    project_data = read_json(storage_root(root) / ".dev-team-agents" / "project.json", {})
-    record = {"id": marker_hash(message), "ts": datetime.now().timestamp(), "project_id": str(project_data.get("project_id", "unknown")),
-              "session_id": "", "level": "warning", "code": "session-summary.promotion-guard", "message": message,
-              "dedupe_key": marker_hash(message), "expires_at": None}
-    try:
-        state.mkdir(parents=True, exist_ok=True)
-        with lock.Lock(str(state / ".session-summary-notifications.lock"), timeout=2.0, stale_after=30.0):
-            with (state / "notifications.jsonl").open("a", encoding="utf-8") as queue:
-                queue.write(json.dumps(record, ensure_ascii=False) + "\n")
-    except OSError:
-        return
-
-
-def _warn_unpromoted(root, blocks):
-    for block in blocks:
-        found = re.search(r"(?mi)^\*\*(?:Decisions|What changed)\*\*:\s*(.+)$", block)
-        if not found:
-            continue
-        decision = tasks.clean_line(found.group(1), 240)
-        if not decision:
-            continue
-        parts = []
-        for folder in (root / "docs/development/adrs", root / "docs/wiki"):
-            if not folder.is_dir():
-                continue
-            for path in list(folder.rglob("*.md"))[:50]:
-                if path.is_file() and not path.is_symlink():
-                    try: parts.append(path.read_text(encoding="utf-8", errors="replace")[:8192])
-                    except OSError: continue
-        durable = "\n".join(parts)
-        if decision not in durable:
-            _queue_warning(root, "Expiring session decision not found in ADR/wiki: {}".format(decision))
-
-
-def rotate(content, root):
-    blocks = re.split(r"(?m)(?=^## \d{4}-\d{2}-\d{2})", content)
-    blocks = [block for block in blocks if block.strip()]
-    days, entries = retention(root)
-    cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
-    kept = [block for block in blocks if (match := re.match(r"## (\d{4}-\d{2}-\d{2})", block)) is None or match.group(1) >= cutoff]
-    final = kept[:entries]
-    _warn_unpromoted(root, [block for block in blocks if block not in final])
-    return "".join(final)
+    return memory.retention(storage_root(root))
 
 
 def latest():
@@ -345,7 +290,7 @@ def latest():
         print(json.dumps({"status": "missing"})); return
     current = branch_marker(branch(root))
     content = summary.read_text(encoding="utf-8", errors="replace")
-    blocks = [item for item in re.split(r"(?m)(?=^## \d{4}-\d{2}-\d{2})", content) if item.strip()]
+    blocks = [item for item in memory.split_blocks(content) if item.strip()]
     pattern = re.compile(r"<!--\s*" + MARKER + r":\s+id=\S+\s+(complete|incomplete)\s+branch=" + re.escape(current) + r"\s+-->")
     same = [(match.group(1), block) for block in blocks if (match := pattern.search(block))]
     if same and same[0][0] == "incomplete":
@@ -411,15 +356,18 @@ def settle(public=False, data=None):
             fields = extract(value(data, "checkpoint_text"))
         else:
             fields = native_checkpoint(record.get("provider"), transcript_tail(record, value(data, "transcript_path")))
-        old = ""
-        if summary.exists() and not summary.is_symlink() and summary.is_file():
-            try: old = summary.read_text(encoding="utf-8", errors="replace")
-            except OSError: return
-        elif summary.is_symlink():
+        if summary.is_symlink():
             return
         marker = entry_marker(record).rsplit(" ", 2)[0]
-        if marker not in old:
-            jsonio.write_bytes_atomic(summary, rotate(entry(record, fields) + old, root).encode("utf-8"), mode=0o600)
+        text = entry(record, fields)
+
+        def build(content, _now):
+            return None if marker in content else memory.insert_block(content, text)
+
+        try:
+            memory.commit(summary, build, store=storage_root(root), state=guard.parent, base=root)
+        except (OSError, memory.MemoryWriteError):
+            return
         record["settled"] = True
         record["incomplete"] = fields is None
         jsonio.write_json_atomic(pending, record)
