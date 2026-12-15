@@ -188,6 +188,39 @@ def _plugin_findings(root, bound, version):
         ))
     for item in plugins_module.retired_settings(root, set(shipped)):
         findings.append(_finding(WARN, "plugins", plugins_module.retired_message(item)))
+    findings.extend(_plugin_requirement_findings(root, shipped))
+    return findings
+
+
+def _plugin_requirement_findings(root, shipped):
+    """An enabled plugin whose required binary is not on this machine (ADR-0106, ADR-0107).
+
+    Provider-independent: the binary is a machine fact, so one finding covers every bound provider."""
+    findings = []
+    for name in sorted(shipped):
+        plugin = shipped[name]
+        try:
+            state = plugins_module.effective_settings(root, plugin)
+            if not state["enabled"]:
+                continue
+            missing = [r for r in plugins_module.requirements(plugin) if not r["found"]]
+        except (EnvError, ConflictError, OSError, ValueError):
+            continue
+        if not missing:
+            continue
+        hints = []
+        for req in missing:
+            if req.get("managed_tool"):
+                hints.append("`devteam plugin install {} --requirement {}`".format(name, req["binary"]))
+            else:
+                hints.append("{}: {}".format(req["binary"], req["install_hint"].rstrip(" .")))
+        disable = "devteam plugin {}disable {}".format("global " if state["source"] == "global" else "", name)
+        findings.append(_finding(
+            WARN, "plugins",
+            "plugin '{}' is enabled but its required binary is missing: {}".format(
+                name, ", ".join(r["binary"] for r in missing)),
+            "Install it with {}, or run `{}`.".format("; ".join(hints), disable),
+        ))
     return findings
 
 

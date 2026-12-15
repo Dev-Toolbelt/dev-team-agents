@@ -4,7 +4,7 @@
 **Status:** Accepted
 **Deciders:** dev-team-agents maintainers
 **Amends:** [ADR-0106](0106-missing-plugin-requirements-install-through-pinned-tool-actions.md) § 3, [ADR-0100](0100-plugin-catalog-metadata-and-managed-integrations-remain-manifest-owned.md) § 2, [ADR-0075](0075-plugins-declare-mcp-servers-and-codegraph-replaces-graphify.md) § 2, [ADR-0083](0083-plugins-declare-an-instruction-block-written-into-each-provider-s-instruction-file.md) § 2
-**Applies to:** `scripts/lib/devteam/cli.py`, `app/src/renderer/plugins/**`
+**Applies to:** `scripts/lib/devteam/cli.py`, `scripts/lib/devteam/doctor.py`, `app/src/renderer/plugins/**`
 
 ## Context
 
@@ -63,6 +63,8 @@ install may not touch provider files at all.
   present, so the plugin category stays clean. The gap shows in `devteam plugin list` / `show` and
   in the app's requirement view.
   A doctor finding for this is an open follow-up. It is not decided here.
+  Update 2026-12-15: `doctor` now reports it, as a `WARN` finding in category `plugins`, with no new
+  JSON key. The finding is not auto-fixable.
 - `plugin install` is now a mutating command for provider files as well as for the tools directory
   (`compat.py` `MUTATING`).
 
