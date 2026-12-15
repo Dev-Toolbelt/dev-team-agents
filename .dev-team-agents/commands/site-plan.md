@@ -83,23 +83,24 @@ Present the specs together for one approval with `AskUserQuestion`: **approve al
 
 Continue the same `product-analyst` with the architect's foundation task list. Instruct it to write every sprint per `skills/shared/backlog-template/SKILL.md`:
 
-- **Sprint 1 — foundation**, `<scope>-sprint-1.md`, `**Runs with**: none`: one task per item of the list, with its scope, `Refs`, acceptance criteria and dependencies as returned; the analyst adds no task and drops none.
-- **Sprint 2 — site shell**: `site-shell.md` — Header, Footer, MobileMenu, the system slots, the 404 and legal pages, and the shared UI components and behaviors more than one page uses.
-- **Sprints 3 onward — pages**: one sprint per page, or per group of pages that share sections. A page sprint adds only its page, its own section components and its content entries, so page sprints touch disjoint files and list each other in `**Runs with**` (`backlog-template` § Sprint Parallelism).
+- **Sprint 1 — foundation**, `<scope>-sprint-1.md`: `Depends on sprints: none`, `Conflicts with: none`, `Runs with: none`; one task per item of the list, with its scope, `Refs`, acceptance criteria and dependencies as returned; the analyst adds no task and drops none.
+- **Sprint 2 — site shell**: depends directly on sprint 1; `site-shell.md` — Header, Footer, MobileMenu, the system slots, the 404 and legal pages, and the shared UI components and behaviors more than one page uses.
+- **Sprints 3 onward — pages**: each depends directly on sprint 2. Use one sprint per page, or per group of pages that share sections. A page sprint adds only its page, its own section components and its content entries, so page sprints have `Conflicts with: none` and list every other page sprint in the derived `Runs with` mirror (`backlog-template` § Sprint Parallelism).
 - Every page task links its spec and **covers the visual fidelity scenario** of its page, so each page is accepted against its approved prototype page; the criterion lives in the spec, never copied into the task.
 - Tasks depend on the foundation and shell tasks they build on (`Depends on`).
 - Update the `backlog-index` doc with a row for every sprint, the foundation included.
+- Evaluate `backlog.sprint_graph` for the scope and fix every error before returning. The expected frontiers are foundation → shell → all mutually compatible page sprints.
 
 No sprint, task, index row or summary carries an estimate (`backlog-template` § Estimates).
 
 ## Step 3 — Report
 
-Report the overview, the specs with their status, every sprint with its theme and `Runs with`, the reuse rules added, and the CMS option used. Name the specs left as draft: `/devteam:sprint` stops on them until they are approved.
+Report the overview, the specs with their status, every sprint with its theme, direct predecessors, conflicts and `Runs with`, the graph frontiers, the reuse rules added, and the CMS option used. Name the specs left as draft: `/devteam:sprint` stops on them until they are approved.
 
 ## Session close (mandatory)
 
 1. **Session summary** — append this session's contribution to today's entry in the session summary file (path in `.dev-team-agents/memory-dir`): one `### <agent-name>` sub-heading per agent that acted, each with **Done** / **Decisions** / **Next**. Create today's entry if none exists; never overwrite another agent's sub-heading.
-2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` to commit the plan, then `/devteam:sprint` on the foundation sprint, which runs alone before the others.
+2. **Hand off** — the working tree is left dirty on purpose. Close with one line: `/devteam:commit` to commit the plan, then `/devteam:sprint --orchestrate --all <scope>` to run the dependency chain.
 
 ## Unattended run
 

@@ -20,42 +20,15 @@ _dta_py="$(dirname "${BASH_SOURCE[0]}")/../lib/python.sh"
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
 
-# Skip if this project's memory directory is not set up yet.
-# Only act when there is something to summarise.
-# shellcheck source=scripts/hooks/lib/session-summary-detect.sh
-. "$(dirname "${BASH_SOURCE[0]}")/lib/session-summary-detect.sh"
-
-# MEMORY_DIR is exported by session-summary-detect.sh, resolved through the
-# `memory-dir` pointer (ADR-0013): layout 1's user-data/ or layout 2's
-# portable project directory in the store. Gating on it (instead of the old
-# hardcoded user-data/ check) is what keeps this hook working after
-# `devteam upgrade` — the previous guard disabled it silently on layout 2.
-[ -d "$MEMORY_DIR" ] || exit 0
-
-[ "$HAS_CHANGES" = false ] && exit 0
-
-if [ ! -f "$SUMMARY_FILE" ] || ! grep -q "^## $TODAY" "$SUMMARY_FILE" 2>/dev/null; then
-    cat >&2 <<EOF
-
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- SESSION SUMMARY REQUIRED (pre-compact)
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
- The conversation is about to be compacted but today's
- session-summary entry is missing.
-
- IMPORTANT: Write the entry in English.
-
- Before the compact proceeds, write to $SUMMARY_FILE:
-
- ## $NOW | [brief task title]
- **Done**: what was implemented or changed
-
- **Decisions**: key choices made and why
-
- **Next**: what remains or is recommended next
-
- ---
-━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-EOF
-    exit 2
+# A compact is a distinct hand-off even when Git is clean or an earlier compact
+# happened today. Do not use exit 2: Codex treats it as a hook failure rather
+# than a compact veto. The helper records a bounded pending cycle and exits 0.
+_checkpoint="$(dirname "${BASH_SOURCE[0]}")/lib/session-summary-checkpoint.py"
+if [ -f "$_checkpoint" ] && command -v python3 >/dev/null 2>&1; then
+    _payload="$(cat 2>/dev/null || true)"
+    printf '%s' "$_payload" | python3 "$_checkpoint" prepare >/dev/null 2>&1 || true
+    _aux="$(dirname "${BASH_SOURCE[0]}")/lib/codex-compact-checkpoint.py"
+    if [ "${DEVTEAM_COMPACT_CHECKPOINT_AUX:-}" != "1" ] && [ -f "$_aux" ]; then
+        printf '%s' "$_payload" | python3 "$_aux" || true
+    fi
 fi

@@ -10,7 +10,7 @@ _TOKEN_RE = re.compile(r"[\x21-\x7e]+")
 
 
 def field(key, scope, label, *, type="string", help="", required=False, default=None,
-          placeholder=None, options=None, resource=None, visible_when=None):
+          placeholder=None, options=None, resource=None, visible_when=None, prepare=False):
     """One entry of an adapter's ``fields`` descriptor, in the exact JSON shape."""
     return {
         "key": key,
@@ -24,6 +24,7 @@ def field(key, scope, label, *, type="string", help="", required=False, default=
         "options": options,
         "resource": resource,
         "visible_when": visible_when,
+        "prepare": prepare,
     }
 
 

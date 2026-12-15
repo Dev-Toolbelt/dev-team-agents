@@ -47,7 +47,7 @@ class GitHub:
         field(
             "repository", "project", "Repository", placeholder="owner/name", resource="repos",
             help="The repository this project works against. Suggested from the git remote "
-            "when its host matches the API URL's.",
+            "when its host matches the API URL's.", prepare=True,
         ),
     ]
 

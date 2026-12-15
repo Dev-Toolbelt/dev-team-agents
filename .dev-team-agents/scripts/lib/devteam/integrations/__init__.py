@@ -52,7 +52,7 @@ import uuid
 from pathlib import Path
 
 from .. import creds, jsonio, paths, project, quarantine
-from ..errors import EnvError, UsageError
+from ..errors import ConflictError, EnvError, UsageError
 from ..lock import store_lock
 from . import http
 from .base import check_token, is_blank
@@ -723,6 +723,26 @@ def config_set(name, key, value, project_root=None, project_id=None):
     return adapter
 
 
+def prepare(name, key, value, project_root=None, project_id=None):
+    """Prepare GitHub's local checkout before atomically recording its project binding."""
+    adapter = get_adapter(name)
+    declared, normalized = _normalized(adapter, key, value)
+    _require_project(adapter, key, project_root, project_id)
+    if not declared.get("prepare") or name != "github":
+        raise UsageError("{} does not support preparation for {}".format(name, key))
+    from .. import git_prepare
+    try:
+        account, token, _snapshot = _require_ready(adapter)
+    except TokenNotOnMachine:
+        raise UsageError("{} is not connected on this machine".format(name)) from None
+    result = git_prepare.prepare(project_root, project_id, adapter, account, token, normalized)
+    with store_lock(LOCK):
+        stored = dict(read_project(project_root, name))
+        stored[key] = normalized
+        _write_project(project_root, name, stored)
+    return adapter, result
+
+
 def config_unset(name, key, project_root=None, project_id=None):
     adapter = get_adapter(name)
     declared = _field(adapter, key)
@@ -784,6 +804,11 @@ def is_canonical_call(argv, name, method):
         and method == method.upper()
         and list(argv[:4]) == ["integration", "call", name, method]
     )
+
+
+def is_canonical_prepare(argv, name, key):
+    """True when ``argv`` starts the provider-prompted prepare command."""
+    return list(argv[:4]) == ["integration", "prepare", name, key]
 
 
 def _check_method(method, allow_write):

@@ -136,18 +136,16 @@ Skip this step only for a single-file, trivial change with no ambiguity (e.g. `/
 state explicitly that no spec was written and why.
 
 ## Step 6 — Sprint Generation (later step, on request)
-
 When the user asks to turn an approved scope into sprints (with several overviews, ask which one), generate them under **`docs/backlog/sprints/`**:
 
 - **`<scope-slug>-sprint-<n>.md`** — one file per sprint, named after the overview's `<scope-slug>`, following the sprint structure in `backlog-template`. Keep task descriptions business-level unless the user asked for technical detail; spec-linked tasks follow the `backlog-template` Covers rule. Fill a task's `Refs` with the ADRs, wiki entries or doc sections that already decide its details.
 - **The `backlog-index` doc** (`docs/backlog/sprints/sprints.md`; `docs/backlog.md` in `gated`) — a summary line and **status** for every sprint. Keep it current: update a sprint's status as it is finalized.
 
 ### Design for Parallel Execution (mandatory)
-
-Sprints must be **structured for maximum parallelism**. Sprints run in parallel, each in its
-own worktree (and isolated Docker stack when the project uses Docker): first split the scope into
-sprints that can run together, per `backlog-template` § Sprint Parallelism (including its check), filling
-each sprint's `**Runs with**:`. Then, inside each sprint, when decomposing it into tasks:
+Sprints must be **structured as a dependency DAG for maximum parallelism**. First split the scope
+by independently mergeable outcome, then fill `Depends on sprints`, `Conflicts with`, and the
+derived legacy `Runs with` mirror per `backlog-template` § Sprint Parallelism. A dependency means
+the successor needs an integrated output; a remaining collision is a symmetric conflict. Then:
 
 1. **Minimize dependencies.** Break work so tasks are mutually independent
    wherever possible. Only chain a task behind another when the dependency is
@@ -161,7 +159,10 @@ each sprint's `**Runs with**:`. Then, inside each sprint, when decomposing it in
    each task's `Worktree branch` field — this is a *suggestion* used by the per-task
    strategy, not a worktree you create. The coding agents own the worktree decision
    cascade; you only plan the branches and waves.
-4. **Gate isolated infra on Docker.** State the isolation model explicitly:
+4. **Validate the global graph.** Lift every cross-sprint task edge into reachable sprint metadata,
+   remove transitive predecessor declarations, fix cycles/missing refs/asymmetry, and use the
+   deterministic non-conflicting ready set returned by `backlog.sprint_graph` as the execution waves.
+5. **Gate isolated infra on Docker.** State the isolation model explicitly:
    worktree-per-sprint always; **isolated Docker stack per worktree only when the
    project uses Docker** (a compose file exists). If the project has no Docker,
    the plan must say parallelism is achieved by worktree alone — do not imply
@@ -169,7 +170,6 @@ each sprint's `**Runs with**:`. Then, inside each sprint, when decomposing it in
 
 Reference (do not restate the mechanics): `skills/shared/worktree/SKILL.md` and
 `skills/shared/worktree/references/docker-isolation.md`.
-
 The index format (one row per sprint of every scope) is defined in `backlog-template`.
 
 **Gated layout** (doc-flow stage 5): structure per `backlog-template` § Gated Layout. Before presenting the sprints, verify — and fix the plan, never the check:

@@ -29,12 +29,13 @@ main() {
     local owner="Dev-Toolbelt" repo="dev-team-agents"
     # `devteam`'s exit code for "already installed" (errors.EXIT_CONFLICT).
     local exit_conflict=4
-    local source="" version=""
+    local source="" version="" cli_only=false
 
     while [ $# -gt 0 ]; do
         case "$1" in
             --from) source="${2:?--from needs a directory}"; shift 2 ;;
             --version) version="${2:?--version needs a tag}"; shift 2 ;;
+            --cli-only) cli_only=true; shift ;;
             -h|--help) sed -n '2,20p' "${BASH_SOURCE[0]}" 2>/dev/null | sed 's/^# \{0,1\}//'; return 0 ;;
             *) echo "install-cli: unknown argument: $1" >&2; return 2 ;;
         esac
@@ -96,6 +97,12 @@ main() {
     cp -R "$source/scripts/lib/devteam" "$stage/lib/devteam"
     # The compiled account identity (entitlement.py reads it as a sibling of the package).
     cp "$source/scripts/lib/auth-config.json" "$stage/lib/auth-config.json"
+    # A release installer knows the executable identity from its immutable tag. A clone
+    # install deliberately has no CLI release stamp: the app must not confuse a source
+    # checkout with a signed distributable.
+    if [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        printf '{"version":"%s"}\n' "${version#v}" > "$stage/lib/cli-version.json"
+    fi
     # Top-level siblings of the package that `devteam check` imports (docs layout resolver,
     # its layout map, and the index lint's ADR filename rule).
     cp "$source/scripts/lib/docs_root.py" "$source/scripts/lib/index_lint.py" \
@@ -132,6 +139,13 @@ main() {
     printf '#!/bin/sh\nexec %s %s "$@"\n' "$(shell_quote "$python")" "$(shell_quote "$cli_home/scripts/cli/devteam")" > "$launcher"
     chmod 755 "$launcher"
     say "Installed $launcher"
+
+    # The signed desktop updater owns core sync. Its verified CLI archive must not
+    # silently install a core tree or helper tools before that coordinator stage.
+    if [ "$cli_only" = true ]; then
+        say "CLI installed; core and tools were left unchanged."
+        return 0
+    fi
 
     # ── The framework ─────────────────────────────────────────────────────────
     local output status

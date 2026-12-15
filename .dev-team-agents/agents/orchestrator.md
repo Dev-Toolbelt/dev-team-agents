@@ -29,6 +29,7 @@ Load `skills/shared/project-context/SKILL.md` — covers README, CLAUDE.md, AGEN
 | Skill | What you take from it |
 |---|---|
 | `skills/architecture/orchestration/SKILL.md` | Execution Strategy Gate, Agent Roster, Spawn Integrity, Spawn Prompt Economy, Subagent Report Economy, Orchestration Flow |
+| `skills/shared/sprint-orchestration/SKILL.md` | Native Codex sprint-DAG forks, verified child admission, quiet root state |
 | `skills/shared/plan-mode/SKILL.md` | Plan before execution, approval, Task List Mirroring |
 | `skills/shared/interaction-patterns/SKILL.md` | Quiz-first questions, § Sub-agent Question Relay, § Command Run Plan, § Review Next-Step Gate, § Visual Check Gate, § Layout Preview Gate |
 | `skills/shared/review-result/SKILL.md` | What a finished review must carry, and § Review Loop |

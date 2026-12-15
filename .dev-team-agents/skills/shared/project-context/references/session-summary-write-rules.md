@@ -18,7 +18,7 @@ If no entry exists for today, create one with the agent name as the first sub-he
 
 ## Rotation Policy
 
-After writing a new entry, trim entries according to `.dev-team-agents/resolved/preferences.json`:
+After writing a new entry, trim the combined new-and-existing entries according to `.dev-team-agents/resolved/preferences.json` (fall back to `.dev-team-agents/user-data/preferences.json`):
 - `session_summary_max_days` (default: 30) — remove entries older than this many days
 - `session_summary_max_entries` (default: 30) — keep at most this many entries total
 
@@ -34,7 +34,7 @@ Before removing any block, scan the blocks about to go for a non-empty `**Decisi
 grep -ril "<distinctive term from the decision>" docs/development/adrs/ docs/wiki/ 2>/dev/null
 ```
 
-If nothing matches, the decision was never promoted. Report it once, in the user's language, before trimming:
+For compact checkpoints, treat a non-empty `**What changed**:` line as a decision candidate too. If nothing matches, the helper emits one bounded, redacted warning before trimming:
 
 > ⚠️ Expiring session entries contain decisions not found in any ADR or wiki entry:
 > - YYYY-MM-DD — [decision, one line]

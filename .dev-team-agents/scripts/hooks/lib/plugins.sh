@@ -26,6 +26,44 @@ devteam_plugin_settings_dir() {
     printf '%s\n' "$1/.dev-team-agents/plugin-settings"
 }
 
+# Global settings are machine-local siblings of the layout-2 project state directory.
+devteam_global_plugin_settings_dir() {
+    local root="$1" state="${DEVTEAM_STATE_DIR:-}"
+    if [ -z "$state" ] && [ -f "$root/.dev-team-agents/state-dir" ]; then
+        IFS= read -r state < "$root/.dev-team-agents/state-dir" || true
+    fi
+    case "$state" in
+        */machines/*/projects/*) printf '%s/global-plugin-settings\n' "${state%/projects/*}" ;;
+        *) return 1 ;;
+    esac
+}
+
+# Populate one effective settings file per plugin, with explicit global false winning.
+# Keep the selection builtin-only on PreToolUse's hot path.
+devteam_plugin_collect_settings() {
+    local root="$1" plugins_dir="$2" global_dir settings name chosen seen="|"
+    global_dir="$(devteam_global_plugin_settings_dir "$root" 2>/dev/null || true)"
+    ENABLED=()
+    shopt -s nullglob
+    local candidates=("$root/.dev-team-agents/plugin-settings"/*.json)
+    if [ -n "$global_dir" ]; then candidates+=("$global_dir"/*.json); fi
+    [ "${#candidates[@]}" -gt 0 ] || return 0
+    for settings in "${candidates[@]}"; do
+        name="${settings##*/}"
+        name="${name%.json}"
+        [[ "$name" =~ ^[a-z][a-z0-9-]{1,31}$ ]] || continue
+        [[ "$seen" == *"|$name|"* ]] && continue
+        seen="$seen$name|"
+        [ -f "$plugins_dir/$name/plugin.json" ] || continue
+        chosen="$root/.dev-team-agents/plugin-settings/$name.json"
+        if [ -n "$global_dir" ] && [ -f "$global_dir/$name.json" ]; then
+            chosen="$global_dir/$name.json"
+        fi
+        devteam_plugin_enabled "$chosen" && ENABLED+=("$chosen")
+    done
+    return 0
+}
+
 devteam_plugin_enabled() {
     local file="$1" content
     [ -f "$file" ] || return 1
@@ -81,6 +119,14 @@ devteam_plugin_export_env() {
     export DEVTEAM_PLUGIN_DIR="$plugin_dir"
     export DEVTEAM_PLUGIN_SETTINGS="$settings"
     export DEVTEAM_STATE_DIR="$_DEVTEAM_PLUGIN_STATE_DIR"
+    if [ "${OS:-}" = "Windows_NT" ]; then
+        export DEVTEAM_TOOLS_BIN="${DEVTEAM_BIN_DIR:-${LOCALAPPDATA:-$HOME/AppData/Local}/Programs/devteam/bin}"
+        export DEVTEAM_TOOLS_HOME="${DEVTEAM_TOOLS_HOME:-${LOCALAPPDATA:-$HOME/AppData/Local}/devteam/tools}"
+    else
+        export DEVTEAM_TOOLS_BIN="${DEVTEAM_BIN_DIR:-$HOME/.local/bin}"
+        export DEVTEAM_TOOLS_HOME="${DEVTEAM_TOOLS_HOME:-${DEVTEAM_CLI_HOME:-$HOME/.local/share/devteam}/tools}"
+    fi
+    export PATH="$DEVTEAM_TOOLS_BIN:$PATH"
 }
 
 # Manifest defaults merged with the settings file's config, as compact JSON.

@@ -17,11 +17,14 @@ set -uo pipefail
 INPUT="$(cat)"
 QUESTION_RE='"tool_name"[[:space:]]*:[[:space:]]*"(AskUserQuestion|request_user_input(_async)?)"'
 [[ "$INPUT" =~ $QUESTION_RE ]] || exit 0
-case "$INPUT" in *Autopilot*) ;; *) exit 0 ;; esac
+case "$INPUT" in *Autopilot*|*"Integrate reviewed sprint"*) ;; *) exit 0 ;; esac
 
 # shellcheck source=scripts/hooks/lib/autopilot.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" && pwd)/autopilot.sh"
 devteam_autopilot_init "$INPUT" || exit 0
 [ -f "$AP_CLI" ] || exit 0
 printf '%s' "$INPUT" | python3 "$AP_CLI" autopilot arm --project-root "$AP_ROOT" --provider "$(devteam_autopilot_provider)" --json >/dev/null 2>&1
+# The same trusted answer may grant one parent sprint orchestration. It is stored separately: an
+# orchestration choice never arms the parent as an ordinary Autopilot run.
+printf '%s' "$INPUT" | devteam_autopilot_guard sprint-consent >/dev/null 2>&1
 exit 0

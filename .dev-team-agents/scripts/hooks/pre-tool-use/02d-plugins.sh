@@ -14,21 +14,15 @@
 set -euo pipefail
 
 ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
-SETTINGS_DIR="$ROOT/.dev-team-agents/plugin-settings"
-[ -d "$SETTINGS_DIR" ] || exit 0
 
 HERE="${BASH_SOURCE[0]%/*}"
 # shellcheck source=scripts/hooks/lib/plugins.sh
 . "$HERE/../lib/plugins.sh"
 
-shopt -s nullglob
-ENABLED=()
-for settings in "$SETTINGS_DIR"/*.json; do
-    devteam_plugin_enabled "$settings" && ENABLED+=("$settings")
-done
+PLUGINS_DIR="$(devteam_plugins_dir)" || exit 0
+devteam_plugin_collect_settings "$ROOT" "$PLUGINS_DIR"
 [ "${#ENABLED[@]}" -gt 0 ] || exit 0
 
-PLUGINS_DIR="$(devteam_plugins_dir)" || exit 0
 NAME_RE='^[a-z][a-z0-9-]{1,31}$'
 
 # Resolve which enabled plugins have a hook before any fork-heavy work.

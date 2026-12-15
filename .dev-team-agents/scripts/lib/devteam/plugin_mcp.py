@@ -48,6 +48,8 @@ LOCK_NAME = "plugin-mcp"
 #: Set in the environment of every JSON entry this module writes; the ownership marker.
 MARKER_ENV = "DEVTEAM_PLUGIN"
 
+NOT_UTF8 = "not UTF-8 text, left untouched"
+
 
 # ── what the plugins declare ───────────────────────────────────────────────────
 
@@ -69,7 +71,7 @@ def wanted(project_root, plugins):
         if not mcp:
             continue
         try:
-            enabled = plugins_module.read_settings(project_root, plugin.name)["enabled"]
+            enabled = plugins_module.effective_settings(project_root, plugin)["enabled"]
         except Exception:  # an unreadable settings file reads as disabled; doctor reports it
             enabled = False
         if enabled:
@@ -119,6 +121,8 @@ def _read_json(path):
         return None, None
     try:
         raw = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return None, NOT_UTF8
     except OSError as exc:
         return None, str(exc)
     if not raw.strip():
@@ -153,7 +157,7 @@ def _reconcile_json(project_root, rel, servers_of, make_entry, is_ours, seed, wa
         # Silent when nothing of ours could be in it: an unbind of a project whose JSONC
         # config never held a plugin server has nothing to report.
         try:
-            raw = path.read_text(encoding="utf-8")
+            raw = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             raw = ""
         relevant = bool(want) or any(name in raw for name in managed)
@@ -325,6 +329,9 @@ def _reconcile_codex(project_root, want, managed):
     path = Path(project_root) / CODEX_FILE
     try:
         text = path.read_text(encoding="utf-8") if path.exists() else None
+    except UnicodeDecodeError:
+        relevant = bool(want) or BLOCK_START.encode("utf-8") in path.read_bytes()
+        return [], [{"file": CODEX_FILE, "error": NOT_UTF8}] if relevant else []
     except OSError as exc:
         return [], [{"file": CODEX_FILE, "error": str(exc)}]
     try:
@@ -435,7 +442,7 @@ def _entry_state(provider, path, name, mcp):
     if provider == "codex":
         try:
             outside, inside = split_codex(path.read_text(encoding="utf-8"))
-        except (OSError, UnterminatedBlock):
+        except (OSError, UnicodeDecodeError, UnterminatedBlock):
             return "absent"
         if name in _codex_block_servers(inside):
             return "ours"

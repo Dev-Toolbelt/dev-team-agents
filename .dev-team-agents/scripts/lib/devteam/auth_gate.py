@@ -50,6 +50,8 @@ EXEMPT = frozenset(
         ("path",),
         ("compat",),
         ("doctor",),
+        # The recovery for a user whose gate reads the wrong machine subtree.
+        ("machine", "adopt"),
         ("unbind",),
         ("uninstall",),
         ("export",),

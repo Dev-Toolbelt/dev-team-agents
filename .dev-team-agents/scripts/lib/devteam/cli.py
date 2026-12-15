@@ -20,8 +20,10 @@ from pathlib import Path
 from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
+from . import machine as machine_module
+from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
 from . import secrets as secrets_module
+from . import sprint_orchestration, sprint_consent
 from .errors import ConflictError, DevteamError, EnvError, UsageError
 from .console import stdin_is_console as _stdin_is_console
 from .output import Emitter
@@ -100,6 +102,9 @@ def cmd_version(args, emitter):
     # it writes, and degrades to read-only when the store carries one it does not
     # understand. It lives on `version` because that is the call a client makes first.
     payload = {
+        # The executable release identity deliberately differs from `current`, which is
+        # the mutable core-store selection. Old and development installs report null.
+        "cli_version": _cli_version(),
         "current": versions.current(),
         "installed": versions.installed(),
         "core": str(paths.core_dir()),
@@ -117,6 +122,16 @@ def cmd_version(args, emitter):
         ]
     )
     return payload, human
+
+
+def _cli_version():
+    """The installer stamps this file beside the Python package; source trees do not."""
+    stamp = Path(__file__).resolve().parent.parent / "cli-version.json"
+    try:
+        value = json.loads(stamp.read_text(encoding="utf-8")).get("version")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, str) and versions.parse_semver(value) is not None else None
 
 
 def cmd_compat(args, emitter):
@@ -188,6 +203,11 @@ def cmd_compat(args, emitter):
                     "  {:<16} store={} client={}".format(name, info["store"], info["client"])
                 )
     return payload, "\n".join(lines)
+
+
+def cmd_machine_adopt(args, emitter):
+    payload = machine_module.adopt(args.machine_id)
+    return payload, machine_module.human(payload)
 
 
 def cmd_store_list(args, emitter):
@@ -1105,6 +1125,13 @@ def cmd_backlog_ready(args, emitter):
     return {"sprints": sprints}, "\n".join(lines) or "no sprint with work left"
 
 
+def cmd_backlog_status(args, emitter):
+    result = backlog.status(_backlog_root(args), args.scope)
+    if args.scope and not result["sprints"]:
+        return result, "no sprints for scope {}".format(args.scope)
+    return result, backlog.status_text(result)
+
+
 def cmd_backlog_lint(args, emitter):
     root = _backlog_root(args)
     everything = backlog.load_all(root)
@@ -1136,6 +1163,145 @@ def cmd_backlog_prime(args, emitter):
     if result is None:
         return {"active": False, "sprints": [], "claims": []}, ""
     return dict(result, active=True), backlog.prime_text(result)
+
+
+def cmd_backlog_graph(args, emitter):
+    result = backlog.sprint_graph(_backlog_root(args), args.scope)
+    return result, "{} sprint(s), {} error(s)".format(len(result.get("nodes", ())), len(result.get("errors", ())))
+
+
+def _sprint_run_root(args):
+    return project.resolve_root(args.path)
+
+
+def cmd_sprint_run_manifest(args, emitter):
+    root = _sprint_run_root(args)
+    graph_data = backlog.sprint_graph(root, args.scope)
+    if graph_data.get("errors"):
+        raise ConflictError("the sprint graph has errors and cannot be authorized", details={"graph": graph_data})
+    manifest = sprint_consent.prepare_parent_manifest(
+        root, scope=args.scope or "all",
+        graph_revision=graph_data.get("approval_revision", graph_data.get("revision")),
+        base_branch=args.base, base_head=sprint_orchestration._base_head(root, args.base),
+        max_parallel=args.max_parallel, budget_hours=args.budget_hours,
+    )
+    if manifest is None:
+        raise UsageError("invalid sprint orchestration manifest")
+    return manifest, manifest["chooser_text"]
+
+
+def _sprint_claim(root, action, run, *fields):
+    fingerprint = sprint_orchestration.parent_fingerprint(action, root, run_id=run, fields=fields)
+    if sprint_consent.consume_parent_claim(root, action, fingerprint) is None:
+        raise ConflictError("no fresh trusted parent claim matches this command")
+
+
+def cmd_sprint_run_prepare(args, emitter):
+    root = _sprint_run_root(args)
+    graph_data = backlog.sprint_graph(root, args.scope)
+    fingerprint = sprint_orchestration.parent_fingerprint("prepare", root, args.scope, args.base, args.max_parallel, args.integration_mode)
+    grant = sprint_consent.consume_parent_claim(root, "prepare", fingerprint)
+    if grant is None:
+        raise ConflictError("no fresh trusted parent orchestration claim matches this command")
+    result = None
+    try:
+        manifest = grant.get("manifest") if isinstance(grant, dict) else None
+        if (not isinstance(manifest, dict) or manifest.get("scope") != (args.scope or "all")
+                or manifest.get("graph_revision") != graph_data.get("approval_revision", graph_data.get("revision"))
+                or manifest.get("base_branch") != args.base
+                or manifest.get("base_head") != sprint_orchestration._base_head(root, args.base)
+                or manifest.get("max_parallel") != args.max_parallel):
+            raise ConflictError("the approved orchestration manifest does not match the current graph or command")
+        result = sprint_orchestration.find_by_grant(root, grant["grant_id"])
+        if result is None:
+            result = sprint_orchestration.create(
+                root, parent_session=grant["parent_session_id"], base_branch=manifest["base_branch"], graph=graph_data,
+                grant_id=grant["grant_id"], integration_mode=("merge-locally-after-quality-gate" if grant["integration_mode"] == "merge-after-gates" else "ask-before-each-merge"), max_parallel=manifest["max_parallel"],
+            )
+    except (DevteamError, OSError, ValueError, TypeError, KeyError):
+        if result is None:
+            sprint_consent.release_parent_reservation(root, grant["grant_id"])
+        raise
+    if not sprint_consent.bind_orchestration(root, grant["grant_id"], result["id"]):
+        raise ConflictError("the consumed orchestration grant could not be bound to its record")
+    return result, sprint_orchestration.status_text(result)
+
+
+def cmd_sprint_run_status(args, emitter):
+    result = sprint_orchestration.get(_sprint_run_root(args), args.run)
+    return result, sprint_orchestration.status_text(result)
+
+
+def cmd_sprint_run_ready(args, emitter):
+    result = sprint_orchestration.ready(_sprint_run_root(args), args.run)
+    return result, "ready: {}".format(", ".join(result["ready"]) or "none")
+
+
+def cmd_sprint_run_intent(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "intent", args.run, args.sprint, args.kind, args.key)
+    result = sprint_orchestration.intent(root, args.run, args.sprint, args.kind, args.key)
+    return result, "{} intent recorded for {}".format(args.kind, args.sprint)
+
+
+def cmd_sprint_run_attach(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "attach", args.run, args.sprint, args.key)
+    result = sprint_orchestration.attach_captured_fork(root, args.run, args.sprint, args.key)
+    return result, "attached captured native fork for {}".format(args.sprint)
+
+
+def cmd_sprint_run_admit(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "admit", args.run, args.sprint)
+    result = sprint_orchestration.authorize_captured_child(root, args.run, args.sprint)
+    return result, "authorized captured child for {}".format(args.sprint)
+
+
+def cmd_sprint_run_record_run(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "record-run", args.run, args.sprint, args.admission, args.child_run)
+    result = sprint_orchestration.record_run(root, args.run, args.sprint, args.admission, args.child_run)
+    return result, "recorded {}".format(args.child_run)
+
+
+def cmd_sprint_run_review(args, emitter):
+    root = _sprint_run_root(args)
+    _sprint_claim(root, "review", args.run, args.sprint, args.head, "passed" if args.passed else "failed", *args.evidence)
+    result = sprint_orchestration.quality(
+        root, args.run, args.sprint, args.head, args.passed, evidence=args.evidence,
+    )
+    return result, "quality {} for {}".format("passed" if args.passed else "failed", args.sprint)
+
+
+def cmd_sprint_run_integrate(args, emitter):
+    root = _sprint_run_root(args)
+    record = sprint_orchestration.get(root, args.run)
+    state = record.get("sprints", {}).get(args.sprint)
+    if state is None:
+        raise UsageError("unknown sprint {}".format(args.sprint))
+    fingerprint = sprint_orchestration.parent_fingerprint(
+        "integrate", root, None, record["base"]["branch"], None, None,
+        run_id=args.run, sprint=args.sprint, operation_key=args.key, reviewed_head=state.get("reviewed_head"),
+    )
+    if sprint_consent.consume_parent_claim(root, "integrate", fingerprint) is None:
+        raise ConflictError("no fresh trusted parent integration claim matches this command")
+    result = sprint_orchestration.integrate(root, args.run, args.sprint, args.key, integration_authorized=True)
+    return result, "integrated {}".format(args.sprint)
+
+
+def cmd_sprint_run_cancel(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "cancel", args.run, args.sprint or "all")
+    result = sprint_orchestration.cancel(root, args.run, args.sprint)
+    return result, "cancelled {}{}".format(args.run, " / " + args.sprint if args.sprint else "")
+
+
+def cmd_sprint_run_wait(args, emitter):
+    result = sprint_orchestration.wait(_sprint_run_root(args), args.run)
+    return result, "ready: {}; active: {}".format(
+        ", ".join(result["ready"]) or "none", ", ".join(result["active"]) or "none")
+
+
+def cmd_sprint_run_finish(args, emitter):
+    root = _sprint_run_root(args); _sprint_claim(root, "finish", args.run, "finish")
+    result = sprint_orchestration.finish(root, args.run)
+    return result, "finished {}".format(args.run)
 
 
 def cmd_insights_report(args, emitter):
@@ -1789,22 +1955,110 @@ def cmd_plugin_list(args, emitter):
     return payload, human
 
 
+def _global_plugin_context():
+    return global_plugins.Context()
+
+
+def cmd_global_plugin_list(args, emitter):
+    ctx = _global_plugin_context()
+    views = global_plugins.list_views(ctx)
+    invalid = [{"name_or_dir": item["name"], "problem": "; ".join(item["problems"])} for item in ctx.invalid]
+    return {"scope": "global", "plugins": views, "invalid": invalid, "legacy_project_settings": global_plugins.legacy_count(ctx)}, _table([_plugin_line(v) for v in views], ["PLUGIN", "STATE", "NOTES"])
+
+
+def cmd_global_plugin_show(args, emitter):
+    ctx = _global_plugin_context()
+    view = global_plugins.build_view(ctx, ctx.plugin(args.name))
+    return view, _plugin_human(view)
+
+
+def cmd_global_plugin_install(args, emitter):
+    result = global_plugins.install(_global_plugin_context(), args.name)
+    return result, "{}: {}".format(args.name, "installation verified" if result["plugin"]["ready"] else "installation finished; requirements still missing")
+
+
+def cmd_global_plugin_enable(args, emitter):
+    result = global_plugins.enable(_global_plugin_context(), args.name, force=args.force)
+    return result, "{} {} globally".format("enabled" if result["changed"] else "already enabled", args.name)
+
+
+def cmd_global_plugin_disable(args, emitter):
+    result = global_plugins.disable(_global_plugin_context(), args.name)
+    return result, "{} {} globally".format("disabled" if result["changed"] else "already disabled", args.name)
+
+
+def cmd_global_plugin_config_get(args, emitter):
+    result = global_plugins.config_get(_global_plugin_context(), args.name, args.key)
+    return result, json.dumps(result.get("value", result.get("config")), sort_keys=True)
+
+
+def cmd_global_plugin_config_set(args, emitter):
+    result = global_plugins.config_set(_global_plugin_context(), args.name, args.key, args.value)
+    return result, "{}.{} = {}".format(args.name, args.key, json.dumps(result["value"]))
+
+
+def cmd_global_plugin_config_unset(args, emitter):
+    result = global_plugins.config_unset(_global_plugin_context(), args.name, args.key)
+    return result, "{} {}.{}".format("removed" if result["removed"] else "was not set:", args.name, args.key)
+
+
 def cmd_plugin_show(args, emitter):
     ctx = _plugin_context(args)
     view = plugins.build_view(ctx, ctx.plugin(args.name))
     return view, _plugin_human(view)
 
 
-def _reconcile_plugin_mcp(ctx, result, emitter):
-    """Write or remove the plugin's MCP server and instruction block in every bound provider (ADR-0075, ADR-0083)."""
-    outcome = plugin_mcp.reconcile(ctx.root, plugin_mcp.bound_providers(ctx.project_id), ctx.plugins)
+def cmd_plugin_install(args, emitter):
+    ctx = _plugin_context(args)
+    result = plugins.install(ctx, args.name, requirement=args.requirement)
+    entries = result["installation"]["tools"]
+    entry = entries[0] if entries else {}
+    human = "{}: {}".format(args.name, entry.get("status", "not installed"))
+    # Installing never enables. A plugin already enabled (e.g. pulled, never synced) gets its
+    # config whatever the tool result: it follows enablement, as on bind and sync (ADR-0075).
+    if args.name in plugin_instructions.enabled_names(ctx.root, ctx.plugins):
+        for line in _reconcile_plugin_mcp(ctx, result, emitter, keep_going=True):
+            human += "\n  " + line
+    else:
+        result["mcp"] = {"changes": [], "problems": []}
+        result["instructions"] = {"changes": [], "problems": [], "retired": []}
+    return result, human
+
+
+def _reconcile_plugin_mcp(ctx, result, emitter, keep_going=False):
+    """Write or remove the plugin's MCP server and instruction block in every bound provider (ADR-0075, ADR-0083).
+
+    ``keep_going`` is for install, whose tool report must reach the caller: a step that cannot
+    run (a held lock) is listed in ``problems`` instead of failing the command.
+    """
+    selected = plugin_mcp.bound_providers(ctx.project_id)
+    unfinished = "{}; run `devteam sync` to finish the configuration"
+    try:
+        outcome = plugin_mcp.reconcile(ctx.root, selected, ctx.plugins)
+    except DevteamError as exc:
+        if not keep_going:
+            raise
+        outcome = {"changes": [], "problems": [
+            {"file": plugin_mcp.FILES[provider], "provider": provider, "error": unfinished.format(exc.message)}
+            for provider in selected
+        ]}
     for item in outcome["problems"]:
         emitter.warn(plugin_mcp.describe(item))
     result["mcp"] = outcome
     lines = [plugin_mcp.describe(item) for item in outcome["changes"]]
     # The plugin's instruction block in CLAUDE.md / AGENTS.md follows the same switch (ADR-0083).
-    written = plugin_instructions.reconcile(ctx.root, plugin_mcp.bound_providers(ctx.project_id), ctx.plugins,
-                                            project_id=ctx.project_id)
+    try:
+        written = plugin_instructions.reconcile(ctx.root, selected, ctx.plugins, project_id=ctx.project_id)
+    except DevteamError as exc:
+        if not keep_going:
+            raise
+        files = {}
+        for provider in selected:
+            files.setdefault(plugin_instructions.FILES[provider], []).append(provider)
+        written = {"changes": [], "retired": [], "problems": [
+            {"file": rel, "providers": names, "error": unfinished.format(exc.message)}
+            for rel, names in files.items()
+        ]}
     for item in written["problems"]:
         emitter.warn(plugin_instructions.describe(item))
     result["instructions"] = written
@@ -1985,6 +2239,17 @@ def cmd_integration_config_set(args, emitter):
     integrations.config_set(args.name, args.key, args.value, root, project_id)
     view = _integration_view(args.name, args)
     return {"integration": view, "key": args.key}, "set {}.{}".format(args.name, args.key)
+
+
+def cmd_integration_prepare(args, emitter):
+    if not integrations.is_canonical_prepare(getattr(args, "raw_argv", None) or [], args.name, args.key):
+        raise UsageError("integration prepare must start with `integration prepare <name> <key>`")
+    root, project_id = _integration_project(args)
+    if root is None or project_id is None:
+        raise UsageError("integration prepare needs a bound project")
+    adapter, preparation = integrations.prepare(args.name, args.key, args.value, root, project_id)
+    view = _integration_view(args.name, args)
+    return {"integration": view, "preparation": preparation}, "prepared {}".format(adapter.name)
 
 
 def cmd_integration_config_unset(args, emitter):
@@ -2528,6 +2793,15 @@ def build_parser():
     compat_group.add_argument("--client-file", help="path to a file containing the same JSON object")
     compat_parser.set_defaults(func=cmd_compat)
 
+    machine_group = leaf(sub, "machine", help="this machine's identity in the store").add_subparsers(
+        dest="machine_cmd"
+    )
+    adopt_parser = leaf(
+        machine_group, "adopt", help="use an earlier machine record set again (nothing is moved or deleted)"
+    )
+    adopt_parser.add_argument("machine_id", metavar="id", help="a folder name under data/machines/")
+    adopt_parser.set_defaults(func=cmd_machine_adopt)
+
     store = leaf(sub, "store", help="manage the versioned core").add_subparsers(dest="store_cmd")
     leaf(store, "list", help="list installed versions").set_defaults(func=cmd_store_list)
     install = leaf(store, "install", help="install a version from a local tree")
@@ -2949,6 +3223,10 @@ def build_parser():
     backlog_ready.add_argument("sprint", nargs="?", help="a sprint file stem or path (default: every sprint with work left)")
     backlog_ready.add_argument("--path", help="the project or worktree (default: the current directory)")
     backlog_ready.set_defaults(func=cmd_backlog_ready)
+    backlog_status = leaf(backlog_parser, "status", help="every sprint at a glance: index and task progress, open sprints first")
+    backlog_status.add_argument("scope", nargs="?", help="a scope slug to list only that scope's sprints (default: every sprint)")
+    backlog_status.add_argument("--path", help="the project or worktree (default: the current directory)")
+    backlog_status.set_defaults(func=cmd_backlog_status)
     backlog_lint = leaf(backlog_parser, "lint", help="cycles, unknown dependencies, dependencies in a non-earlier wave")
     backlog_lint.add_argument("sprint", nargs="?", help="a sprint file stem or path (default: every sprint file)")
     backlog_lint.add_argument("--path", help="the project or worktree (default: the current directory)")
@@ -2970,6 +3248,70 @@ def build_parser():
     backlog_prime = leaf(backlog_parser, "prime", help="hook-facing: a short block of the active sprint work, empty when idle")
     backlog_prime.add_argument("--path", help="the project (default: the current directory)")
     backlog_prime.set_defaults(func=cmd_backlog_prime)
+    backlog_graph = leaf(backlog_parser, "graph", help="emit the validated sprint dependency graph and approval revision")
+    backlog_graph.add_argument("scope", nargs="?", help="a scope slug (default: every sprint)")
+    backlog_graph.add_argument("--path", help="the project or worktree (default: the current directory)")
+    backlog_graph.set_defaults(func=cmd_backlog_graph)
+    sprint_run = leaf(
+        sub, "sprint-run", allow_abbrev=False,
+        help="machine-local scheduler record for an approved dependency-driven sprint run",
+    ).add_subparsers(dest="sprint_run_cmd")
+
+    def sprint_leaf(name, **kwargs):
+        return leaf(sprint_run, name, allow_abbrev=False, **kwargs)
+
+    def sprint_path(parser):
+        parser.add_argument("--path", help="the project or worktree (default: the current directory)")
+
+    sr_manifest = sprint_leaf("manifest", help="prepare the immutable execution summary shown in the consent chooser")
+    sprint_path(sr_manifest)
+    sr_manifest.add_argument("--scope", help="the backlog scope (default: every sprint)")
+    sr_manifest.add_argument("--base", required=True, help="the selected local base branch")
+    sr_manifest.add_argument("--max-parallel", type=int, default=3)
+    sr_manifest.add_argument("--budget-hours", type=float, default=8)
+    sr_manifest.set_defaults(func=cmd_sprint_run_manifest)
+    sr_prepare = sprint_leaf("prepare", help="create one bounded orchestration record from a validated sprint graph")
+    sprint_path(sr_prepare)
+    sr_prepare.add_argument("--scope", help="the backlog scope (default: every sprint)")
+    sr_prepare.add_argument("--base", required=True, help="the selected local base branch")
+    sr_prepare.add_argument("--max-parallel", type=int, default=3)
+    sr_prepare.add_argument("--integration-mode", choices=("ask-before-each-merge", "merge-locally-after-quality-gate"), default="ask-before-each-merge")
+    sr_prepare.set_defaults(func=cmd_sprint_run_prepare)
+    sr_status = sprint_leaf("status", help="show one orchestration record")
+    sprint_path(sr_status); sr_status.add_argument("run"); sr_status.set_defaults(func=cmd_sprint_run_status)
+    sr_ready = sprint_leaf("ready", help="compute the current dependency and conflict frontier")
+    sprint_path(sr_ready); sr_ready.add_argument("run"); sr_ready.set_defaults(func=cmd_sprint_run_ready)
+    sr_intent = sprint_leaf("intent", help="record an idempotent native fork, run or merge intent")
+    sprint_path(sr_intent); sr_intent.add_argument("run"); sr_intent.add_argument("sprint")
+    sr_intent.add_argument("--kind", required=True, choices=("fork", "start", "merge")); sr_intent.add_argument("--key", required=True)
+    sr_intent.set_defaults(func=cmd_sprint_run_intent)
+    sr_attach = sprint_leaf("attach", help="attach only a hook-verified native fork result")
+    sprint_path(sr_attach); sr_attach.add_argument("run"); sr_attach.add_argument("sprint")
+    sr_attach.add_argument("--key", required=True)
+    sr_attach.set_defaults(func=cmd_sprint_run_attach)
+    sr_admit = sprint_leaf("admit", help="derive child checkout identity from trusted native capture")
+    sprint_path(sr_admit); sr_admit.add_argument("run"); sr_admit.add_argument("sprint")
+    sr_admit.set_defaults(func=cmd_sprint_run_admit)
+    sr_record = sprint_leaf("record-run", help="record the child autopilot run for an admitted sprint")
+    sprint_path(sr_record); sr_record.add_argument("run"); sr_record.add_argument("sprint")
+    sr_record.add_argument("--admission", required=True); sr_record.add_argument("--child-run", required=True)
+    sr_record.set_defaults(func=cmd_sprint_run_record_run)
+    sr_review = sprint_leaf("review", help="record exact reviewed head and quality evidence")
+    sprint_path(sr_review); sr_review.add_argument("run"); sr_review.add_argument("sprint")
+    sr_review.add_argument("--head", required=True); sr_review.add_argument("--passed", action="store_true")
+    sr_review.add_argument("--evidence", action="append", default=[])
+    sr_review.set_defaults(func=cmd_sprint_run_review)
+    sr_integrate = sprint_leaf("integrate", help="acknowledge a verified local integration result")
+    sprint_path(sr_integrate); sr_integrate.add_argument("run"); sr_integrate.add_argument("sprint")
+    sr_integrate.add_argument("--key", required=True)
+    sr_integrate.set_defaults(func=cmd_sprint_run_integrate)
+    sr_cancel = sprint_leaf("cancel", help="revoke unused orchestration work and preserve existing changes")
+    sprint_path(sr_cancel); sr_cancel.add_argument("run"); sr_cancel.add_argument("--sprint")
+    sr_cancel.set_defaults(func=cmd_sprint_run_cancel)
+    sr_wait = sprint_leaf("wait", help="return one bounded continuation signal without polling")
+    sprint_path(sr_wait); sr_wait.add_argument("run"); sr_wait.set_defaults(func=cmd_sprint_run_wait)
+    sr_finish = sprint_leaf("finish", help="mark a settled orchestration finished")
+    sprint_path(sr_finish); sr_finish.add_argument("run"); sr_finish.set_defaults(func=cmd_sprint_run_finish)
     insights_parser = leaf(
         sub, "insights", help="optimization loop: metrics and suggestions from execution traces (never applied)"
     ).add_subparsers(dest="insights_cmd")
@@ -2985,6 +3327,29 @@ def build_parser():
     insights_dismiss.set_defaults(func=cmd_insights_dismiss)
     plugin_parser = leaf(sub, "plugin", help="per-project integrations declared by the core")
     plugin_sub = plugin_parser.add_subparsers(dest="plugin_cmd")
+    plugin_global = leaf(plugin_sub, "global", help="machine-wide plugins").add_subparsers(dest="global_plugin_cmd")
+    global_list = leaf(plugin_global, "list", help="every global plugin")
+    global_list.set_defaults(func=cmd_global_plugin_list)
+    global_show = leaf(plugin_global, "show", help="one global plugin")
+    global_show.add_argument("name")
+    global_show.set_defaults(func=cmd_global_plugin_show)
+    global_install = leaf(plugin_global, "install", help="install a global plugin's pinned managed tool")
+    global_install.add_argument("name")
+    global_install.set_defaults(func=cmd_global_plugin_install)
+    global_enable = leaf(plugin_global, "enable", help="turn a global plugin on for every bound project")
+    global_enable.add_argument("name")
+    global_enable.add_argument("--force", action="store_true")
+    global_enable.set_defaults(func=cmd_global_plugin_enable)
+    global_disable = leaf(plugin_global, "disable", help="turn a global plugin off for every bound project")
+    global_disable.add_argument("name")
+    global_disable.set_defaults(func=cmd_global_plugin_disable)
+    global_config = leaf(plugin_global, "config", help="read and write global plugin config").add_subparsers(dest="global_plugin_config_cmd")
+    global_config_get = leaf(global_config, "get", help="the effective config, or one key")
+    global_config_get.add_argument("name"); global_config_get.add_argument("key", nargs="?"); global_config_get.set_defaults(func=cmd_global_plugin_config_get)
+    global_config_set = leaf(global_config, "set", help="write one global config key")
+    global_config_set.add_argument("name"); global_config_set.add_argument("key"); global_config_set.add_argument("value"); global_config_set.set_defaults(func=cmd_global_plugin_config_set)
+    global_config_unset = leaf(global_config, "unset", help="drop one global config key")
+    global_config_unset.add_argument("name"); global_config_unset.add_argument("key"); global_config_unset.set_defaults(func=cmd_global_plugin_config_unset)
     plugin_list = leaf(plugin_sub, "list", help="every plugin, its state and status")
     plugin_list.add_argument("--path")
     plugin_list.set_defaults(func=cmd_plugin_list)
@@ -2992,6 +3357,11 @@ def build_parser():
     plugin_show.add_argument("name")
     plugin_show.add_argument("--path")
     plugin_show.set_defaults(func=cmd_plugin_show)
+    plugin_install = leaf(plugin_sub, "install", help="install a plugin's pinned managed tool")
+    plugin_install.add_argument("name")
+    plugin_install.add_argument("--requirement")
+    plugin_install.add_argument("--path")
+    plugin_install.set_defaults(func=cmd_plugin_install)
     plugin_enable = leaf(plugin_sub, "enable", help="turn a plugin on for this project")
     plugin_enable.add_argument("name")
     plugin_enable.add_argument("--force", action="store_true", help="enable although a requirement is missing")
@@ -3079,6 +3449,11 @@ def build_parser():
         "--keep-token", action="store_true", help="keep the stored token, only clear the test result"
     )
     integration_disconnect.set_defaults(func=cmd_integration_disconnect)
+    integration_prepare = integration_leaf("prepare", help="prepare a project repository before recording its binding")
+    integration_prepare.add_argument("name")
+    integration_prepare.add_argument("key")
+    integration_prepare.add_argument("value")
+    integration_prepare.set_defaults(func=cmd_integration_prepare)
     integration_config = leaf(
         integration_parser, "config", help="read and write an integration's fields"
     ).add_subparsers(dest="integration_config_cmd")
@@ -3693,7 +4068,7 @@ def main(argv=None, stdout=None, stderr=None):
             return emitter.fail(UsageError("prefs needs a subcommand: list, get, set, unset"))
         if getattr(args, "command", None) == "plugin":
             return emitter.fail(
-                UsageError("plugin needs a subcommand: list, show, enable, disable, config, run")
+                UsageError("plugin needs a subcommand: list, show, install, enable, disable, config, run, global")
             )
         if getattr(args, "command", None) == "integration":
             return emitter.fail(

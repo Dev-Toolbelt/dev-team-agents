@@ -1,21 +1,20 @@
 <!-- dev-team-agents: pre-compact-auto-summary -->
-# Pre-compact Hook — Auto Session Summary
-When `/compact` is blocked by the `pre-compact.sh` hook with the message "SESSION SUMMARY REQUIRED (pre-compact)", do the following **automatically, without asking the user**:
+# Pre-compact Session Checkpoint
+Whenever this session is compacted, include one concise, marked checkpoint in the native compact
+summary before context is discarded. Write it in English using exactly these headings:
 
-1. Read `.dev-team-agents/memory-dir` to find the session summary path (resolves to `.dev-team-agents/user-data/session-summary.md` on layout 1, `data/projects/<project_id>/session-summary.md` on layout 2). Write a new entry at the top using this format:
-   ```
-   ## YYYY-MM-DD HH:MM:SS | [brief task title]
-   **Done**: what was implemented or changed
+```markdown
+<!-- devteam-session-checkpoint -->
+Objective: ...
+Stopped at: ...
+Files involved: ...
+What changed: ...
+Failures and why: ...
+Next step: ...
+<!-- /devteam-session-checkpoint -->
+```
 
-   **Decisions**: key choices made and why
-
-   **Next**: what remains or is recommended next
-
-   ---
-   ```
-   - Use today's date and current time
-   - Base the content on the current conversation context
-   - Always write in English
-2. After writing, tell the user: "Session summary written. Run `/compact` again to proceed."
-
-Do not ask for confirmation. Do not wait for user input. Write and notify immediately.
+Use only facts from the current conversation. Put decisions that affect later work under `What
+changed`. Write `Not recorded` for a fact that is unavailable; never infer a failure cause, copy a
+full transcript or command output, or include credentials, tokens or secret-looking values. This
+checkpoint is compact context, not a request to write project files during compaction.

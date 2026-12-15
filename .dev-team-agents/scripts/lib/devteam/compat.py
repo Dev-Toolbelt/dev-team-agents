@@ -69,7 +69,7 @@ import json
 import stat
 from pathlib import Path
 
-from . import bind, creds, integrations, plugins, project, registry
+from . import bind, creds, integrations, plugins, project, registry, global_plugins
 from .errors import ConflictError, EnvError, UsageError
 
 #: Bumped when a released app version stops being able to write this store safely.
@@ -97,6 +97,7 @@ def store_schemas():
         "bind_manifest": bind.MANIFEST_SCHEMA,
         "credentials": creds.SCHEMA,
         "plugin_settings": plugins.SCHEMA,
+        "global_plugin_settings": global_plugins.SCHEMA,
         "integrations": integrations.SCHEMA,
         "integration_settings": integrations.SETTINGS_SCHEMA,
     }
@@ -395,6 +396,11 @@ def client_declaration(flag_value=None, environ=None):
 #: reason beside each entry because several were judgment calls and a bare list invites
 #: the next person to re-decide them from the name alone.
 MUTATING = {
+    ("plugin", "global", "install"): "installs a pinned managed tool",
+    ("plugin", "global", "enable"): "writes global settings and reconciles projects",
+    ("plugin", "global", "disable"): "writes global settings and reconciles projects",
+    ("plugin", "global", "config", "set"): "writes global settings and reconciles projects",
+    ("plugin", "global", "config", "unset"): "writes global settings and reconciles projects",
     ("workflow", "run"): "creates the project folder, binds it, writes client inputs and the run record",
     ("workflow", "answer"): "records the user's answer to an approval step in the run record",
     ("store", "install"): "writes a new version into the core store",
@@ -414,6 +420,8 @@ MUTATING = {
     ("plugin", "enable"): "writes plugin-settings/<name>.json, and may run a config-output "
     "action to seed it",
     ("plugin", "disable"): "rewrites plugin-settings/<name>.json",
+    ("plugin", "install"): "downloads one manifest-selected pinned managed tool into the user's tool "
+    "directory, and writes the provider MCP and instruction files of a plugin already enabled",
     ("plugin", "config", "set"): "writes a value into plugin-settings/<name>.json",
     ("plugin", "config", "unset"): "drops a key from plugin-settings/<name>.json",
     ("plugin", "run"): "runs a script the manifest declares, and most actions write "
@@ -424,6 +432,7 @@ MUTATING = {
     "its value, and the machine-local test result; then calls the integration's API",
     ("integration", "disconnect"): "removes the token's reference and value, and the test result",
     ("integration", "test"): "writes the machine-local test result after calling the API",
+    ("integration", "prepare"): "initializes or synchronizes the selected project's local Git state from its existing remote repository",
     ("integration", "config", "set"): "writes a field into data/integrations/<name>.json or "
     "integration-settings/<name>.json",
     ("integration", "config", "unset"): "drops a field from data/integrations/<name>.json or "
@@ -474,6 +483,9 @@ MUTATING = {
 #: precisely what must keep working — including `compat` itself, or a client that has
 #: fallen behind could not ask how far behind it is.
 READ_ONLY = {
+    ("plugin", "global", "list"): "reads global manifests and machine settings",
+    ("plugin", "global", "show"): "reads one global plugin",
+    ("plugin", "global", "config", "get"): "reads global effective configuration",
     ("workflow", "list"): "reads the workflow definitions",
     ("workflow", "preflight"): "checks whether a run could start; writes nothing",
     ("workflow", "status"): "reads the stored run record (with --all, every registered project's; with --run, a finished run's kept record)",
@@ -545,8 +557,13 @@ READ_ONLY = {
     "them for the canvas; writes nothing",
     ("cred", "backends"): "probes which secret stores this machine offers",
     ("backlog", "ready"): "reads the sprint files and the machine-local claims record; writes nothing",
+    ("backlog", "status"): "reads sprint progress, index rows and machine-local claims; writes nothing",
     ("backlog", "lint"): "reads the sprint files; writes nothing",
     ("backlog", "prime"): "reads the sprint files, the claims record and `git worktree list`; writes nothing",
+    ("backlog", "graph"): "reads sprint files and emits their validated dependency graph; writes nothing",
+    ("sprint-run", "status"): "reads one machine-local sprint orchestration record",
+    ("sprint-run", "ready"): "reads one sprint orchestration record and computes its current frontier",
+    ("sprint-run", "wait"): "reads one sprint orchestration record and returns a bounded continuation signal",
     ("check",): "reads git and the ADR and reuse sources on the base branch; writes nothing",
     ("mine", "sessions"): "reads this project's local provider transcripts; writes nothing, no network",
     ("mine", "reviews"): "reads merged-PR review threads through the GitHub integration or `gh`; writes nothing",
@@ -568,6 +585,13 @@ READ_ONLY = {
 #: declared client — a user must always be able to sign in and out, including from a client
 #: that has fallen behind — but they are not called read-only, because they are not.
 STORE_NEUTRAL = {
+    ("sprint-run", "manifest"): "writes the machine-local consent manifest; no declared store shape or execution grant",
+    **{
+        ("sprint-run", leaf): "writes the machine-local sprint orchestration record; no declared store shape"
+        for leaf in ("prepare", "intent", "attach", "admit", "record-run", "review", "integrate", "cancel", "finish")
+    },
+    ("machine", "adopt"): "repoints the machine-id record at an existing machine subtree; no declared store "
+    "shape, and the recovery must work for a client that has fallen behind",
     ("backlog", "claim"): "writes the machine-local claims record (ADR-0044), which is not a declared "
     "store shape; the sprint files themselves are never written",
     ("backlog", "release"): "marks claims released in the machine-local claims record (ADR-0044)",
@@ -652,6 +676,7 @@ STORE_NEUTRAL = {
 #: ``tests/test_client_gate.py`` re-runs that comparison over the whole read-only table,
 #: so a command that starts reading the registry cannot quietly join the wrong side.
 NEEDS_MACHINE_LAYOUT = {
+    ("plugin", "global", "list"): "reads registry-backed legacy project settings",
     ("list",): "reads the registry, which resolves only at the post-split path — on a "
     "pre-split store it reports every bound project as unbound, with exit 0",
     ("notifications", "list"): "finds each project's queue through the registry — on a "

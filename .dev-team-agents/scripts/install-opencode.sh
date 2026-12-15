@@ -293,6 +293,15 @@ if [[ $DRY_RUN -eq 0 && -f "$SOURCE_DIR/VERSION" && ! -f "$PROJECT_ROOT/.dev-tea
   cp -f "$SOURCE_DIR/VERSION" "$PROJECT_ROOT/.dev-team-agents/VERSION" 2>/dev/null || true
 fi
 
+if [[ $DRY_RUN -eq 0 ]]; then
+  PYTHONPATH="$SOURCE_DIR/scripts/lib${PYTHONPATH:+:$PYTHONPATH}" python3 - "$PROJECT_ROOT" "$PROJECT_ROOT/AGENTS.md" "$SOURCE_DIR/templates/instruction-blocks/pre-compact-auto-summary.md" <<'PYEOF'
+import sys
+from devteam.instruction_setup import sync_compact_rule
+
+print(sync_compact_rule(*sys.argv[1:]))
+PYEOF
+fi
+
 if [[ $DRY_RUN -eq 0 && -z "$OWNED_FILE" ]]; then
   po_record_ledger "$PROJECT_ROOT" opencode "$TARGETS"
 fi

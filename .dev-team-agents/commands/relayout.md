@@ -58,7 +58,7 @@ Every Task spawn prompt below MUST end with, verbatim: "Before your last paragra
 Also spawn if the target screen has a mobile counterpart in scope:
 - `mobile-developer` — implement the relayout for the mobile platform
 
-Pass to every spawned agent: the resolved reference paths, the target screen path, and the design context from section 1.
+Pass to every spawned agent: the resolved reference paths, the target screen path, and the design context from section 1; the implementing agent also gets the gate's `LAYOUT_PREVIEW:` line.
 
 Resolve `TESTS_REQUIRED` per `skills/shared/auto-routing/SKILL.md` § Test Gate. If `TESTS_REQUIRED=yes` (default), the implementing agent(s) must run the project's existing tests for the touched screen per `skills/shared/scoped-test-execution/SKILL.md`; if `no`, skip and rely on the Phase 4 quality gate below.
 
@@ -69,6 +69,8 @@ Resolve `TESTS_REQUIRED` per `skills/shared/auto-routing/SKILL.md` § Test Gate.
 1. Read `.dev-team-agents/resolved/preferences.json` → `language` field (default: `en`). Use that language for all responses, plans, and questions directed at the user.
 2. Present a structured plan following `skills/shared/plan-mode/SKILL.md` — including which references map to which screen regions, which existing components will be reused, any new component justified, and the worktree/infra setup — and wait for explicit user approval before executing any file operation, command, or decision.
 3. Do not execute and then explain — plan first, execute second. If the user says "just do it": write the plan anyway, explain it protects both parties, and wait for approval.
+
+**Layout preview.** Before the first implementing spawn (`frontend-developer`), ask the **Layout Preview Gate** from the interaction-patterns skill loaded above; the user's references inform the preview's structure, and another product's images do not satisfy the gate's skip rule.
 
 Task: $ARGUMENTS
 

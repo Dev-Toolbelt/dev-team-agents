@@ -16,6 +16,7 @@ oldest released ones are dropped past ``MAX_CLAIMS`` — an open claim is never 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -61,6 +62,7 @@ _SPEC_REF = re.compile(r"docs/specs/[A-Za-z0-9._/-]+\.md")
 _PLAN_HEAD = re.compile(r"^#{1,3}[ \t]+Parallel Execution Plan\b.*$", re.M | re.I)
 _ANY_HEAD = re.compile(r"^#{1,3}[ \t]", re.M)
 _SPRINT_NAME = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_SPRINT_STEM = re.compile(r"\b[a-z0-9]+(?:-[a-z0-9]+)*-sprint-[1-9]\d*\b")
 _OWNER = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
 _SPRINT_SCOPE = re.compile(r"^(?P<scope>.+)-sprint-\d+$")
 
@@ -146,6 +148,31 @@ def parse(text):
     through it too, so the two checks can never disagree on where a task's fields end.
     """
     waves = []
+    # Sprint metadata lives before the task blocks. Presence and value are deliberately separate:
+    # an omitted field is legacy/unknown, while an explicit `none` is a declared empty set.
+    task_head = _TASK_HEAD.search(text)
+    header = text[: task_head.start()] if task_head else text
+    header_fields = {}
+    for field in _FIELD.finditer(header):
+        header_fields.setdefault(field.group("key").strip().lower(), field.group("value").strip())
+
+    def sprint_refs(field):
+        raw = header_fields.get(field)
+        refs = []
+        for ref in _SPRINT_STEM.findall(raw or ""):
+            if ref not in refs:
+                refs.append(ref)
+        return {
+            "state": "declared" if raw is not None else "unknown",
+            "refs": refs,
+            "raw": _safe(raw, 240) if raw is not None else None,
+        }
+
+    metadata = {
+        "depends_on_sprints": sprint_refs("depends on sprints"),
+        "conflicts_with": sprint_refs("conflicts with"),
+        "runs_with": sprint_refs("runs with"),
+    }
     # Only the Parallel Execution Plan's rows name waves; another table that mentions a task
     # (a summary, an agent assignment) is not one. A file without the heading is read whole.
     plan = text
@@ -203,7 +230,7 @@ def parse(text):
                 "packed_fields": [_safe(k, 32) for k in packed if k.lower() not in fields],
             }
         )
-    return {"waves": waves, "tasks": tasks}
+    return {"waves": waves, "tasks": tasks, "metadata": metadata}
 
 
 def sprint_files(root):
@@ -314,6 +341,342 @@ def _cycles(tasks):
                 on_path.add(nxt)
                 iters.append(iter(graph[nxt]))
     return found
+
+
+def _reachable(graph, start, target, skip=None):
+    """Whether ``target`` is reachable from ``start`` in a small adjacency map."""
+    pending, seen = [start], set()
+    while pending:
+        node = pending.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        for nxt in graph.get(node, ()):
+            if skip == (node, nxt):
+                continue
+            if nxt == target:
+                return True
+            if nxt not in seen:
+                pending.append(nxt)
+    return False
+
+
+def _graph_cycles(graph):
+    """Every directed sprint cycle once, with the first node repeated at the end."""
+    done, found, keys = set(), [], set()
+    for start in sorted(graph):
+        if start in done:
+            continue
+        path, on_path, iters = [start], {start}, [iter(sorted(graph.get(start, ()) ))]
+        while iters:
+            nxt = next(iters[-1], None)
+            if nxt is None:
+                node = path.pop()
+                on_path.discard(node)
+                done.add(node)
+                iters.pop()
+                continue
+            if nxt in on_path:
+                cycle = path[path.index(nxt):]
+                key = frozenset(cycle)
+                if key not in keys:
+                    keys.add(key)
+                    found.append(cycle + [nxt])
+            elif nxt in graph and nxt not in done:
+                path.append(nxt)
+                on_path.add(nxt)
+                iters.append(iter(sorted(graph.get(nxt, ()))))
+    return found
+
+
+def _sprint_state(parsed):
+    """Task-derived sprint state. It is structural data, never proof of integration."""
+    states = [task["status"] for task in parsed["tasks"]]
+    if states and all(state == "done" for state in states):
+        return "done"
+    if any(state == "in_progress" for state in states):
+        return "in_progress"
+    return "pending"
+
+
+def _metadata_is_none(item):
+    return bool(item["raw"] is not None and re.match(r"^\W*none\b", item["raw"], re.I))
+
+
+def _sprint_graph_revision(root, paths):
+    """Stable content identity for the exact sprint inputs the graph read."""
+    digest = hashlib.sha256()
+    for path in sorted(paths, key=lambda item: _rel(root, item)):
+        digest.update(_rel(root, path).encode("utf-8"))
+        digest.update(b"\0")
+        digest.update((_read(path) or "").encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+_RUNTIME_SPRINT_FIELD = re.compile(
+    r"^\s*(?:[-*]\s*)?\*\*(?:status|started|finished|time\s+spent)\*\*\s*:", re.I
+)
+
+
+def _sprint_graph_approval_revision(root, paths):
+    """Stable identity for approved scope, excluding execution bookkeeping only."""
+    digest = hashlib.sha256()
+    for path in sorted(paths, key=lambda item: _rel(root, item)):
+        semantic_lines = [
+            line for line in (_read(path) or "").splitlines(keepends=True)
+            if not _RUNTIME_SPRINT_FIELD.match(line)
+        ]
+        digest.update(_rel(root, path).encode("utf-8"))
+        digest.update(b"\0")
+        digest.update("".join(semantic_lines).encode("utf-8"))
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def sprint_graph(root, scope=None):
+    """Return the project-wide sprint dependency and conflict graph.
+
+    ``structurally_ready`` means only that every predecessor sprint has task-derived status
+    ``done``. It deliberately does **not** prove those commits reached the current base branch; an
+    execution scheduler must verify integration independently before starting a selected sprint.
+    Missing dependency/conflict headers are legacy/unknown. An explicit ``none`` is authoritative.
+    """
+    if scope is not None and not (isinstance(scope, str) and _SPRINT_NAME.match(scope)):
+        raise UsageError(
+            "invalid scope {}".format(_safe(scope, 60)),
+            hint="A scope is a lowercase slug such as app-i18n.",
+        )
+    everything = load_all(root)
+    # Parse the whole project even for a scoped request. A scoped graph includes the approved
+    # scope plus its predecessor closure, so cross-scope prerequisites are validated and visible
+    # without becoming work the scheduler may silently start.
+    selected = dict(everything)
+    by_stem = {path.stem: path for path in selected}
+    errors, warnings = [], []
+
+    def problem(bucket, code, sprint, message):
+        bucket.append({"code": code, "sprint": sprint, "message": message})
+
+    nodes = {}
+    for path, parsed in sorted(selected.items(), key=lambda item: item[0].stem):
+        stem = path.stem
+        metadata = parsed["metadata"]
+        modern = all(metadata[key]["state"] == "declared" for key in ("depends_on_sprints", "conflicts_with"))
+        nodes[stem] = {
+            "id": stem,
+            "scope": _scope(path),
+            "in_scope": scope is None or _scope(path) == scope,
+            "path": _rel(root, path),
+            "status": _sprint_state(parsed),
+            "metadata_state": "declared" if modern else "legacy",
+            "metadata": {
+                key: {"state": value["state"], "refs": list(value["refs"])}
+                for key, value in metadata.items()
+            },
+            "prerequisites": [],
+            "blocked_by": [],
+            "dependents": [],
+            "conflicts": [],
+            "structurally_ready": False,
+            "priority": None,
+            "selected": False,
+        }
+        if not modern:
+            problem(
+                warnings, "legacy_metadata", stem,
+                "Depends on sprints / Conflicts with metadata is absent; compatibility remains restricted by legacy Runs with",
+            )
+        for key, label in (("depends_on_sprints", "Depends on sprints"), ("conflicts_with", "Conflicts with"), ("runs_with", "Runs with")):
+            item = metadata[key]
+            if item["state"] == "declared" and not item["refs"] and not _metadata_is_none(item):
+                problem(errors, "invalid_metadata", stem, "{} must name sprint stems or be none".format(label))
+
+    edge_sources = {}
+
+    def edge(source, target, why):
+        edge_sources.setdefault((source, target), set()).add(why)
+
+    # Declared sprint predecessors are the primary graph. Refs are stable file stems.
+    for stem, node in nodes.items():
+        for dependency in node["metadata"]["depends_on_sprints"]["refs"]:
+            if dependency == stem:
+                problem(errors, "self_dependency", stem, "Depends on sprints names itself")
+            elif dependency not in nodes:
+                problem(errors, "missing_sprint", stem, "Depends on sprints names missing {}".format(dependency))
+            else:
+                edge(dependency, stem, "declared")
+
+    # A task reference crossing a sprint boundary is also an edge. Modern sprint metadata must
+    # make that predecessor reachable; legacy files keep working by inference and get a warning.
+    task_owners = {}
+    task_owners_all = {}
+    for path, parsed in selected.items():
+        for task in parsed["tasks"]:
+            task_owners.setdefault((_scope(path), task["id"]), []).append(path.stem)
+            task_owners_all.setdefault(task["id"], []).append(path.stem)
+    task_edges = []
+    for path, parsed in selected.items():
+        consumer = path.stem
+        local = {task["id"] for task in parsed["tasks"]}
+        for task in parsed["tasks"]:
+            for dependency in task["depends_on"]:
+                if dependency in local:
+                    continue
+                owners = task_owners.get((_scope(path), dependency), []) or task_owners_all.get(dependency, [])
+                if len(owners) > 1:
+                    problem(
+                        errors, "ambiguous_task_dependency", consumer,
+                        "{} depends on {}, which is defined by {}".format(task["id"], dependency, ", ".join(sorted(owners))),
+                    )
+                    continue
+                if not owners:
+                    problem(
+                        errors, "missing_task_dependency", consumer,
+                        "{} depends on {}, which no sprint in this graph defines".format(task["id"], dependency),
+                    )
+                    continue
+                provider = owners[0]
+                edge(provider, consumer, "task:{}".format(task["id"]))
+                task_edges.append((provider, consumer, task["id"], dependency))
+
+    declared_graph = {stem: set() for stem in nodes}
+    for (source, target), sources in edge_sources.items():
+        if "declared" in sources:
+            declared_graph[source].add(target)
+    for provider, consumer, task, dependency in task_edges:
+        if nodes[consumer]["metadata"]["depends_on_sprints"]["state"] == "declared" and not _reachable(
+            declared_graph, provider, consumer
+        ):
+            problem(
+                errors, "task_dependency_not_declared", consumer,
+                "{} depends on {} in {}, but Depends on sprints does not make that sprint reachable".format(
+                    task, dependency, provider
+                ),
+            )
+
+    for source, targets in declared_graph.items():
+        for target in sorted(targets):
+            if _reachable(declared_graph, source, target, skip=(source, target)):
+                problem(
+                    warnings, "redundant_dependency", target,
+                    "Depends on sprints names {} transitively; keep only direct predecessors".format(source),
+                )
+
+    graph = {stem: set() for stem in nodes}
+    for source, target in edge_sources:
+        graph[source].add(target)
+    for cycle in _graph_cycles(graph):
+        problem(errors, "dependency_cycle", cycle[0], "sprint dependency cycle: {}".format(" → ".join(cycle)))
+
+    conflict_sources = {}
+
+    def conflict(left, right, why):
+        if left == right:
+            return
+        pair = tuple(sorted((left, right)))
+        conflict_sources.setdefault(pair, set()).add(why)
+
+    for stem, node in nodes.items():
+        conflicts = node["metadata"]["conflicts_with"]
+        runs = node["metadata"]["runs_with"]
+        for other in conflicts["refs"]:
+            if other == stem:
+                problem(errors, "self_conflict", stem, "Conflicts with names itself")
+            elif other not in nodes:
+                problem(errors, "missing_sprint", stem, "Conflicts with names missing {}".format(other))
+            else:
+                conflict(stem, other, "declared")
+                if stem not in nodes[other]["metadata"]["conflicts_with"]["refs"]:
+                    problem(errors, "asymmetric_conflict", stem, "Conflicts with {} is not symmetric".format(other))
+        for other in runs["refs"]:
+            if other == stem:
+                problem(errors, "self_runs_with", stem, "Runs with names itself")
+            elif other not in nodes:
+                problem(errors, "missing_sprint", stem, "Runs with names missing {}".format(other))
+            elif stem not in nodes[other]["metadata"]["runs_with"]["refs"]:
+                problem(errors, "asymmetric_runs_with", stem, "Runs with {} is not symmetric".format(other))
+
+    ordered = sorted(nodes)
+    for index, left in enumerate(ordered):
+        for right in ordered[index + 1:]:
+            if nodes[left]["scope"] != nodes[right]["scope"]:
+                continue
+            # Until both files adopt Conflicts with, retain the old safe rule: a pair runs
+            # together only when each legacy Runs with list names the other.
+            modern_pair = all(
+                nodes[stem]["metadata"]["conflicts_with"]["state"] == "declared"
+                for stem in (left, right)
+            )
+            mutual_legacy = (
+                right in nodes[left]["metadata"]["runs_with"]["refs"]
+                and left in nodes[right]["metadata"]["runs_with"]["refs"]
+            )
+            related = _reachable(graph, left, right) or _reachable(graph, right, left)
+            if mutual_legacy and related:
+                problem(errors, "runs_with_dependency", left, "Runs with names dependency-related {} and {}".format(left, right))
+            if not modern_pair and not mutual_legacy and not related:
+                conflict(left, right, "legacy-runs-with")
+
+    for (left, right), sources in sorted(conflict_sources.items()):
+        if _reachable(graph, left, right) or _reachable(graph, right, left):
+            problem(errors, "dependency_conflict", right, "{} and {} both depend and conflict".format(left, right))
+        if right in nodes[left]["metadata"]["runs_with"]["refs"] or left in nodes[right]["metadata"]["runs_with"]["refs"]:
+            problem(errors, "runs_with_conflict", left, "Runs with contradicts Conflicts with for {} and {}".format(left, right))
+
+    incoming = {stem: set() for stem in nodes}
+    for source, target in edge_sources:
+        incoming[target].add(source)
+
+    relevant = set(nodes) if scope is None else {stem for stem, node in nodes.items() if node["in_scope"]}
+    pending = list(relevant)
+    while pending:
+        target = pending.pop()
+        for predecessor in incoming[target]:
+            if predecessor not in relevant:
+                relevant.add(predecessor)
+                pending.append(predecessor)
+
+    visible_errors = [item for item in errors if item["sprint"] in relevant]
+    visible_warnings = [item for item in warnings if item["sprint"] in relevant]
+    for stem, node in nodes.items():
+        node["prerequisites"] = sorted(incoming[stem])
+        node["blocked_by"] = sorted(dep for dep in incoming[stem] if nodes[dep]["status"] != "done")
+        node["dependents"] = sorted(graph[stem])
+        node["conflicts"] = sorted(other for pair in conflict_sources for other in pair if stem in pair and other != stem)
+        node["structurally_ready"] = node["status"] == "pending" and not node["blocked_by"]
+
+    candidates = [node for node in nodes.values() if node["in_scope"] and node["structurally_ready"]]
+    candidate_ids = {node["id"] for node in candidates}
+    candidates.sort(key=lambda node: (
+        len(candidate_ids.intersection(node["conflicts"])), -len(node["dependents"]), node["id"]
+    ))
+    chosen = []
+    for priority, node in enumerate(candidates, 1):
+        node["priority"] = priority
+        if not visible_errors and all(other not in node["conflicts"] for other in chosen):
+            node["selected"] = True
+            chosen.append(node["id"])
+
+    return {
+        "schema_version": 1,
+        "revision": _sprint_graph_revision(root, [path for path in selected if path.stem in relevant]),
+        "approval_revision": _sprint_graph_approval_revision(
+            root, [path for path in selected if path.stem in relevant]
+        ),
+        "readiness_basis": "structural_only",
+        "nodes": [nodes[stem] for stem in sorted(relevant)],
+        "edges": [
+            {"from": source, "to": target, "sources": sorted(sources)}
+            for (source, target), sources in sorted(edge_sources.items()) if source in relevant and target in relevant
+        ],
+        "conflicts": [
+            {"left": left, "right": right, "sources": sorted(sources)}
+            for (left, right), sources in sorted(conflict_sources.items()) if left in relevant and right in relevant
+        ],
+        "errors": visible_errors,
+        "warnings": visible_warnings,
+    }
 
 
 def analyze(root, path, everything=None, claims=None, now=None):
@@ -671,26 +1034,108 @@ def _gated_index(root):
     return path
 
 
-def _index_in_progress(root):
-    """Sprint stems the status index marks ``In progress``."""
+_INDEX_FALLBACK = {
+    8: ("scope", "sprint", "theme", "goal", "started", "finished", "time spent", "status"),
+    5: ("scope", "sprint", "theme", "goal", "status"),
+    4: ("sprint", "theme", "goal", "status"),
+}
+_INDEX_NAMES = ("scope", "sprint", "theme", "goal", "started", "finished", "time spent")
+
+
+def _index_header(lowered):
+    """``{column: position}`` when ``lowered`` is the index's header row, else ``None``.
+
+    A header cell names its column by prefix, so ``Time spent (h)`` and ``Started on`` still map."""
+    def has(name):
+        return any(cell.startswith(name) for cell in lowered)
+
+    if not has("sprint") or not has("status"):
+        return None
+    header = {}
+    for name in _INDEX_NAMES:
+        for position, cell in enumerate(lowered):
+            if cell.startswith(name):
+                header[name] = position
+                break
+    return header
+
+
+#: A link target that names a sprint file: ``[<dirs>/sprints/]<scope>-sprint-<n>.md``, no ``..``.
+_SPRINT_LINK = re.compile(
+    r"^(?:\./)?(?:(?:[a-z0-9_-]+/)*sprints/)?(?P<stem>(?:[a-z0-9]+(?:-[a-z0-9]+)*-)?sprint-\d+)\.md$"
+)
+_MD_LINK = re.compile(r"\]\(([^()\s]+\.md)\)")
+
+
+def _separator_follows(lines, start):
+    """True when the next non-blank line from ``start`` is a Markdown table separator row."""
+    for line in lines[start:]:
+        if not line.strip():
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        return len(cells) >= 3 and "-" in line and set("".join(cells)) <= set("-: ")
+    return False
+
+
+def _index_rows(text):
+    """The data rows of the sprint index tables in ``text``: the cells by column name, the
+    sprint's stem, and the sprint-file links in the row's Sprint cell. The status is always the
+    last cell. A link in any other cell, or one that is not a sprint file, never names a sprint."""
+    header = None
+    rows = []
+    lines = text.splitlines()
+    for number_, line in enumerate(lines):
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 3 or set("".join(cells)) <= set("-: "):
+            continue
+        found = _index_header([c.lower() for c in cells])
+        if found is not None and _separator_follows(lines, number_ + 1):
+            header = found
+            continue
+        if header is None:
+            names = {n: i for i, n in enumerate(_INDEX_FALLBACK.get(len(cells), _INDEX_FALLBACK[8])[:-1])}
+        else:
+            names = header
+        row = {name: (cells[i] if i < len(cells) - 1 else "") for name, i in names.items()}
+        row["status"] = cells[-1]
+        position = names.get("sprint")
+        sprint_cell = cells[position] if position is not None and position < len(cells) - 1 else ""
+        targets = _MD_LINK.findall(sprint_cell)
+        matched = [_SPRINT_LINK.match(t) for t in targets]
+        row["linked"] = [m.group("stem") for m in matched if m]
+        number = re.search(r"\bsprint-(\d+)\b", row.get("sprint", ""))
+        scope = row.get("scope", "")
+        if row["linked"]:
+            row["stem"] = row["linked"][0]
+        elif not targets and number and (scope == "" or scope == "legacy" or _SPRINT_NAME.match(scope)):
+            row["stem"] = (
+                "sprint-{}".format(number.group(1)) if scope in ("", "legacy") else "{}-sprint-{}".format(scope, number.group(1))
+            )
+        else:
+            row["stem"] = None
+        rows.append(row)
+    return rows
+
+
+def _index_text(root):
     directory = _contained_sprints_dir(root)
     text = (_read(directory / INDEX_FILE) if directory is not None else None) or ""
     gated = _gated_index(root)
     if gated is not None:
         text += "\n" + (_read(gated) or "")
+    return text
+
+
+def _index_in_progress(root):
+    """Sprint stems the status index marks ``In progress``."""
     stems = set()
-    for line in text.splitlines():
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) < 3 or cells[-1].lower() != "in progress":
+    for row in _index_rows(_index_text(root)):
+        if row["status"].lower() != "in progress":
             continue
-        linked = [Path(t).stem for t in re.findall(r"\]\(([^()\s]+\.md)\)", line)]
-        if linked:
-            stems.update(linked)
-            continue
-        number = re.search(r"\bsprint-(\d+)\b", cells[1])
-        if number:
-            scope = cells[0]
-            stems.add("sprint-{}".format(number.group(1)) if scope in ("", "legacy") else "{}-sprint-{}".format(scope, number.group(1)))
+        if row["linked"]:
+            stems.update(row["linked"])
+        elif row["stem"]:
+            stems.add(row["stem"])
     return stems
 
 
@@ -707,6 +1152,38 @@ def _worktrees(root):
     return out
 
 
+def _checkouts(base):
+    """``(checkouts, branches)``: the main checkout and each worktree, once each, and their branch refs."""
+    checkouts, branches = [], {}
+    for checkout, branch in [(base, "")] + _worktrees(base):
+        if checkout.resolve() not in [c.resolve() for c in checkouts]:
+            checkouts.append(checkout)
+            branches[checkout] = branch
+    return checkouts, branches
+
+
+def _freshest_copy(name, copies, base, branches, live, now, claimed_sprints, parsed_by_checkout):
+    """``(checkout, view)`` of the copy of sprint file ``name`` that is furthest along."""
+    # The copy furthest along by its own statuses wins; on a tie a claimed sprint is read
+    # from a worktree, because /devteam:sprint edits status in its integration worktree.
+    best = None
+    for checkout, path in copies:
+        if checkout not in parsed_by_checkout:
+            parsed_by_checkout[checkout] = load_all(checkout)
+        view = analyze(checkout, path, parsed_by_checkout[checkout], live, now)
+        statuses = [t["status"] for t in view["tasks"]]
+        in_worktree = name in claimed_sprints and checkout.resolve() != base.resolve()
+        # On a tie the integration worktree (`sprint/<scope>-<n>`) beats a per-task one.
+        score = (
+            statuses.count("done") + statuses.count("in_progress"),
+            in_worktree,
+            in_worktree and branches.get(checkout, "").startswith("refs/heads/sprint/"),
+        )
+        if best is None or score > best[0]:
+            best = (score, checkout, view)
+    return best[1], best[2]
+
+
 def prime(root, now=None):
     """A short block of the active sprint work for a compacted or resumed context; ``None`` if idle."""
     now = time.time() if now is None else now
@@ -717,11 +1194,7 @@ def prime(root, now=None):
     # A running sprint keeps its status in its integration worktree, so the newest copy of a
     # claimed sprint file is read from whichever checkout of this repository has it.
     candidates = {}
-    checkouts, branches = [], {}
-    for checkout, branch in [(base, "")] + _worktrees(base):
-        if checkout.resolve() not in [c.resolve() for c in checkouts]:
-            checkouts.append(checkout)
-            branches[checkout] = branch
+    checkouts, branches = _checkouts(base)
     # /devteam:sprint flips a sprint to In progress in its integration worktree's index, so every
     # checkout's index counts — a claim that expired mid-wave must not hide a running sprint.
     active = set()
@@ -734,24 +1207,7 @@ def prime(root, now=None):
     parsed_by_checkout = {}
     sprints = []
     for name, copies in sorted(candidates.items()):
-        # The copy furthest along by its own statuses wins; on a tie a claimed sprint is read
-        # from a worktree, because /devteam:sprint edits status in its integration worktree.
-        best = None
-        for checkout, path in copies:
-            if checkout not in parsed_by_checkout:
-                parsed_by_checkout[checkout] = load_all(checkout)
-            view = analyze(checkout, path, parsed_by_checkout[checkout], live, now)
-            statuses = [t["status"] for t in view["tasks"]]
-            in_worktree = name in claimed_sprints and checkout.resolve() != base.resolve()
-            # On a tie the integration worktree (`sprint/<scope>-<n>`) beats a per-task one.
-            score = (
-                statuses.count("done") + statuses.count("in_progress"),
-                in_worktree,
-                in_worktree and branches.get(checkout, "").startswith("refs/heads/sprint/"),
-            )
-            if best is None or score > best[0]:
-                best = (score, checkout, view)
-        _, checkout, view = best
+        checkout, view = _freshest_copy(name, copies, base, branches, live, now, claimed_sprints, parsed_by_checkout)
         if not view["in_progress"] and not view["ready"] and not view["blocked"]:
             continue
         view["checkout"] = str(checkout)
@@ -791,3 +1247,226 @@ def prime_text(result):
         body.pop()
         truncated = True
     return "\n".join(body + ([more] if truncated else []) + [tail])
+
+
+# ── status ──────────────────────────────────────────────────────────────────
+
+STATUS_MAX_ACTIVE_LINES = 6
+STATUS_MAX_BLOCKED_LINES = 4
+STATUS_MAX_READY = 8
+_STATUS_LABELS = {"in_progress": "In progress", "done": "Done", "pending": "Pending"}
+_STEM_PARTS = re.compile(r"^(?:(?P<scope>.+)-)?sprint-(?P<number>\d+)$")
+
+
+def _status_key(value):
+    lowered = (value or "").strip().lower().replace("_", " ")
+    return {"in progress": "in_progress", "done": "done"}.get(lowered, "pending")
+
+
+def _derived_status(counts):
+    if counts["total"] and counts["done"] == counts["total"]:
+        return "done"
+    if counts["done"] or counts["in_progress"]:
+        return "in_progress"
+    return "pending"
+
+
+def _blank(value):
+    text = _safe(value, 200) if value else ""
+    return None if text in ("", "—", "-") else text
+
+
+def _status_label(state, raw):
+    """The human status: the index text when it says more than the state, else the state's label."""
+    if state != "pending" or raw.lower() in ("", "pending"):
+        return _STATUS_LABELS[state]
+    return _safe(raw, 24)
+
+
+def _sprint_label(stem, parts):
+    """The short display name: ``<scope>-<n>``, ``sprint-<n>``, or the stem itself."""
+    if parts is None:
+        return stem
+    number = int(parts.group("number"))
+    return "{}-{}".format(parts.group("scope"), number) if parts.group("scope") else "sprint-{}".format(number)
+
+
+def _status_entry(stem, row, copy, branches, base):
+    parts = _STEM_PARTS.match(stem)
+    scope = (parts.group("scope") or "legacy") if parts else _blank((row or {}).get("scope")) or "legacy"
+    number = int(parts.group("number")) if parts else None
+    counts = {"total": 0, "done": 0, "in_progress": 0, "ready": 0, "blocked": 0, "remaining": 0}
+    active, blocked, ready = [], [], []
+    checkout = branch = None
+    if copy is not None:
+        checkout, view = copy
+        by_id = {t["id"]: t for t in view["tasks"]}
+        counts.update(
+            total=len(view["tasks"]), done=len(view["done"]), in_progress=len(view["in_progress"]),
+            ready=len(view["ready"]), blocked=len(view["blocked"]),
+        )
+        counts["remaining"] = counts["total"] - counts["done"]
+        for ident in view["in_progress"]:
+            task = by_id[ident]
+            active.append({
+                "id": ident, "name": task["name"], "agent": task["agent"], "wave": task["wave"],
+                "claim_expires_in": task["claim"]["expires_in"] if task["claim"] else None,
+            })
+        blocked = [{"id": i, "blocked_by": list(by_id[i]["blocked_by"])} for i in view["blocked"]]
+        ready = list(view["ready"])
+        if checkout.resolve() != base.resolve():
+            branch = branches.get(checkout, "")
+            branch = branch[len("refs/heads/"):] if branch.startswith("refs/heads/") else (branch or None)
+    row = row or {}
+    raw = row.get("status", "").strip()
+    state = _status_key(raw) if raw else _derived_status(counts)
+    return {
+        "sprint": stem,
+        "label": _sprint_label(stem, parts),
+        "file": stem + ".md",
+        "scope": scope,
+        "number": number,
+        "theme": _blank(row.get("theme")),
+        "goal": _blank(row.get("goal")),
+        "state": state,
+        "status": _status_label(state, raw),
+        "started": _blank(row.get("started")),
+        "finished": _blank(row.get("finished")),
+        "time_spent": _blank(row.get("time spent")) if state == "done" else None,
+        "counts": counts,
+        "in_progress": active,
+        "blocked": blocked,
+        "ready": ready,
+        "checkout": str(checkout) if checkout is not None else None,
+        "branch": branch,
+        "file_missing": copy is None,
+    }
+
+
+def _stem_order(stem):
+    """Sort key placing ``<scope>-sprint-<n>`` by scope, then number numerically."""
+    parts = _STEM_PARTS.match(stem)
+    if parts is None:
+        return (stem, 0, stem)
+    return (parts.group("scope") or "", int(parts.group("number")), stem)
+
+
+def status(root, scope=None, now=None):
+    """Every sprint of the project, open ones first: the index joined with the sprint files.
+
+    A running sprint keeps its status in its integration worktree, so each sprint is read from
+    the checkout that holds its freshest copy, and its index row from that same checkout.
+    """
+    if scope is not None and not (isinstance(scope, str) and _SPRINT_NAME.match(scope)):
+        raise UsageError(
+            "invalid scope {}".format(_safe(scope, 60)),
+            hint="A scope is a lowercase slug such as app-i18n.",
+        )
+    now = time.time() if now is None else now
+    base = main_root(root)
+    live = [c for c in read_claims(base) if _live(c, now)]
+    claimed_sprints = {c["sprint"] for c in live}
+    checkouts, branches = _checkouts(base)
+    copies = {}
+    for checkout in checkouts:
+        for path in sprint_files(checkout):
+            copies.setdefault(path.name, []).append((checkout, path))
+    rows_by_checkout = {}
+
+    def rows_of(checkout):
+        if checkout not in rows_by_checkout:
+            ordered = {}
+            for row in _index_rows(_index_text(checkout)):
+                if row["stem"] and row["stem"] not in ordered:
+                    ordered[row["stem"]] = row
+            rows_by_checkout[checkout] = ordered
+        return rows_by_checkout[checkout]
+
+    base_rows = rows_of(base)
+    unindexed = sorted(
+        (n[:-3] for n in copies if n[:-3] not in base_rows and _SPRINT_NAME.match(n[:-3])), key=_stem_order
+    )
+    stems = list(base_rows) + unindexed
+    parsed_by_checkout = {}
+    entries = []
+    for stem in stems:
+        found = copies.get(stem + ".md")
+        copy = None
+        row = base_rows.get(stem)
+        if found:
+            copy = _freshest_copy(stem + ".md", found, base, branches, live, now, claimed_sprints, parsed_by_checkout)
+            row = rows_of(copy[0]).get(stem) or row
+        entry = _status_entry(stem, row, copy, branches, base)
+        if scope is None or entry["scope"] == scope:
+            entries.append(entry)
+    order = {"in_progress": 0, "pending": 1, "done": 2}
+    entries.sort(key=lambda e: order[e["state"]])
+    totals = {"sprints": len(entries), "in_progress": 0, "pending": 0, "done": 0}
+    for entry in entries:
+        totals[entry["state"]] += 1
+    return {"sprints": entries, "totals": totals}
+
+
+STATUS_MAX_DONE_LISTED = 10
+_MD_ESCAPE = str.maketrans({"|": "\\|", "[": "\\[", "]": "\\]", "<": "\\<", ">": "\\>", "`": "'"})
+
+
+def _cell(value, limit=60):
+    """``value`` as one Markdown-safe line: the shared excerpt helper (redacts secrets), then escaped."""
+    from . import tasks
+
+    text = (tasks.clean_line(str(value), limit) if value else None) or "—"
+    return text.translate(_MD_ESCAPE)
+
+
+def _tasks_cell(entry):
+    if entry["file_missing"]:
+        return "file missing"
+    counts = entry["counts"]
+    text = "{}/{}".format(counts["done"], counts["total"])
+    extra = []
+    if counts["in_progress"]:
+        extra.append("{} active".format(counts["in_progress"]))
+    if counts["blocked"]:
+        extra.append("{} blocked".format(counts["blocked"]))
+    return text + (" done · " + " · ".join(extra) if extra else "")
+
+
+def status_text(result):
+    """The Markdown status: a totals heading, one table, then a block per sprint in progress.
+    Task names and index cells are sprint-file data: single line, `|` and backticks escaped, quoted."""
+    sprints = result["sprints"]
+    if not sprints:
+        return "no sprints yet — plan one with /devteam:plan"
+    totals = result["totals"]
+    parts = ["{} {}".format(totals[k], label) for k, label in (("in_progress", "in progress"), ("pending", "pending"), ("done", "done")) if totals[k]]
+    lines = ["## Sprints — " + " · ".join(parts), "",
+             "| Sprint | Theme | Status | Tasks | Started | Finished | Time spent |", "|---|---|---|---|---|---|---|"]
+    done = [e for e in sprints if e["state"] == "done"]
+    hidden = done[: max(0, len(done) - STATUS_MAX_DONE_LISTED)]
+    listed = [e for e in sprints if not any(e is h for h in hidden)]
+    for entry in listed:
+        lines.append("| {} | {} | {} | {} | {} | {} | {} |".format(
+            _cell(entry["label"], 80), _cell(entry["theme"]), _cell(entry["status"], 24), _tasks_cell(entry),
+            _cell(entry["started"], 24), _cell(entry["finished"], 24), _cell(entry["time_spent"], 24)))
+    if hidden:
+        lines += ["", "… {} earlier done sprints (--json lists all)".format(len(hidden))]
+    for entry in listed:
+        if entry["state"] != "in_progress" or entry["file_missing"]:
+            continue
+        source = " — read from worktree `{}`".format(_cell(entry["branch"] or entry["checkout"], 120)) if entry["checkout"] and entry["branch"] is not None else ""
+        lines += ["", "### {}{}".format(_cell(entry["label"], 80), source)]
+        for task in entry["in_progress"][:STATUS_MAX_ACTIVE_LINES]:
+            note = " · claimed ({}m left)".format(task["claim_expires_in"] // 60) if task["claim_expires_in"] is not None else ""
+            lines.append('- In progress: {} "{}" · {} · wave {}{}'.format(
+                _cell(task["id"], 32), _cell(task["name"], 120).replace('"', "'"), _cell(task["agent"] or "?", 64), _cell(task["wave"] or "?", 16), note))
+        if len(entry["in_progress"]) > STATUS_MAX_ACTIVE_LINES:
+            lines.append("- … {} more in progress".format(len(entry["in_progress"]) - STATUS_MAX_ACTIVE_LINES))
+        for task in entry["blocked"][:STATUS_MAX_BLOCKED_LINES]:
+            lines.append("- Blocked: {} by {}".format(_cell(task["id"], 32), ", ".join(_cell(b, 32) for b in task["blocked_by"])))
+        if len(entry["blocked"]) > STATUS_MAX_BLOCKED_LINES:
+            lines.append("- … {} more blocked".format(len(entry["blocked"]) - STATUS_MAX_BLOCKED_LINES))
+        if entry["ready"]:
+            more = len(entry["ready"]) - STATUS_MAX_READY
+            lines.append("- Ready next: {}{}".format(", ".join(_cell(r, 32) for r in entry["ready"][:STATUS_MAX_READY]), " … +{}".format(more) if more > 0 else ""))
+    return "\n".join(lines)

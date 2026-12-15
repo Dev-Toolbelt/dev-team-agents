@@ -29,13 +29,14 @@ import threading
 import time
 from pathlib import Path
 
-from . import jsonio, project, registry, shells, versions
+from . import jsonio, project, registry, shells, tools, versions
 from .errors import ConflictError, EnvError, UsageError
 from .lock import store_lock
 
 SCHEMA = 1
 PLUGINS_DIR = "plugins"
 SETTINGS_DIR = "plugin-settings"
+SCOPES = ("project", "global")
 MANIFEST = "plugin.json"
 
 #: A plugin that replaced a hand-wired integration reads (and migrates) the old file.
@@ -70,8 +71,11 @@ FACT_TONES = ("positive", "warning", "neutral")
 RUNTIMES = ("bash", "python3")
 OUTPUTS = ("config", "json", "log")
 HOOK_EVENTS = ("pre_tool_use", "stop")
+LINK_KINDS = ("repository", "documentation", "reference")
+COMPATIBILITY_PROVIDERS = ("claude", "codex", "opencode")
+COMPATIBILITY_MODES = ("native", "mcp", "instructions")
 
-_TOP_KEYS = {"schema", "name", "title", "description", "homepage", "requires", "config",
+_TOP_KEYS = {"schema", "name", "title", "description", "scope", "homepage", "category", "tags", "links", "compatibility", "install", "requires", "config",
              "actions", "status", "hooks", "instructions", "mcp"}
 _MCP_KEYS = ("server", "command", "args", "env")
 _ENV_KEY_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
@@ -151,6 +155,9 @@ def validate_manifest(data, dirname=None):
         not isinstance(data["homepage"], str) or not data["homepage"].startswith("https://")
     ):
         problems.append("homepage must be an https:// URL")
+    if "scope" in data and data["scope"] not in SCOPES:
+        problems.append("scope must be one of {}".format(", ".join(SCOPES)))
+    _validate_catalog(data, problems)
 
     if "requires" in data:
         if not isinstance(data["requires"], list):
@@ -201,6 +208,53 @@ def validate_manifest(data, dirname=None):
     if "mcp" in data:
         _validate_mcp(data["mcp"], problems)
     return problems
+
+
+def _validate_catalog(data, problems):
+    category = data.get("category")
+    if category is not None and _check_keys(category, "category", ("id", "label"), ("id", "label"), problems):
+        if not isinstance(category.get("id"), str) or not _NAME_RE.fullmatch(category["id"]):
+            problems.append("category.id must match ^[a-z][a-z0-9-]{1,31}$")
+        if not isinstance(category.get("label"), str) or not 1 <= len(category["label"]) <= 40:
+            problems.append("category.label must be a string of 1-40 characters")
+    tags = data.get("tags")
+    if tags is not None and (not isinstance(tags, list) or len(tags) > 8 or not all(isinstance(tag, str) and 1 <= len(tag) <= 40 for tag in tags)):
+        problems.append("tags must contain at most 8 strings of 1-40 characters")
+    links = data.get("links")
+    if links is not None:
+        if not isinstance(links, list) or len(links) > 8:
+            problems.append("links must contain at most 8 items")
+        else:
+            for index, link in enumerate(links):
+                where = "links[{}]".format(index)
+                if _check_keys(link, where, ("kind", "label", "url"), ("kind", "label", "url"), problems):
+                    if link.get("kind") not in LINK_KINDS:
+                        problems.append("{}.kind is not supported".format(where))
+                    if not isinstance(link.get("label"), str) or not 1 <= len(link["label"]) <= 80:
+                        problems.append("{}.label must be a string of 1-80 characters".format(where))
+                    if not isinstance(link.get("url"), str) or not link["url"].startswith("https://"):
+                        problems.append("{}.url must be an https:// URL".format(where))
+    compatibility = data.get("compatibility")
+    if compatibility is not None:
+        if not isinstance(compatibility, list) or len(compatibility) > 3:
+            problems.append("compatibility must contain at most 3 items")
+        else:
+            for index, item in enumerate(compatibility):
+                where = "compatibility[{}]".format(index)
+                if _check_keys(item, where, ("provider", "mode", "note"), ("provider", "mode", "note"), problems):
+                    if item.get("provider") not in COMPATIBILITY_PROVIDERS:
+                        problems.append("{}.provider is not supported".format(where))
+                    if item.get("mode") not in COMPATIBILITY_MODES:
+                        problems.append("{}.mode is not supported".format(where))
+                    if not isinstance(item.get("note"), str) or not 1 <= len(item["note"]) <= 200:
+                        problems.append("{}.note must be a string of 1-200 characters".format(where))
+    install = data.get("install")
+    if install is not None and _check_keys(install, "install", ("tool", "label", "help"), ("tool", "label", "help"), problems):
+        if not isinstance(install.get("tool"), str) or not _NAME_RE.fullmatch(install["tool"]):
+            problems.append("install.tool must match ^[a-z][a-z0-9-]{1,31}$")
+        for key, limit in (("label", 80), ("help", 200)):
+            if not isinstance(install.get(key), str) or not 1 <= len(install[key]) <= limit:
+                problems.append("install.{} must be a string of 1-{} characters".format(key, limit))
 
 
 def _short_string(value):
@@ -598,15 +652,35 @@ def sanitize_proposed(plugin, proposed):
 # ── requirements, running scripts ─────────────────────────────────────────────
 
 
+def _managed_requirement_tool(plugin, binary, pins=None):
+    """Pinned tool for one declared requirement, when exactly one pin owns its binary."""
+    if not any(req["binary"] == binary for req in plugin.manifest.get("requires", [])):
+        return None
+    matches = [tool for tool in (tools.load_pins() if pins is None else pins) if tool["binary"] == binary]
+    return matches[0] if len(matches) == 1 else None
+
+
 def requirements(plugin):
-    return [
-        {
+    pin_list = tools.load_pins()
+    pins = {tool["name"]: tool for tool in pin_list}
+    managed_tool = (plugin.manifest.get("install") or {}).get("tool")
+    results = []
+    for req in plugin.manifest.get("requires", []):
+        pinned = _managed_requirement_tool(plugin, req["binary"], pin_list)
+        found = (
+            bool(tools.find_managed(pins[managed_tool]))
+            if managed_tool in pins and req["binary"] == pins[managed_tool]["binary"]
+            else bool(tools.find_existing(pinned)) if pinned is not None else shutil.which(req["binary"]) is not None
+        )
+        item = {
             "binary": req["binary"],
-            "found": shutil.which(req["binary"]) is not None,
+            "found": found,
             "install_hint": req["install_hint"],
         }
-        for req in plugin.manifest.get("requires", [])
-    ]
+        if pinned is not None:
+            item["managed_tool"] = pinned["name"]
+        results.append(item)
+    return results
 
 
 def _interpreter(runtime):
@@ -631,12 +705,18 @@ def _env(ctx, plugin, config):
     env = dict(os.environ)
     env.pop("DEVTEAM_PLUGIN_CONFIG", None)
     env.pop("DEVTEAM_PLUGIN_CONFIG_TRUNCATED", None)
+    managed_bin = str(tools.bin_dir())
+    path_parts = env.get("PATH", "").split(os.pathsep) if env.get("PATH") else []
+    if not path_parts or path_parts[0] != managed_bin:
+        env["PATH"] = os.pathsep.join([managed_bin] + path_parts)
     env.update(
         {
             "DEVTEAM_PROJECT_ROOT": str(ctx.root),
             "DEVTEAM_PLUGIN_DIR": str(plugin.dir),
             "DEVTEAM_PLUGIN_SETTINGS": str(settings_path(ctx.root, plugin.name)),
             "DEVTEAM_STATE_DIR": str(ctx.state_dir()),
+            "DEVTEAM_TOOLS_BIN": managed_bin,
+            "DEVTEAM_TOOLS_HOME": str(tools.tools_home()),
         }
     )
     serialized = json.dumps(config, sort_keys=True)
@@ -959,9 +1039,23 @@ def _read_status(ctx, plugin, config):
 # ── views ─────────────────────────────────────────────────────────────────────
 
 
-def build_view(ctx, plugin, with_status=True):
+def scope_of(plugin):
+    return plugin.manifest.get("scope", "project")
+
+
+def effective_settings(project_root, plugin):
+    """Explicit global choices override preserved project state; reads never widen scope."""
+    if scope_of(plugin) == "global":
+        from . import global_plugins
+        state = global_plugins.read_settings(plugin.name)
+        if state["exists"]:
+            return state
+    return read_settings(project_root, plugin.name)
+
+
+def build_view(ctx, plugin, with_status=True, state_override=None, settings_file=None):
     """The ``PluginView`` of ADR-0019 § 3."""
-    state = read_settings(ctx.root, plugin.name)
+    state = state_override if state_override is not None else read_settings(ctx.root, plugin.name)
     config = effective_config(plugin, state["config"])
     reqs = requirements(plugin)
     required_keys = [f["key"] for f in plugin.config_fields if f.get("required")]
@@ -974,9 +1068,15 @@ def build_view(ctx, plugin, with_status=True):
         "title": manifest["title"],
         "description": manifest["description"],
         "homepage": manifest.get("homepage"),
+        "scope": scope_of(plugin),
+        "category": manifest.get("category"),
+        "tags": manifest.get("tags", []),
+        "links": manifest.get("links", []),
+        "compatibility": manifest.get("compatibility", []),
+        "install": manifest.get("install"),
         "enabled": state["enabled"],
         "source": state["source"],
-        "settings_file": settings_rel(plugin.name),
+        "settings_file": settings_file if settings_file is not None else settings_rel(plugin.name),
         "requirements": reqs,
         "ready": all(r["found"] for r in reqs),
         "configured": all(_non_empty(config.get(k)) for k in required_keys),
@@ -1002,7 +1102,41 @@ def build_view(ctx, plugin, with_status=True):
 
 
 def list_views(ctx):
-    return [build_view(ctx, ctx.plugins[name]) for name in sorted(ctx.plugins)]
+    # A project may be pinned to a pre-global catalog core.  The selected machine
+    # core remains authoritative for the catalog scope, so those legacy manifests do
+    # not duplicate a global card in the project view.
+    try:
+        from . import global_plugins
+        globally_declared = global_plugins.declared_names()
+    except Exception:
+        globally_declared = set()
+    return [build_view(ctx, ctx.plugins[name]) for name in sorted(ctx.plugins) if scope_of(ctx.plugins[name]) == "project" and name not in globally_declared]
+
+
+def install(ctx, name, requirement=None):
+    """Install one pinned plugin tool or one declared pinned requirement, without enabling.
+
+    Provider config is the CLI's step after this one (``cmd_plugin_install``).
+    """
+    plugin = ctx.plugin(name)
+    pin_list = tools.load_pins()
+    known = {tool["name"]: tool for tool in pin_list}
+    if requirement is None:
+        install_spec = plugin.manifest.get("install")
+        if install_spec is None:
+            raise UsageError("plugin '{}' has no managed installation".format(name))
+        tool = install_spec["tool"]
+        if tool not in known:
+            raise EnvError("plugin '{}' names unavailable managed tool '{}'".format(name, tool))
+    else:
+        pinned = _managed_requirement_tool(plugin, requirement, pin_list)
+        if not any(req["binary"] == requirement for req in plugin.manifest.get("requires", [])):
+            raise UsageError("plugin '{}' has no requirement '{}'".format(name, requirement))
+        if pinned is None:
+            raise UsageError("plugin requirement '{}' has no managed installation".format(requirement))
+        tool = pinned["name"]
+    payload = tools.install([tool], managed_only=True)
+    return {"plugin": build_view(ctx, plugin), "installation": payload}
 
 
 # ── mutations ─────────────────────────────────────────────────────────────────
