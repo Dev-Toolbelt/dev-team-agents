@@ -324,15 +324,31 @@ class WorkflowContractTest(unittest.TestCase):
                 if name not in gates:
                     self.assertLessEqual(gates, _needs(block), "%s must need every gate job" % name)
 
-    def test_python_and_provider_contracts_wait_for_the_app_matrix(self):
-        """`python` and `provider-contracts` wait for `app`, a pure second stage (ADR-0079)."""
+    def test_python_and_provider_contracts_wait_for_the_linux_app_gate_only(self):
+        """`python` and `provider-contracts` wait for `app-linux`, a pure second stage; the
+        Windows and macOS app legs (`app-cross`) are a branch nothing waits for (ADR-0108)."""
         jobs = _jobs(self.ci)
+        gates = {name for name, block in jobs.items() if not _needs(block)}
         for name in ("python", "provider-contracts"):
             with self.subTest(job=name):
-                self.assertIn("app", _needs(jobs[name]), "%s must need app" % name)
-        gates = {name for name, block in jobs.items() if not _needs(block)}
-        self.assertEqual(_needs(jobs["app"]), gates,
-                         "app must need exactly the gates, so no direct or indirect cycle is possible")
+                self.assertIn("app-linux", _needs(jobs[name]), "%s must need app-linux" % name)
+                self.assertNotIn("app-cross", _needs(jobs[name]), "%s must not wait for the cross-OS app legs" % name)
+        for name in ("app-linux", "app-cross"):
+            with self.subTest(job=name):
+                self.assertEqual(_needs(jobs[name]), gates,
+                                 "%s must need exactly the gates, so no direct or indirect cycle is possible" % name)
+        self.assertNotIn("app", jobs, "the app job was split into app-linux and app-cross")
+        for name, block in jobs.items():
+            self.assertNotIn("app-cross", _needs(block), "%s must not wait for app-cross" % name)
+
+    def test_the_app_legs_split_the_checks_by_operating_system(self):
+        jobs = _jobs(self.ci)
+        self.assertRegex(jobs["app-linux"], r"runs-on:\s*ubuntu-latest")
+        self.assertIn("APP_CHECKS: full", jobs["app-linux"])
+        self.assertNotIn("strategy:", jobs["app-linux"])
+        self.assertIn("APP_CHECKS: tests-only", jobs["app-cross"])
+        oses = re.search(r"os:\s*\[([^\]]+)\]", jobs["app-cross"]).group(1)
+        self.assertEqual({o.strip() for o in oses.split(",")}, {"windows-latest", "macos-latest"})
 
     def test_the_retry_reacts_to_ci_and_release_and_only_for_this_repository(self):
         listed = re.search(r"workflows:\s*\[([^\]]+)\]", self.retry).group(1)
@@ -345,23 +361,37 @@ class WorkflowContractTest(unittest.TestCase):
         self.assertIn("ci_runs.py retry-runner-loss", self.retry)
 
     def test_provider_contracts_cover_every_provider_on_both_systems(self):
-        block = _jobs(self.ci)["provider-contracts"]
+        jobs = _jobs(self.ci)
+        block = jobs["provider-contracts"]
         rows = re.findall(r"\{\s*os:\s*([\w.-]+),\s*providers:\s*\"?([^\"}]+?)\"?\s*\}", block)
-        linux = [providers_ for os_, providers_ in rows if os_.startswith("ubuntu")]
-        mac = [providers_.split() for os_, providers_ in rows if os_.startswith("macos")]
-        self.assertEqual(sorted(linux), sorted(providers.ALL_PROVIDERS), "one Linux job per provider")
-        self.assertEqual(len(mac), 1, "one macOS job")
-        self.assertEqual(sorted(mac[0]), sorted(providers.ALL_PROVIDERS))
+        self.assertTrue(rows and all(os_.startswith("ubuntu") for os_, _ in rows), "provider-contracts is Linux only")
+        self.assertEqual(sorted(p for _, p in rows), sorted(providers.ALL_PROVIDERS), "one Linux job per provider")
+        # macOS runs every provider in one step of the first macOS Python shard, with the same script.
+        step = re.search(r"- name: Provider contracts \(all providers, macOS\)\n(.*?)(?=\n      - name:|\Z)",
+                         jobs["python"], re.S)
+        self.assertIsNotNone(step, "the python job must run the provider contracts on macOS")
+        self.assertIn("matrix.os == 'macos-latest' && matrix.shard == 1", step.group(1))
+        self.assertEqual(sorted(re.search(r"PROVIDERS:\s*(.+)", step.group(1)).group(1).split()),
+                         sorted(providers.ALL_PROVIDERS))
+        for text in (block, step.group(1)):
+            self.assertIn("provider/run-contracts.sh", text)
         # A provider that fails must turn the job red: no empty list, every step chained, the
-        # failure recorded and the job ending in exit 1.
-        self.assertIn('[ -n "$PROVIDERS" ] ||', block)
-        self.assertIn("if bash .github/scripts/ci/provider/10-render.sh", block)
-        self.assertEqual(block.count("&& bash .github/scripts/ci/provider/"), 4, "the five steps are one && chain")
-        self.assertIn('failed="${failed} ${provider}"', block)
-        self.assertRegex(block, r'if \[ -n "\$failed" \]; then\n.*\n\s+exit 1')
-        for script in re.findall(r"\.github/scripts/ci/provider/([\w.-]+\.sh)", block):
-            with self.subTest(script=script):
-                self.assertTrue((REPO_ROOT / ".github" / "scripts" / "ci" / "provider" / script).is_file())
+        # failure recorded and the script ending in exit 1.
+        script = (REPO_ROOT / ".github" / "scripts" / "ci" / "provider" / "run-contracts.sh").read_text(encoding="utf-8")
+        self.assertIn('[ -n "${PROVIDERS:-}" ] ||', script)
+        self.assertIn('if bash "$STEPS/10-render.sh"', script)
+        self.assertEqual(script.count('&& bash "$STEPS/'), 4, "the five steps are one && chain")
+        self.assertIn('failed="${failed} ${provider}"', script)
+        self.assertRegex(script, r'if \[ -n "\$failed" \]; then\n.*\n\s+exit 1')
+        for name in re.findall(r'\$STEPS/([\w.-]+\.sh)', script):
+            with self.subTest(script=name):
+                self.assertTrue((REPO_ROOT / ".github" / "scripts" / "ci" / "provider" / name).is_file())
+
+    def test_the_python_matrix_can_pick_its_runner_per_leg(self):
+        """The macos-14 experiment (ADR-0108) is only a row of the matrix; the job keeps
+        honouring a `runner` key, so ending the experiment is an edit of ci.yml alone."""
+        python = _jobs(self.ci)["python"]
+        self.assertIn("runs-on: ${{ matrix.runner || matrix.os }}", python)
 
     def test_the_script_answers_help_without_the_network(self):
         with mock.patch("sys.stdout"), self.assertRaises(SystemExit) as stop:

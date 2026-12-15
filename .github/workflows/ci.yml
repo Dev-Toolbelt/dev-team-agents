@@ -113,22 +113,26 @@ jobs:
   # plain text rather than a symlink for the same reason — yet until now every assertion about
   # that code ran on Linux only. `python3 -m unittest` is portable stdlib, so there is no reason
   # not to run it for real on the platforms the CLI is shipped for.
-  # The cheap ubuntu jobs gate the three matrices below (`needs:` on `python`, `app` and
-  # `provider-contracts`), so a lint or scan failure never starts a Windows or macOS runner. It
-  # costs about one minute on a green run. `app` is a second stage: `python` and
-  # `provider-contracts` also need it, so a failing desktop-app leg keeps the Python and
-  # provider-contract legs from starting. Trade-off: on a green run they start only after every
-  # app leg ends, the macOS one included, so a macOS queue delays them. The expensive legs are
-  # not chained after the Linux Python leg: that would add about 36 minutes to every green run.
-  # See ADR-0079.
+  # The cheap ubuntu jobs gate the matrices below (`needs:` on `app-linux`, `app-cross`, `python`
+  # and `provider-contracts`), so a lint or scan failure never starts a Windows or macOS runner.
+  # It costs about one minute on a green run. `app-linux` is a second stage: `python` and
+  # `provider-contracts` also need it, so a failing desktop-app gate keeps the Python and
+  # provider-contract legs from starting. The Windows and macOS app legs (`app-cross`, tests
+  # only) are not in that chain: they run beside the Python legs, because a macOS queue behind
+  # them used to hold every Python leg for up to 15 minutes. The expensive legs are not chained
+  # after the Linux Python leg: that would add about 36 minutes to every green run.
+  # See ADR-0079 and ADR-0108.
   #
-  # Each leg is split into four shards by module (`python_shards.py`, ADR-0097), so the
-  # unit-test step of a leg takes about a quarter of the time. `python-gate` below is the one
-  # job that states whether every shard passed.
+  # Each leg is split into two shards by module (`python_shards.py`, ADR-0097, ADR-0108), and
+  # the modules of a shard run three or four at a time, each in a subprocess of its own
+  # (`PY_JOBS`). `python-gate` below is the one job that states whether every shard passed.
+  # The macOS provider contract runs as the last step of macOS shard 1 instead of a job of its
+  # own, so macOS asks for three runners per run (two Python shards, one app leg).
   python:
-    name: Python ${{ matrix.python }} (${{ matrix.os }}, shard ${{ matrix.shard }}/4)
-    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db, app]
-    runs-on: ${{ matrix.os }}
+    name: Python ${{ matrix.python }} (${{ matrix.os }}, shard ${{ matrix.shard }}/2)
+    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db, app-linux]
+    runs-on: ${{ matrix.runner || matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: true
       matrix:
@@ -137,8 +141,16 @@ jobs:
         # proving the same interpreter floor a second and third time.
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.x"]
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
         include:
+          # Experiment (ADR-0108): macOS shard 2 asks the macos-14 pool and shard 1 the
+          # macos-latest one, so the two requests do not queue behind each other for the same
+          # scarce runners. To end it, delete the three lines of the `include` entry below
+          # (`- os: macos-latest`, `shard: 2`, `runner: macos-14`); nothing else changes and no
+          # test pins it. `matrix.os` stays the timings and artifact key either way.
+          - os: macos-latest
+            shard: 2
+            runner: macos-14
           # The floor is tested explicitly. Testing only the newest interpreter hid
           # a real defect once already: tarfile's extraction filter defaults to
           # `data` from 3.14 on, which masked an unsafe-member bug on every version
@@ -151,14 +163,10 @@ jobs:
           - os: ubuntu-24.04
             python: "3.9"
             shard: 2
-          - os: ubuntu-24.04
-            python: "3.9"
-            shard: 3
-          - os: ubuntu-24.04
-            python: "3.9"
-            shard: 4
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up python ${{ matrix.python }}
         uses: actions/setup-python@v7
@@ -168,13 +176,25 @@ jobs:
       # `shell: bash` is explicit rather than assumed: it is the runner default on ubuntu/macos,
       # but the default on windows-latest is PowerShell. GitHub ships git-bash on every Windows
       # runner for exactly this, so the script itself needs no rewrite.
-      - name: Byte-compile and run the unit tests (shard ${{ matrix.shard }}/4)
+      - name: Byte-compile and run the unit tests (shard ${{ matrix.shard }}/2)
         shell: bash
         env:
           PY_SHARD: ${{ matrix.shard }}
-          PY_SHARDS: "4"
+          PY_SHARDS: "2"
+          PY_JOBS: auto
           PY_TIMINGS_OUT: timings/timings-${{ matrix.os }}-${{ matrix.python }}-${{ matrix.shard }}.json
         run: bash .github/scripts/ci/03-python.sh
+
+      # The three providers on macOS, in the Python leg that already holds a macOS runner (ADR-0108).
+      # Linux keeps one `provider-contracts` job per provider. The time limit keeps a hang from
+      # holding the runner. Same script, same steps, as the Linux jobs.
+      - name: Provider contracts (all providers, macOS)
+        if: matrix.os == 'macos-latest' && matrix.shard == 1
+        timeout-minutes: 20
+        shell: bash
+        env:
+          PROVIDERS: claude opencode codex
+        run: bash .github/scripts/ci/provider/run-contracts.sh
 
       - name: Upload per-module timings
         if: always()
@@ -226,24 +246,19 @@ jobs:
   # the wall clock never sees.
   # ADR-0015's desktop client claims Windows and macOS as install targets the same as the CLI
   # does, so `npm ci` and the unit tests run on all three instead of proving only the Linux
-  # leg of a cross-platform Electron app. Typecheck, lint, the electron-builder schema and the
-  # build do not depend on the operating system, so they run on ubuntu-latest only
-  # (APP_CHECKS in 05-app.sh); the release workflow still builds per platform. One node version (from app/.nvmrc) per extra OS — the
+  # leg of a cross-platform Electron app. The job is split in two (ADR-0108): `app-linux` runs
+  # every phase and is the stage the Python and provider-contract legs wait for, about seven
+  # minutes; `app-cross` runs only the tests on Windows and macOS (APP_CHECKS=tests-only in
+  # 05-app.sh) and waits for nothing but the gates, because typecheck, lint, the
+  # electron-builder schema and the build do not depend on the operating system and the release
+  # workflow still builds per platform. One node version (from app/.nvmrc) per extra OS — the
   # node pin itself is not an OS-sensitive fact, so there is nothing a second version would catch
   # that this job's `check_node_pin` step does not already assert on Linux.
-  app:
-    name: Desktop app (TypeScript / Electron client, ${{ matrix.os }})
+  app-linux:
+    name: Desktop app (TypeScript / Electron client, ubuntu-latest)
     needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db]
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: true
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ubuntu-latest
 
-    # 05-app.sh is bash written against `set -euo pipefail`, mktemp, sed and find — all present
-    # via the git-bash GitHub ships on windows-latest. A job-level default keeps every `run:`
-    # step below on that shell without repeating `shell: bash` on each one; `windows-latest`'s
-    # own PowerShell default is what this overrides.
     defaults:
       run:
         shell: bash
@@ -278,21 +293,54 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
 
-      - name: npm ci, unit tests, and on Linux typecheck, lint and build
+      - name: npm ci, typecheck, lint, build and unit tests
         env:
-          APP_CHECKS: ${{ (matrix.os == 'windows-latest' || matrix.os == 'macos-latest') && 'tests-only' || 'full' }}
+          APP_CHECKS: full
         run: bash .github/scripts/ci/05-app.sh
 
-  # One job per provider on Linux, where runners are plentiful and a red job names its
-  # provider. One job for all of them on macOS: each provider's contract runs in under a
-  # minute, while each macOS job waits for one of the scarcest runners GitHub has, so three
-  # macOS jobs meant three waits for three minutes of work. The macOS job runs every provider
-  # even after one fails, each with a HOME of its own (as on a machine of its own), groups the
-  # log per provider and names the failed ones at the end. The time limit keeps a hang from
-  # holding the runner. tests/test_ci_runs.py checks both lists against ALL_PROVIDERS.
+  # Windows and macOS app legs: install and tests only, beside the Python legs (ADR-0108).
+  app-cross:
+    name: Desktop app (TypeScript / Electron client, ${{ matrix.os }})
+    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        os: [windows-latest, macos-latest]
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      # Same steps and same reasons as `app-linux` (persist-credentials, preflight before setup-node).
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Preflight — app tree, lockfile and node pin
+        run: bash .github/scripts/ci/05-app.sh --preflight
+
+      - name: Set up node from app/.nvmrc
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: app/.nvmrc
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: npm ci and unit tests
+        env:
+          APP_CHECKS: tests-only
+        run: bash .github/scripts/ci/05-app.sh
+
+  # One job per provider on Linux, where runners are plentiful and a red job names its provider.
+  # macOS runs the same script for every provider as the last step of Python shard 1 (the `python`
+  # job, ADR-0108): each provider's contract runs in under a minute, while a macOS job waits for
+  # one of the scarcest runners GitHub has, so a job of its own meant a wait for three minutes of
+  # work. tests/test_ci_runs.py checks the Linux list and the macOS step against ALL_PROVIDERS.
   provider-contracts:
     name: Provider contract (${{ matrix.providers }}, ${{ matrix.os }})
-    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db, app]
+    needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db, app-linux]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
@@ -302,10 +350,11 @@ jobs:
           - { os: ubuntu-latest, providers: claude }
           - { os: ubuntu-latest, providers: opencode }
           - { os: ubuntu-latest, providers: codex }
-          - { os: macos-latest, providers: "claude opencode codex" }
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up python3
         uses: actions/setup-python@v7
@@ -313,38 +362,12 @@ jobs:
           python-version: "3.x"
 
       - name: Set up jq
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -y && sudo apt-get install -y jq
+        run: command -v jq >/dev/null || { sudo apt-get update -y && sudo apt-get install -y jq; }
 
       - name: Render, check and install each provider
         env:
           PROVIDERS: ${{ matrix.providers }}
-        run: |
-          [ -n "$PROVIDERS" ] || { echo "::error::No provider in this matrix row."; exit 1; }
-          failed=""
-          for provider in $PROVIDERS; do
-            echo "::group::${provider}"
-            staging="/tmp/staging-${provider}"
-            fixture="/tmp/fixture-${provider}"
-            mkdir -p "$staging" "$fixture"
-            # A HOME of its own: an installer that writes there cannot leak into the next one.
-            export HOME="$(mktemp -d)"
-            if bash .github/scripts/ci/provider/10-render.sh "$provider" "$GITHUB_WORKSPACE" "$staging" \
-              && bash .github/scripts/ci/provider/20-attendance.sh "$provider" "$GITHUB_WORKSPACE" "$staging" \
-              && bash .github/scripts/ci/provider/30-contract.sh "$provider" "$GITHUB_WORKSPACE" "$staging" \
-              && bash .github/scripts/ci/provider/40-install-fixture.sh "$provider" "$GITHUB_WORKSPACE" "$fixture" \
-              && bash .github/scripts/ci/provider/50-validate-installed.sh "$provider" "$GITHUB_WORKSPACE" "$fixture"; then
-              echo "${provider}: contract OK"
-            else
-              failed="${failed} ${provider}"
-              echo "::error::Provider contract failed for ${provider}"
-            fi
-            echo "::endgroup::"
-          done
-          if [ -n "$failed" ]; then
-            echo "::error::Provider contract failed for:${failed}"
-            exit 1
-          fi
+        run: bash .github/scripts/ci/provider/run-contracts.sh
 
   slim-bootstrap:
     name: Slim install + provider bootstrap
@@ -393,14 +416,15 @@ jobs:
         with:
           python-version: "3.x"
 
-      # Installed explicitly, mirroring the "Set up jq" step in provider-contracts,
-      # rather than relying on whatever ruby the runner image happens to preinstall.
+      # Installed only when the image lacks it (`command -v`), mirroring the "Set up jq" step
+      # in provider-contracts, so the gate does not depend on the image shipping ruby but also
+      # does not pay an apt-get when it does.
       # Unlike shellcheck (see .github/shellcheck.pin) the version is not pinned:
       # `ruby -c` is a parser invocation with a yes/no verdict, not a linter that
       # grows new findings between releases, so image drift cannot flip this gate
       # the way a shellcheck bump did.
       - name: Set up ruby
-        run: sudo apt-get update -y && sudo apt-get install -y ruby
+        run: command -v ruby >/dev/null || { sudo apt-get update -y && sudo apt-get install -y ruby; }
 
       - name: Homebrew formula syntax + winget manifest contract
         run: bash .github/scripts/ci/04-packaging.sh
