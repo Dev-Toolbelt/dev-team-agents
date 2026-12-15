@@ -352,7 +352,7 @@ describe('the plugin catalog', () => {
     expect(within(card()).queryByRole('button', { name: 'Install codegraph' })).not.toBeInTheDocument();
   });
 
-  const PATH_HINT = 'Add /tools/bin to your PATH to use them.';
+  const PATH_HINT = 'Add the bin folder to your PATH to use this tool.';
   const offPath = (report: ToolsReport): ToolsReport => ({ ...report, on_path: false });
 
   /** Installs the missing `codegraph` requirement and waits for the re-read list to show it found. */

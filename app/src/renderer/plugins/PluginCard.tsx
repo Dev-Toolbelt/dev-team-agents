@@ -18,8 +18,9 @@ import type {
   ProjectRecord,
 } from '../../shared/api.js';
 import { createTranslator, type Translate } from '../../shared/i18n/index.js';
-import { offPathBinDir } from '../../shared/toolsSummary.js';
+import { addToPathText, offPathBinDir, pathNoticeCount } from '../../shared/toolsSummary.js';
 import { Slot } from '../git/Slot.js';
+import { translatedLinkLabel } from './linkLabel.js';
 import { useT } from '../i18n/LanguageProvider.js';
 import { Problem } from '../Problem.js';
 import { SaveBar } from '../SaveBar.js';
@@ -104,7 +105,7 @@ export function PluginCard({
   const retryButton = useRef<HTMLButtonElement>(null);
   const readyStatus = useRef<HTMLParagraphElement>(null);
   // Outlives the reload that finds the binary: the list cannot say whether the agent will find it.
-  const [offPathDir, setOffPathDir] = useState<string | null>(null);
+  const [offPath, setOffPath] = useState<{ readonly dir: string; readonly count: number } | null>(null);
   // Outlives the reload too: the plugin view says nothing about the provider files.
   const [configProblems, setConfigProblems] = useState<readonly PluginConfigProblem[]>([]);
   // The write landed but the list that would confirm it did not arrive: the drafts stay, as
@@ -203,12 +204,17 @@ export function PluginCard({
       : null;
 
   const standing = standingOf(plugin, t);
+  const incomplete = reconciliation !== null && (reconciliation.unsupported.length > 0 || reconciliation.failed.length > 0);
   // `plugin global enable` reports no `seeded`, so the machine-wide switch only says on or off.
   const toggleKey =
     scope === 'global'
       ? toggleNote === 'off' ? 'integrations.plugin.toggleOffGlobal' : 'integrations.plugin.toggleOnGlobal'
       : toggleNote === 'seeded' ? 'integrations.plugin.toggleSeeded' : toggleNote === 'on' ? 'integrations.plugin.toggleOn' : 'integrations.plugin.toggleOff';
-  const toggleText = toggleNote === null ? null : t(toggleKey, { title: plugin.title });
+  const savedKey = scope === 'global'
+    ? (saved?.applied.length === 1 ? 'integrations.common.globalSavedOne' : 'integrations.common.globalSavedMany')
+    : (saved?.applied.length === 1 ? 'integrations.common.projectSavedOne' : 'integrations.common.projectSavedMany');
+  // A partly applied change is not a success: the warning stands alone, never beside a green confirmation.
+  const toggleText = toggleNote === null || incomplete ? null : t(toggleKey, { title: plugin.title });
   const missing = plugin.requirements.filter((requirement) => !requirement.found);
   const hasManagedTool = (requirement: PluginRequirement) => requirement.managed_tool !== null && requirement.managed_tool !== undefined;
   // A per-requirement repair runs `plugin install --requirement` in the project; global plugins install through their own declared tool only.
@@ -223,7 +229,6 @@ export function PluginCard({
   const retryable = installFailed || configProblems.length > 0;
   // The envelope is `ok` even when the tool failed (ADR-0106): only the tool's own outcome may claim an install finished.
   const installResult = verifyingInstall ? 'verifying' : installFailed ? null : plugin.ready && (plugin.install != null || lastInstall?.ok === true) ? 'installed' : installNotice === null ? null : reloadFailed ? 'recheckFailed' : 'notReady';
-  const incomplete = reconciliation !== null && (reconciliation.unsupported.length > 0 || reconciliation.failed.length > 0);
   useEffect(() => { actionRunning('install-verification', verifyingInstall); return () => actionRunning('install-verification', false); }, [verifyingInstall, actionRunning]);
   // Waits out `busy`: a disabled button cannot take focus. Focus the user moved elsewhere meanwhile stays there.
   useEffect(() => {
@@ -270,7 +275,7 @@ export function PluginCard({
     }
     setAttempted(requirement);
     setInstallNotice(null);
-    setOffPathDir(null);
+    setOffPath(null);
     setConfigProblems([]);
     actionRunning(`install-${requirement?.binary ?? 'plugin'}`, true);
     try {
@@ -290,7 +295,8 @@ export function PluginCard({
             : { ok: false, binary: target.binary, reason: outcome.ok ? t('integrations.plugin.installResultStillMissing') : outcome.reason },
         );
         // Plugin installs are managed-only, so `present` is also the copy in the bin directory.
-        setOffPathDir(succeeded ? offPathBinDir(result.data.installation) : null);
+        const offPathDir = succeeded ? offPathBinDir(result.data.installation) : null;
+        setOffPath(offPathDir === null ? null : { dir: offPathDir, count: pathNoticeCount(result.data.installation) });
       }
       onChanged();
     } finally {
@@ -339,7 +345,7 @@ export function PluginCard({
   const notices = (
     <>
       <p aria-live="polite" className="sr-only">
-        {installing ? t('integrations.plugin.installing') : installResult === 'verifying' ? t('integrations.plugin.verifyingInstall') : toggling ? t('integrations.plugin.updating') : saving ? t('integrations.common.saving') : unconfirmed ? t('integrations.plugin.savedNoReload') : (installResult === 'installed' ? t('integrations.plugin.installed') : (toggleText ?? status))}
+        {installing ? t('integrations.plugin.installing') : installResult === 'verifying' ? t('integrations.plugin.verifyingInstall') : toggling ? t('integrations.plugin.updating') : saving ? t('integrations.common.saving') : unconfirmed ? t('integrations.plugin.savedNoReload') : (installResult === 'installed' && !incomplete ? t('integrations.plugin.installed') : (toggleText ?? status))}
       </p>
 
       {toggleGate.withheld || (lastToggle !== null && !lastToggle.ok) || toggleText !== null || toggling || saving || installing || installResult !== null ? (
@@ -375,7 +381,7 @@ export function PluginCard({
             {t('integrations.plugin.verifyingInstall')}
           </div>
         ) : null}
-        {installResult === 'installed' ? (
+        {installResult === 'installed' && !incomplete ? (
           <div
             role="status"
             className="flex items-center gap-2 rounded-md border border-green-600 bg-green-50 px-3 py-2 text-sm text-green-900 dark:border-green-500 dark:bg-green-950 dark:text-green-200"
@@ -394,7 +400,7 @@ export function PluginCard({
     <Dialog open={open} onOpenChange={(next) => {
       if (!next && lockedReason !== null) return;
       if (!next) {
-        setOffPathDir(null);
+        setOffPath(null);
         setConfigProblems([]);
       }
       onOpenChange(plugin.name, next);
@@ -432,9 +438,9 @@ export function PluginCard({
           </Alert>
         ) : null}
         {incomplete && reconciliation !== null ? (
-          <Alert className="mx-5 mb-4 w-auto" variant="destructive" role="status">
+          <Alert className="mx-5 mb-4 w-auto border-amber-500/60 text-amber-800 dark:text-amber-300" role="alert" data-reconciliation="partial">
             <AlertTriangle /><AlertTitle>{t('integrations.globalPlugins.partialTitle')}</AlertTitle>
-            <AlertDescription>
+            <AlertDescription className="text-amber-800 dark:text-amber-300">
               <p>{t('integrations.globalPlugins.partialBody')}</p>
               <ul className="max-h-40 overflow-y-auto break-words">{reconciliation.unsupported.map((item) => <li key={item.project_id}>{item.path}: {item.reason}</li>)}{reconciliation.failed.map((item) => <li key={item.project_id}>{item.path}: {item.error}</li>)}</ul>
               <Button size="sm" variant="outline" disabled={busy || toggleGate.withheld} onClick={() => void toggle(reconciliationChoice ?? plugin.enabled)}>{t('integrations.list.tryAgain')}</Button>
@@ -523,14 +529,14 @@ export function PluginCard({
             {retryControl}
           </div>
         ) : null}
-        {installNotice?.ok === true ? (
+        {installNotice?.ok === true && !incomplete ? (
           <p ref={readyStatus} tabIndex={-1} role="status" className="text-sm text-muted-foreground">{t('integrations.plugin.requirementInstalled', { binary: installNotice.binary })}</p>
         ) : null}
 
-        {offPathDir !== null ? (
+        {offPath !== null ? (
           <div role="status" className="flex items-center gap-2 rounded-md border border-amber-500/60 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
             <AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-words">{t('shell.tools.addToPath', { dir: offPathDir })}</span>
+            <span className="min-w-0 break-words">{addToPathText(t, offPath.dir, offPath.count)}</span>
           </div>
         ) : null}
 
@@ -577,15 +583,13 @@ export function PluginCard({
                 />
               </p>
             ) : null}
-            {saved !== null ? (
+            {saved !== null && !incomplete ? (
               <div
                 role="status"
                 className="flex items-center gap-2 rounded-md border border-green-600 bg-green-50 px-3 py-2 text-sm text-green-900 dark:border-green-500 dark:bg-green-950 dark:text-green-200"
               >
                 <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-                {t(saved.applied.length === 1 ? 'integrations.common.projectSavedOne' : 'integrations.common.projectSavedMany', {
-                  count: saved.applied.length,
-                })}
+                {t(savedKey, { count: saved.applied.length })}
               </div>
             ) : null}
             {unconfirmed ? (
@@ -669,7 +673,7 @@ export function PluginCard({
           <h4 className="text-sm font-medium">{t('integrations.plugin.links')}</h4>
           <ul className="mt-2 flex min-w-0 flex-wrap gap-2">
             {[...(plugin.links ?? []), ...(plugin.homepage === null || (plugin.links ?? []).some((link) => link.url === plugin.homepage) ? [] : [{ kind: 'documentation' as const, label: plugin.homepage, url: plugin.homepage }])].map((link) => (
-              <li key={`${link.kind}-${link.url}`} className="max-w-full"><Button type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full py-1.5 whitespace-normal break-all text-left" disabled={opener.state.phase === 'pending'} onClick={() => void opener.run(link.url)}><ExternalLink className="size-3 shrink-0" aria-hidden="true" />{link.label}</Button></li>
+              <li key={`${link.kind}-${link.url}`} className="max-w-full"><Button type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full py-1.5 whitespace-normal break-all text-left" disabled={opener.state.phase === 'pending'} onClick={() => void opener.run(link.url)}><ExternalLink className="size-3 shrink-0" aria-hidden="true" />{translatedLinkLabel(t, link.label)}</Button></li>
             ))}
           </ul>
           {opener.state.phase === 'done' && !opener.state.result.ok ? <div className="mt-2"><Problem problem={opener.state.result} /></div> : null}

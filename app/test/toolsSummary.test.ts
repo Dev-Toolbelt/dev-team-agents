@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ToolRecord, ToolsReport } from '../src/shared/api.js';
-import { summarizeTools } from '../src/shared/toolsSummary.js';
+import { createTranslator } from '../src/shared/i18n/index.js';
+import { addToPathText, folderName, pathNoticeCount, summarizeTools } from '../src/shared/toolsSummary.js';
 
 const tool = (name: string, status: ToolRecord['status'], reason: string | null = null): ToolRecord => ({
   name,
@@ -34,7 +35,7 @@ describe('summarizeTools (ADR-0060)', () => {
     });
     expect(summarizeTools(report([tool('jq', 'installed')], { on_path: false }))).toMatchObject({
       kind: 'installed',
-      title: expect.stringContaining('Add /b to your PATH'),
+      title: 'Installed helper tools: jq. Add the b folder to your PATH to use this tool.',
     });
   });
 
@@ -51,6 +52,38 @@ describe('summarizeTools (ADR-0060)', () => {
     expect(summarizeTools(report([tool('a', 'skipped', 'no asset'), tool('b', 'skipped')]))).toMatchObject({
       kind: 'problem',
       title: '2 helper tools were skipped',
+    });
+  });
+});
+
+describe('the PATH notice', () => {
+  it.each([
+    ['/home/u/.local/bin', 'bin'],
+    ['/home/u/.local/bin/', 'bin'],
+    ['C:\\Users\\u\\AppData\\Local\\devteam\\bin', 'bin'],
+    ['C:\\tools\\', 'tools'],
+    ['bin', 'bin'],
+    ['/', '/'],
+  ])('names only the folder of %s', (dir, name) => {
+    expect(folderName(dir)).toBe(name);
+  });
+
+  it('is worded for one tool or several, in both languages, and never shows the full path', () => {
+    const en = createTranslator('en');
+    const pt = createTranslator('pt-BR');
+    expect(addToPathText(en, '/home/u/.local/bin', 1)).toBe('Add the bin folder to your PATH to use this tool.');
+    expect(addToPathText(en, '/home/u/.local/bin', 2)).toBe('Add the bin folder to your PATH to use these tools.');
+    expect(addToPathText(pt, '/home/u/.local/bin', 1)).toBe('Adicione a pasta bin ao seu PATH para usar esta ferramenta.');
+    expect(addToPathText(pt, '/home/u/.local/bin', 3)).toBe('Adicione a pasta bin ao seu PATH para usar estas ferramentas.');
+    expect(addToPathText(en, '/home/u/.local/bin', 2)).not.toContain('.local');
+  });
+
+  it('counts what the install put in the bin directory, at least one', () => {
+    expect(pathNoticeCount(report([tool('jq', 'installed'), tool('rg', 'present'), tool('x', 'failed')]))).toBe(2);
+    expect(pathNoticeCount(report([]))).toBe(1);
+    expect(summarizeTools(report([tool('jq', 'installed'), tool('rg', 'installed')], { on_path: false }))).toEqual({
+      kind: 'installed',
+      title: 'Installed helper tools: jq, rg. Add the b folder to your PATH to use these tools.',
     });
   });
 });

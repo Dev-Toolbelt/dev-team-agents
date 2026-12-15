@@ -24,6 +24,23 @@ export function offPathBinDir(report: ToolsReport): string | null {
   return report.on_path === false ? report.bin_dir : null;
 }
 
+/** The last segment of a directory, either separator, trailing ones ignored; the whole text when it has none. */
+export function folderName(dir: string): string {
+  const trimmed = dir.replace(/[\\/]+$/, '');
+  const name = trimmed.slice(Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\')) + 1);
+  return name === '' ? dir : name;
+}
+
+/** How many tools the PATH notice speaks of: those this install put in the bin directory or found there, at least one. */
+export function pathNoticeCount(report: ToolsReport): number {
+  return Math.max(1, report.tools.filter((tool) => tool.status === 'installed' || tool.status === 'present').length);
+}
+
+/** The PATH notice: the folder's name only, worded for one tool or several. */
+export function addToPathText(t: Translate, dir: string, count: number): string {
+  return t('shell.tools.addToPath', { dir: folderName(dir), count });
+}
+
 export function summarizeTools(report: ToolsReport, t: Translate = createTranslator('en')): ToolsOutcome {
   const installed = report.tools.filter((tool) => tool.status === 'installed');
   const failed = report.tools.filter((tool) => tool.status === 'failed');
@@ -42,7 +59,7 @@ export function summarizeTools(report: ToolsReport, t: Translate = createTransla
   }
   if (installed.length > 0) {
     const dir = offPathBinDir(report);
-    const onPath = dir === null ? '' : ` ${t('shell.tools.addToPath', { dir })}`;
+    const onPath = dir === null ? '' : ` ${addToPathText(t, dir, installed.length)}`;
     return { kind: 'installed', title: `${t('shell.tools.installed', { names: names(installed) })}${onPath}` };
   }
   return { kind: 'quiet' };

@@ -3,10 +3,12 @@ import './setup.js';
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LanguageProvider } from '../../src/renderer/i18n/LanguageProvider.js';
 import { GlobalPlugins } from '../../src/renderer/screens/GlobalPlugins.js';
 import { ProjectPlugins } from '../../src/renderer/screens/ProjectPlugins.js';
-import type { GlobalPluginList, OperationResult, ToolsReport } from '../../src/shared/api.js';
+import type { AppLanguageState, GlobalPluginList, OperationResult, PluginConfigChange, PluginConfigUpdateReport, ToolsReport } from '../../src/shared/api.js';
+import { createTranslator } from '../../src/shared/i18n/index.js';
 import { deferred, environment, fail, fakeBridge, installBridge, ok, pluginField, pluginView, project } from './support.js';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -50,7 +52,8 @@ it('keeps the PATH notice after a global install outside PATH', async () => {
   await user.click(await screen.findByRole('button', { name: 'View details for RTK' }));
   await user.click(screen.getByRole('button', { name: 'Install RTK' }));
   await waitFor(() => expect(within(screen.getByRole('dialog')).getAllByRole('status').some((node) => node.textContent === 'Installation verified.')).toBe(true));
-  expect(screen.getByText('Add /home/u/.local/bin to your PATH to use them.')).toBeInTheDocument();
+  expect(screen.getByText('Add the bin folder to your PATH to use this tool.')).toBeInTheDocument();
+  expect(screen.queryByText(/\.local/)).not.toBeInTheDocument();
   expect(list).toHaveBeenCalledTimes(2);
 });
 
@@ -103,6 +106,10 @@ it('reports partial application and retries the same global choice', async () =>
   await user.click(await screen.findByRole('button', { name: 'View details for RTK' }));
   await user.click(screen.getByRole('switch'));
   expect(await screen.findByText('/old: Sync required')).toBeInTheDocument();
+  const warning = screen.getByText('Some projects need attention').closest('[data-reconciliation="partial"]') as HTMLElement;
+  expect(warning).toHaveAttribute('role', 'alert');
+  expect(within(screen.getByRole('dialog')).queryByText(/is on for all projects/)).not.toBeInTheDocument();
+  expect(screen.queryByText('Installation verified.')).not.toBeInTheDocument();
   expect(screen.getByRole('switch')).not.toBeChecked();
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' }));
   expect(toggle.mock.calls).toEqual([['rtk', true], ['rtk', true]]);
@@ -149,4 +156,106 @@ it('keeps global plugins out of project cards', async () => {
   render(<ProjectPlugins project={project()} environment={environment()} onDirtyChange={vi.fn()} onRunningChange={vi.fn()} />);
   expect(await screen.findByRole('button', { name: 'View details for CodeGraph' })).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'View details for RTK' })).not.toBeInTheDocument();
+});
+
+const pt: AppLanguageState = { choice: 'pt-BR', resolved: 'pt-BR', systemLanguage: 'pt-BR', regionalLocale: 'pt-BR', enabled: true };
+
+it('shows the success message again once a retry applies everywhere, and never beside the warning', async () => {
+  const enabled = { ...readyPlugin, enabled: true };
+  const list = vi.fn().mockResolvedValue(ok(listing(true)));
+  const partial = { applied: [], unsupported: [], failed: [{ project_id: 'p', path: '/old', error: 'write failed' }] };
+  const toggle = vi.fn()
+    .mockResolvedValueOnce(ok({ plugin: enabled, changed: true, seeded: false, reconciliation: partial }))
+    .mockResolvedValueOnce(ok({ plugin: enabled, changed: true, seeded: false, reconciliation: { applied: [], unsupported: [], failed: [] } }));
+  installBridge(fakeBridge({ globalPlugins: list, setGlobalPluginEnabled: toggle }));
+  render(<GlobalPlugins environment={environment()} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'View details for RTK' }));
+  await user.click(screen.getByRole('switch'));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(await dialog.findByText('/old: write failed')).toBeInTheDocument();
+  expect(dialog.queryByText('RTK is on for all projects.')).not.toBeInTheDocument();
+  await user.click(dialog.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(dialog.getAllByRole('status').map((node) => node.textContent)).toContain('RTK is on for all projects.'));
+  expect(dialog.queryByText('Some projects need attention')).not.toBeInTheDocument();
+});
+
+it('hides the requirement-ready message too once a later change is only partly applied', async () => {
+  const list = vi.fn().mockResolvedValueOnce(ok(listing())).mockResolvedValue(ok(listing(true)));
+  const installer = vi.fn().mockResolvedValue(ok({ plugin: readyPlugin, installation: report('installed') }));
+  const toggle = vi.fn().mockResolvedValue(ok({ plugin: { ...readyPlugin, enabled: true }, changed: true, seeded: false, reconciliation: { applied: [], unsupported: [], failed: [{ project_id: 'p', path: '/old', error: 'write failed' }] } }));
+  installBridge(fakeBridge({ globalPlugins: list, installGlobalPlugin: installer, setGlobalPluginEnabled: toggle }));
+  render(<GlobalPlugins environment={environment()} />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'View details for RTK' }));
+  await user.click(screen.getByRole('button', { name: 'Install RTK' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(await dialog.findByText('rtk is ready.')).toBeInTheDocument();
+  await waitFor(() => expect(dialog.getByRole('switch')).toBeEnabled());
+  await user.click(dialog.getByRole('switch'));
+  expect(await dialog.findByText('/old: write failed')).toBeInTheDocument();
+  expect(dialog.queryByText('rtk is ready.')).not.toBeInTheDocument();
+  expect(dialog.queryByText('Installation verified.')).not.toBeInTheDocument();
+});
+
+describe('a saved global setting', () => {
+  const withField = { ...readyPlugin, config_fields: [pluginField({ key: 'auto_refresh', type: 'boolean', label: 'Refresh at session end', required: false, default: false, placeholder: null, help: null })], config: { auto_refresh: false } };
+  type Update = (name: string, changes: readonly PluginConfigChange[]) => Promise<OperationResult<PluginConfigUpdateReport>>;
+  const open = async (updateGlobalPluginConfig: Update, language?: AppLanguageState) => {
+    installBridge(fakeBridge({ globalPlugins: vi.fn().mockResolvedValue(ok({ ...listing(true), plugins: [withField] })), updateGlobalPluginConfig }));
+    const screenNode = <GlobalPlugins environment={environment()} />;
+    render(language === undefined ? screenNode : <LanguageProvider initial={language} subscribe={() => () => undefined}>{screenNode}</LanguageProvider>);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /RTK/ }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('switch', { name: /Refresh at session end|Atualizar/ }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Save changes|Salvar/ }));
+    return screen.getByRole('dialog');
+  };
+  const saved: Update = (_name, changes) => Promise.resolve(ok({ applied: [...changes], failed: null }));
+
+  it('says it applies to this machine, not to this project', async () => {
+    const dialog = within(await open(saved));
+    expect(await dialog.findByText('Saved 1 change for this machine. It applies to every bound project here.')).toBeInTheDocument();
+    expect(dialog.queryByText(/this project/)).not.toBeInTheDocument();
+  });
+
+  it('says it in Portuguese too', async () => {
+    const t = createTranslator('pt-BR');
+    const dialog = within(await open(saved, pt));
+    expect(await dialog.findByText(t('integrations.common.globalSavedOne', { count: 1 }))).toBeInTheDocument();
+    expect(dialog.queryByText(/neste projeto/)).not.toBeInTheDocument();
+  });
+
+  it('shows the reconciliation warning instead of the saved confirmation when a project could not take it', async () => {
+    const partial: Update = (_name, changes) => Promise.resolve(ok({ applied: [...changes], failed: null, reconciliation: { applied: [], unsupported: [], failed: [{ project_id: 'p', path: '/old', error: 'write failed' }] } }));
+    const dialog = within(await open(partial));
+    expect(await dialog.findByText('/old: write failed')).toBeInTheDocument();
+    expect(dialog.queryByText(/Saved 1 change/)).not.toBeInTheDocument();
+  });
+});
+
+it('translates a manifest link label when the catalog has it and keeps the manifest label otherwise', async () => {
+  const linked = { ...readyPlugin, links: [
+    { kind: 'reference' as const, label: 'RTK installation', url: 'https://example.test/install' },
+    { kind: 'documentation' as const, label: 'Some brand new page', url: 'https://example.test/new' },
+  ] };
+  installBridge(fakeBridge({ globalPlugins: vi.fn().mockResolvedValue(ok({ ...listing(true), plugins: [linked] })) }));
+  render(<LanguageProvider initial={pt} subscribe={() => () => undefined}><GlobalPlugins environment={environment()} /></LanguageProvider>);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: /RTK/ }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByRole('button', { name: 'Instalação do RTK' })).toBeInTheDocument();
+  expect(dialog.getByRole('button', { name: 'Some brand new page' })).toBeInTheDocument();
+  expect(dialog.queryByRole('button', { name: 'RTK installation' })).not.toBeInTheDocument();
+});
+
+it('words the PATH notice in Portuguese with the folder name only', async () => {
+  const t = createTranslator('pt-BR');
+  const installer = vi.fn().mockResolvedValue(ok({ plugin: readyPlugin, installation: { ...report('installed'), on_path: false } }));
+  installBridge(fakeBridge({ globalPlugins: vi.fn().mockResolvedValueOnce(ok(listing())).mockResolvedValue(ok(listing(true))), installGlobalPlugin: installer }));
+  render(<LanguageProvider initial={pt} subscribe={() => () => undefined}><GlobalPlugins environment={environment()} /></LanguageProvider>);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: t('integrations.plugin.openDetails', { title: 'RTK' }) }));
+  await user.click(screen.getByRole('button', { name: 'Install RTK' }));
+  expect(await screen.findByText('Adicione a pasta bin ao seu PATH para usar esta ferramenta.')).toBeInTheDocument();
 });
