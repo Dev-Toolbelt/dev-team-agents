@@ -19,6 +19,7 @@ from pathlib import Path
 
 from devteam_support import CLI, REPO_ROOT, requires_bash
 
+import codex_hooks_merge
 from devteam import hooks, review_triggers, tasks
 
 import test_tasks as tt
@@ -1293,11 +1294,10 @@ class WiringTest(tt.BoardCase):
             self.assertIn(script, ours[0]["hooks"][0]["command"])
         self.assertEqual(data["PostToolUse"][0]["hooks"][0]["command"], "mine")
         (post,) = [g for g in data["PostToolUse"] if any("_dev_team_agents_managed" in h.get("statusMessage", "") for h in g["hooks"])]
-        self.assertEqual(
-            post["matcher"],
-            ".*(wait_agent|spawn_agent|close_agent|wait_threads|fork_thread|read_thread|Bash|apply_patch|request_user_input|mcp__.*(create_pull_request|merge_pull_request))",
-        )
-        for tool in ("wait_agent", "agents.wait_agent", "spawn_agent", "close_agent", "fork_thread", "wait_threads", "read_thread"):
+        self.assertEqual(post["matcher"], codex_hooks_merge.MATCHERS["PostToolUse"])
+        for tool in ("wait_agent", "agents.wait_agent", "spawn_agent", "close_agent", "fork_thread", "wait_threads", "read_thread",
+                     "Bash", "apply_patch", "request_user_input",
+                     "mcp__github__create_pull_request", "mcp__github__merge_pull_request"):
             self.assertTrue(re.search(post["matcher"], tool), tool)
         self.assertFalse(re.search(post["matcher"], "update_plan"))
         self.assertFalse(re.search(post["matcher"], "shell") or re.search(post["matcher"], "update_plan"))
