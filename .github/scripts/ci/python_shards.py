@@ -5,28 +5,65 @@ Standard library only (ADR-0009). Three subcommands:
 
 ``plan``   print the module -> shard assignment for ``--total`` shards.
 ``run``    run the modules of one shard (``--shard`` is 1-based) and, with ``--timings-out``,
-           write the seconds each module took as JSON.
+           write the seconds each module took as JSON. With ``--jobs N`` (N > 1, or ``auto``)
+           each module runs in a subprocess of its own, N at a time, each with its own HOME
+           and temp directory; ``--jobs 1`` (the default) keeps the single-process run.
 ``merge``  fold per-shard timing files into the committed timings file and print a table.
 
 Every module found under ``tests/`` (``test*.py``, the pattern ``unittest discover`` uses) lands
 in exactly one shard. A module with no recorded time gets the median of the known ones, so a new
 module is always scheduled and never skipped.
+
+Durations are per operating system: Windows and macOS run the suite 1.7 to 2.5 times slower than
+Linux and not by the same factor for every module, so one shared file balances none of them. The
+balancer reads ``python-timings-<ubuntu|windows|macos>.json`` for the OS it runs on and falls back
+to ``python-timings.json`` when that file is absent.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import os
+import platform
+import shutil
 import statistics
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 TESTS_DIR = REPO_ROOT / "tests"
 TIMINGS_FILE = Path(__file__).resolve().parent / "python-timings.json"
 DEFAULT_WEIGHT = 1.0
+MAX_AUTO_JOBS = 4
+MODULE_TIMEOUT = 20 * 60
+OS_NAMES = {"Linux": "ubuntu", "Windows": "windows", "Darwin": "macos"}
+
+
+def os_key(system=None):
+    """``ubuntu``, ``windows`` or ``macos`` for the machine (or the given ``platform.system()``)."""
+    return OS_NAMES.get(system or platform.system(), "ubuntu")
+
+
+def default_timings_path(system=None):
+    """The timings file of this OS, or the shared one when the OS has none."""
+    own = TIMINGS_FILE.with_name(f"python-timings-{os_key(system)}.json")
+    return own if own.is_file() else TIMINGS_FILE
+
+
+def resolve_jobs(value):
+    """``--jobs`` as an int: a number, or ``auto`` for the CPU count capped at ``MAX_AUTO_JOBS``."""
+    if str(value).strip().lower() in ("auto", ""):
+        return max(1, min(MAX_AUTO_JOBS, os.cpu_count() or 1))
+    jobs = int(value)
+    if jobs < 1:
+        raise SystemExit("--jobs must be at least 1 or 'auto'")
+    return jobs
 
 
 def discover_modules(tests_dir=None):
@@ -93,7 +130,7 @@ def check_partition(modules, shards):
 
 def build_plan(total, tests_dir=None, timings_path=None):
     modules = discover_modules(tests_dir)
-    timings = load_timings(timings_path)
+    timings = load_timings(timings_path or default_timings_path())
     shards = partition(modules, timings, total)
     check_partition(modules, shards)
     return modules, timings, shards
@@ -139,7 +176,117 @@ def cmd_plan(args):
     return 0
 
 
+def _prepare_paths(tests_dir=None):
+    # `unittest discover -t tests` puts the tests directory first; `python3 -m unittest` also
+    # finds the repository root, which the script's own directory does not provide.
+    tests_dir = str(tests_dir or TESTS_DIR)
+    if tests_dir not in sys.path:
+        sys.path.insert(0, tests_dir)
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.append(str(REPO_ROOT))
+
+
+def run_in_process(mine, timings_out, tests_dir=None):
+    _prepare_paths(tests_dir)
+    TimingResult.module_seconds = {}
+    suite = unittest.defaultTestLoader.loadTestsFromNames(mine)
+    runner = unittest.TextTestRunner(resultclass=TimingResult, verbosity=1)
+    result = runner.run(suite)
+    if timings_out:
+        # A module that attributed no test time (no tests, or only setUpModule time) is left
+        # out, so the balancer gives it the median instead of a weight of zero.
+        write_json(timings_out, {name: round(TimingResult.module_seconds[name], 3)
+                                 for name in mine if name in TimingResult.module_seconds})
+    return 0 if result.wasSuccessful() else 1
+
+
+def _isolated_env(base_dir):
+    """The environment of one module: its own home, config and temp directories.
+
+    Paths stay short on purpose: macOS limits an AF_UNIX socket path to 104 bytes and Windows
+    to MAX_PATH, and a test adds its own directories below these. An isolated HOME also hides
+    the runner's global git config and `gh` login: a test that needs a git identity sets it
+    itself, as `make_git_project` does, and none may rely on the runner's.
+    """
+    base = Path(base_dir)
+    home, tmp = base / "h", base / "t"
+    home.mkdir(parents=True)
+    tmp.mkdir()
+    env = dict(os.environ)
+    for key in ("HOME", "USERPROFILE"):
+        env[key] = str(home)
+    for key in ("TMPDIR", "TEMP", "TMP"):
+        env[key] = str(tmp)
+    if os.name == "nt":
+        env["HOMEDRIVE"], env["HOMEPATH"] = os.path.splitdrive(str(home))
+        env["APPDATA"] = str(home / "a")
+        env["LOCALAPPDATA"] = str(home / "l")
+    for key, name in (("XDG_CONFIG_HOME", "c"), ("XDG_DATA_HOME", "d"),
+                      ("XDG_CACHE_HOME", "k"), ("XDG_STATE_HOME", "s")):
+        env[key] = str(home / name)
+    return env
+
+
+def _run_module(name, scratch, index, timeout):
+    """Run one module in a child interpreter; return ``(name, code, seconds, output, timings)``.
+
+    A module that outlives ``timeout`` seconds is killed and counts as failed.
+    """
+    base = Path(scratch) / str(index)
+    out = base / "timings.json"
+    started = time.perf_counter()
+    try:
+        proc = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), "run", "--modules", name,
+             "--tests-dir", str(TESTS_DIR), "--timings-out", str(out)],
+            cwd=str(REPO_ROOT), env=_isolated_env(base / "e"), stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+            check=False, timeout=timeout)
+        code, output = proc.returncode, proc.stdout
+    except subprocess.TimeoutExpired as exc:
+        partial = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
+        code, output = 124, f"{partial}\nmodule {name} timed out after {timeout:.0f}s and was killed\n"
+    return name, code, time.perf_counter() - started, output, load_timings(out)
+
+
+def run_parallel(mine, weights, jobs, timings_out, module_timeout=MODULE_TIMEOUT):
+    """Run each module in its own subprocess, ``jobs`` at a time, heaviest first.
+
+    Output is printed per module as it finishes (the full log of a failed one, a summary line
+    for a passing one) so interleaved logs never hide a traceback.
+    """
+    order = sorted(mine, key=lambda name: (-weights.get(name, DEFAULT_WEIGHT), name))
+    recorded = {}
+    failed = []
+    scratch = tempfile.mkdtemp(prefix="p-")
+    try:
+        work = [(name, scratch, index, module_timeout) for index, name in enumerate(order)]
+        with ThreadPoolExecutor(max_workers=jobs) as pool:
+            for name, code, seconds, output, timings in pool.map(lambda item: _run_module(*item), work):
+                recorded.update(timings)
+                if code == 0:
+                    print(f"ok     {name}  {seconds:.1f}s")
+                else:
+                    failed.append(name)
+                    print(f"::group::FAILED {name} (exit {code}, {seconds:.1f}s)")
+                    print(output.rstrip())
+                    print("::endgroup::")
+                sys.stdout.flush()
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    if timings_out:
+        write_json(timings_out, {name: recorded[name] for name in mine if name in recorded})
+    if failed:
+        print(f"{len(failed)} module(s) failed: {', '.join(sorted(failed))}")
+        return 1
+    return 0
+
+
 def cmd_run(args):
+    jobs = resolve_jobs(args.jobs)
+    if args.modules:
+        # An explicit module list is what a parallel child receives; it never re-plans.
+        return run_in_process(args.modules, args.timings_out, args.tests_dir or None)
     if not 1 <= args.shard <= args.total:
         raise SystemExit(f"--shard must be between 1 and {args.total}")
     modules, timings, shards = build_plan(args.total)
@@ -147,25 +294,13 @@ def cmd_run(args):
     unknown = [name for name in modules if name not in timings]
     if unknown and args.shard == 1:
         print(f"warning: {len(unknown)} modules have no recorded time; "
-              "update python-timings.json from the timings artifact")
-    print(f"shard {args.shard}/{args.total}: {len(mine)} of {len(modules)} modules")
+              f"update {default_timings_path().name} from the timings artifact")
+    print(f"shard {args.shard}/{args.total}: {len(mine)} of {len(modules)} modules, "
+          f"{jobs} job(s), timings {default_timings_path().name}")
     sys.stdout.flush()
-    # `unittest discover -t tests` puts the tests directory first; `python3 -m unittest` also
-    # finds the repository root, which the script's own directory does not provide.
-    if str(TESTS_DIR) not in sys.path:
-        sys.path.insert(0, str(TESTS_DIR))
-    if str(REPO_ROOT) not in sys.path:
-        sys.path.append(str(REPO_ROOT))
-    TimingResult.module_seconds = {}
-    suite = unittest.defaultTestLoader.loadTestsFromNames(mine)
-    runner = unittest.TextTestRunner(resultclass=TimingResult, verbosity=1)
-    result = runner.run(suite)
-    if args.timings_out:
-        # A module that attributed no test time (no tests, or only setUpModule time) is left
-        # out, so the balancer gives it the median instead of a weight of zero.
-        write_json(args.timings_out, {name: round(TimingResult.module_seconds[name], 3)
-                                      for name in mine if name in TimingResult.module_seconds})
-    return 0 if result.wasSuccessful() else 1
+    if jobs > 1 and len(mine) > 1:
+        return run_parallel(mine, weights_for(mine, timings), jobs, args.timings_out, args.module_timeout)
+    return run_in_process(mine, args.timings_out)
 
 
 def cmd_merge(args):
@@ -195,8 +330,13 @@ def main(argv=None):
     plan.set_defaults(func=cmd_plan)
 
     run = sub.add_parser("run", help="run one shard")
-    run.add_argument("--shard", type=int, required=True)
-    run.add_argument("--total", type=int, required=True)
+    run.add_argument("--shard", type=int, default=1)
+    run.add_argument("--total", type=int, default=1)
+    run.add_argument("--jobs", default="1", help="modules to run at once, each in a subprocess; N or auto")
+    run.add_argument("--modules", nargs="+", default=[], help="run exactly these modules in this process")
+    run.add_argument("--module-timeout", type=float, default=MODULE_TIMEOUT,
+                     help="seconds before a parallel module is killed and counted as failed")
+    run.add_argument("--tests-dir", default="", help="where the modules of --modules live (default: tests/)")
     run.add_argument("--timings-out", default="")
     run.set_defaults(func=cmd_run)
 

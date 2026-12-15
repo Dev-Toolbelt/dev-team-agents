@@ -210,6 +210,117 @@ class RunTest(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
 
 
+class ParallelRunTest(RunTest):
+    """``--jobs`` runs each module in a subprocess of its own (ADR-0108)."""
+
+    PRINT_HOME = (
+        "import os, unittest\n"
+        "class T(unittest.TestCase):\n"
+        "    def test_home(self):\n"
+        "        print('HOME=' + os.environ['HOME'] + ' TMP=' + os.environ.get('TMPDIR', ''))\n"
+        "        self.assertTrue(os.path.isdir(os.environ['HOME']))\n")
+
+    def test_every_module_runs_and_is_timed(self):
+        modules = {f"test_m{i}": self.PASSING for i in range(5)}
+        proc, data = self._run(modules, "--shard", "1", "--total", "1", "--jobs", "3")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(sorted(data), sorted(modules))
+        self.assertEqual(proc.stdout.count("ok     test_m"), 5)
+
+    def test_a_failing_module_fails_the_shard_and_prints_its_log(self):
+        modules = {"test_a": self.PASSING, "test_b": self.FAILING, "test_c": self.PASSING}
+        proc, data = self._run(modules, "--shard", "1", "--total", "1", "--jobs", "2")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("FAILED test_b", proc.stdout)
+        self.assertIn("boom", proc.stdout)
+        self.assertIn("1 module(s) failed: test_b", proc.stdout)
+        self.assertEqual(sorted(data), ["test_a", "test_b", "test_c"])
+
+    def test_an_unimportable_module_fails_the_shard(self):
+        proc, _ = self._run({"test_a": "raise ImportError('nope')\n", "test_b": self.PASSING},
+                            "--shard", "1", "--total", "1", "--jobs", "2")
+        self.assertEqual(proc.returncode, 1)
+
+    def test_each_module_gets_a_home_and_temp_directory_of_its_own(self):
+        proc, _ = self._run({"test_a": self.PRINT_HOME, "test_b": self.PRINT_HOME},
+                            "--shard", "1", "--total", "1", "--jobs", "2")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        # A passing module's output is not printed, so read the homes from a failing run instead.
+        failing = self.PRINT_HOME + "        self.fail('show')\n"
+        proc, _ = self._run({"test_a": failing, "test_b": failing}, "--shard", "1", "--total", "1", "--jobs", "2")
+        homes = re.findall(r"HOME=(\S+)", proc.stdout)
+        self.assertEqual(len(homes), 2)
+        self.assertEqual(len(set(homes)), 2)
+
+    def test_a_module_over_its_timeout_is_killed_and_fails_the_shard(self):
+        hang = "import time, unittest\nclass T(unittest.TestCase):\n    def test_hang(self):\n        time.sleep(60)\n"
+        proc, _ = self._run({"test_a": hang, "test_b": self.PASSING}, "--shard", "1", "--total", "1",
+                            "--jobs", "2", "--module-timeout", "3")
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("timed out after 3s", proc.stdout)
+        self.assertIn("ok     test_b", proc.stdout)
+
+    def test_the_isolated_environment_redirects_every_home_and_stays_short(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = shards._isolated_env(Path(tmp) / "e")
+        for key in ("HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+                    "XDG_CACHE_HOME", "XDG_STATE_HOME"):
+            self.assertTrue(env[key].startswith(tmp), key)
+        self.assertLessEqual(max(len(env[key]) - len(tmp) for key in ("HOME", "TMPDIR", "XDG_STATE_HOME")), 16)
+
+    def test_jobs_one_keeps_the_single_process_run(self):
+        proc, data = self._run({"test_a": self.PASSING}, "--shard", "1", "--total", "1", "--jobs", "1")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("ok     test_a", proc.stdout)
+        self.assertEqual(list(data), ["test_a"])
+
+    def test_jobs_must_be_positive_or_auto(self):
+        proc, _ = self._run({"test_a": self.PASSING}, "--shard", "1", "--total", "1", "--jobs", "0")
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertGreaterEqual(shards.resolve_jobs("auto"), 1)
+        self.assertLessEqual(shards.resolve_jobs("auto"), shards.MAX_AUTO_JOBS)
+        self.assertEqual(shards.resolve_jobs("3"), 3)
+
+
+class OsTimingsTest(unittest.TestCase):
+    def test_the_os_key_names_the_three_runner_systems(self):
+        self.assertEqual([shards.os_key(name) for name in ("Linux", "Windows", "Darwin")],
+                         ["ubuntu", "windows", "macos"])
+        self.assertEqual(shards.os_key("Plan9"), "ubuntu")
+
+    def test_the_timings_file_of_the_os_wins_and_the_shared_one_is_the_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            shared = Path(tmp) / "python-timings.json"
+            shared.write_text("{}", encoding="utf-8")
+            (Path(tmp) / "python-timings-windows.json").write_text("{}", encoding="utf-8")
+            original = shards.TIMINGS_FILE
+            shards.TIMINGS_FILE = shared
+            try:
+                self.assertEqual(shards.default_timings_path("Windows").name, "python-timings-windows.json")
+                self.assertEqual(shards.default_timings_path("Darwin"), shared)
+            finally:
+                shards.TIMINGS_FILE = original
+
+    def test_each_os_has_committed_timings_for_most_modules(self):
+        modules = set(shards.discover_modules())
+        for name in ("ubuntu", "windows", "macos"):
+            with self.subTest(os=name):
+                path = TIMINGS.with_name(f"python-timings-{name}.json")
+                data = shards.load_timings(path)
+                self.assertTrue(data, f"{path.name} is missing or empty")
+                self.assertGreaterEqual(len(modules & set(data)) / len(modules), 0.8,
+                                        "refresh the file from a recent run's timings artifacts")
+
+    def test_the_two_shards_of_each_os_are_balanced_by_that_os_timings(self):
+        for name in ("ubuntu", "windows", "macos"):
+            with self.subTest(os=name):
+                path = TIMINGS.with_name(f"python-timings-{name}.json")
+                timings = shards.load_timings(path)
+                modules = [m for m in shards.discover_modules() if m in timings]
+                loads = [sum(timings[m] for m in shard) for shard in shards.partition(modules, timings, 2)]
+                self.assertLess(max(loads) / min(loads), 1.15)
+
+
 class WorkflowContractTest(unittest.TestCase):
     """What the workflow and the gate script rely on, read as text."""
 
@@ -218,10 +329,13 @@ class WorkflowContractTest(unittest.TestCase):
         cls.workflow = WORKFLOW.read_text(encoding="utf-8")
         cls.script = (REPO_ROOT / ".github" / "scripts" / "ci" / "03-python.sh").read_text(encoding="utf-8")
 
-    def test_the_matrix_has_four_shards_and_the_runner_total_matches(self):
-        self.assertIn("shard: [1, 2, 3, 4]", self.workflow)
-        self.assertRegex(self.workflow, r'PY_SHARDS: "4"')
-        self.assertEqual(len(re.findall(r"python: \"3\.9\"\n\s+shard: \d", self.workflow)), 4)
+    def test_the_matrix_has_two_shards_and_the_runner_total_matches(self):
+        self.assertIn("shard: [1, 2]", self.workflow)
+        self.assertRegex(self.workflow, r'PY_SHARDS: "2"')
+        self.assertRegex(self.workflow, r"PY_JOBS: auto")
+        python = self.workflow[self.workflow.index("\n  python:\n"):].split("\n  python-gate:", 1)[0]
+        self.assertRegex(python, r"timeout-minutes: \d+")
+        self.assertEqual(len(re.findall(r"python: \"3\.9\"\n\s+shard: \d", self.workflow)), 2)
 
     def test_the_floor_and_all_three_oses_stay_in_the_matrix(self):
         for needle in ("ubuntu-latest", "windows-latest", "macos-latest", "ubuntu-24.04"):

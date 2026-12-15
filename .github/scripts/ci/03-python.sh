@@ -28,10 +28,12 @@ echo "─ python: unit tests (shard $SHARD of $TOTAL) ────────�
 # a truncated log drops exactly the traceback an operator needs. unittest's
 # default output is already compact and puts every failure at the end.
 # python_shards.py runs the same unittest discovery split into PY_SHARDS parts
-# (default 1: the whole suite) and writes per-module seconds to PY_TIMINGS_OUT.
+# (default 1: the whole suite) and writes per-module seconds to PY_TIMINGS_OUT. PY_JOBS (a
+# number or `auto`, default 1) runs that many modules at once, each in a subprocess of its own
+# with its own HOME and temp directory; 1 is the sequential single-process run.
 python3 --version
 python3 .github/scripts/ci/python_shards.py run \
-  --shard "$SHARD" --total "$TOTAL" --timings-out "${PY_TIMINGS_OUT:-}"
+  --shard "$SHARD" --total "$TOTAL" --jobs "${PY_JOBS:-1}" --timings-out "${PY_TIMINGS_OUT:-}"
 
 echo ""
 echo "python OK ✓"
