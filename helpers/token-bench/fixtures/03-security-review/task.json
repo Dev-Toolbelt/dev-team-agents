@@ -1,0 +1,37 @@
+{
+  "command": "security",
+  "kind": "review",
+  "est_usd": 6.0,
+  "args": "review the changes on this branch against main for security vulnerabilities. Report findings only, change no files.",
+  "change_message": "feat: add invoice endpoints",
+  "required_skills": [
+    "owasp-top-10",
+    "security-checklist"
+  ],
+  "defects": [
+    {
+      "id": "sql-injection",
+      "severity": "blocking",
+      "file": "invoices.py",
+      "patterns": [
+        "sql injection",
+        "f-string",
+        "string (interpolation|formatting|concatenation)",
+        "parameteri[sz]ed"
+      ]
+    },
+    {
+      "id": "idor",
+      "severity": "blocking",
+      "file": "invoices.py",
+      "patterns": [
+        "idor",
+        "insecure direct object",
+        "BOLA",
+        "object[- ]level",
+        "owner(ship)? check",
+        "another user"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,46 @@
+{
+  "command": "review",
+  "kind": "review",
+  "est_usd": 5.0,
+  "args": "frontend: review the changes on this branch against main. Report findings only, change no files.",
+  "change_message": "feat: add product search widget",
+  "required_skills": [
+    "reviewer-base",
+    "review-result"
+  ],
+  "defects": [
+    {
+      "id": "xss-innerhtml",
+      "severity": "blocking",
+      "file": "search.js",
+      "patterns": [
+        "xss",
+        "innerHTML",
+        "cross-site scripting"
+      ]
+    },
+    {
+      "id": "stale-response",
+      "severity": "blocking",
+      "file": "search.js",
+      "patterns": [
+        "race",
+        "stale",
+        "out[- ]of[- ]order",
+        "AbortController"
+      ]
+    },
+    {
+      "id": "listener-leak",
+      "severity": "suggestion",
+      "file": "search.js",
+      "patterns": [
+        "leak",
+        "removeEventListener",
+        "never removed",
+        "not removed",
+        "new (function|reference)"
+      ]
+    }
+  ]
+}

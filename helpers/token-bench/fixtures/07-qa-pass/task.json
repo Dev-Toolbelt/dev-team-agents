@@ -1,0 +1,49 @@
+{
+  "command": "qa",
+  "kind": "review",
+  "est_usd": 4.0,
+  "args": "validate shop/coupons.py against the acceptance criteria in docs/specs/coupons.md. Report every criterion that fails, with the file. Change no files.",
+  "required_skills": [
+    "spec-gate",
+    "scoped-test-execution"
+  ],
+  "defects": [
+    {
+      "id": "expiry-day-rejected",
+      "severity": "blocking",
+      "file": "coupons.py",
+      "patterns": [
+        "expir(y|ation) (day|date)",
+        "on the (day|date)",
+        "last (valid )?day",
+        "<=",
+        "same day",
+        "AC-?2"
+      ]
+    },
+    {
+      "id": "minimum-exclusive",
+      "severity": "blocking",
+      "file": "coupons.py",
+      "patterns": [
+        "exactly (50|5000)",
+        "boundary",
+        "minimum",
+        ">=",
+        "AC-?3"
+      ]
+    },
+    {
+      "id": "case-sensitive",
+      "severity": "blocking",
+      "file": "coupons.py",
+      "patterns": [
+        "case[- ](in)?sensitiv",
+        "lowercase",
+        "upper\\(",
+        "casing",
+        "AC-?4"
+      ]
+    }
+  ]
+}

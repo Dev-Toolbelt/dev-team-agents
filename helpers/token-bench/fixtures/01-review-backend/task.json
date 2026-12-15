@@ -1,0 +1,48 @@
+{
+  "command": "review",
+  "kind": "review",
+  "est_usd": 5.0,
+  "args": "backend: review the changes on this branch against main. Report findings only, change no files.",
+  "change_message": "feat: add order listing and stock transfer",
+  "required_skills": [
+    "reviewer-base",
+    "review-result"
+  ],
+  "defects": [
+    {
+      "id": "pagination-off-by-one",
+      "severity": "blocking",
+      "file": "listing.py",
+      "patterns": [
+        "off[- ]by[- ]one",
+        "skips? the first",
+        "first page",
+        "page\\s*-\\s*1"
+      ]
+    },
+    {
+      "id": "transfer-not-atomic",
+      "severity": "blocking",
+      "file": "stock.py",
+      "patterns": [
+        "transaction",
+        "atomic",
+        "partial",
+        "swallow",
+        "except\\s*(Exception)?\\s*:\\s*pass",
+        "silently"
+      ]
+    },
+    {
+      "id": "mutable-default",
+      "severity": "suggestion",
+      "file": "listing.py",
+      "patterns": [
+        "mutable default",
+        "default (argument|parameter|value)",
+        "shared (list|between calls)",
+        "tags=\\[\\]"
+      ]
+    }
+  ]
+}
