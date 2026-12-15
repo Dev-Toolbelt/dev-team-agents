@@ -29,6 +29,7 @@ from test_autopilot_cli import (
 )
 
 from devteam import autopilot, hooks, notifications, project, providers
+from devteam.errors import DevteamError
 
 sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
 import autopilot_guard  # noqa: E402
@@ -2718,6 +2719,33 @@ class UnresolvablePathTest(unittest.TestCase):
         command = "devteam autopilot arm; rm -rf link/\ud800"
         with self.raising():
             self.assertIsNotNone(autopilot_guard.always_on("shell", _bash("claude", command)))
+
+
+class RecordPathThroughALinkTest(AutopilotCase):
+    """No mocks: a real bound project and a real link into its run records. The guard fails closed when the project
+    file is malformed, because the record directories can then no longer be located by asking the project."""
+
+    def setUp(self):
+        super().setUp()
+        self.records = autopilot.runs_dir(self.root)
+        (self.records / "armed").mkdir(parents=True)
+        self.link = self.tmp / "innocent"
+        os.symlink(str(self.records), str(self.link))
+        self.target = str(self.link / "armed" / "x.json")
+        self.ordinary = str(self.root / "src" / "a.py")
+
+    def test_a_link_into_the_records_is_a_record_path(self):
+        self.assertTrue(autopilot_guard._record_path(self.target, str(self.root), str(self.tmp)))
+        self.assertFalse(autopilot_guard._record_path(self.ordinary, str(self.root), str(self.tmp)))
+
+    def test_a_malformed_project_file_still_refuses_a_link_into_the_records(self):
+        for text in ("{", '{"schema": 1, "layout": "x"}', '{"schema": 1, "layout": 2}'):
+            with self.subTest(project_file=text):
+                project.project_file(self.root).write_text(text, encoding="utf-8")
+                with self.assertRaises((DevteamError, OSError, ValueError)):
+                    autopilot.runs_dir(self.root)
+                self.assertTrue(autopilot_guard._record_path(self.target, str(self.root), str(self.tmp)))
+                self.assertFalse(autopilot_guard._record_path(self.ordinary, str(self.root), str(self.tmp)))
 
 
 class BraceGlobDeleteTest(unittest.TestCase):

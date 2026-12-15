@@ -105,7 +105,7 @@ import unicodedata
 # `python3 -I` drops the script's directory; the CLI package sits beside this file.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from devteam import autopilot, sprint_consent, sprint_orchestration  # noqa: E402
+from devteam import autopilot, project, sprint_consent, sprint_orchestration  # noqa: E402
 from devteam.errors import DevteamError  # noqa: E402
 from devteam.shellwords import shell_words as _shell_words  # noqa: E402
 
@@ -656,14 +656,19 @@ def _record_path(path, root, cwd=None):
         return True
     if not root:
         return False
-    try:
-        records = (str(autopilot.runs_dir(root)),
-                   str(project.state_dir(project.main_checkout(root)) / sprint_consent.DIRECTORY))
-    except Exception:  # noqa: BLE001 - an unbound project has no records to protect
-        return False
     full = os.path.join(cwd or str(root), path)
     if not _resolves(full):
         return True  # it cannot be shown to lie outside the records
+    real = _realpath(full).lower()
+    if _RECORDS_DIR.search(real) or _SPRINT_RECORDS_DIR.search(real):
+        return True  # a link into a directory literally named like a record directory, whatever project.json says
+    try:
+        records = (str(autopilot.runs_dir(root)),
+                   str(project.state_dir(project.main_checkout(root)) / sprint_consent.DIRECTORY))
+    except (DevteamError, OSError, ValueError):
+        # Only a malformed project.json or an I/O error gets here, never "unbound" (that has no project file at all).
+        # The record directories cannot be located, so the literal-name check on the real path above is the answer.
+        return False
     return any(_realpath(full) == _realpath(records_dir) or _inside(full, records_dir)
                for records_dir in records)
 
@@ -1501,7 +1506,7 @@ def _common_dir(path):
     """The realpath of the git common dir of the repository ``path`` sits in, else ``None``."""
     if not path or not os.path.isdir(path):
         return None
-    lines = autopilot.project.git_lines(path, "rev-parse", "--git-common-dir")
+    lines = project.git_lines(path, "rev-parse", "--git-common-dir")
     if not lines or not lines[0].strip():
         return None
     return _realpath(os.path.join(path, lines[0].strip()))
@@ -1648,7 +1653,7 @@ def _claim_sprint_parent_actions(root, payload):
         one = lambda name, default=None: values.get(name, [default])[-1]
         try:
             where = _where(tail, payload)
-            project_root = autopilot.project.resolve_root(where)
+            project_root = project.resolve_root(where)
             if action == "prepare" and not positionals:
                 fingerprint = sprint_orchestration.parent_fingerprint(
                     action, project_root, one("--scope"), one("--base"), int(one("--max-parallel", "3")),
