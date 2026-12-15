@@ -85,12 +85,13 @@ fi
 
 # ── CLAUDE.md size check ──────────────────────────────────────────────────────
 CLAUDE_MD_LINES=$(wc -l < "$REPO_ROOT/CLAUDE.md" 2>/dev/null || echo 0)
-# Calibrated after the Authoring Standards extraction (2026-12-14): 497 lines /
-# 41,425 bytes. Lines are the enforced unit because the file is read in full;
-# bytes are the cost that matters (~bytes/4 tokens). Keep only ~60 lines of
-# headroom so a second 20 KB block cannot accumulate silently.
-CLAUDE_MD_WARN=520
-CLAUDE_MD_FAIL=560
+# Calibrated after the cut-2 split (2026-12-15): 307 lines / 22,669 bytes, down
+# from 485 lines / 40,877 bytes. Contributor detail moved to CLAUDE-md/ companions.
+# Lines are the enforced unit because the file is read in full; bytes are the
+# cost that matters (~bytes/4 tokens). Keep ~25 lines of headroom so a second
+# block cannot accumulate silently; lower the ratchet again with each cut.
+CLAUDE_MD_WARN=330
+CLAUDE_MD_FAIL=350
 
 # A warning is not a violation. Both used to land in VIOLATIONS, so crossing the
 # 600-line advisory threshold exited 1 — and 01-lint.sh wraps this check as

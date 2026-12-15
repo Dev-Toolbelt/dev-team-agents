@@ -97,13 +97,13 @@ Commits and pushes still happen only when the user asks.
 
 #### User-Invocable Skills
 
-Skills that users trigger directly via slash command must be registered here:
+Skills that users trigger directly via slash command must be registered here. Table rows and rationale: [`CLAUDE-md/skill-registry.md`](CLAUDE-md/skill-registry.md).
 
 | Skill | Path | Trigger |
 |-------|------|---------|
 | `skill-creator` | `skills/skill-creator/SKILL.md` | `/skill-creator` or "create/update a skill" |
-| `agent-creator` | `.claude/skills/agent-creator/SKILL.md` — tracked in this repo, but `.claude/` is stripped from the package by `scripts/lib/strip-tarball.sh`, so it never reaches an installed project. Available to contributors working inside this repo only. | `/agent-creator` or "create/update an agent" |
-| `repo-release-prep` | `.claude/skills/repo-release-prep/SKILL.md` — contributor-only, same fate as `agent-creator`: tracked here, stripped from the package. **Named apart from the shipped `release-prep` on purpose.** The two are different documents — this one is the 10-step runbook for tagging *this* repository (orphan scan, agent compliance, README sync, package exclusions, this very table), while `skills/shared/release-prep/SKILL.md` is the generic checklist a bound project gets. They shared the name `release-prep` until the collision blocked `devteam bind` on this repository, because bind will not write a framework skill's symlink over a real directory. | `/repo-release-prep` |
+| `agent-creator` | `.claude/skills/agent-creator/SKILL.md` — contributor-only, stripped from the package | `/agent-creator` or "create/update an agent" |
+| `repo-release-prep` | `.claude/skills/repo-release-prep/SKILL.md` — contributor-only; named apart from the shipped `release-prep` | `/repo-release-prep` |
 | `review` | `agents/code-reviewer.md` | `/review`, `/review backend`, `/review frontend`, `/review both` |
 
 **Command-level skills** — loaded by `commands/*.md` files rather than by agents directly:
@@ -127,47 +127,17 @@ Commands are subject to the same authoring discipline as agents: **max ~200 line
 
 → See [`CLAUDE-md/file-structure.md`](CLAUDE-md/file-structure.md) for the repository tree and the two `helpers` directories: root `helpers/` is dev-only and stripped from the package, `scripts/helpers/` ships. When a rule or script path references "helpers", state which of the two it means.
 
----
-
 ## User Preferences
 
 → See [`CLAUDE-md/preferences.md`](CLAUDE-md/preferences.md) for the preferences.json schema, language rules, and migration notes.
 
-**`scripts/lib/preferences-defaults.json` is the single source of truth for the default schema.** Everything else is a mirror, and the set had already drifted five ways before it was reconciled (`qa_browser` missing from one, `telemetry` inverted in another, eight fields missing from a third). When you change a key, change every mirror in the same commit:
-
-| Mirror | Why it cannot just read the JSON |
-|--------|----------------------------------|
-| `scripts/install.sh` — no-python3 fallback heredoc | No JSON parser available on that path |
-| `CLAUDE-md/preferences.md` — schema block + field table | Documentation |
-| `skills/shared/user-preferences/SKILL.md` — schema block + field table | Documentation read by agents |
-| `docs/user-preferences.md` / `docs/user-preferences.pt-BR.md` — schema block, key table and effects table | Documentation |
-
-`skills/shared/project-context/SKILL.md` and `skills/shared/setup-health-check/references/checks-list.md` **read the canonical file** instead of mirroring it — keep them that way.
-
-**Defaults apply only to a file that does not exist.** `preferences.json` is created when absent and never rewritten: install merges with existing values winning, and the session-start backfill only adds missing keys. `credentials.local.json` is created from the template when absent, by `devteam bind`, `sync`, `update` and `doctor`, only when git ignores it, and never overwritten (ADR-0077); see [Credentials Reference](docs/credentials.local.md) for creation methods. **`telemetry`, `auto_update` and `branch_overlap_active` are `CONSENT_KEYS`** — all default to `true` in a fresh file, but are backfilled as `false` into a pre-existing one, because that file's owner never saw a prompt for a field added after they installed. The lists live in `scripts/install.sh` and `scripts/hooks/session-start.sh`; keep them in sync. The v3 cascade's own list (`scripts/lib/devteam/prefs.py`) holds only `telemetry` and `auto_update`: a v3 project resolves `branch_overlap_active` to `true` unless a layer sets it (ADR-0052).
+**`scripts/lib/preferences-defaults.json` is the single source of truth for the default schema.** Every mirror changes in the same commit; the mirror table is in [`CLAUDE-md/preferences-mirrors.md`](CLAUDE-md/preferences-mirrors.md). Defaults apply only to a file that does not exist. `telemetry`, `auto_update` and `branch_overlap_active` are `CONSENT_KEYS`: they are backfilled as `false` into a pre-existing file. `credentials.local.json` is never overwritten (ADR-0077). Credential references are portable; credential values are machine-local (ADR-0010).
 
 ### Machine-Local Records
 
-**`scripts/lib/devteam/paths.py:MACHINE_LOCAL_RECORDS` is the single source of truth** for what a project's state belongs in the machine-local subtree. When adding a machine-local record, add its **basename** (case-insensitive) to that tuple and mirror it in every place it is mentioned:
-
-| Mirror | Purpose |
-|--------|---------|
-| `scripts/lib/devteam/paths.py` — `MACHINE_LOCAL_RECORDS` | Canonical classifier, read by `is_machine_local_record(name)` |
-| `CLAUDE-md/cli.md` — `data/machines/<machine-id>/projects/<id>/…` section | Documentation; enumerate what lives in the machine subtree |
-| `CLAUDE-md/user-data.md` — § Under v3 layout 2 | Documentation; explain the migration and the rule for new files |
-| `scripts/lib/devteam/paths.py` — docstring of `MACHINE_LOCAL_RECORDS` | Rationale for the list |
-
-The set today: **`state.json`, `bind-manifest.json`, `telemetry-queue.json`** (all in the store's machine-local folder), **`audit.log`, `notifications.jsonl`, `notifications-seen.json`** (ADR-0017), the **`task-board/`** directory of per-session task records (ADR-0018), **`integrations-status.json`** (the last integration connection test), **`entitlement.json`** (the signed account entitlement, ADR-0029), **`account-session.json`** (the non-secret half of the signed-in session, ADR-0029), **`command-usage.json`** (how often each devteam command was run on this machine, ADR-0030), **`global-skills-lock.json`** (source and content hash of each skill `devteam skills install` placed, ADR-0040), **`backlog-claims.json`** (which orchestrator on this machine holds which sprint task, until when, ADR-0044), **`repair-ledger.json`** (shell failures and the delta that fixed them on this machine, ADR-0051), the **`qa-sessions/`** directory of browser sessions `devteam qa auth` signed in for a release QA run (ADR-0054), **`workflow-run.json`** (the last workflow run of a project on this machine, ADR-0073), the **`tool-runs/`** directory of per-tool run records of standalone tools (ADR-0092), the **`autopilot-runs/`** directory of autopilot run records and decision logs (ADR-0089), **`run-history.jsonl`** (the append-only index of every workflow or tool run on this machine, in the store's machine folder) and the **`workflow-runs/`** directory of kept per-run records (ADR-0094), plus every dot-prefixed name (cache, ETag, marker file). **`credentials.local.json`** is a special case: machine-local by classification (ADR-0024) but lives in the project tree at `.dev-team-agents/credentials.local.json`, never in the store, and is ignored by the bind-managed `.gitignore` block. When a review or ADR discussion finds a record that should be machine-local but is not listed, add it to the tuple and update the mirrors in the same commit.
-
-`global-plugin-settings/` is machine-local: explicit global plugin enablement and configuration
-applies to bound projects on this machine. It is excluded from portable exports, so importing
-preferences elsewhere cannot silently enable hooks or MCP servers on another host.
+`scripts/lib/devteam/paths.py:MACHINE_LOCAL_RECORDS` is the single source of truth for what a project's state belongs in the machine-local subtree. When adding a machine-local record, add its **basename** to that tuple and update every mirror in the same commit. When a record should be machine-local but is not listed (for example `repair-ledger.json`), add it the same way. `credentials.local.json` is machine-local by classification but lives in the project tree, never in the store. The full set, the mirror table and the `global-plugin-settings/` and `sprint-orchestrations/` rules are in [`CLAUDE-md/machine-local-records.md`](CLAUDE-md/machine-local-records.md).
 
 ---
-
-`sprint-orchestrations/` is part of that same machine-local set: it records native session identities,
-scoped execution consent, worktree ownership and verified integration receipts. Its classifier
-remains `paths.MACHINE_LOCAL_RECORDS`; never infer portability from the JSON filenames inside it.
 
 ## Notification System
 
@@ -185,80 +155,19 @@ remains `paths.MACHINE_LOCAL_RECORDS`; never infer portability from the JSON fil
 
 → See [`CLAUDE-md/versioning.md`](CLAUDE-md/versioning.md) for the semantic versioning policy, including pre-release names for builds ahead of a release (`2.49.0-dev.1`, never an invented patch), the desktop app's own version line in `app/package.json`, and the signed `app-v*` metadata boundary for application updates.
 
-The desktop app's integrated updater coordinates independent App, CLI, and core identities. Its
-machine-local `automaticUpdates` opt-in is separate from project `auto_update`; signed release
-manifests and build-injected trust keys are required, and unsigned/source builds fail closed. See
-[`docs/development/integrated-updater-contract.md`](docs/development/integrated-updater-contract.md)
-for the state, IPC, ordering, and release-channel contract. The updater UI uses the existing App
-brand assets and semantic theme tokens through `app/src/components/AppDialog.tsx`, the reusable
-modal for new dialogs and gradual migrations inside the main App. Background trust-only
-restrictions stay quiet; explicit checks show localized guidance and collapsed diagnostics without
-an ineffective retry. Dismissing the modal does not cancel the main-owned update attempt.
+The desktop app's integrated updater keeps its machine-local `automaticUpdates` opt-in separate from project `auto_update`. Signed release manifests and build-injected trust keys are required; unsigned or source builds **fail closed**. Contract: [`docs/development/integrated-updater-contract.md`](docs/development/integrated-updater-contract.md). Details: [`CLAUDE-md/integrated-updater.md`](CLAUDE-md/integrated-updater.md).
 
 ---
 
 ## Plugins
 
-The global desktop Plugins tab reads global manifests from the store's current core; project
-Plugins reads the project's selected core. `DEVTEAM_CLI_PATH` selects only the executable.
-RTK and Context Mode use machine-local global settings, applied to current and future bound
-projects after explicit enablement; CodeGraph remains project-scoped. Global mutation reports
-must expose incomplete reconciliation, and installation UI must retain progress and final feedback.
-
-A plugin is an optional integration whose manifest declares global or project scope in `plugins/<name>/plugin.json`. See `plugins/README.md` for the authoring guide and `docs/development/adrs/0019-plugins-as-manifest-declared-per-project-integrations.md` for the design.
-
-The CLI surface is `devteam plugin {list,show,install,enable,disable,config,run}`, with `--path` and `--json` flags. `plugin install <name> --requirement <binary>` repairs a pinned requirement (ADR-0106; see `CLAUDE-md/cli.md`). Project settings live in `.dev-team-agents/plugin-settings/<name>.json` (committed); `plugin global` manages machine-local global settings. Hooks are dispatched by `scripts/hooks/pre-tool-use/02d-plugins.sh` and `scripts/hooks/stop/99a-plugins.sh`. A manifest's `category`, `tags`, `links`, `compatibility`, and optional managed `install` reference drive the desktop catalog; RTK and Context Mode are optional Token efficiency integrations, while CodeGraph is Code intelligence. Installation is explicit and separate from enablement/configuration. A manifest's `mcp` field declares one MCP server; `scripts/lib/devteam/plugin_mcp.py` is its only writer and reconciles it in every bound provider's config on `bind`, `sync`, `unbind`, `plugin enable`/`disable` and `plugin install` of an already-enabled plugin — never add per-provider MCP wiring to an installer (ADR-0075). A manifest's `instructions` field names a short Markdown file; `scripts/lib/devteam/plugin_instructions.py` is its only writer and keeps it fenced between `<!-- devteam:plugin <name> -->` markers in each bound provider's `CLAUDE.md` / `AGENTS.md` at the same points, and enabling a retired plugin's replacement drops the old routing key and quarantines its settings (ADR-0083).
+Plugins are optional, manifest-declared integrations (`plugins/<name>/plugin.json`). Installation stays separate from enablement and configuration. A plugin's MCP server and instruction block are written only by `scripts/lib/devteam/plugin_mcp.py` and `scripts/lib/devteam/plugin_instructions.py`: **never add per-provider MCP wiring to an installer** (ADR-0075). Details: [`CLAUDE-md/plugins.md`](CLAUDE-md/plugins.md).
 
 ---
 
 ## v3 — Global Store, Project Bind and the `devteam` CLI
 
-One installation per machine, many bound projects: the canonical tree lives in a versioned **core**
-store, durable state lives in a separate **data** store, and each project carries only a committed
-`project.json` (identity, `layout`, `context_paths`, optional `docker.compose_files`) plus excluded, regenerable bind artifacts. An
-update writes one version and `devteam sync --all` re-points every project that is not pinned.
-
-**`data/` is split by what a record says** (ADR-0013): what the user authored or decided is portable
-and stays at the top of the store; what this machine observed or built — the registry, the bind
-manifests, `state.json`, locks, caches and credential *values* — lives under
-`data/machines/<machine-id>/`. `paths.is_machine_local_record()` is the single answer to which side a
-record belongs on; never re-derive that rule at a call site. No synchronisation exists or is implied.
-
-**Credential references are portable; values are machine-local** (ADR-0010): `data/credentials/` holds the
-**references** (purpose, scope, which backend holds the value — no secret data), reviewed and diffed in git;
-`data/machines/<machine-id>/secrets/` or the OS keychain holds the **values** themselves, never exported or
-shared. This split keeps the references reviewable while values stay on the machine that set them. Reading a
-value is audited (who, when, which key) in a machine-local append-only log.
-
-A project's memory moves into the store only when the user runs **`devteam upgrade`** — `bind`,
-`sync`, `update` and `migrate` report a stale `layout` and change nothing. Preferences cascade in
-three personal layers and are resolved on write into `.dev-team-agents/resolved/preferences.json`,
-which is the one file agents read; `context_paths` is committed topology, not a preference.
-
-The CLI is python3 (`scripts/cli/devteam`, implementation in `scripts/lib/devteam/`); hooks stay
-bash. Contributors working in that tree are bound by the **No-Destruction Rule** — canonical home
-and its one named CLI exception in `skills/shared/setup-health-check/SKILL.md` — and by the rule
-that **every store mutation is locked and written atomically**.
-
-The CLI's `--json` output is the desktop app's public API (ADR-0011); an output shape change is a
-breaking change. GitHub project preparation uses the gated local-write `devteam integration prepare`
-operation documented in
-[`CLAUDE-md/cli.md`](CLAUDE-md/cli.md) and ADR-0102. It prepares local Git before persisting a
-binding, requires only read access to the existing GitHub repository, and never creates a GitHub
-repository, commits, pushes, creates a merge commit, rebases or replaces an existing origin.
-The contract is swept across every subcommand by `tests/test_json_contract.py`,
-discovering commands from the real parser rather than a hardcoded list.
-
-Project cost estimates, their coverage states and the bounded desktop projection are defined in
-[`docs/specs/project-cost-metrics-contract.md`](docs/specs/project-cost-metrics-contract.md) and
-recorded by ADR-0088; keep provider-specific capture additive to that contract. A paired UTC trend
-range filters only the chart projection; full-history KPIs and rankings retain their population.
-
-→ See [`CLAUDE-md/cli.md`](CLAUDE-md/cli.md) for the store layout, bind modes, the command table,
-the `--json` contract and exit codes, and the contributor rules.
-The compatibility gate classifies `backlog status` as read-only and `sprint-run manifest` as
-store-neutral: the latter persists machine-local consent metadata without granting execution.
-**Accounts** ([ADR-0029](docs/development/adrs/0029-mandatory-accounts-owned-by-the-cli-licensed-through-a-signed-offline-entitlement.md)): a signed-in account gates the CLI, `warn` then `enforce`; see [`CLAUDE-md/cli.md`](CLAUDE-md/cli.md) § Account.
+One installation per machine, many bound projects. Durable state lives in the data store; `data/` is split by what a record says (ADR-0013), and credential **values** never leave the machine that set them (ADR-0010). Every store mutation is locked and written atomically. The No-Destruction Rule governs user state. The CLI `--json` output is the desktop app's public API (ADR-0011), so an output shape change is breaking. Store layout, bind modes, the accounts gate and the cost-metrics contract are in [`CLAUDE-md/v3-store.md`](CLAUDE-md/v3-store.md).
 
 ---
 
@@ -286,17 +195,7 @@ Three mechanisms work together to minimize context loss between sessions. All th
 
 ### Session Summary Rule
 
-Interactive compaction is a separate per-event checkpoint. It is independent of Git state and
-date, and uses the six-field native block (`Objective`, `Stopped at`, `Files involved`, `What
-changed`, `Failures and why`, `Next step`). The pre-compact hook prepares a pending cycle; the
-provider continuation persists it after compaction. Retries are idempotent and concurrent sessions
-are locked. An invalid block is recorded as incomplete and the next context load uses the newest
-complete checkpoint from the current branch only. Unattended workflow sessions remain exempt.
-Codex remote-v2 first attempts one bounded auxiliary Codex generation from redacted public messages,
-with tools, hooks, MCP servers and web search disabled. The extra call fails open; an unavailable or
-invalid result falls back to native capture and may remain incomplete rather than claiming success.
-
-**At the end of any session where files were created or modified**, write a new entry at the top of the session summary file. Read `.dev-team-agents/memory-dir` (a one-line pointer) to find the absolute path; on layout 1 it resolves to `.dev-team-agents/user-data/session-summary.md`, and on layout 2 to `data/projects/<project_id>/session-summary.md` in the global store. Write the entry in the format:
+**At the end of any session where files were created or modified**, write a new entry at the top of the session summary file (its path is the one-line pointer in `.dev-team-agents/memory-dir`), in this format:
 
 ```
 ## YYYY-MM-DD HH:MM:SS | [brief task title]
@@ -309,36 +208,8 @@ invalid result falls back to native capture and may remain incomplete rather tha
 ---
 ```
 
-- One entry per session per task; append to the same entry if continuing the same task the same day
-- **Always write in English** — even if the conversation with the user is in another language
-- This file is read at agent startup via `skills/shared/project-context/SKILL.md`
-- The `Stop` dispatcher (`scripts/hooks/stop.sh`) runs `scripts/hooks/stop/01-session-summary.sh`, which detects when this is missing and prompts you. An unattended workflow session (`DEVTEAM_UNATTENDED_RUN=1`, ADR-0073) is the exception: there the dispatcher runs only its `00-` bookkeeping tier and never blocks, and `pre-compact.sh` does not wait for a summary
-- **A push is also a finalization signal, not only session end.** `/devteam:push`, and the push that `/devteam:pr` triggers via `gh pr create`, run the same detection the `Stop` hook uses (dirty working tree, staged changes, or a commit made today — see `scripts/hooks/lib/session-summary-detect.sh`) right after the push succeeds, and write today's entry then if it is missing, instead of waiting for the session to end.
-
-**Multi-agent sessions**: when multiple agents work in the same session, each agent **appends** its contribution to today's entry — never overwrites. Use the agent name as a sub-heading:
-
-```
-## YYYY-MM-DD HH:MM:SS | [task title]
-### backend-developer
-**Done**: ...
-
-**Decisions**: ...
-
-**Next**: ...
-
-### frontend-developer
-**Done**: ...
-
-**Decisions**: ...
-
-**Next**: ...
-
----
-```
-
-If no entry exists for today yet, create one with the agent name as the first sub-heading.
-
-**Rotation**: after writing a new entry, trim entries older than 30 days from the file. Keep the file under 30 entries total.
+- One entry per session per task, always in English. Multi-agent sessions **append** their own sub-heading and never overwrite. Keep the file under 30 entries.
+- The interactive compaction checkpoint, the `Stop` hook behaviour, the push finalization signal and the multi-agent format are in [`CLAUDE-md/agent-memory.md`](CLAUDE-md/agent-memory.md).
 
 ### ADR Trigger Rule
 
@@ -355,42 +226,19 @@ bash .dev-team-agents/scripts/new-adr.sh "title of the decision"
 
 The script prints existing ADR titles and auto-numbers the file — see `skills/shared/adr/SKILL.md` § Check Before Creating before running it, so a decision doesn't get a second, duplicate ADR. Fill in the generated template and change the status from `Proposed` to `Accepted`.
 
-**Automated gap detection.** `scripts/hooks/stop/03e-adr-gap-check.sh` is a heuristic, non-blocking safety net for this rule: it warns when a session touched a dependency manifest, a schema migration, or a provider config file but added no new file under `docs/development/adrs/`. It never decides whether an ADR is actually warranted — that judgment stays with the triggers above — it only prevents the signal from being silently missed. It warns **once per distinct set of signals** (signature kept as `.adr-gap-warned` in the machine-local state dir): a Stop exit 2 makes Claude Code continue the turn, so a warning nothing in the turn can clear would otherwise repeat after every reply.
-
-**Governed-path reminder.** `scripts/hooks/stop/03h-adr-scope-check.sh` covers the opposite gap: an Accepted ADR may list the paths it governs in an `**Applies to:**` header line (`skills/shared/adr/SKILL.md` § Applies To), and a session that touches one of them without touching the ADR is told once to re-read it (ADR-0039). Add the line when you write an ADR that constrains specific files.
+**Gap detection** (`03e-adr-gap-check.sh`) and the **governed-path reminder** (`03h-adr-scope-check.sh`, ADR-0039) are heuristic hooks; the decision stays with the triggers above. See [`CLAUDE-md/agent-memory.md`](CLAUDE-md/agent-memory.md).
 
 ### Learn Trigger Rule
 
-`/devteam:learn` should not be treated as an end-of-session-only command — any point where work is about to leave the current session's context is a finalization signal worth checking. The canonical nudge implementation is `commands/merge.md` § Step 4 (checks `.dev-team-agents/.learn-last-run` against current `HEAD`, asks via `AskUserQuestion`; on Yes it runs the learn flow inline — see that step). The following commands carry the same check at their own closing point — patch all of them together if the mechanism ever changes:
-
-| Command | Finalization point |
-|---------|--------------------|
-| `/devteam:merge` | Just before merging the working branch into the target, so learn commits ride into it (canonical implementation) |
-| `/devteam:pr` | After `gh pr create` succeeds |
-| `/devteam:refactor` | Session close, alongside the session-summary step |
-| `/devteam:audit` | After the report is written, even on **Report only** |
-| `/devteam:sprint` | Sprint close (Step 6), from the integration worktree, before the PR hand-off |
-
-Not every finalization point has a mechanical nudge — some triggers (recurring findings across sessions, a bug that took many iterations to isolate, a first-time integration with an external service) are real signals but have no persistent cross-session store to detect them from today. Do not invent one ad hoc inside a single command; that is a harness-level feature, not a per-command patch.
+Any point where work is about to leave the session's context is a finalization signal for `/devteam:learn`. The mechanical nudge lives in `commands/merge.md` § Step 4 and is repeated at the closing point of `pr`, `refactor`, `audit` and `sprint`; patch them together. Do not invent a per-command nudge ad hoc. Table: [`CLAUDE-md/agent-memory.md`](CLAUDE-md/agent-memory.md).
 
 ### Correction Pattern Rule
 
-When the user corrects the same agent behavior **2 or more times in the same session** — pushing back on the same workflow choice, format, or default — that is a standing preference, not a one-off note for that task. Do not just comply silently a second time. Before continuing:
-
-1. State the pattern you noticed in one sentence ("You've asked twice this session not to spawn a worktree — want this to be the default going forward?").
-2. Check whether it maps to an existing field in `preferences.json` (see `skills/shared/user-preferences/SKILL.md` § Schema and Defaults) — most behavioral preferences already have one (`worktree_active`, `worktree_commit_action`, `qa_browser`, `language`, etc.).
-3. Ask via `AskUserQuestion` whether to persist it. **Never write to `preferences.json` without this confirmation** — a correction scoped to the current task is not consent to change a standing default.
-4. If confirmed, update the field and confirm the new value back to the user.
-
-If the correction does not map to any existing field, do not invent a new preferences.json key on the spot — say so, and suggest the user phrase it as an explicit instruction for this session instead.
-
-This rule does not replace the Session Summary Rule above — a corrected preference is still worth a line in **Decisions** if it shaped the session's work, even after being persisted to `preferences.json`.
+When the user corrects the same agent behavior **2 or more times in the same session**, state the pattern in one sentence, check for an existing `preferences.json` field, and ask via `AskUserQuestion` before persisting anything. **Never write `preferences.json` without that confirmation.** Steps: [`CLAUDE-md/agent-memory.md`](CLAUDE-md/agent-memory.md).
 
 ### Stop Hook (Automated Enforcement)
 
-`install.sh` registers `scripts/hooks/stop.sh` as the `Stop` dispatcher in `.claude/settings.json`, running every sub-script in `scripts/hooks/stop/` in order — including `01-session-summary.sh`, which detects missing session-summary entries and prompts for one. No manual setup is required.
-
-→ See [`CLAUDE-md/hooks.md`](CLAUDE-md/hooks.md) for the Stop and PreToolUse sub-script conventions, the Session Start Banner echo rule, and the full hook files map.
+`install.sh` registers `scripts/hooks/stop.sh` as the `Stop` dispatcher, which runs every sub-script in `scripts/hooks/stop/`. Conventions: [`CLAUDE-md/hooks.md`](CLAUDE-md/hooks.md).
 
 ---
 
@@ -408,39 +256,13 @@ When making a git commit for any task:
 
 ## Push & CI Monitoring Rule
 
-Before any push or merge the user asks for — by command or in plain language — run the **Dirty-Tree Pre-flight** (`skills/shared/git-workflow/SKILL.md`): uncommitted changes go through the `/devteam:commit` flow automatically, then the push or merge runs.
-
-When the user **explicitly asks to push** (a commit alone does not count) — including via `/devteam:push` — and the GitHub CLI is configured (`gh auth status` succeeds):
-
-1. **Load `skills/shared/github-actions/SKILL.md`** and follow it.
-2. If the repo has workflow files (`.github/workflows/*`, cached in `preferences.json` as `ci_cd_detected`), **ask the user first** with a dynamic quiz (`AskUserQuestion`): watch CI and auto-fix (recommended), push only, or other. Only proceed to watching if they opt in.
-3. If watching, watch the triggered run and, on failure, run the capped **diagnose → fix → re-push** loop (max 3 attempts), reporting a **one-line summary** to the user each cycle.
-4. Stop and hand back to the user when the run is green, the 3-attempt cap is reached, or the failure is not auto-fixable (missing secret, infra, required approval). Never disable/skip a workflow or weaken a test to force green.
-
-If `gh` is not configured or there are no workflow files, push normally and skip both the quiz and the monitoring loop. The same quiz gates the push that happens when opening a PR via `/devteam:pr`.
+Before any push or merge the user asks for, run the Dirty-Tree Pre-flight (`skills/shared/git-workflow/SKILL.md`). When the user explicitly asks to push and `gh` is configured, load `skills/shared/github-actions/SKILL.md`. If the repo has workflow files, ask first via `AskUserQuestion` whether to watch CI and auto-fix. The fix loop is capped at **3** diagnose → fix → re-push attempts. **Never disable or skip a workflow, and never weaken a test to force green.** Full procedure: [`CLAUDE-md/push-and-ci.md`](CLAUDE-md/push-and-ci.md).
 
 ---
 
 ## Orphan Skill Self-Check Rule
 
-**After any session where files in `agents/` or `skills/` were created or modified**, run:
-
-```bash
-bash helpers/orphan-skill-scan.sh
-```
-
-Read the output and act on it before considering the task done:
-
-- **AUTO-FIXED** lines: a broken skill path was **repaired in place** — the scanner located the skill unambiguously by basename and repointed the reference at its new location. Nothing is deleted. Verify the new path is the one you intended (a move between categories is the usual cause).
-- **ACTION REQUIRED — Broken references that could not be resolved**: the scanner could not find a matching skill by basename, so it left the reference alone and reported it. Fix or remove the reference yourself.
-- **ACTION REQUIRED — Skills with no agent reference**: a skill has no agent reference. Add a load reference in the suggested agent file, following that agent's existing skill-loading pattern (full path or backtick name form, whichever is already used).
-- **ACTION REQUIRED — Reference files no skill points to**: a `*.md` under a skill's `references/` or `sections/` is reachable from nowhere. Add a pointer from the owning `SKILL.md` (or a sibling reference), or fold the content into the file that owns the topic.
-
-> The scanner **never deletes**. Its earlier auto-fix ran `sed "/$ref/d"`, which removed the whole line containing the broken reference — on a routing-table row that took the detection signals with it, silently, on every Stop. Do not reintroduce a line-deleting fix.
-
-User-invocable skills (registered in the "User-Invocable Skills" table above) are excluded from this check — they are triggered by humans, not loaded by agents.
-
-The `Stop` hook (`.claude/settings.json`) runs `orphan-skill-scan.sh --quiet` automatically at the end of every session as a safety net.
+After any session that creates or modifies files in `agents/` or `skills/`, run `bash helpers/orphan-skill-scan.sh` and resolve every ACTION REQUIRED line before the task is done. The scanner **never deletes**, and a line-deleting fix must not be reintroduced. Status meanings and the Stop-hook safety net: [`CLAUDE-md/orphan-skill-scan.md`](CLAUDE-md/orphan-skill-scan.md).
 
 ---
 
