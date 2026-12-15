@@ -172,7 +172,9 @@
       "Bash(devteam docker map --apply)",
       "Bash(devteam docker map --apply *)",
       "Bash(devteam workflow answer)",
-      "Bash(devteam workflow answer *)"
+      "Bash(devteam workflow answer *)",
+      "Bash(devteam integration prepare)",
+      "Bash(devteam integration prepare *)"
     ]
   }
 }
