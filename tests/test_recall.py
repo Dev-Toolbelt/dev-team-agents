@@ -59,10 +59,13 @@ class _Recall(StoreTestCase):
     def reuse(self, *rows):
         self.write("docs/development/reuse-guidelines.md", REUSE_HEADER + "".join(r + "\n" for r in rows))
 
-    def recall(self, prompt, shown=None, max_lines=5, max_chars=1200, raw=None):
+    def recall(self, prompt, shown=None, max_lines=5, max_chars=1200, raw=None, state=None):
         stdin = raw if raw is not None else json.dumps(prompt) + "}"
+        argv = [sys.executable, "-I", str(RECALL), str(self.repo), str(shown or "-"), str(max_lines), str(max_chars)]
+        if state:
+            argv.append(str(state))
         result = subprocess.run(
-            [sys.executable, "-I", str(RECALL), str(self.repo), str(shown or "-"), str(max_lines), str(max_chars)],
+            argv,
             input=stdin, capture_output=True, text=True,
         )
         return result.returncode, result.stdout, result.stderr
@@ -295,6 +298,135 @@ class PreferenceDefaultsTest(unittest.TestCase):
         for key in ("recall_active", "check_active", "repair_hints_active", "branch_overlap_active"):
             with self.subTest(key=key):
                 self.assertIs(defaults[key], True)
+
+
+PRE_COMPACT = REPO_ROOT / "scripts" / "hooks" / "pre-compact.sh"
+APPLIES_ADR = "# ADR\n\n**Status:** Accepted\n**Applies to:** `scripts/lib/devteam/bind.py`, `scripts/install-*.sh`\n\nBody\n"
+PT_PROMPT = "por favor ajuste o comportamento de `scripts/lib/devteam/bind.py` quando o projeto mudar"
+
+
+class RecallLanguageNeutralTest(_Recall):
+    """ADR-0109: exact paths, file names, identifiers and ADR numbers work in any language."""
+
+    def applies_index(self):
+        self.adrs(adr_row("0010-bind-rules.md", "Accepted", "persistence, layout", "changing how a project is bound"))
+        self.write("docs/development/adrs/0010-bind-rules.md", APPLIES_ADR)
+
+    def test_a_portuguese_prompt_hits_an_adr_through_a_backticked_path(self):
+        self.applies_index()
+        out = self.recall(PT_PROMPT, state=self.state)[1]
+        self.assertIn("docs/development/adrs/0010-bind-rules.md (ADR)", out)
+
+    def test_an_applies_to_glob_matches_a_path_and_a_literal_basename(self):
+        self.applies_index()
+        self.assertIn("0010-bind-rules.md", self.recall("mexa em scripts/install-codex.sh agora mesmo", state=self.state)[1])
+        self.assertIn("0010-bind-rules.md", self.recall("arrume o arquivo bind.py por favor agora", state=self.state)[1])
+
+    def test_a_wildcard_glob_never_matches_a_bare_basename(self):
+        self.applies_index()
+        self.assertEqual(self.recall("arrume o arquivo install-codex.sh por favor agora", state=self.state)[1], "")
+
+    def test_an_adr_number_selects_that_adr(self):
+        self.adrs(adr_row("0048-hints.md", "Accepted", "hints, recall", "x"), adr_row("0049-other.md", "Accepted", "other, thing", "y"))
+        for prompt in ("o que diz a ADR-0048 sobre isso?", "veja o 0048 antes de continuar"):
+            with self.subTest(prompt=prompt):
+                out = self.recall(prompt)[1]
+                self.assertIn("0048-hints.md", out)
+                self.assertNotIn("0049", out)
+
+    def test_a_bare_common_word_or_year_does_not_match(self):
+        self.adrs(adr_row("0048-hints.md", "Accepted", "hints, recall", "x"))
+        self.assertEqual(self.recall("o recall precisa melhorar em 2048 hoje")[1], "")
+
+    def test_an_identifier_must_equal_a_keyword_exactly(self):
+        self.adrs(adr_row("0007-queue.md", "Accepted", "webhook_retry, other", "x"))
+        self.assertIn("0007-queue.md", self.recall("ajuste o `webhook_retry` por favor")[1])
+        self.assertEqual(self.recall("ajuste o `webhook_retries` por favor")[1], "")
+
+    def test_the_applies_to_map_is_cached_and_dropped_when_the_index_changes(self):
+        self.applies_index()
+        self.recall(PT_PROMPT, state=self.state)
+        cache = self.state / ".recall-applies-to.json"
+        self.assertTrue(cache.is_file())
+        first = json.loads(cache.read_text(encoding="utf-8"))
+        self.assertEqual(list(first["map"]), ["0010-bind-rules.md"])
+        cache.write_text(json.dumps({**first, "map": {"0010-bind-rules.md": ["nothing/here"]}}), encoding="utf-8")
+        self.assertEqual(self.recall(PT_PROMPT, state=self.state)[1], "")
+        index = self.repo / "docs/development/adrs/README.md"
+        later = first["key"][0] + 5_000_000_000
+        os.utime(index, ns=(later, later))
+        self.assertIn("0010-bind-rules.md", self.recall(PT_PROMPT, state=self.state)[1])
+        self.assertEqual(json.loads(cache.read_text(encoding="utf-8"))["map"], first["map"])
+        self.assertEqual([p.name for p in self.state.iterdir()], [".recall-applies-to.json"])
+
+    def test_the_cache_is_machine_local(self):
+        from devteam import paths
+        self.assertTrue(paths.is_machine_local_record(".recall-applies-to.json"))
+
+
+class RecallOverflowTest(_Recall):
+    def many(self, count=8):
+        self.adrs("".join(adr_row("{:04d}-queue-{}.md".format(i, i), "Accepted", "webhook, retry", "x" * 150) for i in range(1, count + 1)))
+
+    def test_overflow_replaces_the_lowest_ranked_pointer_within_the_caps(self):
+        self.many()
+        lines = self.recall(PROMPT)[1].splitlines()
+        self.assertEqual(len(lines), 5)
+        self.assertEqual(sum(1 for line in lines if "(ADR)" in line), 4)
+        self.assertIn("+4 more matched, not shown", lines[-1])
+        self.assertIn('grep -i "', lines[-1])
+        self.assertIn("docs/development/adrs/README.md", lines[-1])
+
+    def test_overflow_respects_the_character_cap(self):
+        self.many()
+        out = self.recall(PROMPT, max_chars=500)[1]
+        self.assertLessEqual(len(out), 500)
+        self.assertIn("more matched, not shown", out.splitlines()[-1])
+
+    def test_no_overflow_line_when_everything_fits(self):
+        self.many(3)
+        self.assertNotIn("not shown", self.recall(PROMPT)[1])
+
+    def test_the_overflow_line_carries_no_invisible_characters(self):
+        rows = "".join(adr_row("{:04d}-queue.md".format(i), "Accepted", "webhook‮, retry​", "x") for i in range(1, 8))
+        self.adrs(rows)
+        out = self.recall(PROMPT)[1]
+        self.assertIn("not shown", out)
+        self.assertNotRegex(out, "[​-‏‪-‮]")
+
+
+@requires_bash()
+class PreCompactShownSetTest(_Recall):
+    def run_hook(self, payload):
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.tmp), "USER_DATA_DIR": str(self.state)}
+        return subprocess.run(["bash", str(PRE_COMPACT)], input=json.dumps(payload), cwd=str(self.repo), env=env, capture_output=True, text=True)
+
+    def test_compaction_clears_only_that_sessions_shown_set(self):
+        mine, other, queue = (self.state / ".context-shown-s1"), (self.state / ".context-shown-s2"), (self.state / ".context-hints-s1")
+        other.write_text("recall:b\n", encoding="utf-8")
+        queue.write_text("pending hint\n", encoding="utf-8")
+        opencode = {"sessionID": "s1", "session_id": "s1", "provider": "opencode", "hook_event_name": "PreCompact"}
+        for payload in ({"session_id": "s1"}, opencode):
+            mine.write_text("recall:a\n", encoding="utf-8")
+            result = self.run_hook(payload)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(mine.exists())
+            self.assertTrue(other.exists())
+            self.assertTrue(queue.exists())
+
+    def test_a_payload_without_a_session_changes_nothing_and_exits_cleanly(self):
+        shown = self.state / ".context-shown-s1"
+        shown.write_text("recall:a\n", encoding="utf-8")
+        self.assertEqual(self.run_hook({"hook_event_name": "PreCompact"}).returncode, 0)
+        self.assertTrue(shown.exists())
+
+    def test_a_pointer_is_delivered_again_after_the_compaction(self):
+        self.adrs(adr_row("0007-queue-policy.md", "Accepted", "webhook, retry", "x"))
+        shown = self.state / ".context-shown-s1"
+        self.assertNotEqual(self.recall(PROMPT, shown=shown)[1], "")
+        self.assertEqual(self.recall(PROMPT, shown=shown)[1], "")
+        self.run_hook({"session_id": "s1"})
+        self.assertNotEqual(self.recall(PROMPT, shown=shown)[1], "")
 
 
 if __name__ == "__main__":
