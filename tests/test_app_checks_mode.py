@@ -77,17 +77,22 @@ class ScriptTest(unittest.TestCase):
 
 
 class WorkflowTest(unittest.TestCase):
-    def test_only_the_linux_leg_runs_the_full_checks(self):
+    def _jobs(self):
         text = WORKFLOW.read_text(encoding="utf-8")
-        job = text[text.index("\n  app:\n"):]
-        job = job.split("\n  # One job per provider", 1)[0]
-        self.assertIn("APP_CHECKS: ${{ (matrix.os == 'windows-latest' || matrix.os == 'macos-latest')"
-                      " && 'tests-only' || 'full' }}", job)
-        listed = re.search(r"os: \[([^\]]+)\]", job).group(1)
-        systems = [item.strip() for item in listed.split(",")]
-        self.assertTrue([name for name in systems if name not in ("windows-latest", "macos-latest")],
-                        "at least one app leg must resolve to the full checks")
-        self.assertIn("bash .github/scripts/ci/05-app.sh", job)
+        linux = text[text.index("\n  app-linux:\n"):].split("\n  app-cross:", 1)[0]
+        cross = text[text.index("\n  app-cross:\n"):].split("\n  # One job per provider", 1)[0]
+        return linux, cross
+
+    def test_only_the_linux_job_runs_the_full_checks(self):
+        linux, cross = self._jobs()
+        self.assertIn("APP_CHECKS: full", linux)
+        self.assertIn("runs-on: ubuntu-latest", linux)
+        self.assertIn("APP_CHECKS: tests-only", cross)
+        self.assertNotIn("APP_CHECKS: full", cross)
+        listed = re.search(r"os: \[([^\]]+)\]", cross).group(1)
+        self.assertEqual({item.strip() for item in listed.split(",")}, {"windows-latest", "macos-latest"})
+        for job in (linux, cross):
+            self.assertIn("bash .github/scripts/ci/05-app.sh", job)
 
 
 if __name__ == "__main__":

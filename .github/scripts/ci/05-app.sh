@@ -80,8 +80,45 @@ PKG="$APP_DIR/package.json"
 LOCK="$APP_DIR/package-lock.json"
 NVMRC="$APP_DIR/.nvmrc"
 
+# Each phase is timed and, on GitHub Actions, folded into its own log group, so the step that
+# decides the job's length (npm ci, tests, typecheck, lint, build) reads straight off the log
+# and a summary table closes the run, green or red (ADR-0108). No phase's verdict depends on this:
+# `"$@"` still runs bare under `set -e`.
+PHASE_LABEL=""
+PHASE_START=0
+PHASE_LOG=""
+
+end_phase() {
+  [ -n "$PHASE_LABEL" ] || return 0
+  local elapsed=$((SECONDS - PHASE_START))
+  echo "  [timing] ${PHASE_LABEL}: ${elapsed}s"
+  PHASE_LOG="${PHASE_LOG}$(printf '  %5ss  %s' "$elapsed" "$PHASE_LABEL")"$'\n'
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::endgroup::"; fi
+  PHASE_LABEL=""
+}
+
+begin_phase() {
+  end_phase
+  PHASE_LABEL="$1"
+  PHASE_START=$SECONDS
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::group::$1"; fi
+}
+
+on_exit() {
+  local rc=$?
+  end_phase
+  rm -f "${TEST_LOG:-}"
+  if [ -n "$PHASE_LOG" ]; then
+    echo "─ app: phase timings (seconds) ─────────────────────────────"
+    printf '%s' "$PHASE_LOG"
+  fi
+  return "$rc"
+}
+trap on_exit EXIT
+
 blocking() {
   local label="$1"; shift
+  begin_phase "$label"
   echo "─ ${label} [BLOCKING] ──────────────────────────────────────"
   "$@"
 }
@@ -197,7 +234,6 @@ app_npm() { ( cd "$APP_DIR" && "$@" ); }
 # printed either way — a truncated or swallowed log is how a real failure becomes
 # unreadable. Created and cleaned up at this level so the trap is registered once.
 TEST_LOG="$(mktemp)"
-trap 'rm -f "$TEST_LOG"' EXIT
 
 # ── Checks ──────────────────────────────────────────────────────────────────
 
