@@ -8,6 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import devteam_support  # noqa: E402,F401  (puts scripts/lib on sys.path for `devteam`)
+
 from devteam import cli
 from devteam.errors import UsageError
 

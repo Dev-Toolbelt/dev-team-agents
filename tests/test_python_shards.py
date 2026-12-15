@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from devteam_support import REPO_ROOT
@@ -280,6 +282,31 @@ class ParallelRunTest(RunTest):
         self.assertGreaterEqual(shards.resolve_jobs("auto"), 1)
         self.assertLessEqual(shards.resolve_jobs("auto"), shards.MAX_AUTO_JOBS)
         self.assertEqual(shards.resolve_jobs("3"), 3)
+
+
+class ModuleIsolationTest(unittest.TestCase):
+    """``--jobs`` gives every module an interpreter of its own, so none may lean on the
+    ``sys.path`` another module set up (``devteam`` is importable only via ``devteam_support``)."""
+
+    def test_every_test_module_imports_in_a_fresh_interpreter(self):
+        code = (
+            "import sys, unittest\n"
+            f"sys.path.insert(0, {str(shards.TESTS_DIR)!r}); sys.path.append({str(REPO_ROOT)!r})\n"
+            "try:\n    __import__(sys.argv[1])\n"
+            "except unittest.SkipTest:\n    pass\n"
+        )
+        env = {key: value for key, value in os.environ.items() if key != "PYTHONPATH"}
+
+        def check(name):
+            proc = subprocess.run([sys.executable, "-c", code, name], cwd=str(REPO_ROOT), env=env,
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  errors="replace", timeout=120)
+            last = (proc.stderr.strip().splitlines() or ["exit %d" % proc.returncode])[-1]
+            return None if proc.returncode == 0 else f"{name}: {last}"
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            broken = [line for line in pool.map(check, shards.discover_modules()) if line]
+        self.assertEqual(broken, [], "\n".join(broken))
 
 
 class OsTimingsTest(unittest.TestCase):

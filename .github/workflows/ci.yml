@@ -131,7 +131,7 @@ jobs:
   python:
     name: Python ${{ matrix.python }} (${{ matrix.os }}, shard ${{ matrix.shard }}/2)
     needs: [lint, security-scan, slim-bootstrap, packaging, edge-functions, supabase-db, app-linux]
-    runs-on: ${{ matrix.runner || matrix.os }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: true
@@ -143,14 +143,6 @@ jobs:
         python: ["3.x"]
         shard: [1, 2]
         include:
-          # Experiment (ADR-0108): macOS shard 2 asks the macos-14 pool and shard 1 the
-          # macos-latest one, so the two requests do not queue behind each other for the same
-          # scarce runners. To end it, delete the three lines of the `include` entry below
-          # (`- os: macos-latest`, `shard: 2`, `runner: macos-14`); nothing else changes and no
-          # test pins it. `matrix.os` stays the timings and artifact key either way.
-          - os: macos-latest
-            shard: 2
-            runner: macos-14
           # The floor is tested explicitly. Testing only the newest interpreter hid
           # a real defect once already: tarfile's extraction filter defaults to
           # `data` from 3.14 on, which masked an unsafe-member bug on every version

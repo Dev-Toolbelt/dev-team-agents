@@ -53,13 +53,10 @@ not an option.
    (`provider/run-contracts.sh`, which keeps ADR-0079 section 5: every provider, a `HOME` each, the
    failed ones named). `tests/test_ci_runs.py` checks both lists against `ALL_PROVIDERS`. This amends
    ADR-0079 section 5, which kept a macOS job of its own.
-7. **Experiment: macOS Python shard 2 asks the `macos-14` pool**, shard 1 and the app leg
-   `macos-latest`, so the requests do not queue for the same pool. It is a `runner` key in one
-   `include` entry of the matrix (three lines: `os`, `shard`, `runner`), and it ends by deleting
-   those three lines; no test pins it, so ending it is an edit of `ci.yml` alone. `matrix.os` stays
-   the artifact and timings key. **Exit criterion:** reassess after 10 runs on `main` or 30 days,
-   whichever comes first. Keep it only if the queue wait of shard 2 fell; drop it if `macos-14` is
-   not faster to start, and drop it when GitHub retires the image.
+7. **Both macOS Python shards run on `macos-latest`.** Sending shard 2 to the `macos-14` pool, to
+   spread the queue, was tested and discarded: on the first run of this decision (run 49658047913)
+   the job never started, with GitHub's annotation `The configuration 'macos-14-arm64-us-default' is
+   not supported`.
 8. **Unchanged:** ADR-0079's invariants (a tag runs no CI; a release waits for the main CI run of the
    tagged commit; no run of `main` is cancelled; a retry needs a confirmed runner loss), the gates,
    fail-fast matrices, `python-gate` as a label, and the three providers in every matrix.
@@ -83,9 +80,6 @@ not an option.
   Python and provider-contract legs from starting.
 - The macOS provider contracts run only if the unit tests of macOS shard 1 passed, and a provider
   failure there fails shard 1, which cancels the rest of the Python matrix through `fail-fast`.
-- While the experiment runs, each macOS module runs on one macOS version only (`macos-14` or
-  `macos-latest`, by how the balancer placed it), so a version-specific failure can hide until
-  the module moves shard.
 - A module over 20 minutes is killed and counted as failed (`--module-timeout`), and the `python`
   job has a 60-minute limit; both turn a hang into a red job instead of an hours-long wait.
 - The per-OS timings age like the shared one did, and the three sweep modules start with an

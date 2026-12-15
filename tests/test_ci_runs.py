@@ -387,12 +387,6 @@ class WorkflowContractTest(unittest.TestCase):
             with self.subTest(script=name):
                 self.assertTrue((REPO_ROOT / ".github" / "scripts" / "ci" / "provider" / name).is_file())
 
-    def test_the_python_matrix_can_pick_its_runner_per_leg(self):
-        """The macos-14 experiment (ADR-0108) is only a row of the matrix; the job keeps
-        honouring a `runner` key, so ending the experiment is an edit of ci.yml alone."""
-        python = _jobs(self.ci)["python"]
-        self.assertIn("runs-on: ${{ matrix.runner || matrix.os }}", python)
-
     def test_the_script_answers_help_without_the_network(self):
         with mock.patch("sys.stdout"), self.assertRaises(SystemExit) as stop:
             ci_runs.main(["--help"])

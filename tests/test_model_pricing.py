@@ -4,6 +4,8 @@ import tempfile
 import time
 import unittest
 
+import devteam_support  # noqa: F401  (puts scripts/lib on sys.path for `devteam`)
+
 from devteam import model_pricing, providers
 
 
