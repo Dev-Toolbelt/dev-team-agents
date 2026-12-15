@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`devteam doctor` warns about an enabled plugin whose required tool is missing.** The warning names
+  the plugin and the missing binary and points to the install command or to disabling the plugin. It is
+  one extra finding in the existing `findings` list, the same for every bound provider; no new JSON key.
+
+### Fixed
+
+- **The run-records guard catches more spellings of a record path.** A path that names the run records
+  is refused before any project lookup runs, so a lookup that fails cannot let it through. A record
+  directory spelled with another letter case, with the long s (`ſ`), with an `st` ligature or with an
+  invisible character that HFS+ ignores is recognized, also by the hook's prefilter when no run is
+  active. A relative path is checked against the project root as well as the tool's working directory.
+
 ---
 
 ## [2.56.0] - 2026-12-15
@@ -2784,6 +2798,11 @@ Large refactor/performance release focused on reducing per-session and per-spawn
 
 [Unreleased]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.56.0...HEAD
 [2.56.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.55.2...v2.56.0
+[2.55.2]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.55.1...v2.55.2
+[2.55.1]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.55.0...v2.55.1
+[2.55.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.54.0...v2.55.0
+[2.54.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.53.0...v2.54.0
+[2.53.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.52.0...v2.53.0
 [2.52.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.51.0...v2.52.0
 [2.51.0]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.3...v2.51.0
 [2.50.3]: https://github.com/Dev-Toolbelt/dev-team-agents/compare/v2.50.2...v2.50.3
