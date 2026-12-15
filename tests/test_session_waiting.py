@@ -214,10 +214,14 @@ class SessionWaitingHookTest(StoreTestCase):
         prefs.write_text(json.dumps(data), encoding="utf-8")
 
     def test_each_provider_raises_one_notice_per_prompt(self):
+        # Without a transcript an approval is keyed by the wall-clock minute, so the two
+        # deliveries of one prompt would count as two when they straddle a minute boundary.
+        transcript = self.tmp / "transcript.jsonl"
+        transcript.write_text('{"a": 1}\n', encoding="utf-8")
         for provider in providers.ALL_PROVIDERS:
             for kind in ("question", "permission"):
                 with self.subTest(provider=provider, kind=kind):
-                    payload = FIXTURES[provider][kind]
+                    payload = dict(FIXTURES[provider][kind], transcript_path=str(transcript))
                     for _ in range(2):
                         result = self.run_script(SESSION_WAITING, payload)
                         self.assertEqual(result.stdout, b"")
