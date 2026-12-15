@@ -63,7 +63,7 @@ The guard checks the shape of every call to a run-owned verb or to `start` on th
 
 The fail-closed branch that names a run-owned verb after an unparsable wrapper reads the verb in the subcommand position only: the first non-option word after `autopilot` (`--path` and `--run` take their value). `devteam autopilot status; git push` names none. A python segment that reads its program from stdin, or any segment a pipe feeds into python, makes the python-reach check judge the whole line, since the program text sits in another segment.
 
-The records directory is matched as a path component named exactly `autopilot-runs`, not as a substring. A substring match refused edits to this ADR, whose file name starts with `0095-autopilot-runs-`.
+The records directory is matched as a path component named exactly `autopilot-runs`, not as a substring. A substring match refused edits to this ADR, whose file name starts with `0095-autopilot-runs-`. The name is matched case-folded and without Unicode format characters, and a relative path of an Edit call is resolved against both the payload's cwd and the project root (2026-12-15).
 
 ### 5. `--json` changes are additive
 

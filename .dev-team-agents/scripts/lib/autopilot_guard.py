@@ -585,9 +585,17 @@ _SPRINT_RECORDS_WORD = re.compile(r"(?<![\w.-])sprint-orchestrations(?![\w.-])")
 _SPRINT_RECORDS_DIR = re.compile(r"(?<![\w.-])sprint-orchestrations(?![\w.-])")
 
 
+def _fold_name(text):
+    """``text`` as a record name is matched: without format characters (category ``Cf``, which HFS+ ignores in a
+    name) and case-folded. Not ``.lower()``: a case-insensitive disk also opens ``autopilot-runſ`` (U+017F)."""
+    if not text.isascii():
+        text = "".join(c for c in text if unicodedata.category(c) != "Cf")
+    return text.casefold()
+
+
 def _names_records(word):
     """Whether a path or a glob can reach a hook/CLI-owned run-record directory."""
-    lowered = word.lower()
+    lowered = _fold_name(word)
     if (_RECORDS_WORD.search(lowered) or _BRACE_NAMES.search(lowered) or _BUILT_NAMES.search(lowered)
             or _SPRINT_RECORDS_WORD.search(lowered) or _SPRINT_BRACE_NAMES.search(lowered)
             or _SPRINT_BUILT_NAMES.search(lowered)):
@@ -651,17 +659,27 @@ def _inside(path, root):
     return path != root and (path + os.sep).startswith(root + os.sep)
 
 
+def _record_name(path):
+    """Whether ``path`` as written names a record directory: no project, no disk access."""
+    folded = _fold_name(path)
+    return bool(_names_records(path) and (_RECORDS_DIR.search(folded) or _SPRINT_RECORDS_DIR.search(folded)))
+
+
 def _record_path(path, root, cwd=None):
-    if _names_records(path) and (_RECORDS_DIR.search(path.lower()) or _SPRINT_RECORDS_DIR.search(path.lower())):
+    if _record_name(path):
         return True
+    # A relative path is judged against the payload's directory and against the project root: the tool may
+    # resolve it against either, and an agent that names a link under the project must not escape by the first.
+    bases = list(dict.fromkeys(b for b in (cwd, str(root) if root else None) if b)) or [os.getcwd()]
+    fulls = [os.path.join(base, path) for base in bases]
+    if not all(_resolves(full) for full in fulls):
+        return True  # it cannot be shown to lie outside the records
+    for full in fulls:
+        real = _fold_name(_realpath(full))
+        if _RECORDS_DIR.search(real) or _SPRINT_RECORDS_DIR.search(real):
+            return True  # a link into a directory literally named like a record directory, whatever project.json says
     if not root:
         return False
-    full = os.path.join(cwd or str(root), path)
-    if not _resolves(full):
-        return True  # it cannot be shown to lie outside the records
-    real = _realpath(full).lower()
-    if _RECORDS_DIR.search(real) or _SPRINT_RECORDS_DIR.search(real):
-        return True  # a link into a directory literally named like a record directory, whatever project.json says
     try:
         records = (str(autopilot.runs_dir(root)),
                    str(project.state_dir(project.main_checkout(root)) / sprint_consent.DIRECTORY))
@@ -670,7 +688,7 @@ def _record_path(path, root, cwd=None):
         # The record directories cannot be located, so the literal-name check on the real path above is the answer.
         return False
     return any(_realpath(full) == _realpath(records_dir) or _inside(full, records_dir)
-               for records_dir in records)
+               for full in fulls for records_dir in records)
 
 
 def _agent_call(command, cwd=None):
@@ -892,7 +910,10 @@ def always_on(kind, payload, root=None):
                 return "a shell write to hook/CLI-owned run records"
     elif kind == "edit":
         cwd = _cwd_of(payload)
-        if any(_record_path(p, root, cwd) for p in _edit_paths(payload)):
+        paths = _edit_paths(payload)
+        # The names first, for every path: a lookup that fails unexpectedly then cannot let a path through whose
+        # name already gives it away.
+        if any(_record_name(p) for p in paths) or any(_record_path(p, root, cwd) for p in paths):
             return "a file write under hook/CLI-owned run records"
     return None
 

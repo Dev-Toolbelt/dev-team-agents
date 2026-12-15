@@ -2747,6 +2747,109 @@ class RecordPathThroughALinkTest(AutopilotCase):
                 self.assertTrue(autopilot_guard._record_path(self.target, str(self.root), str(self.tmp)))
                 self.assertFalse(autopilot_guard._record_path(self.ordinary, str(self.root), str(self.tmp)))
 
+    def edit(self, *paths, cwd=None):
+        return {"tool_name": "Edit", "tool_input": {"file_path": paths[0], "edits": [{"file_path": p} for p in paths[1:]]},
+                "cwd": str(cwd or self.tmp)}
+
+    def test_a_name_that_only_case_folding_reveals_is_a_record_path(self):
+        # `ſ` (U+017F) lowercases to itself and case-folds to `s`; a case-insensitive disk opens it as `s`
+        # (probed on macOS APFS with a neutral directory name). Linux and NTFS were not probed.
+        for name in ("autopilot-runſ", "AUTOPILOT-RUNS", "Autopilot-Runſ", "sprint-orchestrationſ", "SPRINT-ORCHESTRATIONS"):
+            with self.subTest(name=name):
+                path = "{}/armed/x.json".format(name)
+                self.assertTrue(autopilot_guard._names_records(path))
+                self.assertTrue(autopilot_guard._record_path(path, str(self.root), str(self.tmp)))
+                self.assertIsNotNone(autopilot_guard.always_on("edit", self.edit(path), self.root))
+        for name in ("autopilot-runsx", "my-autopilot-runs-notes", "sprint-orchestrationsx"):
+            with self.subTest(name=name):
+                self.assertFalse(autopilot_guard._record_path(name + "/a.json", str(self.root), str(self.tmp)))
+
+    def test_every_name_is_checked_before_any_lookup_so_a_failing_lookup_cannot_let_a_path_through(self):
+        from unittest import mock
+
+        with mock.patch.object(autopilot_guard.autopilot, "runs_dir", side_effect=RuntimeError("lookup broke")):
+            with self.assertRaises(RuntimeError):
+                autopilot_guard._record_path(self.ordinary, str(self.root), str(self.tmp))
+            payload = self.edit(self.ordinary, "state/autopilot-runs/armed/x.json")
+            self.assertIsNotNone(autopilot_guard.always_on("edit", payload, self.root))
+
+    def test_a_format_character_in_a_name_does_not_hide_it(self):
+        for name in ("auto‌pilot-runs", "autopilot-ru‍ns", "s‎print-orchestrations", "sprint-orchestra﻿tions"):
+            with self.subTest(name=ascii(name)):
+                path = "{}/armed/x.json".format(name)
+                self.assertTrue(autopilot_guard._names_records(path))
+                self.assertTrue(autopilot_guard._record_name(path))
+                self.assertIsNotNone(autopilot_guard.always_on("edit", self.edit(path), self.root))
+
+    def test_a_session_with_no_project_root_still_judges_where_a_link_leads(self):
+        for root in (None, ""):
+            with self.subTest(root=root):
+                self.assertTrue(autopilot_guard._record_path(self.target, root, str(self.tmp)))
+                self.assertIsNotNone(autopilot_guard.always_on("edit", self.edit(self.target), root))
+                self.assertFalse(autopilot_guard._record_path(self.ordinary, root, str(self.tmp)))
+
+    def test_the_lookup_branch_is_reached_when_no_name_gives_the_path_away(self):
+        self.assertIsNone(autopilot_guard.always_on("edit", self.edit(self.ordinary, "docs/plan.md"), self.root))
+        project.project_file(self.root).write_text("{", encoding="utf-8")
+        self.assertIsNone(autopilot_guard.always_on("edit", self.edit(self.ordinary, "docs/plan.md"), self.root))
+        self.assertIsNotNone(autopilot_guard.always_on("edit", self.edit(self.target), self.root))
+
+    def test_a_relative_path_is_also_judged_against_the_project_root(self):
+        os.symlink(str(self.records), str(self.root / "innocent"))
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        relative = os.path.join("innocent", "armed", "x.json")
+        self.assertTrue(autopilot_guard._record_path(relative, str(self.root), str(elsewhere)))
+        self.assertIsNotNone(autopilot_guard.always_on("edit", self.edit(relative, cwd=elsewhere), self.root))
+        self.assertIsNone(autopilot_guard.always_on("edit", self.edit("src/a.py", cwd=elsewhere), self.root))
+
+
+class RecordNamePrefilterTest(HookCase):
+    """The real hook with no live run: a spelling the guard refuses must get past the bash prefilter to reach it."""
+
+    GUARD = "pre-tool-use/05b-autopilot-guard.sh"
+    NAMES = (
+        "sprint-orchestrationſ", "ſprint-orchestrations", "sprint-orcheﬆrations", "sprint-orcheﬅrations",
+        "SPRINT-ORCHESTRATIONS", "autopilot-runſ", "Autopilot-Runs",
+        # A format character inside the stem the prefilter looks for.
+        "s‌print-orchestrations", "auto‍pilot-runs", "autopilot-‎runs", "sprint-or⁪chestrations",
+        "auto﻿pilot-runs",
+    )
+
+    def texts(self, payload):
+        """The payload as a provider may send it: non-ASCII raw, and JSON-escaped."""
+        return {"raw": json.dumps(payload, ensure_ascii=False), "escaped": json.dumps(payload)}
+
+    def check(self, payload, code, **label):
+        for form, text in self.texts(payload).items():
+            with self.subTest(form=form, **label):
+                result = self.run_hook(self.GUARD, text)
+                self.assertEqual(result.returncode, code, result.stderr)
+
+    def test_an_edit_of_a_respelled_record_path_is_refused(self):
+        for name in self.NAMES:
+            path = str(self.root / "state" / name / "x.json")
+            self.check(CASES["claude"]["edit"]("claude", path), 2, name=ascii(name))
+
+    def test_a_shell_write_to_a_respelled_record_path_is_refused(self):
+        for name in self.NAMES:
+            self.check(_bash("claude", "echo x > state/{}/x.json".format(name)), 2, name=ascii(name))
+
+    def test_every_provider_shape_reaches_the_guard(self):
+        name = "ſprint-orchestrations"
+        for provider in providers.ALL_PROVIDERS:
+            path = str(self.root / "state" / name / "x.json")
+            with self.subTest(provider=provider):
+                result = self.run_hook(self.GUARD, CASES[provider]["edit"](provider, path), provider)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                result = self.run_hook(self.GUARD, _bash(provider, "echo x > state/{}/x.json".format(name)), provider)
+                self.assertEqual(result.returncode, 2, result.stderr)
+
+    def test_an_ordinary_call_is_still_let_through(self):
+        self.check(CASES["claude"]["edit"]("claude", str(self.root / "src" / "ſample.py")), 0)
+        self.check(CASES["claude"]["edit"]("claude", str(self.root / "src" / "a‍b.py")), 0)
+        self.check(_bash("claude", "echo x > src/blueprint.txt"), 0)
+
 
 class BraceGlobDeleteTest(unittest.TestCase):
     """The shell expands braces and globs before `rm` or `find` runs: the guard judges what they expand to."""

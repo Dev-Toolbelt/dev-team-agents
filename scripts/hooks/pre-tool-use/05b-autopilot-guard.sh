@@ -36,6 +36,11 @@ SHELL_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Bash|bash|
 EDIT_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"([A-Za-z_]+\.)?(Write|Edit|MultiEdit|NotebookEdit|write|edit|multiedit|patch|apply_patch)"'
 MCP_RE='"(tool_name|tool)"[[:space:]]*:[[:space:]]*"[^"]*_[^"]*(merge|push|release|publish|deploy|create_or_update_file|update_ref|create_pull_request)[^"]*"'
 SHAPE_RE='(push|merge|publish|deploy|release|upload|update-ref|send-pack|http-push|branch|create|api|terraform|kubectl|helm|pulumi|prod|rebase|reset|rm|find|rmtree|config|remote|hook|gitdir|alias|credential|insteadof|sshcommand|include)'
+# The guard matches a record name case-folded and without format characters, so the prefilter must not be
+# narrower. `print-orche` is the part of sprint-orchestrations that survives `ſ` for an s and `ﬅ`/`ﬆ` for st
+# (`autopilot-run` survives the same way). A code point HFS+ ignores in a name can split any stem, so a payload
+# carrying one, raw or JSON-escaped, is handed to the guard whole. Other format characters are best effort.
+IGNORABLE_RE=$'(\xe2\x80\x8c|\xe2\x80\x8d|\xe2\x80\x8e|\xe2\x80\x8f|\xe2\x80\xaa|\xe2\x80\xab|\xe2\x80\xac|\xe2\x80\xad|\xe2\x80\xae|\xe2\x81\xaa|\xe2\x81\xab|\xe2\x81\xac|\xe2\x81\xad|\xe2\x81\xae|\xe2\x81\xaf|\xef\xbb\xbf|\\\\u200[c-f]|\\\\u202[a-e]|\\\\u206[a-f]|\\\\ufeff)'
 
 # Only a shell call is read for its command, by lib/shell-text.sh: bash string tests on a short payload, the
 # same rewrite in the stream on a long one (a 100 KB heredoc must not outrun the provider's hook timeout).
@@ -52,9 +57,11 @@ elif [[ "$INPUT" =~ $SHELL_RE ]]; then
     NCOMMAND="$DT_TEXT"
     # Always-on: the mode named, or the CLI named with a hook-only verb (or a python split of the name).
     # `from[-_]h` covers both `--from-hook` and python's `defer_from_hook`.
-    if [[ "$NCOMMAND" == *autopilot* || "$NCOMMAND" == *sprint-orchestration* || "$NCOMMAND" == *sprint_consent* ]]; then
+    if [[ "$NCOMMAND" == *autopilot* || "$NCOMMAND" == *print-orche* || "$NCOMMAND" == *sprint_consent* ]]; then
         ALWAYS=1
     elif [[ "$NCOMMAND" == *devteam* && "$NCOMMAND" =~ (arm|pause|prime|stop|from[-_]h|pilot) ]]; then
+        ALWAYS=1
+    elif [[ "$INPUT" =~ $IGNORABLE_RE ]]; then
         ALWAYS=1
     fi
     [[ "$NCOMMAND" =~ $SHAPE_RE ]] && NEED_RUN=1
@@ -62,7 +69,7 @@ elif [[ "$INPUT" =~ $SHELL_RE ]]; then
     # shellcheck disable=SC2016 # the literal `$(`, `${` and backtick are what is looked for
     [[ "$NCOMMAND" == *'$('* || "$NCOMMAND" == *'${'* || "$NCOMMAND" == *'`'* ]] && NEED_RUN=1
 elif [[ "$INPUT" =~ $EDIT_RE ]]; then
-    [[ "$INPUT" == *autopilot-run* || "$INPUT" == *sprint-orchestrations* ]] && ALWAYS=1
+    [[ "$INPUT" == *autopilot-run* || "$INPUT" == *print-orche* || "$INPUT" =~ $IGNORABLE_RE ]] && ALWAYS=1
     # During a run every file write is checked (.git/config, .git/hooks, the hooks path, a records symlink).
     NEED_RUN=1
 elif [[ "$INPUT" =~ $MCP_RE ]]; then
