@@ -631,7 +631,7 @@ class AppFacingKeySetContractTest(StoreTestCase):
             "secrets",
             "projects",
         },
-        "version": {"current", "installed", "core", "compat"},
+        "version": {"current", "installed", "core", "compat", "cli_version"},
         "compat": {
             "json_contract",
             "min_app_version",
@@ -678,6 +678,7 @@ class AppFacingKeySetContractTest(StoreTestCase):
             "plugin_mcp",
             # ADR-0083: the plugin instruction blocks in CLAUDE.md / AGENTS.md. Additive.
             "plugin_instructions",
+            "compact_instructions",
         },
         "store list": {"installed", "current", "pinned"},
         "catalog": {"version", "project_id", "counts", "malformed"},

@@ -469,7 +469,7 @@ class SprintCommandTest(unittest.TestCase):
 
     def test_plan_offers_the_sprint_command_without_starting_it(self):
         close = _section(PLAN.read_text(encoding="utf-8"), "## Sequence")
-        self.assertIn("/devteam:sprint <scope-slug> 1", close)
+        self.assertIn("/devteam:sprint --orchestrate --all <scope-slug>", close)
         self.assertIn("never start it unasked", close)
 
     def test_sprint_gates_are_pinned(self):

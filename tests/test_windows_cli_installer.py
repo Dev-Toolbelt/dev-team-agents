@@ -209,7 +209,7 @@ class StageTest(unittest.TestCase):
         downloads = {pins["python"]["x64"]["url"]: embedded, pins["launcher"]["wheel_url"]: wheel}
         root = self.tmp / "stage"
         with mock.patch.object(build, "fetch", lambda url, digest: downloads[url]):
-            build.stage("x64", REPO_ROOT, pins, root)
+            build.stage("x64", "1.2.3", REPO_ROOT, pins, root)
         return root
 
     def test_the_stage_holds_what_the_nsis_script_copies(self):
@@ -285,7 +285,7 @@ class StageTest(unittest.TestCase):
         }
         with mock.patch.object(build, "fetch", lambda url, digest: {"u1": embedded, "u2": wheel}[url]):
             with self.assertRaises(SystemExit):
-                build.stage("x64", REPO_ROOT, pins, self.tmp / "stage")
+                build.stage("x64", "1.2.3", REPO_ROOT, pins, self.tmp / "stage")
 
 
 class PinsTest(unittest.TestCase):
