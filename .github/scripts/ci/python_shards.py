@@ -200,7 +200,7 @@ def run_in_process(mine, timings_out, tests_dir=None):
     return 0 if result.wasSuccessful() else 1
 
 
-def _isolated_env(base_dir):
+def _isolated_env(base_dir, pycache_dir=None):
     """The environment of one module: its own home, config and temp directories.
 
     Paths stay short on purpose: macOS limits an AF_UNIX socket path to 104 bytes and Windows
@@ -224,6 +224,10 @@ def _isolated_env(base_dir):
     for key, name in (("XDG_CONFIG_HOME", "c"), ("XDG_DATA_HOME", "d"),
                       ("XDG_CACHE_HOME", "k"), ("XDG_STATE_HOME", "s")):
         env[key] = str(home / name)
+    # Bytecode goes outside the checkout: an interpreter writes a `.pyc` as a temporary file and
+    # renames it, and a sibling module copying `scripts/` would list that file and then miss it.
+    # One prefix per run, shared by its modules, so the CLI subprocesses still hit a warm cache.
+    env["PYTHONPYCACHEPREFIX"] = str(pycache_dir or base / "c")
     return env
 
 
@@ -239,7 +243,7 @@ def _run_module(name, scratch, index, timeout):
         proc = subprocess.run(
             [sys.executable, str(Path(__file__).resolve()), "run", "--modules", name,
              "--tests-dir", str(TESTS_DIR), "--timings-out", str(out)],
-            cwd=str(REPO_ROOT), env=_isolated_env(base / "e"), stdin=subprocess.DEVNULL,
+            cwd=str(REPO_ROOT), env=_isolated_env(base / "e", Path(scratch) / "c"), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
             check=False, timeout=timeout)
         code, output = proc.returncode, proc.stdout
@@ -247,6 +251,18 @@ def _run_module(name, scratch, index, timeout):
         partial = exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else (exc.stdout or "")
         code, output = 124, f"{partial}\nmodule {name} timed out after {timeout:.0f}s and was killed\n"
     return name, code, time.perf_counter() - started, output, load_timings(out)
+
+
+def warm_bytecode(tree):
+    """Compile ``tree`` in place, before any module runs.
+
+    ``PYTHONPYCACHEPREFIX`` does not reach an interpreter a test starts with an environment of
+    its own. With valid bytecode already there, that interpreter writes nothing either.
+    """
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("PYTHONPYCACHEPREFIX", "PYTHONDONTWRITEBYTECODE")}
+    subprocess.run([sys.executable, "-m", "compileall", "-q", str(tree)], env=env,
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, check=False)
 
 
 def run_parallel(mine, weights, jobs, timings_out, module_timeout=MODULE_TIMEOUT):
@@ -260,6 +276,7 @@ def run_parallel(mine, weights, jobs, timings_out, module_timeout=MODULE_TIMEOUT
     failed = []
     scratch = tempfile.mkdtemp(prefix="p-")
     try:
+        warm_bytecode(REPO_ROOT / "scripts")
         work = [(name, scratch, index, module_timeout) for index, name in enumerate(order)]
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             for name, code, seconds, output, timings in pool.map(lambda item: _run_module(*item), work):

@@ -270,6 +270,40 @@ class ParallelRunTest(RunTest):
             self.assertTrue(env[key].startswith(tmp), key)
         self.assertLessEqual(max(len(env[key]) - len(tmp) for key in ("HOME", "TMPDIR", "XDG_STATE_HOME")), 16)
 
+    def test_no_bytecode_is_written_next_to_the_sources(self):
+        # A sibling module may be copying the tree; a `.pyc` renamed under it breaks the copy.
+        body = (
+            "import os, subprocess, sys, unittest\n"
+            "here = os.path.dirname(os.path.abspath(__file__))\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_imports(self):\n"
+            "        sys.dont_write_bytecode = False\n"
+            "        import helper_in_process\n"
+            "        env = dict(os.environ)\n"
+            "        env.pop('PYTHONDONTWRITEBYTECODE', None)\n"
+            "        subprocess.check_call([sys.executable, '-c', 'import helper_child'], cwd=here, env=env)\n"
+            "        self.assertFalse(os.path.exists(os.path.join(here, '__pycache__')))\n"
+        )
+        modules = {"test_a": body, "test_b": self.PASSING, "helper_in_process": "X = 1\n", "helper_child": "X = 1\n"}
+        proc, _ = self._run(modules, "--shard", "1", "--total", "1", "--jobs", "2")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+    def test_warm_bytecode_compiles_in_place_so_an_interpreter_without_the_prefix_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _write_modules(tmp, {"helper": "X = 1\n"})
+            env = {key: value for key, value in os.environ.items()
+                   if key not in ("PYTHONPYCACHEPREFIX", "PYTHONDONTWRITEBYTECODE", "PYTHONPATH")}
+            # Asked of a child without the prefix: in place on most builds, elsewhere on Apple's.
+            where = "import importlib.util, sys; print(importlib.util.cache_from_source(sys.argv[1]))"
+            cached = Path(subprocess.check_output(
+                [sys.executable, "-c", where, str(Path(tmp).resolve() / "helper.py")],
+                env=env, text=True).strip())
+            shards.warm_bytecode(Path(tmp).resolve())
+            before = cached.stat().st_mtime_ns
+            subprocess.run([sys.executable, "-c", "import helper"], cwd=str(Path(tmp).resolve()),
+                           env=env, check=True)
+            self.assertEqual(cached.stat().st_mtime_ns, before)
+
     def test_jobs_one_keeps_the_single_process_run(self):
         proc, data = self._run({"test_a": self.PASSING}, "--shard", "1", "--total", "1", "--jobs", "1")
         self.assertEqual(proc.returncode, 0, proc.stderr)
