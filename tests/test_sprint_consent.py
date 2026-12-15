@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "lib"))
 
-from devteam_support import make_git_project, rmtree  # noqa: E402
+from devteam_support import make_git_project, requires_bash, rmtree  # noqa: E402
 from devteam import cli, sprint_consent, sprint_orchestration
 from devteam.errors import ConflictError
 import autopilot_guard  # noqa: E402
@@ -368,6 +369,7 @@ class SprintConsentTest(unittest.TestCase):
             "cwd": str(self.root)}
         self.assertIn("sprint_consent", autopilot_guard.always_on("shell", payload, self.root))
 
+    @requires_bash()
     def test_parent_stop_hook_runs_before_the_autopilot_live_run_prefilter(self):
         run_id = "so-20261212-010203-deadbeef"
         grant = self.activated(prepare_intent=False, orchestration_id=run_id)
@@ -396,7 +398,7 @@ class SprintConsentTest(unittest.TestCase):
             max_parallel=3, budget_hours=4, now=now)
         sprint_consent.capture_parent_consent(self.root, self.chosen(manifest), now=now + 1)
         command = ("devteam sprint-run prepare --path {} --scope all --base main --max-parallel 3 "
-                   "--integration-mode ask-before-each-merge").format(self.root)
+                   "--integration-mode ask-before-each-merge").format(shlex.quote(str(self.root)))
         payload = {"hook_event_name": "PreToolUse", "session_id": PARENT, "tool_name": "Bash",
                    "tool_input": {"command": command}, "cwd": str(self.root)}
         self.assertEqual(autopilot_guard.pre_tool(self.root, payload), "")
