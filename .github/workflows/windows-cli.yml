@@ -69,6 +69,7 @@ jobs:
   windows-cli-installer:
     name: Build and smoke-test the Windows CLI installers
     runs-on: windows-latest
+    timeout-minutes: 40
     # ADR-0055: a build whose installers will be attached is the one that signs, and it runs in
     # the environment that holds the production eSigner secrets; every other run uses none.
     environment: ${{ (inputs.attach && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')) && 'esigner-production' || '' }}
@@ -285,25 +286,38 @@ jobs:
   # from one is allowed only on main: a branch cannot rewrite a release's assets.
   macos-cli-payloads:
     name: Package macOS CLI payloads
-    needs: windows-cli-installer
     if: ${{ inputs.attach && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
-    runs-on: macos-latest
+    # The payload is a gzip of plain files, so it needs no macOS runner; the macos-latest
+    # queue is what made this 14-second job wait ten minutes. It no longer needs the
+    # Windows build: tag and version come from the same input that job reads.
+    # Requires GNU tar (--sort=name): a BSD-tar runner would reject the command.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
+    env:
+      INPUT_TAG: ${{ inputs.tag }}
     steps:
+      - name: Resolve the tag and the version
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$INPUT_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Tag '$INPUT_TAG' does not match ^v[0-9]+\.[0-9]+\.[0-9]+$ — refusing to package CLI payloads."
+            exit 1
+          fi
+          echo "TAG=$INPUT_TAG" >> "$GITHUB_ENV"
+          echo "VERSION=${INPUT_TAG#v}" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ needs.windows-cli-installer.outputs.tag }}
+          ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
       - name: Build and validate CLI payloads
-        env:
-          VERSION: ${{ needs.windows-cli-installer.outputs.version }}
         run: |
           set -euo pipefail
           mkdir dist source
           git archive --format=tar HEAD | tar -xf - -C source
           for arch in arm64 x64; do
-            tar -czf "dist/devteam-cli-${VERSION}-darwin-${arch}.tar.gz" -C source scripts skills templates agents
+            tar --sort=name --owner=0 --group=0 --numeric-owner -czf "dist/devteam-cli-${VERSION}-darwin-${arch}.tar.gz" -C source scripts skills templates agents
             python3 -c "import sys,tarfile; t=tarfile.open(sys.argv[1]); m=t.getmembers(); assert any(x.name == 'scripts/install-cli.sh' and x.isfile() for x in m); assert all(x.isfile() or x.isdir() for x in m)" "dist/devteam-cli-${VERSION}-darwin-${arch}.tar.gz"
           done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -317,6 +331,7 @@ jobs:
     name: Sign the CLI update manifest
     environment: esigner-production
     needs: [windows-cli-installer, macos-cli-payloads]
+    timeout-minutes: 10
     if: ${{ inputs.attach && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     permissions:
@@ -386,6 +401,7 @@ jobs:
     name: Publish the CLI release assets
     needs: [sign-update-manifest, windows-cli-installer]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     defaults:
