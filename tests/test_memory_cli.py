@@ -34,7 +34,8 @@ class CliCase(StoreTestCase):
         self.summary = self.mem / "session-summary.md"
         self.user = self.tmp / "user"
         self.user.mkdir()
-        self.env = {"HOME": str(self.user), "CODEX_HOME": str(self.user / ".codex"),
+        # Path.home() reads USERPROFILE on Windows, HOME elsewhere.
+        self.env = {"HOME": str(self.user), "USERPROFILE": str(self.user), "CODEX_HOME": str(self.user / ".codex"),
                     "XDG_DATA_HOME": str(self.user / "share")}
         patcher = mock.patch.dict(os.environ, self.env)
         patcher.start()
