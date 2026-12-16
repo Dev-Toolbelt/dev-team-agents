@@ -46,6 +46,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` — when your pro
 | Design system component (Button, Card, Modal) or critical flow (checkout, onboarding) | `.dev-team-agents/skills/testing/visual-regression/SKILL.md` |
 | Static-site prototype from an approved layout direction (`/devteam:prototype`) | `.dev-team-agents/skills/design/site-prototype/SKILL.md` |
 | App DI container or explicit bootstrap — module/provider system, global state or services, whether a container fits | `.dev-team-agents/skills/architecture/design-patterns/SKILL.md` → Composition Root |
+| `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter | `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` — work on the `BRANCH` the spawn prompt gives; name it from the key per § Conventions only when you run as the main session; never write to the tracker: report the key and the event inputs, the command runs the event |
 | A Jira issue key or board in the request | `.dev-team-agents/skills/integrations/jira/SKILL.md` — create the branch with its naming pattern before writing code |
 | Before executing any test command | `.dev-team-agents/skills/shared/scoped-test-execution/SKILL.md` |
 | Task close | `.dev-team-agents/skills/shared/frontend-done-checklist/SKILL.md`, then the Task Closure Rule in `.dev-team-agents/skills/shared/docs-sync/SKILL.md` |

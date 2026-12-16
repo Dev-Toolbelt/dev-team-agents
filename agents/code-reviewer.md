@@ -56,6 +56,7 @@ Load `.dev-team-agents/skills/shared/project-context/SKILL.md` (spawned with the
 | Output beyond the Review Output Format below | `.dev-team-agents/skills/shared/output-format/SKILL.md` |
 | Reading a large file or sweeping many files | `.dev-team-agents/skills/shared/token-efficiency/SKILL.md` — prefer `grep`/`head` over full reads |
 | Proposing a refactor or structural change | `.dev-team-agents/skills/shared/plan-mode/SKILL.md` — present the scope and wait for approval |
+| `BACKLOG_LOCATION` is set, not `local`, and names a conforming adapter | `.dev-team-agents/skills/shared/tracker-protocol/SKILL.md` — never write to the tracker: report the key and the `review` event inputs, the command runs the event |
 | The PR references a Jira key in its title, body or branch, or the user names one | `.dev-team-agents/skills/integrations/jira/SKILL.md` — after the review, offer a comment on the issue with the outcome (APPROVED / CHANGES REQUESTED) and the findings to fix before merge |
 | The review surfaces a pattern or anti-pattern the team explicitly agrees to adopt (not every finding) | `.dev-team-agents/skills/shared/docs-sync/SKILL.md` — patch `docs/development/code-standards.md` |
 
