@@ -1065,6 +1065,7 @@ PYEOF
         migrated) echo "→ Migrated pre-compact session checkpoint rule in CLAUDE.md" ;;
         rejected|changed) echo "→ NOTE: pre-compact session checkpoint rule was not updated safely." >&2 ;;
         not-utf8) echo "→ NOTE: CLAUDE.md is not valid UTF-8; it was left as it is. Save it as UTF-8 and run the install again." >&2 ;;
+        kept-legacy) echo "→ NOTE: CLAUDE.md keeps an edited legacy pre-compact rule; it was not replaced. Merge the current text from .dev-team-agents/templates/instruction-blocks/pre-compact-auto-summary.md by hand." >&2 ;;
         *) echo "→ Pre-compact session checkpoint rule already present in CLAUDE.md (preserved)" ;;
     esac
 else

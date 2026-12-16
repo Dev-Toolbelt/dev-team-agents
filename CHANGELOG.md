@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The legacy compact-rule migration no longer deletes your text.** A compact rule that differs from
+  what a release shipped is now left as it is: text you added around it, edits inside it, or a quoted
+  copy of its heading lower in the file are kept. Only a block that reads exactly as a release wrote it
+  is replaced by the current rule. A project whose legacy block was edited keeps the old pre-compact
+  rule until the current text from `templates/instruction-blocks/pre-compact-auto-summary.md` is merged
+  by hand; bind and the installers now say so (`kept-legacy`).
+
 ---
 
 ## [2.57.0] - 2026-12-15

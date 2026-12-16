@@ -222,6 +222,55 @@ SUPERSEDED_BLOCKS = (
 )
 
 
+#: ``(line count, sha256)`` of each text of the compact rule an earlier release wrote, marker line through
+#: the ``LEGACY_COMPACT_END`` line: the ``scripts/install.sh`` heredoc (``.dev-team-agents/user-data`` and
+#: ``.claude/user-data`` paths) and the template before the checkpoint rule (``memory-dir`` path).
+LEGACY_COMPACT_BLOCKS = (
+    (21, "f97a12dda496e462bf05e9614275858b3447c503f35a980e1717b2a3145fb8dc"),
+    (21, "a17188bf7b8f0345e18799e46430a7a6a0acd0c5991af347aadf199c8d37f7d8"),
+    (21, "9084a18a1a7e6ae828ddc2a83d45bcf661a080300de5323c35f70237db3de0f0"),
+)
+
+
+def digest_lines(lines):
+    """The sha256 of ``lines`` (no line endings) joined by LF, as ``SUPERSEDED_BLOCKS`` and
+    ``LEGACY_COMPACT_BLOCKS`` record it."""
+    return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()
+
+
+def _legacy_compact_span(text, marker):
+    """``(start, end)`` offsets of the legacy compact rule in ``text``, or ``None``.
+
+    The rule is a whole-line marker outside a code fence, the legacy heading on the next line, and
+    everything through the ``LEGACY_COMPACT_END`` line, and only when those lines read exactly as a
+    release shipped them (line endings aside). Any other marker line is skipped and scanning goes on;
+    text that matches no shipped digest is the project's and is not a match.
+    """
+    lines = re.findall(r"[^\n]*\n|[^\n]+", text)
+    offsets = [0]
+    for line in lines:
+        offsets.append(offsets[-1] + len(line))
+    for index, (line, code) in enumerate(zip(lines, pi.code_flags(lines))):
+        if code or pi.line_text(line) != marker:
+            continue
+        for count, digest in LEGACY_COMPACT_BLOCKS:
+            span = [pi.line_text(x) for x in lines[index:index + count]]
+            if (len(span) == count and span[1] == LEGACY_COMPACT_HEADING and span[-1] == LEGACY_COMPACT_END
+                    and digest_lines(span) == digest):
+                return offsets[index], offsets[index + count - 1] + len(span[-1])
+    return None
+
+
+def _has_legacy_heading(text, marker):
+    """Whether a whole-line marker outside a code fence is followed at once by the legacy heading."""
+    lines = re.findall(r"[^\n]*\n|[^\n]+", text)
+    return any(
+        not code and pi.line_text(line) == marker and index + 1 < len(lines)
+        and pi.line_text(lines[index + 1]) == LEGACY_COMPACT_HEADING
+        for index, (line, code) in enumerate(zip(lines, pi.code_flags(lines)))
+    )
+
+
 def _upgrade_unedited(text, templates):
     """``text`` with each rule block that still reads exactly as an earlier release shipped it replaced
     by the current template. A block the project edited matches no digest and is left as it is."""
@@ -232,7 +281,7 @@ def _upgrade_unedited(text, templates):
             continue
         for start, code in enumerate(pi.code_flags(lines)):
             old = [pi.line_text(x) for x in lines[start:start + count]]
-            if code or hashlib.sha256("\n".join(old).encode("utf-8")).hexdigest() != digest:
+            if code or digest_lines(old) != digest:
                 continue
             newline = lines[start][len(old[0]):] or "\n"
             new = [x + newline for x in template.read_text(encoding="utf-8").strip("\n").splitlines()]
@@ -245,7 +294,11 @@ def _upgrade_unedited(text, templates):
 
 
 def sync_compact_rule(project_root, path, template_path):
-    """Install the canonical compact rule, replacing only unedited shipped blocks."""
+    """Install the canonical compact rule, replacing only unedited shipped blocks.
+
+    Returns ``kept-legacy`` for an edited legacy block left as it is, ``preserved`` for a current or
+    overridden one.
+    """
     path = Path(path)
     template = Path(template_path).read_text(encoding="utf-8").rstrip("\n")
     marker = block_marker(COMPACT_RULE)
@@ -261,16 +314,14 @@ def sync_compact_rule(project_root, path, template_path):
     if marker not in text:
         updated, result = pi.append_block(text, template, pi.line_ending(text)), "inserted"
     else:
-        start = text.find(marker)
-        heading = text.find(LEGACY_COMPACT_HEADING, start)
-        end = text.find(LEGACY_COMPACT_END, heading) if heading >= 0 else -1
-        if heading < 0 or end < 0:
+        span = _legacy_compact_span(text, marker)
+        if span is None:
             updated = _upgrade_unedited(text, Path(template_path).parent)
             if updated == text:
-                return "preserved"
+                return "kept-legacy" if _has_legacy_heading(text, marker) else "preserved"
             result = "migrated"
         else:
-            end += len(LEGACY_COMPACT_END)
+            start, end = span
             newline = pi.ending_of(text[start:text.find("\n", start) + 1]) or pi.line_ending(text)
             rest = text[end:] or newline
             updated, result = text[:start] + newline.join(template.split("\n")) + rest, "migrated"

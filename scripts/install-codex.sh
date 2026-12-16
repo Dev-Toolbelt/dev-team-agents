@@ -310,6 +310,8 @@ from devteam.instruction_setup import sync_compact_rule
 result = sync_compact_rule(*sys.argv[1:])
 if result == "not-utf8":
     sys.stderr.write("  + skipped AGENTS.md: it is not valid UTF-8; left as it is. Save it as UTF-8 and run the install again\n")
+elif result == "kept-legacy":
+    sys.stderr.write("  + AGENTS.md keeps an edited legacy pre-compact rule; it was not replaced. Merge the current text from .dev-team-agents/templates/instruction-blocks/pre-compact-auto-summary.md by hand\n")
 else:
     print(result)
 PYEOF

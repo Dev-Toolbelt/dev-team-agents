@@ -15,6 +15,7 @@ from unittest import mock
 
 import test_instruction_files_not_utf8 as sections
 from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
+from legacy_compact_fixtures import VARIANTS
 
 from devteam import bind, instruction_setup as setup, plugin_instructions as pi, plugins, providers, shells, versions
 
@@ -120,8 +121,7 @@ class CompactRuleTest(_ProjectTest):
             for tail in (newline + newline + newline + "## After" + newline + "theirs", newline, ""):
                 for head in ("# Before" + newline + "an lf line\n" + "one" + newline + "two" + newline, ""):
                     with self.subTest(newline=newline, tail=tail, head=head):
-                        legacy = newline.join([setup.block_marker(setup.COMPACT_RULE), setup.LEGACY_COMPACT_HEADING,
-                                               "old text", setup.LEGACY_COMPACT_END])
+                        legacy = newline.join(VARIANTS["install-dev-team-agents-path"])
                         path = self.root / "CLAUDE.md"
                         path.write_bytes((head + legacy + tail).encode("utf-8"))
                         self.assertEqual(setup.sync_compact_rule(self.root, path, TEMPLATE), "migrated")

@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
+from legacy_compact_fixtures import VARIANTS
 
 from devteam import bind, instruction_setup, plugin_instructions, plugins, providers, shells, versions
 
@@ -195,6 +196,15 @@ def _between(script, start, end):
     return text[begin:text.index(end, begin)]
 
 
+def _edited_legacy_rule():
+    lines = list(VARIANTS["install-dev-team-agents-path"])
+    lines[4] = lines[4] + " (mine)"
+    return ("\n".join(lines) + "\n").encode("utf-8")
+
+
+KEPT_LEGACY = "keeps an edited legacy pre-compact rule"
+
+
 class _InstallerSection(unittest.TestCase):
     """Runs one section of a shipped installer, cut from the file itself, against a temporary project."""
 
@@ -261,6 +271,15 @@ class InstallShInstructionFileTest(_InstallerSection):
         self.run_section()
         self.assertEqual(self.claude_md.read_bytes(), LATIN1)
 
+    def test_an_edited_legacy_rule_is_reported_and_left_alone(self):
+        data = _edited_legacy_rule()
+        self.claude_md.write_bytes(data)
+        output = self.run_section()
+        self.assertIn(KEPT_LEGACY, output)
+        self.assertNotIn("already present", output)
+        self.assertTrue(self.claude_md.read_bytes().startswith(data))
+        self.assertEqual(self.claude_md.read_bytes().count(b"<!-- dev-team-agents: pre-compact-auto-summary -->"), 1)
+
     def test_a_result_inherited_from_the_environment_decides_nothing(self):
         self.claude_md.write_bytes(b"# Mine\n")
         self.run_section(self.without_template, _DTA_COMPACT_RESULT="not-utf8")
@@ -310,6 +329,15 @@ class CodexInstallerInstructionFileTest(_InstallerSection):
         super().setUp()
         self.agents_md = self.root / "AGENTS.md"
 
+    def test_an_edited_legacy_rule_is_reported_and_left_alone(self):
+        data = _edited_legacy_rule()
+        self.agents_md.write_bytes(data)
+        output = self.run_section()
+        self.assertIn(KEPT_LEGACY, output)
+        self.assertNotIn("preserved", output)
+        self.assertTrue(self.agents_md.read_bytes().startswith(data))
+        self.assertEqual(self.agents_md.read_bytes().count(b"<!-- dev-team-agents: pre-compact-auto-summary -->"), 1)
+
     def test_a_latin1_file_is_reported_in_words(self):
         self.agents_md.write_bytes(LATIN1)
         output = self.run_section()
@@ -325,6 +353,35 @@ class CodexInstallerInstructionFileTest(_InstallerSection):
         output = self.run_section()
         self.assertIn("could not be read and checked for UTF-8", output)
         self.assertNotIn(NOT_UTF8, output)
+
+
+@requires_bash()
+class OpencodeInstallerInstructionFileTest(_InstallerSection):
+    """The AGENTS.md compact-rule section of install-opencode.sh."""
+
+    preamble = "set -euo pipefail\nPROJECT_ROOT=$1\nSOURCE_DIR=$2\nDRY_RUN=0\n"
+    section = (
+        "install-opencode.sh",
+        "if [[ $DRY_RUN -eq 0 ]]; then\n  PYTHONPATH=",
+        'if [[ $DRY_RUN -eq 0 && -z "$OWNED_FILE" ]]; then\n  po_record_ledger',
+    )
+
+    def test_a_latin1_file_is_reported_in_words(self):
+        agents_md = self.root / "AGENTS.md"
+        agents_md.write_bytes(LATIN1)
+        output = self.run_section()
+        self.assertEqual(agents_md.read_bytes(), LATIN1)
+        self.assertIn(NOT_UTF8, output)
+        self.assertNotIn("not-utf8", output)
+
+    def test_an_edited_legacy_rule_is_reported_and_left_alone(self):
+        data = _edited_legacy_rule()
+        agents_md = self.root / "AGENTS.md"
+        agents_md.write_bytes(data)
+        output = self.run_section()
+        self.assertIn(KEPT_LEGACY, output)
+        self.assertNotIn("preserved", output)
+        self.assertEqual(agents_md.read_bytes(), data)
 
 
 if __name__ == "__main__":

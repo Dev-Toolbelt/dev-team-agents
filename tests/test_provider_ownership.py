@@ -13,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from devteam_support import REPO_ROOT, StoreTestCase, requires_bash
+from legacy_compact_fixtures import VARIANTS
 
 from devteam import bind, lock, migrate, paths, permissions, project, providers, registry, versions, workflow
 from devteam.errors import ConflictError, UsageError
@@ -169,12 +170,7 @@ class ProviderOwnershipTest(StoreTestCase):
         template = (REPO_ROOT / "templates" / "instruction-blocks" /
                     "pre-compact-auto-summary.md").read_text(encoding="utf-8").strip()
         marker = "<!-- dev-team-agents: pre-compact-auto-summary -->"
-        legacy = (
-            marker + "\n# Pre-compact Hook — Auto Session Summary\n"
-            "When `/compact` is blocked by the `pre-compact.sh` hook with the message "
-            "\"SESSION SUMMARY REQUIRED (pre-compact)\", do the following **automatically, without asking the user**:\n\n"
-            "Do not ask for confirmation. Do not wait for user input. Write and notify immediately.\n"
-        )
+        legacy = "\n".join(VARIANTS["install-dev-team-agents-path"]) + "\n"
         for provider in self._providers():
             with self.subTest(provider=provider):
                 root = self.new_project("compact-rule-" + provider)

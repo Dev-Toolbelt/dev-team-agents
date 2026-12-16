@@ -87,6 +87,17 @@ that template to each bound provider's loaded instruction file, including `AGENT
 opencode. The commit rule remains Claude-only. The same-file/symlink case still writes each marker
 once.
 
+## Amendment 2026-12-16: an edited compact block is kept, not rewritten
+
+Bind (`ensure_compact_rules`) and the three installers upgrade an existing compact block only when it
+digest-matches a text a release shipped (`LEGACY_COMPACT_BLOCKS` for the legacy rule, `SUPERSEDED_BLOCKS` for the
+earlier checkpoint rule and the commit rule). Any other block is kept as it is. When it is an edited copy of the
+legacy rule, `sync_compact_rule` returns `kept-legacy`, bind lists the file under `skipped` with that reason and
+each installer says so; the project stays on the old rule until its owner merges the current template by hand.
+`preserved` keeps meaning a current or overridden block with nothing to do. Strict digest matching was chosen over
+structural matching (heading and end line) because the structural rule overwrote user edits, which is the
+unedited-only rule of ADR-0065 applied to rule blocks.
+
 ## Alternatives Considered
 
 | Alternative | Why rejected |
