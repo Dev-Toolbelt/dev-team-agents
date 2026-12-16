@@ -265,6 +265,8 @@ In the desktop app, open **Project → Integrations → GitHub**, then choose **
 
 The desktop app also has a **Credentials** tab on each project screen for creating and editing `.dev-team-agents/credentials.local.json` as a free-form tree, with per-field secrets, a per-group production flag, search, group duplication and drag-and-drop ordering — or use `devteam cred local init`, `show`, and `patch` from the CLI. A secret entered there is stored in the machine's secret store (Keychain, DPAPI) and the file keeps only a reference; `devteam cred local secure --apply` moves existing plaintext secrets out of the file.
 
+**Backlog trackers** (sprints, epics and tasks in GitHub Issues, and the protocol for other tools): [docs/tracker-protocol.md](docs/tracker-protocol.md).
+
 ---
 
 ## Getting Started
