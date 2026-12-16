@@ -44,7 +44,7 @@ stage run by a sub-agent returns its gate as an Open Decision, relayed per
 | 0 Raw inputs | `source` → `docs/source/YYYY-MM-DD-<topic>.md` (shape in Stages 0 and 1 below) | — | `product-analyst` | Saved, dated, its open questions listed inside — mechanical, no approval |
 | 1 Product | `prd` → `docs/prd.md` (rules `PRD-<section>-R<n>`, each citing its source; `## Assumptions` of `[A<n>]`) · `glossary` → `docs/glossary.md` · `nfr` → `docs/nfr.md` (`provisional` / `approved`) | `.dev-team-agents/templates/prd-template.md` · `.dev-team-agents/templates/glossary-template.md` · `.dev-team-agents/templates/nfr-template.md` | `product-analyst` | The user answers the question round and approves the drafts; the answers are saved as a new source file, no open question affects scope, the documents are set `approved` |
 | 2a Technical | `trd` → `docs/trd.md` (index only) · `architecture` · `tech-stack` · `data-model` → `docs/data-model.md` · `api-contracts` · `code-standards` · `threat-model` → `docs/security/threat-model.md` · `adr` → `docs/adr/ADR-NNNN-*.md` | `.dev-team-agents/templates/trd-template.md` · `.dev-team-agents/templates/data-model-template.md` · `.dev-team-agents/templates/threat-model-template.md` · `.dev-team-agents/templates/adr-template.md` | `software-architect`; `database-specialist` reviews the schema; `security-specialist` provides findings (read-only) and the architect — or `technical-writer` on delegation — writes the threat model | ADRs accepted, schema reviewed, threat model drafted, security sign-off |
-| 2b Design | `design-tokens` → `docs/design/tokens.json` (W3C Design Tokens) · `design-system` → `docs/design/design-system.md` · `design-prototypes` → `docs/design/prototypes/<feature>/<YYYY-MM-DD>/` · `design-screens` → `docs/design/screens/<feature>/<screen>--<state>.png` | — | `ui-ux-designer` | Tokens approved, no unconfirmed value; every feature screen has every state (loading, empty, error, forbidden, plus feature-specific) reachable via `?state=`; the user approves the PNGs |
+| 2b Design | `design-tokens` → `docs/design/tokens.json` (W3C Design Tokens) · `design-system` → `docs/design/design-system.md` · `design-prototypes` → `docs/design/prototypes/<feature>/<YYYY-MM-DD>/` · `design-screens` → `docs/design/screens/<feature>/<screen>--<state>.png` · `design-map` → `docs/design/screen-map.md` | `.dev-team-agents/templates/screen-map-template.md` (`design-map`) | `ui-ux-designer` | Tokens approved, no unconfirmed value; every feature screen has every state (loading, empty, error, forbidden, plus feature-specific) reachable via `?screen=<screen>&state=<state>`; the screen map lists every screen and has no open gap the user has not accepted; the user approves the PNGs |
 | 3 Reconciliation | Fixes to the 2a and 2b owner docs | checklist in the `process` doc | `software-architect` + `ui-ux-designer` | § Reconciliation holds |
 | 4 Feature | `specs` → `docs/specs/<feature>.md` and `<feature>-contract.md` · `design-flows` → `docs/design/flows/<feature>.md` · `evals` → `docs/ai/evals.md` (only when the product uses LLMs) · `testing` → `docs/testing.md` | `.dev-team-agents/templates/spec-template.md` · `.dev-team-agents/templates/contract-template.md` · `.dev-team-agents/templates/design-flow-template.md` · `.dev-team-agents/templates/evals-template.md` | `product-analyst` (spec) · `software-architect` (contract, evals, testing) · `ui-ux-designer` (flow) | Every document is complete for the feature; the contract has zero open points |
 | 5 Plan | `backlog-index` → `docs/backlog.md` (global DoD, DoR, one row per sprint) · `overview` → `docs/backlog/overview-<scope-slug>.md` (deliveries + links only) · `sprints` → `docs/backlog/sprints/<scope-slug>-sprint-<n>.md` (DoD by link + sprint additions) | `.dev-team-agents/skills/shared/backlog-template/SKILL.md` | `product-analyst` | Every scenario ID covered by at least one task; every task passes § Definition of Ready; the dependency graph is acyclic (`devteam backlog lint`) |
@@ -91,7 +91,9 @@ Every downstream ID cites the upstream one it serves. A link that cannot be foll
 | Non-functional requirement | `NFR-<nn>` | `nfr` | PRD rule or source |
 | Scenario | `<feature>#S<n>` | `specs` | PRD rule IDs, NFR IDs |
 | Contract section | `<feature>-contract.md` § `<heading>` | `specs` | scenario IDs; `data-model` and `api-contracts` entries by ID |
-| Task | `TASK-NNN` | `sprints` | spec, contract, flow, ADR, `**Covers**:` scenario IDs |
+| Screen | `<feature>/<screen>` (state `<feature>/<screen>--<state>`) | `design-flows` (`**Screen ID:**`), `design-map` § Screen Inventory | scenario IDs (`**Covers:**`) |
+| Design gap | `G<n>` | `design-map` § Gaps | the screen IDs it affects |
+| Task | `TASK-NNN` | `sprints` | spec, contract, flow, ADR, `**Covers**:` scenario IDs, `**Screens**:` screen IDs |
 | Test | `[spec:<feature>#S<n>]` | the test file | scenario ID — spec-gate § Traceability |
 
 IDs are stable: never renumbered, never reused; a retired ID stays retired. PRD, NFR and glossary ID
@@ -132,9 +134,33 @@ amendment never changes a doc's status; the gate that accepted the doc re-approv
 |---|---|
 | Visual reference only | A prototype is never production code. Implementation is rewritten with the project's real components and tokens |
 | Tokens win | `design-tokens` is canonical. A value outside it means the token is updated (with user approval) or the prototype is wrong |
-| Import check | On import, the importing agent diffs the prototype against the tokens and lists: values with no token, missing states, fields not in `api-contracts`, actions with no permission |
+| Import check | On import, the importing agent diffs the prototype against the tokens and lists: values with no token, missing states, fields not in `api-contracts`, actions with no permission; scripts in the export use paths relative to the project, never absolute machine paths |
 | Fidelity | Built screens follow the approved PNGs under the fidelity rule of `/devteam:relayout` (§ 1): references define *what*, the design system defines *how* |
 | Tool choice | Out of scope — any tool whose export can be saved to the prototypes folder |
+
+## Canonical Version
+
+One prototype version per feature, named in one place.
+
+| Item | Rule |
+|---|---|
+| Pin | The flow frontmatter `prototype: <feature>/<YYYY-MM-DD>` is the only place a version is named. Every other doc links the flow, never a dated prototype path |
+| Bump | Import a new dated folder, change the pin, set every state row of that flow to `draft`, add an amendment entry — one edit. Recapture the PNGs from the pinned version; the user re-approves them |
+| Slugs | `<feature>` = spec filename = flow filename = prototype folder = screens folder. Screen and state slugs are kebab-case. The prototype takes `?screen=<screen>&state=<state>`. A PNG name may end in `@<breakpoint>`, naming a breakpoint token (convention only) |
+| Drift | `spec-lint` warns `[DESIGN-DRIFT]` on a dated prototype path outside the flow pin |
+
+## Design Consumption
+
+The single rule for any agent implementing or checking a gated frontend task.
+
+| Need | Source | Rule |
+|---|---|---|
+| What to build | `devteam design slice TASK-NNN` | Run it first; read only the flow sections it names, never a whole flow file |
+| Structure, copy, interaction | The HTML prototype at the pinned version, `?screen=<screen>&state=<state>` | Never another dated folder; reference only, never code (§ Design-tool Rule) |
+| Visual authority | The approved PNGs the slice lists | Open only the states the task touches, at the fidelity or QA comparison — not while scaffolding |
+| A design gap or a missing state | `design-map` § Gaps | Do not work around it; flag it to `ui-ux-designer` (§ Owner Rule) |
+
+Until `devteam design slice` is available in the installed version, read the task's `**Screens**:` and the matching `## Screen:` sections of the flow by Screen ID.
 
 ## Reconciliation
 
@@ -161,8 +187,10 @@ layout; the rest are checked by `product-analyst` at stage 5.
 | Every task | No open question in `source` affects the task — open until a later source file answers it (§ Stages → Stages 0 and 1) |
 | Every task | The ADRs it needs are `Accepted` |
 | Every task | The fixtures it needs exist |
-| Frontend task | Its `design-flows` file exists and every state PNG it lists is `approved` |
+| Frontend task | It lists `**Screens**:`; its `design-flows` file exists and pins an existing prototype folder; every state of those screens is `approved`; no open `G<n>` in `design-map` touches them |
 | AI task | Its `evals` section exists with cases and thresholds |
+
+**Accepting an open gap.** The user accepting a gap (stage 2b exit gate) is recorded as a dated line in the screen map's `### Amendment Log` citing the gap `G<n>` and who accepted it. That line lets stage 2b close; the gap stays `open`, so it still blocks every task listing a screen it touches (the Frontend task row) until the gap is closed.
 
 ## Definition of Done Additions
 
@@ -181,7 +209,7 @@ Default, overridable per project in its `process` doc:
 
 | Item | When |
 |---|---|
-| Design system and navigation | Approved before stage 5 |
+| Design system and the `design-map` screen map | Approved before stage 5 |
 | Per-feature prototypes and state PNGs | One sprint ahead of the sprint that implements them — enforced by the frontend row of § Definition of Ready |
 
 ## Migration

@@ -122,7 +122,8 @@ Every coding agent (`backend-developer`, `frontend-developer`, `mobile-developer
   writing code, check the task against doc-flow § Definition of Ready — `bash
   .dev-team-agents/scripts/spec-lint.sh` reports a failing task as `[NOT-READY]`. A Not Ready task is
   refused: write no code, name the unmet items, and hand it back to the owner of each (doc-flow §
-  Owner Rule). The `development` layout has no Ready check.
+  Owner Rule). The `development` layout has no Ready check. A frontend task reads its design
+  artifacts per `.dev-team-agents/skills/shared/doc-flow/SKILL.md` § Design Consumption.
 
 <HARD-GATE>
 A feature is never marked implemented or `done` while an open assumption remains. Every assumption
@@ -225,6 +226,8 @@ considered complete, `qa-specialist` verifies:
    scenario with no token is reported as uncovered, not silently passed.
 2. Every `Amendment Log` entry carries a reason — no blank or placeholder entries.
 
+In the `gated` layout, the visual comparison of a frontend task follows doc-flow § Design Consumption.
+
 Report a mismatch as `[SPEC-DRIFT]` in the QA Report and treat it as a `[BLOCKER]` — deploy is
 blocked until the spec is corrected, not until the QA report is edited to match the code.
 
@@ -241,7 +244,7 @@ recurring silently in the next feature.
 
 Each `TASK-NNN` in a sprint file (`backlog-template` skill) carries a `**Spec**:` field pointing at
 `docs/specs/<feature>.md` (and `<feature>-contract.md` when it exists) and a `**Covers**:` field
-listing the scenario IDs it delivers — in the `gated` layout also `**Flow**:` and `**ADRs**:`
+listing the scenario IDs it delivers — in the `gated` layout also `**Flow**:`, `**Screens**:` and `**ADRs**:`
 (`backlog-template` § Gated Layout). The task does not restate the criteria — the spec is their
 only home. Task ordering across waves respects `depends_on` from the linked specs, not just
 file-level collisions.
@@ -259,6 +262,7 @@ and on demand. It is a no-op when `docs/specs/` does not exist.
 | An Amendment Log line with an empty or placeholder reason | |
 | A task's `**Spec**:` path missing, or a `**Covers**:` ID absent from that spec | |
 | A `<feature>-contract.md` with no `<feature>.md` beside it | |
-| | Gated layout: a task failing doc-flow § Definition of Ready (`[NOT-READY]`) — an open contract point, a missing link, an `ai: true` spec without evals. Not a Stop blocker, because planning has gaps by design; § Scope Lock refuses the task before any code |
+| | Gated layout: a task failing doc-flow § Definition of Ready (`[NOT-READY]`) — an open contract point, a missing link, an `ai: true` spec without evals, a frontend task without `**Screens**:`, a screen ID not in its flow, a flow with no `prototype:` pin or a pin whose folder does not exist, an open `G<n>` gap on a listed screen. Not a Stop blocker, because planning has gaps by design; § Scope Lock refuses the task before any code |
+| | Gated layout, design trace (doc-flow § Design Consumption, § Canonical Version): an approved spec touching frontend with no flow; `[DESIGN-DRIFT]` — a dated prototype path named outside its flow's pin; a prototype or screens folder with no matching spec |
 
 Fix what it reports in the spec or the task — never by deleting the scenario or the log line.

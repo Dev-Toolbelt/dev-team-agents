@@ -1,5 +1,6 @@
 ---
 spec: [feature].md # the business spec this flow serves
+prototype: [feature]/[YYYY-MM-DD] # the single canonical prototype version; bumping it resets every state below to draft (doc-flow § Canonical Version)
 ---
 
 <!--
@@ -10,14 +11,19 @@ Written by ui-ux-designer at the `design-flows` doc (docs/design/flows/<feature>
 layout), stage 4 of .dev-team-agents/skills/shared/doc-flow/SKILL.md. Visual values are token names from
 docs/design/tokens.json, never raw values. Every state PNG listed must be `approved` before a
 frontend task on this feature is ready.
+The frontmatter `prototype:` is the only place a prototype version is named; no other document
+states one, they link this flow (doc-flow § Canonical Version, § Design Consumption).
+Slugs: the feature slug is the spec filename = flow filename = prototype folder = screens folder
+name; screen and state slugs are kebab-case.
 -->
 
 # Flow — [Feature Name]
 
 ## Screen: [Screen Name]
 
+**Screen ID:** `[feature]/[screen]`
 **Route:** `[/path/:param]`
-**Prototype:** `docs/design/prototypes/[feature]/[YYYY-MM-DD]/[file]`
+**Prototype:** `docs/design/prototypes/<pin>/[file]?screen=[screen]&state=[state]` (`<pin>` is the frontmatter `prototype:` value)
 **Covers:** [feature]#S1, [feature]#S2
 
 ### States
@@ -29,12 +35,12 @@ frontend task on this feature is ready.
 | forbidden | [trigger] | `docs/design/screens/[feature]/[screen]--forbidden.png` | draft |
 | [feature-specific] | [trigger] | `docs/design/screens/[feature]/[screen]--[state].png` | draft |
 
-[Status is `draft` or `approved` (the user approved the PNG). Every state is reachable via `?state=<state>`.]
+[Status is `draft` or `approved` (the user approved the PNG). Every state is reachable via `?screen=<screen>&state=<state>`. PNGs are named `[screen]--[state].png`, optionally `[screen]--[state]@[breakpoint].png` where `[breakpoint]` is a breakpoint token name.]
 
 ### Elements
-| Element | Permission | Action → API | Success | Error key → copy |
-|---|---|---|---|---|
-| [button / field / link] | [permission, or "public"] | [`METHOD /path` from api-contracts, or "none"] | [what the user sees next] | [`error.key` → "[user-facing copy]"] |
+| Element | Component | Permission | Action → API | Success | Error key → copy |
+|---|---|---|---|---|---|
+| [button / field / link] | [design-system component inventory entry] | [permission, or "public"] | [`METHOD /path` from api-contracts, or "none"] | [what the user sees next] | [`error.key` → "[user-facing copy]"] |
 
 ### Navigation
 | From | Event | To |

@@ -21,7 +21,7 @@ from . import auth, bind as bind_module
 from . import auth_gate as gate
 from . import detect
 from . import machine as machine_module
-from . import qa_auth, backlog, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
+from . import qa_auth, backlog, design as design_module, graph, catalog, check as check_module, compat, creds, credentials_local, doctor, docker as docker_module, git_read as git_module, git_cleanup as git_cleanup_module, global_plugins, global_skills, integrations, migrate, notifications, paths, plugin_instructions, plugin_mcp, permissions, plugins, prefs, project, providers, registry, repairs, run_history, store, tasks, tools, trace, insights, mining, update, upgrade, versions, workflow, autopilot
 from . import memory as memory_module
 from . import secrets as secrets_module
 from . import sprint_orchestration, sprint_consent
@@ -1253,6 +1253,11 @@ def cmd_backlog_lint(args, emitter):
     problems = [f for f in findings if f["level"] == "ERROR"]
     lines = ["{} {} {}: {}".format(f["level"], f["sprint"], f["task"], f["message"]) for f in findings]
     return {"findings": findings, "problems": problems}, "\n".join(lines) or "backlog: no findings"
+
+
+def cmd_design_slice(args, emitter):
+    result = design_module.slice_task(project.resolve_root(args.path), args.task)
+    return result, design_module.slice_text(result)
 
 
 def cmd_backlog_claim(args, emitter):
@@ -3424,6 +3429,13 @@ def build_parser():
     sprint_path(sr_wait); sr_wait.add_argument("run"); sr_wait.set_defaults(func=cmd_sprint_run_wait)
     sr_finish = sprint_leaf("finish", help="mark a settled orchestration finished")
     sprint_path(sr_finish); sr_finish.add_argument("run"); sr_finish.set_defaults(func=cmd_sprint_run_finish)
+    design_parser = leaf(
+        sub, "design", help="gated design artifacts: a task's screens, states, prototype URLs and gaps"
+    ).add_subparsers(dest="design_cmd")
+    design_slice = leaf(design_parser, "slice", help="the design slice of one sprint task, derived on demand (read-only)")
+    design_slice.add_argument("task", metavar="TASK-NNN", help="the task id, as the sprint file names it")
+    design_slice.add_argument("--path", help="the project or worktree (default: the current directory)")
+    design_slice.set_defaults(func=cmd_design_slice)
     insights_parser = leaf(
         sub, "insights", help="optimization loop: metrics and suggestions from execution traces (never applied)"
     ).add_subparsers(dest="insights_cmd")
