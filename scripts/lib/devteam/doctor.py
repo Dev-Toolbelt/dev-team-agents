@@ -373,6 +373,12 @@ def check_machine():
         _, _, history = paths.read_machine_record(paths.machine_id_file())
         earlier = {str(entry.get("id")) for entry in history}
         subtrees = [machine_module.describe_subtree(name, earlier) for name in other]
+        recover = "run `devteam machine adopt <id>` to use it again"
+        if any(info["projects"] for info in subtrees):
+            recover += (
+                ", or `devteam machine merge <id>` to preview copying its projects into this "
+                "machine's set (--apply copies them)"
+            )
         item = _finding(
             WARN,
             "machine",
@@ -382,7 +388,7 @@ def check_machine():
                 "; ".join(machine_module.subtree_summary(info) for info in subtrees),
             ),
             "Nothing reads them. If one holds this machine's projects or signed-in session "
-            "(an earlier identity), run `devteam machine adopt <id>` to use it again; "
+            "(an earlier identity), " + recover + "; "
             "nothing is deleted or moved. If this store is shared between machines or was "
             "restored from another one, expect each machine to keep its own set.",
         )

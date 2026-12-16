@@ -254,6 +254,8 @@ class IncompatibleDeclarationRefusesEveryMutatingCommandTest(ClientGateTestCase)
         return {
             ("store", "install"): ("--from", str(self.source)),
             ("store", "use"): ("3.0.0",),
+            # No such subtree: a gate that let it through fails the lookup before any write.
+            ("machine", "merge"): ("99999999-9999-4999-8999-999999999999",),
             ("prefs", "set"): ("language", "en"),
             ("prefs", "unset"): ("language",),
             ("tasks", "mark"): ("--state", "idle"),

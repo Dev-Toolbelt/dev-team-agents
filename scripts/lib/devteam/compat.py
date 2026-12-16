@@ -462,6 +462,8 @@ MUTATING = {
     "data/insights-decisions.json (ADR-0042)",
     ("tasks", "trace-record"): "writes a session's execution trace beside its task record "
     "in the machine-local state directory (hook-only, ADR-0041)",
+    ("machine", "merge"): "copies registry entries and machine-local project folders from another machine "
+    "subtree with --apply; one leaf, classified by what it can do",
     ("upgrade",): "relocates this project's memory into the store",
     ("export",): "creates an archive — durable state outside the store, and a restorable "
     "copy of shapes the declaring client just said it cannot read, which `import` on the "

@@ -211,6 +211,11 @@ def cmd_machine_adopt(args, emitter):
     return payload, machine_module.human(payload)
 
 
+def cmd_machine_merge(args, emitter):
+    payload = machine_module.merge(args.machine_id, apply=args.apply)
+    return payload, machine_module.merge_human(payload)
+
+
 def cmd_store_list(args, emitter):
     installed = versions.installed()
     active = versions.current()
@@ -2918,6 +2923,14 @@ def build_parser():
     )
     adopt_parser.add_argument("machine_id", metavar="id", help="a folder name under data/machines/")
     adopt_parser.set_defaults(func=cmd_machine_adopt)
+    merge_parser = leaf(
+        machine_group,
+        "merge",
+        help="copy the projects another machine record set has and this one lacks (dry run without --apply)",
+    )
+    merge_parser.add_argument("machine_id", metavar="id", help="a folder name under data/machines/")
+    merge_parser.add_argument("--apply", action="store_true", help="copy; without it only the plan is printed")
+    merge_parser.set_defaults(func=cmd_machine_merge)
 
     store = leaf(sub, "store", help="manage the versioned core").add_subparsers(dest="store_cmd")
     leaf(store, "list", help="list installed versions").set_defaults(func=cmd_store_list)
