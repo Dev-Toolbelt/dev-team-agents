@@ -46,6 +46,7 @@ import re
 import subprocess
 import sys
 
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from design_flows import (  # noqa: F401 — the readers moved to design_flows.py; re-exported for callers
     CONTROL_RE, contained, contained_dir, inside, layout_dir, open_points, read, regular, repo_file, safe,
     read_screen_map, screen_png, split_frontmatter, state_rows, strip_comments,
