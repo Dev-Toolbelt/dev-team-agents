@@ -1,6 +1,7 @@
 ---
 name: gotrue
 description: GoTrue auth — user management, JWT, refresh tokens, custom claims.
+disable-model-invocation: true
 ---
 
 # GoTrue

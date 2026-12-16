@@ -1,6 +1,7 @@
 ---
 name: og-image
 description: Default social share image (Open Graph, Twitter Card) and its meta tags from brand material.
+disable-model-invocation: true
 ---
 
 # OG Image

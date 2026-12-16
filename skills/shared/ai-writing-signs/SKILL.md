@@ -1,6 +1,7 @@
 ---
 name: ai-writing-signs
 description: Never-produce rules for signs of AI-generated text, for any prose a person reads.
+disable-model-invocation: true
 ---
 
 # AI Writing Signs

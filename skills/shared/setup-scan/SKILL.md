@@ -1,6 +1,7 @@
 ---
 name: setup-scan
 description: Setup-assistant scan — commands, discovery table, skill/MCP checks.
+disable-model-invocation: true
 ---
 
 ## Step 1 — Scan Commands

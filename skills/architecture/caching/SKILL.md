@@ -1,6 +1,7 @@
 ---
 name: caching
 description: Caching — in-memory, distributed, CDN, invalidation, TTL.
+disable-model-invocation: true
 ---
 
 ## Cache Tiers

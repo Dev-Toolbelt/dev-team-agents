@@ -1,6 +1,7 @@
 ---
 name: brand-design-system
 description: Brand design guide and design system derived from a brand reference image (logo, moodboard).
+disable-model-invocation: true
 ---
 
 # Brand Design System

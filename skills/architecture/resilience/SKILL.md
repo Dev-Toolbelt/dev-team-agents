@@ -1,6 +1,7 @@
 ---
 name: resilience
 description: Resilience — circuit breaker, retry, bulkhead, health checks.
+disable-model-invocation: true
 ---
 
 ## Patterns Reference

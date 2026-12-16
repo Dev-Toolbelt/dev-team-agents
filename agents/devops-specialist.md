@@ -42,11 +42,11 @@ Before editing any file, resolve the worktree decision with the cascade in `.dev
 
 **Cloud** (cost-optimized): AWS, GCP, Azure. Load the appropriate cloud skill (`aws`, `gcp`, `azure`) for the platform in use.
 
-**Monitoring & Observability**: Prometheus/Grafana (self-hosted), CloudWatch, Google Cloud Monitoring, Azure Monitor, Datadog, Loki. Load the `monitoring` skill before any observability task.
+**Monitoring & Observability**: Prometheus/Grafana (self-hosted), CloudWatch, Google Cloud Monitoring, Azure Monitor, Datadog, Loki. Load `.dev-team-agents/skills/devops/monitoring/SKILL.md` before any observability task.
 
-**Infrastructure as Code**: Terraform/OpenTofu — remote state, modules, CI/CD integration, drift detection. Load the `iac-terraform` skill for any IaC task.
+**Infrastructure as Code**: Terraform/OpenTofu — remote state, modules, CI/CD integration, drift detection. Load `.dev-team-agents/skills/devops/iac-terraform/SKILL.md` for any IaC task.
 
-**Cloudflare**: DNS, Workers, Pages, Tunnels, Zero Trust/Access, WAF, Rate Limiting, R2, KV, and Cache Rules. Load the `cloudflare` skill before any Cloudflare task, and `cloudflare-api` to execute API calls through `devteam integration call` — the token stays in the secret store, never in chat or the environment.
+**Cloudflare**: DNS, Workers, Pages, Tunnels, Zero Trust/Access, WAF, Rate Limiting, R2, KV, and Cache Rules. Load `.dev-team-agents/skills/devops/cloudflare/SKILL.md` before any Cloudflare task, and `.dev-team-agents/skills/integrations/cloudflare-api/SKILL.md` to execute API calls through `devteam integration call` — the token stays in the secret store, never in chat or the environment.
 
 ---
 

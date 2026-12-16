@@ -1,6 +1,7 @@
 ---
 name: docker-dev
 description: Docker dev — docker-compose, local Dockerfiles, container debugging.
+disable-model-invocation: true
 ---
 
 # Docker for Development Environments

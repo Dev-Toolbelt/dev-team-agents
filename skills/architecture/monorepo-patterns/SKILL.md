@@ -1,6 +1,7 @@
 ---
 name: monorepo-patterns
 description: Monorepo — workspace tooling, package boundaries, CI optimization.
+disable-model-invocation: true
 ---
 
 ## Tooling Options

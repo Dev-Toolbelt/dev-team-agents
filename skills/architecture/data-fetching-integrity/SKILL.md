@@ -1,6 +1,7 @@
 ---
 name: data-fetching-integrity
 description: Detect and prevent duplicate/redundant API calls in SPA/SSG frontends — tool-agnostic.
+disable-model-invocation: true
 ---
 
 # Data-Fetching Integrity

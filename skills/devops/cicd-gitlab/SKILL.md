@@ -1,6 +1,7 @@
 ---
 name: cicd-gitlab
 description: GitLab CI — .gitlab-ci.yml for build, test, lint, and deploy.
+disable-model-invocation: true
 ---
 
 # GitLab CI/CD

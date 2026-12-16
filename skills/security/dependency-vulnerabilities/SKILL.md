@@ -1,6 +1,7 @@
 ---
 name: dependency-vulnerabilities
 description: Dependency vulnerabilities — scanning, CVE triage, update strategy.
+disable-model-invocation: true
 ---
 
 ## Scanning Tools by Ecosystem

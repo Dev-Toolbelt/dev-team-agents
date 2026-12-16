@@ -1,6 +1,7 @@
 ---
 name: infrastructure-sizing
 description: Right-sizing infrastructure — capability tiers, scaling triggers, anti-overengineering.
+disable-model-invocation: true
 ---
 
 # Infrastructure Sizing

@@ -1,6 +1,7 @@
 ---
 name: third-party-design-skills
 description: When to load the vendored third-party design skills and the limits on running their tools.
+disable-model-invocation: true
 ---
 
 # Third-Party Design Skills

@@ -1,6 +1,7 @@
 ---
 name: sast-pipeline
 description: SAST — tool selection, CI integration, severity thresholds.
+disable-model-invocation: true
 ---
 
 ## SAST Tools by Language

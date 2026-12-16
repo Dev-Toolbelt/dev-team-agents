@@ -1,6 +1,7 @@
 ---
 name: sentry
 description: Sentry — error tracking, APM, SDK setup, source maps.
+disable-model-invocation: true
 ---
 
 # Sentry — Error Tracking & Performance Monitoring

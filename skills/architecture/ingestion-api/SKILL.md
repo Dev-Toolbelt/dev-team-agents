@@ -1,6 +1,7 @@
 ---
 name: ingestion-api
 description: Ingestion API — inbound data boundary design, validation, backpressure, idempotency, DLQ.
+disable-model-invocation: true
 ---
 
 # Ingestion API

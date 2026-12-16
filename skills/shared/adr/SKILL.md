@@ -1,6 +1,7 @@
 ---
 name: adr
 description: Architecture Decision Records — MADR format, index, and the paths each decision governs.
+disable-model-invocation: true
 ---
 
 # Architecture Decision Records (ADR)

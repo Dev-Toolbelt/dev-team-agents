@@ -1,6 +1,7 @@
 ---
 name: migration-v1-to-v2
 description: Detect and migrate a project from dev-team-agents v1 to v2 (multi-provider, symlinks).
+disable-model-invocation: true
 ---
 
 # Migration v1 → v2

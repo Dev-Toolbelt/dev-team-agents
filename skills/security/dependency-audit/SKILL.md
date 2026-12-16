@@ -1,6 +1,7 @@
 ---
 name: dependency-audit
 description: Running the right security scanners for the detected stack — secrets, SAST, deps, images.
+disable-model-invocation: true
 ---
 
 # Dependency & Secret Audit — Scanner Selection

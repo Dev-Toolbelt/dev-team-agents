@@ -1,6 +1,7 @@
 ---
 name: release-prep
 description: Pre-release checklist for dev-team-agents — semver bump, tagging, rollback.
+disable-model-invocation: true
 ---
 
 ## Version Bump Strategy

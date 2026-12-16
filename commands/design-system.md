@@ -29,7 +29,7 @@ Load `.dev-team-agents/skills/design/brand-design-system/SKILL.md` § Inputs and
 
 ## Step 2 — Design system (ui-ux-designer)
 
-Spawn `ui-ux-designer` in **Design Mode** with: the image path, the briefing path (when there is one), the output path and whether this is a snapshot. Instruct it to load the `brand-design-system` skill, follow § Standalone Mode and § Token File exactly — the image primary, the briefing supporting — write the doc and `tokens.css` in the doc's directory, and return every value it marked as an approximation and every required token it left out. For **write `tokens.css` only**, it writes the file from the existing doc and edits nothing else. It must not edit the input image.
+Spawn `ui-ux-designer` in **Design Mode** with: the image path, the briefing path (when there is one), the output path and whether this is a snapshot. Instruct it to load the skill `.dev-team-agents/skills/design/brand-design-system/SKILL.md`, follow § Standalone Mode and § Token File exactly — the image primary, the briefing supporting — write the doc and `tokens.css` in the doc's directory, and return every value it marked as an approximation and every required token it left out. For **write `tokens.css` only**, it writes the file from the existing doc and edits nothing else. It must not edit the input image.
 
 Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned spawn result is the only proof the agent ran.
 

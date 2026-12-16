@@ -1,6 +1,7 @@
 ---
 name: seo-optimization
 description: Technical/on-page SEO, Core Web Vitals, structured data, AI search (AEO/GEO), gate signals.
+disable-model-invocation: true
 ---
 
 # SEO Optimization

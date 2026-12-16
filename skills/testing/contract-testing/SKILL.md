@@ -1,6 +1,7 @@
 ---
 name: contract-testing
 description: Contract testing — Pact, schema validation, breaking change prevention.
+disable-model-invocation: true
 ---
 
 ## What It Solves

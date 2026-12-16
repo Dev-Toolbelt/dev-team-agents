@@ -1,6 +1,7 @@
 ---
 name: supabase
 description: Supabase — Postgres, Auth, Storage, Edge Functions, RLS, CLI.
+disable-model-invocation: true
 ---
 
 # Supabase

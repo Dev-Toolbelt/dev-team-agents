@@ -1,6 +1,7 @@
 ---
 name: local-environment
 description: Start, reuse and stop a project's local dev environment exactly as its docs describe.
+disable-model-invocation: true
 ---
 
 # Local Environment

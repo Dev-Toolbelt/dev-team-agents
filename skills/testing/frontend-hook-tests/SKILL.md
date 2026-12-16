@@ -1,6 +1,7 @@
 ---
 name: frontend-hook-tests
 description: Testing React hooks and Vue composables in isolation — renderHook, withSetup, async flows.
+disable-model-invocation: true
 ---
 
 # Frontend Hook / Composable Tests

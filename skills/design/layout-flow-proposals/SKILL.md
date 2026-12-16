@@ -1,6 +1,7 @@
 ---
 name: layout-flow-proposals
 description: Distinct high-fidelity home-page layout directions from a briefing, for client approval.
+disable-model-invocation: true
 ---
 
 # Layout Flow Proposals

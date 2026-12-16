@@ -1,6 +1,7 @@
 ---
 name: rate-limiting
 description: Rate limiting — algorithms, tiers, backends, headers, failure modes.
+disable-model-invocation: true
 ---
 
 # Rate Limiting

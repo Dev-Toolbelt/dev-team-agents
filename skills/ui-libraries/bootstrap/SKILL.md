@@ -1,6 +1,7 @@
 ---
 name: bootstrap
 description: Bootstrap — responsive grid for legacy, server-rendered, WordPress.
+disable-model-invocation: true
 ---
 
 ## Detection Signals

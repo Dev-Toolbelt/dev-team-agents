@@ -1,6 +1,7 @@
 ---
 name: snapshot-testing
 description: Snapshot testing — when to use, maintenance, CI integration.
+disable-model-invocation: true
 ---
 
 ## When to Use

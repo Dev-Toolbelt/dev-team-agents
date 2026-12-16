@@ -1,6 +1,7 @@
 ---
 name: third-party-web-skills
 description: When to read the vendored modern-web-guidance guides, and which upstream rules apply.
+disable-model-invocation: true
 ---
 
 # Third-Party Web Skills

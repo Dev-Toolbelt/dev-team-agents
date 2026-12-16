@@ -1,6 +1,7 @@
 ---
 name: llm-integration
 description: LLM/RAG in product — retrieval, chunking, prompt versioning, eval, cost, failure modes.
+disable-model-invocation: true
 ---
 
 # LLM Integration

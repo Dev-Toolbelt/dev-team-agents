@@ -1,6 +1,7 @@
 ---
 name: ios
 description: iOS engineering rules — permissions, code signing, Swift/SwiftUI. Load for iOS targets.
+disable-model-invocation: true
 ---
 
 ## Scope

@@ -26,7 +26,7 @@ Load `.dev-team-agents/skills/design/brand-design-system/SKILL.md` § Inputs —
 
 ## Step 2 — Brand guide and design system (ui-ux-designer)
 
-Spawn `ui-ux-designer` in **Design Mode** with: the image path, the `client-briefing` path (when it exists), and the `brand-guide` and `design-system` output paths. Instruct it to load the `brand-design-system` skill, follow it exactly — the image is primary, the briefing supporting — and return every value it marked as an approximation. It must not edit the input image.
+Spawn `ui-ux-designer` in **Design Mode** with: the image path, the `client-briefing` path (when it exists), and the `brand-guide` and `design-system` output paths. Instruct it to load the skill `.dev-team-agents/skills/design/brand-design-system/SKILL.md`, follow it exactly — the image is primary, the briefing supporting — and return every value it marked as an approximation. It must not edit the input image.
 
 Spawn integrity follows `.dev-team-agents/skills/architecture/orchestration/SKILL.md` § Spawn Integrity: the returned spawn result is the only proof the agent ran.
 

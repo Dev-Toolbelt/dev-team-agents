@@ -1,6 +1,7 @@
 ---
 name: secret-management
 description: Secret management — env vars, vaults, rotation, no secrets in code.
+disable-model-invocation: true
 ---
 
 ## Never-Do Table

@@ -1,6 +1,7 @@
 ---
 name: db-comparison
 description: Database selection — strengths and use-case mapping by type.
+disable-model-invocation: true
 ---
 
 ### Relational

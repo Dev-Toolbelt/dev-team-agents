@@ -1,6 +1,7 @@
 ---
 name: vercel
 description: Vercel — env vars, edge functions, caching, preview, monorepo.
+disable-model-invocation: true
 ---
 
 ## Project Configuration (`vercel.json`)

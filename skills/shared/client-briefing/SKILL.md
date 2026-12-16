@@ -1,6 +1,7 @@
 ---
 name: client-briefing
 description: Strategic, reusable client briefing generated from the client's briefing files.
+disable-model-invocation: true
 ---
 
 # Client Briefing

@@ -1,6 +1,7 @@
 ---
 name: history-mining
 description: Propose rules, wiki entries and preferences from past corrections and PR review threads.
+disable-model-invocation: true
 ---
 
 # History Mining

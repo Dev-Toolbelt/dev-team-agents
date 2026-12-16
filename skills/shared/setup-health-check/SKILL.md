@@ -1,6 +1,7 @@
 ---
 name: setup-health-check
 description: Setup health check — categories, commands, auto-fix actions.
+disable-model-invocation: true
 ---
 
 # Setup Health Check

@@ -30,7 +30,7 @@ Load `.dev-team-agents/skills/design/og-image/SKILL.md` § Inputs and § Output.
 
 This command works in the main conversation and spawns no agent: the session's own model does the drawing. Before starting, output exactly one line, in the user's language, saying that this command gives its best results with the session on the most capable model at high effort, then continue; never change the model or effort yourself.
 
-Follow the `og-image` skill exactly, § Workflow steps 2 to 7: load the catalog, choose headline, CTA, typeface and background, compose the SVG, render the PNG, write the tags, verify, and only then replace the output directory. Work in a temporary directory.
+Follow the skill `.dev-team-agents/skills/design/og-image/SKILL.md` exactly, § Workflow steps 2 to 7: load the catalog, choose headline, CTA, typeface and background, compose the SVG, render the PNG, write the tags, verify, and only then replace the output directory. Work in a temporary directory.
 
 ## Step 3 — Show the image
 

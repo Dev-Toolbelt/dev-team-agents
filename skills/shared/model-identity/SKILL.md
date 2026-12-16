@@ -1,6 +1,7 @@
 ---
 name: model-identity
 description: Deprecated — emit no run banner. Removed in the next minor version.
+disable-model-invocation: true
 ---
 
 # Model Identity (deprecated)

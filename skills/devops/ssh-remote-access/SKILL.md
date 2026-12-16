@@ -1,6 +1,7 @@
 ---
 name: ssh-remote-access
 description: SSH remote access — key gen, authorized_keys, config, test.
+disable-model-invocation: true
 ---
 
 When the user describes a problem or task happening on a **remote server** (keywords: "the server is doing", "in production", "on the VPS", "the remote machine", "my server", "server logs", "server crash"), proactively offer help:

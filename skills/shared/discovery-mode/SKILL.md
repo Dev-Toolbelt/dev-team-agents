@@ -1,6 +1,7 @@
 ---
 name: discovery-mode
 description: Discovery before implementation — HARD-GATE, YAGNI, incremental.
+disable-model-invocation: true
 ---
 
 # Discovery Mode Patterns

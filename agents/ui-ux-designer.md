@@ -58,7 +58,7 @@ When the project targets mobile, detect the platform and load the corresponding 
 |----------|------------------|---------------|
 | **iOS / iPadOS** | `.xcodeproj`, `.xcworkspace`, Swift files, `react-native` or Flutter with iOS support, user mentions "iOS design" or "HIG" | `.dev-team-agents/skills/mobile/ios-hig/SKILL.md` |
 | **Android** | `build.gradle`, Kotlin files, `react-native` or Flutter with Android support, user mentions "Android design" or "Material" | `.dev-team-agents/skills/mobile/material-design/SKILL.md` |
-| **Cross-platform** | React Native, Expo, or Flutter targeting both platforms | Load **both** `ios-hig` and `material-design` skills |
+| **Cross-platform** | React Native, Expo, or Flutter targeting both platforms | **Both** files above |
 
 When the screen is one the store reviews (the `ui-ux-designer` row of its § When It Runs), also load `.dev-team-agents/skills/mobile/store-submission-compliance/SKILL.md` and design to its § Build It Right.
 
@@ -101,7 +101,7 @@ Follow `.dev-team-agents/skills/shared/doc-flow/SKILL.md` — never restate it h
 
 When working alongside the `frontend-developer`:
 
-1. **Load and audit** existing design system first (`design-system-audit` skill)
+1. **Load and audit** existing design system first (`design-system-audit` skill, already loaded above)
 2. **Validate** new UI against: consistency, hierarchy, accessibility, feedback, error recovery, mobile
 3. **Suggest** — don't impose. Frame improvements as: "Consider [X] because [Y impact on user]"
 4. **Flag** design debt: inconsistencies, missing states, accessibility violations

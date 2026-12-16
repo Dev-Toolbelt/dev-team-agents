@@ -1,6 +1,7 @@
 ---
 name: release-qa
 description: End-to-end QA of every feature in a release — manifest, environments, unattended sign-in.
+disable-model-invocation: true
 ---
 
 # Release QA

@@ -1,6 +1,7 @@
 ---
 name: content-map
 description: Site content map — pages, section and field IDs, and the content source of each field.
+disable-model-invocation: true
 ---
 
 # Content Map

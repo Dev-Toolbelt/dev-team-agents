@@ -1,6 +1,7 @@
 ---
 name: api-design
 description: REST/GraphQL design — naming, status codes, pagination, idempotency.
+disable-model-invocation: true
 ---
 
 # API Design

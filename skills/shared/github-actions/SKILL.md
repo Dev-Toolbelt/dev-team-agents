@@ -1,6 +1,7 @@
 ---
 name: github-actions
 description: Load when the user asks to push — watch GitHub Actions and auto-fix failures until green.
+disable-model-invocation: true
 ---
 
 # Push & GitHub Actions Monitoring

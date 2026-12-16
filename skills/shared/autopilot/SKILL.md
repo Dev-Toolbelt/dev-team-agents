@@ -1,6 +1,7 @@
 ---
 name: autopilot
 description: Autopilot runs — attended pre-flight, decision policy, park, budget, morning report, review
+disable-model-invocation: true
 ---
 
 # Autopilot

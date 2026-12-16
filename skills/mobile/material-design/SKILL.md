@@ -1,6 +1,7 @@
 ---
 name: material-design
 description: Material Design 3 (Material You) UI guidelines. Load for Android or cross-platform design.
+disable-model-invocation: true
 ---
 
 ## Detection Signals

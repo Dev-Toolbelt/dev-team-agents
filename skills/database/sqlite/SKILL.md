@@ -1,6 +1,7 @@
 ---
 name: sqlite
 description: SQLite — WAL mode, JSON1, FTS5, indexes, CLI.
+disable-model-invocation: true
 ---
 
 # SQLite Reference

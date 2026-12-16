@@ -1,6 +1,7 @@
 ---
 name: user-preferences
 description: User preferences — language and settings from preferences.json.
+disable-model-invocation: true
 ---
 
 # User Preferences

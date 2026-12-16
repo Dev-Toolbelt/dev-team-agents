@@ -1,6 +1,7 @@
 ---
 name: logo-kit
 description: Faithful logo reconstruction and brand kit — SVG master, variants and a color board.
+disable-model-invocation: true
 ---
 
 # Logo Kit

@@ -1,6 +1,7 @@
 ---
 name: third-party-writing-skills
 description: When to load the vendored third-party writing skills and which of their rules apply here.
+disable-model-invocation: true
 ---
 
 # Third-Party Writing Skills

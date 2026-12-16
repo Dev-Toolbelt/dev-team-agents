@@ -1,6 +1,7 @@
 ---
 name: ios-hig
 description: Apple Human Interface Guidelines for iOS and iPadOS. Load for iOS or iPadOS design tasks.
+disable-model-invocation: true
 ---
 
 ## Detection Signals

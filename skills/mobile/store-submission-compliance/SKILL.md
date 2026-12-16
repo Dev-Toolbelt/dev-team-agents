@@ -1,6 +1,7 @@
 ---
 name: store-submission-compliance
 description: App Store and Google Play review rules for mobile apps — build, review, pre-submission audit.
+disable-model-invocation: true
 ---
 
 # Store Submission Compliance

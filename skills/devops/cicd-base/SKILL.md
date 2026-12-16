@@ -1,6 +1,7 @@
 ---
 name: cicd-base
 description: Shared CI/CD — stages, quality gates, secret management, rollback.
+disable-model-invocation: true
 ---
 
 ## Standard Pipeline Stages

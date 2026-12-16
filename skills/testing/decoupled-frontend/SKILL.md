@@ -1,6 +1,7 @@
 ---
 name: decoupled-frontend
 description: Testing an SPA against a separate API — MSW handlers, async state coverage, factories.
+disable-model-invocation: true
 ---
 
 # Testing a Decoupled Frontend

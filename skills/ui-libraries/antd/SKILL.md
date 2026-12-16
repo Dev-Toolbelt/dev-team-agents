@@ -1,6 +1,7 @@
 ---
 name: antd
 description: Ant Design — enterprise React UI with forms, tables; official MCP.
+disable-model-invocation: true
 ---
 
 ## Detection Signals

@@ -1,6 +1,7 @@
 ---
 name: third-party-security-skills
 description: When to load the vendored security-audit skill, its two modes, and what it may run.
+disable-model-invocation: true
 ---
 
 # Third-Party Security Skills

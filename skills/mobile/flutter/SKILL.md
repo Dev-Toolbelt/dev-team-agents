@@ -1,6 +1,7 @@
 ---
 name: flutter
 description: Flutter/Dart rules, patterns, and checklists. Load when Flutter is detected.
+disable-model-invocation: true
 ---
 
 ## Detection Signals

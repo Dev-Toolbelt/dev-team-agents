@@ -1,6 +1,7 @@
 ---
 name: observability-slo
 description: SLO/SLI — error budgets, alerting, four golden signals.
+disable-model-invocation: true
 ---
 
 ## Four Golden Signals

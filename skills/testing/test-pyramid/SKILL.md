@@ -1,6 +1,7 @@
 ---
 name: test-pyramid
 description: Test pyramid — unit, integration, E2E patterns and pitfall guidance.
+disable-model-invocation: true
 ---
 
 # Test Pyramid — Implementation Patterns

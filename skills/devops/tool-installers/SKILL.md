@@ -1,6 +1,7 @@
 ---
 name: tool-installers
 description: Manual cross-OS install paths for the pinned helper tools, when devteam tools can't.
+disable-model-invocation: true
 ---
 
 # Tool Installers

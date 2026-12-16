@@ -1,6 +1,7 @@
 ---
 name: react-native
 description: React Native and Expo rules, patterns, and checklists. Load when react-native is detected.
+disable-model-invocation: true
 ---
 
 ## Detection Signals

@@ -1,6 +1,7 @@
 ---
 name: design-system-audit
 description: Design system audit — visual patterns, consistency; Design/Consultive.
+disable-model-invocation: true
 ---
 
 # Design System Audit

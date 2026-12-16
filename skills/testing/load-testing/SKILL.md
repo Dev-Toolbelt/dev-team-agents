@@ -1,6 +1,7 @@
 ---
 name: load-testing
 description: Load testing — smoke/load/stress/soak/spike profiles, SLO thresholds, tooling.
+disable-model-invocation: true
 ---
 
 # Load Testing

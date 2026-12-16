@@ -1,6 +1,7 @@
 ---
 name: architecture-docs
 description: Where architecture documents live, what each contains, and the conformance report format.
+disable-model-invocation: true
 ---
 
 # Architecture Documents

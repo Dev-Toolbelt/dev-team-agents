@@ -1,6 +1,7 @@
 ---
 name: docs-templates
 description: Templates for docs/ and the layout setup creates — development files or gated skeleton.
+disable-model-invocation: true
 ---
 
 ## Source Synthesis Rule

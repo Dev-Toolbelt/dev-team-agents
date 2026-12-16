@@ -1,6 +1,7 @@
 ---
 name: performance-budgets
 description: Core Web Vitals, bundle budgets, Lighthouse CI, image optimization.
+disable-model-invocation: true
 ---
 
 # Performance Budgets

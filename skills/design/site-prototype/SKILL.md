@@ -1,6 +1,7 @@
 ---
 name: site-prototype
 description: High-fidelity static-site prototype contract — folder, sections, fields, CSS/JS, port.
+disable-model-invocation: true
 ---
 
 # Site Prototype

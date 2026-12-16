@@ -1,6 +1,7 @@
 ---
 name: cpanel
 description: cPanel UAPI — auth, calling, responses, task recipes, and a reference of all 695 functions.
+disable-model-invocation: true
 ---
 
 # cPanel UAPI

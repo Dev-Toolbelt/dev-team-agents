@@ -1,6 +1,7 @@
 ---
 name: android
 description: Android engineering rules — permissions, release signing, Kotlin/Compose. Load for Android.
+disable-model-invocation: true
 ---
 
 ## Scope

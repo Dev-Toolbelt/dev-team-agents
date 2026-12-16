@@ -1,6 +1,7 @@
 ---
 name: redis
 description: Redis — data structures, keyspace, persistence, clustering, pub/sub.
+disable-model-invocation: true
 ---
 
 # Redis Reference

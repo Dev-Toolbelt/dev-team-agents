@@ -1,6 +1,7 @@
 ---
 name: monitoring
 description: Observability stack — Prometheus/Grafana, Datadog, metrics, alerting.
+disable-model-invocation: true
 ---
 
 # Monitoring & Observability

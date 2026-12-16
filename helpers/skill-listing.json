@@ -1,0 +1,58 @@
+{
+  "schema": 1,
+  "skill_tool": [
+    "auto-routing",
+    "comments-policy",
+    "conventional-commits",
+    "current-context",
+    "doc-flow",
+    "docs-sync",
+    "feature-learn",
+    "frontend-code-quality",
+    "frontend-design",
+    "frontend-done-checklist",
+    "idor",
+    "interaction-patterns",
+    "orchestration",
+    "owasp-top-10",
+    "project-context",
+    "review-result",
+    "review-router",
+    "reviewer-base",
+    "reviewer-mindset",
+    "runbook",
+    "scoped-test-execution",
+    "security-checklist",
+    "single-action-controller",
+    "spawn-classifier",
+    "spec-gate",
+    "sse-streaming",
+    "visual-regression",
+    "web-design-guidelines",
+    "worktree"
+  ],
+  "always_loaded": [
+    "architecture-awareness",
+    "comments-policy",
+    "frontend-code-quality",
+    "output-format",
+    "owasp-top-10",
+    "plan-mode",
+    "pr-review",
+    "project-context",
+    "reuse-guidelines",
+    "review-router",
+    "reviewer-base",
+    "reviewer-mindset",
+    "scoped-test-execution",
+    "security-checklist",
+    "test-strategy",
+    "token-efficiency"
+  ],
+  "user_invocable": [
+    "skill-creator"
+  ],
+  "unreferenced": [
+    "model-identity"
+  ]
+}

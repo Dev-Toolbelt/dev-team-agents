@@ -1,6 +1,7 @@
 ---
 name: backlog-template
 description: Backlog — epics, sprints, tasks, DoD, dependencies, start/finish time tracking.
+disable-model-invocation: true
 ---
 
 # Backlog Template

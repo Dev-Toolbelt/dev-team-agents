@@ -1,6 +1,7 @@
 ---
 name: linear
 description: Linear — issue ops, status transitions, cycle management.
+disable-model-invocation: true
 ---
 
 ## Detection

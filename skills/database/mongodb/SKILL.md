@@ -1,6 +1,7 @@
 ---
 name: mongodb
 description: MongoDB — schema design, indexes, aggregation, sharding, Atlas.
+disable-model-invocation: true
 ---
 
 # MongoDB Reference

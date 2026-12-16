@@ -291,14 +291,15 @@ check_skill() {
   local third_party=false
   [[ "$rel" == skills/third-party/* ]] && third_party=true
 
-  # Check for non-canonical keys (only name and description allowed at top level)
+  # Check for non-canonical keys. `disable-model-invocation` is written by
+  # helpers/skill-listing.py; check_skill_listing decides which skills carry it.
   if [ "$third_party" = false ]; then
     while IFS= read -r line; do
       [ -z "$line" ] && continue
       key=$(echo "$line" | grep -oE '^[a-zA-Z_-]+:' | tr -d ':' || true)
       [ -z "$key" ] && continue
       case "$key" in
-        name|description) ;;  # canonical
+        name|description|disable-model-invocation) ;;  # canonical
         *) ERRORS+=("  · ${file}: non-canonical frontmatter key: ${key} (only name/description allowed)") ;;
       esac
     done <<< "$frontmatter"
@@ -403,6 +404,15 @@ check_untrusted_content() {
 # own language; `output verbatim` is passed through byte-for-byte. A script's output said with
 # "exactly" would be translated, so the wording that names a script's output must be "verbatim".
 # A tripwire on one line: a fixed message on one line followed by the output on the next is not seen.
+check_skill_listing() {
+  local helper="$REPO_ROOT/helpers/skill-listing.py" out line
+  [ -f "$helper" ] && command -v python3 >/dev/null 2>&1 || return 0
+  out="$(python3 -B "$helper" check 2>&1)" && return 0
+  while IFS= read -r line; do
+    [ -n "$line" ] && ERRORS+=("$line")
+  done <<< "$out"
+}
+
 check_verbatim_wording() {
   local hits
   hits="$(grep -n -i -E '(output|print) exactly[^.]{0,40}(script|prints|printed|produced|produces|outputs|returns|emits)' "$REPO_ROOT"/commands/*.md 2>/dev/null || true)"
@@ -584,6 +594,7 @@ done < <(find "$REPO_ROOT/skills" -name "SKILL.md" | sort)
 
 check_no_run_banner
 check_skill_name_uniqueness
+check_skill_listing
 check_orchestration_roster
 check_orchestrator_not_spawned
 check_command_roster

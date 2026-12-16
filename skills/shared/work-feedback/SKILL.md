@@ -1,6 +1,7 @@
 ---
 name: work-feedback
 description: Periodic status-table check-ins while background sub-agents work, gated by credentials.json.
+disable-model-invocation: true
 ---
 
 # Work Feedback

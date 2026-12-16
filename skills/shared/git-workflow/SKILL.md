@@ -1,6 +1,7 @@
 ---
 name: git-workflow
 description: Git — branching, commits, PR workflow, merge, release tagging.
+disable-model-invocation: true
 ---
 
 ## Detect First

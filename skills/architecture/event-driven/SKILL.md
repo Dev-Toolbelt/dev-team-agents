@@ -1,6 +1,7 @@
 ---
 name: event-driven
 description: Event-driven — sourcing, CQRS, saga, idempotency, schema registry.
+disable-model-invocation: true
 ---
 
 # Event-Driven Architecture

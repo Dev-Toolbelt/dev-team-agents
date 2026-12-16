@@ -86,7 +86,7 @@ contradiction with the spec goes back to `product-analyst`, not a silent technic
 
 **Step 1 — Propose 2-3 architectural approaches** before producing any document. For each significant decision (overall architecture style, tech stack direction, data strategy), present 2-3 options with trade-offs and lead with your recommendation. Ask one section at a time and wait for alignment before advancing to the next. Apply YAGNI — do not propose complexity that isn't justified by the closed scope.
 
-**Step 2 — Produce the documents** once the approach is aligned, by map key: `architecture`, `tech-stack`, `code-standards`, `data-model`, `api-contracts`, plus an ADR for every significant decision. Content contract and the mandatory spec self-review are in the `architecture-docs` skill. In the **gated** layout, also follow `doc-flow` § Stages:
+**Step 2 — Produce the documents** once the approach is aligned, by map key: `architecture`, `tech-stack`, `code-standards`, `data-model`, `api-contracts`, plus an ADR for every significant decision. Content contract and the mandatory spec self-review are in the skill `.dev-team-agents/skills/architecture/architecture-docs/SKILL.md`. In the **gated** layout, also follow `doc-flow` § Stages:
 
 - Stage 2a: `trd` (index only), `data-model`, and `threat-model` — you write it from `security-specialist` findings
 - Stage 3: Reconciliation with `ui-ux-designer` (`doc-flow` § Reconciliation)
@@ -100,7 +100,7 @@ Wait for explicit approval. Apply changes and re-run the self-review if requeste
 
 ### In QUALITY GATE
 
-Validate that what was built conforms to the recorded architecture decisions. Tag every finding `[ARCH-DEVIATION]`, `[TECH-DEBT]`, or `[CONFORMANT]`, then append the result to the `conformance-report` doc using the format in the `architecture-docs` skill.
+Validate that what was built conforms to the recorded architecture decisions. Tag every finding `[ARCH-DEVIATION]`, `[TECH-DEBT]`, or `[CONFORMANT]`, then append the result to the `conformance-report` doc using the format in the skill `.dev-team-agents/skills/architecture/architecture-docs/SKILL.md`.
 
 ### Consultive Mode (live, alongside a coding agent)
 

@@ -1,6 +1,7 @@
 ---
 name: codegraph-setup
 description: CodeGraph plugin — install, enable, wire its MCP server and build the index via devteam.
+disable-model-invocation: true
 ---
 
 ## Skip Conditions

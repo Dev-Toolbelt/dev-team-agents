@@ -1,6 +1,7 @@
 ---
 name: cloudflare-api
 description: Cloudflare API via `devteam integration call` — token never exposed, guarded writes.
+disable-model-invocation: true
 ---
 
 # Cloudflare API

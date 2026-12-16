@@ -1,6 +1,7 @@
 ---
 name: accessibility-patterns
 description: WCAG accessibility — load only when explicitly required.
+disable-model-invocation: true
 ---
 
 # Accessibility Patterns

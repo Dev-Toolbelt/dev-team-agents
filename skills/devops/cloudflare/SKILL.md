@@ -1,6 +1,7 @@
 ---
 name: cloudflare
 description: Cloudflare — DNS, Workers, Pages, Tunnels, WAF, R2, KV.
+disable-model-invocation: true
 ---
 
 # Cloudflare

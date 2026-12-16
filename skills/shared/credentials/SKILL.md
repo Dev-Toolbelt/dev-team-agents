@@ -1,6 +1,7 @@
 ---
 name: credentials
 description: Every secret an agent needs — references, exec, sign-in, read-only remote access.
+disable-model-invocation: true
 ---
 
 # Credentials — Remote Environment Access
