@@ -4,6 +4,7 @@
 **Status:** Accepted
 **Deciders:** Repository owner, software-architect
 **Amends:** [ADR-0013](0013-portable-and-machine-local-split-of-the-data-store.md) — the host check behind `machine-id` and its "One store, two machines, one identity" risk row
+**Amended:** 2026-12-16 — `devteam machine merge` as a second recovery (see § Amendment)
 **Applies to:** `scripts/lib/devteam/paths.py`, `scripts/lib/devteam/machine.py`, `scripts/lib/devteam/doctor.py`, `app/src/cli/invoke.ts`
 
 ## Context
@@ -44,7 +45,8 @@ ran the real path.
    `machines/` (No-Destruction Rule). It is exempt from the account gate, because a signed-out user
    whose gate reads the wrong subtree is the case it exists for. `doctor` reports, for each other
    subtree, its project count, whether it holds a session and whether it is an earlier identity, and
-   it points at `adopt`. Both `--json` additions are additive (ADR-0014).
+   it points at `adopt`. Both `--json` additions are additive (ADR-0014). The amendment of
+   2026-12-16 adds `merge` as a second recovery.
 
 ## Consequences
 
@@ -59,7 +61,8 @@ ran the real path.
   now share an identity where they did not before. ADR-0013 already accepts the same-name case for
   cloned images. This widens it slightly.
 - `adopt` relies on the user choosing the right subtree. `doctor` gives the facts, and the command
-  never deletes anything, so a wrong choice can be undone by adopting again.
+  never deletes anything, so a wrong choice can be undone by adopting again. `merge`, added by the
+  amendment of 2026-12-16, has its own undo, described there.
 
 ### Neutral
 - A store already re-issued under 2.55.x stays on its current id after the upgrade. Only `adopt`
@@ -74,4 +77,37 @@ ran the real path.
 | Add only `COMPUTERNAME` to the app's allowlist | It fixes this caller and no other. Any process that starts the CLI with a reduced environment (an installer env, a provider's hook runner) reintroduces the mismatch, and stores that are already split get no way back |
 | Derive the id from an OS machine identifier (`MachineGuid`, `IOPlatformUUID`, `/etc/machine-id`) | Rejected in ADR-0013 on cost and coverage. Nothing here changes that reasoning |
 | Adopt an earlier subtree automatically when one exists | On a store shared by a roaming profile, the other subtree may belong to another machine. Choosing which records belong to this machine is the user's decision, so `adopt` is explicit |
-| Merge the orphaned subtrees into the current one | Out of scope and destructive in effect. Two registries holding the same project would need conflict rules, and the No-Destruction Rule forbids moving records the user did not ask to move |
+| Merge the orphaned subtrees into the current one | Rejected for the first fix: out of scope, and moving records the user did not ask to move breaks the No-Destruction Rule. The amendment of 2026-12-16 adds a copy-only `merge` that the user runs, with conflict rules; moving records stays rejected |
+
+## Amendment (2026-12-16) — `devteam machine merge` as a second recovery
+
+Decision 5 named `adopt` as the only recovery. `adopt` picks one subtree, so when a split store
+holds some projects under each id, the user had to give up one set. `devteam machine merge <id>`
+(`scripts/lib/devteam/machine.py`) is a second recovery for that case. It brings another subtree's
+projects into this machine's subtree under these rules:
+
+- **Copy only.** It copies registry entries and `projects/<id>/` folders that this machine's subtree
+  lacks. It never moves, deletes or overwrites anything, in either subtree, and the source subtree
+  is left as it was (No-Destruction Rule). A folder is copied into a staging sibling and renamed into
+  place, so it appears whole or not at all.
+- **Dry run by default, run only by the user.** Without `--apply` it reads, takes no lock and mints
+  no machine id, and it prints what it would copy and what it would skip. Like `adopt`, it is never
+  run automatically: on a store shared by a roaming profile, which records belong to this machine
+  stays the user's decision.
+- **An entry is taken only when it proves itself.** A registry entry is copied only when its
+  project path exists on this machine and that checkout carries the same project id. Any other case
+  is a conflict and is skipped: the id or the path is already registered here, the entry has no
+  usable path, the path is missing, or the checkout carries another id. A folder whose entry was not
+  copied is a conflict too. Every conflict is listed with its reason in the output and in `--json`
+  (additive, ADR-0014).
+- **Not copied: credential values, QA sessions and the audit log.** Credential values never leave
+  the machine that set them (ADR-0010), and a copy into another identity's subtree would break that
+  on a store shared between machines. QA sessions and the audit log record what happened on the
+  source identity, so a copy would attribute that history to this one.
+- **Undo.** `merge --apply --json` lists every registry entry and folder it copied. Removing those
+  entries from this machine's `registry.json` and those `projects/<id>/` folders from its subtree
+  restores the state before the merge. Because the source subtree is untouched, `adopt <id>` back to
+  it is also available.
+
+This amends the Consequences: a wrong `adopt` can still be undone by adopting again, and a wrong
+`merge` is undone by removing the copies it lists.

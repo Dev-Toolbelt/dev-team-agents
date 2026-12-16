@@ -3,7 +3,7 @@
 **Date:** 2026-12-16  
 **Status:** Accepted  
 **Deciders:** dev-team-agents maintainers  
-**Applies to:** `helpers/store-shape-gate.py`, `.github/workflows/release.yml`, `.claude/skills/repo-release-prep/SKILL.md`, `scripts/lib/devteam/compat.py`
+**Applies to:** `helpers/store-shape-gate.py`, `.github/workflows/release.yml`, `.github/workflows/windows-cli.yml`, `.claude/skills/repo-release-prep/SKILL.md`, `scripts/lib/devteam/compat.py`
 
 ## Context
 
@@ -18,7 +18,10 @@ The two lines are released separately, so the order in which they reach users is
 A `v*` CLI release ships only when the last published `app-v*` release already declares, in `APP_STORE_SCHEMAS`, every key that `compat.store_schemas()` reports, each at a version number equal to or higher than the CLI's.
 
 - **Published** means a non-draft GitHub release, pre-releases included, because unsigned app builds ship as pre-releases (ADR-0027). The highest `app-vX.Y.Z` among them is the reference, and its declaration is read from that tag's source.
-- **Enforcement** has two points: a pre-tag check in `repo-release-prep`, and a `store-shape` job in `release.yml` that runs after CI and before the Homebrew tap and the Windows CLI installer jobs. Both run `helpers/store-shape-gate.py`.
+- **Enforcement** has three points, all running `helpers/store-shape-gate.py`:
+  1. a pre-tag check in `repo-release-prep`;
+  2. a `store-shape` job in `release.yml` that runs after CI and before the Homebrew tap and the Windows CLI installer jobs;
+  3. a `store-shape` job in `windows-cli.yml` for every run that attaches. A manual `workflow_dispatch` with `attach: true` rebuilds the installers for an existing tag outside `release.yml`, so it runs the same gate itself, against the commit the installers were built from. Signing and publishing wait for it.
 - **Failure modes:** exit 1 when the CLI is ahead, listing each missing key or lower number; exit 2 when no published app release exists or its declaration cannot be read. The gate fails closed in both cases.
 - **Order of work:** a change that adds or bumps a store shape lands on `main` with the app's declaration, an app release carrying it is published, and only then is the CLI tagged.
 
@@ -32,7 +35,7 @@ ADR-0014 is unchanged: an undeclared shape stays unsupported, and the app still 
 
 ### Negative
 - A CLI release that adds a store shape waits for an app release, which couples the two release cadences for those changes.
-- The workflow gate runs after the tag exists. GitHub serves the tag's source archive at once, so a red gate stops the tap and the Windows installers but cannot withdraw a tag. The pre-tag skill check is the real guard.
+- The workflow gate runs after the tag exists. A red gate holds the GitHub release itself, because the release is created and published only by the `publish` job of `windows-cli.yml`, which waits for the gate; it also stops the Homebrew tap and the installers. It cannot withdraw the tag, and GitHub serves the tag's source archive at once, so the pre-tag skill check is still the real guard.
 
 ### Neutral
 - An app that declares more than the CLI passes; the gate is one-directional.

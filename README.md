@@ -611,7 +611,7 @@ Without the app, notifications and task records wait in the queue: `devteam noti
 
 **Windows: `devteam update` fails with FileNotFoundError on a long path** — Python's `tarfile` cannot write a path longer than 260 characters under `%TEMP%` on Windows, and versions 2.50.0 to 2.54.0 shipped a file whose path reached that limit. Run this from an MSYS2 or Git Bash shell to point the temp folder at a short directory: `mkdir -p /c/t && TMPDIR='C:\t' TEMP='C:\t' TMP='C:\t' devteam update`. Alternatively, set `HKLM\SYSTEM\CurrentControlSet\Control\FileSystem\LongPathsEnabled` to `1` as administrator, then open a new shell; this works only with a long-path-aware Python, such as a python.org build. Details: `docs/wiki/windows/python-tarfile-hits-max-path.md`.
 
-**My projects disappeared from the desktop app or `devteam list`** — machine ids created before CLI 2.55.2 could be issued again each time the app and the terminal resolved the computer's host name differently. One computer can then have several machine record sets (`data/machines/<id>/`), each holding some of your projects. Nothing is lost; the records sit under other ids. To recover:
+**My projects disappeared from the desktop app or `devteam list`** — machine ids created before CLI 2.56.0 could be issued again each time the app and the terminal resolved the computer's host name differently. One computer can then have several machine record sets (`data/machines/<id>/`), each holding some of your projects. Nothing is lost; the records sit under other ids. To recover:
 
 1. Back up the store first: `devteam export --all --to <path>`. Run `devteam path` to see the store location.
 2. Run `devteam doctor` to list the record sets and how many projects each one holds.
