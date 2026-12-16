@@ -203,7 +203,7 @@ print(max(tags, key=lambda t: tuple(int(p) for p in t[1:].split("."))) if tags e
 # An install never moves `current`; say how, when the store's current is not this release.
 hint_current() {
     local launcher="$1" python="$2" source="$3" installed current
-    installed="$("$python" -c 'import os, sys; sys.path.insert(0, os.path.join(sys.argv[1], "scripts", "lib")); from devteam.versions import version_from_tree; print(version_from_tree(sys.argv[1]) or "")' "$source" 2>/dev/null || true)"
+    installed="$("$python" -c 'import sys; sys.path[:] = [entry for entry in sys.path if entry]; import os; sys.path.insert(0, os.path.join(sys.argv[1], "scripts", "lib")); from devteam.versions import version_from_tree; print(version_from_tree(sys.argv[1]) or "")' "$source" 2>/dev/null || true)"
     current="$("$launcher" store list --json 2>/dev/null | "$python" -c 'import json, sys; print(json.load(sys.stdin).get("current") or "")' 2>/dev/null || true)"
     if [ -n "$installed" ] && [ -n "$current" ] && [ "$installed" != "$current" ]; then
         say "The store's current framework is $current. To use $installed: devteam store use $installed && devteam sync --all"

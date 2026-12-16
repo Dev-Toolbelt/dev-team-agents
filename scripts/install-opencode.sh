@@ -296,6 +296,7 @@ fi
 if [[ $DRY_RUN -eq 0 ]]; then
   python3 - "$SOURCE_DIR/scripts/lib" "$PROJECT_ROOT" "$PROJECT_ROOT/AGENTS.md" "$SOURCE_DIR/templates/instruction-blocks/pre-compact-auto-summary.md" <<'PYEOF'
 import sys
+sys.path[:] = [entry for entry in sys.path if entry]
 sys.path.insert(0, sys.argv[1])
 from devteam.instruction_setup import sync_compact_rule
 

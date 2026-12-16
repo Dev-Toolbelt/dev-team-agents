@@ -1055,6 +1055,7 @@ if [ ! -f "$_DTA_COMPACT_TEMPLATE" ]; then
 elif command -v python3 >/dev/null 2>&1; then
     _DTA_COMPACT_RESULT="$(python3 - "$INSTALL_DIR/scripts/lib" "$PROJECT_ROOT" "$_TARGET_CLAUDE_MD" "$_DTA_COMPACT_TEMPLATE" <<'PYEOF'
 import sys
+sys.path[:] = [entry for entry in sys.path if entry]
 sys.path.insert(0, sys.argv[1])
 from devteam.instruction_setup import sync_compact_rule
 

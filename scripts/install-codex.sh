@@ -268,6 +268,7 @@ except UnicodeDecodeError:
     echo "  + skipped AGENTS.md: it could not be read and checked for UTF-8; left as it is. Check its permissions and run the install again" >&2
   elif ! grep -qF "$DTA_CODEX_BANNER_MARKER" "$TARGET_AGENTS_MD" 2>/dev/null; then
     python3 -c 'import sys
+sys.path[:] = [entry for entry in sys.path if entry]
 sys.path.insert(0, sys.argv[1])
 from devteam.plugin_instructions import append_to_file
 append_to_file(sys.argv[2], sys.stdin.buffer.read().decode("utf-8"))' "$(po_native_path "$SOURCE_DIR/scripts/lib")" "$(po_native_path "$TARGET_AGENTS_MD")" <<'AGENTSEOF'
@@ -306,6 +307,7 @@ PYEOF
   if [[ $dta_agents_state == valid ]]; then
     python3 - "$SOURCE_DIR/scripts/lib" "$PROJECT_ROOT" "$TARGET_AGENTS_MD" "$SOURCE_DIR/templates/instruction-blocks/pre-compact-auto-summary.md" <<'PYEOF'
 import sys
+sys.path[:] = [entry for entry in sys.path if entry]
 sys.path.insert(0, sys.argv[1])
 from devteam.instruction_setup import sync_compact_rule
 
