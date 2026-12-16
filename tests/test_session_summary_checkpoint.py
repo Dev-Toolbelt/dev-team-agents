@@ -8,9 +8,10 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 from devteam_support import REPO_ROOT, requires_bash
-from devteam import memory as memory_module
+from devteam import memory as memory_module, paths
 
 
 WRITER = REPO_ROOT / "scripts" / "hooks" / "lib" / "session-summary-checkpoint.py"
@@ -52,9 +53,10 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         )
 
     @staticmethod
-    def project_json(identity):
-        return json.dumps({"schema": 1, "project_id": "11111111-2222-4333-8444-" + "%012d" % (hash(identity) % 10**12),
-                           "layout": 1, "context_paths": ["docs"]})
+    def project_json(identity, layout=1):
+        suffix = {"nested": "000000000001", "inner": "000000000002", "layout2": "000000000003"}[identity]
+        return json.dumps({"schema": 1, "project_id": "11111111-2222-4333-8444-" + suffix,
+                           "layout": layout, "context_paths": ["docs"]})
 
     def summary(self):
         return (self.memory / "session-summary.md").read_text(encoding="utf-8")
@@ -266,7 +268,7 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         self.assertEqual(settled.returncode, 0, settled.stderr)
         self.assertIn(" incomplete branch={} -->".format(branch_token("codex/checkpoint")), self.summary())
 
-    def test_linked_worktree_uses_main_pointers_and_keeps_its_branch(self):
+    def test_linked_worktree_uses_main_memory_and_keeps_its_branch(self):
         subprocess.run(["git", "-C", str(self.project), "config", "user.email", "test@example.invalid"], check=True)
         subprocess.run(["git", "-C", str(self.project), "config", "user.name", "Test"], check=True)
         subprocess.run(["git", "-C", str(self.project), "commit", "--allow-empty", "-qm", "initial"], check=True)
@@ -412,7 +414,7 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         queued = (self.state / "notifications.jsonl").read_text(encoding="utf-8")
         self.assertIn("session-summary.promotion-guard", queued)
 
-    def test_nested_project_uses_its_own_pointers_not_the_outer_project(self):
+    def test_nested_project_uses_its_own_memory_not_the_outer_project(self):
         nested = self.project / "nested"
         nested.mkdir()
         config = nested / ".dev-team-agents"
@@ -493,3 +495,19 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         self.run_cycle(self.project, "pointer-redirect", "codex/pointers")
         self.assertFalse(outside.exists())
         self.assertIn("Compaction checkpoint", self.summary())
+
+    def test_layout_2_checkpoints_land_in_the_store_from_the_main_checkout_and_a_linked_worktree(self):
+        store = self.tmp / "devteam-home"
+        (self.project / ".dev-team-agents" / "project.json").write_text(
+            self.project_json("layout2", layout=2), encoding="utf-8")
+        linked = self.link_worktree()
+        with mock.patch.dict(os.environ, {"DEVTEAM_HOME": str(store)}):
+            memory_dir = paths.project_data_dir("11111111-2222-4333-8444-000000000003")
+            self.assertEqual(memory_module.locate(linked)[1], memory_dir)
+            self.assertEqual(memory_module.locate(self.project)[1], memory_dir)
+            self.run_cycle(self.project, "layout2-main", "main")
+            self.run_cycle(linked, "layout2-linked", "feat/linked")
+        written = (memory_dir / "session-summary.md").read_text(encoding="utf-8")
+        self.assertEqual(written.count("Compaction checkpoint"), 2)
+        self.assertFalse((self.memory / "session-summary.md").exists())
+        self.assertFalse((linked / ".dev-team-agents" / "user-data").exists())

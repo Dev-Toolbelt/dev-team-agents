@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import time
@@ -488,10 +489,6 @@ class HardeningTest(CliCase):
         self.assertEqual(result["status"], "ok")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class LinkedWorktreeTest(CliCase):
     def test_add_from_a_linked_worktree_writes_the_main_checkout_summary(self):
         git = ["git", "-C", str(self.root), "-c", "user.email=t@example.invalid", "-c", "user.name=T"]
@@ -513,3 +510,46 @@ class LinkedWorktreeTest(CliCase):
                                           "--path", str(checkout), "--json")
             self.assertEqual(code, 0, err)
             self.assertIn("from linked", out)
+
+    @staticmethod
+    def project_json(project_id):
+        return json.dumps({"schema": 1, "project_id": project_id, "layout": 1, "context_paths": ["docs"]})
+
+    def test_a_committed_symlink_cannot_move_a_nested_project_into_another_project(self):
+        other = self.tmp / "other"
+        (other / ".dev-team-agents" / "user-data").mkdir(parents=True)
+        (other / ".dev-team-agents" / "project.json").write_text(
+            self.project_json("cccccccc-2222-4333-8444-555555555555"), encoding="utf-8")
+        git = ["git", "-C", str(self.root), "-c", "user.email=t@example.invalid", "-c", "user.name=T"]
+        subprocess.run(["git", "-C", str(self.root), "init", "-q"], check=True)
+        sub = self.root / "sub" / ".dev-team-agents"
+        sub.mkdir(parents=True)
+        (sub / "project.json").write_text(self.project_json("bbbbbbbb-2222-4333-8444-555555555555"), encoding="utf-8")
+        subprocess.run(git + ["add", "-A", ".dev-team-agents/project.json", "sub"], check=True)
+        subprocess.run(git + ["commit", "-qm", "init"], check=True)
+        linked = self.tmp / "linked-symlink"
+        subprocess.run(git + ["worktree", "add", "-qb", "feat/symlink", str(linked)], check=True)
+        self.addCleanup(lambda: subprocess.run(git + ["worktree", "remove", "--force", str(linked)], capture_output=True, check=False))
+        shutil.rmtree(self.root / "sub")
+        (self.root / "sub").symlink_to("../other")
+        subprocess.run(git + ["add", "-A", "sub"], check=True)
+        subprocess.run(git + ["commit", "-qm", "link"], check=True)
+        self.assertEqual(memory.storage_root(linked / "sub"), self.root.resolve())
+
+    def test_a_crafted_gitfile_cannot_redirect_the_store_to_another_repository(self):
+        victim = self.tmp / "victim"
+        subprocess.run(["git", "init", "-q", str(victim)], check=True)
+        (victim / ".dev-team-agents" / "user-data").mkdir(parents=True)
+        (victim / ".dev-team-agents" / "project.json").write_text(
+            self.project_json("11111111-2222-4333-8444-555555555555"), encoding="utf-8")
+        evil = self.tmp / "evil"
+        (evil / ".dev-team-agents").mkdir(parents=True)
+        (evil / ".dev-team-agents" / "project.json").write_text(
+            self.project_json("aaaaaaaa-2222-4333-8444-555555555555"), encoding="utf-8")
+        fake = evil / ".gm"
+        fake.mkdir()
+        (fake / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+        (fake / "commondir").write_text("../../victim/.git\n", encoding="utf-8")
+        (fake / "gitdir").write_text(str(evil / ".git") + "\n", encoding="utf-8")
+        (evil / ".git").write_text("gitdir: .gm\n", encoding="utf-8")
+        self.assertEqual(memory.storage_root(evil), evil.resolve())

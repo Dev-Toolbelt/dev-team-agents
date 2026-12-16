@@ -18,7 +18,6 @@ import os
 import re
 import sqlite3
 import stat
-import subprocess
 import sys
 import unicodedata
 from dataclasses import dataclass
@@ -497,18 +496,36 @@ def commit(summary, build, *, store, state, base, now=None) -> dict:
 
 def _git_dirs(root):
     """``(top, git_dir, common_dir)`` of the checkout holding ``root``, or None outside git."""
-    try:
-        found = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "--path-format=absolute",
-             "--show-toplevel", "--git-dir", "--git-common-dir"],
-            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=5, check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    lines = found.stdout.decode("utf-8", "replace").splitlines()
-    if found.returncode != 0 or len(lines) != 3:
+    from . import project  # noqa: PLC0415
+
+    lines = project.git_lines(
+        root, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir")
+    if lines is None or len(lines) != 3:
         return None
     return tuple(Path(line.strip()).resolve() for line in lines)
+
+
+def _is_linked_worktree(top, git_dir, common) -> bool:
+    """True only for a worktree git itself registered under ``common/worktrees`` and pointing back at ``top``.
+
+    A committed or crafted ``.git`` file can name any ``commondir``; requiring the back-pointer in
+    ``<common>/worktrees/<name>/gitdir`` keeps such a file from redirecting the store.
+    """
+    if git_dir.parent != common / "worktrees":
+        return False
+    try:
+        back = (git_dir / "gitdir").read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return False
+    return bool(back) and Path(back).resolve() == top / ".git"
+
+
+def _inside(path, parent) -> bool:
+    try:
+        path.relative_to(parent)
+    except ValueError:
+        return False
+    return True
 
 
 def _holds_project(path) -> bool:
@@ -528,21 +545,19 @@ def storage_root(root) -> Path:
     if dirs is not None:
         top, git_dir, common = dirs
         main = common.parent
-        if common.name == ".git" and (main / ".dev-team-agents").is_dir():
-            if git_dir != common:
-                try:
-                    walk = main / root.relative_to(top)
-                except ValueError:
-                    walk = main
-                while True:
-                    if _holds_project(walk):
-                        return walk
-                    if walk == main or walk.parent == walk:
-                        return main
-                    walk = walk.parent
-            if _holds_project(root):
-                return root
-            return main
+        if common.name == ".git" and (main / ".dev-team-agents").is_dir() and _is_linked_worktree(top, git_dir, common):
+            try:
+                walk = main / root.relative_to(top)
+            except ValueError:
+                walk = main
+            while True:
+                if _holds_project(walk) and _inside(walk.resolve(), main):
+                    return walk.resolve()
+                if walk == main or walk.parent == walk:
+                    return main
+                walk = walk.parent
+        if git_dir == common and common.name == ".git" and (main / ".dev-team-agents").is_dir():
+            return root if _holds_project(root) else main
     return root
 
 
