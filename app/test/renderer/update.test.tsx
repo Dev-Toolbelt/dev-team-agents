@@ -158,6 +158,23 @@ describe('integrated updater', () => {
     expect(devteam.openReleasesPage).toHaveBeenCalledOnce();
   });
 
+  it('says so when the download page could not be opened, and clears it on a new attempt', async () => {
+    const openReleasesPage = vi.fn(() => Promise.reject(new Error('no browser')));
+    installBridge(fakeBridge({ openReleasesPage }));
+    const testBridge = bridge(snapshot({ phase: 'error', errorCode: 'update_check_failed', retryable: true }));
+    renderUpdate(testBridge.methods);
+
+    const user = userEvent.setup();
+    const button = await screen.findByRole('button', { name: 'Open the download page' });
+    expect(screen.queryByText(/Could not open the download page/)).not.toBeInTheDocument();
+    await user.click(button);
+    expect(await screen.findByText(/Could not open the download page/)).toBeVisible();
+
+    openReleasesPage.mockImplementation(() => Promise.resolve() as Promise<never>);
+    await user.click(button);
+    await waitFor(() => expect(screen.queryByText(/Could not open the download page/)).not.toBeInTheDocument());
+  });
+
   it('offers no download page while everything is current', async () => {
     const testBridge = bridge(snapshot({ phase: 'current' }));
     renderUpdate(testBridge.methods);
@@ -166,10 +183,14 @@ describe('integrated updater', () => {
   });
 
   it('names GitHub’s rate limit when that is what stopped the check', async () => {
-    const testBridge = bridge(snapshot({ phase: 'blocked', errorCode: 'update_app_rate_limited', retryable: true }));
+    const testBridge = bridge(snapshot({
+      phase: 'blocked', errorCode: 'update_app_rate_limited', retryable: true,
+      blockedComponents: { cli: 'update_app_rate_limited', core: 'update_app_rate_limited' },
+    }));
     renderUpdate(testBridge.methods);
-    expect(await screen.findByText(/GitHub's rate limit stopped the update check/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(screen.getAllByText(/GitHub's rate limit stopped the update check/)).toHaveLength(1);
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
   it('keeps an eligible App update actionable when CLI and core trust are withheld', async () => {

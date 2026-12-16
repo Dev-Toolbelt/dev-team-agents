@@ -141,6 +141,44 @@ describe('AppUpdateService', () => {
     expect(service.install()).toEqual({ kind: 'error', message: 'restart denied', releaseUrl: appRelease.html_url });
   });
 
+  describe('the download link after a current check', () => {
+    const page = 'https://github.com/Dev-Toolbelt/dev-team-agents/releases';
+
+    it.each(['0.7.0', '0.8.0'])('is the general page when %s is installed and 0.7.0 is the newest published', async (currentVersion) => {
+      const service = new AppUpdateService(runtime({ currentVersion }), updater(), () => Promise.resolve([appRelease]));
+      expect(await service.check()).toEqual({ kind: 'current', version: currentVersion });
+      expect(service.releaseLink()).toBe(page);
+    });
+
+    it('drops the page of a newer version seen by an earlier check', async () => {
+      let published = [appRelease];
+      const service = new AppUpdateService(runtime(), updater(), () => Promise.resolve(published));
+      await service.check();
+      expect(service.releaseLink()).toBe(appRelease.html_url);
+      published = [{ ...appRelease, tag_name: 'app-v0.6.0', html_url: 'https://example.test/installed' }];
+      await service.check();
+      expect(service.releaseLink()).toBe(page);
+    });
+
+    it('drops the selected page when the list no longer has an app version', async () => {
+      let published = [appRelease];
+      const service = new AppUpdateService(runtime(), updater(), () => Promise.resolve(published));
+      await service.check();
+      published = [];
+      await service.check();
+      expect(service.releaseLink()).toBe(page);
+    });
+
+    it('is the general page when electron-updater reports nothing newer', async () => {
+      const port = updater();
+      const service = new AppUpdateService(runtime(), port, () => Promise.resolve([appRelease]));
+      await service.check();
+      port.emit('update-not-available', { version: '0.6.0' });
+      expect(service.snapshot()).toEqual({ kind: 'current', version: '0.6.0' });
+      expect(service.releaseLink()).toBe(page);
+    });
+  });
+
   describe('every error carries the download page', () => {
     const page = 'https://github.com/Dev-Toolbelt/dev-team-agents/releases';
 

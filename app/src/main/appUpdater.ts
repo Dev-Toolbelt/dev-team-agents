@@ -131,7 +131,7 @@ export class AppUpdateService {
     this.updater.autoInstallOnAppQuit = false;
     this.updater
       .on('update-available', (info) => this.set(this.canInstall() ? { kind: 'available', version: info.version } : { kind: 'unsupported', reason: 'unsigned', releaseUrl: this.releaseLink() }))
-      .on('update-not-available', () => this.set({ kind: 'current', version: this.runtime.currentVersion }))
+      .on('update-not-available', () => this.current())
       .on('download-progress', (info) => this.set({ kind: 'downloading', version: this.version(), percent: Number.isFinite(info.percent) ? Math.round(info.percent) : null }))
       .on('update-downloaded', (info) => this.set({ kind: 'ready', version: info.version }))
       .on('error', (error) => this.set(this.failure(error)));
@@ -177,19 +177,27 @@ export class AppUpdateService {
     this.set({ kind: 'checking' });
     try {
       const release = appRelease(await this.releases(), this.runtime);
-      if (release === null) return this.set({ kind: 'unsupported', reason: 'release', releaseUrl: RELEASE_PAGE });
-      this.selectedRelease = release;
+      if (release === null) {
+        this.selectedRelease = null;
+        return this.set({ kind: 'unsupported', reason: 'release', releaseUrl: RELEASE_PAGE });
+      }
       const installed = appVersion(`app-v${this.runtime.currentVersion}`);
       const candidate = appVersion(release.tag_name);
       if (installed !== null && candidate !== null && compareVersions(candidate, installed) <= 0) {
-        return this.set({ kind: 'current', version: this.runtime.currentVersion });
+        return this.current();
       }
+      this.selectedRelease = release;
       // An unsigned build never installs through electron-updater, so missing metadata does not hide the newer version.
       if (!hasMetadata(release, this.runtime.platform)) return this.set({ kind: 'unsupported', reason: this.runtime.codeSigned ? 'release' : 'unsigned', releaseUrl: release.html_url });
       this.updater.setFeedURL({ provider: 'generic', url: updaterUrl(release.tag_name) });
       await this.updater.checkForUpdates();
       return this.state;
     } catch (error) { return this.set(this.failure(error)); }
+  }
+
+  private current(): AboutUpdateState {
+    this.selectedRelease = null;
+    return this.set({ kind: 'current', version: this.runtime.currentVersion });
   }
 
   private failure(error: unknown): Extract<AboutUpdateState, { kind: 'error' }> {

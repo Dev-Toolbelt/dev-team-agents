@@ -19,7 +19,7 @@ import { AboutWindow } from './aboutWindow.js';
 import { AppUpdateService } from './appUpdater.js';
 import type { IntegratedUpdateCoordinator} from './integratedUpdateCoordinator.js';
 import { type IntegratedUpdatePlan } from './integratedUpdateCoordinator.js';
-import { createIntegratedUpdateRuntime, managedChannel, type IntegratedUpdateRuntime } from './integratedUpdateRuntime.js';
+import { createIntegratedUpdateRuntime, managedChannel, preflightRestriction, type IntegratedUpdateRuntime } from './integratedUpdateRuntime.js';
 import { UPDATE_CHANNELS, type IntegratedUpdateSnapshot } from '../shared/update.js';
 import { CLI_UPDATE_PUBLIC_KEY, WINDOWS_CLI_SIGNER_SUBJECT } from './updateTrustKey.js';
 import { compareSemver } from './integratedUpdateSecurity.js';
@@ -742,10 +742,8 @@ function onReady(): void {
         appNeedsUpdate: appTarget !== null && CODE_SIGNED && app.isPackaged,
         blockedReason: reason, blockedComponents: { cli: reason, core: reason },
       });
-      // Ahead of the trust check: an unsigned build would otherwise report its trust state and hide why the check failed.
-      if (appState.kind === 'error' && appState.code === 'rate-limit') return restricted('update_app_rate_limited');
-      if (!CODE_SIGNED || !app.isPackaged) return restricted('update_trust_unavailable');
-      if (CLI_UPDATE_PUBLIC_KEY === undefined) return restricted('update_cli_trust_unavailable');
+      const preflight = preflightRestriction(appState, { codeSigned: CODE_SIGNED, packaged: app.isPackaged, hasCliTrustKey: CLI_UPDATE_PUBLIC_KEY !== undefined });
+      if (preflight !== null) return restricted(preflight);
       const context = await ipc.context();
       const identity = await ipc.cliIdentity();
       if (context === null || identity === null) return restricted('update_cli_unavailable');

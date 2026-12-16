@@ -1,7 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { customPathPlan, createIntegratedUpdateRuntime, managedChannel } from '../src/main/integratedUpdateRuntime.js';
+import { customPathPlan, createIntegratedUpdateRuntime, managedChannel, preflightRestriction } from '../src/main/integratedUpdateRuntime.js';
 import type { IntegratedUpdatePlan, IntegratedUpdatePorts } from '../src/main/integratedUpdateCoordinator.js';
+import type { AboutUpdateState } from '../src/shared/about.js';
+
+describe('preflightRestriction', () => {
+  const rateLimited: AboutUpdateState = { kind: 'error', message: 'limited', releaseUrl: 'https://example.test', code: 'rate-limit' };
+  const otherError: AboutUpdateState = { kind: 'error', message: 'offline', releaseUrl: 'https://example.test' };
+  const current: AboutUpdateState = { kind: 'current', version: '0.11.0' };
+  const signed = { codeSigned: true, packaged: true, hasCliTrustKey: true };
+
+  it.each([
+    ['unsigned + rate limit', rateLimited, { ...signed, codeSigned: false, hasCliTrustKey: false }, 'update_app_rate_limited'],
+    ['unpackaged + rate limit', rateLimited, { ...signed, packaged: false }, 'update_app_rate_limited'],
+    ['no CLI key + rate limit', rateLimited, { ...signed, hasCliTrustKey: false }, 'update_app_rate_limited'],
+    ['signed + rate limit', rateLimited, signed, 'update_app_rate_limited'],
+    ['unsigned + other error', otherError, { ...signed, codeSigned: false }, 'update_trust_unavailable'],
+    ['unsigned + current', current, { ...signed, codeSigned: false }, 'update_trust_unavailable'],
+    ['unpackaged + current', current, { ...signed, packaged: false }, 'update_trust_unavailable'],
+    ['no CLI key + current', current, { ...signed, hasCliTrustKey: false }, 'update_cli_trust_unavailable'],
+    ['signed + other error', otherError, signed, null],
+    ['signed + current', current, signed, null],
+  ])('%s -> %s', (_name, appState, build, expected) => {
+    expect(preflightRestriction(appState, build)).toBe(expected);
+  });
+});
 
 const plan = (overrides: Partial<IntegratedUpdatePlan> = {}): IntegratedUpdatePlan => ({
   versions: { app: { installed: '0.11.0', target: null }, cli: { installed: '1.0.0', target: '1.1.0' }, core: { installed: '1.0.0', target: '1.1.0' } },

@@ -34,6 +34,11 @@ export function UpdateApp({ bridge = window.devteam.integratedUpdate, snapshot: 
   const latestSnapshot = useRef(snapshot);
   latestSnapshot.current = snapshot;
   const [requesting, setRequesting] = useState(false);
+  const [downloadPageFailed, setDownloadPageFailed] = useState(false);
+  const openDownloadPage = () => {
+    setDownloadPageFailed(false);
+    window.devteam.openReleasesPage().catch(() => setDownloadPageFailed(true));
+  };
   const streamRevision = useRef(0);
   const isMounted = useRef(true);
   useEffect(() => { isMounted.current = true; return () => { isMounted.current = false; }; }, []);
@@ -123,7 +128,10 @@ export function UpdateApp({ bridge = window.devteam.integratedUpdate, snapshot: 
         <UpdateRestrictions blocked={snapshot.blockedComponents} condensedTrust={trustBlocked} />
         {snapshot.errorCode === 'update_cli_process_cleanup_failed' ? <p role="status">{t('update.restartRequired')}</p> : null}
         {canAct ? <Button size="lg" className="update-action" disabled={busy} onClick={() => void action(invoke)}>{phase === 'consent-required' ? <ShieldCheck /> : <RefreshCw />}{t(actionLabel)}</Button> : null}
-        {(phase === 'blocked' || phase === 'partial' || phase === 'error') ? <Button variant="outline" onClick={() => void window.devteam.openReleasesPage().catch(() => undefined)}><ExternalLink />{t('update.openDownloads')}</Button> : null}
+        {(phase === 'blocked' || phase === 'partial' || phase === 'error') ? <>
+          <Button variant="outline" onClick={openDownloadPage}><ExternalLink />{t('update.openDownloads')}</Button>
+          {downloadPageFailed ? <p className="update-note" role="status">{t('shell.handshake.downloadAppFailed')}</p> : null}
+        </> : null}
         {(phase === 'ready-to-restart' || phase === 'restarting') ? <footer>{t('update.footer')}</footer> : null}
         {snapshot.errorCode !== null ? <details className="update-technical"><summary>{t('update.technical')}</summary><code>{snapshot.errorCode}</code></details> : null}
       </section>

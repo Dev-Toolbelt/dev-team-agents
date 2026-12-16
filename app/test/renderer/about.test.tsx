@@ -69,9 +69,11 @@ describe('About integrated updates', () => {
   });
 
   it('names GitHub’s rate limit instead of showing the error code, with the download page', async () => {
-    const fixture = bridge(snapshot('blocked', { errorCode: 'update_app_rate_limited', retryable: true }));
+    const fixture = bridge(snapshot('blocked', { errorCode: 'update_app_rate_limited', retryable: true, blockedComponents: { cli: 'update_app_rate_limited', core: 'update_app_rate_limited' } }));
     render(<AboutApp bridge={fixture.value} />);
     expect(await screen.findByText(/GitHub's rate limit stopped the update check/)).toBeVisible();
+    expect(screen.getAllByText(/GitHub's rate limit stopped the update check/)).toHaveLength(1);
+    expect(screen.queryByRole('list', { name: /restrictions/i })).not.toBeInTheDocument();
     expect(screen.queryByText('update_app_rate_limited')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open release' })).toBeInTheDocument();
   });
