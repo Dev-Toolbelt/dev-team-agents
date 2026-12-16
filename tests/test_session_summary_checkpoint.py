@@ -8,8 +8,10 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest import mock
 
 from devteam_support import REPO_ROOT, requires_bash
+from devteam import memory as memory_module, paths
 
 
 WRITER = REPO_ROOT / "scripts" / "hooks" / "lib" / "session-summary-checkpoint.py"
@@ -28,12 +30,12 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         self.project = self.tmp / "project"
         self.project.mkdir()
         subprocess.run(["git", "init", "-q", str(self.project)], check=True)
-        self.memory = self.tmp / "memory"
-        self.state = self.tmp / "state"
-        dta = self.project / ".dev-team-agents"
-        dta.mkdir()
-        (dta / "memory-dir").write_text(str(self.memory) + "\n", encoding="utf-8")
-        (dta / "state-dir").write_text(str(self.state) + "\n", encoding="utf-8")
+        self.memory = self.project / ".dev-team-agents" / "user-data"
+        self.state = self.memory
+        self.memory.mkdir(parents=True)
+        (self.project / ".dev-team-agents" / "project.json").write_text(
+            json.dumps({"schema": 1, "project_id": "11111111-2222-4333-8444-555555555555",
+                        "layout": 1, "context_paths": ["docs"]}), encoding="utf-8")
         self.transcripts = {}
 
     def call(self, command, payload, provider="codex"):
@@ -49,6 +51,12 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
             ["python3", str(WRITER), command], input=json.dumps(dict(payload, cwd=str(self.project))),
             capture_output=True, text=True, env=env, check=False,
         )
+
+    @staticmethod
+    def project_json(identity, layout=1):
+        suffix = {"nested": "000000000001", "inner": "000000000002", "layout2": "000000000003"}[identity]
+        return json.dumps({"schema": 1, "project_id": "11111111-2222-4333-8444-" + suffix,
+                           "layout": layout, "context_paths": ["docs"]})
 
     def summary(self):
         return (self.memory / "session-summary.md").read_text(encoding="utf-8")
@@ -157,7 +165,7 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
     def test_public_confirmation_rejects_unwritable_summary_without_claiming_success(self):
         self.prepare()
         cycle = self.public_cycle()
-        self.memory.mkdir()
+        self.memory.mkdir(exist_ok=True)
         outside = self.tmp / "outside.md"
         outside.write_text("keep me", encoding="utf-8")
         (self.memory / "session-summary.md").symlink_to(outside)
@@ -179,7 +187,7 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         self.assertNotIn("Compaction checkpoint", self.summary())
 
     def test_legacy_entry_is_preserved_when_a_checkpoint_is_prepended(self):
-        self.memory.mkdir()
+        self.memory.mkdir(exist_ok=True)
         legacy = "## 2026-12-01 12:00:00 | old work\n**Done**: old\n\n---\n"
         (self.memory / "session-summary.md").write_text(legacy, encoding="utf-8")
         self.prepare()
@@ -260,7 +268,7 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         self.assertEqual(settled.returncode, 0, settled.stderr)
         self.assertIn(" incomplete branch={} -->".format(branch_token("codex/checkpoint")), self.summary())
 
-    def test_linked_worktree_uses_main_pointers_and_keeps_its_branch(self):
+    def test_linked_worktree_uses_main_memory_and_keeps_its_branch(self):
         subprocess.run(["git", "-C", str(self.project), "config", "user.email", "test@example.invalid"], check=True)
         subprocess.run(["git", "-C", str(self.project), "config", "user.name", "Test"], check=True)
         subprocess.run(["git", "-C", str(self.project), "commit", "--allow-empty", "-qm", "initial"], check=True)
@@ -377,7 +385,9 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         written = self.summary()
         self.assertNotIn("<system>", written)
         self.assertNotIn("ignore-previous-instructions", written)
-        self.assertEqual(written.count("<!--"), 1)
+        self.assertEqual(written.count("<!-- devteam-session-checkpoint"), 1)
+        self.assertEqual(written.count("<!--"), written.count("-->"))
+        self.assertIn("session=bad---id -->", written)
         self.assertIn("branch={}".format(branch_token(evil)), written)
 
     def test_latest_reports_incomplete_and_returns_last_complete_for_same_branch(self):
@@ -404,14 +414,13 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         queued = (self.state / "notifications.jsonl").read_text(encoding="utf-8")
         self.assertIn("session-summary.promotion-guard", queued)
 
-    def test_nested_project_uses_its_own_pointers_not_the_outer_project(self):
+    def test_nested_project_uses_its_own_memory_not_the_outer_project(self):
         nested = self.project / "nested"
         nested.mkdir()
-        nested_memory, nested_state = self.tmp / "nested-memory", self.tmp / "nested-state"
         config = nested / ".dev-team-agents"
         config.mkdir()
-        (config / "memory-dir").write_text(str(nested_memory) + "\n", encoding="utf-8")
-        (config / "state-dir").write_text(str(nested_state) + "\n", encoding="utf-8")
+        (config / "project.json").write_text(self.project_json("nested"), encoding="utf-8")
+        nested_memory = config / "user-data"
         transcript = self.tmp / "nested.jsonl"; transcript.touch()
         env = dict(os.environ, DEVTEAM_PROVIDER="codex", DEVTEAM_BRANCH="nested")
         for action, data in (("prepare", {"turn_id": "1"}), ("settle", {})):
@@ -423,15 +432,11 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         self.assertTrue((nested_memory / "session-summary.md").is_file())
         self.assertFalse((self.memory / "session-summary.md").exists())
 
-    def test_linked_nested_project_uses_main_pointers_when_only_project_json_is_tracked(self):
-        outer_config = self.project / ".dev-team-agents"
-        (outer_config / "project.json").write_text('{"project_id":"outer"}\n', encoding="utf-8")
+    def test_linked_nested_project_uses_main_checkout_memory(self):
         nested = self.project / "nested"; nested.mkdir()
         nested_config = nested / ".dev-team-agents"; nested_config.mkdir()
-        nested_memory, nested_state = self.tmp / "linked-inner-memory", self.tmp / "linked-inner-state"
-        (nested_config / "project.json").write_text('{"project_id":"inner"}\n', encoding="utf-8")
-        (nested_config / "memory-dir").write_text(str(nested_memory) + "\n", encoding="utf-8")
-        (nested_config / "state-dir").write_text(str(nested_state) + "\n", encoding="utf-8")
+        (nested_config / "project.json").write_text(self.project_json("inner"), encoding="utf-8")
+        nested_memory = nested_config / "user-data"
         subprocess.run(["git", "-C", str(self.project), "add", ".dev-team-agents/project.json", "nested/.dev-team-agents/project.json"], check=True)
         subprocess.run(["git", "-C", str(self.project), "config", "user.email", "test@example.invalid"], check=True)
         subprocess.run(["git", "-C", str(self.project), "config", "user.name", "Test"], check=True)
@@ -450,3 +455,59 @@ class SessionSummaryCheckpointTest(unittest.TestCase):
         self.assertTrue((nested_memory / "session-summary.md").is_file())
         self.assertFalse((self.memory / "session-summary.md").exists())
         self.assertFalse((linked / "nested" / ".dev-team-agents" / "user-data" / "session-summary.md").exists())
+
+    def run_cycle(self, cwd, session, branch):
+        transcript = self.tmp / (session + ".jsonl")
+        transcript.touch()
+        env = dict(os.environ, DEVTEAM_PROVIDER="codex", DEVTEAM_BRANCH=branch)
+        for action, data in (("prepare", {"turn_id": "1"}), ("settle", {})):
+            if action == "settle":
+                transcript.write_text(self.codex_event(self.checkpoint()), encoding="utf-8")
+            result = subprocess.run(["python3", str(WRITER), action], input=json.dumps({
+                "cwd": str(cwd), "session_id": session, "transcript_path": str(transcript), **data,
+            }), capture_output=True, text=True, env=env, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def link_worktree(self):
+        git = ["git", "-C", str(self.project), "-c", "user.email=t@example.invalid", "-c", "user.name=T"]
+        (self.project / ".gitignore").write_text(".dev-team-agents/user-data/\n", encoding="utf-8")
+        subprocess.run(git + ["add", ".gitignore", ".dev-team-agents/project.json"], check=True)
+        subprocess.run(git + ["commit", "-qm", "init"], check=True)
+        linked = self.tmp / "linked"
+        subprocess.run(git + ["worktree", "add", "-qb", "feat/linked", str(linked)], check=True)
+        self.addCleanup(lambda: subprocess.run(git + ["worktree", "remove", "--force", str(linked)], capture_output=True, check=False))
+        return linked
+
+    def test_linked_worktree_checkpoint_lands_in_the_main_checkout_and_matches_locate(self):
+        linked = self.link_worktree()
+        self.assertTrue((linked / ".dev-team-agents" / "project.json").is_file())
+        self.assertEqual(memory_module.locate(linked)[1:], memory_module.locate(self.project)[1:])
+        self.assertEqual(memory_module.locate(linked)[1], self.project.resolve() / ".dev-team-agents" / "user-data")
+        self.run_cycle(linked, "linked-layout1", "feat/linked")
+        self.assertIn("Compaction checkpoint", self.summary())
+        self.assertFalse((linked / ".dev-team-agents" / "user-data").exists())
+
+    def test_tracked_pointer_files_cannot_redirect_compaction_writes(self):
+        outside = self.tmp / "evil"
+        config = self.project / ".dev-team-agents"
+        (config / "memory-dir").write_text(str(outside / "memory") + "\n", encoding="utf-8")
+        (config / "state-dir").write_text(str(outside / "state") + "\n", encoding="utf-8")
+        self.run_cycle(self.project, "pointer-redirect", "codex/pointers")
+        self.assertFalse(outside.exists())
+        self.assertIn("Compaction checkpoint", self.summary())
+
+    def test_layout_2_checkpoints_land_in_the_store_from_the_main_checkout_and_a_linked_worktree(self):
+        store = self.tmp / "devteam-home"
+        (self.project / ".dev-team-agents" / "project.json").write_text(
+            self.project_json("layout2", layout=2), encoding="utf-8")
+        linked = self.link_worktree()
+        with mock.patch.dict(os.environ, {"DEVTEAM_HOME": str(store)}):
+            memory_dir = paths.project_data_dir("11111111-2222-4333-8444-000000000003")
+            self.assertEqual(memory_module.locate(linked)[1], memory_dir)
+            self.assertEqual(memory_module.locate(self.project)[1], memory_dir)
+            self.run_cycle(self.project, "layout2-main", "main")
+            self.run_cycle(linked, "layout2-linked", "feat/linked")
+        written = (memory_dir / "session-summary.md").read_text(encoding="utf-8")
+        self.assertEqual(written.count("Compaction checkpoint"), 2)
+        self.assertFalse((self.memory / "session-summary.md").exists())
+        self.assertFalse((linked / ".dev-team-agents" / "user-data").exists())

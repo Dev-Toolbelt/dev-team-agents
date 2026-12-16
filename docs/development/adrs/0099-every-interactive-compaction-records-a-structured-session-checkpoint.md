@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-12
 
-**Status:** Accepted
+**Status:** Accepted; amended by ADR-0109
 
 **Deciders:** project maintainer, software-architect
 
@@ -173,3 +173,20 @@ Numbered ADR-0099 during local integration because ADR-0098 already records mach
 The maintainer selected the provider-specific public pre-compact generation described above. The
 implementation does not decrypt remote content, change Codex compaction configuration or claim a
 checkpoint when the auxiliary generation fails.
+
+## Amendment: retention and transcript anchors (2026-12-15, ADR-0109)
+
+This amends "Existing rotation limits continue to apply" and the Neutral consequence "This decision
+does not change retention".
+
+- **One writer.** The checkpoint writer inserts entries and rotates through
+  `scripts/lib/devteam/memory.py`, the module that also serves `devteam memory add`. Rotation still
+  deletes past `session_summary_max_days` and `session_summary_max_entries`.
+- **Incomplete occurrences outside the cap.** An incomplete occurrence no longer counts toward
+  `session_summary_max_entries`. Only the newest incomplete occurrence per branch is kept; older ones
+  are dropped on the next write. The reader contract above is unchanged: a newer incomplete
+  occurrence is still reported, and the newest complete checkpoint for the branch is still read.
+- **Transcript anchor.** A new checkpoint carries
+  `<!-- devteam-session: provider=<provider> session=<session-id> -->`, taken from the payload the
+  writer already receives. No transcript path enters portable memory; `devteam memory transcript`
+  resolves the session on the current machine (ADR-0109 § 5). Existing checkpoints are not rewritten.

@@ -213,10 +213,9 @@ class UnattendedRunTest(unittest.TestCase):
         if not git:
             self.skipTest("git is not installed")
         subprocess.run([git, "init", "-q", str(self.work)], check=True)
-        state = self.tmp / "checkpoint-state"
         dta = self.work / ".dev-team-agents"
-        dta.mkdir()
-        (dta / "state-dir").write_text(str(state) + "\n", encoding="utf-8")
+        state = dta / "user-data"
+        state.mkdir(parents=True)
         env = {k: v for k, v in os.environ.items() if k != "DEVTEAM_UNATTENDED_RUN"}
         env["DEVTEAM_PROVIDER"] = "codex"
         script = ["bash", str(HOOKS / "pre-compact.sh")]

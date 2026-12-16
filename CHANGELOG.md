@@ -14,6 +14,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`devteam doctor` warns about an enabled plugin whose required tool is missing.** The warning names
   the plugin and the missing binary and points to the install command or to disabling the plugin. It is
   one extra finding in the existing `findings` list, the same for every bound provider; no new JSON key.
+- **`devteam memory` writes and searches the session summary.** `add` takes JSON on stdin (or flags),
+  `search` ranks past entries and the optional read-only archive, `show --latest`, `transcript <id>`
+  returns a bounded, redacted slice of the session that wrote an entry, and `status` reports health.
+  Each has `--json`. `doctor` gains a `memory` key. No new preference keys.
+- **Session start points at the last session on this branch.** One `[DEVTEAM:HINT]` line names the
+  last session's next step and its `devteam memory show` command. It is not queued after a compaction.
+
+### Changed
+
+- **Session summary rotation runs on every write and no longer depends on the agent.** Incomplete
+  compaction stubs sit outside the entry cap, and the newest stub per branch is kept. Agents no
+  longer trim the file by hand.
+- **Recall re-delivers a pointer after a compaction, skips a repeat of the same one, and names an
+  overflow.** Matching now uses paths, basenames, backticked identifiers and ADR numbers, not only
+  keywords. When more entries match than fit, the last line says how many were left out and the
+  grep to run.
 
 - **A "Copy path" button on the desktop app's plugin PATH notice.** When a plugin's tools folder still
   has to be added to `PATH`, the notice names the folder and the button copies its full path. If the

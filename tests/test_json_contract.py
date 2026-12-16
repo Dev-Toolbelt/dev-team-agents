@@ -445,7 +445,7 @@ class AppFacingKeySetContractTest(StoreTestCase):
             "layout",
             "upgrade_available",
         },
-        "doctor": {"status", "findings", "actions", "credentials_local"},
+        "doctor": {"status", "findings", "actions", "credentials_local", "memory"},
         "bind": {
             "credentials_local",
             "project_id",

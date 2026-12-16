@@ -114,7 +114,7 @@ class DoctorPluginRequirementProviderTest(StoreTestCase):
                 self.assertEqual(code, 0, err)
                 _code, out, _err = self.run_cli("doctor", str(root), "--json")
                 body = json.loads(out)
-                self.assertEqual(set(body), {"ok", "status", "findings", "actions", "credentials_local"})
+                self.assertEqual(set(body), {"ok", "status", "findings", "actions", "credentials_local", "memory"})
                 (finding,) = requirement_findings(body["findings"])
                 self.assertEqual(finding["level"], doctor.WARN)
                 self.assertEqual(finding["category"], "plugins")
