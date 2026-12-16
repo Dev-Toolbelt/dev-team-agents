@@ -94,12 +94,21 @@ projects into this machine's subtree under these rules:
   no machine id, and it prints what it would copy and what it would skip. Like `adopt`, it is never
   run automatically: on a store shared by a roaming profile, which records belong to this machine
   stays the user's decision.
-- **An entry is taken only when it proves itself.** A registry entry is copied only when its
-  project path exists on this machine and that checkout carries the same project id. Any other case
-  is a conflict and is skipped: the id or the path is already registered here, the entry has no
-  usable path, the path is missing, or the checkout carries another id. A folder whose entry was not
-  copied is a conflict too. Every conflict is listed with its reason in the output and in `--json`
-  (additive, ADR-0014).
+- **An entry is taken only when it proves itself.** A registry entry is copied only when its key is
+  a project UUID, its `mode` is a valid bind mode, its project path exists on this machine and that
+  checkout carries the same project id. Any other case is a conflict and is skipped: the key is not
+  a UUID, the `mode` is unknown, the id or the path is already registered here, the entry has no
+  usable path, the path is missing, or the checkout carries another id. A recorded worktree that is
+  not a linked worktree of the entry's repository is dropped from the copied entry and listed as a
+  conflict.
+- **A folder follows its entry.** A folder whose name is not a project UUID, or that already exists
+  in this machine's subtree, is a conflict. So is a folder whose entry was not copied, with two
+  exceptions that are copied: the id is already registered here at the same path, or neither
+  subtree has a registry entry for the id. Every conflict is listed with its reason in the output
+  and in `--json` (additive, ADR-0014).
+- **A failed copy is a problem.** A folder that cannot be copied takes its own registry entry with
+  it and the other projects are still copied. The failure is listed as a conflict and in `problems`
+  (additive, ADR-0014), and the command exits 1 with `ok: false`.
 - **Not copied: credential values, QA sessions and the audit log.** Credential values never leave
   the machine that set them (ADR-0010), and a copy into another identity's subtree would break that
   on a store shared between machines. QA sessions and the audit log record what happened on the

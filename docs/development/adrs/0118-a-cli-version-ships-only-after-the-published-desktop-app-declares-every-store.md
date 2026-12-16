@@ -21,7 +21,7 @@ A `v*` CLI release ships only when the last published `app-v*` release already d
 - **Enforcement** has three points, all running `helpers/store-shape-gate.py`:
   1. a pre-tag check in `repo-release-prep`;
   2. a `store-shape` job in `release.yml` that runs after CI and before the Homebrew tap and the Windows CLI installer jobs;
-  3. a `store-shape` job in `windows-cli.yml` for every run that attaches. A manual `workflow_dispatch` with `attach: true` rebuilds the installers for an existing tag outside `release.yml`, so it runs the same gate itself, against the commit the installers were built from. Signing and publishing wait for it.
+  3. a `store-shape` job in `windows-cli.yml` for every run that attaches. A manual `workflow_dispatch` with `attach: true` rebuilds the installers for an existing tag outside `release.yml`, so it runs the same gate itself, against the commit the installers were built from. Manifest signing and publishing wait for it; Authenticode signing of the installers happens before it.
 - **Failure modes:** exit 1 when the CLI is ahead, listing each missing key or lower number; exit 2 when no published app release exists or its declaration cannot be read. The gate fails closed in both cases.
 - **Order of work:** a change that adds or bumps a store shape lands on `main` with the app's declaration, an app release carrying it is published, and only then is the CLI tagged.
 
